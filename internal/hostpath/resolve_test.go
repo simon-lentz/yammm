@@ -1038,8 +1038,14 @@ func TestResolve_RefusesAResolutionThatIsNotValidUTF8(t *testing.T) {
 	for name, p := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if host, err := Resolve(p); !errors.Is(err, ErrInvalidUTF8Path) {
-				t.Errorf("Resolve(%q) = %q, %v; want ErrInvalidUTF8Path", p, host, err)
+			host, err := Resolve(p)
+			if !errors.Is(err, ErrInvalidUTF8Path) {
+				t.Fatalf("Resolve(%q) = %q, %v; want ErrInvalidUTF8Path", p, host, err)
+			}
+			// The refusal names the typed path once and the resolution it reached.
+			if msg := err.Error(); !strings.HasPrefix(msg, "resolve "+strconv.Quote(p)+": ") ||
+				strings.Count(msg, strconv.Quote(p)) != 1 || !strings.Contains(msg, ": it resolves to ") {
+				t.Errorf("Resolve(%q) refused with %q", p, msg)
 			}
 		})
 	}
@@ -1070,8 +1076,12 @@ func TestResolve_JudgesUTF8AfterTheDotDotTextRule(t *testing.T) {
 	if got, err := Resolve(typed); err != nil || got != want {
 		t.Errorf("Resolve(%q) = %q, %v; want %q", typed, got, err, want)
 	}
-	if _, err := Resolve(dir + sep + "\xff" + sep + "v.yammm"); !errors.Is(err, ErrInvalidUTF8Path) {
+	bad := dir + sep + "\xff" + sep + "v.yammm"
+	_, err = Resolve(bad)
+	if !errors.Is(err, ErrInvalidUTF8Path) {
 		t.Errorf("an element no \"..\" cancels is refused: got %v", err)
+	} else if want := "resolve " + strconv.Quote(bad) + ": " + ErrInvalidUTF8Path.Error(); err.Error() != want {
+		t.Errorf("refused with %q, want %q", err, want)
 	}
 }
 

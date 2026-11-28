@@ -147,8 +147,7 @@ func WithMetadata(m map[string]string) Option {
 }
 
 // WithIssueLimit sets the maximum number of failures the error of [Unmarshal]
-// and [Verify] holds. The walk completes unless the context is cancelled: past
-// the limit the error keeps the most severe failures seen, and its
+// and [Verify] holds. The limit never ends the walk: past it the error keeps the most severe failures seen, and its
 // [github.com/simon-lentz/yammm/diag.Result.DroppedCount],
 // [github.com/simon-lentz/yammm/diag.Result.LimitReached] and
 // [github.com/simon-lentz/yammm/diag.Result.TruncationNote] report the rest

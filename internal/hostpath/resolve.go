@@ -31,6 +31,28 @@ var ErrEmptyPath = errors.New("location: path is empty")
 // returned under.
 var ErrInvalidUTF8Path = errors.New("location: path is not valid UTF-8")
 
+// UTF8Error is [Resolve]'s refusal of a path that is not valid UTF-8, or of
+// one that resolves to a host path that is not. It quotes each path, where an
+// *fs.PathError writes the invalid bytes bare, and it matches
+// [ErrInvalidUTF8Path].
+type UTF8Error struct {
+	Path string // the path Resolve was given
+	Host string // the host path it resolves to, when only that is not UTF-8
+}
+
+func (e *UTF8Error) Error() string { return fmt.Sprintf("resolve %q: %v", e.Path, e.Cause()) }
+
+// Cause is the refusal without the path Resolve was given, for a message that
+// names that path itself.
+func (e *UTF8Error) Cause() error {
+	if e.Host != "" {
+		return fmt.Errorf("%w: it resolves to %q", ErrInvalidUTF8Path, e.Host)
+	}
+	return ErrInvalidUTF8Path
+}
+
+func (e *UTF8Error) Unwrap() error { return ErrInvalidUTF8Path }
+
 // Resolve returns p as the filesystem spells it: absolute, clean,
 // symlink-resolved, each existing component in its on-disk spelling. The
 // result is a host path, not an identity. A path that does not exist resolves
@@ -46,7 +68,7 @@ func Resolve(p string) (string, error) {
 	if err == nil && !utf8.ValidString(host) {
 		// The working directory, a name on disk or a dangling link's target
 		// can hold bytes the typed path does not.
-		return "", fmt.Errorf("%w: %q resolves to %q", ErrInvalidUTF8Path, p, host)
+		return "", &UTF8Error{Path: p, Host: host}
 	}
 	return host, err
 }
@@ -63,7 +85,7 @@ func walkHostPath(p string) (string, error) {
 	// before filepath.Abs, which on Windows would write an invalid byte as
 	// U+FFFD.
 	if !utf8.ValidString(filepath.Clean(p)) {
-		return "", fmt.Errorf("%w: %q", ErrInvalidUTF8Path, p)
+		return "", &UTF8Error{Path: p}
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {

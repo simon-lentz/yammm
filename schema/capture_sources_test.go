@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -26,7 +27,7 @@ func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 
 	var captured schema.Sources
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.Load(t.Context(), p, schema.WithModuleRoot(dir), schema.CaptureSources(&captured), schema.WithWarnings(warn))
+		return schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(warn))
 	})
 	if !s.IsZero() || (diagtest.Err(res) == nil) {
 		t.Fatalf("the fixture loaded: schema %v, result %v", s, res)
@@ -81,7 +82,7 @@ func TestCaptureSources_AnUnreadableEntryLeavesThisLoadsEmptyRegistry(t *testing
 			captureOneSource(t, dir, &captured)
 
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-				return schema.Load(t.Context(), row.entry(t, dir), schema.WithModuleRoot(dir), schema.CaptureSources(&captured), schema.WithWarnings(warn))
+				return schema.Load(t.Context(), row.entry(t, dir), schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(warn))
 			})
 			if !s.IsZero() || !res.HasFatal() {
 				t.Fatalf("the entry loaded: schema %v, result %v", s, res)
@@ -106,7 +107,7 @@ func TestCaptureSources_AnEmptySourcesMapLeavesThisLoadsEmptyRegistry(t *testing
 	captureOneSource(t, dir, &captured)
 
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{}, "main.yammm", schema.CaptureSources(&captured), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{}, "main.yammm", loadopt.CaptureSources[schema.Option](&captured), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 	})
 	if !s.IsZero() || !res.HasFatal() {
 		t.Fatalf("the empty map loaded: schema %v, result %v", s, res)
@@ -138,7 +139,7 @@ func TestCaptureSources_LoadStringCapturesTheString(t *testing.T) {
 			t.Parallel()
 
 			var captured schema.Sources
-			s, err := schema.LoadString(t.Context(), row.source, "main.yammm", schema.CaptureSources(&captured))
+			s, err := schema.LoadString(t.Context(), row.source, "main.yammm", loadopt.CaptureSources[schema.Option](&captured))
 			if loaded := !s.IsZero() && err == nil; loaded != row.loads {
 				t.Fatalf("schema loaded: %t, result %v; want loaded %t", loaded, err, row.loads)
 			}
@@ -167,7 +168,7 @@ func captureOneSource(t *testing.T, dir string, dst *schema.Sources) {
 		t.Fatal(err)
 	}
 
-	s, res := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), schema.CaptureSources(dst))
+	s, res := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](dst))
 	if s.IsZero() || res != nil {
 		t.Fatalf("the fixture failed to load: %v", res)
 	}
@@ -184,7 +185,7 @@ func TestCaptureSources_NilCapturesNothing(t *testing.T) {
 	p := filepath.Join(dir, "ok.yammm")
 	writeHostPathFile(t, p, "schema \"ok\"\n\ntype T {\n\tid String primary\n}\n")
 
-	s, err := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), schema.CaptureSources(nil))
+	s, err := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option]((*schema.Sources)(nil)))
 	if s.IsZero() || err != nil {
 		t.Fatalf("a load with CaptureSources(nil) failed: %v", err)
 	}

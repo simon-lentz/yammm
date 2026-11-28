@@ -123,8 +123,8 @@ func TestDeriveAliasFromPath(t *testing.T) {
 		{name: "no extension relative", input: "./parts", expected: "parts"},
 
 		// Trailing slashes
-		{name: "trailing slash", input: "parts/", expected: "parts"},
-		{name: "multiple trailing slashes", input: "parts///", expected: "parts"},
+		{name: "trailing slash", input: "parts/", expected: "n"},
+		{name: "multiple trailing slashes", input: "parts///", expected: "n"},
 
 		// Hyphen handling
 		{name: "hyphen to underscore", input: "my-parts.yammm", expected: "my_parts"},

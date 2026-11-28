@@ -70,8 +70,8 @@
 // kernel instead takes the parent of the directory it actually reached, so on
 // Unix this package and the shell can name two different files for one path.
 //
-// The reason is agreement. The schema loader resolves a "../" import through
-// filepath.Join, on the text; an editor resolves the file it is editing through
+// The reason is agreement. The schema loader resolves a "../" import on the
+// text, against the importer's place under the module root; an editor resolves the file it is editing through
 // this package; a data file takes its identity from it too, and the command-line tool
 // evaluates a ".." the same way in every path it reads or writes. One rule for
 // all of them lands them on one file, and a resolver that followed the kernel

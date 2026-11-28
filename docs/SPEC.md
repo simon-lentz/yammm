@@ -382,11 +382,12 @@ import "./common/types" as common   // explicit alias
 
 **Path resolution:**
 
-- Relative paths (`./parts`, `../common`) are resolved against the importing file's directory
+- Relative paths (`./parts`, `../common`) are resolved against the importing file's directory, as text against its place under the root
 - Module-style paths (`internal/common`) are resolved against the module root (see `WithModuleRoot` option)
 - The `.yammm` extension is optional and will be appended if not present
-- Imports must resolve to `.yammm` files, not directories: an empty path, a path of separators alone, and a path whose last segment is `.` or `..`, names no file and draws `E_IMPORT_RESOLVE`. A trailing `/` after a file name is read past
-- The extension is part of the path that is resolved, so a relative path spelling the module root or an ancestor of it, such as `../z` from the root directory `z`, names a file above the root. A load looks among its in-memory sources first, so one that holds that file binds it. A load that then reads the disk draws `E_PATH_ESCAPE`, and a `WithSourcesOnly` load draws `E_IMPORT_RESOLVE`
+- Imports must resolve to `.yammm` files, not directories: an empty path, a path that ends in `/`, and a path whose last segment is `.` or `..`, names no file and draws `E_IMPORT_RESOLVE`
+- An import path spells each element as the disk spells it, whether or not the load has a module root. A filesystem that ignores case or Unicode normalization finds a file under more than one spelling, and an import whose text spells an element otherwise, such as `./Common` for `common.yammm`, draws `E_IMPORT_RESOLVE` naming the disk's spelling: the entry that matches the element under Unicode's canonical caseless match, so `./SS` for `ß.yammm` names `ß.yammm`. Only the elements the path spells are judged, not the importing file's own directory, and an element in a directory the process may search and not list is not judged, since no listing can be read; under a module root the sandbox refuses such a directory first
+- A path that climbs above the root leaves it, even when it comes back in by the root's name: `../z/dep` from the top of the root directory `z` leaves the root, as `os.Root` judges the text. The extension is part of the path that is resolved, so a relative path spelling the module root or an ancestor of it, such as `../z` from the root directory `z`, names a file above the root too. The import draws `E_PATH_ESCAPE`, whether or not the load holds a source at that path, with or without `WithSourcesOnly`, and under a synthetic root as under a module root
 
 **The module root:** A directory is a module root when it holds a `yammm.mod` marker file. The loader resolves a schema's root in this order: the root the caller supplied (`WithModuleRoot`, or the `--module-root` flag), then the directory of the nearest ancestor holding a `yammm.mod`, then the schema file's own directory. The editor inserts its workspace folder between the second and the third.
 
@@ -394,13 +395,13 @@ In this version the marker file must be empty or hold only comment lines, where 
 
 The nearest marker wins, so a nested marker deliberately narrows a sub-module's root. The walk runs on the canonical (symlink-resolved) ancestor chain: a marker reachable only through a symlinked spelling of the path is not consulted. Under an explicit root no marker is read at all.
 
-**Size:** A schema source — the entry file or an import — is read up to 16 MiB; a larger file is refused before it is parsed.
+**Size:** A schema file a load reads — the entry file or an import — holds at most 16 MiB (16777216 bytes). A file of exactly that size loads. A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity: with no position for the entry, and at the import declaration for an import. Text a caller hands to `LoadString` or `LoadSourcesWithEntry` is not held to the bound.
 
-**Security:** A load that reads imports from disk sandboxes their paths using `os.Root` to prevent path traversal attacks: `os.Root` resolves every component, a symlink's target included, against an open handle on the module root and rejects a path that would leave it. The module root is that sandbox's boundary, so committing a `yammm.mod` grants the loader read access to that directory's whole subtree for imports — which is what makes a repository-relative import resolve. A load under `schema.WithSyntheticRoot` reads no disk: every import is looked up among the sources the caller passed, with or without `WithSourcesOnly`, and a relative import resolves against the importing source's key as text, so one that climbs above the root keeps its `..` rather than being rejected.
+**Security:** A load that reads imports from disk sandboxes their paths using `os.Root` to prevent path traversal attacks: `os.Root` resolves every component, a symlink's target included, against an open handle on the module root and rejects a path that would leave it. The sandbox judges an import path before anything else answers for it, so a path that leaves the root is `E_PATH_ESCAPE` whether the file it reaches is on disk or is an in-memory source of the load. The module root is that sandbox's boundary, so committing a `yammm.mod` grants the loader read access to that directory's whole subtree for imports — which is what makes a repository-relative import resolve. A load under `schema.WithSyntheticRoot` reads no disk: an import is looked up only among the sources the caller passed, with or without `WithSourcesOnly`, and a relative import resolves against the importing source's key as text. The synthetic root bounds imports as a module root does, judged on the key's text before any lookup: an import whose key begins with `/` or climbs above the root is `E_PATH_ESCAPE`. A source key may climb above it.
 
-**Default alias derivation:** When no explicit `as` clause is provided, the alias is derived from the last path segment:
+**Default alias derivation:** When no explicit `as` clause is provided, the alias is derived from the last path segment. A path that names no file derives no alias: its import draws its own `E_IMPORT_RESOLVE` and no duplicate-alias report.
 
-- Strip trailing slashes and `.yammm` extension
+- Strip the `.yammm` extension
 - Replace non-alphanumeric/underscore characters with underscore (e.g., `address-types` becomes `address_types`)
 - If the first character is not a letter, `n` is prepended to produce a valid identifier (e.g., `3rdparty` becomes `n3rdparty`, `_internal` becomes `n_internal`)
 
@@ -817,6 +818,8 @@ EnumT = "Enum" "[" STRING "," STRING { "," STRING } [ "," ] "]" .
 ```
 
 At least two options must be provided, and they must be distinct and non-empty. The count is of the values written, and an empty or repeated value is refused at the value, so `Enum["a", "a"]` and `Enum["a", ""]` are each refused with one diagnostic, at the second value, and `Enum["a"]` is refused for its count.
+
+Options are compared by their bytes, as a Go map key is, with no case folding and no Unicode normalization. So `Enum["a", "A"]` holds two options, and so does an `Enum` of `"é"` written once precomposed and once decomposed. A value matches an option only when its bytes are the option's.
 
 Examples:
 
@@ -1808,15 +1811,15 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 **Schema** — schema compilation errors:
 
 - `E_DUPLICATE_TYPE` — a schema declares one name more than once: two types, two data types, or a type and a data type, which share one namespace. The issue stands at each later declaration and names the first
-- `E_DUPLICATE_SCHEMA` — two schemas in one load declare one name. A schema whose load reported an error takes no name and draws no such report
+- `E_DUPLICATE_SCHEMA` — two schemas in one load declare one name. The second is judged once its imports are loaded and before it is completed, so it draws the report whatever else it draws. A schema whose load reported an error takes no name
 - `E_INHERIT_CYCLE` — circular inheritance chain
 - `E_INVALID_SUPERTYPE` — an `extends` clause names a type of a kind the subtype may not extend: a supertype is abstract or of the subtype's own kind
 - `E_UNKNOWN_TYPE` — unresolvable type reference
 - `E_DUPLICATE_PROPERTY`, `E_UNKNOWN_PROPERTY` — a property declared twice on one type or an edge property twice on one association, or an invariant reading a member the type it reads neither declares nor inherits
 - `E_DUPLICATE_RELATION`, `E_RELATION_COLLISION` — relation conflicts
 - `E_DUPLICATE_INVARIANT`, `E_INVARIANT_CONFLICT` — an invariant message declared twice on one type, or inherited with two different expressions (a literal with no value matches any literal of its kind)
-- `E_CASE_COLLISION` — two property names of a type, or two edge property names of an association, differ only by case
-- `E_PROPERTY_RELATION_COLLISION` — a property's lower-cased name equals a relation's field name, the relation name in lower case
+- `E_CASE_COLLISION` — two property names of a type, or two edge property names of an association, differ only by case. `encoding/json`, which reads the Go code `gogen` writes, matches a key in a third casing to both members and silently fills one
+- `E_PROPERTY_RELATION_COLLISION` — a property's lower-cased name equals a relation's field name, the relation name in lower case. Where the property's name is all lower case, the Go code `gogen` writes tags both members with that name, and `encoding/json` drops two fields of one tag, so it reads and writes neither; otherwise `encoding/json` matches a key in a third casing to both and silently fills one
 - `E_INVALID_ASSOCIATION_TARGET`, `E_INVALID_COMPOSITION_TARGET` — relation definition errors
 - `E_COMPOSITION_CYCLE` — a cycle of compositions whose every link is required, which no finite instance satisfies
 - `E_INVALID_CONSTRAINT` — constraint definition error
@@ -1828,8 +1831,9 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_PROPERTY_CONFLICT` — a type's own declaration of a property does not narrow an inherited one, or, with none, no inherited declaration narrows every other
 - `E_UPSTREAM_FAIL` — imported schema failed to compile
 - `E_LOAD_IO_FAILURE` — I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code)
+- `E_LOAD_SOURCE_TOO_LARGE` — a schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import
 - `E_LOAD_MODULE_ROOT_MALFORMED` — a `yammm.mod` module-root marker holds content other than comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file
-- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, arity, argument kind or value, duplicate, or inherited-disagreement errors
+- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, a property annotation that begins a line, arity, argument kind or value, duplicate, or inherited-disagreement errors
 - `E_UNKNOWN_ANNOTATION_TARGET`, `E_INVALID_ANNOTATION_TARGET` — annotation target-property errors (unknown reference / ineligible property)
 - `W_ANNOTATION_SHADOWED` — a re-declaration silently drops an inherited property's annotations (warning)
 
@@ -1843,7 +1847,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_IMPORT_CYCLE` — circular import dependency
 - `E_INVALID_ALIAS` — an import with no `as` clause derives a reserved word as its alias from its path, such as `import "./schema"`. A written `as` clause that holds a reserved word is `E_SYNTAX`
 - `E_PATH_ESCAPE` — import path escapes allowed directory
-- `E_IMPORT_NOT_ALLOWED` — imports refused via `WithImportsAllowed(false)`, and by `LoadString`, which takes none
+- `E_IMPORT_NOT_ALLOWED` — imports refused by `LoadString`, which takes none, and by the language server in a Markdown block it analyzes alone
 - `E_DUPLICATE_IMPORT` — the same schema imported multiple times, or two different schemas sharing one alias
 - `E_IMPORT_ALIAS_COLLISION` — an import alias is the name of a type or a data type the schema declares
 
@@ -1916,7 +1920,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - Snapshot files use the `.ys` extension
 - A schema file is UTF-8. It can start with one byte order mark, which the formatter removes; a snapshot file that starts with one is refused (`E_SNAPSHOT_MALFORMED`)
 - One schema per file
-- Import paths are case-sensitive on case-sensitive filesystems
+- An import path spells each element as the disk spells it, case included, on every filesystem (the import rules above state the exceptions)
 - `/` separates an import path's segments on every host, and only a `./` or `../` prefix makes an import relative. An import path holding a backslash is refused: Windows reads a backslash as a separator and every other host as part of a file name, so the path would name a different file on each
 - Canonical formatting is what `yammm fmt` writes (see [API.md](API.md#formatting))
 

@@ -18,6 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -48,8 +49,8 @@ func fatalErr(err, prior error) error {
 }
 
 // issueErr returns the error of a load that stops on one issue before any
-// source is parsed — a malformed module-root marker, today — which its author
-// corrects, rather than the machine-level failure Fatal marks.
+// source is parsed — a malformed module-root marker or an entry file over the
+// size bound — which its author corrects, rather than the machine-level failure Fatal marks.
 func issueErr(issue diag.Issue) error {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(issue)
@@ -60,32 +61,63 @@ func issueErr(issue diag.Issue) error {
 // This uses kernel-level file access controls rather than string-based
 // path validation, eliminating TOCTOU race conditions.
 type rootLoader struct {
-	root     *os.Root
-	rootPath string // Canonical absolute path for SourceID construction
+	root *os.Root
+	// absent is the kernel's answer for a module root that is not on disk, and
+	// nil for a root that is. An absent root holds no file and no link, so a
+	// path under it is judged on its text.
+	absent error
+	// spell judges an import's spelling against the directories under the root.
+	spell spellings
 }
 
 // newRootLoader creates a rootLoader for sandboxed import file access. It
 // refuses a root that is not a directory before opening it: os.OpenRoot opens
 // a FIFO without O_NONBLOCK, which blocks until a writer attaches.
+//
+// Every error is an *fs.PathError naming moduleRoot, which [rootCause] takes
+// off for a message that names the root itself.
 func newRootLoader(moduleRoot string) (*rootLoader, error) {
 	info, err := os.Stat(moduleRoot)
 	if err == nil && !info.IsDir() {
-		err = hostpath.ErrNotDirectory
+		err = &fs.PathError{Op: "open", Path: moduleRoot, Err: hostpath.ErrNotDirectory}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open module root %q: %w", moduleRoot, err)
+		return nil, err
 	}
 	root, err := os.OpenRoot(moduleRoot)
 	if err != nil {
-		return nil, fmt.Errorf("open module root %q: %w", moduleRoot, err)
+		return nil, err //nolint:wrapcheck // a path error naming the root, which the caller names once
 	}
-	// Get the canonical path for consistent SourceID construction
-	canonicalRoot, err := hostpath.Resolve(moduleRoot)
-	if err != nil {
-		_ = root.Close() // best-effort cleanup; primary error is canonicalization failure
-		return nil, fmt.Errorf("canonicalize module root %q: %w", moduleRoot, err)
+	return &rootLoader{root: root, spell: spellings{open: root.Open}}, nil
+}
+
+// judge asks the sandbox about one import candidate before anything answers
+// for it, and reports whether a file is there. A path the walk refuses, a link
+// on the way included, is a [pathEscapeError]. "Nothing is there" passes, since
+// an in-memory source need not be on disk, and any other answer is the one
+// [rootLoader.handleOpenError] classifies. Under an absent root
+// [filepath.IsLocal] judges the text: a path that is absolute or climbs above
+// the root leaves it, as os.Root refuses such a path on disk.
+func (rl *rootLoader) judge(candidate string) (onDisk bool, err error) {
+	if rl.absent != nil {
+		if !filepath.IsLocal(candidate) {
+			return false, &pathEscapeError{path: candidate}
+		}
+		return false, nil
 	}
-	return &rootLoader{root: root, rootPath: canonicalRoot}, nil
+	// Stat and not Lstat: a link at the leaf is followed, so one that leaves
+	// the root is refused here as the open would refuse it.
+	clean := filepath.Clean(candidate)
+	_, err = rl.root.Stat(clean)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist) && !errors.Is(hostpath.ClassifyIn(rl.root, clean, err), hostpath.ErrNotDirectory):
+		// Windows answers a path under a regular file as missing, so a miss
+		// is judged by the first element above it that exists, as an open is.
+		return false, nil
+	}
+	return false, rl.handleOpenError(err, candidate)
 }
 
 // openFile opens a regular file relative to the module root with sandboxed
@@ -122,16 +154,75 @@ func readAtMost(r io.Reader, limit int64) (content []byte, tooLong bool, err err
 }
 
 // readSource reads one schema source up to maxSchemaSourceBytes, naming what
-// it read in any error.
+// it read in any error. A longer source is a [sourceTooLargeError], and the
+// read stops at the bound.
 func readSource(r io.Reader, what string) ([]byte, error) {
 	content, tooLong, err := readAtMost(r, maxSchemaSourceBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	if tooLong {
-		return nil, fmt.Errorf("%s is larger than %d bytes, the most a schema source may hold", what, maxSchemaSourceBytes)
+		return nil, &sourceTooLargeError{what: what}
 	}
 	return content, nil
+}
+
+// sourceTooLargeError is a schema file over maxSchemaSourceBytes: the schema's
+// to correct, so a load reports it as an Error, E_LOAD_SOURCE_TOO_LARGE, and
+// not as a failure of the filesystem.
+type sourceTooLargeError struct{ what string }
+
+func (e *sourceTooLargeError) Error() string {
+	return fmt.Sprintf("%s is larger than %d bytes, the most a schema source may hold", e.what, maxSchemaSourceBytes)
+}
+
+// sourceTooLargeIssue builds E_LOAD_SOURCE_TOO_LARGE for err, at imp's
+// declaration when an import is too large and with no span for the entry.
+func sourceTooLargeIssue(err *sourceTooLargeError, imp *importDecl) diag.Issue {
+	b := diag.NewIssue(diag.Error, diag.E_LOAD_SOURCE_TOO_LARGE, err.Error())
+	if imp != nil {
+		b = declarationDetails(b, imp)
+	}
+	return b.Build()
+}
+
+// moduleRootRefusal refuses root, as the caller spelled it, naming it once.
+func moduleRootRefusal(root string, err error) error {
+	return fmt.Errorf("invalid module root %q: %w", root, rootCause(err))
+}
+
+// rootCause returns err without the path a path error or a UTF-8 refusal
+// names, so a message that names the module root names it once.
+func rootCause(err error) error {
+	if ue, ok := errors.AsType[*hostpath.UTF8Error](err); ok {
+		return ue.Cause() //nolint:wrapcheck // the refusal without its path, which the caller names
+	}
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return err
+}
+
+// importReadError is a failed read of an import that the filesystem answered,
+// not one whose path names nothing: [loader.reportFindFailure] reports it as a Fatal
+// E_LOAD_IO_FAILURE at the declaration, as a failed read of the entry is.
+type importReadError struct{ err error }
+
+func (e *importReadError) Error() string { return e.err.Error() }
+func (e *importReadError) Unwrap() error { return e.err }
+
+// rootOpenError is a module root that could not be opened, which fails every
+// import that needs it. [loader.reportFindFailure] reports it once, as a Fatal
+// E_LOAD_IO_FAILURE at the first such import.
+type rootOpenError struct{ err error }
+
+func (e *rootOpenError) Error() string { return e.err.Error() }
+func (e *rootOpenError) Unwrap() error { return e.err }
+
+// readFailureIssue builds the Fatal E_LOAD_IO_FAILURE of an import the
+// filesystem could not read, at its declaration.
+func readFailureIssue(message string, imp *importDecl) diag.Issue {
+	return declarationDetails(diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, message), imp).Build()
 }
 
 // readSourceFile opens and reads the schema file path names within the source
@@ -159,27 +250,139 @@ func readSourceFile(path string) ([]byte, error) {
 	return readSource(f, fmt.Sprintf("schema %q", path))
 }
 
-// readFile reads a file relative to the module root with sandboxed access,
-// returning its content and the path under the root it was read from.
-// Returns a [pathEscapeError] if the path would escape the module root.
-func (rl *rootLoader) readFile(relativePath string) ([]byte, string, error) {
+// spellings judges an import's text against the entry names its directories
+// hold, reading each directory once a load, through the sandbox under a module
+// root and by its host path under none. A case-insensitive or normalizing
+// filesystem finds a file for more than one spelling, and a load would then key
+// one file under two names, so each element the import spells must be the
+// disk's entry byte for byte. Listing is the only check that judges a link's
+// own name: a resolver of the whole path answers with its target's.
+type spellings struct {
+	open  func(dir string) (*os.File, error)
+	names map[string][]string
+}
+
+// check refuses candidate, a file on disk that importPath resolved to, when an
+// element importPath spells is not its directory's entry byte for byte. Only
+// those elements are judged: the importer's own directory is not the import's
+// to spell. The refusal names the entry that matches the element caselessly
+// ([caselessKey]), and no entry when none does. A directory the process may
+// search and not list leaves its elements unjudged; under a module root the
+// sandbox's walk refuses such a directory first.
+func (sp *spellings) check(candidate, importPath string) error {
+	var elems [][2]string // directory, element; nearest the root first
+	p := filepath.Clean(candidate)
+	for range namedElements(importPath) {
+		elems = append(elems, [2]string{filepath.Dir(p), filepath.Base(p)})
+		p = filepath.Dir(p)
+	}
+	for _, de := range slices.Backward(elems) {
+		dir, elem := de[0], de[1]
+		names, err := sp.dirNames(dir)
+		switch {
+		case errors.Is(err, fs.ErrPermission):
+			// No listing gives this element's spelling; the elements below it
+			// sit in directories of their own, which may be listed.
+			continue
+		case err != nil:
+			return &importReadError{err: err}
+		}
+		if _, found := slices.BinarySearch(names, elem); found {
+			continue
+		}
+		fold := cases.Fold()
+		key := caselessKey(fold, elem)
+		for _, name := range names {
+			if caselessKey(fold, name) == key {
+				typed, disk := quotePair(elem, name)
+				return fmt.Errorf("it spells %s, which the disk spells %s", typed, disk)
+			}
+		}
+		return fmt.Errorf("it spells %q, which its directory holds under no entry of that name", elem)
+	}
+	return nil
+}
+
+// caselessKey is s under Unicode's canonical caseless match (D145): full case
+// folding between two canonical decompositions. A filesystem that folds fully,
+// as APFS does, finds ß.yammm for SS.yammm and ﬀ.yammm for ff.yammm, which a
+// simple fold does not match.
+func caselessKey(fold cases.Caser, s string) string {
+	return norm.NFD.String(fold.String(norm.NFD.String(s)))
+}
+
+// quotePair quotes two names, each escaped to ASCII when they differ only in
+// normalization form, which plain quotes print alike.
+func quotePair(a, b string) (string, string) {
+	if norm.NFC.String(a) == norm.NFC.String(b) {
+		return strconv.QuoteToASCII(a), strconv.QuoteToASCII(b)
+	}
+	return strconv.Quote(a), strconv.Quote(b)
+}
+
+// namedElements counts the elements importPath spells by name: those of its
+// cleaned text but a leading "..", which climbs from the importer's directory.
+func namedElements(importPath string) int {
+	n := 0
+	for elem := range strings.SplitSeq(path.Clean(importPath), "/") {
+		if elem != ".." && elem != "." {
+			n++
+		}
+	}
+	return n
+}
+
+// dirNames returns the sorted entry names of dir, reading each directory once.
+func (sp *spellings) dirNames(dir string) ([]string, error) {
+	if names, ok := sp.names[dir]; ok {
+		return names, nil
+	}
+	f, err := sp.open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list directory %q: %w", dir, err)
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	if err != nil {
+		return nil, fmt.Errorf("list directory %q: %w", dir, err)
+	}
+	slices.Sort(names)
+	if sp.names == nil {
+		sp.names = map[string][]string{}
+	}
+	sp.names[dir] = names
+	return names, nil
+}
+
+// readFile reads a file relative to the module root with sandboxed access.
+// A path that escapes the root is a [pathEscapeError], one that names nothing a
+// plain error, a file over the bound a [sourceTooLargeError], and every other
+// failure an [importReadError].
+func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	f, err := rl.openFile(relativePath)
 	if err != nil {
 		if errors.Is(err, hostpath.ErrNotRegularFile) {
-			return nil, "", fmt.Errorf("import %q is not a regular file", relativePath)
+			return nil, &importReadError{err: fmt.Errorf("import %q is not a regular file", relativePath)}
 		}
-		return nil, "", err
+		return nil, err
 	}
 	defer f.Close()
 
 	content, err := readSource(f, fmt.Sprintf("import %q", relativePath))
-	if err != nil {
-		return nil, "", err
+	if err == nil {
+		return content, nil
 	}
-	return content, filepath.Join(rl.rootPath, filepath.Clean(relativePath)), nil
+	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
+		return nil, tooLarge
+	}
+	return nil, &importReadError{err: err}
 }
 
-// handleOpenError converts os.Root errors to appropriate domain errors.
+// handleOpenError converts os.Root errors to appropriate domain errors. A path
+// that names nothing is the schema's to correct: a missing file, or an element
+// the path needs as a directory that is not one (ENOTDIR, and
+// [hostpath.ErrNotDirectory] on every host). Any other answer is the
+// filesystem's, an [importReadError].
 func (rl *rootLoader) handleOpenError(err error, requestedPath string) error {
 	// os.Root returns "path escapes from parent" when path tries to escape the root.
 	// We check for both fs.ErrInvalid and the specific error message.
@@ -199,14 +402,20 @@ func (rl *rootLoader) handleOpenError(err error, requestedPath string) error {
 	// through the root, so a file in the way reads "not a directory" on every
 	// host: Windows answers it as a missing path.
 	err = hostpath.ClassifyIn(rl.root, filepath.Clean(requestedPath), err)
-	if errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("import file %q not found", requestedPath)
+	case errors.Is(err, hostpath.ErrNotDirectory):
+		return fmt.Errorf("open import file %q: %w", requestedPath, err)
 	}
-	return fmt.Errorf("open import file %q: %w", requestedPath, err)
+	return &importReadError{err: fmt.Errorf("open import file %q: %w", requestedPath, err)}
 }
 
 // Close releases the underlying os.Root handle.
 func (rl *rootLoader) Close() error {
+	if rl.root == nil {
+		return nil
+	}
 	if err := rl.root.Close(); err != nil {
 		return fmt.Errorf("close module root: %w", err)
 	}
@@ -235,8 +444,7 @@ func (e *pathEscapeError) Error() string {
 // failure is a load that could not start or finish — an I/O failure, a
 // cancellation, an internal fault, input a load cannot begin from, or a source
 // whose header cannot be parsed; the package documentation enumerates them.
-// Load takes [WithModuleRoot], [WithImportsAllowed], [CaptureSources] and
-// [WithWarnings].
+// Of the exported options, Load takes [WithModuleRoot] and [WithWarnings].
 func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.Load: nil context")
@@ -256,7 +464,9 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	}
 
 	content, err := readSourceFile(path)
-	if err != nil {
+	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
+		return Schema{}, issueErr(sourceTooLargeIssue(tooLarge, nil))
+	} else if err != nil {
 		return Schema{}, fatalErr(err, nil)
 	}
 
@@ -288,7 +498,7 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 		var err error
 		moduleRoot, err = hostpath.Resolve(moduleRoot)
 		if err != nil {
-			return Schema{}, fatalErr(fmt.Errorf("invalid module root %q: %w", cfg.moduleRoot, err), nil)
+			return Schema{}, fatalErr(moduleRootRefusal(cfg.moduleRoot, err), nil)
 		}
 	}
 
@@ -299,8 +509,12 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	// An explicit root is opened now, not at the first import: a root that can
 	// serve no import would otherwise pass every load that imports nothing.
 	if rootOrigin == diag.ModuleRootExplicit {
-		if err := ldr.ensureRootLoader(); err != nil {
-			return Schema{}, fatalErr(fmt.Errorf("invalid module root %q: %w", cfg.moduleRoot, err), nil)
+		rl, err := ldr.sandbox()
+		if err == nil && rl.absent != nil {
+			err = rl.absent
+		}
+		if err != nil {
+			return Schema{}, fatalErr(moduleRootRefusal(cfg.moduleRoot, err), nil)
 		}
 	}
 
@@ -314,8 +528,8 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 //
 // Imports are not supported when loading from a string.
 // The loader disallows imports for string sources, and LoadString refuses
-// every option that bears on them: [WithImportsAllowed], [WithModuleRoot],
-// [WithSourcesOnly] and [WithSyntheticRoot].
+// every exported option that bears on them: [WithModuleRoot], [WithSourcesOnly] and
+// [WithSyntheticRoot].
 // The rejection (a single E_IMPORT_NOT_ALLOWED at the first import
 // declaration the parser keeps, which drops one with a reserved alias) does not end the analysis: it
 // continues with the rejected aliases deferred as a failed import's is, and
@@ -327,7 +541,7 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 // Fatal failure is a load that could not start or finish — an I/O failure, a
 // cancellation, an internal fault, input a load cannot begin from, or a source
 // whose header cannot be parsed; the package documentation enumerates them.
-// LoadString takes [CaptureSources] and [WithWarnings].
+// Of the exported options, LoadString takes [WithWarnings].
 func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadString: nil context")
@@ -403,7 +617,7 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 	if moduleRoot != "" {
 		canonical, err := hostpath.Resolve(moduleRoot)
 		if err != nil {
-			return Schema{}, fatalErr(fmt.Errorf("invalid module root %q: %w", moduleRoot, err), nil)
+			return Schema{}, fatalErr(moduleRootRefusal(moduleRoot, err), nil)
 		}
 		moduleRoot = canonical
 	}
@@ -429,7 +643,7 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 		content := sources[path]
 		sourceID, hostPath, err := ldr.inMemorySource(path)
 		if err != nil {
-			return Schema{}, fatalErr(fmt.Errorf("invalid path %q: %w", path, err), nil)
+			return Schema{}, fatalErr(err, nil)
 		}
 		if other, dup := keyOf[sourceID]; dup {
 			return Schema{}, fatalErr(fmt.Errorf("source keys %q and %q name one source, %s", other, path, sourceID), nil)
@@ -505,7 +719,10 @@ type loader struct {
 	moduleRoot      string
 	rootOrigin      string      // where moduleRoot came from; one of diag's ModuleRoot* origin values
 	syntheticRoot   string      // normalized WithSyntheticRoot value; empty for every other load
-	rootLoader      *rootLoader // sandboxed file access for imports (nil if no moduleRoot)
+	rootLoader      *rootLoader // sandboxed file access for imports, opened at the first import
+	rootErr         error       // the module root's open failure, met by every later import
+	rootReported    bool        // whether rootErr has been reported
+	hostSpell       spellings   // the spelling check of a load with no root, by host path
 	sourceRegistry  *source.Registry
 	collector       *diag.Collector
 	disallowImports bool
@@ -547,6 +764,7 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 		failedCompiles:  make(map[location.SourceID]struct{}),
 		hostPaths:       make(map[location.SourceID]string),
 		resolved:        make(map[string]resolvedSource),
+		hostSpell:       spellings{open: os.Open},
 	}
 }
 
@@ -558,21 +776,24 @@ func (l *loader) hasImportRoot() bool {
 	return l.moduleRoot != "" || l.syntheticRoot != ""
 }
 
-// ensureRootLoader creates the rootLoader if not already created.
-// This is called lazily when imports are loaded from the filesystem.
-func (l *loader) ensureRootLoader() error {
-	if l.rootLoader != nil {
-		return nil
+// sandbox returns the module root's sandbox, opening it at the first call and
+// remembering the outcome. A root that is not on disk is a sandbox that holds
+// nothing, in which every path names nothing; any other root that cannot be
+// opened is an error every later call returns. Callers hold a non-empty
+// moduleRoot.
+func (l *loader) sandbox() (*rootLoader, error) {
+	if l.rootLoader == nil && l.rootErr == nil {
+		rl, err := newRootLoader(l.moduleRoot)
+		switch {
+		case err == nil:
+			l.rootLoader = rl
+		case errors.Is(err, fs.ErrNotExist):
+			l.rootLoader = &rootLoader{absent: err}
+		default:
+			l.rootErr = err
+		}
 	}
-	if l.moduleRoot == "" {
-		return nil // No module root means no sandboxing needed
-	}
-	rl, err := newRootLoader(l.moduleRoot)
-	if err != nil {
-		return err
-	}
-	l.rootLoader = rl
-	return nil
+	return l.rootLoader, l.rootErr
 }
 
 // Close releases any resources held by the loader.
@@ -672,6 +893,15 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 		return Schema{}, err // propagate cancellation
 	}
 
+	// A load holds one schema per name, so an import closure does too. The
+	// name is judged before completion, so two schemas of one name never meet
+	// in one completion and the duplicate is reported whatever completion would
+	// find. A schema that failed takes no name.
+	if prior, taken := l.schemaByName[m.Name]; taken {
+		l.collector.Collect(duplicateSchemaIssue(m.Name, m.Span, prior))
+		return Schema{}, nil
+	}
+
 	// Build the completion map from the loader's bindings: a successful import
 	// carries its resolved SourceID; a failed one becomes a deferred entry,
 	// telling the completer "the loader saw and reported this alias" so
@@ -708,13 +938,6 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 		return Schema{}, nil
 	}
 
-	// A load holds one schema per name, so an import closure does too. A schema
-	// already failed takes no name, so it draws no report of one.
-	if prior, taken := l.schemaByName[s.Name()]; taken {
-		l.collector.Collect(duplicateSchemaIssue(s, prior))
-		return Schema{}, nil
-	}
-
 	// Attach sources for diagnostics rendering and record the load's
 	// module root (the basis for gogen's embedded source keys).
 	//
@@ -738,14 +961,14 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 	return s, nil
 }
 
-// duplicateSchemaIssue reports s, at its declaration, as a second schema of the
-// name prior declares.
-func duplicateSchemaIssue(s, prior Schema) diag.Issue {
+// duplicateSchemaIssue reports the schema declared at span as a second schema
+// of the name prior declares.
+func duplicateSchemaIssue(name string, span location.Span, prior Schema) diag.Issue {
 	return diag.NewIssue(diag.Error, diag.E_DUPLICATE_SCHEMA,
 		fmt.Sprintf("schema name %q is already declared by %s; a load holds one schema per name",
-			s.Name(), prior.SourceID())).
-		WithSpan(s.Span()).
-		WithDetail(diag.DetailKeySchemaName, s.Name()).
+			name, prior.SourceID())).
+		WithSpan(span).
+		WithDetail(diag.DetailKeySchemaName, name).
 		WithRelated(diag.RelatedInfo{
 			Span:    prior.Span(),
 			Message: fmt.Sprintf("%q is declared here", prior.Name()),
@@ -841,6 +1064,10 @@ func (l *loader) aliasBound(alias string) bool {
 // inert and surfacing to the completer as a deferred entry. A compile failure,
 // which does have a resolved SourceID, uses [loader.reportFailedCompile].
 func (l *loader) markImportFailed(imp *importDecl) {
+	if imp.unnamed() {
+		// Nothing can refer to it, so it takes no alias's slot.
+		return
+	}
 	l.imports[imp.Alias] = importBinding{decl: imp, failed: true}
 }
 
@@ -977,22 +1204,13 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 		return nil
 	}
 
-	// Read the import using rootLoader (sandboxed) or in-memory sources
-	content, importSourceID, err := l.readImportFile(relativePath)
+	content, importSourceID, bound, err := l.findImport(source.ImportFileName(relativePath), imp)
 	if err != nil {
-		root, origin := l.loaderRoot()
-		if _, ok := errors.AsType[*pathEscapeError](err); ok { //nolint:errcheck // type check only, value unused
-			l.collector.Collect(pathEscapeIssue(root, origin, imp))
-			l.markImportFailed(imp)
-			return nil
-		}
-		l.collector.Collect(importResolveIssue(root, origin,
-			fmt.Sprintf("cannot read import %q: %v", imp.Path, err), imp))
+		l.reportFindFailure(imp, err)
 		l.markImportFailed(imp)
 		return nil
 	}
-
-	if l.bindIfKnown(imp, importSourceID) {
+	if bound {
 		return nil
 	}
 
@@ -1053,23 +1271,22 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 		if !ok {
 			return "", fmt.Errorf("%w: %s", errNoHostPath, sourceID)
 		}
-		sourceDir := filepath.Dir(importer)
-
-		// The target is the file with its extension, so a path spelling an
-		// ancestor of the root names that ancestor's sibling file and escapes.
-		targetPath := source.ImportFileName(filepath.Join(sourceDir, importPath))
-
-		// Make it relative to module root
+		// Under a module root the path resolves as text against the importer's
+		// place under the root, as under a synthetic root, so a path that climbs
+		// above the root and comes back in by the root's name still leaves it,
+		// and the sandbox refuses it. The target is the file with its extension,
+		// so a path spelling an ancestor of the root names that ancestor's
+		// sibling file and escapes.
 		if l.moduleRoot != "" {
-			rel, err := filepath.Rel(l.moduleRoot, targetPath)
+			place, err := filepath.Rel(l.moduleRoot, importer)
 			if err != nil {
 				return "", fmt.Errorf("compute relative path: %w", err)
 			}
-			return rel, nil
+			return filepath.FromSlash(source.ImportKeyText(filepath.ToSlash(place), importPath)), nil
 		}
 
 		// No module root - return absolute path for legacy compatibility
-		return targetPath, nil
+		return source.ImportFileName(filepath.Join(filepath.Dir(importer), importPath)), nil
 	}
 
 	// Module-style import (just a path like "common/types"). A synthetic root
@@ -1078,8 +1295,7 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 		return "", errors.New("module-style imports require a module root")
 	}
 
-	// Separators after a file name are read past, as the relative arm's join does.
-	return strings.TrimRight(importPath, "/"), nil
+	return importPath, nil
 }
 
 // syntheticKey returns the key a synthetic-root load registered id under: its
@@ -1091,49 +1307,110 @@ func (l *loader) syntheticKey(id location.SourceID) (string, bool) {
 	return strings.CutPrefix(id.String(), l.syntheticRoot+"/")
 }
 
-// readImportFile reads an import file from the in-memory sources, else through
-// the sandboxed rootLoader. Every read it makes is bounded and non-blocking;
-// there is no unsandboxed fallback.
-func (l *loader) readImportFile(relativePath string) ([]byte, location.SourceID, error) {
-	name := source.ImportFileName(relativePath)
-
-	// First check the content this load already holds; the derivation matches
-	// pre-registration's.
-	if testID, err := l.inMemorySourceID(name); err == nil {
-		if content, ok := l.sourceContent[testID]; ok {
-			return content, testID, nil
+// findImport finds the source the import candidate names, in one order
+// whatever the load holds. Under a module root the sandbox judges the candidate
+// first, so a path it refuses is refused whatever the load holds for it. Only
+// then is the candidate's identity derived, once, and asked of each table in
+// turn: a schema still loading, failed or compiled (bound reports that
+// [loader.bindIfKnown] handled imp), content the load holds, and last the file
+// under the root, read through the sandbox. A load with no module root has no
+// sandbox and reads no file. Every read is bounded and non-blocking.
+func (l *loader) findImport(candidate string, imp *importDecl) (content []byte, id location.SourceID, bound bool, err error) {
+	var sandbox *rootLoader
+	onDisk := false
+	if l.moduleRoot != "" {
+		if sandbox, err = l.sandbox(); err != nil {
+			return nil, location.SourceID{}, false, &rootOpenError{err: err}
+		}
+		if onDisk, err = sandbox.judge(candidate); err != nil {
+			return nil, location.SourceID{}, false, err
+		}
+		// The identity follows the disk's spelling of a file that is there,
+		// whichever source then binds the import, so the spelling is judged.
+		if onDisk {
+			if err := sandbox.spell.check(candidate, imp.Path); err != nil {
+				return nil, location.SourceID{}, false, err
+			}
+		}
+	} else if l.syntheticRoot == "" && filepath.IsAbs(candidate) {
+		// With no root the import binds only from memory, and its identity
+		// still follows the disk when the file is there.
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			if err := l.hostSpell.check(candidate, imp.Path); err != nil {
+				return nil, location.SourceID{}, false, err
+			}
 		}
 	}
 
-	// Under WithSourcesOnly or a synthetic root the in-memory set is the
-	// whole universe: a miss is an error, never a filesystem read.
-	if l.cfg.sourcesOnly {
-		return nil, location.SourceID{}, errors.New("not among the pre-registered sources")
+	if l.syntheticRoot != "" && source.KeyLeavesRoot(candidate) {
+		// The synthetic root's boundary, judged on the key's text, as a module
+		// root that is not on disk judges a path.
+		return nil, location.SourceID{}, false, &pathEscapeError{path: candidate}
 	}
 
-	// Use rootLoader for sandboxed file access
-	if err := l.ensureRootLoader(); err != nil {
-		return nil, location.SourceID{}, fmt.Errorf("initialize sandboxed loader: %w", err)
+	id, host, idErr := l.inMemorySource(candidate)
+	if idErr == nil {
+		if l.bindIfKnown(imp, id) {
+			return nil, id, true, nil
+		}
+		if content, ok := l.sourceContent[id]; ok {
+			return content, id, false, nil
+		}
 	}
 
-	if l.rootLoader == nil {
-		// No module root is in play, so there is no sandbox to read through and
-		// no tier of the resolution ladder left: the import misses the
-		// in-memory set and has nowhere else to resolve.
-		return nil, location.SourceID{}, errors.New(
+	switch {
+	case l.cfg.sourcesOnly:
+		// The in-memory set is the whole universe: a miss is never a read.
+		return nil, location.SourceID{}, false, errors.New("not among the pre-registered sources")
+	case sandbox == nil:
+		return nil, location.SourceID{}, false, errors.New(
 			"not among the pre-registered sources, and no module root is in play")
+	case sandbox.absent != nil:
+		// A root that is not on disk holds no file, so the path names nothing.
+		return nil, location.SourceID{}, false, fmt.Errorf("import file %q not found: the module root is not on disk", candidate)
+	case !onDisk:
+		return nil, location.SourceID{}, false, fmt.Errorf("import file %q not found", candidate)
+	case idErr != nil:
+		// The file is there and the load cannot name it, as an entry file at
+		// that path fails.
+		return nil, location.SourceID{}, false, &importReadError{err: idErr}
 	}
+	content, err = sandbox.readFile(candidate)
+	if err != nil {
+		return nil, location.SourceID{}, false, err
+	}
+	l.hostPaths[id] = host
+	return content, id, false, nil
+}
 
-	content, path, err := l.rootLoader.readFile(name)
-	if err != nil {
-		return nil, location.SourceID{}, err
+// reportFindFailure collects the issue for imp's failed [loader.findImport]:
+// E_PATH_ESCAPE for a path the sandbox refuses, E_LOAD_SOURCE_TOO_LARGE, a
+// Fatal E_LOAD_IO_FAILURE for a root that cannot be opened (once a load) and
+// for a read the filesystem failed, and E_IMPORT_RESOLVE for a path that names
+// nothing.
+func (l *loader) reportFindFailure(imp *importDecl, err error) {
+	root, origin := l.loaderRoot()
+	if _, ok := errors.AsType[*pathEscapeError](err); ok { //nolint:errcheck // type check only, value unused
+		l.collector.Collect(pathEscapeIssue(root, origin, imp))
+		return
 	}
-	sourceID, hostPath, err := l.resolveSource(path)
-	if err != nil {
-		return nil, location.SourceID{}, fmt.Errorf("create source ID for %q: %w", name, err)
+	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
+		l.collector.Collect(sourceTooLargeIssue(tooLarge, imp))
+		return
 	}
-	l.hostPaths[sourceID] = hostPath
-	return content, sourceID, nil
+	if _, ok := errors.AsType[*rootOpenError](err); ok { //nolint:errcheck // type check only, value unused
+		if !l.rootReported {
+			l.rootReported = true
+			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.moduleRoot, imp.Path, rootCause(err)), imp))
+		}
+		return
+	}
+	if _, ok := errors.AsType[*importReadError](err); ok { //nolint:errcheck // type check only, value unused
+		l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot read import %q: %v", imp.Path, err), imp))
+		return
+	}
+	l.collector.Collect(importResolveIssue(root, origin,
+		fmt.Sprintf("cannot read import %q: %v", imp.Path, err), imp))
 }
 
 // resolvedSource is one resolution of a path: its identity and its spelling
@@ -1152,7 +1429,8 @@ func (l *loader) resolveSource(p string) (location.SourceID, string, error) {
 	}
 	id, host, err := location.ResolveSourcePath(p)
 	if err != nil {
-		return location.SourceID{}, "", fmt.Errorf("resolve %q: %w", p, err)
+		// The refusal names p, the key joined to the root, once.
+		return location.SourceID{}, "", err //nolint:wrapcheck // the refusal names p
 	}
 	l.resolved[p] = resolvedSource{id: id, host: host}
 	return id, host, nil
@@ -1168,8 +1446,7 @@ func (l *loader) resolveSource(p string) (location.SourceID, string, error) {
 // otherwise re-derive a filesystem path from the working directory.
 //
 // Every other key is resolved as a host path, a relative one against the
-// module root. Pre-registration, entry selection, the in-memory lookup in
-// readImportFile and the sandboxed reads in rootLoader.readFile all resolve
+// module root. Pre-registration, entry selection and [loader.findImport] all resolve
 // the same path, so they derive one SourceID for one file however it is spelled.
 func (l *loader) inMemorySourceID(key string) (location.SourceID, error) {
 	id, _, err := l.inMemorySource(key)
@@ -1206,7 +1483,7 @@ func (l *loader) inMemorySource(key string) (location.SourceID, string, error) {
 	}
 	id, host, err := l.resolveSource(hostKey)
 	if err != nil {
-		return location.SourceID{}, "", fmt.Errorf("resolve source key %q: %w", key, err)
+		return location.SourceID{}, "", err
 	}
 	return id, host, nil
 }

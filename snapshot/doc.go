@@ -221,7 +221,7 @@
 //
 // [Unmarshal] and [Verify] take:
 //
-//   - [WithIssueLimit]: maximum failures the error holds (default 100; 0 for unlimited); the walk completes unless the context is cancelled
+//   - [WithIssueLimit]: maximum failures the error holds (default 100; 0 for unlimited); the limit never ends the walk
 //   - [WithIntegrityCheck]: with false, skip SHA-256 integrity verification (useful for debugging)
 //   - [WithRevalidation]: run each root the structural checks left whole, with its composed children, edges and target_missing records, back through the real validator, reported at the given severity
 //   - [WithWarnings]: receive each issue below failure severity as it is found

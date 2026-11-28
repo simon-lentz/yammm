@@ -270,7 +270,10 @@
 // caller, discovered from a yammm.mod marker, a synthetic root, or the entry
 // file's own directory), compared as
 // an identity, with ".." segments when the entry lies outside it. A file entry
-// loaded with no root keys against its own directory. A
+// loaded with no root keys against its own directory, or, when the re-load
+// cannot read every key and import under that directory, against the nearest
+// ancestor under which it can, so that no import climbs above the re-load's
+// root. A
 // [github.com/simon-lentz/yammm/schema.LoadString] source has no root and keys
 // by the base name it was loaded under, split at either separator and written
 // in NFC; a name with no base, such as ".", names no file and is refused.
@@ -393,11 +396,14 @@
 //
 // # Dependencies
 //
-//	schema/gogen  ──imports──▶  schema, location, internal/ident, internal/source
+//	schema/gogen  ──imports──▶  schema, location, internal/hostpath, internal/ident,
+//	                            internal/source
 //
-// gogen imports two core internal packages: internal/ident, for the
-// identifier-casing transform that turns schema names into Go identifiers, and
-// internal/source, for the rule that cleans an embedded source key.
+// gogen imports three core internal packages: internal/ident, for the
+// identifier-casing transform that turns schema names into Go identifiers,
+// internal/source, for the rule that cleans an embedded source key, and
+// internal/hostpath, for the directory above a host path when a load with no
+// root keys its sources.
 // It does not import instance and, unlike neo4j, imports neither graph
 // nor diag. The
 // generated output depends only on the standard library, importing at most

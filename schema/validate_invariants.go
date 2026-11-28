@@ -120,12 +120,33 @@ func instanceOf(t Type) staticType {
 	return staticType{kind: kindInstance, typs: []Type{t}}
 }
 
-// typeName names an instance type as a diagnostic reads it: one type's name,
-// or every alternative's joined by "or".
-func (t staticType) typeName() string {
+// typeRef names ty for the schema being completed, in the forms [TagForm]
+// writes: bare for its own type, "alias.Name" through the first import that
+// binds ty's schema, and "schema#Name" for a type of another schema the load
+// holds. It reads what completion holds, since the schema's imports and
+// closure are wired after completion; a deferred import binds no schema.
+func (c *completer) typeRef(ty Type) string {
+	path := ty.ID().SchemaPath()
+	if path == c.sourceID {
+		return ty.Name()
+	}
+	for _, imp := range c.model.Imports {
+		if c.resolvedImports[imp.Alias].sourceID == path {
+			return imp.Alias + "." + ty.Name()
+		}
+	}
+	if s, ok := c.loaded[path]; ok {
+		return s.Name() + "#" + ty.Name()
+	}
+	return ty.Name()
+}
+
+// typeNames names an instance type as a diagnostic reads it: one type's
+// [completer.typeRef], or every alternative's joined by "or".
+func (c *completer) typeNames(t staticType) string {
 	names := make([]string, len(t.typs))
 	for i, ty := range t.typs {
-		names[i] = ty.Name()
+		names[i] = c.typeRef(ty)
 	}
 	return strings.Join(names, " or ")
 }
@@ -133,8 +154,6 @@ func (t staticType) typeName() string {
 // unionTypes is the set of both operands' types, deduplicated and ordered by
 // schema name, then type name, so a union built in either order is one value
 // and its rendering does not move with where the schema files were loaded from.
-// The source path decides only between two schemas of one name: invariants are
-// checked before a load refuses the second of them.
 func unionTypes(a, b []Type) []Type {
 	out := make([]Type, 0, len(a)+len(b))
 	out = append(out, a...)
@@ -147,7 +166,6 @@ func unionTypes(a, b []Type) []Type {
 		return cmp.Or(
 			cmp.Compare(x.SchemaName(), y.SchemaName()),
 			cmp.Compare(x.Name(), y.Name()),
-			cmp.Compare(x.ID().SchemaPath().String(), y.ID().SchemaPath().String()),
 		)
 	})
 	return out
@@ -770,7 +788,7 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 	}
 	c.invariantErrorf(inv, diag.E_INVALID_NAME,
 		"relation %s on type %q is read as %q in invariant %q on type %q: a relation is read by its declared name %s",
-		rel.Name(), t.Name(), name, inv.Name(), owner.Name(), rel.Name())
+		rel.Name(), c.typeRef(t), name, inv.Name(), owner.Name(), rel.Name())
 	return true
 }
 
@@ -858,11 +876,11 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 			if len(recv.typs) == 1 {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q in invariant %q on type %q",
-					name, ty.Name(), inv.Name(), owner.Name())
+					name, c.typeRef(ty), inv.Name(), owner.Name())
 			} else {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q, one of the types the value may be (%s), in invariant %q on type %q",
-					name, ty.Name(), recv.typeName(), inv.Name(), owner.Name())
+					name, c.typeRef(ty), c.typeNames(recv), inv.Name(), owner.Name())
 			}
 			return unknownType
 		}
@@ -874,7 +892,7 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 			if _, disjoint := join(a, b); disjoint {
 				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 					"the types the value may be (%s) declare %q with disjoint kinds in invariant %q on type %q",
-					recv.typeName(), name, inv.Name(), owner.Name())
+					c.typeNames(recv), name, inv.Name(), owner.Name())
 				return unknownType
 			}
 		}
@@ -904,7 +922,7 @@ func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, o
 		return scalarType
 	case kindInstance:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"type %q cannot be indexed in invariant %q on type %q", recv.typeName(), inv.Name(), owner.Name())
+			"type %q cannot be indexed in invariant %q on type %q", c.typeNames(recv), inv.Name(), owner.Name())
 	case kindNil:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 			"nil cannot be indexed in invariant %q on type %q", inv.Name(), owner.Name())

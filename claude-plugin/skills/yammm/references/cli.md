@@ -325,9 +325,9 @@ yammm neo4j diff --uri bolt://localhost:7687 schema.yammm
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Success (no errors) |
-| 1 | An error in the input (a validation failure, a constraint violation, a schema `fmt` cannot parse), or drift `neo4j diff` finds |
+| 1 | An error in the input (a validation failure, a constraint violation, a schema `fmt` cannot parse, an import that names no file, a schema file larger than 16 MiB given to a command that loads the schema), or drift `neo4j diff` finds |
 | 2 | Usage error (bad flags, missing or extra arguments, an unknown command or help topic, an empty path operand or path flag, a schema, data or module-root path that is not valid UTF-8 once a `..` in it is evaluated on its text, given to a command that loads the schema; `fmt` opens its operand as given, so such a path it cannot open exits 3; a metadata key or value that is not valid UTF-8; a `--uri` that names no server on its text) |
-| 3 | Runtime error (connection failure, I/O error, a path the filesystem refuses, a `neo4j diff` comparison that could not be verified, a database object `neo4j diff` cannot classify, an internal fault, a failure the command did not classify) |
+| 3 | Runtime error (connection failure, I/O error, a path the filesystem refuses, an imported schema the filesystem cannot read, such as a directory or a file the process may not read, a module root it cannot open, a `neo4j diff` comparison that could not be verified, a database object `neo4j diff` cannot classify, an internal fault, a failure the command did not classify) |
 
 ---
 

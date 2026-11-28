@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"go/build/constraint"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/source"
 
 	"github.com/simon-lentz/yammm/location"
@@ -382,7 +384,7 @@ func (g *generator) emitEdgeStructs() error {
 func (g *generator) emitSerializedModel() error {
 	srcs := g.schema.Sources()
 	ids := srcs.SourceIDs()
-	keys, err := g.embeddedKeys(ids)
+	keys, err := embeddedKeys(g.schema, g.keys, ids)
 	if err != nil {
 		return err
 	}
@@ -432,10 +434,11 @@ func (g *generator) emitUniformSources(entryKey string) {
 	g.buf.WriteString("}\n\n")
 }
 
-// embeddedKeys assigns every source its key; the package doc's Embedded Source
-// section states the rule. A source under two keys, or two sources under one
-// key, is an error naming both, since the re-load reads the store as one map.
-func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID]string, error) {
+// embeddedKeys assigns every source of s its key under root; the package doc's
+// Embedded Source section states the rule. A source under two keys, or two
+// sources under one key, is an error naming both, since the re-load reads the
+// store as one map.
+func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[location.SourceID]string, error) {
 	keys := map[location.SourceID]string{}
 	owners := map[string]location.SourceID{}
 	via := map[location.SourceID]string{}
@@ -446,15 +449,15 @@ func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID
 		keys[id], owners[key], via[id] = key, id, how
 		return nil
 	}
-	entry := g.schema.SourceID()
-	k, err := g.keys.key(entry)
+	entry := s.SourceID()
+	k, err := root.key(entry)
 	if err != nil {
 		return nil, err
 	}
 	if err := assign(entry, k, "the entry"); err != nil {
 		return nil, err
 	}
-	for queue := []schema.Schema{g.schema}; len(queue) > 0; queue = queue[1:] {
+	for queue := []schema.Schema{s}; len(queue) > 0; queue = queue[1:] {
 		sch := queue[0]
 		for imp := range sch.Imports() {
 			target := imp.ResolvedSourceID()
@@ -480,7 +483,7 @@ func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID
 		if _, ok := keys[id]; ok {
 			continue
 		}
-		k, err := g.keys.key(id)
+		k, err := root.key(id)
 		if err != nil {
 			return nil, err
 		}
@@ -499,18 +502,20 @@ type keyRoot struct {
 }
 
 // resolveKeyRoot reads the root from s, or takes a file entry's directory when
-// the load recorded none. A file root is recorded as a host path and is
-// re-derived as an identity, since a host path's bytes can differ from it; an
-// entry's directory is its identity's text cut to the directory and resolved
-// the same way, so a link or a descriptor path in it gets the directory's own
-// identity.
+// the load recorded none ([holdingDirectory]). A file root is recorded as a
+// host path and is re-derived as an identity, since a host path's bytes can
+// differ from it.
 func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 	root := s.ModuleRoot()
 	if root == "" {
 		if !s.SourceID().IsFilePath() {
 			return keyRoot{}, nil
 		}
-		root = filepath.FromSlash(path.Dir(s.SourceID().String()))
+		dir, err := holdingDirectory(s)
+		if err != nil {
+			return keyRoot{}, err
+		}
+		return keyRoot{dir: dir}, nil
 	}
 	if _, err := location.NewSourceID(root); err == nil {
 		return keyRoot{synthetic: root}, nil
@@ -520,6 +525,39 @@ func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 		return keyRoot{}, fmt.Errorf("gogen: module root %q: %w", root, err)
 	}
 	return keyRoot{dir: dir}, nil
+}
+
+// holdingDirectory returns the directory a file entry loaded with no root keys
+// against: the entry's own directory, or the nearest ancestor of it under which
+// the re-load's lookup accepts every key and every import ([embeddedKeys]), so
+// that no import climbs above the root the re-load bounds imports by. Each
+// directory is its identity's text cut and resolved as a host path, so a link
+// or a descriptor path in it gets the directory's own identity. With no such
+// ancestor it is the entry's directory, whose keys then fail as they would.
+func holdingDirectory(s schema.Schema) (location.SourceID, error) {
+	p := filepath.FromSlash(path.Dir(s.SourceID().String()))
+	entryDir, err := location.SourceIDFromPath(p)
+	if err != nil {
+		// The message names p once: a path error's own path is p's resolution.
+		if pe, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pe.Err
+		}
+		return location.SourceID{}, fmt.Errorf("gogen: the entry's directory %q: %w", p, err)
+	}
+	ids := s.Sources().SourceIDs()
+	for dir := entryDir; ; {
+		if _, err := embeddedKeys(s, keyRoot{dir: dir}, ids); err == nil {
+			return dir, nil
+		}
+		up := hostpath.Parent(p)
+		if up == p {
+			return entryDir, nil
+		}
+		if dir, err = location.SourceIDFromPath(up); err != nil {
+			return entryDir, nil //nolint:nilerr // an ancestor with no identity holds nothing; the entry's directory keys as before
+		}
+		p = up
+	}
 }
 
 // key returns id's key under the root, or its base name for a synthetic source

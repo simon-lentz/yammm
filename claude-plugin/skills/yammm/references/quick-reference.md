@@ -8,7 +8,7 @@ Compact syntax overview for `.yammm` schema files. For the full grammar, see `ds
 
 ```text
 schema "name"
-import "./path" as alias         // alias optional, auto-derived from path
+import "./path" as alias         // alias optional, derived from the path's last segment
 type AliasName = BuiltInType     // custom data type alias
 ```
 

@@ -105,10 +105,11 @@ func TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice(t *testing.T) {
 	}
 }
 
-// TestLoad_ASchemaAlreadyFailedDrawsNoDuplicateNameReport holds that only a schema
-// that would otherwise load reports the name it shares with a sibling: one
-// failed by a syntax error or a failed import reports that failure alone.
-func TestLoad_ASchemaAlreadyFailedDrawsNoDuplicateNameReport(t *testing.T) {
+// TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws holds that a schema
+// is judged for the name it shares with a sibling before it completes: one
+// failed by a syntax error or a failed import reports that failure and the
+// name.
+func TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
 		name, second string
@@ -131,8 +132,8 @@ func TestLoad_ASchemaAlreadyFailedDrawsNoDuplicateNameReport(t *testing.T) {
 				t.Fatal("the load succeeded")
 			}
 			counts := codeCounts(res)
-			if counts[diag.E_DUPLICATE_SCHEMA] != 0 || counts[row.own] == 0 || counts[diag.E_UPSTREAM_FAIL] != 1 {
-				t.Errorf("result = %v, want %s and E_UPSTREAM_FAIL and no E_DUPLICATE_SCHEMA", res, row.own)
+			if counts[diag.E_DUPLICATE_SCHEMA] != 1 || counts[row.own] == 0 || counts[diag.E_UPSTREAM_FAIL] != 1 {
+				t.Errorf("result = %v, want %s, one E_DUPLICATE_SCHEMA and E_UPSTREAM_FAIL", res, row.own)
 			}
 		})
 	}

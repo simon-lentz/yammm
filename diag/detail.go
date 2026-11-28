@@ -79,9 +79,10 @@ const (
 	// Used with E_COMMAND_FAILED.
 	DetailKeyExitCode = "exit_code"
 
-	// DetailKeyAlias is the alias an import declares. Used with
-	// E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE and E_UPSTREAM_FAIL raised
-	// at an import declaration, and with E_INTERNAL for an alias the load left
+	// DetailKeyAlias is the alias an import declares, absent for a path that
+	// names no file and has no as clause. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
+	// E_UPSTREAM_FAIL, E_LOAD_SOURCE_TOO_LARGE and E_LOAD_IO_FAILURE raised at an
+	// import declaration, and with E_INTERNAL for an alias the load left
 	// unbound.
 	DetailKeyAlias = "alias"
 

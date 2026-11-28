@@ -72,6 +72,7 @@ var ErrEmptyPath = hostpath.ErrEmptyPath
 // does, and the CLI's source
 // operand check wraps it in its own refusal. A schema load reports it as a Fatal
 // E_LOAD_IO_FAILURE for the entry path, an explicit module root, a LoadString
-// source name and a LoadSourcesWithEntry source key, and an import that resolves to
-// such a path draws E_IMPORT_RESOLVE, so errors.Is cannot match it in a load.
+// source name, a LoadSourcesWithEntry source key, and an import read from disk
+// whose file resolves to such a path, at the import's declaration, so
+// errors.Is cannot match it in a load.
 var ErrInvalidUTF8Path = hostpath.ErrInvalidUTF8Path

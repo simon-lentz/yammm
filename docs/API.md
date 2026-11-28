@@ -95,9 +95,7 @@ Every load takes `schema.Option` values. A load refuses an option it does not ta
 | Option | Taken by | Description |
 | ------ | -------- | ----------- |
 | `WithModuleRoot` | `Load`, `LoadSourcesWithEntry` | Root directory for module-style imports; under these two calls an empty root sets no root. A call that refuses the option refuses an empty root too. It is the first rung of the ladder in [Module root discovery](#module-root-discovery), and under it no `yammm.mod` marker is read at all. `Load` refuses a root that is not a directory it can open with a Fatal `E_LOAD_IO_FAILURE`, whether or not the schema imports anything |
-| `CaptureSources(&dst)` | every load | Store the load's sources in `dst` before the load reads anything, so a caller can render excerpts for a load that fails and returns no schema; a load that fails before it reads anything leaves `dst` holding that load's empty sources |
-| `WithImportsAllowed` | `Load`, `LoadSourcesWithEntry` | Whether import declarations are processed (default `true`); `false` refuses them with `E_IMPORT_NOT_ALLOWED`. `LoadString` rejects every import declaration |
-| `WithSourcesOnly` | `LoadSourcesWithEntry` | With `true`, restrict import resolution to pre-registered in-memory sources — a miss errors instead of reading the filesystem (hermetic loads of embedded sources). It decides where an import is read from, never a source's identity |
+| `WithSourcesOnly` | `LoadSourcesWithEntry` | With `true`, read imports only from the pre-registered in-memory sources: a miss errors instead of reading a file. Under a module root on disk the sandbox still judges each import first, so the root is opened, and an import whose file is on disk is held to the disk's spelling. It decides where an import is read from, never a source's identity |
 | `WithSyntheticRoot` | `LoadSourcesWithEntry`, without `WithModuleRoot` | Give in-memory sources synthetic identities under a root such as `embedded://app`, so type identities do not move with the working directory (see [Synthetic source identities](#synthetic-source-identities)) |
 | `WithWarnings(fn)` | every load | Receive each Warning, Info and Hint the load draws, in the order found, before the load returns; no such issue is in the load's error |
 
@@ -160,6 +158,23 @@ the import-resolution family — `E_IMPORT_RESOLVE`, `E_PATH_ESCAPE`,
 the five origin values `explicit`, `discovered`, `synthetic`, `default` and
 `none`, and states the same provenance in its message for the text renderer.
 
+**A failed import read is classed by its cause.** An import path that names nothing —
+no file, or an element the path needs as a directory that is not one — draws
+`E_IMPORT_RESOLVE`, the schema's to correct. A file the filesystem refuses to
+read, such as a directory or a file the process may not read, draws a Fatal
+`E_LOAD_IO_FAILURE` at the declaration, as the entry's failed read does, and
+the `yammm` command exits 3. A module root on disk that cannot be opened draws
+one Fatal `E_LOAD_IO_FAILURE` for the load: `Load` refuses an explicit root
+before it reads any import, `LoadSourcesWithEntry` refuses a source key that
+does not resolve under a root that is not a directory before any import, and
+otherwise the load draws it at the first import that opens the root, whatever
+the root's origin and whatever source then binds the import. An import whose file is on disk is held to the disk's spelling
+of each element its path spells, whichever source then binds it, save an
+element in a directory the process may search and not list, which no listing
+can judge; under a module root the sandbox refuses such a directory first. The
+load lists each judged directory once, so its cost grows with the entries
+those directories hold.
+
 ### Synthetic source identities
 
 `LoadSourcesWithEntry` derives each source's `SourceID` from the module root and
@@ -179,7 +194,8 @@ A source keyed `a/b/x.yammm` then has the identity `embedded://app/a/b/x.yammm`
 on every machine. The root also stands in for the module root, so module-style
 imports resolve under it. The root names every identity the load mints, so the
 given sources are every source the load reads: an import they do not hold fails
-as not among them, and the load reads no disk, whether or not `WithSourcesOnly`
+as not among them, an import whose key begins with `/` or climbs above the root is
+`E_PATH_ESCAPE` whether or not they hold it, and the load reads no disk, whether or not `WithSourcesOnly`
 is passed.
 
 The option refuses rather than degrades. Each of these is an error:
@@ -196,12 +212,15 @@ The option refuses rather than degrades. Each of these is an error:
 | A source key holding a character that does not print — a control character, a bidi or other format character, a space past ASCII, a line or paragraph separator, a private-use or unassigned code point | Such a character renders as nothing or reorders the text around it, so two identities could read alike. Every synthetic identity the library judges is held to this rule, a `LoadString` name and `location.NewSourceID` among them. `location.NewSourceID` and `gogen.Marshal` return an error wrapping `location.ErrUnprintableSourceID`. A load reports its text, so `errors.Is` cannot match it there. The verdict follows the Unicode tables of the Go toolchain that builds yammm, so a character a later Unicode assigns is refused until that toolchain moves. The ASCII space stays legal in a key |
 
 A relative import (`"./x"`, `"../x"`) resolves against the importing source's
-key, as text: `"../dep"` from `a/b/main.yammm` is `a/dep.yammm`, and one that
-climbs above the root keeps its leading `..`. `gogen.Marshal` keys each source
+key, as text: `"../dep"` from `a/b/main.yammm` is `a/dep.yammm`. The root bounds
+an import as a module root on disk does: one whose key begins with `/` or climbs
+above the root, such as `"../dep"` from `main.yammm`, is `E_PATH_ESCAPE` whatever the sources
+hold, while a source key may climb above it. `gogen.Marshal` keys each source
 it embeds through an import by the loader's own rule, so the re-load asks for
 the key it wrote; the entry and a source nothing imports key from their
-identities. One key rule serves both: it returns a key cleaned, in NFC and with
-a leading `..` kept, or refuses it, and the loader and `gogen.Marshal` both read
+identities. One key rule serves both: it returns a key cleaned and in NFC, or
+refuses it; a source key keeps a leading `..`, and an import that reaches such a
+key is refused. The loader and `gogen.Marshal` both read
 a key through it. A key it returns is a fixed point: the rule returns it unchanged. `Schema.ModuleRoot()` reports the synthetic root — it is the
 root the load resolved imports against — so a schema loaded this way is a
 supported input to `gogen.Marshal`, whose embedded keys are relative to it.
@@ -235,21 +254,29 @@ One load pass reports every *independent* error in the schema and its import
 closure — each exactly once:
 
 - **Import failures accumulate.** Every unresolvable or failed import is
-  reported at its own declaration; one broken import does not hide its
+  reported at its own declaration, save two: a load that takes no imports
+  draws one `E_IMPORT_NOT_ALLOWED` at the first import the parser keeps, and a
+  module root on disk that cannot be opened draws one Fatal for the whole
+  load, at the first import that opens the root or, when the load refuses the
+  root before any import, with no position. One broken import does not hide its
   siblings, and the source's own types and data types are still judged: a
   check of one is withheld only when it reads a reference through the failed
   import, whether the declaration's own, one in a member or a data type it
-  reads, or one in a type's `extends` chain. A shared
+  reads, or one in a type's `extends` chain. A source whose schema name a
+  schema of the load already holds draws `E_DUPLICATE_SCHEMA` and is not
+  judged further. A shared
   broken import in a diamond-shaped graph is compiled once — its own
-  diagnostics appear once, and each importer adds one `E_UPSTREAM_FAIL` at
-  its own declaration.
+  diagnostics appear once, and each import declaration that binds it adds one
+  `E_UPSTREAM_FAIL` at that declaration.
 - **References through a failed import are deferred, not re-blamed.** A failed
-  import reports at its declaration. A later alias of one source draws
+  import reports at its declaration, save one that fails on a module root that
+  cannot be opened: the load reports that root once. A later alias of one source draws
   `E_DUPLICATE_IMPORT` when the failure keeps the source's identity, as a compile
   failure or a cycle does. Beside it, a source that failed to compile draws that
   alias's own `E_UPSTREAM_FAIL`, and a cycle draws no second report. A file the
-  loader cannot read keeps no identity, so two aliases of one
-  missing file each draw `E_IMPORT_RESOLVE`. Every reference reached through such an alias is
+  load cannot find or read keeps no identity, so two aliases of one
+  missing file each draw `E_IMPORT_RESOLVE`, and two of one unreadable file
+  each draw its Fatal `E_LOAD_IO_FAILURE`. Every reference reached through such an alias is
   skipped silently. A qualifier that names
   no declared import at all remains a genuine `E_UNKNOWN_TYPE`.
 - **An alias binds once (keep-first).** The first declaration of an alias
@@ -277,7 +304,7 @@ closure — each exactly once:
   zero `Schema`; completeness changes what the error carries, not the
   contract.
 
-`LoadString` — and any load with `WithImportsAllowed(false)` — rejects import
+`LoadString` rejects import
 declarations with a single `E_IMPORT_NOT_ALLOWED`, save an import whose path
 derives a reserved alias, which the parser drops with `E_INVALID_ALIAS`. The
 rejection does not end the analysis: the rejected aliases are deferred as a
@@ -287,7 +314,7 @@ resolved.
 
 #### Issue limit
 
-As a load runs its error stores at most 100 failures. A Fatal that ends a load from outside its collection, as an I/O failure, a cancellation or a refused input does, joins them past that number; a Fatal raised during collection, such as a header that does not parse or an internal fault, is stored as any failure is. The limit bounds *collection*: once it is reached, every further
+As a load runs its error stores at most 100 failures. A Fatal that ends a load from outside its collection, as the entry's I/O failure, a cancellation or a refused input does, joins them past that number; a Fatal raised during collection, such as a header that does not parse, an import's failed read, a module root an import cannot open or an internal fault, is stored as any failure is. The limit bounds *collection*: once it is reached, every further
 failure is counted in the error's `Result.DroppedCount()` and flagged by its
 `Result.LimitReached()`. A Warning, Info or Hint takes no slot and is never
 dropped: `WithWarnings` receives each one. **The cap retains the most severe
@@ -314,7 +341,7 @@ carries each entry's `limitReached` and `droppedCount` in the entry's
 
 ### One Object Per Source
 
-A load holds one `Schema` per `SourceID`, so every import of one source binds one object, and a diamond holds one compile of the import it shares. A load holds one schema per name: two sources that declare one name are `E_DUPLICATE_SCHEMA`, reported at the second declaration, with `E_UPSTREAM_FAIL` on an import that reaches it. A schema whose load reported an error takes no name and draws no such report. An import that closes a cycle is `E_IMPORT_CYCLE`, on the declaration that closes it.
+A load holds one `Schema` per `SourceID`, so every import of one source binds one object, and a diamond holds one compile of the import it shares. A load holds one schema per name: two sources that declare one name are `E_DUPLICATE_SCHEMA`, reported at the second declaration, with `E_UPSTREAM_FAIL` on an import that reaches it. The second is judged before it is completed, so it draws the report whatever else it draws. A schema whose load reported an error takes no name. An import that closes a cycle is `E_IMPORT_CYCLE`, on the declaration that closes it.
 
 Each `Load` call compiles its own schemas and shares nothing with another, so `==` on two `Schema` or `Type` handles from two loads of one source is false. Compare `TypeID`s, or `schema.StructuralHash`, across loads.
 
@@ -731,7 +758,7 @@ A document a call refuses returns a `*diag.ResultError` holding its failures. `S
 
 | Option | Description |
 | ------ | ----------- |
-| `WithIssueLimit` | Maximum failures the error of `Unmarshal` and `Verify` stores (default 100, the cap `schema.Load` holds; 0 for unlimited). The walk completes unless the context is cancelled, so a completed walk's `DroppedCount` is exact. A warning takes no cap |
+| `WithIssueLimit` | Maximum failures the error of `Unmarshal` and `Verify` stores (default 100, the cap `schema.Load` holds; 0 for unlimited). The limit never ends the walk, so a completed walk's `DroppedCount` is exact. A warning takes no cap |
 | `WithIntegrityCheck` | Whether the integrity hash is verified (default `true`); `false` skips it for debugging hand-edited files, and `UpdateMetadata` then seals under a new hash any body whose shape and text it accepts |
 | `WithRevalidation` | Run each root the reader walks and the structural checks left whole (no check refused its type, its tree, its edges, its unresolved records, or its required and `(one)` associations, no record whose types-table row the reader refused could be its, and no other root the reader walks stands at its address; an edge that names no root does not stop it, unless it stands beside another record under a `(one)` association; no edge draws an issue for its target key, which the root at that address, the refusal of a unit there or the edge's reference issue judges, nor does a `target_missing` record whose target a refused unit stands at or states; a listing that repeats a target no sound root holds alone is left out of the run, the target's own issue standing for the repeat) — composed children, edges, `target_missing` records and invariants included — back through `instance.Validator`, reporting its findings about the data at the given severity (a cancellation or an `E_INTERNAL` keeps its own); `Error` refuses the load, below failure severity each finding goes to `WithWarnings`, and a severity outside `diag.Fatal` to `diag.Hint` panics at the call. An unresolved record no check refused, under an association the schema declares required, draws `W_SNAPSHOT_UNRESOLVED_REQUIRED` |
 | `WithWarnings(fn)` | Receive each Warning, Info and Hint the read draws, which only `WithRevalidation` below failure severity produces: a row's findings when its run ends, on the calling goroutine and before the call returns. None is in the error, and none is capped |
@@ -1421,7 +1448,7 @@ Two schemas' `Region` are `Type_geo__Region` and `Type_common__Region`; `Url` an
 
 ### Imports
 
-gogen handles schemas with `import`s too: the full import closure is flattened into one self-contained package, named by the rule [Names](#names) states. Embedded source keys are the names the re-load registers each source under, never absolute generation-machine paths, so the output of a generator one Go toolchain builds is byte-reproducible across checkouts and CI runners. The entry keys by its path under the load's recorded module root (`Schema.ModuleRoot()` — for a plain `Load` the `WithModuleRoot` value when given, then the directory of the nearest ancestor holding a `yammm.mod` and failing that the entry file's own directory, the canonicalized `WithModuleRoot` root for `LoadSourcesWithEntry`, and the synthetic root under `WithSyntheticRoot`), compared as an identity, so a root spelled with a decomposed character keys as its sources do, and an entry outside the root keys with leading `..` segments. A file entry loaded with no root keys against its own directory. A `LoadString` source has no root and keys by the base name it was loaded under, split at either separator and written in NFC; a name with no base, such as `.`, names no file and is refused. Every imported source keys by the text that imports it, resolved against its importer's key by the loader's own rule — so an import through a symlinked directory (`lib -> real`, `import "lib/dep"`) keys as `lib/dep.yammm`, not by where the link resolves. The module root is therefore an input to the generated bytes alongside the schema, the options, the yammm version and the Go toolchain that builds the generator: committing a `yammm.mod` above a schema moves the keys for an otherwise unchanged generation, and a generator that passes the root explicitly sees no change. `Marshal` refuses two layouts a load accepts, naming the paths, because no store re-loads them: one source imported by two paths under two keys, and two sources taking one key (a relative import through a symlink reads the link target's neighbour on load and the key's text on re-load). It also refuses a key the re-load's rule refuses, a source with no path relative to the root, such as one on another drive, because a key is never a generation-machine path, and a `LoadString` name with no base, which names no file. Before returning, it verifies the store re-loads hermetically through the recipe the generated file prints, under the synthetic root named there.
+gogen handles schemas with `import`s too: the full import closure is flattened into one self-contained package, named by the rule [Names](#names) states. Embedded source keys are the names the re-load registers each source under, never absolute generation-machine paths, so the output of a generator one Go toolchain builds is byte-reproducible across checkouts and CI runners. The entry keys by its path under the load's recorded module root (`Schema.ModuleRoot()` — for a plain `Load` the `WithModuleRoot` value when given, then the directory of the nearest ancestor holding a `yammm.mod` and failing that the entry file's own directory, the canonicalized `WithModuleRoot` root for `LoadSourcesWithEntry`, and the synthetic root under `WithSyntheticRoot`), compared as an identity, so a root spelled with a decomposed character keys as its sources do, and an entry outside the root keys with leading `..` segments. A file entry loaded with no root keys against its own directory, or, when the re-load cannot read every key and import under that directory, against the nearest ancestor under which it can, so that no import climbs above the re-load's root. A `LoadString` source has no root and keys by the base name it was loaded under, split at either separator and written in NFC; a name with no base, such as `.`, names no file and is refused. Every imported source keys by the text that imports it, resolved against its importer's key by the loader's own rule — so an import through a symlinked directory (`lib -> real`, `import "lib/dep"`) keys as `lib/dep.yammm`, not by where the link resolves. The module root is therefore an input to the generated bytes alongside the schema, the options, the yammm version and the Go toolchain that builds the generator: committing a `yammm.mod` above a schema moves the keys for an otherwise unchanged generation, and a generator that passes the root explicitly sees no change. `Marshal` refuses two layouts a load accepts, naming the paths, because no store re-loads them: one source imported by two paths under two keys, and two sources taking one key (a relative import through a symlink reads the link target's neighbour on load and the key's text on re-load). It also refuses a key the re-load's rule refuses, a source with no path relative to the root, such as one on another drive, because a key is never a generation-machine path, and a `LoadString` name with no base, which names no file. Before returning, it verifies the store re-loads hermetically through the recipe the generated file prints, under the synthetic root named there.
 
 Re-load under a synthetic root:
 
@@ -1577,7 +1604,7 @@ Patch releases never introduce breaking changes: no removed or renamed exported 
 
 For an unchanged schema under an unchanged load name, unchanged `Marshal` options, an unchanged module root, an unchanged yammm version and an unchanged Go release, generated output is byte-identical (all walks and name assignments are deterministic).
 
-The module root is an input because a file load's entry key in `SerializedEntry` and `SerializedSources` moves with it, and so does every key a chain of relative imports resolves from it. The entry keys by its path relative to the root. An imported source keys by the text that imports it: a relative path (`./deep/d`, `../common/c`) resolved against its importer's key, so it moves with that key, and a module-style path (`common/c`) resolved against the root, which does not move. A `LoadString` source, which has no root, keys by its base name in NFC. The root is the one the caller supplied, the directory of the nearest ancestor holding a `yammm.mod` marker, the synthetic root under `WithSyntheticRoot`, or the entry file's own directory — so committing a marker above a schema changes those keys for an otherwise unchanged generation. A generator that passes the root explicitly sees no change. Across versions, changes to the output classify as:
+The module root is an input because a file load's entry key in `SerializedEntry` and `SerializedSources` moves with it, and so does every key a chain of relative imports resolves from it. The entry keys by its path relative to the root. An imported source keys by the text that imports it: a relative path (`./deep/d`, `../common/c`) resolved against its importer's key, so it moves with that key, and a module-style path (`common/c`) resolved against the root, which does not move. A `LoadString` source, which has no root, keys by its base name in NFC. The root is the one the caller supplied, the directory of the nearest ancestor holding a `yammm.mod` marker, the synthetic root under `WithSyntheticRoot`, or the entry file's own directory, which for a file entry loaded with no root widens to the nearest ancestor under which the re-load reads every key and import ([Imports](#imports)) — so committing a marker above a schema changes those keys for an otherwise unchanged generation. A generator that passes the root explicitly sees no change. Across versions, changes to the output classify as:
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 

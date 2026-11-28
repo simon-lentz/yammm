@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/source"
 )
 
@@ -99,7 +100,9 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 // would otherwise fail the load. That is what "explicit wins" means: a caller
 // can always override a marker it did not put there. [Load] refuses a root that
 // is not a directory it can open with a Fatal E_LOAD_IO_FAILURE, whether or not
-// the schema imports anything.
+// the schema imports anything. Any other load opens its root at the first import
+// that needs it, and a root that is on disk and cannot be opened is one Fatal
+// E_LOAD_IO_FAILURE at that import, whatever the root's origin.
 //
 // The root is the import sandbox's boundary. A discovered root therefore
 // widens what a load may read: committing a marker at a repository root grants
@@ -117,10 +120,12 @@ func WithModuleRoot(root string) Option {
 	}
 }
 
-// WithSourcesOnly selects whether import resolution is restricted to the
+// WithSourcesOnly selects whether imports are read only from the
 // pre-registered in-memory sources: with true a miss fails with E_IMPORT_RESOLVE
-// and the module-root sandbox is never opened; with false, the default, a miss
-// falls back to the module root on disk. A load under [WithSyntheticRoot] is
+// and no import is read from disk; with false, the default, a miss falls back
+// to the module root on disk. Under a module root on disk the sandbox still
+// judges every import before an in-memory source binds it, so the root is
+// opened. A load under [WithSyntheticRoot] is
 // restricted to the in-memory sources whatever this option says. It decides where an import is read from, never a source's
 // identity: without a synthetic root a key is resolved on the host under the
 // module root, or the working directory when the root is empty, as [Load]
@@ -168,11 +173,11 @@ func WithSourcesOnly(only bool) Option {
 // A key is read by one rule:
 // it is valid UTF-8, holds no backslash and no character that does not print, does not end in
 // a separator or a "." or ".." element, and once cleaned
-// and in NFC it is relative and names a file, not the root or a directory above it. A key that escapes the root is
+// and in NFC it is relative and names a file, not the root or a directory above it. A source key that escapes the root is
 // permitted and yields a ".."-bearing identity, which stays stable and
-// distinct. A relative import ("./x", "../x") resolves
-// against the importing source's key, as text, and one climbing above the root
-// keeps its "..". [Schema.ModuleRoot] reports the
+// distinct. A relative import ("./x", "../x") resolves against the importing
+// source's key, as text, and the root bounds it: an import whose key
+// begins with "/" or climbs above the root is E_PATH_ESCAPE, whatever the sources hold. [Schema.ModuleRoot] reports the
 // synthetic root, because the root is the one this load resolved imports
 // against; a schema loaded this way is a supported input to
 // [github.com/simon-lentz/yammm/schema/gogen.Marshal], whose embedded keys
@@ -185,29 +190,33 @@ func WithSyntheticRoot(root string) Option {
 	}
 }
 
-// WithImportsAllowed selects whether import declarations are processed. With
+func init() {
+	loadopt.WithImportsAllowedHook = func(allowed bool) any { return withImportsAllowed(allowed) }
+	loadopt.CaptureSourcesHook = func(dst any) any { return captureSources(dst.(*Sources)) } //nolint:errcheck // loadopt.CaptureSources names *Sources
+}
+
+// withImportsAllowed selects whether import declarations are processed. With
 // false, the import declarations the parser keeps draw a single
 // E_IMPORT_NOT_ALLOWED diagnostic at the first of them; the parser drops one
 // whose path derives a reserved alias, with E_INVALID_ALIAS. The rejection
-// does not end the analysis: it continues with the rejected aliases
-// deferred as a failed import's is, and the rejected imports are never
-// probed or resolved. The LSP markdown analysis path passes false for
-// isolated blocks. [LoadString] refuses the option: it rejects every import
-// declaration. With true — the default — imports resolve normally.
-func WithImportsAllowed(allowed bool) Option {
+// does not end the analysis: it continues with the rejected aliases deferred
+// as a failed import's is, and the rejected imports are never probed or
+// resolved. [LoadString] refuses the option. With true, the default, imports
+// resolve normally. The module's programs reach it as loadopt.WithImportsAllowed.
+func withImportsAllowed(allowed bool) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optImportsAllowed)
 		c.disallowImports = !allowed
 	}
 }
 
-// CaptureSources stores the load's source registry in *dst when the load
+// captureSources stores the load's source registry in *dst when the load
 // starts, before it reads anything, so a load that fails early leaves *dst
-// holding that load's empty registry, never an earlier load's. A load that
-// fails returns a zero Schema, on which Schema.Sources panics, so a caller that
-// renders excerpts for a failed load takes the sources from here. A nil dst
-// captures nothing.
-func CaptureSources(dst *Sources) Option {
+// holding that load's empty registry, never an earlier load's. A failed load
+// returns a zero Schema, so a caller that renders excerpts for it takes the
+// sources from here. A nil dst captures nothing. The module's programs reach it
+// as loadopt.CaptureSources.
+func captureSources(dst *Sources) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optCaptureSources)
 		c.sourcesOut = dst
@@ -227,7 +236,7 @@ func WithWarnings(fn func(diag.Issue)) Option {
 }
 
 // startCapture gives the load its source registry at the load's entry and, when
-// [CaptureSources] asked for it, stores the registry in the caller's dst.
+// [captureSources] asked for it, stores the registry in the caller's dst.
 func (c *loadConfig) startCapture() {
 	if c.sourcesOut == nil {
 		return

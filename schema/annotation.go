@@ -8,23 +8,17 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// AnnotationArgKind is the validated semantic role of an annotation argument.
-// It is stamped during schema completion; at parse time every argument is
-// ArgUnvalidated. The set is minimal for the blessed v1 annotations and grows
-// only when a registered annotation needs a new argument shape.
+// AnnotationArgKind is the validated semantic role of an annotation argument,
+// stamped during schema completion. The zero value names no role: it stays on
+// an argument completion did not judge, and each such argument comes with an
+// error, so a schema a load returns holds none. The set grows only when a
+// registered annotation needs a new argument shape.
 type AnnotationArgKind uint8
 
 const (
-	// ArgUnvalidated is the zero value: the argument's role is not known. It
-	// stays on an argument completion did not judge: one of an annotation that
-	// failed validation, of one whose check DEFERRED on an unresolved supertype,
-	// or of one whose TARGET type could not be judged. Each case comes with an
-	// error, so a schema a load returns holds none of them; a consumer still
-	// reads ArgUnvalidated as "not checked", never as "checked and found roleless".
-	ArgUnvalidated AnnotationArgKind = iota
 	// ArgPropertyRef marks an argument that resolves to a property of the type,
 	// e.g. a member of a @@index composite.
-	ArgPropertyRef
+	ArgPropertyRef AnnotationArgKind = iota + 1
 	// ArgKeyword marks an argument drawn from a fixed keyword set,
 	// e.g. the similarity function of @vector(cosine).
 	ArgKeyword
@@ -36,8 +30,6 @@ const (
 func (k AnnotationArgKind) String() string {
 	//exhaustive:enforce
 	switch k {
-	case ArgUnvalidated:
-		return "unvalidated"
 	case ArgPropertyRef:
 		return "property-ref"
 	case ArgKeyword:
@@ -135,7 +127,7 @@ type annotationState struct {
 }
 
 // newAnnotation builds an annotation from parsed parts. Argument semantic kinds
-// start ArgUnvalidated and are stamped by completion before sealing.
+// start at the zero kind and are stamped by completion before sealing.
 func newAnnotation(name string, args []AnnotationArg, doc string, span location.Span) Annotation {
 	return Annotation{&annotationState{name: name, args: args, doc: doc, span: span}}
 }

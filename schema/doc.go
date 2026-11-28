@@ -64,14 +64,13 @@
 // The loads share one [Option] type, among them:
 //
 //   - [WithModuleRoot]: root directory for module-style imports
-//   - [WithSourcesOnly]: resolve imports only against the in-memory sources
+//   - [WithSourcesOnly]: read imports only from the in-memory sources
 //   - [WithSyntheticRoot]: synthetic identities for in-memory sources
-//   - [WithImportsAllowed]: with false, refuse import declarations
 //   - [WithWarnings]: receive each issue below failure severity
 //
 // A load refuses an option it does not take with an error, with no diagnostic
-// code, that names the option and the load: [LoadString] takes neither
-// [WithModuleRoot] nor [WithImportsAllowed], [Load] and [LoadString] take
+// code, that names the option and the load: [LoadString] does not take
+// [WithModuleRoot], [Load] and [LoadString] take
 // neither [WithSourcesOnly] nor [WithSyntheticRoot], and [LoadSourcesWithEntry]
 // refuses [WithSyntheticRoot] beside [WithModuleRoot].
 //
@@ -196,7 +195,7 @@
 //
 // # Dependencies
 //
-//	schema  ──imports──▶  diag, internal/expr, internal/hostpath, location,
-//	                      internal/moduleroot, internal/parse, internal/source,
-//	                      golang.org/x/text/unicode/norm
+//	schema  ──imports──▶  diag, internal/expr, internal/hostpath, internal/loadopt,
+//	                      location, internal/moduleroot, internal/parse, internal/source,
+//	                      golang.org/x/text/cases, golang.org/x/text/unicode/norm
 package schema

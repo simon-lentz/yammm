@@ -37,7 +37,7 @@ func CheckSourceOperand(what, path string) error {
 		return err
 	}
 	if !utf8.ValidString(filepath.Clean(path)) {
-		return Usagef("resolve %s %q: %w: %q", what, path, location.ErrInvalidUTF8Path, path)
+		return Usagef("resolve %s %q: %w", what, path, location.ErrInvalidUTF8Path)
 	}
 	return nil
 }

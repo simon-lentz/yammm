@@ -190,10 +190,10 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	}
 }
 
-// TestImportPath_TrailingSeparatorsAreReadPast holds that a separator after a file
-// name changes nothing: the import binds that file though the dotfile the extension
-// rule would reach is present.
-func TestImportPath_TrailingSeparatorsAreReadPast(t *testing.T) {
+// TestImportPath_ATrailingSeparatorNamesNoFile holds that an import path ending
+// in a separator ends in no file name, so it is refused at its declaration
+// whatever the disk holds beside it, on disk and in memory alike.
+func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
@@ -203,37 +203,32 @@ func TestImportPath_TrailingSeparatorsAreReadPast(t *testing.T) {
 			root := t.TempDir()
 			writeHostPathFile(t, filepath.Join(root, "sub", "b.yammm"), "schema \"want\"\n")
 			writeHostPathFile(t, filepath.Join(root, "sub", "b", ".yammm"), "schema \"dotfile\"\n")
+			main := "schema \"main\"\n\nimport \"" + importPath + "\" as d\n\ntype T {\n\tid String primary\n}\n"
 			entry := filepath.Join(root, "main.yammm")
-			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+importPath+"\" as d\n\ntype T {\n\tid String primary\n}\n")
+			writeHostPathFile(t, entry, main)
 
-			s, err := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
-			if s.IsZero() {
-				t.Fatalf("import %q did not load: %v", importPath, err)
-			}
-			for imp := range s.Imports() {
-				if got := imp.Schema().Name(); got != "want" {
-					t.Errorf("import %q bound schema %q, want the file", importPath, got)
+			for name, load := range map[string]func(warn func(diag.Issue)) (schema.Schema, error){
+				"Load": func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+				},
+				"in memory": func(warn func(diag.Issue)) (schema.Schema, error) {
+					sources := map[string][]byte{"main.yammm": []byte(main), "sub/b.yammm": []byte("schema \"want\"\n")}
+					return schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm", schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+				},
+			} {
+				s, res := diagtest.Capture(t, load)
+				if !s.IsZero() {
+					t.Fatalf("%s: import %q loaded", name, importPath)
+				}
+				wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+				for issue := range res.Issues() {
+					if issue.Span().Start.Line != 3 || !strings.Contains(issue.Message(), "ends in none") {
+						t.Errorf("%s: import %q drew %q at line %d; want the refusal at its declaration, line 3", name, importPath, issue.Message(), issue.Span().Start.Line)
+					}
 				}
 			}
 		})
 	}
-}
-
-// TestImportPath_TwoSpellingsWithASeparatorAreADuplicateImport holds that the
-// separator names no other file, so the second import is a duplicate.
-func TestImportPath_TwoSpellingsWithASeparatorAreADuplicateImport(t *testing.T) {
-	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	root := t.TempDir()
-	writeHostPathFile(t, filepath.Join(root, "b.yammm"), "schema \"dep\"\n")
-	entry := filepath.Join(root, "main.yammm")
-	writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"b\" as x\nimport \"b/\" as y\n\ntype T {\n\tid String primary\n}\n")
-
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
-	})
-	wantCounts(t, res, map[diag.Code]int{diag.E_DUPLICATE_IMPORT: 1})
 }
 
 // TestLoadSources_APathOfSeparatorsBindsNoSourceKey holds that the in-memory arm
@@ -257,18 +252,13 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 	}
 }
 
-// TestSyntheticImportKey_TrailingSeparatorsAreReadPast holds the key rule to the
-// file the import names.
-func TestSyntheticImportKey_TrailingSeparatorsAreReadPast(t *testing.T) {
+// TestSyntheticImportKey_RefusesATrailingSeparator holds the key rule to the
+// loader's refusal of an import path that ends in no file name.
+func TestSyntheticImportKey_RefusesATrailingSeparator(t *testing.T) {
 	t.Parallel()
-	for _, importPath := range []string{"sub/b/", "sub/b//", "sub/b.yammm/", "./sub/b/"} {
-		key, err := source.SyntheticImportKey("m.yammm", importPath)
-		if err != nil {
-			t.Errorf("SyntheticImportKey(%q) = %v", importPath, err)
-			continue
-		}
-		if key != "sub/b.yammm" {
-			t.Errorf("SyntheticImportKey(%q) = %q, want sub/b.yammm", importPath, key)
+	for _, importPath := range []string{"sub/b/", "sub/b//", "sub/b.yammm/", "./sub/b/", "/"} {
+		if key, err := source.SyntheticImportKey("m.yammm", importPath); err == nil {
+			t.Errorf("SyntheticImportKey(%q) = %q; want a refusal", importPath, key)
 		}
 	}
 }
@@ -358,4 +348,54 @@ func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 			t.Errorf("import %q under a regular file: got %q; want an E_IMPORT_RESOLVE whose open reads \"not a directory\"", importPath, got)
 		})
 	}
+}
+
+// TestLoad_APathThatNamesNoFileDerivesNoAlias holds each import whose path names
+// no file to its own E_IMPORT_RESOLVE: no alias is derived from such a path, so
+// two of them draw no duplicate-alias report, and one beside an import whose
+// alias the path would have derived leaves that import loading.
+func TestLoad_APathThatNamesNoFileDerivesNoAlias(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]struct {
+		imports []string
+		refused int
+	}{
+		"two ending in a separator":                  {[]string{"./a/", "./b/"}, 2},
+		"two ending in a dot-dot segment":            {[]string{"./a/..", "./b/.."}, 2},
+		"one beside the alias it would have derived": {[]string{"./n", "./a/"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var b strings.Builder
+			b.WriteString("schema \"main\"\n\n")
+			for _, p := range row.imports {
+				b.WriteString("import \"" + p + "\"\n")
+			}
+			b.WriteString("\ntype M {\n\tid String primary\n}\n")
+			entry := filepath.Join(dir, "main.yammm")
+			writeHostPathFile(t, entry, b.String())
+			for _, f := range []string{"a.yammm", "b.yammm", "n.yammm"} {
+				writeHostPathFile(t, filepath.Join(dir, f), "schema \""+strings.TrimSuffix(f, ".yammm")+"\"\n")
+			}
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+			})
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: row.refused})
+			for issue := range res.Issues() {
+				for _, d := range issue.Details() {
+					if d.Key == diag.DetailKeyAlias && d.Value == "" {
+						t.Errorf("%s carries an empty alias detail", issue.Code())
+					}
+				}
+			}
+		})
+	}
+	t.Run("where no import is taken", func(t *testing.T) {
+		t.Parallel()
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadString(t.Context(), "schema \"main\"\n\nimport \"./a/\"\nimport \"./b/\"\n\ntype M {\n\tid String primary\n}\n", "main", schema.WithWarnings(warn))
+		})
+		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_NOT_ALLOWED: 1})
+	})
 }

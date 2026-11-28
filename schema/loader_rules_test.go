@@ -67,31 +67,45 @@ func TestSeal_SecondCallPanics(t *testing.T) {
 	yammmtest.AssertPanics(t, func() { schema.TestSealDataType(dt) })
 }
 
-// A schema source is read up to a fixed bound; a larger file is refused before
-// it is parsed, whether it is the entry or an import.
+// TestLoad_RefusesAnOversizedSource holds a schema file to the 16 MiB bound:
+// one of exactly that size loads, and a larger one is an Error
+// E_LOAD_SOURCE_TOO_LARGE, with no position for the entry and at the
+// declaration for an import.
 func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 	t.Parallel()
 
-	big := make([]byte, 16<<20+1)
-	copy(big, "schema \"big\"\n")
-	for i := len("schema \"big\"\n"); i < len(big); i++ {
-		big[i] = ' '
+	sized := func(n int) []byte {
+		b := make([]byte, n)
+		copy(b, "schema \"big\"\n")
+		for i := len("schema \"big\"\n"); i < n; i++ {
+			b[i] = ' '
+		}
+		return b
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "big.yammm"), big, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "exact.yammm"), sized(16<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "big.yammm"), sized(16<<20+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\n\nimport \"./big.yammm\" as b\n\ntype T {\n    id String primary\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	_, res := schema.Load(t.Context(), filepath.Join(dir, "big.yammm"), schema.WithModuleRoot(dir))
-	if res == nil || !strings.Contains(res.Error(), "larger than") {
-		t.Errorf("an oversized entry must be refused by size; got %v", res)
+	if _, err := schema.Load(t.Context(), filepath.Join(dir, "exact.yammm"), schema.WithModuleRoot(dir)); err != nil {
+		t.Errorf("a source of exactly 16 MiB must load; got %v", err)
 	}
-	_, res = schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir))
-	if res == nil || !strings.Contains(res.Error(), "larger than") {
-		t.Errorf("an oversized import must be refused by size; got %v", res)
+	for name, want := range map[string]int{"big.yammm": 0, "main.yammm": 3} {
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), filepath.Join(dir, name), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+		})
+		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_SOURCE_TOO_LARGE: 1})
+		for issue := range res.Issues() {
+			if issue.Severity() != diag.Error || issue.Span().Start.Line != want {
+				t.Errorf("%s: got %v at line %d; want an Error at line %d", name, issue.Severity(), issue.Span().Start.Line, want)
+			}
+		}
 	}
 }
 

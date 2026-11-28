@@ -15,15 +15,29 @@ var errImportBackslash = errors.New("an import path separates its segments with 
 // errImportNoFile refuses an import path that names a directory or nothing.
 var errImportNoFile = errors.New("an import path ends in a file name, and this one ends in none")
 
+// NamesNoFile reports whether importPath ends in no file name: it is empty,
+// ends in a separator, or its last segment is a dot segment. Such a path is
+// refused, and no alias is derived from it.
+func NamesNoFile(importPath string) bool {
+	if strings.HasSuffix(importPath, "/") {
+		return true
+	}
+	switch path.Base(importPath) {
+	case ".", "..":
+		return true
+	}
+	return false
+}
+
 // CheckImportPath refuses a path no host reads alike and a path whose last
 // segment is absent or a dot segment, which the extension rule would turn into
-// a dotfile. A trailing separator after a file name is read past.
+// a dotfile. A path that ends in a separator ends in no file name, so it is
+// refused on its text, as the go command refuses "fmt/" with "trailing slash".
 func CheckImportPath(importPath string) error {
 	if strings.ContainsRune(importPath, '\\') {
 		return errImportBackslash
 	}
-	switch path.Base(importPath) {
-	case ".", "..", "/":
+	if NamesNoFile(importPath) {
 		return errImportNoFile
 	}
 	return nil
@@ -32,9 +46,10 @@ func CheckImportPath(importPath string) error {
 // SyntheticImportKey returns the key a load under schema.WithSyntheticRoot looks
 // an import up by: importPath resolved as text against importerKey, from the
 // importer's directory for "./" and "../" and from the root otherwise, with
-// ".yammm" added when absent and a leading ".." kept. A generator that keys its
-// embedded sources by it writes the keys the re-load asks for. It refuses a key
-// or an import path the loader refuses.
+// ".yammm" added when absent. A generator that keys its embedded sources by it
+// writes the keys the re-load asks for. It refuses a key or an import path the
+// loader refuses, among them an import whose key climbs above the root
+// ([KeyLeavesRoot]), even from an importer whose own key does.
 func SyntheticImportKey(importerKey, importPath string) (string, error) {
 	if err := CheckImportPath(importPath); err != nil {
 		return "", err
@@ -47,7 +62,19 @@ func SyntheticImportKey(importerKey, importPath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("import %q: %w", importPath, err)
 	}
+	if KeyLeavesRoot(key) {
+		return "", fmt.Errorf("import %q resolves to %q, above the synthetic root", importPath, key)
+	}
 	return key, nil
+}
+
+// KeyLeavesRoot reports whether key, a slash-separated key relative to a
+// synthetic root, is absolute or climbs above the root once cleaned. The root
+// bounds imports, as a module root on disk does: a source key may climb above
+// it, and an import that reaches such a key is refused.
+func KeyLeavesRoot(key string) bool {
+	c := path.Clean(key)
+	return c == ".." || strings.HasPrefix(c, "../") || path.IsAbs(c)
 }
 
 // ImportKeyText resolves an import path against its importer's key as text.
@@ -55,7 +82,7 @@ func ImportKeyText(importerKey, importPath string) string {
 	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") {
 		return path.Join(path.Dir(importerKey), importPath)
 	}
-	return strings.TrimRight(importPath, "/")
+	return importPath
 }
 
 // ImportFileName returns the file name an import path resolves to: the path

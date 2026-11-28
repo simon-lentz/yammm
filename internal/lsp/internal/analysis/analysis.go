@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -217,7 +218,7 @@ func NewAnalyzer(logger *slog.Logger) *Analyzer {
 //     (check Result.HasWarnings()).
 //
 // The load takes [schema.WithModuleRoot] with moduleRoot, where an empty root
-// sets no root, and [schema.WithImportsAllowed] with importsAllowed, where
+// sets no root, and loadopt.WithImportsAllowed with importsAllowed, where
 // false refuses every import declaration.
 //
 // Source-registry invariance: The Analyzer creates its own [lsputil.Texts],
@@ -275,8 +276,8 @@ func (a *Analyzer) Analyze(ctx context.Context, entryPath string, overlays map[s
 	var loaded schema.Sources
 	collected := diag.NewCollector(analysisIssueLimit)
 	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entryPath,
-		schema.CaptureSources(&loaded), schema.WithWarnings(collected.Collect),
-		schema.WithImportsAllowed(importsAllowed), schema.WithModuleRoot(moduleRoot))
+		loadopt.CaptureSources[schema.Option](&loaded), schema.WithWarnings(collected.Collect),
+		loadopt.WithImportsAllowed[schema.Option](importsAllowed), schema.WithModuleRoot(moduleRoot))
 	// The load takes every option given here, so its error is a
 	// *diag.ResultError or nil.
 	if re, ok := errors.AsType[*diag.ResultError](loadErr); ok {

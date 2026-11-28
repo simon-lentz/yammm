@@ -82,11 +82,10 @@ The third argument names the entry source. An empty entry path selects the lexic
 ```go
 schema.Load(ctx, path,
     schema.WithModuleRoot("/custom/root"),
-    schema.WithImportsAllowed(false),
 )
 ```
 
-`LoadString` refuses `WithModuleRoot` and `WithImportsAllowed`. Two options apply to `LoadSourcesWithEntry` alone, and `Load` and `LoadString` refuse them: `WithSyntheticRoot`, which `LoadSourcesWithEntry` refuses beside `WithModuleRoot`, and `WithSourcesOnly`:
+`LoadString` refuses `WithModuleRoot`. Two options apply to `LoadSourcesWithEntry` alone, and `Load` and `LoadString` refuse them: `WithSyntheticRoot`, which `LoadSourcesWithEntry` refuses beside `WithModuleRoot`, and `WithSourcesOnly`:
 
 ```go
 schema.LoadSourcesWithEntry(ctx, sources, "main.yammm",

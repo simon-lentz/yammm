@@ -5,6 +5,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -66,9 +67,14 @@ func (p *schemaParser) Parse(source []byte) *model {
 func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 	alias := imp.Alias
 	if !imp.HasAlias {
-		// A path with no value derives no alias.
+		// A path with no value derives no alias, and nor does one that names no
+		// file: the loader refuses that path at its declaration, and an alias
+		// derived from it would draw a duplicate the source never wrote.
 		if imp.PathRefused {
 			return &importDecl{PathRefused: true, Span: imp.Span}
+		}
+		if source.NamesNoFile(imp.Path) {
+			return &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
 		}
 		alias = deriveAliasFromPath(imp.Path)
 		if parse.IsReserved(alias) {

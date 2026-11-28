@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -289,10 +290,11 @@ func TestMarshal_KeysForSourcesNothingImports(t *testing.T) {
 	}
 }
 
-// TestMarshal_NoRootFileEntryKeysUnderItsDirectory pins a file entry loaded
-// with no module root: its keys are relative to its own directory, with ".."
-// segments for a relative import that climbs out of it.
-func TestMarshal_NoRootFileEntryKeysUnderItsDirectory(t *testing.T) {
+// TestMarshal_NoRootFileEntryKeysUnderTheDirectoryHoldingItsSources pins a
+// file entry loaded with no module root whose relative import climbs out of
+// its directory: its keys are relative to the nearest directory holding every
+// source, so none climbs above the re-load's root.
+func TestMarshal_NoRootFileEntryKeysUnderTheDirectoryHoldingItsSources(t *testing.T) {
 	t.Parallel()
 	top := t.TempDir()
 	dep := []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n")
@@ -311,8 +313,119 @@ func TestMarshal_NoRootFileEntryKeysUnderItsDirectory(t *testing.T) {
 		t.Fatalf("Marshal: %v", err)
 	}
 	store, entry := reloadEmitted(t, got, s)
-	if entry != "main.yammm" || store["dep.yammm"] == nil || store["../up/dep.yammm"] == nil {
-		t.Errorf("entry %q, store %v; want main.yammm, dep.yammm and ../up/dep.yammm", entry, keysOf(store))
+	if entry != "app/main.yammm" || len(store) != 3 || store["app/dep.yammm"] == nil || store["up/dep.yammm"] == nil {
+		t.Errorf("entry %q, store %v; want app/main.yammm, app/dep.yammm and up/dep.yammm", entry, keysOf(store))
+	}
+}
+
+// TestMarshal_NoRootFileEntryKeysWhereTheReloadResolvesEveryImport pins the key
+// root of a file entry loaded with no module root as the re-load's lookup
+// judges it: an import that climbs out of the entry's directory and back in
+// by its name widens the root, and a source nothing imports, however far
+// outside, does not.
+func TestMarshal_NoRootFileEntryKeysWhereTheReloadResolvesEveryImport(t *testing.T) {
+	t.Parallel()
+	top := t.TempDir()
+	dep := []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n")
+	for name, tc := range map[string]struct {
+		main      string
+		sources   map[string][]byte
+		wantEntry string
+		wantKeys  []string
+	}{
+		"an import that climbs out and back": {
+			"schema \"main\"\n\nimport \"../app/dep\" as dep\n\ntype M {\n\tid String primary\n\t--> TO_D (one) dep.D\n}\n",
+			map[string][]byte{filepath.Join(top, "app", "dep.yammm"): dep},
+			"app/main.yammm",
+			[]string{"app/dep.yammm", "app/main.yammm"},
+		},
+		"a source nothing imports, outside": {
+			"schema \"main\"\n\ntype M {\n\tid String primary\n}\n",
+			map[string][]byte{filepath.Join(top, "elsewhere", "far", "x.yammm"): dep},
+			"main.yammm",
+			[]string{"../elsewhere/far/x.yammm", "main.yammm"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			entry := filepath.Join(top, "app", "main.yammm")
+			sources := map[string][]byte{entry: []byte(tc.main)}
+			maps.Copy(sources, tc.sources)
+			s, loadErr := schema.LoadSourcesWithEntry(context.Background(), sources, entry, schema.WithSourcesOnly(true))
+			if loadErr != nil {
+				t.Fatalf("load: %v", loadErr)
+			}
+			got, err := gogen.Marshal(s)
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			store, gotEntry := reloadEmitted(t, got, s)
+			if gotEntry != tc.wantEntry || !slices.Equal(slices.Sorted(maps.Keys(store)), tc.wantKeys) {
+				t.Errorf("entry %q, store %v; want %q, %v", gotEntry, keysOf(store), tc.wantEntry, tc.wantKeys)
+			}
+		})
+	}
+}
+
+// TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory pins the
+// key root of a no-root load that no ancestor makes the re-load accept: one
+// source reached by two import paths, through a link, takes two keys under
+// every root, and the refusal names the keys under the entry's own directory.
+func TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory(t *testing.T) {
+	t.Parallel()
+	app := filepath.Join(t.TempDir(), "app")
+	dep := []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n")
+	if err := os.MkdirAll(app, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "dep.yammm"), dep, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("dep.yammm", filepath.Join(app, "lnk.yammm")); err != nil {
+		t.Skipf("the host makes no symbolic link: %v", err)
+	}
+	entry := filepath.Join(app, "main.yammm")
+	s, loadErr := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
+		entry:                           []byte("schema \"main\"\n\nimport \"./a\" as a\nimport \"./lnk\" as l\n\ntype M {\n\tid String primary\n\t--> TO_A (one) a.A\n\t--> TO_D (one) l.D\n}\n"),
+		filepath.Join(app, "a.yammm"):   []byte("schema \"a\"\n\nimport \"./dep\" as dep\n\ntype A {\n\tid String primary\n\t--> TO_D (one) dep.D\n}\n"),
+		filepath.Join(app, "dep.yammm"): dep,
+	}, entry, schema.WithSourcesOnly(true))
+	if loadErr != nil {
+		t.Fatalf("load: %v", loadErr)
+	}
+	_, err := gogen.Marshal(s)
+	if err == nil {
+		t.Fatal("Marshal keyed one source under two keys")
+	}
+	if !strings.Contains(err.Error(), `"lnk.yammm"`) || !strings.Contains(err.Error(), `"dep.yammm"`) || strings.Contains(err.Error(), `app/lnk.yammm"`) {
+		t.Errorf("error %q; want the keys under the entry's directory, lnk.yammm and dep.yammm", err)
+	}
+}
+
+// TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt pins the refusal of a
+// no-root load whose entry's directory the host no longer resolves: a regular
+// file now stands where a directory above it was.
+func TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "a", "b", "main.yammm")
+	s, err := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
+		entry: []byte("schema \"main\"\n\ntype M {\n\tid String primary\n}\n"),
+	}, entry, schema.WithSourcesOnly(true))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = gogen.Marshal(s)
+	if err == nil {
+		t.Fatal("Marshal keyed an entry whose directory the host refuses")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "gogen: the entry's directory ") || strings.Count(msg, filepath.Join("a", "b")) != 1 ||
+		!strings.Contains(msg, "not a directory") {
+		t.Errorf("Marshal: %q; want the entry's directory named once and refused as not a directory", msg)
 	}
 }
 

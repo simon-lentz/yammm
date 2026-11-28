@@ -110,6 +110,11 @@ func checkRefusedRoot(t *testing.T, entry, root, cause string) {
 			t.Errorf("message %q does not hold %q", got.Message(), want)
 		}
 	}
+	// The message quotes the root, so a base in bytes that are not UTF-8 is
+	// counted as it reads there, escaped.
+	if n := strings.Count(got.Message(), strings.Trim(strconv.Quote(filepath.Base(root)), `"`)); n != 1 {
+		t.Errorf("message %q names the root %d times, want once", got.Message(), n)
+	}
 }
 
 // TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds pins the other side of

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -135,7 +136,7 @@ func (s *DiagnosticSink) renderFrom(i int) {
 // it. [DiagnosticSink.AddSchemaLoad] records the load.
 func (s *DiagnosticSink) SchemaLoadOptions() []schema.Option {
 	s.load = diag.NewCollector(callIssueLimit)
-	return []schema.Option{schema.CaptureSources(&s.captured), schema.WithWarnings(s.load.Collect)}
+	return []schema.Option{loadopt.CaptureSources[schema.Option](&s.captured), schema.WithWarnings(s.load.Collect)}
 }
 
 // AddSchemaLoad records the schema load [DiagnosticSink.SchemaLoadOptions]
