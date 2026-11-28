@@ -423,7 +423,9 @@ func TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt(t *testing.T) {
 		t.Fatal("Marshal keyed an entry whose directory the host refuses")
 	}
 	msg := err.Error()
-	if !strings.HasPrefix(msg, "gogen: the entry's directory ") || strings.Count(msg, filepath.Join("a", "b")) != 1 ||
+	// The message quotes the directory, so on Windows each separator is escaped.
+	quoted := strings.Trim(strconv.Quote(filepath.Join("a", "b")), `"`)
+	if !strings.HasPrefix(msg, "gogen: the entry's directory ") || strings.Count(msg, quoted) != 1 ||
 		!strings.Contains(msg, "not a directory") {
 		t.Errorf("Marshal: %q; want the entry's directory named once and refused as not a directory", msg)
 	}
