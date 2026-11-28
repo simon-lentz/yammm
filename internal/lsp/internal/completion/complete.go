@@ -15,6 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
+	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
 // Pre-allocated Detail strings for completion items to avoid per-item heap allocations.
@@ -54,18 +55,22 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 		)
 	}
 
+	var entry location.SourceID
+	if snapshot != nil {
+		entry = snapshot.EntrySourceID
+	}
 	var byteOffset int
 	usedRegistry := false
 	if snapshot != nil && snapshot.Sources != nil {
 		if offset, ok := lsputil.ByteOffsetFromLSP(
 			snapshot.Sources,
-			doc.SourceID,
+			entry,
 			line,
 			char,
 		); ok {
 			byteOffset = offset
 			usedRegistry = true
-			lineStart, lineOk := snapshot.Sources.LineStartByte(doc.SourceID, line+1)
+			lineStart, lineOk := snapshot.Sources.LineStartByte(entry, line+1)
 			if lineOk {
 				byteOffset -= lineStart
 				if byteOffset < 0 {
@@ -90,11 +95,11 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	case TypeBody:
 		items = TypeBodyCompletions()
 	case Extends:
-		items = TypeCompletions(snapshot, doc.SourceID)
+		items = TypeCompletions(snapshot, entry, supertypeOf(snapshot, ann))
 	case PropertyType:
-		items = PropertyTypeCompletions(snapshot, doc.SourceID)
+		items = PropertyTypeCompletions(snapshot, entry)
 	case RelationTarget:
-		items = TypeCompletions(snapshot, doc.SourceID)
+		items = TypeCompletions(snapshot, entry, targetOf(ann))
 	case ImportPath:
 		items = ImportCompletions()
 	case AnnotationName:
@@ -174,17 +179,20 @@ func TypeBodyCompletions() []protocol.CompletionItem {
 	return items
 }
 
-// TypeCompletions returns type name completions.
-// sourceID should be the canonical (symlink-resolved) SourceID from the document.
-func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []protocol.CompletionItem {
+// TypeCompletions returns the completions of the local and imported types
+// accept takes. sourceID is the analysis's identity of the entry,
+// [analysis.Snapshot.EntrySourceID].
+func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, accept func(schema.Type) bool) []protocol.CompletionItem {
 	items := make([]protocol.CompletionItem, 0)
 
 	if snapshot == nil || snapshot.Schema.IsZero() {
 		return items
 	}
-
 	// Add local types
 	for typ := range snapshot.Schema.Types() {
+		if !accept(typ) {
+			continue
+		}
 		name := typ.Name()
 		sortText := "0_" + name // Local types first
 		kind := protocol.CompletionItemKindClass
@@ -211,6 +219,9 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []
 				// Allocate detail string once per import alias, shared across all types from this import.
 				detail := "Imported type (" + alias + ")"
 				for typ := range imp.Schema().Types() {
+					if !accept(typ) {
+						continue
+					}
 					typeName := typ.Name()
 					qualifiedName := alias + "." + typeName
 					sortText := "1_" + qualifiedName // Imported types second
@@ -229,8 +240,39 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []
 	return items
 }
 
+// supertypeOf returns what an extends clause of site's declaring type may name,
+// as the load judges it: a type of a kind typekind.Extends takes, and neither
+// the declaring type nor a type below it, which would close a cycle.
+func supertypeOf(snapshot *analysis.Snapshot, site Site) func(schema.Type) bool {
+	var declaring schema.Type
+	if snapshot != nil && !snapshot.Schema.IsZero() && site.declaring != "" {
+		declaring, _ = snapshot.Schema.Type(site.declaring)
+	}
+	return func(candidate schema.Type) bool {
+		if site.declaringKind != 0 && !typekind.Extends(site.declaringKind, kindOf(candidate)) {
+			return false
+		}
+		if declaring.IsZero() {
+			return true
+		}
+		return candidate.ID() != declaring.ID() && !slices.Contains(slices.Collect(candidate.SuperTypes()), declaring.ID())
+	}
+}
+
+// targetOf returns what site's relation may target, as the load judges it.
+// A part type carries no association, so it takes no association's target.
+func targetOf(site Site) func(schema.Type) bool {
+	return func(candidate schema.Type) bool {
+		return typekind.Holds(site.declaringKind, site.relation) && typekind.Targets(site.relation, kindOf(candidate))
+	}
+}
+
+func kindOf(t schema.Type) typekind.Kind {
+	return typekind.Of(t.IsAbstract(), t.IsPart())
+}
+
 // PropertyTypeCompletions returns completions for property type position.
-// sourceID should be the canonical (symlink-resolved) SourceID from the document.
+// sourceID is the analysis's identity of the entry, [analysis.Snapshot.EntrySourceID].
 func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
 

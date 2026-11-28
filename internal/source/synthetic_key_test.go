@@ -120,3 +120,34 @@ func TestNormalizeSyntheticKey_RefusesACharacterThatDoesNotPrint(t *testing.T) {
 		}
 	}
 }
+
+// KeyLeavesRoot judges a key in the form the key rule reads it, cleaned and in
+// NFC, so a key that only cleaning or NFC makes absolute leaves the root, and an
+// absolute key leaves it whatever else it holds.
+func TestKeyLeavesRoot_JudgesTheNormalizedKey(t *testing.T) {
+	t.Parallel()
+	for key, want := range map[string]bool{
+		"dep.yammm":         false,
+		"a/../dep.yammm":    false,
+		"..x/dep.yammm":     false,
+		"../dep.yammm":      true,
+		"a/../../dep.yammm": true,
+		"/dep.yammm":        true,
+		"//dep.yammm":       true,
+		"C:/dep.yammm":      true,
+		"./C:/dep.yammm":    true,
+		"\u212a:/dep.yammm": true,
+		"a/C:/dep.yammm":    false,
+		"..":                true,
+		"a/../..":           true,
+		"/dep\x7f.yammm":    true,
+		"/de\u200bp.yammm":  true,
+		"C:/de\x00p.yammm":  true,
+		"/dep\xff.yammm":    true,
+		"dep\x01.yammm":     false,
+	} {
+		if got := KeyLeavesRoot(key); got != want {
+			t.Errorf("KeyLeavesRoot(%q) = %v, want %v", key, got, want)
+		}
+	}
+}

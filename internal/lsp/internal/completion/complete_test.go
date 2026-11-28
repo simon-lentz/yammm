@@ -33,7 +33,7 @@ func TestTypeCompletions_NilSnapshot(t *testing.T) {
 
 	// With nil snapshot, should return empty slice without panic
 	// Use zero SourceID since nil snapshot means no lookup occurs
-	items := TypeCompletions(nil, location.SourceID{})
+	items := TypeCompletions(nil, location.SourceID{}, everyType)
 
 	assert.NotNil(t, items, "expected non-nil slice")
 	assert.Empty(t, items, "expected empty slice, got %d items", len(items))
@@ -52,7 +52,7 @@ func TestTypeCompletions_EmptySchema(t *testing.T) {
 		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
 	}
 
-	items := TypeCompletions(snapshot, sourceID)
+	items := TypeCompletions(snapshot, sourceID, everyType)
 
 	// Should return empty but not nil
 	assert.NotNil(t, items, "expected non-nil slice")

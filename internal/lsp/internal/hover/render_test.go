@@ -209,7 +209,12 @@ type TestType {
 	var out strings.Builder
 	for _, tc := range cases {
 		out.WriteString("=== " + tc.name + " ===\n")
-		out.WriteString(RenderSymbol(tc.build(t), tc.root))
+		sym := tc.build(t)
+		source := ""
+		if !sym.SourceID.IsZero() {
+			source = relativeSourcePath(sym.SourceID, tc.root)
+		}
+		out.WriteString(RenderSymbol(sym, source))
 		out.WriteString("\n")
 	}
 	// The golden spells each fixture identity the Unix way. Only the exact host

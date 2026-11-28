@@ -192,4 +192,5 @@ schema/testdata/bench/scalars.yammm
 schema/testdata/bench/wide.yammm
 
 ## excluded (fails production parse by design; covered by its owning package tests)
+editors/vscode/tests/snapshot/variables.yammm	E_SYNTAX
 internal/format/testdata/golden/semantically_invalid.yammm	E_INVALID_CONSTRAINT

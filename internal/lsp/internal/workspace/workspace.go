@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 
@@ -77,7 +79,7 @@ type Workspace struct {
 	// Has its own debounceMu lock (must never be acquired while holding mu).
 	sched *analysisScheduler
 
-	// mapper manages canonical path mapping and per-entry publication tracking.
+	// mapper tracks the URIs each entry's analysis published under.
 	mapper uriMapper
 
 	// diagHash holds hash-based diagnostic deduplication state.
@@ -93,8 +95,8 @@ func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 		logger = slog.Default()
 	}
 
-	// ModuleRoot is expected to be already canonicalized by Config.Validate()
-	// in the server package. Clean it defensively for direct construction in tests.
+	// The server's Config.ApplyDefaults makes ModuleRoot absolute and resolves
+	// nothing; each analysis judges it. Clean it for direct construction in tests.
 	if cfg.ModuleRoot != "" {
 		cfg.ModuleRoot = filepath.Clean(cfg.ModuleRoot)
 	}
@@ -111,8 +113,8 @@ func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 		},
 		markdownDocs: make(map[string]*markdownDocument),
 		deps: depGraph{
-			importsByEntry: make(map[string]map[string]struct{}),
-			reverseDeps:    make(map[string]map[string]struct{}),
+			importsByEntry: make(map[string]map[location.SourceID]struct{}),
+			reverseDeps:    make(map[location.SourceID]map[string]struct{}),
 		},
 		sched: newAnalysisScheduler(logger, bgCtx, bgCancel, cfg.DebounceDelay),
 		mapper: uriMapper{
@@ -189,7 +191,7 @@ func (w *Workspace) AddRoot(uri string) {
 		return
 	}
 
-	canonicalPath, err := hostPath(path)
+	canonicalPath, err := hostpath.Resolve(path)
 	if err != nil {
 		w.logger.Warn("failed to resolve workspace root", slog.String("uri", uri), slog.Any("error", err))
 		return
@@ -219,7 +221,7 @@ func (w *Workspace) RemoveRoot(uri string) {
 		return
 	}
 
-	canonicalPath, err := hostPath(path)
+	canonicalPath, err := hostpath.Resolve(path)
 	if err != nil {
 		w.logger.Warn("failed to resolve workspace root for removal", slog.String("uri", uri), slog.Any("error", err))
 		return
@@ -238,12 +240,11 @@ func (w *Workspace) RemoveRoot(uri string) {
 	}
 }
 
-// documentOpened opens a document under the identity and host path
-// [location.ResolveSourcePath] mints. A path the resolver refuses is opened with
-// no identity, so its analysis reports the refusal.
+// documentOpened opens a document under the URI the client sent. Each analysis
+// resolves it: a path the resolver refuses is still opened, so its analysis
+// reports the refusal.
 func (w *Workspace) documentOpened(uri string, version int, text string) {
-	path, err := lsputil.URIToPath(uri)
-	if err != nil {
+	if _, err := lsputil.URIToPath(uri); err != nil {
 		w.logger.Warn(
 			"failed to parse document URI",
 			slog.String("uri", uri),
@@ -252,24 +253,9 @@ func (w *Workspace) documentOpened(uri string, version int, text string) {
 		return
 	}
 
-	// A path that can never name a file is still opened with no identity, so
-	// its analysis reports the refusal and no other load receives it as an overlay.
-	sourceID, canonicalPath, err := location.ResolveSourcePath(path)
-	if err != nil {
-		w.logger.Warn(
-			"failed to create source ID",
-			slog.String("path", path),
-			slog.Any("error", err),
-		)
-	}
-
 	w.mu.Lock()
 	defer w.mu.Unlock()
-
-	w.docs.OpenDocument(uri, sourceID, canonicalPath, version, text)
-
-	// Invalidate canonical-to-URI cache (new document may map to a canonical path)
-	w.mapper.invalidateCache()
+	w.docs.OpenDocument(uri, version, text)
 }
 
 // documentChanged handles a document content change.
@@ -280,13 +266,14 @@ func (w *Workspace) documentChanged(uri string, version int, text string) {
 	w.docs.ChangeDocument(uri, version, text, w.logger)
 }
 
-// documentClosed handles a document being closed.
+// documentClosed handles a document being closed. Every open entry whose last
+// analysis may have read the document's text, or published under its URI, is
+// analysed again: the document no longer names its file, and the next open
+// document of that file, or the disk, is its text.
 func (w *Workspace) documentClosed(uri string) {
 	w.mu.Lock()
 	w.docs.RemoveDocument(uri)
 	delete(w.snapshots, uri)
-
-	w.mapper.invalidateCache()
 
 	publishedFromEntry := w.mapper.clearEntryPublications(uri)
 
@@ -294,6 +281,12 @@ func (w *Workspace) documentClosed(uri string) {
 	for pubURI := range publishedFromEntry {
 		if !w.mapper.uriStillPublishedByOthers(pubURI) {
 			urisToClear = append(urisToClear, pubURI)
+		}
+	}
+	var readers []string
+	for entryURI, snapshot := range w.snapshots {
+		if snapshot.MayReadDocument(uri) || w.mapper.publishes(entryURI, uri) {
+			readers = append(readers, entryURI)
 		}
 	}
 
@@ -306,6 +299,9 @@ func (w *Workspace) documentClosed(uri string) {
 	}
 
 	w.cancelPendingAnalysis(uri)
+	for _, entryURI := range readers {
+		w.scheduleAnalysis(entryURI)
+	}
 }
 
 // ReanalyzeOpenDocuments triggers re-analysis of all open documents.
@@ -341,57 +337,44 @@ type documentAnalysis struct {
 // analyzeDocument analyzes the document's current text. It reports false when
 // the document is not open, its URI is invalid or analyzeCtx was cancelled.
 func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (documentAnalysis, bool) {
-	// Read Version and overlays directly from docs.Open under RLock.
-	// This intentionally bypasses GetSnapshot to avoid copying LineState
-	// and Text into a Snapshot that would be immediately discarded — we
-	// only need the version number and the overlay map here.
-	path, err := lsputil.URIToPath(uri)
-	if err != nil {
-		w.logger.Warn(
-			"failed to parse document URI for analysis",
-			slog.String("uri", uri),
-			slog.Any("error", fmt.Errorf("%w: %w", lsperr.ErrInvalidURI, err)),
-		)
-		return documentAnalysis{}, false
-	}
-
-	// One resolution names the entry and its overlay key, so a link retargeted
-	// since the document opened is analysed as the file it names now.
-	sourceID, canonicalPath, resolveErr := location.ResolveSourcePath(path)
-	w.mu.Lock()
+	w.mu.RLock()
 	doc, ok := w.docs.Open[uri]
 	if !ok {
-		w.mu.Unlock()
+		w.mu.RUnlock()
 		return documentAnalysis{}, false
 	}
-	if resolveErr == nil && (doc.SourceID != sourceID || doc.HostPath != canonicalPath) {
-		doc.SourceID, doc.HostPath = sourceID, canonicalPath
-		w.mapper.invalidateCache()
-	}
-	overlays := w.docs.CollectOverlays()
 	entryVersion := doc.Version
-	w.mu.Unlock()
+	opened := w.docs.InOpenOrder()
+	w.mu.RUnlock()
 
-	// The root is resolved before the analyzer is called: the analyzer takes
-	// a root as an argument and never discovers one. A path that cannot be
+	// Every open document is resolved once, outside the lock, so a link
+	// retargeted since the document opened is analysed as the file it names now.
+	open, entry, resolveErr, ok := w.resolveOpen(opened, uri)
+	if !ok {
+		return documentAnalysis{}, false
+	}
+
+	// The root is found before the analyzer is called: the analyzer takes a
+	// root as an argument and never discovers one. A path that cannot be
 	// resolved, like a discovery failure, is a document diagnostic rather than a
 	// dropped analysis — the editor says what the CLI says, because
 	// moduleroot.Issue builds it for both.
 	var snapshot *analysis.Snapshot
+	var err error
 	var moduleRoot string
-	var rootErr error
-	if resolveErr != nil {
-		rootErr = fmt.Errorf("resolve %q: %w", path, resolveErr)
-		canonicalPath = path
-	} else {
-		moduleRoot, rootErr = w.FindModuleRoot(canonicalPath)
+	rootErr := resolveErr
+	if rootErr == nil {
+		moduleRoot, rootErr = w.FindModuleRoot(entry.Key)
 	}
 	if rootErr != nil {
 		result := diag.NewCollector(diag.NoLimit)
 		result.Collect(moduleroot.Issue(rootErr))
-		snapshot, err = w.sched.analyzer.SnapshotForResult(canonicalPath, result.Result())
+		snapshot, err = w.sched.analyzer.SnapshotForResult(entry, open, result.Result())
 	} else {
-		snapshot, err = w.sched.analyzer.Analyze(analyzeCtx, canonicalPath, overlays, moduleRoot, true)
+		// A configured root is the operator's, judged as the command line
+		// judges --module-root; every other root is the root discovery found.
+		snapshot, err = w.sched.analyzer.Analyze(analyzeCtx, entry, open,
+			analysis.Load{ModuleRoot: moduleRoot, OpenRootAtStart: w.config.ModuleRoot != ""})
 	}
 
 	if analyzeCtx.Err() != nil {
@@ -403,6 +386,34 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 		return documentAnalysis{}, false
 	}
 	return documentAnalysis{entryVersion: entryVersion, snapshot: snapshot, err: err}, true
+}
+
+// resolveOpen resolves each open document's URI by [location.ResolveSourcePath]
+// and returns them in open order, with the document at entryURI and its own
+// refusal. A document the resolver refuses has the zero identity. It reports
+// false when entryURI is no open document or no file URI.
+func (w *Workspace) resolveOpen(opened []docstate.Opened, entryURI string) (open []analysis.Document, entry analysis.Document, entryErr error, ok bool) {
+	open = make([]analysis.Document, 0, len(opened))
+	for _, o := range opened {
+		doc := analysis.Document{URI: o.URI, Text: []byte(o.Text)}
+		path, err := lsputil.URIToPath(o.URI)
+		if err == nil {
+			doc.ID, doc.Key, err = location.ResolveSourcePath(path)
+		}
+		if o.URI == entryURI {
+			if path == "" {
+				w.logger.Warn(
+					"failed to parse document URI for analysis",
+					slog.String("uri", entryURI),
+					slog.Any("error", fmt.Errorf("%w: %w", lsperr.ErrInvalidURI, err)),
+				)
+				return nil, analysis.Document{}, nil, false
+			}
+			entry, entryErr, ok = doc, err, true
+		}
+		open = append(open, doc)
+	}
+	return open, entry, entryErr, ok
 }
 
 // publishDocumentAnalysis stores and publishes run unless the document moved
@@ -435,7 +446,7 @@ func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) {
 			w.mu.Lock()
 			w.snapshots[uri] = snapshot
 			w.mu.Unlock()
-			w.updateDeps(uri, snapshot.ImportedPaths)
+			w.recordDeps(uri, snapshot)
 			w.publishSnapshotDiagnostics(uri, snapshot)
 		}
 		return
@@ -447,7 +458,7 @@ func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) {
 	w.snapshots[uri] = snapshot
 	w.mu.Unlock()
 
-	w.updateDeps(uri, snapshot.ImportedPaths)
+	w.recordDeps(uri, snapshot)
 
 	w.publishSnapshotDiagnostics(uri, snapshot)
 }
@@ -464,27 +475,47 @@ func (w *Workspace) FileChanged(uri string, changeType protocol.UInteger) {
 		return
 	}
 
-	canonicalURI := uri
-	if path, err := lsputil.URIToPath(uri); err == nil {
-		if sourceID, err := location.SourceIDFromPath(path); err == nil {
-			canonicalURI = lsputil.PathToURI(sourceID.String())
-		}
+	path, err := lsputil.URIToPath(uri)
+	if err != nil {
+		return
 	}
 
+	entries := make(map[string]struct{})
 	w.mu.RLock()
-	deps := w.deps.reverseDependents(canonicalURI)
+	if id, err := location.SourceIDFromPath(path); err == nil {
+		maps.Copy(entries, w.deps.reverseDependents(id))
+	}
+	if lsputil.IsYammmURI(uri) {
+		for _, entryURI := range w.docs.AllOpenURIs() {
+			if snapshot := w.snapshots[entryURI]; lsputil.IsYammmURI(entryURI) && (snapshot == nil || snapshot.Schema.IsZero()) {
+				entries[entryURI] = struct{}{}
+			}
+		}
+	}
 	w.mu.RUnlock()
 
-	for entryURI := range deps {
+	for entryURI := range entries {
 		w.scheduleAnalysis(entryURI)
 	}
 }
 
+// recordDeps records the imports of snapshot's schema as uri's dependencies.
+// An analysis that produced no schema knows no imports, so it keeps the
+// dependencies of the last one that did. [Workspace.FileChanged] analyses such
+// an entry again at any schema file's change, since it may depend on a file it
+// could not read or that did not exist.
+func (w *Workspace) recordDeps(uri string, snapshot *analysis.Snapshot) {
+	if snapshot.Schema.IsZero() {
+		return
+	}
+	w.updateDeps(uri, snapshot.Imports)
+}
+
 // updateDeps updates the dependency tracking for an entry file.
-func (w *Workspace) updateDeps(entryURI string, importedPaths []string) {
+func (w *Workspace) updateDeps(entryURI string, imports []location.SourceID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.deps.updateDependencies(entryURI, importedPaths, w.logger)
+	w.deps.updateDependencies(entryURI, imports, w.logger)
 }
 
 // cancelPendingAnalysis cancels any pending analysis for a URI.
@@ -565,23 +596,4 @@ func (w *Workspace) GetDocumentSnapshot(uri string) *docstate.Snapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.docs.GetSnapshot(uri)
-}
-
-// RemapPathToURI maps a path to the client's document URI if the file is open.
-// Uses a two-phase locking strategy: tries RLock first (common case — cache
-// populated), upgrades to Lock only when the cache needs rebuilding.
-func (w *Workspace) RemapPathToURI(input string) string {
-	// Fast path: cache already populated, read lock suffices.
-	w.mu.RLock()
-	if w.mapper.canonicalToURI != nil {
-		result := w.mapper.remapPathToURI(input, w.docs.Open)
-		w.mu.RUnlock()
-		return result
-	}
-	w.mu.RUnlock()
-
-	// Slow path: cache invalidated, need write lock to rebuild.
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.mapper.remapPathToURI(input, w.docs.Open)
 }

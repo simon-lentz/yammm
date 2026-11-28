@@ -1,0 +1,17 @@
+schema "variables"
+
+type Order {
+	id String primary
+	total Integer
+	items List<Integer>
+
+	! "positional" items -> All { $0 > 0 }
+	! "twelfth" items -> Reduce(0) { $0 + $1 } > $12
+	! "named" items -> All |$item| { $item > 0 }
+	! "half" total / 2 > 0
+	! "pattern" id =~ /^o-[0-9]+$/
+	! "underscore" $_x > 0
+	! "named with an underscore" items -> All |$my_item| { $my_item > 0 }
+	! "an escaped slash" id =~ /o\/[0-9]+/
+	! "an escaped class" id =~ /^o-\d+$/
+}

@@ -10,9 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"strings"
 	"syscall"
-	"time"
 
 	"github.com/simon-lentz/yammm/internal/buildversion"
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
@@ -23,32 +21,14 @@ import (
 // which never receive ldflags.
 var version = "dev"
 
-// shutdownWait bounds the wait for RunStdio after a signal, in which in-flight
-// handlers finish. A client that stopped reading holds the server's write past it.
-const shutdownWait = 5 * time.Second
-
 // LevelTrace is a custom log level below debug for verbose tracing.
 const LevelTrace = slog.Level(-8)
 
-// isCleanShutdown checks if an error represents a normal client disconnect.
-// LSP clients commonly close stdio on exit, which should not be reported as fatal.
+// isCleanShutdown reports whether err is a normal client disconnect: LSP
+// clients commonly close stdio on exit. It judges the error's chain alone,
+// never its text, since a framing fault quotes the client's own header.
 func isCleanShutdown(err error) bool {
-	if errors.Is(err, io.EOF) {
-		return true
-	}
-	if errors.Is(err, os.ErrClosed) {
-		return true
-	}
-	if errors.Is(err, syscall.EPIPE) {
-		return true
-	}
-	// Fallback: check the error tree for wrapped EPIPE that doesn't satisfy errors.Is.
-	// Some libraries wrap EPIPE in custom error types that break the chain.
-	errMsg := err.Error()
-	if strings.Contains(errMsg, "broken pipe") || strings.Contains(errMsg, "EPIPE") {
-		return true
-	}
-	return false
+	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE)
 }
 
 func main() {
@@ -108,17 +88,12 @@ func run(stdout, stderr io.Writer, args []string) error {
 	}
 	defer cleanup()
 
-	// Create and validate server configuration.
-	// Validate canonicalizes ModuleRoot, applies version default, and
-	// warns about module root issues without failing (graceful degradation).
 	cfg := lsp.Config{
 		ModuleRoot:    *moduleRoot,
 		Version:       resolved,
 		DebounceDelay: *debounceDelay,
 	}
-	if err := cfg.Validate(logger); err != nil {
-		return fmt.Errorf("validate config: %w", err)
-	}
+	cfg.ApplyDefaults()
 
 	logger.Info(
 		"yammm-lsp started",
@@ -146,32 +121,34 @@ func run(stdout, stderr io.Writer, args []string) error {
 
 	select {
 	case err := <-errCh:
-		if err != nil {
-			if isCleanShutdown(err) {
-				logger.Debug("client closed connection")
-			} else {
-				return fmt.Errorf("run server: %w", err)
-			}
-		}
-		logger.Info("server shutdown complete")
-		return nil
+		return sessionEnd(logger, err)
 	case sig := <-sigCh:
 		logger.Info("received signal, shutting down", slog.String("signal", sig.String()))
 		_ = server.Close() // ordered shutdown; Close always returns nil
-
-		select {
-		case err := <-errCh:
-			if err != nil {
-				logger.Debug("RunStdio returned after close", slog.Any("error", err))
-			}
-		case <-time.After(shutdownWait):
-			logger.Warn("shutdown timed out, forcing exit")
+		// RunStdio returns within its own bound once Close has ended its input.
+		if err := <-errCh; err != nil {
+			logger.Debug("RunStdio returned after close", slog.Any("error", err))
 		}
-
 		logger.Info("server shutdown complete")
 		// Return nil for exit code 0: LSP clients interpret this as clean shutdown.
 		return nil
 	}
+}
+
+// sessionEnd maps how the session ended to run's result: nil for exit code 0.
+func sessionEnd(logger *slog.Logger, err error) error {
+	switch {
+	case err == nil:
+	case errors.Is(err, lsp.ErrExitWithoutShutdown):
+		logger.Warn("exit without shutdown")
+		return err
+	case isCleanShutdown(err):
+		logger.Debug("client closed connection")
+	default:
+		return fmt.Errorf("run server: %w", err)
+	}
+	logger.Info("server shutdown complete")
+	return nil
 }
 
 func setupLogger(level, logFile string) (*slog.Logger, func(), error) {

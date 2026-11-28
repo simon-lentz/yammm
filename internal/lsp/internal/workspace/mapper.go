@@ -1,157 +1,36 @@
 package workspace
 
 import (
-	"path/filepath"
-
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 )
 
-// uriMapper manages canonical path mapping and per-entry publication tracking.
+// uriMapper tracks which URIs each entry's analysis published diagnostics
+// under. An analysis writes each diagnostic's URI itself: the client's own for
+// an open document, so no URI is derived here.
 //
 // All fields are protected by Workspace.mu (external lock).
 // Callers must hold Workspace.mu before calling any method.
 type uriMapper struct {
-	// Cached mapping from canonical paths to client URIs (for symlink resolution).
-	//
-	// Path normalization invariants:
-	//   - Keys use forward-slash normalized paths matching SourceID.String() format
-	//   - This enables cross-platform consistency (Windows paths converted to forward slashes)
-	//   - A file-backed location.SourceID is absolute, clean, NFC-normalized and written with forward slashes
-	//   - FindModuleRoot operates on OS-native paths separately (uses filepath.Separator)
-	//
-	// Nil when invalidated; lazily rebuilt on first access after mutation.
-	// Invalidated by documentOpened/documentClosed.
-	canonicalToURI map[string]string
-
 	// Previously published diagnostics URIs, keyed by entry URI.
 	// This per-entry tracking ensures that analyzing one entry doesn't
 	// clear diagnostics published by a different entry file.
 	publishedByEntry map[string]map[string]struct{}
 }
 
-// invalidateCache marks the canonical-to-URI cache as stale.
-// Must be called with Workspace.mu held.
-func (m *uriMapper) invalidateCache() {
-	m.canonicalToURI = nil
-}
-
-// ensureCache rebuilds the canonical-to-URI cache if invalidated.
-// Returns the current cache. Must be called with Workspace.mu held.
-func (m *uriMapper) ensureCache(open map[string]*docstate.Document) map[string]string {
-	if m.canonicalToURI == nil {
-		m.canonicalToURI = m.buildCanonicalToURIMap(open)
-	}
-	return m.canonicalToURI
-}
-
-// buildCanonicalToURIMap builds a mapping from canonical (symlink-resolved)
-// paths to the URIs used by clients to open documents.
-//
-// This is needed because the schema loader resolves symlinks (through hostpath.Resolve),
-// so diagnostics reference canonical paths. But clients identify documents by the
-// URI they used to open them, which may be a symlink path. This mapping allows
-// us to translate diagnostic URIs back to client-expected URIs.
-//
-// Must be called with Workspace.mu held.
-func (m *uriMapper) buildCanonicalToURIMap(open map[string]*docstate.Document) map[string]string {
-	canonicalToURI := make(map[string]string, len(open))
-	openOrderByCanonical := make(map[string]int, len(open))
-
-	for uri, doc := range open {
-		var canonical string
-
-		// Prefer SourceID which is already canonicalized at open time
-		if !doc.SourceID.IsZero() {
-			canonical = doc.SourceID.String()
-		} else {
-			// Fallback for non-file URIs or when SourceID unavailable
-			path, err := lsputil.URIToPath(uri)
-			if err != nil {
-				continue
-			}
-
-			// A path the resolver refuses has no identity, and its diagnostics carry
-			// the path its URI decodes to.
-			if id, err := location.SourceIDFromPath(path); err == nil {
-				canonical = id.String()
-			} else {
-				canonical = filepath.ToSlash(path)
-			}
-		}
-
-		// For determinism when multiple URIs resolve to the same canonical path,
-		// prefer the document that was opened first (lowest OpenOrder).
-		if existingOrder, exists := openOrderByCanonical[canonical]; !exists || doc.OpenOrder < existingOrder {
-			canonicalToURI[canonical] = uri
-			openOrderByCanonical[canonical] = doc.OpenOrder
-		}
-	}
-
-	return canonicalToURI
-}
-
-// remapToOpenDocURI remaps a diagnostic URI to an open document URI if the
-// underlying file matches an open buffer.
-//
-// Must be called with Workspace.mu held.
-func (m *uriMapper) remapToOpenDocURI(diagURI string, cache map[string]string) string {
-	path, err := lsputil.URIToPath(diagURI)
-	if err != nil {
-		if lsputil.HasURIScheme(diagURI) {
-			return diagURI
-		}
-		path = diagURI
-	}
-
-	lookupPath := filepath.ToSlash(path)
-
-	if docURI, ok := cache[lookupPath]; ok {
-		return docURI
-	}
-
-	if err != nil {
-		return lsputil.PathToURI(path)
-	}
-	return diagURI
-}
-
 // computePublicationPlan computes the publication plan for diagnostics.
-// It returns the diagnostics grouped by URI (with symlink remapping applied),
-// the list of stale URIs that need to be cleared, and document versions.
+// It returns the diagnostics grouped by URI, the list of stale URIs that need
+// to be cleared, and document versions.
 //
 // Must be called with Workspace.mu held.
 func (m *uriMapper) computePublicationPlan(entryURI string, snapshot *analysis.Snapshot, open map[string]*docstate.Document) (diagsByURI map[string][]protocol.Diagnostic, staleURIs []string, versionsByURI map[string]*protocol.Integer) {
-	cache := m.ensureCache(open)
-
 	currentURIs := make(map[string]struct{})
-
 	diagsByURI = make(map[string][]protocol.Diagnostic)
-
 	for _, lspDiag := range snapshot.LSPDiagnostics {
-		pubURI := m.remapToOpenDocURI(lspDiag.URI, cache)
-
-		diag := lspDiag.Diagnostic
-		if len(diag.RelatedInformation) > 0 {
-			remapped := make([]protocol.DiagnosticRelatedInformation, len(diag.RelatedInformation))
-			for i, rel := range diag.RelatedInformation {
-				remapped[i] = protocol.DiagnosticRelatedInformation{
-					Location: protocol.Location{
-						URI:   m.remapToOpenDocURI(rel.Location.URI, cache),
-						Range: rel.Location.Range,
-					},
-					Message: rel.Message,
-				}
-			}
-			diag.RelatedInformation = remapped
-		}
-
-		diagsByURI[pubURI] = append(diagsByURI[pubURI], diag)
-		currentURIs[pubURI] = struct{}{}
+		diagsByURI[lspDiag.URI] = append(diagsByURI[lspDiag.URI], lspDiag.Diagnostic)
+		currentURIs[lspDiag.URI] = struct{}{}
 	}
 
 	previousURIs := m.publishedByEntry[entryURI]
@@ -205,36 +84,10 @@ func (m *uriMapper) uriStillPublishedByOthers(pubURI string) bool {
 	return false
 }
 
-// remapPathToURI maps a path to the client's document URI if the file is open.
+// publishes reports whether entryURI's last analysis published under pubURI.
 //
 // Must be called with Workspace.mu held.
-func (m *uriMapper) remapPathToURI(input string, open map[string]*docstate.Document) string {
-	var rawPath string
-	if path, err := lsputil.URIToPath(input); err == nil {
-		rawPath = path
-	} else if lsputil.HasURIScheme(input) {
-		return input
-	} else {
-		rawPath = input
-	}
-
-	cleanedPath := filepath.ToSlash(filepath.Clean(rawPath))
-
-	cache := m.ensureCache(open)
-
-	if docURI, ok := cache[cleanedPath]; ok {
-		return docURI
-	}
-
-	if id, err := location.SourceIDFromPath(rawPath); err == nil {
-		canonicalPath := id.String()
-		if canonicalPath != cleanedPath {
-			if docURI, ok := cache[canonicalPath]; ok {
-				return docURI
-			}
-		}
-		return lsputil.PathToURI(canonicalPath)
-	}
-
-	return lsputil.PathToURI(cleanedPath)
+func (m *uriMapper) publishes(entryURI, pubURI string) bool {
+	_, ok := m.publishedByEntry[entryURI][pubURI]
+	return ok
 }

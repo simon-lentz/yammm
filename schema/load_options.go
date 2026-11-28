@@ -7,6 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // Option configures a load by [Load], [LoadString] or [LoadSourcesWithEntry].
@@ -24,16 +25,20 @@ const (
 	optSyntheticRoot
 	optImportsAllowed
 	optCaptureSources
+	optCaptureHostPaths
+	optOpenRootAtStart
 	optWarnings
 )
 
 var optionNames = [...]string{
-	optModuleRoot:     "WithModuleRoot",
-	optSourcesOnly:    "WithSourcesOnly",
-	optSyntheticRoot:  "WithSyntheticRoot",
-	optImportsAllowed: "WithImportsAllowed",
-	optCaptureSources: "CaptureSources",
-	optWarnings:       "WithWarnings",
+	optModuleRoot:       "WithModuleRoot",
+	optSourcesOnly:      "WithSourcesOnly",
+	optSyntheticRoot:    "WithSyntheticRoot",
+	optImportsAllowed:   "WithImportsAllowed",
+	optCaptureSources:   "CaptureSources",
+	optCaptureHostPaths: "CaptureHostPaths",
+	optOpenRootAtStart:  "OpenRootAtStart",
+	optWarnings:         "WithWarnings",
 }
 
 // loadConfig holds configuration for schema loading.
@@ -45,6 +50,8 @@ type loadConfig struct {
 	disallowImports bool
 	sourcesOnly     bool
 	sourcesOut      *Sources
+	hostPathsOut    *map[location.SourceID]string
+	openRootAtStart bool
 	warnings        func(diag.Issue)
 	// syntheticRootSet separates "WithSyntheticRoot not passed" from
 	// "WithSyntheticRoot passed an empty root", which is an error rather than
@@ -102,7 +109,8 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 // is not a directory it can open with a Fatal E_LOAD_IO_FAILURE, whether or not
 // the schema imports anything. Any other load opens its root at the first import
 // that needs it, and a root that is on disk and cannot be opened is one Fatal
-// E_LOAD_IO_FAILURE at that import, whatever the root's origin.
+// E_LOAD_IO_FAILURE at that import, whatever the root's origin. The yammm-lsp
+// server alone opens a configured root before it reads any source.
 //
 // The root is the import sandbox's boundary. A discovered root therefore
 // widens what a load may read: committing a marker at a repository root grants
@@ -176,8 +184,9 @@ func WithSourcesOnly(only bool) Option {
 // and in NFC it is relative and names a file, not the root or a directory above it. A source key that escapes the root is
 // permitted and yields a ".."-bearing identity, which stays stable and
 // distinct. A relative import ("./x", "../x") resolves against the importing
-// source's key, as text, and the root bounds it: an import whose key
-// begins with "/" or climbs above the root is E_PATH_ESCAPE, whatever the sources hold. [Schema.ModuleRoot] reports the
+// source's key, as text, and the root bounds it: an import whose key is
+// absolute once cleaned and in NFC or climbs above the root is E_PATH_ESCAPE,
+// whatever the sources hold. [Schema.ModuleRoot] reports the
 // synthetic root, because the root is the one this load resolved imports
 // against; a schema loaded this way is a supported input to
 // [github.com/simon-lentz/yammm/schema/gogen.Marshal], whose embedded keys
@@ -193,6 +202,10 @@ func WithSyntheticRoot(root string) Option {
 func init() {
 	loadopt.WithImportsAllowedHook = func(allowed bool) any { return withImportsAllowed(allowed) }
 	loadopt.CaptureSourcesHook = func(dst any) any { return captureSources(dst.(*Sources)) } //nolint:errcheck // loadopt.CaptureSources names *Sources
+	loadopt.CaptureHostPathsHook = func(dst any) any {
+		return captureHostPaths(dst.(*map[location.SourceID]string)) //nolint:errcheck // loadopt.CaptureHostPaths names the map
+	}
+	loadopt.OpenRootAtStartHook = func() any { return openRootAtStart() }
 }
 
 // withImportsAllowed selects whether import declarations are processed. With
@@ -220,6 +233,29 @@ func captureSources(dst *Sources) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optCaptureSources)
 		c.sourcesOut = dst
+	}
+}
+
+// captureHostPaths stores in *dst, when the load starts, the map the load fills
+// with the host path of each file-backed source it reads or is given, so a
+// caller writes a source's URI from the path the host spells rather than from
+// its identity. A nil dst captures nothing. The module's programs reach it as
+// loadopt.CaptureHostPaths.
+func captureHostPaths(dst *map[location.SourceID]string) Option {
+	return func(c *loadConfig) {
+		c.given = append(c.given, optCaptureHostPaths)
+		c.hostPathsOut = dst
+	}
+}
+
+// openRootAtStart makes [LoadSourcesWithEntry] open its [WithModuleRoot] root
+// before it reads a source, as [Load] opens an explicit root, so a root that can
+// serve no import fails a load that imports nothing with Load's Fatal. The
+// module's programs reach it as loadopt.OpenRootAtStart.
+func openRootAtStart() Option {
+	return func(c *loadConfig) {
+		c.given = append(c.given, optOpenRootAtStart)
+		c.openRootAtStart = true
 	}
 }
 

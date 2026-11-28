@@ -14,17 +14,17 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// RenderSymbol generates Markdown hover content for the given symbol.
-// The moduleRoot is used for relative path display in type hovers.
-// Returns empty string if the symbol kind is unknown or has no renderable data.
-func RenderSymbol(sym *symbols.Symbol, moduleRoot string) string {
+// RenderSymbol generates Markdown hover content for the given symbol. A type's
+// hover names source as the place it is declared, and no place when source is
+// "". Returns empty string if the symbol kind is unknown or has no renderable data.
+func RenderSymbol(sym *symbols.Symbol, source string) string {
 	switch sym.Kind {
 	case symbols.SymbolSchema:
 		return renderSchema(sym)
 	case symbols.SymbolImport:
 		return renderImport(sym)
 	case symbols.SymbolType:
-		return renderType(sym, moduleRoot)
+		return renderType(sym, source)
 	case symbols.SymbolDataType:
 		return renderDataType(sym)
 	case symbols.SymbolProperty:
@@ -41,9 +41,9 @@ func RenderSymbol(sym *symbols.Symbol, moduleRoot string) string {
 // renderSchema generates hover content for a schema symbol.
 func renderSchema(sym *symbols.Symbol) string {
 	var b strings.Builder
-	b.WriteString("**schema** `")
-	b.WriteString(sym.Name)
-	b.WriteString("`\n")
+	b.WriteString("**schema** ")
+	b.WriteString(codeSpan(sym.Name))
+	b.WriteString("\n")
 	return b.String()
 }
 
@@ -55,21 +55,20 @@ func renderImport(sym *symbols.Symbol) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("**import** `")
-	b.WriteString(imp.Path())
-	b.WriteString("` as `")
-	b.WriteString(imp.Alias())
-	b.WriteString("`\n")
+	b.WriteString("**import** ")
+	b.WriteString(codeSpan(imp.Path()))
+	b.WriteString(" as ")
+	b.WriteString(codeSpan(imp.Alias()))
 	b.WriteString("\n")
-	b.WriteString("Resolved to: `")
-	b.WriteString(imp.ResolvedSourceID().String())
-	b.WriteString("`")
+	b.WriteString("\n")
+	b.WriteString("Resolved to: ")
+	b.WriteString(codeSpan(imp.ResolvedSourceID().String()))
 
 	return b.String()
 }
 
 // renderType generates hover content for a type symbol.
-func renderType(sym *symbols.Symbol, moduleRoot string) string {
+func renderType(sym *symbols.Symbol, source string) string {
 	t, ok := sym.Data.(schema.Type)
 	if !ok {
 		return ""
@@ -85,9 +84,8 @@ func renderType(sym *symbols.Symbol, moduleRoot string) string {
 	if t.IsPart() {
 		b.WriteString("part ")
 	}
-	b.WriteString("type** `")
-	b.WriteString(t.Name())
-	b.WriteString("`")
+	b.WriteString("type** ")
+	b.WriteString(codeSpan(t.Name()))
 
 	// Inheritance
 	inherits := slices.Collect(t.Inherits())
@@ -97,9 +95,7 @@ func renderType(sym *symbols.Symbol, moduleRoot string) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString("`")
-			b.WriteString(ref.String())
-			b.WriteString("`")
+			b.WriteString(codeSpan(ref.String()))
 		}
 	}
 	b.WriteString("\n")
@@ -130,8 +126,8 @@ func renderType(sym *symbols.Symbol, moduleRoot string) string {
 	}
 
 	// Source location
-	if !sym.SourceID.IsZero() {
-		fmt.Fprintf(&b, "- Source: `%s`\n", relativeSourcePath(sym.SourceID, moduleRoot))
+	if source != "" {
+		fmt.Fprintf(&b, "- Source: %s\n", codeSpan(source))
 	}
 
 	return b.String()
@@ -145,11 +141,11 @@ func renderDataType(sym *symbols.Symbol) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("**datatype** `")
-	b.WriteString(sym.Name)
-	b.WriteString("` = `")
-	b.WriteString(dt.Constraint().String())
-	b.WriteString("`\n")
+	b.WriteString("**datatype** ")
+	b.WriteString(codeSpan(sym.Name))
+	b.WriteString(" = ")
+	b.WriteString(codeSpan(dt.Constraint().String()))
+	b.WriteString("\n")
 
 	if doc := dt.Documentation(); doc != "" {
 		b.WriteString("\n")
@@ -170,19 +166,15 @@ func renderProperty(sym *symbols.Symbol) string {
 	var b strings.Builder
 
 	// Property header with owner
-	b.WriteString("**property** `")
-	if sym.ParentName != "" {
-		b.WriteString(sym.ParentName)
-		b.WriteString(".")
-	}
-	b.WriteString(p.Name())
-	b.WriteString("`\n\n")
+	b.WriteString("**property** ")
+	b.WriteString(codeSpan(qualified(sym.ParentName, p.Name())))
+	b.WriteString("\n\n")
 
 	// Type/constraint
 	if c := p.Constraint(); c != nil {
-		b.WriteString("- Type: `")
-		b.WriteString(c.String())
-		b.WriteString("`\n")
+		b.WriteString("- Type: ")
+		b.WriteString(codeSpan(c.String()))
+		b.WriteString("\n")
 	}
 
 	// Modifiers: only show actual DSL keywords (primary, required).
@@ -229,13 +221,9 @@ func renderRelation(sym *symbols.Symbol) string {
 
 	b.WriteString("**")
 	b.WriteString(kind)
-	b.WriteString("** `")
-	if sym.ParentName != "" {
-		b.WriteString(sym.ParentName)
-		b.WriteString(".")
-	}
-	b.WriteString(r.Name())
-	b.WriteString("`\n\n")
+	b.WriteString("** ")
+	b.WriteString(codeSpan(qualified(sym.ParentName, r.Name())))
+	b.WriteString("\n\n")
 
 	// Target and multiplicity
 	mult := "one"
@@ -253,9 +241,9 @@ func renderRelation(sym *symbols.Symbol) string {
 	b.WriteString(r.Target().String())
 	b.WriteString("\n```\n\n")
 
-	b.WriteString("- Target: `")
-	b.WriteString(r.Target().String())
-	b.WriteString("`\n")
+	b.WriteString("- Target: ")
+	b.WriteString(codeSpan(r.Target().String()))
+	b.WriteString("\n")
 	b.WriteString("- Multiplicity: ")
 	b.WriteString(mult)
 	b.WriteString("\n")
@@ -283,9 +271,9 @@ func renderInvariant(sym *symbols.Symbol) string {
 
 	var b strings.Builder
 
-	b.WriteString("**invariant** `")
-	b.WriteString(inv.Name())
-	b.WriteString("`\n\n")
+	b.WriteString("**invariant** ")
+	b.WriteString(codeSpan(inv.Name()))
+	b.WriteString("\n\n")
 
 	decl := "! " + parse.Quote(inv.Name()) + " " + inv.Expression()
 	fence := codeFence(decl)
@@ -331,14 +319,46 @@ func relativeSourcePath(sourceID location.SourceID, moduleRoot string) string {
 // codeFence returns a backtick fence longer than every backtick run in body,
 // so a string literal holding backticks cannot close the block.
 func codeFence(body string) string {
+	return strings.Repeat("`", max(3, longestBacktickRun(body)+1))
+}
+
+// spanLineBreaks writes a line break as its escape, so a code span stays on
+// one line and opens no block.
+var spanLineBreaks = strings.NewReplacer("\r", `\r`, "\n", `\n`)
+
+// codeSpan writes text as one CommonMark code span on one line. A line break
+// shows as its escape, so text holding one and text holding the escape show
+// alike. Its backtick run is one longer than every run in text. One space pads
+// each side when text begins or ends with a backtick, or begins and ends with a
+// space without being spaces alone, since CommonMark strips one such pair.
+// Empty text gives two backticks, which CommonMark reads as text.
+func codeSpan(text string) string {
+	text = spanLineBreaks.Replace(text)
+	fence := strings.Repeat("`", longestBacktickRun(text)+1)
+	if strings.HasPrefix(text, "`") || strings.HasSuffix(text, "`") ||
+		(strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") && strings.TrimLeft(text, " ") != "") {
+		text = " " + text + " "
+	}
+	return fence + text + fence
+}
+
+func longestBacktickRun(s string) int {
 	longest, run := 0, 0
-	for i := range len(body) {
-		if body[i] == '`' {
+	for i := range len(s) {
+		if s[i] == '`' {
 			run++
 			longest = max(longest, run)
 		} else {
 			run = 0
 		}
 	}
-	return strings.Repeat("`", max(3, longest+1))
+	return longest
+}
+
+// qualified returns name, preceded by its owner and a dot when it has one.
+func qualified(owner, name string) string {
+	if owner == "" {
+		return name
+	}
+	return owner + "." + name
 }

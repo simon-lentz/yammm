@@ -158,13 +158,30 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			}
 		}
 	})
-	for disk, typed := range map[string]string{"\u00df": "SS", "\ufb00": "ff"} {
-		t.Run("full case folding, "+typed, func(t *testing.T) {
+	// A name that folds alike is printed escaped, so the Kelvin sign does not
+	// read as K. x/text folds a Cherokee letter to the other case, where
+	// CaseFolding.txt folds both to the capital.
+	// A decoy is a name beside the file that does not match the typed spelling
+	// caselessly, and sorts before the file.
+	for _, row := range []struct{ name, disk, typed, decoy string }{
+		{"full case folding, SS", "\u00df", "SS", ""},
+		{"full case folding, ff", "\ufb00", "ff", ""},
+		{"the Kelvin sign", "\u212a", "k", ""},
+		{"Cherokee, the capital on disk", "\u13a0", "\uab70", ""},
+		{"Cherokee, the small letter on disk", "\uab70", "\u13a0", ""},
+		{"iota beside a mark that comes first", "\u03af", "\u038a", "\u0301\u03b9"},
+		{"a canonical twin, decomposed before folding", "\u03ac", "\u1f71", ""},
+	} {
+		disk, typed, decoy := row.disk, row.typed, row.decoy
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeHostPathFile(t, filepath.Join(dir, disk+".yammm"), sandboxedZone)
+			if decoy != "" {
+				writeHostPathFile(t, filepath.Join(dir, decoy+".yammm"), sandboxedZone)
+			}
 			if _, err := os.Stat(filepath.Join(dir, typed+".yammm")); err != nil {
-				t.Skip("the filesystem does not fold case fully")
+				t.Skip("the filesystem does not find the file under this spelling")
 			}
 			entry := filepath.Join(dir, "main.yammm")
 			writeHostPathFile(t, entry, importerOf("main", [2]string{"./" + typed, "Zone"}))
@@ -173,7 +190,8 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			})
 			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
 			for issue := range res.Issues() {
-				if want := "which the disk spells " + strconv.Quote(disk+".yammm"); !strings.Contains(issue.Message(), want) {
+				want := "spells " + strconv.QuoteToASCII(typed+".yammm") + ", which the disk spells " + strconv.QuoteToASCII(disk+".yammm")
+				if !strings.Contains(issue.Message(), want) {
 					t.Errorf("got %q; want %s", issue.Message(), want)
 				}
 			}
@@ -194,7 +212,6 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 		})
 		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
 		for issue := range res.Issues() {
-			// The plain quotes of the two forms read alike, so both are escaped.
 			if want := `spells "caf\u00e9.yammm", which the disk spells "cafe\u0301.yammm"`; !strings.Contains(issue.Message(), want) {
 				t.Errorf("got %q; want %s", issue.Message(), want)
 			}
@@ -215,7 +232,7 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 		})
 		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
 		for issue := range res.Issues() {
-			if want := "which the disk spells " + strconv.Quote(disk); !strings.Contains(issue.Message(), want) {
+			if want := "which the disk spells " + strconv.QuoteToASCII(disk); !strings.Contains(issue.Message(), want) {
 				t.Errorf("got %q; want %s", issue.Message(), want)
 			}
 		}

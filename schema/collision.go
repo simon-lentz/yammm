@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
 // detectCollisions checks for naming collisions in all types.
@@ -366,7 +367,7 @@ func (c *completer) validateAssociationTargets() {
 		// A part type carries no association, declared or inherited: an
 		// inherited one is a member of the holder without being declared
 		// there, so the merged view is what the rule reads.
-		if t.IsPart() {
+		if !typekind.Holds(t.kind(), typekind.Association) {
 			own := make(map[Relation]bool)
 			for r := range t.Associations() {
 				own[r] = true
@@ -397,7 +398,7 @@ func (c *completer) validateAssociationTargets() {
 		// TypeID, so such an edge could never resolve in a graph.
 		for r := range t.Associations() {
 			target := c.resolveTypeID(r.TargetID())
-			if target.IsZero() {
+			if target.IsZero() || typekind.Targets(typekind.Association, target.kind()) {
 				continue
 			}
 			switch {
@@ -405,7 +406,7 @@ func (c *completer) validateAssociationTargets() {
 				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target part type %q",
 					r.Name(), t.Name(), target.Name())
-			case target.IsAbstract():
+			default:
 				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target abstract type %q (associations must reference a concrete type)",
 					r.Name(), t.Name(), target.Name())
@@ -454,7 +455,7 @@ func (c *completer) validateCompositionTarget(t Type, r Relation) {
 		return
 	}
 
-	if !target.IsPart() {
+	if !typekind.Targets(typekind.Composition, target.kind()) {
 		c.errorf(r.Span(), diag.E_INVALID_COMPOSITION_TARGET,
 			"composition %q in type %q must reference a part type, but %q is not a part",
 			r.Name(), t.Name(), target.Name())

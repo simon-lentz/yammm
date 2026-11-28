@@ -16,7 +16,6 @@ func AtPosition(
 	snapshot *analysis.Snapshot,
 	doc *docstate.Snapshot,
 	line, char int,
-	mapURI func(string) string,
 	logger *slog.Logger,
 ) *protocol.Location {
 	if snapshot == nil {
@@ -31,15 +30,15 @@ func AtPosition(
 		)
 	}
 
-	idx := snapshot.SymbolIndexAt(doc.SourceID)
+	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {
-		logger.Debug("no symbol index for source", "source", doc.SourceID)
+		logger.Debug("no symbol index for source", "source", snapshot.EntrySourceID)
 		return nil
 	}
 
 	internalPos, ok := lsputil.PositionFromLSP(
 		snapshot.Sources,
-		doc.SourceID,
+		snapshot.EntrySourceID,
 		line,
 		char,
 	)
@@ -49,7 +48,7 @@ func AtPosition(
 
 	ref := idx.ReferenceAtPosition(internalPos)
 	if ref != nil {
-		loc := ResolveReference(snapshot, ref, doc.SourceID, mapURI)
+		loc := ResolveReference(snapshot, ref, snapshot.EntrySourceID)
 		if loc == nil {
 			logger.Debug(
 				"could not resolve reference",
@@ -62,7 +61,7 @@ func AtPosition(
 
 	sym := idx.SymbolAtPosition(internalPos)
 	if sym != nil {
-		return ResolveSymbol(snapshot, sym, mapURI)
+		return ResolveSymbol(snapshot, sym)
 	}
 
 	logger.Debug(

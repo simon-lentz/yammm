@@ -197,5 +197,6 @@
 //
 //	schema  ──imports──▶  diag, internal/expr, internal/hostpath, internal/loadopt,
 //	                      location, internal/moduleroot, internal/parse, internal/source,
-//	                      golang.org/x/text/cases, golang.org/x/text/unicode/norm
+//	                      internal/typekind, golang.org/x/text/cases,
+//	                      golang.org/x/text/unicode/norm
 package schema

@@ -1,7 +1,5 @@
 package docstate
 
-import "github.com/simon-lentz/yammm/location"
-
 // LineState holds cached per-line analysis results for completion context detection.
 // This enables O(1) lookup for isInsideTypeBody instead of O(n) scanning from line 0.
 type LineState struct {
@@ -10,11 +8,11 @@ type LineState struct {
 	InBlockComment []bool // InBlockComment[i] = true if line i ends inside a block comment
 }
 
-// Document represents an open document in the workspace.
+// Document represents an open document in the workspace. It holds no
+// identity: each analysis resolves its URI again, so a link retargeted since
+// the document opened is analysed as the file it names now.
 type Document struct {
 	URI       string
-	SourceID  location.SourceID
-	HostPath  string // the resolved path the document's file is read from; the overlay key
 	Version   int
 	Text      string
 	OpenOrder int // Order in which document was opened (for deterministic URI selection)
@@ -29,7 +27,6 @@ type Document struct {
 // for efficiency, but callers must not modify the underlying data.
 type Snapshot struct {
 	URI       string
-	SourceID  location.SourceID
 	Version   int
 	Text      string
 	LineState *LineState // Cached brace depth per line (may be nil)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -391,72 +391,24 @@ func TestExtractCodeBlocks_PositionAccuracy(t *testing.T) {
 	assert.Equal(t, "schema \"test\"\n\ntype Foo {\n    id String primary\n}", block.Content)
 }
 
-func TestVirtualSourceID(t *testing.T) {
+// A block's identity is synthetic, under SyntheticRoot and minted from its key,
+// and one index gives one identity.
+func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name       string
-		path       string
-		blockIndex int
-		wantErr    bool
-		wantSuffix string
-	}{
-		{
-			name:       "basic path",
-			path:       yammmtest.HostAbs("/home/user/docs/README.md"),
-			blockIndex: 0,
-			wantSuffix: "#block-0",
-		},
-		{
-			name:       "second block",
-			path:       yammmtest.HostAbs("/home/user/docs/README.md"),
-			blockIndex: 1,
-			wantSuffix: "#block-1",
-		},
-		{
-			name:       "third block",
-			path:       yammmtest.HostAbs("/home/user/docs/README.md"),
-			blockIndex: 2,
-			wantSuffix: "#block-2",
-		},
-		{
-			name:       "non-absolute path errors",
-			path:       "relative/path.md",
-			blockIndex: 0,
-			wantErr:    true,
-		},
+	seen := map[location.SourceID]int{}
+	for i := range 3 {
+		id, key := markdown.VirtualSourceID(i)
+		if id.IsFilePath() || id.String() != markdown.SyntheticRoot+"/"+key {
+			t.Errorf("block %d: identity %q from the key %q, want a synthetic identity under %s", i, id, key, markdown.SyntheticRoot)
+		}
+		if again, _ := markdown.VirtualSourceID(i); again != id {
+			t.Errorf("block %d: two identities %q and %q", i, id, again)
+		}
+		if j, dup := seen[id]; dup {
+			t.Errorf("blocks %d and %d share the identity %q", j, i, id)
+		}
+		seen[id] = i
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			id, err := markdown.VirtualSourceID(tt.path, tt.blockIndex)
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.True(t, id.IsZero())
-				return
-			}
-			require.NoError(t, err)
-			assert.False(t, id.IsZero())
-			assert.Contains(t, id.String(), tt.wantSuffix)
-		})
-	}
-}
-
-func TestVirtualSourceID_Distinct(t *testing.T) {
-	t.Parallel()
-
-	id0, err := markdown.VirtualSourceID(yammmtest.HostAbs("/path/to/file.md"), 0)
-	require.NoError(t, err)
-	id1, err := markdown.VirtualSourceID(yammmtest.HostAbs("/path/to/file.md"), 1)
-	require.NoError(t, err)
-	id2, err := markdown.VirtualSourceID(yammmtest.HostAbs("/path/to/file.md"), 2)
-	require.NoError(t, err)
-
-	assert.NotEqual(t, id0, id1)
-	assert.NotEqual(t, id1, id2)
-	assert.NotEqual(t, id0, id2)
 }
 
 func TestExtractCodeBlocks_Fixtures(t *testing.T) {

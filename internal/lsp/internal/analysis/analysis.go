@@ -2,11 +2,10 @@
 package analysis
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"time"
 
@@ -28,17 +27,24 @@ const diagnosticSource = "yammm"
 // failures together. Past it the collector keeps the most severe.
 const analysisIssueLimit = 100
 
-// canonicalSourceID mints a SourceID whose key matches the loader's, so an
-// overlay is registered once, as text the client sent, and not again under the
-// loader's key as a file read from disk.
-// The server already hands Analyze canonical paths; this holds the property
-// for a caller that passes an absolute path that is not canonical.
-func canonicalSourceID(path string) (location.SourceID, error) {
-	id, err := location.SourceIDFromPath(path)
-	if err != nil {
-		return location.SourceID{}, fmt.Errorf("mint source ID for %q: %w", path, err)
-	}
-	return id, nil
+// Document is one open document, or one markdown block, as the caller of an
+// analysis resolved it. The loader resolves a file-backed Key again; a block's
+// Key is a key under the synthetic root and reaches no filesystem.
+type Document struct {
+	// URI is the client's URI of the document the source is in.
+	URI string
+
+	// ID is the identity the loader derives from Key. The zero ID is a
+	// document the resolver refused at this analysis: it is no source of any
+	// load.
+	ID location.SourceID
+
+	// Key is what the loader is handed for the source: its host path, or a
+	// block's key under the synthetic root.
+	Key string
+
+	// Text is the source's content.
+	Text []byte
 }
 
 // Snapshot represents the analysis result for a single entry file. Once the
@@ -57,14 +63,19 @@ type Snapshot struct {
 	// CreatedAt records when this snapshot was created.
 	CreatedAt time.Time
 
-	// EntrySourceID identifies the entry file that was analyzed.
+	// EntrySourceID identifies the entry that was analyzed, as this analysis
+	// resolved it. It is the zero ID for a document the resolver refused.
 	EntrySourceID location.SourceID
+
+	// EntryURI is the client's URI of the analyzed document.
+	EntryURI string
 
 	// EntryVersion is the document version at analysis time, used to
 	// detect stale snapshots when the document has been edited.
 	EntryVersion int
 
-	// Root is the module root directory used for import resolution.
+	// Root is the root the load resolved imports against: a module root
+	// directory, or the synthetic root of a block's load.
 	Root string
 
 	// Schema is the loaded schema. It is zero unless the load succeeded:
@@ -89,9 +100,67 @@ type Snapshot struct {
 	// Includes the entry file and all transitively imported files.
 	SymbolsBySource map[location.SourceID]*symbols.SymbolIndex
 
-	// ImportedPaths lists absolute paths of all files in the import closure
-	// (excluding the entry file). Used for file watcher registration.
-	ImportedPaths []string
+	// Imports lists the identity of every source in the import closure
+	// (excluding the entry), sorted by its text. The dependency graph reads it.
+	Imports []location.SourceID
+
+	// holder maps each identity an open document held at this analysis to the
+	// first opened of those documents: the one whose text the load read.
+	holder map[location.SourceID]string
+
+	// hostPaths holds the host path of every file-backed source the load read.
+	hostPaths map[location.SourceID]string
+}
+
+// MayReadDocument reports whether this analysis may have read the text of the
+// open document at uri: the document held the entry's identity or one in the
+// import closure. An analysis that produced no schema knows no closure, so it
+// may have read any document it held.
+func (s *Snapshot) MayReadDocument(uri string) bool {
+	if s == nil {
+		return false
+	}
+	for id, holder := range s.holder {
+		if holder == uri && (s.Schema.IsZero() || id == s.EntrySourceID || slices.Contains(s.Imports, id)) {
+			return true
+		}
+	}
+	return false
+}
+
+// DocumentURI returns the URI of the open document whose text this analysis
+// read for id.
+func (s *Snapshot) DocumentURI(id location.SourceID) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	uri, ok := s.holder[id]
+	return uri, ok
+}
+
+// FileURI returns the URI of the file id was read from, written from the path
+// the host spells, and false for a source the load read from no file. An
+// identity's own text is never written as a URI: it is in NFC with forward
+// slashes, and can name no file or another one.
+func (s *Snapshot) FileURI(id location.SourceID) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	host, ok := s.hostPaths[id]
+	if !ok {
+		return "", false
+	}
+	return lsputil.PathToURI(host), true
+}
+
+// SourceURI returns the URI a location in id is reported under: the open
+// document's that holds it, else its file's. It reports false when neither
+// exists.
+func (s *Snapshot) SourceURI(id location.SourceID) (string, bool) {
+	if uri, ok := s.DocumentURI(id); ok {
+		return uri, true
+	}
+	return s.FileURI(id)
 }
 
 // URIDiagnostic pairs a file URI with an LSP diagnostic for that file.
@@ -99,7 +168,8 @@ type Snapshot struct {
 // since a single analysis may produce diagnostics across multiple files
 // (e.g., errors in imported schemas).
 type URIDiagnostic struct {
-	// URI is the file:// URI of the document containing the diagnostic.
+	// URI is the URI the diagnostic is published under: [Snapshot.SourceURI]
+	// of the span's source, else the entry document's.
 	URI string
 
 	// Diagnostic is the LSP-formatted diagnostic with 0-based positions.
@@ -217,85 +287,104 @@ func NewAnalyzer(logger *slog.Logger) *Analyzer {
 //     Success. The schema is valid. The snapshot may still contain warnings
 //     (check Result.HasWarnings()).
 //
-// The load takes [schema.WithModuleRoot] with moduleRoot, where an empty root
-// sets no root, and loadopt.WithImportsAllowed with importsAllowed, where
-// false refuses every import declaration.
+// The load is configured by load.
 //
-// Source-registry invariance: The Analyzer creates its own [lsputil.Texts],
-// registers overlay content as text the client sent, and — after the load —
-// registers every other source the load read as a file, whether or not the
-// load produced a schema. The Texts is stored in the resulting [Snapshot]
-// and is authoritative for position conversion and symbol indexing.
+// open lists every open document, first opened first, each resolved by the
+// caller: Analyze resolves no path. Of the documents that hold one identity,
+// the first is the source and takes precedence over the file on disk; a
+// document with the zero ID is skipped. entry names the analyzed document, and
+// its identity is one a document of open holds. Files not open are read from
+// disk during import resolution, under a non-empty module root.
 //
-// The overlays map provides in-memory content that takes precedence over
-// disk files. Keys should be canonical absolute paths (matching SourceID.String()).
-// Files not in overlays are read from disk during import resolution, under a
-// non-empty module root and unless opts restrict the load to the given sources.
+// The Analyzer creates its own [lsputil.Texts], registers each open source as
+// text the client sent, and — after the load — registers every other source
+// the load read as a file, whether or not the load produced a schema. The
+// Texts is stored in the resulting [Snapshot] and is authoritative for
+// position conversion and symbol indexing.
 //
 // The ctx parameter supports cancellation; if cancelled, Analyze returns the
 // partial snapshot with an error.
-func (a *Analyzer) Analyze(ctx context.Context, entryPath string, overlays map[string][]byte, moduleRoot string, importsAllowed bool) (*Snapshot, error) {
+func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document, load Load) (*Snapshot, error) {
+	moduleRoot := load.ModuleRoot
 	a.logger.Debug(
 		"starting analysis",
-		slog.String("entry", entryPath),
+		slog.String("entry", entry.Key),
 		slog.String("module_root", moduleRoot),
-		slog.Int("overlay_count", len(overlays)),
+		slog.Int("open_count", len(open)),
 	)
 
-	// Create fresh source registry for this analysis
-	sourceRegistry := lsputil.NewTexts()
+	snapshot := newSnapshot(entry, open)
+	snapshot.Root = moduleRoot
 
-	// Pre-register overlay content
-	for path, content := range overlays {
-		id, err := canonicalSourceID(path)
-		if err != nil {
-			a.logger.Warn(
-				"failed to create source ID",
-				slog.String("path", path),
-				slog.Any("error", err),
-			)
+	sources := make(map[string][]byte, len(snapshot.holder))
+	for _, doc := range open {
+		// A later twin of its identity, or a refused document, whose zero
+		// identity no document holds.
+		if doc.ID.IsZero() || snapshot.holder[doc.ID] != doc.URI {
 			continue
 		}
-		if err := sourceRegistry.Register(id, content); err != nil {
+		sources[doc.Key] = doc.Text
+		if err := snapshot.Sources.Register(doc.ID, doc.Text); err != nil {
 			a.logger.Warn(
 				"failed to register source",
-				slog.String("path", path),
+				slog.String("uri", doc.URI),
 				slog.Any("error", err),
 			)
 		}
 	}
 
-	// Build sources map for SourcesWithEntry using maps.Copy
-	sources := make(map[string][]byte, len(overlays))
-	maps.Copy(sources, overlays)
-
 	// Perform the load with explicit entry path.
 	// This ensures the correct document is analyzed even when multiple
-	// documents are open (overlays from different files). The analysis keeps
-	// the load's warnings and failures in one collector under one cap.
+	// documents are open. The analysis keeps the load's warnings and failures
+	// in one collector under one cap.
 	var loaded schema.Sources
 	collected := diag.NewCollector(analysisIssueLimit)
-	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entryPath,
-		loadopt.CaptureSources[schema.Option](&loaded), schema.WithWarnings(collected.Collect),
-		loadopt.WithImportsAllowed[schema.Option](importsAllowed), schema.WithModuleRoot(moduleRoot))
+	opts := []schema.Option{
+		loadopt.CaptureSources[schema.Option](&loaded),
+		loadopt.CaptureHostPaths[schema.Option](&snapshot.hostPaths),
+		schema.WithWarnings(collected.Collect),
+		loadopt.WithImportsAllowed[schema.Option](!load.NoImports),
+	}
+	if load.SyntheticRoot != "" {
+		opts = append(opts, schema.WithSyntheticRoot(load.SyntheticRoot))
+	} else {
+		opts = append(opts, schema.WithModuleRoot(moduleRoot))
+	}
+	if load.OpenRootAtStart {
+		opts = append(opts, loadopt.OpenRootAtStart[schema.Option]())
+	}
+	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entry.Key, opts...)
 	// The load takes every option given here, so its error is a
 	// *diag.ResultError or nil.
 	if re, ok := errors.AsType[*diag.ResultError](loadErr); ok {
 		collected.Merge(re.Result)
 	}
 	diagResult := collected.Result()
+	snapshot.Schema, snapshot.Result = schemaResult, diagResult
+	if !schemaResult.IsZero() {
+		// The root as the loader resolved it, the spelling its identities share.
+		snapshot.Root = schemaResult.ModuleRoot()
+	}
 
-	// Register every source the load read beyond the overlays: imports
+	// The loader resolved the entry's key again, a moment after the caller
+	// did. Where a link moved between the two, the schema's identity is the
+	// one its symbols, its spans and its text are filed under.
+	if !schemaResult.IsZero() && schemaResult.SourceID() != snapshot.EntrySourceID {
+		snapshot.EntrySourceID = schemaResult.SourceID()
+		snapshot.holder[snapshot.EntrySourceID] = entry.URI
+	}
+
+	// Register every source the load read beyond the open documents: imports
 	// resolved from disk, which position conversion and symbol indexing
 	// need. The capture holds them for a load that produced no schema too,
 	// and a diagnostic in such a file converts from its content like any
-	// other. An overlay is already registered and keeps its origin.
+	// other. An open document is already registered and keeps its origin.
 	for _, id := range loaded.SourceIDs() {
 		content, ok := loaded.ContentBySource(id)
 		if !ok {
 			continue
 		}
-		if err := sourceRegistry.RegisterFile(id, content); err != nil {
+		if err := snapshot.Sources.RegisterFile(id, content); err != nil {
 			a.logger.Warn(
 				"failed to register loaded source",
 				slog.String("source", id.String()),
@@ -309,58 +398,34 @@ func (a *Analyzer) Analyze(ctx context.Context, entryPath string, overlays map[s
 	if diagResult.LimitReached() {
 		a.logger.Warn(
 			"diagnostics truncated at issue limit",
-			slog.String("entry", entryPath),
+			slog.String("entry", entry.Key),
 			slog.Int("dropped", diagResult.DroppedCount()),
 		)
 	}
 
-	entrySourceID, idErr := canonicalSourceID(entryPath)
-	if idErr != nil {
-		a.logger.Warn(
-			"failed to create entry source ID",
-			slog.String("path", entryPath),
-			slog.String("error", idErr.Error()),
-		)
-	}
-
-	snapshot := &Snapshot{
-		CreatedAt:       time.Now(),
-		EntrySourceID:   entrySourceID,
-		Root:            moduleRoot,
-		Schema:          schemaResult,
-		Result:          diagResult,
-		Sources:         sourceRegistry,
-		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
-	}
+	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
 
 	if diagResult.HasFatal() {
 		a.logger.Warn(
 			"load failed with fatal diagnostics",
-			slog.String("entry", entryPath),
+			slog.String("entry", entry.Key),
 		)
-		// Return partial snapshot with diagnostics
-		snapshot.LSPDiagnostics = a.convertDiagnostics(diagResult, sourceRegistry, entryPath)
 		return snapshot, errors.New("load schema: fatal diagnostics")
 	}
-
-	// Convert diagnostics to LSP format
-	snapshot.LSPDiagnostics = a.convertDiagnostics(diagResult, sourceRegistry, entryPath)
 
 	// Build symbol indices for navigation
 	if !schemaResult.IsZero() {
 		seenSymbols := make(map[location.SourceID]struct{})
 		a.buildSymbolIndices(snapshot, schemaResult, seenSymbols)
 
-		// Extract import paths for dependency tracking
-		seen := make(map[string]struct{})
-		snapshot.ImportedPaths = a.extractImportPaths(schemaResult, seen)
-		slices.Sort(snapshot.ImportedPaths) // Ensure deterministic order for logs and tests
+		snapshot.Imports = importClosure(schemaResult, make(map[location.SourceID]struct{}))
+		slices.SortFunc(snapshot.Imports, func(a, b location.SourceID) int { return cmp.Compare(a.String(), b.String()) })
 	}
 
 	counts := diagResult.SeverityCounts()
 	a.logger.Debug(
 		"analysis complete",
-		slog.String("entry", entryPath),
+		slog.String("entry", entry.Key),
 		slog.Bool("ok", counts.Fatal+counts.Errors == 0),
 		slog.Int("issues", diagResult.Len()),
 	)
@@ -368,15 +433,50 @@ func (a *Analyzer) Analyze(ctx context.Context, entryPath string, overlays map[s
 	return snapshot, nil
 }
 
+// Load configures the load of one analysis.
+type Load struct {
+	// ModuleRoot is the root module-style imports resolve against; "" sets none.
+	ModuleRoot string
+	// SyntheticRoot, when not "", loads every open document under that
+	// synthetic root in place of ModuleRoot: each Key is a key under it, and
+	// no source is read from disk.
+	SyntheticRoot string
+	// OpenRootAtStart opens ModuleRoot before a source is read, as the command
+	// line opens a root the operator gave, so a root that can serve no import
+	// fails a load that imports nothing.
+	OpenRootAtStart bool
+	// NoImports refuses every import declaration with one E_IMPORT_NOT_ALLOWED.
+	NoImports bool
+}
+
+// newSnapshot returns the snapshot of an analysis of entry among open, before
+// anything is loaded.
+func newSnapshot(entry Document, open []Document) *Snapshot {
+	snapshot := &Snapshot{
+		CreatedAt:       time.Now(),
+		EntrySourceID:   entry.ID,
+		EntryURI:        entry.URI,
+		Sources:         lsputil.NewTexts(),
+		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
+		holder:          make(map[location.SourceID]string, len(open)),
+	}
+	for _, doc := range open {
+		if _, held := snapshot.holder[doc.ID]; !held && !doc.ID.IsZero() {
+			snapshot.holder[doc.ID] = doc.URI
+		}
+	}
+	return snapshot
+}
+
 // SnapshotForResult builds a snapshot from diagnostics alone, for a document
 // the workspace could not load at all.
 //
-// It exists for the one failure that happens BEFORE a load: the module root
-// could not be resolved, so there is nothing to hand LoadSourcesWithEntry. The
-// diagnostic still belongs on the document, and this is what puts it there —
-// a snapshot with a zero schema and no symbols, whose diagnostics convert
-// through the same path Analyze uses, so a span-less issue lands at the entry
-// document's first position.
+// It exists for the failures that happen BEFORE a load: the document's path
+// or the module root could not be resolved, so there is nothing to hand
+// LoadSourcesWithEntry. The diagnostic still belongs on the document, and this
+// is what puts it there — a snapshot with a zero schema and no symbols, whose
+// diagnostics convert as Analyze's do, so a span-less issue lands at the entry
+// document's first position, under the entry document's URI.
 //
 // The contract is Analyze's, deliberately: an error is returned only when the
 // result carries a Fatal issue, so an Error-severity finding publishes through
@@ -384,25 +484,10 @@ func (a *Analyzer) Analyze(ctx context.Context, entryPath string, overlays map[s
 //
 // The analyzer stays root-agnostic. Resolving the root is the workspace's job,
 // and this method takes the result of that failure rather than repeating it.
-func (a *Analyzer) SnapshotForResult(entryPath string, result diag.Result) (*Snapshot, error) {
-	entrySourceID, idErr := canonicalSourceID(entryPath)
-	if idErr != nil {
-		a.logger.Warn(
-			"failed to create entry source ID",
-			slog.String("path", entryPath),
-			slog.String("error", idErr.Error()),
-		)
-	}
-
-	sourceRegistry := lsputil.NewTexts()
-	snapshot := &Snapshot{
-		CreatedAt:       time.Now(),
-		EntrySourceID:   entrySourceID,
-		Result:          result,
-		Sources:         sourceRegistry,
-		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
-		LSPDiagnostics:  a.convertDiagnostics(result, sourceRegistry, entryPath),
-	}
+func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result diag.Result) (*Snapshot, error) {
+	snapshot := newSnapshot(entry, open)
+	snapshot.Result = result
+	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
 
 	if result.HasFatal() {
 		return snapshot, errors.New("load schema: fatal diagnostics")
@@ -429,67 +514,51 @@ func (a *Analyzer) buildSymbolIndices(snapshot *Snapshot, s schema.Schema, seen 
 	}
 }
 
-// extractImportPaths collects all import paths from the schema's import closure.
-// Uses Import.SourceID() for resolved identity.
-func (a *Analyzer) extractImportPaths(s schema.Schema, seen map[string]struct{}) []string {
-	var paths []string
+// importClosure collects the identity of every schema in s's import closure,
+// each once.
+func importClosure(s schema.Schema, seen map[location.SourceID]struct{}) []location.SourceID {
+	var ids []location.SourceID
 	for imp := range s.Imports() {
 		resolved := imp.Schema()
-
-		// Use resolved SourceID for canonical path
-		sourceID := resolved.SourceID()
-		path := sourceID.String()
-
-		// Avoid duplicates
-		if _, ok := seen[path]; ok {
+		id := resolved.SourceID()
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		seen[path] = struct{}{}
-
-		paths = append(paths, path)
-
-		// Recurse into nested imports
-		paths = append(paths, a.extractImportPaths(resolved, seen)...)
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+		ids = append(ids, importClosure(resolved, seen)...)
 	}
-	return paths
+	return ids
 }
 
-// convertDiagnostics converts diag.Result to LSP diagnostics.
-// entryPath is used as the fallback URI for span-less diagnostics (e.g., I/O errors).
-func (a *Analyzer) convertDiagnostics(result diag.Result, sources *lsputil.Texts, entryPath string) []URIDiagnostic {
-	// Compute entry URI once for span-less diagnostics
-	entryURI := entryPath
-	if !lsputil.HasURIScheme(entryPath) {
-		entryURI = lsputil.PathToURI(entryPath)
-	}
-
+// convertDiagnostics converts the snapshot's result to LSP diagnostics.
+func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 	var uriDiags []URIDiagnostic
 
-	for issue := range result.Issues() {
+	for issue := range s.Result.Issues() {
 		span := issue.Span()
-		var uri string
 		var diagRange protocol.Range
 		var relatedInfo []protocol.DiagnosticRelatedInformation
 
-		if span.IsZero() {
-			// Span-less issues (e.g., file not found, I/O errors) are attached
-			// to the entry file at position 0:0 so they appear in the Problems panel.
-			uri = entryURI
+		uri, placed := "", false
+		if !span.IsZero() {
+			uri, placed = s.SourceURI(span.Source)
+		}
+		// A related location keeps its own place, whether or not the issue has
+		// one.
+		relatedInfo = s.convertRelatedInfo(issue.Related())
+		if placed {
+			diagRange = lsputil.SpanToProtocolRange(s.Sources, span)
+		} else {
+			// A span-less issue (a file not found, an I/O error, a refused
+			// path), and one in a source with neither an open document nor a
+			// file, is the entry's: it goes to the entry document's own URI at
+			// position 0:0, with no path turned into a URI on the way.
+			uri = s.EntryURI
 			diagRange = protocol.Range{
 				Start: protocol.Position{Line: 0, Character: 0},
 				End:   protocol.Position{Line: 0, Character: 0},
 			}
-		} else {
-			// Convert path to file:// URI (guard against double-encoding if already a URI)
-			sourcePath := span.Source.String()
-			uri = sourcePath
-			if !lsputil.HasURIScheme(sourcePath) {
-				uri = lsputil.PathToURI(sourcePath)
-			}
-
-			diagRange = lsputil.SpanToProtocolRange(sources, span)
-
-			relatedInfo = a.ConvertRelatedInfo(issue.Related(), sources)
 		}
 
 		src := diagnosticSource
@@ -527,8 +596,9 @@ func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
 	return &s
 }
 
-// ConvertRelatedInfo converts diag.RelatedInfo to LSP DiagnosticRelatedInformation.
-func (a *Analyzer) ConvertRelatedInfo(related []diag.RelatedInfo, sources *lsputil.Texts) []protocol.DiagnosticRelatedInformation {
+// convertRelatedInfo converts diag.RelatedInfo to LSP DiagnosticRelatedInformation.
+// A location in a source with no URI is left out.
+func (s *Snapshot) convertRelatedInfo(related []diag.RelatedInfo) []protocol.DiagnosticRelatedInformation {
 	if len(related) == 0 {
 		return nil
 	}
@@ -538,20 +608,14 @@ func (a *Analyzer) ConvertRelatedInfo(related []diag.RelatedInfo, sources *lsput
 		if rel.Span.IsZero() || !rel.Span.Start.IsValid() {
 			continue
 		}
-
-		// Convert source to URI
-		uri := rel.Span.Source.String()
-		if !lsputil.HasURIScheme(uri) {
-			uri = lsputil.PathToURI(uri)
+		uri, ok := s.SourceURI(rel.Span.Source)
+		if !ok {
+			continue
 		}
-
-		// Convert span to LSP range
-		relRange := lsputil.SpanToProtocolRange(sources, rel.Span)
-
 		result = append(result, protocol.DiagnosticRelatedInformation{
 			Location: protocol.Location{
 				URI:   uri,
-				Range: relRange,
+				Range: lsputil.SpanToProtocolRange(s.Sources, rel.Span),
 			},
 			Message: rel.Message,
 		})

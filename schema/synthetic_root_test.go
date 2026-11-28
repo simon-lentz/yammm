@@ -546,7 +546,8 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 }
 
 // TestWithSyntheticRoot_AnImportAboveTheRootEscapes pins the synthetic root's
-// boundary: an import whose key is absolute or climbs above the root is
+// boundary: an import whose key is absolute or climbs above the root, once
+// cleaned and in NFC as the key rule reads it, is
 // E_PATH_ESCAPE at its declaration, whatever the sources hold at that key, from
 // an importer under the root and from one above it.
 func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
@@ -558,6 +559,11 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 		{"module-style, climbing by text", "main.yammm", "a/../../dep", "../dep.yammm"},
 		{"from an importer above the root", "../x/main.yammm", "./dep", "../x/dep.yammm"},
 		{"absolute", "main.yammm", "/dep", "dep.yammm"},
+		{"a drive", "main.yammm", "C:/dep", "dep.yammm"},
+		{"a drive once cleaned", "main.yammm", "./C:/dep", "dep.yammm"},
+		{"a drive once in NFC", "main.yammm", "\u212a:/dep", "dep.yammm"},
+		{"absolute, holding a control character", "main.yammm", "/dep\x7f", "dep.yammm"},
+		{"absolute, holding a format character", "main.yammm", "/de\u200bp", "dep.yammm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

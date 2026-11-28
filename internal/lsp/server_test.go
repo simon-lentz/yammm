@@ -1,7 +1,6 @@
 package lsp_test
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,9 +22,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -1272,8 +1269,7 @@ func TestMarkdownIntegration_CompletionNilSnapshot(t *testing.T) {
 	uri := testutil.PathToURI(mdPath)
 	server.Workspace().MarkdownDocumentOpenedForTest(uri, 1, mdContent)
 
-	id, err := markdown.VirtualSourceID(mdPath, 0)
-	require.NoError(t, err)
+	id, _ := markdown.VirtualSourceID(0)
 
 	server.Workspace().SetMarkdownBlocksForTest(uri, []markdown.CodeBlock{
 		{
@@ -1383,53 +1379,6 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 		h.Sync()
 		return len(h.Diagnostics(uri)) > 0
 	}, analysisTimeout, 10*time.Millisecond, "an ineligible @fulltext target should produce a diagnostic")
-}
-
-// TestConfigValidate_SpellsModuleRootAsTheLoaderDoes pins that Validate hands
-// the workspace the root the loader discovers for one directory, whatever
-// spelling the operator typed: a symlink, a ".." element, a temp directory
-// under a linked prefix.
-func TestConfigValidate_SpellsModuleRootAsTheLoaderDoes(t *testing.T) {
-	t.Parallel()
-
-	base := t.TempDir()
-	root := filepath.Join(base, "real")
-	if err := os.MkdirAll(filepath.Join(root, "lib"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, moduleroot.Marker), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	typed := root
-	if link := filepath.Join(base, "link"); os.Symlink(root, link) == nil {
-		typed = link
-	}
-	sep := string(filepath.Separator)
-	typed += sep + "lib" + sep + ".."
-
-	want, found, err := moduleroot.Find(filepath.Join(root, "lib"))
-	if err != nil || !found {
-		t.Fatalf("moduleroot.Find = (%q, %v, %v)", want, found, err)
-	}
-
-	cfg := lsp.Config{ModuleRoot: typed}
-	if err := cfg.Validate(slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
-		t.Fatalf("Validate(%q): %v", typed, err)
-	}
-	if cfg.ModuleRoot != want {
-		t.Errorf("Validate spelled the module root %q as %q, want the loader's %q", typed, cfg.ModuleRoot, want)
-	}
-}
-
-func TestConfigValidate_RefusesARootThatCanNeverNameADirectory(t *testing.T) {
-	t.Parallel()
-
-	typed := filepath.Join(t.TempDir(), "\xff")
-	cfg := lsp.Config{ModuleRoot: typed}
-	err := cfg.Validate(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if !errors.Is(err, location.ErrInvalidUTF8Path) {
-		t.Errorf("Validate(%q) = %v, want %v", typed, err, location.ErrInvalidUTF8Path)
-	}
 }
 
 // stdioPipes points os.Stdin and os.Stdout at pipes for one test, since a running

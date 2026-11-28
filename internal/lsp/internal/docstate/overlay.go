@@ -1,9 +1,9 @@
 package docstate
 
 import (
+	"cmp"
 	"log/slog"
-
-	"github.com/simon-lentz/yammm/location"
+	"slices"
 )
 
 // Overlay stores open .yammm document state.
@@ -20,10 +20,9 @@ type Overlay struct {
 
 // OpenDocument creates or replaces a document in the overlay.
 // Normalizes line endings and eagerly computes LineState for completion context.
-// The caller is responsible for resolving the canonical SourceID (symlinks, etc.).
 //
 // Must be called with Workspace.mu held.
-func (d *Overlay) OpenDocument(uri string, sourceID location.SourceID, hostPath string, version int, text string) {
+func (d *Overlay) OpenDocument(uri string, version int, text string) {
 	if d.Open == nil {
 		d.Open = make(map[string]*Document)
 	}
@@ -33,8 +32,6 @@ func (d *Overlay) OpenDocument(uri string, sourceID location.SourceID, hostPath 
 	d.OpenCounter++
 	d.Open[uri] = &Document{
 		URI:       uri,
-		SourceID:  sourceID,
-		HostPath:  hostPath,
 		Version:   version,
 		Text:      text,
 		OpenOrder: d.OpenCounter,
@@ -114,41 +111,35 @@ func (d *Overlay) GetSnapshot(uri string) *Snapshot {
 
 	return &Snapshot{
 		URI:       doc.URI,
-		SourceID:  doc.SourceID,
 		Version:   doc.Version,
 		Text:      doc.Text,
 		LineState: ls,
 	}
 }
 
-// CollectOverlays builds an overlay map from all open documents, keyed by each
-// document's resolved host path: the loader reads a key as a path, and an
-// identity may name no file. Of the documents that name one source — one file
-// opened twice, or two names one identity folds, such as NFC and NFD spellings
-// — the first opened wins, so the loader gets one key per source and the map
-// does not depend on iteration order.
+// Opened is one open document's URI and text.
+type Opened struct {
+	URI  string
+	Text string
+}
+
+// InOpenOrder returns every open document, first opened first. Of the documents
+// that name one source, an analysis reads the first's text.
 //
 // Must be called with Workspace.mu held (at least RLock).
-func (d *Overlay) CollectOverlays() map[string][]byte {
-	first := make(map[string]*Document, len(d.Open))
-	for _, doc := range d.Open {
-		if doc.HostPath == "" {
-			continue
+func (d *Overlay) InOpenOrder() []Opened {
+	docs := slices.SortedFunc(func(yield func(*Document) bool) {
+		for _, doc := range d.Open {
+			if !yield(doc) {
+				return
+			}
 		}
-		source := doc.HostPath
-		if !doc.SourceID.IsZero() {
-			source = doc.SourceID.String()
-		}
-		if chosen, seen := first[source]; seen && chosen.OpenOrder < doc.OpenOrder {
-			continue
-		}
-		first[source] = doc
+	}, func(a, b *Document) int { return cmp.Compare(a.OpenOrder, b.OpenOrder) })
+	opened := make([]Opened, len(docs))
+	for i, doc := range docs {
+		opened[i] = Opened{URI: doc.URI, Text: doc.Text}
 	}
-	overlays := make(map[string][]byte, len(first))
-	for _, doc := range first {
-		overlays[doc.HostPath] = []byte(doc.Text)
-	}
-	return overlays
+	return opened
 }
 
 // AllOpenURIs returns a list of all open .yammm document URIs.

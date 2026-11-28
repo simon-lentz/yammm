@@ -4,7 +4,7 @@ package lsp
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,10 +14,8 @@ import (
 	"time"
 
 	"github.com/creachadair/jrpc2"
-	"github.com/creachadair/jrpc2/channel"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
@@ -45,36 +43,22 @@ type Config struct {
 	DebounceDelay time.Duration
 }
 
-// Validate canonicalizes and validates the Config. It applies defaults
-// (e.g., Version falls back to "dev") and resolves the ModuleRoot path.
-// Hard errors are returned for unrecoverable failures (e.g., a root that can never name a directory).
-// Warnings are logged for conditions that might resolve later (e.g., module root
-// does not exist yet — the server has fallback mechanisms for import resolution).
-func (c *Config) Validate(logger *slog.Logger) error {
+// ApplyDefaults sets Version to "dev" when it is empty, and makes a relative
+// ModuleRoot absolute against the working directory at start, as the CLI does.
+// It judges nothing else of the root: each analysis judges it as the loader
+// does, so a root the loader refuses is a diagnostic on each document and
+// never a failed start.
+func (c *Config) ApplyDefaults() {
 	if c.Version == "" {
 		c.Version = "dev"
 	}
 	if c.ModuleRoot != "" {
-		// A module root is a directory however it is spelled, and the Stat below
-		// warns when it is not one, so the resolver is not handed the directory
-		// form it would refuse for a file.
-		resolved, err := hostpath.Resolve(filepath.Clean(c.ModuleRoot))
-		if err != nil {
-			return fmt.Errorf("resolve module root: %w", err)
-		}
-		c.ModuleRoot = resolved
-
-		// Warn (not error) — path may be created later, and the server
-		// has fallback mechanisms for import resolution.
-		if info, err := os.Stat(c.ModuleRoot); err != nil {
-			logger.Warn("module root does not exist; import resolution may fail",
-				slog.String("path", c.ModuleRoot), slog.Any("error", err))
-		} else if !info.IsDir() {
-			logger.Warn("module root is not a directory; import resolution may fail",
-				slog.String("path", c.ModuleRoot))
+		// A working directory that cannot be read leaves the root as typed,
+		// and each analysis reports what the loader makes of it.
+		if abs, err := filepath.Abs(c.ModuleRoot); err == nil {
+			c.ModuleRoot = abs
 		}
 	}
-	return nil
 }
 
 // Resolver is consumed by feature handlers (hover, completion, definition, symbols, formatting).
@@ -83,7 +67,6 @@ type Resolver interface {
 	ResolveUnit(uri string, line, char int, snapshotRequired bool) *workspace.Unit
 	ResolveAllUnits(uri string) []workspace.Unit
 	GetDocumentSnapshot(uri string) *docstate.Snapshot
-	RemapPathToURI(input string) string
 }
 
 // DocumentManager is consumed by sync/workspace handlers (didOpen, didChange, didClose, etc.).
@@ -116,11 +99,6 @@ type Server struct {
 	// Accessed atomically because jrpc2 may dispatch setTrace and shutdown on different goroutines.
 	traceValue atomic.Value // stores protocol.TraceValue (string)
 
-	// shutdownCalled tracks whether shutdown was called before exit (LSP lifecycle).
-	// Atomic because jrpc2 may dispatch shutdown (request) and exit (notification)
-	// on different goroutines.
-	shutdownCalled atomic.Bool
-
 	// closeOnce ensures Close is idempotent
 	closeOnce sync.Once
 }
@@ -145,7 +123,6 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 		"initialize":      handler.New(s.initialize),
 		"initialized":     handler.New(s.initialized),
 		"shutdown":        handler.New(s.shutdown),
-		"exit":            handler.New(s.exit),
 		"$/setTrace":      handler.New(s.setTrace),
 		"$/cancelRequest": handler.New(s.cancelRequest),
 
@@ -174,13 +151,15 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 	return s
 }
 
-// RunStdio runs the server using stdio transport with LSP framing.
-// It wires the workspace notifier to use the jrpc2 server for push
-// notifications (diagnostics). Uses context.Background() so notifications
-// are not tied to any individual request's lifecycle. [Server.Close] ends it, and it
-// returns nil once its in-flight handlers and writes finish. A call after Close reads
-// nothing.
+// RunStdio runs the server on stdin and stdout until the input ends: at the
+// client's exit, at the end of stdin, at a framing fault or at [Server.Close].
+// It then waits at most five seconds for the answers it owes, and returns nil,
+// [ErrExitWithoutShutdown], or the framing fault. A call after Close reads nothing.
 func (s *Server) RunStdio() error {
+	return s.run(os.Stdin, os.Stdout)
+}
+
+func (s *Server) run(r io.Reader, w io.WriteCloser) error {
 	srv := jrpc2.NewServer(s.mux, &jrpc2.ServerOptions{
 		AllowPush: true, // required for server-to-client notifications
 	})
@@ -193,12 +172,42 @@ func (s *Server) RunStdio() error {
 		s.inputMu.Unlock()
 		return nil
 	}
-	s.input = newStoppableChannel(channel.LSP(os.Stdin, os.Stdout))
+	s.input = newStoppableChannel(newFraming(r, w), s.logger)
 	input := s.input
 	s.inputMu.Unlock()
 
 	srv.Start(input)
-	return srv.Wait() //nolint:wrapcheck // top-level server entrypoint
+	waited := make(chan error, 1)
+	go func() { waited <- srv.Wait() }()
+	select {
+	case err := <-waited:
+		return sessionResult(input, err)
+	case <-input.ended:
+	}
+	select {
+	case err := <-waited:
+		return sessionResult(input, err)
+	case <-input.expired:
+		// jrpc2 holds its lock while a write to a client that stopped reading
+		// blocks, so its own end may never come.
+		s.logger.Warn("the client did not take the server's output within the bound")
+		return sessionResult(input, nil)
+	}
+}
+
+// sessionResult prefers the input's own fault to jrpc2's view of it: once the bound
+// passed, jrpc2 may not yet have read the fault.
+func sessionResult(input *stoppableChannel, err error) error {
+	if end := input.inputErr(); end != nil {
+		return end
+	}
+	if err != nil {
+		return err
+	}
+	if input.exitedWithoutShutdown() {
+		return ErrExitWithoutShutdown
+	}
+	return nil
 }
 
 // Close performs an ordered shutdown:
@@ -207,12 +216,11 @@ func (s *Server) RunStdio() error {
 //     b. bgCancel() — cancel in-flight analysis contexts
 //     c. stop pending debounce timers
 //     d. wg.Wait() with 3s timeout — wait for tracked goroutines
-//  2. stop the input, which ends the jrpc2 server's read, so it cancels its
-//     handlers and closes the connection's write side
+//  2. end the input: nothing more reaches a handler, and [Server.RunStdio]
+//     returns once the requests already taken are answered, or after its bound
 //
 // Close is idempotent and returns nil unconditionally. It takes no lock a write
-// holds, so a client that stopped reading holds it no longer than the wait above,
-// though that client holds [Server.RunStdio].
+// holds, so a client that stopped reading holds it no longer than the wait above.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		s.logger.Info("initiating shutdown")
@@ -325,21 +333,8 @@ func (s *Server) initialized(_ context.Context, _ *protocol.InitializedParams) e
 // shutdown handles the shutdown request.
 func (s *Server) shutdown(_ context.Context) (any, error) {
 	s.logger.Info("shutdown request received")
-	s.shutdownCalled.Store(true)
 	s.traceValue.Store(protocol.TraceValueOff)
 	return nil, nil //nolint:nilnil // LSP shutdown response is always null
-}
-
-// exit handles the exit notification per LSP spec.
-func (s *Server) exit(_ context.Context) error {
-	exitCode := 0
-	if !s.shutdownCalled.Load() {
-		s.logger.Warn("exit called without shutdown")
-		exitCode = 1
-	}
-	s.logger.Info("exit notification received", slog.Int("exit_code", exitCode))
-	os.Exit(exitCode)
-	return nil // unreachable
 }
 
 // setTrace handles the $/setTrace notification.

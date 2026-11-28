@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/creachadair/jrpc2/channel"
 )
@@ -20,7 +23,7 @@ func (nopWriteCloser) Close() error { return nil }
 func TestStoppableChannel_AFrameOutlivesTheNextRead(t *testing.T) {
 	t.Parallel()
 	input := "Content-Length: 5\r\n\r\nfirst" + "Content-Length: 6\r\n\r\nsecond"
-	c := newStoppableChannel(channel.LSP(bytes.NewReader([]byte(input)), nopWriteCloser{io.Discard}))
+	c := newStoppableChannel(newFraming(bytes.NewReader([]byte(input)), nopWriteCloser{io.Discard}), slog.New(slog.DiscardHandler))
 	defer c.Close()
 
 	first, err := c.Recv()
@@ -41,7 +44,7 @@ func TestStoppableChannel_StopEndsRecvWhileTheReadIsBlocked(t *testing.T) {
 	r, w := io.Pipe()
 	defer r.Close()
 	defer w.Close()
-	c := newStoppableChannel(channel.LSP(r, nopWriteCloser{io.Discard}))
+	c := newStoppableChannel(newFraming(r, nopWriteCloser{io.Discard}), slog.New(slog.DiscardHandler))
 
 	c.stop()
 	if _, err := c.Recv(); !errors.Is(err, io.EOF) {
@@ -51,7 +54,7 @@ func TestStoppableChannel_StopEndsRecvWhileTheReadIsBlocked(t *testing.T) {
 
 func TestStoppableChannel_AChannelErrorReachesRecv(t *testing.T) {
 	t.Parallel()
-	c := newStoppableChannel(channel.LSP(bytes.NewReader(nil), nopWriteCloser{io.Discard}))
+	c := newStoppableChannel(newFraming(bytes.NewReader(nil), nopWriteCloser{io.Discard}), slog.New(slog.DiscardHandler))
 	defer c.Close()
 	if _, err := c.Recv(); !errors.Is(err, io.EOF) {
 		t.Errorf("Recv = %v, want the channel's io.EOF", err)
@@ -69,12 +72,14 @@ func (c *scriptedChannel) Recv() ([]byte, error) {
 	return c.answer(c.recvs.Add(1))
 }
 
+func (*scriptedChannel) Send([]byte) error { return nil }
+
 // A read past an error would sit on an unread frame for the life of the process.
 func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		wrapped := &scriptedChannel{answer: func(int32) ([]byte, error) { return nil, errors.New("closed") }}
-		c := newStoppableChannel(wrapped)
+		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
 		defer c.stop()
 
 		if _, err := c.Recv(); err == nil {
@@ -87,19 +92,108 @@ func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	})
 }
 
-// A frame read before stop finds no caller. The read drops it and ends, and the bubble
-// refuses to end while the read still waits to hand it over.
-func TestStoppableChannel_StopDropsAFrameAlreadyRead(t *testing.T) {
+// A frame the read takes after stop reaches no Recv, and the read takes no other.
+func TestStoppableChannel_StopDropsAFrameReadAfterIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		wrapped := &scriptedChannel{answer: func(int32) ([]byte, error) { return []byte("dropped"), nil }}
-		c := newStoppableChannel(wrapped)
+		release := make(chan struct{})
+		wrapped := &scriptedChannel{answer: func(int32) ([]byte, error) {
+			<-release
+			return []byte(`{"jsonrpc":"2.0","method":"initialized"}`), nil
+		}}
+		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
 		synctest.Wait()
 
 		c.stop()
+		close(release)
 		synctest.Wait()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
 		if got := wrapped.recvs.Load(); got != 1 {
 			t.Errorf("the channel took %d reads, want 1", got)
 		}
 	})
+}
+
+// A client that writes and never reads must not make the server hold its input
+// without bound: the read stops once readAhead bytes wait for jrpc2.
+func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		initialize := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+		note := []byte(`{"jsonrpc":"2.0","method":"m","params":"` + strings.Repeat("x", 1<<20) + `"}`)
+		want := int32(1)
+		for held := len(initialize); held < readAhead; held += len(note) {
+			want++
+		}
+		// Past the reads the test counts the input waits, then ends, so a read
+		// with no bound fails on the count and the session still ends.
+		block := make(chan struct{})
+		defer close(block)
+		wrapped := &scriptedChannel{answer: func(call int32) ([]byte, error) {
+			switch {
+			case call == 1:
+				return initialize, nil
+			case call > want+4:
+				<-block
+				return nil, io.EOF
+			}
+			return note, nil
+		}}
+		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
+		synctest.Wait()
+
+		if got := wrapped.recvs.Load(); got != want {
+			t.Fatalf("the channel took %d reads before the read waited, want %d", got, want)
+		}
+		for range 2 {
+			if _, err := c.Recv(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Wait()
+		if got := wrapped.recvs.Load(); got != want+1 {
+			t.Errorf("after two Recvs the channel took %d reads, want %d", got, want+1)
+		}
+
+		// initialize is unanswered, so the session holds until its bound.
+		c.stop()
+		time.Sleep(drainWait)
+	})
+}
+
+// parseCall takes a message as a call only when jrpc2 runs a handler for it.
+func TestParseCall_TakesWhatJrpc2Dispatches(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		body   string
+		method string
+		id     string
+		ok     bool
+	}{
+		{`{"jsonrpc":"2.0","id":1,"method":"initialize"}`, "initialize", "1", true},
+		{`{"jsonrpc":"2.0","id":"a","method":"m","params":[]}`, "m", `"a"`, true},
+		{`{"jsonrpc":"2.0","id":-2,"method":"m","params":null}`, "m", "-2", true},
+		{`{"jsonrpc":"2.0","id":null,"method":"exit"}`, "exit", "", true},
+		{`{"jsonrpc":"2.0","method":"exit"}`, "exit", "", true},
+		{`{"jsonrpc":"2.0","id":true,"method":"m"}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":{"k":1},"method":"m"}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":[1],"method":"m"}`, "", "", false},
+		{`{"id":1,"method":"m"}`, "", "", false},
+		{`{"jsonrpc":"1.0","id":1,"method":"m"}`, "", "", false},
+		{`{"jsonrpc":2,"id":1,"method":"m"}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":""}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":7}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":"m","params":3}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":"m","x":1}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":"m","result":1}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"result":1}`, "", "", false},
+		{`not json`, "", "", false},
+	} {
+		got, ok := parseCall([]byte(row.body))
+		if ok != row.ok || (ok && (got.method != row.method || string(got.id) != row.id)) {
+			t.Errorf("parseCall(%s) = %q %q %t, want %q %q %t", row.body, got.method, got.id, ok, row.method, row.id, row.ok)
+		}
+	}
 }

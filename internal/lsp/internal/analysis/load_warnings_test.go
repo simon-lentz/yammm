@@ -21,7 +21,7 @@ func TestAnalyze_PublishesTheLoadsWarningsUnderTheCap(t *testing.T) {
 			fmt.Fprintf(&src, "\tn%d Integer[-_, 5]\n", i)
 		}
 		src.WriteString("}\n")
-		snap, err := NewAnalyzer(slog.New(slog.DiscardHandler)).Analyze(t.Context(), "/probe/main.yammm",
+		snap, err := analyzePaths(t.Context(), t, NewAnalyzer(slog.New(slog.DiscardHandler)), "/probe/main.yammm",
 			map[string][]byte{"/probe/main.yammm": []byte(src.String())}, "", true)
 		if err != nil {
 			t.Fatalf("%d warnings: Analyze: %v", n, err)

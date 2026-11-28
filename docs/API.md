@@ -168,11 +168,13 @@ one Fatal `E_LOAD_IO_FAILURE` for the load: `Load` refuses an explicit root
 before it reads any import, `LoadSourcesWithEntry` refuses a source key that
 does not resolve under a root that is not a directory before any import, and
 otherwise the load draws it at the first import that opens the root, whatever
-the root's origin and whatever source then binds the import. An import whose file is on disk is held to the disk's spelling
-of each element its path spells, whichever source then binds it, save an
-element in a directory the process may search and not list, which no listing
-can judge; under a module root the sandbox refuses such a directory first. The
-load lists each judged directory once, so its cost grows with the entries
+the root's origin and whatever source then binds the import. The `yammm-lsp`
+server is the one exception: it opens a configured root before it reads any
+source, as the command line judges `--module-root`. An import whose file is on disk is held to the disk's spelling
+of each element its path spells, whichever source then binds it. A directory
+holding such an element that the load cannot list, one the process may search
+and not read included, draws a Fatal `E_LOAD_IO_FAILURE` at the declaration.
+The load lists each judged directory once, so its cost grows with the entries
 those directories hold.
 
 ### Synthetic source identities
@@ -194,8 +196,8 @@ A source keyed `a/b/x.yammm` then has the identity `embedded://app/a/b/x.yammm`
 on every machine. The root also stands in for the module root, so module-style
 imports resolve under it. The root names every identity the load mints, so the
 given sources are every source the load reads: an import they do not hold fails
-as not among them, an import whose key begins with `/` or climbs above the root is
-`E_PATH_ESCAPE` whether or not they hold it, and the load reads no disk, whether or not `WithSourcesOnly`
+as not among them, an import whose key is absolute once cleaned and in NFC or
+climbs above the root is `E_PATH_ESCAPE` whether or not they hold it, and the load reads no disk, whether or not `WithSourcesOnly`
 is passed.
 
 The option refuses rather than degrades. Each of these is an error:
@@ -209,13 +211,14 @@ The option refuses rather than degrades. Each of these is an error:
 | An absolute source key — as given, or once cleaned and in NFC (`./C:/x.yammm`, or a key spelled with U+212A KELVIN SIGN, which NFC makes `K`) — or one naming the root itself or a directory above it (`..`) | An absolute key collides with file-backed identities, and neither the root nor a directory above it is a source. A key that escapes the root is allowed: it keeps its leading `..` and yields a stable, distinct identity |
 | A source key that ends in `/` or a `.` or `..` element (`x.yammm/`, `x.yammm/.`, `sub/x/..`) | Such a key names a directory, as it does under a module root on disk, where it is refused too; v0.21.1 cleaned it to the file it would otherwise name |
 | A source key holding a backslash | Windows reads a backslash as a separator and every other host as part of a file name, so one store would name different sources on each |
-| A source key holding a character that does not print — a control character, a bidi or other format character, a space past ASCII, a line or paragraph separator, a private-use or unassigned code point | Such a character renders as nothing or reorders the text around it, so two identities could read alike. Every synthetic identity the library judges is held to this rule, a `LoadString` name and `location.NewSourceID` among them. `location.NewSourceID` and `gogen.Marshal` return an error wrapping `location.ErrUnprintableSourceID`. A load reports its text, so `errors.Is` cannot match it there. The verdict follows the Unicode tables of the Go toolchain that builds yammm, so a character a later Unicode assigns is refused until that toolchain moves. The ASCII space stays legal in a key |
+| A source key holding a character that does not print — a control character, a bidi or other format character, a space past ASCII, a line or paragraph separator, a private-use or unassigned code point | Such a character renders as nothing or reorders the text around it, so two identities could read alike. Every synthetic identity the library judges is held to this rule, a `LoadString` name and `location.NewSourceID` among them. `location.NewSourceID` and `gogen.Marshal` return an error wrapping `location.ErrUnprintableSourceID`; `location.NewSourceID` judges the absolute shape first, so a name that is absolute too wraps `location.ErrAbsolutePathSourceID`. A load reports its text, so `errors.Is` cannot match it there. The verdict follows the Unicode tables of the Go toolchain that builds yammm, so a character a later Unicode assigns is refused until that toolchain moves. The ASCII space stays legal in a key |
 
 A relative import (`"./x"`, `"../x"`) resolves against the importing source's
 key, as text: `"../dep"` from `a/b/main.yammm` is `a/dep.yammm`. The root bounds
-an import as a module root on disk does: one whose key begins with `/` or climbs
-above the root, such as `"../dep"` from `main.yammm`, is `E_PATH_ESCAPE` whatever the sources
-hold, while a source key may climb above it. `gogen.Marshal` keys each source
+an import: one whose key is absolute once cleaned
+and in NFC, such as `"/dep"`, `"./C:/dep"` or a drive spelled with U+212A KELVIN
+SIGN, or climbs above the root, such as `"../dep"` from `main.yammm`, is
+`E_PATH_ESCAPE` whatever the sources hold, while a source key may climb above it. `gogen.Marshal` keys each source
 it embeds through an import by the loader's own rule, so the re-load asks for
 the key it wrote; the entry and a source nothing imports key from their
 identities. One key rule serves both: it returns a key cleaned and in NFC, or

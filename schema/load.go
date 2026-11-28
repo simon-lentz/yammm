@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
@@ -192,7 +193,8 @@ func moduleRootRefusal(root string, err error) error {
 }
 
 // rootCause returns err without the path a path error or a UTF-8 refusal
-// names, so a message that names the module root names it once.
+// names, so a message that names the path, a module root or a listed
+// directory, names it once.
 func rootCause(err error) error {
 	if ue, ok := errors.AsType[*hostpath.UTF8Error](err); ok {
 		return ue.Cause() //nolint:wrapcheck // the refusal without its path, which the caller names
@@ -266,9 +268,9 @@ type spellings struct {
 // element importPath spells is not its directory's entry byte for byte. Only
 // those elements are judged: the importer's own directory is not the import's
 // to spell. The refusal names the entry that matches the element caselessly
-// ([caselessKey]), and no entry when none does. A directory the process may
-// search and not list leaves its elements unjudged; under a module root the
-// sandbox's walk refuses such a directory first.
+// ([caselessKey]), and no entry when none does. A directory that cannot be
+// listed, one the process may search and not read included, is a failed read
+// of the import: an unjudged element would key one file under two names.
 func (sp *spellings) check(candidate, importPath string) error {
 	var elems [][2]string // directory, element; nearest the root first
 	p := filepath.Clean(candidate)
@@ -279,12 +281,7 @@ func (sp *spellings) check(candidate, importPath string) error {
 	for _, de := range slices.Backward(elems) {
 		dir, elem := de[0], de[1]
 		names, err := sp.dirNames(dir)
-		switch {
-		case errors.Is(err, fs.ErrPermission):
-			// No listing gives this element's spelling; the elements below it
-			// sit in directories of their own, which may be listed.
-			continue
-		case err != nil:
+		if err != nil {
 			return &importReadError{err: err}
 		}
 		if _, found := slices.BinarySearch(names, elem); found {
@@ -294,8 +291,9 @@ func (sp *spellings) check(candidate, importPath string) error {
 		key := caselessKey(fold, elem)
 		for _, name := range names {
 			if caselessKey(fold, name) == key {
-				typed, disk := quotePair(elem, name)
-				return fmt.Errorf("it spells %s, which the disk spells %s", typed, disk)
+				// The two names fold alike, so each is escaped to ASCII: a
+				// character such as the Kelvin sign prints as its ASCII twin.
+				return fmt.Errorf("it spells %s, which the disk spells %s", strconv.QuoteToASCII(elem), strconv.QuoteToASCII(name))
 			}
 		}
 		return fmt.Errorf("it spells %q, which its directory holds under no entry of that name", elem)
@@ -306,18 +304,36 @@ func (sp *spellings) check(candidate, importPath string) error {
 // caselessKey is s under Unicode's canonical caseless match (D145): full case
 // folding between two canonical decompositions. A filesystem that folds fully,
 // as APFS does, finds ß.yammm for SS.yammm and ﬀ.yammm for ff.yammm, which a
-// simple fold does not match.
+// simple fold does not match. Each folded rune is then written as the least
+// member of its simple-fold orbit: x/text's fold swaps the two Cherokee cases,
+// where CaseFolding.txt folds both to the capital, and the orbit holds both.
 func caselessKey(fold cases.Caser, s string) string {
-	return norm.NFD.String(fold.String(norm.NFD.String(s)))
+	folded := fold.String(norm.NFD.String(s))
+	var b strings.Builder
+	b.Grow(len(folded))
+	for _, r := range folded {
+		b.WriteRune(leastOfOrbit(r))
+	}
+	return norm.NFD.String(b.String())
 }
 
-// quotePair quotes two names, each escaped to ASCII when they differ only in
-// normalization form, which plain quotes print alike.
-func quotePair(a, b string) (string, string) {
-	if norm.NFC.String(a) == norm.NFC.String(b) {
-		return strconv.QuoteToASCII(a), strconv.QuoteToASCII(b)
+// leastOfOrbit returns the least rune that simple case folding holds
+// equivalent to r and that shares its canonical combining class. A member of
+// another class would move under the final decomposition: iota's orbit holds
+// U+0345, a combining mark, which would reorder among the marks beside it.
+func leastOfOrbit(r rune) rune {
+	class := combiningClass(r)
+	least := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if f < least && combiningClass(f) == class {
+			least = f
+		}
 	}
-	return strconv.Quote(a), strconv.Quote(b)
+	return least
+}
+
+func combiningClass(r rune) uint8 {
+	return norm.NFD.PropertiesString(string(r)).CCC()
 }
 
 // namedElements counts the elements importPath spells by name: those of its
@@ -339,12 +355,12 @@ func (sp *spellings) dirNames(dir string) ([]string, error) {
 	}
 	f, err := sp.open(dir)
 	if err != nil {
-		return nil, fmt.Errorf("list directory %q: %w", dir, err)
+		return nil, fmt.Errorf("list directory %q: %w", dir, rootCause(err))
 	}
 	defer f.Close()
 	names, err := f.Readdirnames(-1)
 	if err != nil {
-		return nil, fmt.Errorf("list directory %q: %w", dir, err)
+		return nil, fmt.Errorf("list directory %q: %w", dir, rootCause(err))
 	}
 	slices.Sort(names)
 	if sp.names == nil {
@@ -509,16 +525,25 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	// An explicit root is opened now, not at the first import: a root that can
 	// serve no import would otherwise pass every load that imports nothing.
 	if rootOrigin == diag.ModuleRootExplicit {
-		rl, err := ldr.sandbox()
-		if err == nil && rl.absent != nil {
-			err = rl.absent
-		}
-		if err != nil {
-			return Schema{}, fatalErr(moduleRootRefusal(cfg.moduleRoot, err), nil)
+		if err := ldr.openExplicitRoot(); err != nil {
+			return Schema{}, err
 		}
 	}
 
 	return ldr.finish(ldr.loadFile(ctx, sourceID, absPath, content))
+}
+
+// openExplicitRoot opens the load's root and returns the Fatal refusal of a
+// root that is not a directory it can open, naming the root as typed.
+func (l *loader) openExplicitRoot() error {
+	rl, err := l.sandbox()
+	if err == nil && rl.absent != nil {
+		err = rl.absent
+	}
+	if err != nil {
+		return fatalErr(moduleRootRefusal(l.rootName, err), nil)
+	}
+	return nil
 }
 
 // LoadString loads a schema from a string source.
@@ -634,6 +659,11 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 	}
 	ldr := newLoader(cfg, moduleRoot, syntheticRoot, rootOrigin)
 	defer ldr.Close() // Release rootLoader resources when done
+	if cfg.openRootAtStart && rootOrigin == diag.ModuleRootExplicit {
+		if err := ldr.openExplicitRoot(); err != nil {
+			return Schema{}, err
+		}
+	}
 
 	// Pre-register all sources, in key order so the report of two keys that
 	// name one source does not depend on map iteration.
@@ -717,6 +747,7 @@ type importBinding struct {
 type loader struct {
 	cfg             *loadConfig
 	moduleRoot      string
+	rootName        string      // moduleRoot as a refusal names it: an explicit root as the caller typed it
 	rootOrigin      string      // where moduleRoot came from; one of diag's ModuleRoot* origin values
 	syntheticRoot   string      // normalized WithSyntheticRoot value; empty for every other load
 	rootLoader      *rootLoader // sandboxed file access for imports, opened at the first import
@@ -747,10 +778,19 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 	}
 	collector := diag.NewCollector(loadIssueLimit)
 	collector.RouteWarnings(cfg.warnings)
+	hostPaths := make(map[location.SourceID]string)
+	if cfg.hostPathsOut != nil {
+		*cfg.hostPathsOut = hostPaths
+	}
 
+	rootName := moduleRoot
+	if cfg.moduleRoot != "" {
+		rootName = cfg.moduleRoot
+	}
 	return &loader{
 		cfg:             cfg,
 		moduleRoot:      moduleRoot,
+		rootName:        rootName,
 		rootOrigin:      rootOrigin,
 		syntheticRoot:   syntheticRoot,
 		sourceRegistry:  sourceReg,
@@ -762,7 +802,7 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 		loadingSchemas:  make(map[location.SourceID]bool),
 		imports:         make(map[string]importBinding),
 		failedCompiles:  make(map[location.SourceID]struct{}),
-		hostPaths:       make(map[location.SourceID]string),
+		hostPaths:       hostPaths,
 		resolved:        make(map[string]resolvedSource),
 		hostSpell:       spellings{open: os.Open},
 	}
@@ -1334,11 +1374,18 @@ func (l *loader) findImport(candidate string, imp *importDecl) (content []byte, 
 		}
 	} else if l.syntheticRoot == "" && filepath.IsAbs(candidate) {
 		// With no root the import binds only from memory, and its identity
-		// still follows the disk when the file is there.
-		if _, statErr := os.Stat(candidate); statErr == nil {
+		// still follows the disk when the file is there. A stat the filesystem
+		// refuses, as through a directory the process may not search, leaves
+		// the spelling unknown, so it fails the import as the sandbox's does.
+		_, statErr := os.Stat(candidate)
+		switch {
+		case statErr == nil:
 			if err := l.hostSpell.check(candidate, imp.Path); err != nil {
 				return nil, location.SourceID{}, false, err
 			}
+		case errors.Is(statErr, fs.ErrNotExist), errors.Is(hostpath.Classify(candidate, statErr), hostpath.ErrNotDirectory):
+		default:
+			return nil, location.SourceID{}, false, &importReadError{err: statErr}
 		}
 	}
 
@@ -1401,7 +1448,7 @@ func (l *loader) reportFindFailure(imp *importDecl, err error) {
 	if _, ok := errors.AsType[*rootOpenError](err); ok { //nolint:errcheck // type check only, value unused
 		if !l.rootReported {
 			l.rootReported = true
-			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.moduleRoot, imp.Path, rootCause(err)), imp))
+			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.rootName, imp.Path, rootCause(err)), imp))
 		}
 		return
 	}

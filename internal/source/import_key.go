@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/simon-lentz/yammm/location"
+	"golang.org/x/text/unicode/norm"
 )
 
 // errImportBackslash refuses an import path holding a backslash, which Windows
@@ -63,18 +66,27 @@ func SyntheticImportKey(importerKey, importPath string) (string, error) {
 		return "", fmt.Errorf("import %q: %w", importPath, err)
 	}
 	if KeyLeavesRoot(key) {
-		return "", fmt.Errorf("import %q resolves to %q, above the synthetic root", importPath, key)
+		return "", fmt.Errorf("import %q resolves to %q, %w", importPath, key, ErrKeyAboveRoot)
 	}
 	return key, nil
 }
 
+// ErrKeyAboveRoot is what [SyntheticImportKey] wraps when an import's key
+// leaves the root: a wider root may hold it.
+var ErrKeyAboveRoot = errors.New("above the synthetic root")
+
 // KeyLeavesRoot reports whether key, a slash-separated key relative to a
-// synthetic root, is absolute or climbs above the root once cleaned. The root
-// bounds imports, as a module root on disk does: a source key may climb above
-// it, and an import that reaches such a key is refused.
+// synthetic root, is absolute or climbs above the root once cleaned and in
+// NFC, the form [NormalizeSyntheticKey] judges: "./C:/x" cleans to a drive. The
+// root bounds imports: a source key may climb above it, and an import that
+// reaches such a key is refused.
 func KeyLeavesRoot(key string) bool {
-	c := path.Clean(key)
-	return c == ".." || strings.HasPrefix(c, "../") || path.IsAbs(c)
+	c := norm.NFC.String(path.Clean(key))
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return true
+	}
+	_, err := location.NewSourceID(c)
+	return errors.Is(err, location.ErrAbsolutePathSourceID)
 }
 
 // ImportKeyText resolves an import path against its importer's key as text.

@@ -527,13 +527,20 @@ func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 	return keyRoot{dir: dir}, nil
 }
 
+// errOutsideKeyRoot is what [keyRoot.candidate] wraps for a source with no key
+// under the root: a wider root may hold it.
+var errOutsideKeyRoot = errors.New("the source lies outside the root")
+
 // holdingDirectory returns the directory a file entry loaded with no root keys
 // against: the entry's own directory, or the nearest ancestor of it under which
 // the re-load's lookup accepts every key and every import ([embeddedKeys]), so
 // that no import climbs above the root the re-load bounds imports by. Each
 // directory is its identity's text cut and resolved as a host path, so a link
-// or a descriptor path in it gets the directory's own identity. With no such
-// ancestor it is the entry's directory, whose keys then fail as they would.
+// or a descriptor path in it gets the directory's own identity.
+//
+// With no such ancestor it returns the nearest directory's error that a wider
+// root cannot remove, and the widest directory's when every one names a key
+// outside its root ([outsideRoot]).
 func holdingDirectory(s schema.Schema) (location.SourceID, error) {
 	p := filepath.FromSlash(path.Dir(s.SourceID().String()))
 	entryDir, err := location.SourceIDFromPath(p)
@@ -545,19 +552,32 @@ func holdingDirectory(s schema.Schema) (location.SourceID, error) {
 		return location.SourceID{}, fmt.Errorf("gogen: the entry's directory %q: %w", p, err)
 	}
 	ids := s.Sources().SourceIDs()
+	var cause error
 	for dir := entryDir; ; {
-		if _, err := embeddedKeys(s, keyRoot{dir: dir}, ids); err == nil {
+		_, keyErr := embeddedKeys(s, keyRoot{dir: dir}, ids)
+		if keyErr == nil {
 			return dir, nil
+		}
+		if cause == nil || outsideRoot(cause) {
+			cause = keyErr
 		}
 		up := hostpath.Parent(p)
 		if up == p {
-			return entryDir, nil
+			return location.SourceID{}, cause
 		}
 		if dir, err = location.SourceIDFromPath(up); err != nil {
-			return entryDir, nil //nolint:nilerr // an ancestor with no identity holds nothing; the entry's directory keys as before
+			// An ancestor with no identity holds nothing: the widest root
+			// with one decides.
+			return location.SourceID{}, cause
 		}
 		p = up
 	}
+}
+
+// outsideRoot reports whether err names a key outside the root it was taken
+// under, which a wider root may hold.
+func outsideRoot(err error) bool {
+	return errors.Is(err, source.ErrKeyAboveRoot) || errors.Is(err, errOutsideKeyRoot)
 }
 
 // key returns id's key under the root, or its base name for a synthetic source
@@ -594,7 +614,7 @@ func (k keyRoot) candidate(id location.SourceID) (string, error) {
 		}
 		return "", fmt.Errorf("gogen: source %q names no file, so it has no key; load it under a name ending in a file name", name)
 	}
-	return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths", id)
+	return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths: %w", id, errOutsideKeyRoot)
 }
 
 func (g *generator) emitType(t schema.Type) error {

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/hostpath"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
@@ -260,10 +262,12 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	t.Parallel()
 
 	a := analysis.NewAnalyzer(quietLogger())
-	entry := filepath.Join(t.TempDir(), "entry.yammm")
+	entryPath := filepath.Join(t.TempDir(), "entry.yammm")
+	entry := testutil.DocumentAt(entryPath, nil)
+	open := []analysis.Document{entry}
 
 	errorOnly := singleIssueResult(diag.NewIssue(diag.Error, diag.E_LOAD_MODULE_ROOT_MALFORMED, "bad marker").Build())
-	snap, err := a.SnapshotForResult(entry, errorOnly)
+	snap, err := a.SnapshotForResult(entry, open, errorOnly)
 	if err != nil {
 		t.Errorf("SnapshotForResult on an Error-only result returned %v, want nil", err)
 	}
@@ -276,12 +280,12 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	if len(snap.LSPDiagnostics) != 1 {
 		t.Fatalf("snapshot carries %d diagnostics, want 1", len(snap.LSPDiagnostics))
 	}
-	if want := lsputil.PathToURI(entry); snap.LSPDiagnostics[0].URI != want {
+	if want := entry.URI; snap.LSPDiagnostics[0].URI != want {
 		t.Errorf("diagnostic URI = %q, want the entry document %q", snap.LSPDiagnostics[0].URI, want)
 	}
 
 	fatal := singleIssueResult(diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, "cannot read marker").Build())
-	if _, err := a.SnapshotForResult(entry, fatal); err == nil {
+	if _, err := a.SnapshotForResult(entry, open, fatal); err == nil {
 		t.Error("SnapshotForResult on a Fatal result returned nil, want the error Analyze returns")
 	}
 }
@@ -326,12 +330,12 @@ func TestHostPath_RefusedPathMintsNoKey(t *testing.T) {
 	t.Parallel()
 
 	refused := filepath.Join(t.TempDir(), "\xff")
-	got, err := hostPath(refused)
+	got, err := hostpath.Resolve(refused)
 	if !errors.Is(err, location.ErrInvalidUTF8Path) {
-		t.Errorf("hostPath(%q) error = %v, want %v", refused, err, location.ErrInvalidUTF8Path)
+		t.Errorf("hostpath.Resolve(%q) error = %v, want %v", refused, err, location.ErrInvalidUTF8Path)
 	}
 	if got != "" {
-		t.Errorf("hostPath(%q) = %q, want no key", refused, got)
+		t.Errorf("hostpath.Resolve(%q) = %q, want no key", refused, got)
 	}
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -371,9 +375,9 @@ func TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath(t *testing.T)
 
 func mustHostPath(t *testing.T, path string) string {
 	t.Helper()
-	resolved, err := hostPath(path)
+	resolved, err := hostpath.Resolve(path)
 	if err != nil {
-		t.Fatalf("hostPath(%q): %v", path, err)
+		t.Fatalf("hostpath.Resolve(%q): %v", path, err)
 	}
 	return resolved
 }

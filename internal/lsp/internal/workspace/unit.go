@@ -26,11 +26,6 @@ type BlockRemap struct {
 	blockIndex int
 }
 
-// Block returns the code block associated with this remap.
-func (r *BlockRemap) Block() markdown.CodeBlock {
-	return r.mdSnap.Blocks[r.blockIndex]
-}
-
 // DocumentURI returns the URI of the markdown document.
 func (r *BlockRemap) DocumentURI() string {
 	return r.mdSnap.URI
@@ -188,10 +183,9 @@ func (w *Workspace) ResolveAllUnits(uri string) []Unit {
 func BuildBlockDocumentSnapshot(mdSnap *MarkdownDocumentSnapshot, block markdown.CodeBlock) *docstate.Snapshot {
 	depths, inComment := docstate.ComputeBraceDepths(block.Content)
 	return &docstate.Snapshot{
-		URI:      mdSnap.URI,
-		SourceID: block.SourceID,
-		Version:  mdSnap.Version,
-		Text:     block.Content,
+		URI:     mdSnap.URI,
+		Version: mdSnap.Version,
+		Text:    block.Content,
 		LineState: &docstate.LineState{
 			Version:        mdSnap.Version,
 			BraceDepth:     depths,

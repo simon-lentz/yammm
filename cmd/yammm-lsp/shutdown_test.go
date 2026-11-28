@@ -9,13 +9,6 @@ import (
 	"testing"
 )
 
-// wrappedEPIPE is an error carrying a broken pipe in its message alone, the
-// shape the fallback exists for: some libraries wrap EPIPE in a type that
-// breaks the errors.Is chain.
-type wrappedEPIPE struct{}
-
-func (wrappedEPIPE) Error() string { return "write tcp 127.0.0.1:1: broken pipe" }
-
 // TestIsCleanShutdown pins how every disconnect the server reports is
 // classified as fatal or normal. If the function answers false for everything,
 // every client that closes stdio is logged as a crash.
@@ -33,7 +26,8 @@ func TestIsCleanShutdown(t *testing.T) {
 		{"wrapped closed file", fmt.Errorf("read: %w", os.ErrClosed), true},
 		{"EPIPE", syscall.EPIPE, true},
 		{"wrapped EPIPE", fmt.Errorf("write: %w", syscall.EPIPE), true},
-		{"EPIPE by message only", wrappedEPIPE{}, true},
+		{"a broken pipe in the message alone", errors.New("header line \"broken pipe\" is no field"), false},
+		{"EPIPE in the message alone", errors.New("Content-Length \"EPIPE\" is not a length"), false},
 		{"unexpected EOF is not a clean close", io.ErrUnexpectedEOF, false},
 		{"a real failure", errors.New("decode message: invalid content length"), false},
 		{"permission denied", os.ErrPermission, false},

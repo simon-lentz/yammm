@@ -28,11 +28,12 @@ type SourceID struct {
 }
 
 // NewSourceID returns the identity of a synthetic (non-file) source named name.
-// It refuses a name that is empty ([ErrEmptySourceID]), not valid UTF-8
-// ([ErrInvalidUTF8Path]), holding a character [strconv.IsPrint] reports does
-// not print ([ErrUnprintableSourceID]), or starting as an absolute path does on
-// some host: with a slash, two backslashes, or an ASCII letter, a colon and a
-// separator ([ErrAbsolutePathSourceID]).
+// It refuses a name that is empty ([ErrEmptySourceID]), starting as an absolute
+// path does on some host: with a slash, two backslashes, or an ASCII letter, a
+// colon and a separator ([ErrAbsolutePathSourceID]), not valid UTF-8
+// ([ErrInvalidUTF8Path]), or holding a character [strconv.IsPrint] reports does
+// not print ([ErrUnprintableSourceID]). A name refused for more than one reason
+// is refused for the first.
 //
 // Recommended synthetic identifier patterns:
 //   - test://unit/person.yammm (unit tests)
@@ -51,6 +52,9 @@ func validateSynthetic(name string) error {
 	if name == "" {
 		return ErrEmptySourceID
 	}
+	if looksLikeAbsolute(name) {
+		return fmt.Errorf("%w: %q; it starts as a file-backed source's path does: with a slash, two backslashes, or a drive letter, a colon and a separator", ErrAbsolutePathSourceID, name)
+	}
 	if !utf8.ValidString(name) {
 		return fmt.Errorf("%w: %q", ErrInvalidUTF8Path, name)
 	}
@@ -58,9 +62,6 @@ func validateSynthetic(name string) error {
 		if !strconv.IsPrint(r) {
 			return fmt.Errorf("%w: %q holds %U", ErrUnprintableSourceID, name, r)
 		}
-	}
-	if looksLikeAbsolute(name) {
-		return fmt.Errorf("%w: %q; it starts as a file-backed source's path does: with a slash, two backslashes, or a drive letter, a colon and a separator", ErrAbsolutePathSourceID, name)
 	}
 	return nil
 }

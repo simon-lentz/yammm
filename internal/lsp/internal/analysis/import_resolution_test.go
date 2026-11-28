@@ -118,7 +118,7 @@ func TestAnalyze_ASnapshotSchemaHoldsOnlyResolvedImports(t *testing.T) {
 			for name, text := range tc.sources {
 				overlays[filepath.Join(root, name)] = []byte(text)
 			}
-			snapshot, _ := NewAnalyzer(nil).Analyze(t.Context(), filepath.Join(root, "main.yammm"), overlays, root, !tc.refuseImports)
+			snapshot, _ := analyzePaths(t.Context(), t, NewAnalyzer(nil), filepath.Join(root, "main.yammm"), overlays, root, !tc.refuseImports)
 			if got := !snapshot.Schema.IsZero(); got != tc.loads {
 				t.Fatalf("snapshot holds a schema: %v, want %v; diagnostics: %s", got, tc.loads, snapshot.Result)
 			}

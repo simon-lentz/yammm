@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -402,6 +403,41 @@ func TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory(t *testing
 	}
 }
 
+// TestMarshal_NoRootFileEntryNoAncestorServesNamesTheCauseAWiderRootKeeps pins
+// the refusal when the entry's directory fails by a climb and every wider root
+// by one source under two keys: the refusal names the two keys, the cause no
+// root removes, and not the climb.
+func TestMarshal_NoRootFileEntryNoAncestorServesNamesTheCauseAWiderRootKeeps(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	dep := []byte("schema \"x\"\n\ntype X {\n\tid String primary\n}\n")
+	if err := os.MkdirAll(filepath.Join(dir, "b"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b", "x.yammm"), dep, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("x.yammm", filepath.Join(dir, "b", "l.yammm")); err != nil {
+		t.Skipf("the host makes no symbolic link: %v", err)
+	}
+	entry := filepath.Join(dir, "a", "e.yammm")
+	s, loadErr := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
+		entry:                              []byte("schema \"e\"\n\nimport \"../b/x\" as x\nimport \"./y\" as y\n\ntype E {\n\tid String primary\n\t--> TO_X (one) x.X\n\t--> TO_Y (one) y.Y\n}\n"),
+		filepath.Join(dir, "a", "y.yammm"): []byte("schema \"y\"\n\nimport \"../b/l\" as l\n\ntype Y {\n\tid String primary\n\t--> TO_X (one) l.X\n}\n"),
+		filepath.Join(dir, "b", "x.yammm"): dep,
+	}, entry, schema.WithSourcesOnly(true))
+	if loadErr != nil {
+		t.Fatalf("load: %v", loadErr)
+	}
+	_, err := gogen.Marshal(s)
+	if err == nil {
+		t.Fatal("Marshal keyed one source under two keys")
+	}
+	if strings.Contains(err.Error(), "above the synthetic root") || !strings.Contains(err.Error(), `"b/x.yammm"`) || !strings.Contains(err.Error(), `"b/l.yammm"`) {
+		t.Errorf("error %q; want the two keys b/x.yammm and b/l.yammm, not the entry directory's climb", err)
+	}
+}
+
 // TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt pins the refusal of a
 // no-root load whose entry's directory the host no longer resolves: a regular
 // file now stands where a directory above it was.
@@ -626,4 +662,28 @@ func keysOf(m map[string][]byte) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// A source named as the entry's directory has no key under that directory, so
+// the search widens; at the wider root a key holding a backslash fails, and
+// that failure, which no root removes, is the one named.
+func TestMarshal_ASourceWithNoKeyUnderTheEntrysDirectoryWidensTheRoot(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reads a backslash in a file name as a separator")
+	}
+	dir := filepath.Join(t.TempDir(), "x")
+	entry := filepath.Join(dir, "a", "e.yammm")
+	s, err := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
+		entry:                           []byte("schema \"e\"\n\ntype E {\n\tid String primary\n}\n"),
+		filepath.Join(dir, "a"):         []byte("schema \"s\"\n\ntype S {\n\tid String primary\n}\n"),
+		filepath.Join(dir, `b\c.yammm`): []byte("schema \"bc\"\n\ntype B {\n\tid String primary\n}\n"),
+	}, entry, schema.WithSourcesOnly(true))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	_, err = gogen.Marshal(s)
+	if err == nil || !strings.Contains(err.Error(), `b\\c.yammm`) || strings.Contains(err.Error(), "has no key relative") {
+		t.Errorf("Marshal = %v, want the backslash key's refusal, not the entry directory's", err)
+	}
 }
