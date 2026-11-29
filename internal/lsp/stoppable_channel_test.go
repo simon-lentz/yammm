@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/channel"
 )
 
@@ -163,8 +164,18 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 	})
 }
 
-// parseCall takes a message as a call only when jrpc2 runs a handler for it.
-func TestParseCall_TakesWhatJrpc2Dispatches(t *testing.T) {
+// callOf parses bits as the gate does and reports whether jrpc2 runs a handler
+// for them.
+func callOf(bits []byte) (*jrpc2.ParsedRequest, bool) {
+	m, ok := parseOne(bits)
+	if !ok || !isCall(m) {
+		return nil, false
+	}
+	return m, true
+}
+
+// The gate takes a message as a call only when jrpc2 runs a handler for it.
+func TestIsCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
 		body   string
@@ -177,6 +188,7 @@ func TestParseCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":-2,"method":"m","params":null}`, "m", "-2", true},
 		{`{"jsonrpc":"2.0","id":null,"method":"exit"}`, "exit", "", true},
 		{`{"jsonrpc":"2.0","method":"exit"}`, "exit", "", true},
+		{`{"jsonrpc":"2.0","id":1,"method":"initialize","error":null}`, "initialize", "1", true},
 		{`{"jsonrpc":"2.0","id":true,"method":"m"}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":{"k":1},"method":"m"}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":[1],"method":"m"}`, "", "", false},
@@ -187,13 +199,36 @@ func TestParseCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":1,"method":7}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":1,"method":"m","params":3}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":1,"method":"m","x":1}`, "", "", false},
+		{`{"jsonrpc":"2.0","ID":1,"Method":"m"}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":1,"method":"m","result":1}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":"m","result":null}`, "", "", false},
+		{`{"jsonrpc":"2.0","id":1,"method":"m","error":{"code":1,"message":"x"}}`, "", "", false},
 		{`{"jsonrpc":"2.0","id":1,"result":1}`, "", "", false},
+		{`[{"jsonrpc":"2.0","id":1,"method":"m"}]`, "", "", false},
 		{`not json`, "", "", false},
 	} {
-		got, ok := parseCall([]byte(row.body))
-		if ok != row.ok || (ok && (got.method != row.method || string(got.id) != row.id)) {
-			t.Errorf("parseCall(%s) = %q %q %t, want %q %q %t", row.body, got.method, got.id, ok, row.method, row.id, row.ok)
+		got, ok := callOf([]byte(row.body))
+		if ok != row.ok || (ok && (got.Method != row.method || got.ID != row.id)) {
+			var method, id string
+			if got != nil {
+				method, id = got.Method, got.ID
+			}
+			t.Errorf("callOf(%s) = %q %q %t, want %q %q %t", row.body, method, id, ok, row.method, row.id, row.ok)
 		}
+	}
+}
+
+// initialize's handler served with no session, as a test harness serves the mux,
+// returns its error and touches no gate.
+func TestServer_AFailedInitializeOutsideASessionReturnsItsError(t *testing.T) {
+	t.Parallel()
+	s := NewServer(slog.New(slog.DiscardHandler), Config{})
+	reqs, err := jrpc2.ParseRequests([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":5}}`))
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("ParseRequests = %v, %v", reqs, err)
+	}
+	_, err = s.mux["initialize"](t.Context(), reqs[0].ToRequest())
+	if code := jrpc2.ErrorCode(err); code != jrpc2.InvalidParams {
+		t.Errorf("initialize with parameters that do not decode = %v, want InvalidParams", err)
 	}
 }

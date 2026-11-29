@@ -138,9 +138,34 @@ func TestURIToPath_ReadsAFileURIByRFC8089(t *testing.T) {
 		{"windows", "file:///C:/p/a%5Cb.yammm", "", true},
 		{"windows", "file:///C:/p/a%2fb.yammm", "", true},
 		{"linux", "file:///p/a%2Fb.yammm", "", true},
+		{"linux", "file:///p/a%00b.yammm", "", true},
+		{"darwin", "file:///p/a%00b.yammm", "", true},
+		{"windows", "file:///C:/p/a%00b.yammm", "", true},
+		{"windows", "file://%3F/C:/p/a%00b.yammm", "", true},
+		{"windows", "file://server/share/a%00b.yammm", "", true},
 		{"linux", "file:///p/a%5Cb.yammm", `/p/a\b.yammm`, false},
 		{"darwin", "file:///p/a%5Cb.yammm", `/p/a\b.yammm`, false},
 		{"darwin", "file://localhost:8080/p/a.yammm", "", true},
+		{"linux", "file:///p/café/a%2Fb.yammm", "", true},
+		{"linux", "file:///p/a b/c%2fd.yammm", "", true},
+		{"windows", "file:///C:/café/a%5Cb.yammm", "", true},
+		{"windows", "file:///C:/a b/c%2Fd.yammm", "", true},
+		{"linux", "file:///p/café/a b.yammm", "/p/café/a b.yammm", false},
+		{"windows", "file:///C:/a\\b.yammm", "", true},
+		{"linux", "file:///p/a\\b.yammm", `/p/a\b.yammm`, false},
+		{"darwin", "file:///p/a\\b.yammm", `/p/a\b.yammm`, false},
+		{"windows", "file://localhost:/C:/p/a.yammm", "", true},
+		{"windows", "file://server:/share/a.yammm", "", true},
+		{"windows", "file://[::1]/share/a.yammm", "", true},
+		{"windows", "file://user@server/share/a.yammm", "", true},
+		{"windows", "file://user:pw@localhost/C:/p/a.yammm", "", true},
+		{"linux", "file://user@localhost/p/a.yammm", "", true},
+		{"darwin", "file://localhost:/p/a.yammm", "", true},
+		{"windows", "file://%3F/C:/p/a%2Fb.yammm", "", true},
+		{"windows", "file://%3F/C:/café/a%2Fb.yammm", "", true},
+		{"windows", "file://%3F/C:/p/a%5Cb.yammm", "", true},
+		{"windows", "file://%3F/C:/p/a\\b.yammm", "", true},
+		{"windows", "file://127.0.0.1/share/a.yammm", `\\127.0.0.1\share\a.yammm`, false},
 	} {
 		got, err := uriToPath(tt.uri, tt.goos)
 		if tt.refused {
@@ -174,5 +199,15 @@ func TestPathToURI_WritesAFileURIByRFC8089(t *testing.T) {
 		if back, err := uriToPath(tt.want, tt.goos); err != nil || back != tt.path {
 			t.Errorf("%s: uriToPath(%q) = %q, %v; want %q back", tt.goos, tt.want, back, err, tt.path)
 		}
+	}
+}
+
+// On Windows a raw backslash is refused as what it is: no URI holds one, and it
+// encodes nothing.
+func TestURIToPath_NamesARawBackslashOnWindows(t *testing.T) {
+	t.Parallel()
+	_, err := uriToPath(`file:///C:/p/a\b.yammm`, "windows")
+	if err == nil || !strings.Contains(err.Error(), "raw backslash") {
+		t.Errorf("uriToPath of a raw backslash = %v, want a refusal that names a raw backslash", err)
 	}
 }

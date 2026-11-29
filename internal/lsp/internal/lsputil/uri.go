@@ -2,6 +2,7 @@
 package lsputil
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -12,12 +13,13 @@ import (
 // URIToPath converts a file URI to a host path by RFC 8089. An empty authority
 // names a local file, and so does "localhost", on Windows only before a drive
 // letter. Another authority names a UNC path on Windows, \\host\share\..., so
-// file://localhost/C$/x is \\localhost\C$\x; every other host refuses it, as
-// it refuses an authority with a port. On Windows a drive letter is read in either case and as
-// its percent escape, so file:///c%3A/x and file:///C:/x both name C:\x, and
-// file://%3F/... names the extended path \\?\... that [PathToURI] writes so. A
-// separator percent-encoded inside a segment (%2F, and %5C on Windows) names no
-// file and is refused.
+// file://localhost/C$/x is \\localhost\C$\x; every other host refuses it. An
+// authority with a user, a port or a bracketed address is refused on every host.
+// On Windows a drive letter is read in either case and as its percent escape, so
+// file:///c%3A/x and file:///C:/x both name C:\x, and file://%3F/... names the
+// extended path \\?\... that [PathToURI] writes so. A separator percent-encoded
+// inside a segment (%2F, and %5C on Windows) names no file and is refused, and so
+// are a NUL byte and, on Windows, a raw backslash.
 func URIToPath(uri string) (string, error) {
 	return uriToPath(uri, runtime.GOOS)
 }
@@ -43,15 +45,23 @@ func uriToPath(uri, goos string) (string, error) {
 	if u.Path == "" {
 		return "", fmt.Errorf("file URI %q names no path", uri)
 	}
-	escaped := strings.ToUpper(u.EscapedPath())
-	if strings.Contains(escaped, "%2F") || (windows && strings.Contains(escaped, "%5C")) {
+	// EscapedPath computes a new form when the URI's own is no valid escaping
+	// (a raw space or non-ASCII byte), and that form spells %2F as "/".
+	raw := cmp.Or(u.RawPath, u.EscapedPath())
+	if escaped := strings.ToUpper(raw); strings.Contains(escaped, "%2F") || (windows && strings.Contains(escaped, "%5C")) {
 		return "", fmt.Errorf("file URI %q encodes a separator inside a path segment", uri)
+	}
+	if windows && strings.Contains(raw, `\`) {
+		return "", fmt.Errorf("file URI %q holds a raw backslash: a URI separates segments with /", uri)
+	}
+	if strings.ContainsRune(u.Path, 0) {
+		return "", fmt.Errorf("file URI %q encodes a NUL byte, which no file name holds", uri)
 	}
 	if extended {
 		return `\\?` + strings.ReplaceAll(u.Path, "/", `\`), nil
 	}
-	if u.Port() != "" {
-		return "", fmt.Errorf("file URI %q names the port %q: a file URI names no port", uri, u.Port())
+	if u.User != nil || u.Host != u.Hostname() {
+		return "", fmt.Errorf("file URI %q: a file URI's authority is a host alone, with no user, port or bracketed address", uri)
 	}
 	local := u.Host == "" || strings.EqualFold(u.Host, "localhost") && (!windows || namesDrive(u.Path))
 	if !local {

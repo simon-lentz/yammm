@@ -120,7 +120,7 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 
 	s.mux = handler.Map{
 		// Lifecycle — stay as methods (mutate Server state)
-		"initialize":      handler.New(s.initialize),
+		"initialize":      s.retryOnError(handler.New(s.initialize)),
 		"initialized":     handler.New(s.initialized),
 		"shutdown":        handler.New(s.shutdown),
 		"$/setTrace":      handler.New(s.setTrace),
@@ -160,8 +160,9 @@ func (s *Server) RunStdio() error {
 }
 
 func (s *Server) run(r io.Reader, w io.WriteCloser) error {
-	srv := jrpc2.NewServer(s.mux, &jrpc2.ServerOptions{
-		AllowPush: true, // required for server-to-client notifications
+	srv := jrpc2.NewServer(everyMethod(s.mux), &jrpc2.ServerOptions{
+		AllowPush:      true, // required for server-to-client notifications
+		DisableBuiltin: true, // so every method, rpc.* included, reaches everyMethod
 	})
 	s.workspace.SetNotifier(func(method string, params any) {
 		_ = srv.Notify(context.Background(), method, params) //nolint:errcheck // best-effort notification
@@ -264,6 +265,42 @@ func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
 			slog.Duration("elapsed", elapsed),
 			slog.Any("error", err),
 		)
+		return result, err
+	}
+}
+
+// everyMethod assigns each method its handler in the map, and any other method
+// a handler that answers MethodNotFound as jrpc2 does. jrpc2 frees a request's ID
+// only once a handler ran, so with every method assigned it frees each ID it
+// answers, and the session gate's open set holds every ID jrpc2 holds.
+type everyMethod handler.Map
+
+func (m everyMethod) Assign(ctx context.Context, method string) jrpc2.Handler {
+	if h := handler.Map(m).Assign(ctx, method); h != nil {
+		return h
+	}
+	return noSuchMethod
+}
+
+func noSuchMethod(_ context.Context, req *jrpc2.Request) (any, error) {
+	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method())
+}
+
+// retryOnError returns the session gate to uninitialized when initialize's
+// handler fails, before jrpc2 writes the answer. The gate forwards initialize as
+// a request under an ID no other message holds, so jrpc2 fails it without its
+// handler only at the server's stop, when no message follows.
+func (s *Server) retryOnError(h jrpc2.Handler) jrpc2.Handler {
+	return func(ctx context.Context, req *jrpc2.Request) (any, error) {
+		result, err := h(ctx, req)
+		if err != nil {
+			s.inputMu.Lock()
+			input := s.input
+			s.inputMu.Unlock()
+			if input != nil {
+				input.initializeFailed()
+			}
+		}
 		return result, err
 	}
 }

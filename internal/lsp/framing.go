@@ -58,7 +58,7 @@ func newFraming(r io.Reader, w io.WriteCloser) *framing {
 // Recv returns the next message's body. It returns [io.EOF] when the input ends
 // before a header starts, and [io.ErrUnexpectedEOF] when it ends inside one.
 func (f *framing) Recv() ([]byte, error) {
-	length, ctype, err := f.readHeader()
+	length, ctype, typed, err := f.readHeader()
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (f *framing) Recv() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ctype == "" {
+	if !typed {
 		return body, nil
 	}
 	utf8, err := readsUTF8(ctype)
@@ -79,19 +79,21 @@ func (f *framing) Recv() ([]byte, error) {
 	return body, nil
 }
 
-func (f *framing) readHeader() (length int, ctype string, err error) {
+// readHeader returns the header's Content-Length and its Content-Type, with typed
+// set when a Content-Type was given, empty or not.
+func (f *framing) readHeader() (length int, ctype string, typed bool, err error) {
 	length = -1
 	for first := true; ; first = false {
 		line, err := f.rd.ReadSlice('\n')
 		switch {
 		case errors.Is(err, bufio.ErrBufferFull):
-			return 0, "", fmt.Errorf("%w: a header line is longer than %d bytes", errFraming, maxHeaderLine)
+			return 0, "", false, fmt.Errorf("%w: a header line is longer than %d bytes", errFraming, maxHeaderLine)
 		case errors.Is(err, io.EOF) && first && len(line) == 0:
-			return 0, "", io.EOF
+			return 0, "", false, io.EOF
 		case errors.Is(err, io.EOF):
-			return 0, "", io.ErrUnexpectedEOF
+			return 0, "", false, io.ErrUnexpectedEOF
 		case err != nil:
-			return 0, "", err //nolint:wrapcheck // the input's own read error
+			return 0, "", false, err //nolint:wrapcheck // the input's own read error
 		}
 		text := strings.TrimRight(string(line), "\r\n")
 		if text == "" {
@@ -99,27 +101,30 @@ func (f *framing) readHeader() (length int, ctype string, err error) {
 		}
 		name, value, ok := strings.Cut(text, ":")
 		if !ok || name == "" || strings.ContainsAny(name, " \t") {
-			return 0, "", fmt.Errorf("%w: header line %q is no field", errFraming, text)
+			return 0, "", false, fmt.Errorf("%w: header line %q is no field", errFraming, text)
 		}
 		value = strings.Trim(value, " \t")
 		switch strings.ToLower(name) {
 		case "content-length":
 			if length >= 0 {
-				return 0, "", fmt.Errorf("%w: Content-Length is given twice", errFraming)
+				return 0, "", false, fmt.Errorf("%w: Content-Length is given twice", errFraming)
 			}
 			n, perr := strconv.ParseInt(value, 10, 32)
 			if perr != nil || strings.Trim(value, "0123456789") != "" {
-				return 0, "", fmt.Errorf("%w: Content-Length %q is not a length from 0 to %d", errFraming, value, math.MaxInt32)
+				return 0, "", false, fmt.Errorf("%w: Content-Length %q is not a length from 0 to %d", errFraming, value, math.MaxInt32)
 			}
 			length = int(n)
 		case "content-type":
-			ctype = value
+			if typed {
+				return 0, "", false, fmt.Errorf("%w: Content-Type is given twice", errFraming)
+			}
+			ctype, typed = value, true
 		}
 	}
 	if length < 0 {
-		return 0, "", fmt.Errorf("%w: the header holds no Content-Length", errFraming)
+		return 0, "", false, fmt.Errorf("%w: the header holds no Content-Length", errFraming)
 	}
-	return length, ctype, nil
+	return length, ctype, typed, nil
 }
 
 // readBody reads n bytes, growing its buffer as they arrive, so a length the
@@ -143,11 +148,16 @@ func (f *framing) readBody(n int) ([]byte, error) {
 }
 
 // readsUTF8 reports whether a Content-Type value lets the body be read as UTF-8,
-// and an error for a value that is no media type.
+// and an error for a value that is no media type, type/subtype (RFC 7231
+// 3.1.1.1). [mime.ParseMediaType] alone takes a bare token, as a
+// Content-Disposition holds.
 func readsUTF8(value string) (bool, error) {
-	_, params, err := mime.ParseMediaType(value)
+	mediaType, params, err := mime.ParseMediaType(value)
 	if err != nil {
 		return false, err //nolint:wrapcheck // Recv names the header around it
+	}
+	if !strings.Contains(mediaType, "/") {
+		return false, fmt.Errorf("media type %q has no subtype", mediaType)
 	}
 	charset, ok := params["charset"]
 	return !ok || strings.EqualFold(charset, "utf-8") || strings.EqualFold(charset, "utf8"), nil

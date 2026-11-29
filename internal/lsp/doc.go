@@ -43,26 +43,41 @@
 // as the body arrives, to at most twice what arrived, so a stated length the
 // client does not send costs at most 1 MiB. A header line is at most 4096 bytes.
 //
-// A Content-Type with no charset, or with the charset utf-8 or utf8 in any case,
-// reads the body as UTF-8. Another charset draws an InvalidRequest error for a
-// request and drops anything else, and the session goes on. Any other fault in a
-// header, a Content-Type that is no media type among them, or an input that ends
-// inside a message, ends the session: [Server.RunStdio] returns the fault, and
-// the yammm-lsp command exits 1.
+// Content-Type is optional and given at most once. A Content-Type with no
+// charset, or with the charset utf-8 or utf8 in any case, reads the body as
+// UTF-8. Another charset draws an InvalidRequest error for a message with an ID
+// and for a batch, drops anything else, and the session goes on. Any other fault
+// in a header, or an input that ends inside a message, ends the session:
+// [Server.RunStdio] returns the fault, and the yammm-lsp command exits 1. A
+// Content-Type given twice, an empty one, and one that is no media type,
+// type/subtype (RFC 7231), are such faults.
 //
 // # Lifecycle
 //
 // The server judges each message against the session's state when it arrives.
 // Before initialize, a request draws the protocol's -32002 (ServerNotInitialized).
-// An initialize the server answers with an error returns the session to
-// uninitialized, so the client may send it again, as the protocol's
-// InitializeError.retry allows. Another initialize draws InvalidRequest. After shutdown, every request draws
+// An initialize whose handler fails returns the session to uninitialized, so the
+// client may send it again, as the protocol's InitializeError.retry allows.
+// Another initialize draws InvalidRequest. After shutdown, every request draws
 // InvalidRequest. Before initialize and after shutdown, every notification but
-// exit is dropped. A JSON-RPC batch draws InvalidRequest, since the protocol sends one
-// message a frame. A message the JSON-RPC 2.0 rules refuse (no "jsonrpc": "2.0",
-// an ID that is no string, number or null, parameters that are no array or
-// object, or another member) moves no state: it draws InvalidRequest, under a
-// null ID when its own is refused.
+// exit is dropped, and a notification named initialize or shutdown is dropped in
+// every state. A message whose ID, as written, is that of a message the server
+// passed to jrpc2 and has not yet answered, a message jrpc2 refuses among them,
+// draws InvalidRequest and moves no state. A request for a method the server
+// does not handle, an rpc. name among them, draws MethodNotFound (-32601). A
+// JSON-RPC batch, a JSON array, draws InvalidRequest, since the protocol sends
+// one message a frame.
+//
+// The server reads each message with jrpc2's own parse, so a message jrpc2
+// refuses moves no state, and jrpc2 answers it. A body that is neither a JSON
+// object nor null, a jsonrpc or method member that is neither a string nor null,
+// and an error member that is neither an error object nor null draw ParseError
+// (-32700). Any other refused message draws InvalidRequest (-32600): no
+// "jsonrpc": "2.0", an ID that is no string, number or null, no method,
+// parameters that are no array or object, a method beside a result or beside an
+// error that is not null, or another member. A message with two of these faults
+// may draw either code. The answer goes under a null ID when jrpc2 refused the
+// message's own ID or read none.
 //
 // The session ends at exit, at the end of the input, at a framing fault or at
 // [Server.Close]. The server then takes no more messages and answers each request
@@ -159,10 +174,12 @@
 // by RFC 8089 when it analyses the document: an empty authority is a local
 // path, and so is localhost, on Windows only before a drive letter. Another
 // authority is a UNC path on Windows, file://localhost/C$/x included, and is
-// refused elsewhere. Every diagnostic and location in an open document goes
-// out under the URI the client sent, byte for byte. A file no open document
-// names is written as a URI from its host path, file:///C:/... or
-// file://host/share/... on Windows.
+// refused elsewhere. An authority with a user, a port or a bracketed address is
+// refused on every host, and so are a separator percent-encoded inside a segment
+// (%2F, and %5C on Windows), a NUL byte and, on Windows, a raw backslash. Every
+// diagnostic and location in an open document goes out under the URI the client
+// sent, byte for byte. A file no open document names is written as a URI from its
+// host path, file:///C:/... or file://host/share/... on Windows.
 //
 // Only file:// URIs are supported. Documents with other URI schemes (such as
 // untitled:, vscode-notebook-cell://, or custom editor schemes) are silently

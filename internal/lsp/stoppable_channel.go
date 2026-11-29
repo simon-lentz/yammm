@@ -33,7 +33,7 @@ const serverNotInitialized jrpc2.Code = -32002
 var ErrExitWithoutShutdown = errors.New("the client sent exit before shutdown")
 
 // sessionState is the protocol's lifecycle as the messages' arrival order and
-// initialize's answer set it.
+// initialize's handler set it.
 type sessionState int
 
 const (
@@ -52,13 +52,14 @@ type stoppableChannel struct {
 
 	mu      sync.Mutex
 	state   sessionState
-	initID  string         // the ID of an initialize not yet answered, compacted
-	queue   []frame        // messages for jrpc2, in arrival order
-	queued  int            // the bytes queue holds
-	replies [][]byte       // the gate's own responses, in arrival order
-	writing bool           // a reply is being written
-	pending map[string]int // forwarded request IDs not yet answered
-	end     error          // the final error Recv returns once the session drained
+	queue   []frame             // messages for jrpc2, in arrival order
+	queued  int                 // the bytes queue holds
+	replies [][]byte            // the gate's own responses, in arrival order
+	writing bool                // a reply is being written
+	broken  bool                // a reply's write failed, so no later reply is queued
+	pending map[string]int      // IDs of messages jrpc2 took, until their answer is written
+	open    map[string]struct{} // IDs of forwarded messages whose answer is not yet being written
+	end     error               // the final error Recv returns once the session drained
 	isEnded bool
 	isDone  bool // drained, or past drainWait
 	noShut  bool // exit arrived before shutdown
@@ -77,7 +78,7 @@ type stoppableChannel struct {
 // frame is one message for jrpc2, or the input's final error.
 type frame struct {
 	bits []byte
-	id   string // a request's ID, compacted; "" for anything else
+	id   string // the ID jrpc2 answers the message under; "" for none
 }
 
 func newStoppableChannel(ch channel.Channel, logger *slog.Logger) *stoppableChannel {
@@ -85,6 +86,7 @@ func newStoppableChannel(ch channel.Channel, logger *slog.Logger) *stoppableChan
 		ch:       ch,
 		logger:   logger,
 		pending:  map[string]int{},
+		open:     map[string]struct{}{},
 		arrived:  make(chan struct{}, 1),
 		replied:  make(chan struct{}, 1),
 		answered: make(chan struct{}, 1),
@@ -153,76 +155,73 @@ func (c *stoppableChannel) awaitRoom() bool {
 	}
 }
 
-// envelope is what the gate reads of a message.
+// envelope is what the gate reads of jrpc2's own output.
 type envelope struct {
 	ID     json.RawMessage `json:"id"`
 	Method *string         `json:"method"`
 }
 
-// call is a message jrpc2 runs a handler for: a request when id is set, a
-// notification otherwise.
-type call struct {
-	method string
-	id     json.RawMessage
+// parseOne reads bits with [jrpc2.ParseRequests], the parse jrpc2's server runs on
+// each message, and returns the one message they hold. A batch, or a body that is
+// no JSON value, holds none.
+func parseOne(bits []byte) (*jrpc2.ParsedRequest, bool) {
+	msgs, err := jrpc2.ParseRequests(bits)
+	if err != nil || len(msgs) != 1 || msgs[0].Batch {
+		return nil, false
+	}
+	return msgs[0], true
 }
 
-// parseCall reads bits by jrpc2 v1.3.6's rules (jmessage.parseJSON) and reports
-// whether jrpc2 would run a handler for them: version "2.0", a method, an ID that
-// is null, a string or a number, parameters that are null, an array or an object,
-// and no other member.
-func parseCall(bits []byte) (call, bool) {
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(bits, &obj) != nil {
-		return call{}, false
-	}
-	var m call
-	var version string
-	for key, val := range obj {
-		switch key {
-		case "jsonrpc":
-			if json.Unmarshal(val, &version) != nil {
-				return call{}, false
-			}
-		case "id":
-			if !isNullID(val) {
-				if !validID(val) {
-					return call{}, false
-				}
-				m.id = val
-			}
-		case "method":
-			if json.Unmarshal(val, &m.method) != nil {
-				return call{}, false
-			}
-		case "params":
-			if first := firstByte(val); !isNullID(val) && first != '[' && first != '{' {
-				return call{}, false
-			}
-		default:
-			return call{}, false
-		}
-	}
-	return m, version == "2.0" && m.method != ""
+// isBatch reports whether bits are a JSON-RPC batch: a JSON array. jrpc2 answers
+// a body that is no JSON with ParseError, whatever its first byte.
+func isBatch(bits []byte) bool {
+	return firstByte(bits) == '[' && json.Valid(bits)
+}
+
+// isCall reports whether jrpc2 runs a handler for m: a valid message that names a
+// method. Its ID is "" for a notification.
+func isCall(m *jrpc2.ParsedRequest) bool {
+	return m.Error == nil && m.Method != ""
 }
 
 // admit judges one message and reports whether the input goes on.
 func (c *stoppableChannel) admit(bits []byte) bool {
-	if firstByte(bits) == '[' {
+	if isBatch(bits) {
 		c.reply(nil, jrpc2.InvalidRequest, "the Language Server Protocol sends one message a frame, never a batch")
 		return true
 	}
-	m, ok := parseCall(bits)
-	if !ok {
-		// jrpc2 answers a message it refuses, and takes a response for its own;
-		// neither moves the session's state.
+	m, ok := parseOne(bits)
+	switch {
+	case !ok || !isCall(m) && m.ID == "":
+		// jrpc2 answers a body it cannot read, or refuses, under a null ID, if
+		// at all; it moves no state.
 		c.forward(frame{bits: bits})
-		return true
+	case !isCall(m):
+		// jrpc2 answers a message it refuses, and a response, under its ID; neither
+		// moves the session's state.
+		c.refused(m.ID, bits)
+	case m.ID == "":
+		return c.notification(m.Method, bits)
+	default:
+		c.request(m.Method, m.ID, bits)
 	}
-	if m.id == nil {
-		return c.notification(m.method, bits)
-	}
-	c.request(m.method, compactID(m.id), bits)
 	return true
+}
+
+// refused forwards a message jrpc2 answers with an error under id, and holds id
+// open until that answer, unless a message under id is open.
+func (c *stoppableChannel) refused(id string, bits []byte) {
+	c.mu.Lock()
+	_, dup := c.open[id]
+	if !dup {
+		c.open[id] = struct{}{}
+	}
+	c.mu.Unlock()
+	if dup {
+		c.reply(json.RawMessage(id), jrpc2.InvalidRequest, idInUse)
+		return
+	}
+	c.forward(frame{bits: bits, id: id})
 }
 
 func (c *stoppableChannel) notification(method string, bits []byte) bool {
@@ -233,6 +232,10 @@ func (c *stoppableChannel) notification(method string, bits []byte) bool {
 	case method == "exit":
 		c.endInput(io.EOF, state != shutDown, false)
 		return false
+	case method == "initialize" || method == "shutdown":
+		// The protocol sends both as requests only; as a notification each would
+		// run its handler outside the lifecycle.
+		c.logger.Debug("notification dropped", slog.String("method", method), slog.Int("state", int(state)))
 	case state == initialized:
 		c.forward(frame{bits: bits})
 	default:
@@ -243,34 +246,58 @@ func (c *stoppableChannel) notification(method string, bits []byte) bool {
 	return true
 }
 
+// request judges a call with an ID: it draws the gate's refusal, or goes to jrpc2.
 func (c *stoppableChannel) request(method, id string, bits []byte) {
+	if code, msg := c.judge(method, id); msg != "" {
+		c.reply(json.RawMessage(id), code, msg)
+		return
+	}
+	c.forward(frame{bits: bits, id: id})
+}
+
+// idInUse is the gate's answer to a message under an ID that is open.
+const idInUse = "the request ID is in use by a message not yet answered"
+
+// judge moves the session's state for a request and returns the refusal it
+// draws, or an empty msg when it goes to jrpc2. An ID still open is refused: jrpc2
+// refuses an ID it holds without running a handler, and an answer under an ID
+// cannot say which of two messages it answers, so the state must not move for it.
+// The open set holds every ID jrpc2 holds, since jrpc2 frees each before it
+// writes its answer ([everyMethod]).
+func (c *stoppableChannel) judge(method, id string) (code jrpc2.Code, msg string) {
 	c.mu.Lock()
-	state := c.state
+	defer c.mu.Unlock()
+	if _, dup := c.open[id]; dup {
+		return jrpc2.InvalidRequest, idInUse
+	}
 	switch {
-	case state == uninitialized && method == "initialize":
-		c.state, c.initID = initialized, id
-	case state == initialized && method == "shutdown":
+	case c.state == uninitialized && method != "initialize":
+		return serverNotInitialized, "the server is not initialized"
+	case c.state == initialized && method == "initialize":
+		return jrpc2.InvalidRequest, "initialize may be sent once"
+	case c.state == shutDown:
+		return jrpc2.InvalidRequest, "the server has shut down"
+	case method == "initialize":
+		c.state = initialized
+	case method == "shutdown":
 		c.state = shutDown
 	}
-	c.mu.Unlock()
-	switch {
-	case state == uninitialized && method != "initialize":
-		c.reply(json.RawMessage(id), serverNotInitialized, "the server is not initialized")
-	case state == initialized && method == "initialize":
-		c.reply(json.RawMessage(id), jrpc2.InvalidRequest, "initialize may be sent once")
-	case state == shutDown:
-		c.reply(json.RawMessage(id), jrpc2.InvalidRequest, "the server has shut down")
-	default:
-		c.forward(frame{bits: bits, id: id})
-	}
+	c.open[id] = struct{}{}
+	return 0, ""
 }
 
 // refuse answers a message the framing read whole and the session refuses: a
-// request draws an error, and anything else is dropped.
+// batch draws an error as it does in UTF-8, a message with an ID jrpc2 reads
+// draws one under that ID, as jrpc2 answers each such message, and anything else
+// is dropped. The server calls the client never, so no
+// message with an ID is the answer to one.
 func (c *stoppableChannel) refuse(bits []byte, code jrpc2.Code, msg string) {
-	var env envelope
-	if json.Unmarshal(bits, &env) == nil && env.Method != nil && !isNullID(env.ID) && validID(env.ID) {
-		c.reply(json.RawMessage(compactID(env.ID)), code, msg)
+	if isBatch(bits) {
+		c.reply(nil, code, msg)
+		return
+	}
+	if m, ok := parseOne(bits); ok && m.ID != "" {
+		c.reply(json.RawMessage(m.ID), code, msg)
 		return
 	}
 	c.logger.Debug("message dropped", slog.String("reason", msg))
@@ -304,6 +331,9 @@ func (c *stoppableChannel) reply(id json.RawMessage, code jrpc2.Code, msg string
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.broken {
+		return
+	}
 	c.replies = append(c.replies, bits)
 	wake(c.replied)
 }
@@ -332,7 +362,7 @@ func (c *stoppableChannel) writeReplies() {
 		c.mu.Lock()
 		c.writing = false
 		if err != nil {
-			c.replies = nil
+			c.replies, c.broken = nil, true
 		}
 		c.mu.Unlock()
 		c.checkDrained()
@@ -439,51 +469,52 @@ func (c *stoppableChannel) Recv() ([]byte, error) {
 }
 
 // Send writes jrpc2's message and counts each response it carries as an answer.
+// A response's ID leaves the open set before the write, so a client that reuses
+// it once answered is not refused.
 func (c *stoppableChannel) Send(msg []byte) error {
-	c.answerInitialize(msg)
+	ids := responseIDs(msg)
+	c.mu.Lock()
+	for _, id := range ids {
+		delete(c.open, id)
+	}
+	c.mu.Unlock()
 	err := c.ch.Send(msg)
-	c.settle(msg)
+	c.settle(ids)
 	return err //nolint:wrapcheck // the framing's own write error
 }
 
-// answerInitialize returns the session to uninitialized when msg answers its
-// initialize with an error, so the client may send initialize again, as the
-// protocol's InitializeError.retry allows. It runs before the write, so the
-// client's next message meets the state the answer made.
-func (c *stoppableChannel) answerInitialize(msg []byte) {
+// initializeFailed returns the session to uninitialized after initialize's
+// handler failed, so the client may send initialize again, as the protocol's
+// InitializeError.retry allows. A shutdown that arrived meanwhile stands.
+func (c *stoppableChannel) initializeFailed() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.initID == "" {
-		return
-	}
-	var r struct {
-		ID     json.RawMessage `json:"id"`
-		Method *string         `json:"method"`
-		Error  json.RawMessage `json:"error"`
-	}
-	if json.Unmarshal(msg, &r) != nil || r.Method != nil || isNullID(r.ID) || compactID(r.ID) != c.initID {
-		return
-	}
-	if !isNullID(r.Error) && c.state == initialized {
+	if c.state == initialized {
 		c.state = uninitialized
 	}
-	c.initID = ""
 }
 
-func (c *stoppableChannel) settle(msg []byte) {
+// responseIDs returns the ID of each response jrpc2's message carries, compacted.
+func responseIDs(msg []byte) []string {
 	var one envelope
 	var many []envelope
 	if json.Unmarshal(msg, &one) == nil {
 		many = []envelope{one}
 	} else if json.Unmarshal(msg, &many) != nil {
-		return
+		return nil
 	}
-	c.mu.Lock()
+	var ids []string
 	for _, env := range many {
-		if env.Method != nil || isNullID(env.ID) {
-			continue
+		if env.Method == nil && !isNullID(env.ID) {
+			ids = append(ids, compactID(env.ID))
 		}
-		id := compactID(env.ID)
+	}
+	return ids
+}
+
+func (c *stoppableChannel) settle(ids []string) {
+	c.mu.Lock()
+	for _, id := range ids {
 		if c.pending[id]--; c.pending[id] <= 0 {
 			delete(c.pending, id)
 		}
@@ -518,12 +549,6 @@ func (c *stoppableChannel) inputErr() error {
 
 func isNullID(id json.RawMessage) bool {
 	return len(id) == 0 || bytes.Equal(bytes.TrimSpace(id), []byte("null"))
-}
-
-// validID reports whether a non-null ID is one jrpc2 echoes: a string or a number.
-func validID(id json.RawMessage) bool {
-	first := firstByte(id)
-	return first == '"' || first == '-' || (first >= '0' && first <= '9')
 }
 
 // firstByte returns the first byte of data that is not JSON whitespace, or 0.

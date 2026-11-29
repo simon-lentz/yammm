@@ -47,6 +47,13 @@ func TestFraming_RecvReadsTheHeaderByTheProtocolsRules(t *testing.T) {
 		{"the end inside a first header line", "Content-Le", "", io.ErrUnexpectedEOF},
 		{"the end before a body", "Content-Length: 4\r\n\r\n", "", io.ErrUnexpectedEOF},
 		{"a negative length before a valid one", "Content-Length: -1\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"a Content-Type with no subtype", "Content-Type: utf-8\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"a Content-Type that is one token", "Content-Type: text; charset=utf-8\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"an empty Content-Type", "Content-Type:\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"an empty Content-Type after a charset", "Content-Type: application/vscode-jsonrpc; charset=utf-16\r\nContent-Type: \r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"a valid Content-Type after an empty one", "Content-Type:\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"a Content-Type given twice", "Content-Type: application/vscode-jsonrpc\r\ncontent-type: application/vscode-jsonrpc\r\nContent-Length: 2\r\n\r\n{}", "", errFraming},
+		{"a Content-Type with its subtype", "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}", "{}", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
