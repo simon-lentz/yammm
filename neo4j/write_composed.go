@@ -59,23 +59,26 @@ func buildCompositionReplaceQuery(rootLabel string, rootKeys, relNames, partLabe
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (p:")
-	b.WriteString(rootLabel)
-	b.WriteString(" {")
-	for i, name := range rootKeys {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, "%s: row.%s%s", name, batchKeyParamPrefix, name)
-	}
-	b.WriteString("})\n")
+	writeKeyPattern(&b, rootLabel, rootKeys, batchKeyParamPrefix)
+	b.WriteString(")\n")
 	fmt.Fprintf(&b, "MATCH (p) (()-[:%s]->(:%s)){1,} (c)\n",
-		strings.Join(relNames, "|"), strings.Join(partLabels, "|"))
+		quotedUnion(relNames), quotedUnion(partLabels))
 	b.WriteString("DETACH DELETE c\n")
 	// Reports what it deleted, for the same reason the create statement reports
 	// what it matched: both are MATCH-anchored, and a root the MATCH misses is
 	// a silent no-op that leaves the previous subtree in place.
 	b.WriteString("RETURN count(*) AS matched_rows")
 	return b.String()
+}
+
+// quotedUnion writes names as a label or relationship-type union, `A|B`, each
+// name quoted.
+func quotedUnion(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = mapping.QuoteIdentifier(name)
+	}
+	return strings.Join(quoted, "|")
 }
 
 // buildCompositionCreateQuery renders one create statement for a
@@ -88,20 +91,14 @@ func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relNam
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (p:")
-	b.WriteString(parentLabel)
-	b.WriteString(" {")
 	if parentByCK {
-		fmt.Fprintf(&b, "%s: row.parent_ck", mapping.ComposedKeyProp)
+		b.WriteString(mapping.QuoteIdentifier(parentLabel))
+		fmt.Fprintf(&b, " {%s: row.parent_ck}", mapping.QuoteIdentifier(mapping.ComposedKeyProp))
 	} else {
-		for i, name := range parentKeys {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			fmt.Fprintf(&b, "%s: row.%s%s", name, batchKeyParamPrefix, name)
-		}
+		writeKeyPattern(&b, parentLabel, parentKeys, batchKeyParamPrefix)
 	}
-	b.WriteString("})\n")
-	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", relName, partLabel)
+	b.WriteString(")\n")
+	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", mapping.QuoteIdentifier(relName), mapping.QuoteIdentifier(partLabel))
 	b.WriteString("SET c = row.props\n")
 	// The statement is MATCH-anchored, so a parent the MATCH does not find
 	// silently creates nothing and the whole composed subtree is dropped with

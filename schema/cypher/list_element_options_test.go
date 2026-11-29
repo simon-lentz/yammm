@@ -1,8 +1,6 @@
 package cypher
 
 import (
-	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -143,17 +141,10 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEveryOption(t *testing.T) {
 }
 
 // What the option does decide is unmoved: with it off no property-type
-// constraint is emitted, and the walk that judges a list's element checks no
-// property name, since it writes no statement that holds one. `order` is a
-// reserved word the default configuration refuses in a List property's
-// constraint.
-func TestConstraints_ScalarTypesOffEmitsNoTypeConstraintAndChecksNoListName(t *testing.T) {
+// constraint is emitted, a List property's included.
+func TestConstraints_ScalarTypesOffEmitsNoTypeConstraint(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, "schema \"le\"\ntype A {\n id String primary\n order List<String>\n tags List<String> required\n e Vector[3]\n n Integer\n}\n")
-
-	if _, err := (Config{}).Constraints(s); !errors.Is(err, E_NEO4J_INVALID_IDENTIFIER) {
-		t.Fatalf("the default configuration accepts the name, so the fixture asserts nothing: %s", err)
-	}
 	{
 		constraints, err := Config{TypeConstraints: NoProperties}.Constraints(s)
 		if err != nil {
@@ -172,134 +163,10 @@ func TestConstraints_ScalarTypesOffEmitsNoTypeConstraintAndChecksNoListName(t *t
 	}
 }
 
-// Under RequiredProperties an optional list draws no TYPE
-// constraint, so its name is not checked, as an optional scalar's is not; a
-// required list's constraint still writes its name, which is checked.
-func TestConstraints_RequiredOnlyChecksNoOptionalListName(t *testing.T) {
-	t.Parallel()
-	optional := loadInline(t, "schema \"le\"\ntype A {\n id String primary\n order List<String>\n tags List<String> required\n}\n")
-	if _, err := (Config{}).Constraints(optional); !errors.Is(err, E_NEO4J_INVALID_IDENTIFIER) {
-		t.Fatalf("the default configuration accepts the name, so the fixture asserts nothing: %s", err)
-	}
-	constraints, err := Config{TypeConstraints: RequiredProperties}.Constraints(optional)
-	if err != nil {
-		t.Fatalf("refused: %s", err)
-	}
-	var typed []string
-	for _, c := range constraints {
-		if c.Kind == ConstraintType {
-			typed = append(typed, strings.Join(c.Properties, ","))
-		}
-	}
-	slices.Sort(typed)
-	if got := strings.Join(typed, " "); got != "id tags" {
-		t.Errorf("property-type constraints on %s, want id tags", got)
-	}
-
-	required := loadInline(t, "schema \"le\"\ntype A {\n id String primary\n order List<String> required\n}\n")
-	if _, err := (Config{TypeConstraints: RequiredProperties}).Constraints(required); !errors.Is(err, E_NEO4J_INVALID_IDENTIFIER) {
-		t.Errorf("a required list's name was not checked: %s", err)
-	}
-}
-
-// TestConstraints_CommunityChecksNoNameItDoesNotWrite pins that a property
-// name is checked as an identifier only where a returned statement writes it:
-// Community keeps UNIQUE alone, so a reserved name that only a NOT NULL or a
-// property-type constraint would write is not refused.
-func TestConstraints_CommunityChecksNoNameItDoesNotWrite(t *testing.T) {
-	t.Parallel()
-	s := loadInline(t, "schema \"le\"\ntype A {\n id String primary\n order List<String>\n match String required\n}\n")
-	if _, err := (Config{}).Constraints(s); !errors.Is(err, E_NEO4J_INVALID_IDENTIFIER) {
-		t.Fatalf("Enterprise accepts the names, so the fixture asserts nothing: %s", err)
-	}
-	constraints, err := Config{Edition: Community}.Constraints(s)
-	if err != nil {
-		t.Fatalf("Community refused a name no statement writes: %s", err)
-	}
-	if len(constraints) != 1 || constraints[0].Kind != ConstraintUnique || !slices.Equal(constraints[0].Properties, []string{"id"}) {
-		t.Errorf("Community emitted %+v, want the UNIQUE on id alone", constraints)
-	}
-
-	key := loadInline(t, "schema \"le\"\ntype A {\n order String primary\n}\n")
-	if _, err := (Config{Edition: Community}).Constraints(key); !errors.Is(err, E_NEO4J_INVALID_IDENTIFIER) {
-		t.Errorf("Community did not check the name its UNIQUE writes: %s", err)
-	}
-}
-
-// TestConstraints_ANameIsJudgedOnce pins that a reserved name the primary-key,
-// NOT NULL and property-type statements all write draws one
-// E_NEO4J_INVALID_IDENTIFIER.
-func TestConstraints_ANameIsJudgedOnce(t *testing.T) {
-	t.Parallel()
-	for _, src := range []string{
-		"schema \"le\"\ntype A {\n id String primary\n match String required\n}\n",
-		"schema \"le\"\ntype A {\n order String primary\n}\n",
-		"schema \"le\"\ntype A {\n id String primary\n order List<String> required\n}\n",
-	} {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-			return Config{}.Constraints(loadInline(t, src), WithWarnings(warn))
-		})
-		n := 0
-		for iss := range res.Issues() {
-			if iss.Code() == E_NEO4J_INVALID_IDENTIFIER {
-				n++
-			}
-		}
-		if n != 1 {
-			t.Errorf("%q drew %d E_NEO4J_INVALID_IDENTIFIER, want 1:\n%s", src, n, res)
-		}
-	}
-}
-
-// TestConstraints_ANameIsJudgedOncePerDeclaredProperty pins the constraint
-// pass to the index pass's subject: a reserved name two heirs inherit is one
-// rename, so it draws one issue naming the type that declares it, and two
-// types that each declare it draw two.
-func TestConstraints_ANameIsJudgedOncePerDeclaredProperty(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		src  string
-		want []string
-	}{
-		{
-			"schema \"le\"\nabstract type B {\n match String required\n}\ntype A extends B {\n id String primary\n}\ntype C extends B {\n cid String primary\n}\n",
-			[]string{`declared in B`},
-		},
-		{
-			"schema \"le\"\ntype A {\n id String primary\n match String required\n}\ntype C {\n cid String primary\n match String required\n}\n",
-			[]string{`declared in A`, `declared in C`},
-		},
-		{
-			"schema \"le\"\nabstract type B {\n match String required\n}\nabstract type W {\n match String required @writeOnce\n}\ntype A extends B, W {\n id String primary\n}\ntype C extends B {\n cid String primary\n}\n",
-			[]string{`declared in B`},
-		},
-	} {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-			return Config{}.Constraints(loadInline(t, c.src), WithWarnings(warn))
-		})
-		var got []string
-		for iss := range res.Issues() {
-			if iss.Code() == E_NEO4J_INVALID_IDENTIFIER {
-				got = append(got, iss.Message())
-			}
-		}
-		if len(got) != len(c.want) {
-			t.Errorf("%q drew %d E_NEO4J_INVALID_IDENTIFIER, want %d:\n%s", c.src, len(got), len(c.want), res)
-			continue
-		}
-		slices.Sort(got)
-		for i, w := range c.want {
-			if !strings.Contains(got[i], w) {
-				t.Errorf("issue %q does not name %q", got[i], w)
-			}
-		}
-	}
-}
-
-// TestConstraints_CommunityCountsWhatARefusedNameWouldOmit pins that the
-// edition warning counts every NOT NULL and property-type constraint the schema
-// asks for, a refused primary key's included, as it does for a valid key.
-func TestConstraints_CommunityCountsWhatARefusedNameWouldOmit(t *testing.T) {
+// TestConstraints_CommunityCountsEveryOmittedConstraint pins that the edition
+// warning counts every NOT NULL and property-type constraint the schema asks
+// for, whatever the primary key is named, a Cypher keyword included.
+func TestConstraints_CommunityCountsEveryOmittedConstraint(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"id", "order"} {
 		s := loadInline(t, "schema \"le\"\ntype T {\n "+key+" String primary\n note String required\n}\n")

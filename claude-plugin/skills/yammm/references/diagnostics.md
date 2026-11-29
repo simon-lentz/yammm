@@ -209,7 +209,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 
 | Code | Meaning |
 | ---- | ------- |
-| `E_NEO4J_INVALID_IDENTIFIER` | A label setting, schema name or label that breaks the label rule, or a property name that is no Neo4j identifier |
+| `E_NEO4J_INVALID_IDENTIFIER` | A label setting or schema name that breaks the label rule |
 | `E_NEO4J_UNSUPPORTED_TYPE` | Constraint kind has no Neo4j type mapping |
 | `E_NEO4J_UNKNOWN_PROPERTY` | An index annotation names a property the type does not have |
 | `E_NEO4J_INVALID_INDEX_TARGET` | An index annotation names a property whose type cannot carry it (`@index` or `@@index` on a non-scalar, `@vector` on a non-Vector or a dimension outside 1 to 4096, `@fulltext` or `@@fulltext` on a non-text property) |

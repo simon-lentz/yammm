@@ -8,17 +8,17 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// IsIdentifier answers for a name the generated Cypher writes unquoted.
-func TestIsIdentifier(t *testing.T) {
+// QuoteIdentifier quotes every name, a keyword and a backtick included, as the
+// statements this package writes quote theirs.
+func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"publisher_id", "Publisher", "book_catalog__Publisher", "_private", "A", "x123"} {
-		if !IsIdentifier(name) {
-			t.Errorf("IsIdentifier(%q) = false, want true", name)
-		}
-	}
-	for _, name := range []string{"", "123abc", "foo-bar", "foo bar", "foo.bar", "café", "MATCH", "match", "null", "True"} {
-		if IsIdentifier(name) {
-			t.Errorf("IsIdentifier(%q) = true, want false", name)
+	for _, tt := range []struct{ name, want string }{
+		{"book_catalog__Publisher", "`book_catalog__Publisher`"},
+		{"MATCH", "`MATCH`"},
+		{"a`b", "`a``b`"},
+	} {
+		if got := QuoteIdentifier(tt.name); got != tt.want {
+			t.Errorf("QuoteIdentifier(%q) = %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

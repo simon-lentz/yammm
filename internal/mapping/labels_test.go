@@ -42,56 +42,51 @@ func TestLabels_Label(t *testing.T) {
 }
 
 // labelBreak is the label rule over raw parts, as Check applies it: the
-// setting, then the schema name, then the type and its label.
-func labelBreak(prefix, separator, schemaName, typeName string) string {
+// setting, then the schema name. The type name takes no part in it.
+func labelBreak(prefix, separator, schemaName string) string {
 	l := Labels{Prefix: prefix, Separator: separator}
 	sep := l.separator()
 	if p := settingProblem(prefix, sep); p != "" {
 		return p
 	}
-	if p := schemaNameProblem(schemaName, sep); p != "" {
-		return p
-	}
-	return IdentifierProblem(prefix + schemaName + sep + typeName)
+	return schemaNameProblem(schemaName, sep)
 }
 
 // Each row is one part of the label rule. The decoding part looks at the schema
-// name and the separator alone: the type may hold the separator, since a label
-// decodes at the separator's first occurrence after the prefix.
+// name and the separator alone, since a label decodes at the separator's first
+// occurrence after the prefix.
 func TestLabels_Rule(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name                         string
-		prefix, sep, schemaName, typ string
-		refused                      bool
+		name                    string
+		prefix, sep, schemaName string
+		refused                 bool
 	}{
-		{"default", "", "", "book_catalog", "Publisher", false},
-		{"the type may hold the separator", "", "", "a", "B__C", false},
-		{"a prefix and a separator as configured", "app_", "_x_", "book_catalog", "Publisher", false},
-		{"a name ending in an underscore before a letter separator", "", "Z", "geo_", "T", false},
-		{"the separator inside the name", "", "", "a__B", "C", true},
-		{"a trailing underscore runs into the separator", "", "", "geo_", "T", true},
-		{"one underscore as the separator", "", "_", "book_catalog", "Publisher", true},
-		{"a name ending in the separator's start", "", "_x_", "a_x", "T", true},
-		{"a letter separator the name holds", "", "Z", "Zed", "T", true},
-		{"a separator that starts with a digit", "", "9", "app", "T", false},
-		{"a composed keyword", "", "S", "A", "C", true},
-		{"a prefix that starts with a digit", "9", "", "app", "T", true},
-		{"a separator that is no identifier tail", "", "-", "app", "T", true},
+		{"default", "", "", "book_catalog", false},
+		{"a prefix and a separator as configured", "app_", "_x_", "book_catalog", false},
+		{"a name ending in an underscore before a letter separator", "", "Z", "geo_", false},
+		{"the separator inside the name", "", "", "a__B", true},
+		{"a trailing underscore runs into the separator", "", "", "geo_", true},
+		{"one underscore as the separator", "", "_", "book_catalog", true},
+		{"a name ending in the separator's start", "", "_x_", "a_x", true},
+		{"a letter separator the name holds", "", "Z", "Zed", true},
+		{"a separator that starts with a digit", "", "9", "app", false},
+		{"a prefix that starts with a digit", "9", "", "app", true},
+		{"a separator that is no identifier tail", "", "-", "app", true},
 	}
 	for _, tt := range tests {
-		got := labelBreak(tt.prefix, tt.sep, tt.schemaName, tt.typ)
+		got := labelBreak(tt.prefix, tt.sep, tt.schemaName)
 		if (got != "") != tt.refused {
-			t.Errorf("%s: labelBreak(%q, %q, %q, %q) = %q, want refused %v",
-				tt.name, tt.prefix, tt.sep, tt.schemaName, tt.typ, got, tt.refused)
+			t.Errorf("%s: labelBreak(%q, %q, %q) = %q, want refused %v",
+				tt.name, tt.prefix, tt.sep, tt.schemaName, got, tt.refused)
 		}
 	}
 }
 
 // Check reports each break once at its grain: a label setting once for the
-// call, a schema name once per schema whatever its type count, and a type's
-// label once per type. A schema with no labelled type composes no label, so
-// its name is not judged.
+// call, and a schema name once per schema whatever its type count. A schema with
+// no labelled type composes no label, so its name is not judged. A label that
+// spells a Cypher keyword keeps the rule.
 func TestLabels_Check(t *testing.T) {
 	t.Parallel()
 	twoTypes := "type A {\n\tid String primary\n}\n\ntype B {\n\tid String primary\n}\n"
@@ -107,9 +102,10 @@ func TestLabels_Check(t *testing.T) {
 		{"a trailing underscore", Labels{}, "schema \"geo_\"\n\n" + twoTypes, 1, `schema "geo_" composes no node label`},
 		{"a separator", Labels{Separator: "-"}, "schema \"app\"\n\n" + twoTypes, 1, `separator "-" compose no node label: the separator is not`},
 		{"a prefix", Labels{Prefix: "9"}, "schema \"app\"\n\n" + twoTypes, 1, `label prefix "9" and separator "__" compose no node label: the prefix is not`},
-		{"a composed keyword", Labels{Separator: "S"}, "schema \"A\"\n\ntype C {\n\tid String primary\n}\n", 1, `type "C" of schema "A" has no node label "ASC"`},
+		{"a setting break is reported alone", Labels{Prefix: "9"}, "schema \"a__B\"\n\n" + twoTypes, 1, `label prefix "9" and separator "__" compose no node label`},
+		{"a composed keyword", Labels{Separator: "S"}, "schema \"A\"\n\ntype C {\n\tid String primary\n}\n", 0, ""},
 		{"an abstract type only", Labels{}, "schema \"geo_\"\n\nabstract type A {\n\tid String primary\n}\n", 0, ""},
-		{"a schema break is reported once, its keyword label too", Labels{Separator: "T"}, "schema \"STAR\"\n\ntype S {\n\tid String primary\n}\n", 1, `schema "STAR" composes no node label`},
+		{"a schema break is reported once", Labels{Separator: "T"}, "schema \"STAR\"\n\ntype S {\n\tid String primary\n}\n", 1, `schema "STAR" composes no node label`},
 	}
 	for _, tt := range tests {
 		res := diagtest.Failures(t, tt.l.Check(loadInline(t, tt.src)))
@@ -129,11 +125,12 @@ func TestLabels_Check(t *testing.T) {
 	}
 }
 
-// An imported schema's labels are judged with the entry's.
+// An imported schema's labels are judged with the entry's: each schema of the
+// closure whose name breaks the rule draws its own issue.
 func TestLabels_CheckJudgesTheClosure(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{
-		"/virtual/main.yammm": []byte("schema \"main\"\n\nimport \"./geo\" as geo\n\ntype Site {\n\tid String primary\n\t--> AT (one) geo.Region\n}\n"),
+		"/virtual/main.yammm": []byte("schema \"main_\"\n\nimport \"./geo\" as geo\n\ntype Site {\n\tid String primary\n\t--> AT (one) geo.Region\n}\n"),
 		"/virtual/geo.yammm":  []byte("schema \"geo_\"\n\ntype Region {\n\tid String primary\n}\n"),
 	}
 	s, loadErr := schema.LoadSourcesWithEntry(t.Context(), sources, "/virtual/main.yammm", schema.WithModuleRoot("/virtual"))
@@ -141,7 +138,11 @@ func TestLabels_CheckJudgesTheClosure(t *testing.T) {
 		t.Fatalf("fixture does not load: %v", err)
 	}
 	res := diagtest.Failures(t, Labels{}.Check(s))
-	if !res.HasCode(InvalidIdentifier) || !strings.Contains(res.String(), `schema "geo_"`) {
-		t.Fatalf("Check over a closure that imports schema geo_ = %v, want its refusal", res)
+	var got []string
+	for issue := range res.Issues() {
+		got = append(got, issue.Message())
+	}
+	if len(got) != 2 || !strings.Contains(res.String(), `schema "geo_"`) || !strings.Contains(res.String(), `schema "main_"`) {
+		t.Fatalf("Check over schema main_ importing schema geo_ = %q, want one refusal for each", got)
 	}
 }

@@ -295,7 +295,7 @@ These flags shape the script, and `neo4j diff` takes the same five:
 | `--separator` | `__` | Label separator (schema__Type); an empty value means `__` |
 | `--prefix` | *(none)* | Global label prefix, if the target graph was generated with one |
 
-A label is `<prefix><schema><separator><Type>`, as written. A prefix or separator that composes no Neo4j identifier, a schema name that holds the separator or runs into it, and a label that is a Cypher reserved keyword are each refused with `E_NEO4J_INVALID_IDENTIFIER`, at exit 1, before any statement is written and before `neo4j diff` connects.
+A label is `<prefix><schema><separator><Type>`, as written. A prefix or separator that composes no Neo4j identifier and a schema name that holds the separator or runs into it are each refused with `E_NEO4J_INVALID_IDENTIFIER`, at exit 1, before any statement is written and before `neo4j diff` connects.
 
 ### neo4j diff
 

@@ -1,0 +1,6 @@
+schema "test"
+
+type Thing {
+	id     String primary
+	nested List<List<String>>
+}

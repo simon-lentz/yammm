@@ -90,11 +90,12 @@ type Employee {
 
 // ---------- BuilderFor constructor ----------
 
-func TestBuilderFor_NilSchema(t *testing.T) {
-	b, err := instance.BuilderFor(schema.Schema{}, "Person")
-	require.Error(t, err)
-	assert.Nil(t, b)
-	assert.EqualError(t, err, "instance.BuilderFor: zero Schema")
+// A zero Schema is a programmer error, so BuilderFor panics as
+// [instance.NewValidator] does, and returns no error a caller would handle.
+func TestBuilderFor_ZeroSchemaPanics(t *testing.T) {
+	require.PanicsWithValue(t, "instance.BuilderFor: zero Schema", func() {
+		_, _ = instance.BuilderFor(schema.Schema{}, "Person")
+	})
 }
 
 func TestBuilderFor_UnknownType(t *testing.T) {

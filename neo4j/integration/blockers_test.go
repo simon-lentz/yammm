@@ -492,13 +492,13 @@ func TestLookupIndexHoldingADeclaredName_ConvergesInOneApply(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				dropAll(t, ctx)
-				run(t, ctx, "DROP INDEX "+quoteIdentifier(held)+" IF EXISTS")
+				run(t, ctx, cypher.DropIndexStatement(held))
 				if nodeLookupIndex(t, ctx) == "" {
-					run(t, ctx, "CREATE LOOKUP INDEX "+quoteIdentifier(original)+" FOR (n) ON EACH labels(n)")
+					run(t, ctx, "CREATE LOOKUP INDEX "+cypher.QuoteIdentifier(original)+" FOR (n) ON EACH labels(n)")
 				}
 			})
-			run(t, ctx, "DROP INDEX "+quoteIdentifier(original))
-			run(t, ctx, "CREATE LOOKUP INDEX "+quoteIdentifier(held)+" FOR (n) ON EACH labels(n)")
+			run(t, ctx, cypher.DropIndexStatement(original))
+			run(t, ctx, "CREATE LOOKUP INDEX "+cypher.QuoteIdentifier(held)+" FOR (n) ON EACH labels(n)")
 			awaitIndexes(t, ctx)
 
 			a := newConfig(t, ctx, cypher.Config{})

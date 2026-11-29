@@ -6,13 +6,13 @@
 # --prefix applies to constraints AND indexes, so a graph generated with a
 # prefix can be regenerated and diffed against.
 exec yammm gen --to cypher --prefix app_ valid.yammm
-stdout 'FOR \(n:app_test__Person\) REQUIRE'
-stdout 'CREATE INDEX app_test__Person_name_idx IF NOT EXISTS FOR \(n:app_test__Person\)'
+stdout 'FOR \(n:`app_test__Person`\) REQUIRE'
+stdout 'CREATE INDEX `app_test__Person_name_idx` IF NOT EXISTS FOR \(n:`app_test__Person`\)'
 
 # --separator likewise, on both.
 exec yammm gen --to cypher --separator _ valid.yammm
-stdout 'FOR \(n:test_Person\) REQUIRE'
-stdout 'test_Person_name_idx'
+stdout 'FOR \(n:`test_Person`\) REQUIRE'
+stdout '`test_Person_name_idx`'
 
 # A separator the schema name holds composes a label that reads two ways, and
 # the schema is refused.

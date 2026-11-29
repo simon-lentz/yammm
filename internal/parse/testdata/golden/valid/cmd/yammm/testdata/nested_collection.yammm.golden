@@ -1,0 +1,65 @@
+{
+  "name": "\"test\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Thing",
+      "name_span": {
+        "s": 20,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 36,
+              "e": 42
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 50
+          }
+        },
+        {
+          "name": "nested",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "elem": {
+                "kind": "String",
+                "span": {
+                  "s": 69,
+                  "e": 75
+                }
+              },
+              "span": {
+                "s": 64,
+                "e": 76
+              }
+            },
+            "span": {
+              "s": 59,
+              "e": 77
+            }
+          },
+          "span": {
+            "s": 52,
+            "e": 77
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 79
+      }
+    }
+  ]
+}

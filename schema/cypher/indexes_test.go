@@ -158,11 +158,8 @@ func TestIndexes_CollidingNamesAreDisambiguated(t *testing.T) {
 		t.Errorf("colliding indexes still share the name %q", indexes[0].Name)
 	}
 	for _, idx := range indexes {
-		if !strings.Contains(idx.Statement, idx.Name) {
-			t.Errorf("statement does not carry the disambiguated name %q: %s", idx.Name, idx.Statement)
-		}
-		if !IsIdentifier(idx.Name) {
-			t.Errorf("disambiguated name %q is not a Neo4j identifier", idx.Name)
+		if !strings.Contains(idx.Statement, "`"+idx.Name+"`") {
+			t.Errorf("statement does not carry the disambiguated name %q quoted: %s", idx.Name, idx.Statement)
 		}
 	}
 }
@@ -214,62 +211,6 @@ func TestIndexes_NonCollidingNamesUnchanged(t *testing.T) {
 	}
 }
 
-// TestIndexes_InvalidPropertyIdentifier pins that a property whose name is a
-// Cypher reserved keyword is rejected at emission, with the documented reason as
-// its detail. Such a name is a valid DSL property name but not a valid unquoted
-// Neo4j identifier.
-func TestIndexes_InvalidPropertyIdentifier(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "indexes_bad_ident.yammm")
-	_, result := diagtest.Issues(t, func() ([]Index, error) {
-		return Config{}.Indexes(s)
-	})
-	if !result.HasCode(E_NEO4J_INVALID_IDENTIFIER) {
-		t.Fatalf("expected E_NEO4J_INVALID_IDENTIFIER, got: %v", result)
-	}
-	for issue := range result.Issues() {
-		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyDetail && d.Value != "the name is a Cypher reserved keyword" {
-				t.Errorf("detail = %q, want the documented reason", d.Value)
-			}
-		}
-	}
-}
-
-// TestIndexes_InvalidPropertyIdentifierReportedOnce pins that a reserved-keyword
-// property referenced by multiple index annotations (here `match` via both
-// @index and @@index) yields exactly one E_NEO4J_INVALID_IDENTIFIER, not one per
-// reference — the report-each-error-once contract.
-func TestIndexes_InvalidPropertyIdentifierReportedOnce(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "indexes_bad_ident_multi.yammm")
-	_, result := diagtest.Issues(t, func() ([]Index, error) {
-		return Config{}.Indexes(s)
-	})
-	n := 0
-	for issue := range result.Issues() {
-		if issue.Code() == E_NEO4J_INVALID_IDENTIFIER {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("expected exactly 1 E_NEO4J_INVALID_IDENTIFIER for the reserved property, got %d: %v", n, result)
-	}
-}
-
-// TestIndexes_ReportsEveryRefusedIndexProperty pins that each refused index
-// property draws its own issue: the call's error keeps them all.
-func TestIndexes_ReportsEveryRefusedIndexProperty(t *testing.T) {
-	t.Parallel()
-	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tmatch String @index\n\treturn String @index\n}\n")
-	_, result := diagtest.Issues(t, func() ([]Index, error) {
-		return Config{}.Indexes(s)
-	})
-	if got := result.CodeCounts(diag.Error)[E_NEO4J_INVALID_IDENTIFIER]; got != 2 || result.LimitReached() {
-		t.Fatalf("E_NEO4J_INVALID_IDENTIFIER = %d (limit reached %t), want 2 kept: %v", got, result.LimitReached(), result)
-	}
-}
-
 // TestIndexes_DuplicateDeclarationDedups pins that declaring the same index
 // twice — @index on a property plus a single-property @@index over it, and
 // @fulltext plus a single-property @@fulltext — emits one index per KIND
@@ -318,11 +259,8 @@ func TestIndexes_FulltextRangeNameCollisionDisambiguated(t *testing.T) {
 		t.Errorf("colliding indexes still share the name %q", indexes[0].Name)
 	}
 	for _, idx := range indexes {
-		if !strings.Contains(idx.Statement, idx.Name) {
-			t.Errorf("statement does not carry the disambiguated name %q: %s", idx.Name, idx.Statement)
-		}
-		if !IsIdentifier(idx.Name) {
-			t.Errorf("disambiguated name %q is not a Neo4j identifier", idx.Name)
+		if !strings.Contains(idx.Statement, "`"+idx.Name+"`") {
+			t.Errorf("statement does not carry the disambiguated name %q quoted: %s", idx.Name, idx.Statement)
 		}
 	}
 }
@@ -499,8 +437,8 @@ type Item_a { id String primary
 		seen[c.Name] = c
 		// The statement must carry the final name, or the server creates it under
 		// the pre-disambiguation one and the diff never pairs it.
-		if !strings.Contains(c.Statement, c.Name) {
-			t.Errorf("statement %q does not carry its own name %q", c.Statement, c.Name)
+		if !strings.Contains(c.Statement, "CREATE CONSTRAINT `"+c.Name+"` ") {
+			t.Errorf("statement %q does not carry its own name %q, quoted", c.Statement, c.Name)
 		}
 		if strings.HasSuffix(c.Name, "_not_null") {
 			continue
@@ -512,20 +450,5 @@ type Item_a { id String primary
 	if collided != 2 {
 		t.Errorf("got %d suffixed NOT NULL names; want the two that collide (names: %v)",
 			collided, slices.Sorted(maps.Keys(seen)))
-	}
-}
-
-// Generation is all-or-nothing: one refused index withholds every statement,
-// the valid ones beside it included.
-func TestIndexes_AnErrorWithholdsEveryIndex(t *testing.T) {
-	t.Parallel()
-
-	s := loadInline(t, "schema \"x\"\n\ntype Thing {\n\tthing_id String primary\n\tgood String @index\n\tmatch String @index\n}\n")
-	indexes, err := Config{}.Indexes(s)
-	if err == nil {
-		t.Fatalf("the reserved property name drew no error:\n%s", err)
-	}
-	if indexes != nil {
-		t.Errorf("Indexes returned %d statements beside an error, want nil", len(indexes))
 	}
 }

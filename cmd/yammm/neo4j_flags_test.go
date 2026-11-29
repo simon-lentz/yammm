@@ -53,7 +53,7 @@ func TestRun_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Fatalf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitOK, stderr)
 	}
-	if !strings.Contains(stdout, "FOR (n:test__Person)") {
+	if !strings.Contains(stdout, "FOR (n:`test__Person`)") {
 		t.Errorf("stdout does not label Person as test__Person:\n%s", stdout)
 	}
 }
@@ -146,22 +146,6 @@ func TestRun_DiffVerifiesTheServerBeforeItQueries(t *testing.T) {
 	}
 	if want := "verify neo4j connectivity at " + strconv.Quote(uri); !strings.Contains(stderr, want) {
 		t.Errorf("stderr lacks %q:\n%s", want, stderr)
-	}
-	if stdout != "" {
-		t.Errorf("stdout = %q, want nothing", stdout)
-	}
-}
-
-// TestRun_DiffJudgesTheIndexesBeforeConnecting: a schema whose constraints
-// generate and whose indexes do not is refused before `neo4j diff` connects, so
-// an unreachable server never decides the exit code.
-func TestRun_DiffJudgesTheIndexesBeforeConnecting(t *testing.T) {
-	code, stdout, stderr := runCLI(t, "neo4j", "diff", "--uri", "bolt://127.0.0.1:1", "--type-constraints", "none", "testdata/reserved_index.yammm")
-	if code != cli.ExitValidation {
-		t.Errorf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitValidation, stderr)
-	}
-	if !strings.Contains(stderr, "E_NEO4J_INVALID_IDENTIFIER") {
-		t.Errorf("stderr does not report the index refusal:\n%s", stderr)
 	}
 	if stdout != "" {
 		t.Errorf("stdout = %q, want nothing", stdout)

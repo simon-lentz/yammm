@@ -2,19 +2,19 @@
 # each statement ended by ";".
 
 exec yammm gen --to cypher valid.yammm
-stdout 'CREATE CONSTRAINT test__Doc_id_unique IF NOT EXISTS FOR \(n:test__Doc\) REQUIRE n\.id IS UNIQUE;'
-stdout 'CREATE INDEX test__Doc_state_idx IF NOT EXISTS FOR \(n:test__Doc\) ON \(n\.state\);'
-stdout 'CREATE VECTOR INDEX test__Doc_vec_vector_idx'
-stdout 'CREATE INDEX test__Doc_id_state_idx IF NOT EXISTS FOR \(n:test__Doc\) ON \(n\.id, n\.state\);'
+stdout 'CREATE CONSTRAINT `test__Doc_id_unique` IF NOT EXISTS FOR \(n:`test__Doc`\) REQUIRE n\.`id` IS UNIQUE;'
+stdout 'CREATE INDEX `test__Doc_state_idx` IF NOT EXISTS FOR \(n:`test__Doc`\) ON \(n\.`state`\);'
+stdout 'CREATE VECTOR INDEX `test__Doc_vec_vector_idx`'
+stdout 'CREATE INDEX `test__Doc_id_state_idx` IF NOT EXISTS FOR \(n:`test__Doc`\) ON \(n\.`id`, n\.`state`\);'
 # --type-constraints defaults to all: an optional property is typed too.
-stdout 'REQUIRE n\.state IS :: STRING;'
+stdout 'REQUIRE n\.`state` IS :: STRING;'
 ! stdout 'CREATE INDEX(.|\n)*CREATE CONSTRAINT'
 ! stderr .
 
 # --output writes the same script to a file.
 exec yammm gen --to cypher --output out.cypher valid.yammm
 ! stdout .
-grep 'CREATE CONSTRAINT test__Doc_id_unique' out.cypher
+grep 'CREATE CONSTRAINT `test__Doc_id_unique`' out.cypher
 
 # Community edition emits only UNIQUE constraints.
 exec yammm gen --to cypher --edition community valid.yammm
@@ -26,7 +26,7 @@ stdout 'UNIQUE'
 # enforced as UNIQUE, the strongest kind the edition affords, the substitution
 # is reported, and the exit status stays 0.
 exec yammm gen --to cypher --edition community --node-keys valid.yammm
-stdout 'REQUIRE n\.id IS UNIQUE'
+stdout 'REQUIRE n\.`id` IS UNIQUE'
 ! stdout 'IS NODE KEY'
 stderr 'W_NEO4J_NODE_KEY_UNSUPPORTED'
 
@@ -40,8 +40,8 @@ exec yammm gen --to cypher --type-constraints none valid.yammm
 ! stdout 'IS ::'
 stdout 'IS NOT NULL'
 exec yammm gen --to cypher --type-constraints required valid.yammm
-stdout 'n\.id IS :: STRING'
-! stdout 'n\.state IS :: STRING'
+stdout 'n\.`id` IS :: STRING'
+! stdout 'n\.`state` IS :: STRING'
 
 ! exec yammm gen --to cypher --edition bogus valid.yammm
 stderr 'invalid edition "bogus"'

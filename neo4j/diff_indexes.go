@@ -134,13 +134,13 @@ func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned owner) inde
 
 		// Only a name-only pair can have disagreeing identities; the other two
 		// phases match on identity by construction. The database already holds
-		// the name, and every emitted statement carries IF NOT EXISTS, so a
-		// CREATE would silently do nothing.
+		// the name, and every constraint and index create carries IF NOT EXISTS,
+		// so a CREATE would silently do nothing.
 		if p.byName {
 			cp.state = planDrift
 			cp.ownCause = fmt.Sprintf("index %q exists with a different definition: schema %s, database %s",
-				ri.Name, describeIndexShape(d.Properties, d.Kind.String()),
-				describeIndexShape(ri.Properties, ri.Type))
+				ri.Name, describeShape(d.Properties, d.Kind.String()),
+				describeShape(ri.Properties, ri.Type))
 			continue
 		}
 
@@ -252,8 +252,9 @@ func indexStateProblem(ri RemoteIndex) (reason string, actionable bool) {
 		ri.Name, ri.State), true
 }
 
-// describeIndexShape renders an index's members and kind for a drift message.
-func describeIndexShape(props []string, remoteType string) string {
+// describeShape renders a constraint's or an index's kind and members for a
+// drift message, as KIND(a, b).
+func describeShape(props []string, remoteType string) string {
 	return remoteType + "(" + strings.Join(props, ", ") + ")"
 }
 
@@ -495,9 +496,7 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 		if len(ri.LabelsOrTypes) > 1 {
 			continue
 		}
-		def := mapping.Key(append(
-			[]string{firstLabel(ri.LabelsOrTypes), strings.ToUpper(ri.Type)}, ri.Properties...,
-		)...)
+		def := mapping.IndexKey(firstLabel(ri.LabelsOrTypes), strings.ToUpper(ri.Type), ri.Properties)
 		f.byDefinition[def] = append(f.byDefinition[def], i)
 	}
 	for _, rc := range constraints {

@@ -42,8 +42,7 @@ const (
 )
 
 // TypeConstraints decides which properties get a property type constraint,
-// `REQUIRE n.prop IS :: T`, and with it whether an optional property's name is
-// checked as an identifier. The package doc's Property Type Constraints
+// REQUIRE n.`prop` IS :: T. The package doc's Property Type Constraints
 // section states what each value emits.
 type TypeConstraints uint8
 

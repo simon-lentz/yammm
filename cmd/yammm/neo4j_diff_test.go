@@ -494,11 +494,11 @@ func TestDiffSchema_FlushesWarningsBeforeThePlan(t *testing.T) {
 	}
 }
 
-// An index error does not hide the constraint generation's warnings: diff
+// A generation error does not hide the constraint generation's warnings: diff
 // reports what gen --to cypher reports, before any connection.
-func TestDiffSchema_ReportsConstraintWarningsBesideAnIndexError(t *testing.T) {
+func TestDiffSchema_ReportsConstraintWarningsBesideAGenerationError(t *testing.T) {
 	t.Parallel()
-	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n\tmatch String @index\n}\n", "app.yammm")
+	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n\tnested List<List<String>>\n}\n", "app.yammm")
 	if err := loadErr; err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestDiffSchema_ReportsConstraintWarningsBesideAnIndexError(t *testing.T) {
 	if got := cli.ExitForError(err); got != cli.ExitValidation {
 		t.Errorf("exit = %d, want %d", got, cli.ExitValidation)
 	}
-	for _, code := range []string{"E_NEO4J_INVALID_IDENTIFIER", "W_NEO4J_EDITION_CONSTRAINT_OMITTED"} {
+	for _, code := range []string{"E_NEO4J_UNSUPPORTED_TYPE", "W_NEO4J_EDITION_CONSTRAINT_OMITTED"} {
 		if got := strings.Count(stderr.String(), code); got != 1 {
 			t.Errorf("%s printed %d times, want once:\n%s", code, got, stderr.String())
 		}

@@ -48,12 +48,12 @@ func TestDiff_AConstraintErrorReturnsBeforeTheIndexes(t *testing.T) {
 	}
 }
 
-// An index error after a constraint pass that holds only warnings returns no
-// plan, and the result holds both passes' issues.
-func TestDiff_AnIndexErrorKeepsTheConstraintWarnings(t *testing.T) {
+// A constraint failure returns no plan, and the result holds the warnings the
+// constraint pass drew beside it.
+func TestDiff_AConstraintFailureKeepsTheConstraintWarnings(t *testing.T) {
 	t.Parallel()
 
-	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tmatch String @index\n}\n")
+	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tnested List<List<String>>\n}\n")
 	c := cypher.Config{Edition: cypher.Community, NodeKeys: true, TypeConstraints: cypher.NoProperties}
 	plan, result := diagtest.Capture(t, func(warn func(diag.Issue)) (Plan, error) {
 		return Diff(c, s, nil, nil, WithWarnings(warn))
@@ -62,7 +62,7 @@ func TestDiff_AnIndexErrorKeepsTheConstraintWarnings(t *testing.T) {
 		t.Errorf("plan = %+v, want the zero Plan", plan)
 	}
 	want := map[string]int{
-		"E_NEO4J_INVALID_IDENTIFIER":         1,
+		"E_NEO4J_UNSUPPORTED_TYPE":           1,
 		"W_NEO4J_EDITION_CONSTRAINT_OMITTED": 1,
 		"W_NEO4J_NODE_KEY_UNSUPPORTED":       1,
 	}
@@ -89,11 +89,11 @@ func TestDiff_AConstraintFailureOfAPropertyReturnsNoPlan(t *testing.T) {
 	}
 }
 
-// An index failure returns in one error with every refused remote row.
-func TestDiff_AnIndexFailureKeepsTheRemoteRowsFailures(t *testing.T) {
+// A generation failure returns in one error with every refused remote row.
+func TestDiff_AGenerationFailureKeepsTheRemoteRowsFailures(t *testing.T) {
 	t.Parallel()
 
-	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tmatch String @index\n}\n")
+	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tnested List<List<String>>\n}\n")
 	c := cypher.Config{TypeConstraints: cypher.NoProperties}
 	plan, result := diagtest.Capture(t, func(warn func(diag.Issue)) (Plan, error) {
 		return Diff(c, s, []RemoteConstraint{{Type: "UNIQUENESS"}}, nil, WithWarnings(warn))
@@ -101,7 +101,7 @@ func TestDiff_AnIndexFailureKeepsTheRemoteRowsFailures(t *testing.T) {
 	if !reflect.DeepEqual(plan, Plan{}) {
 		t.Errorf("plan = %+v, want the zero Plan", plan)
 	}
-	want := map[string]int{"E_NEO4J_INVALID_IDENTIFIER": 1, "E_NEO4J_INVALID_REMOTE_OBJECT": 1}
+	want := map[string]int{"E_NEO4J_UNSUPPORTED_TYPE": 1, "E_NEO4J_INVALID_REMOTE_OBJECT": 1}
 	if got := codeCounts(result); !maps.Equal(got, want) {
 		t.Errorf("codes = %v, want %v", got, want)
 	}

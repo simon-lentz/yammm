@@ -42,6 +42,46 @@ func TestConstraintDiff_ANameDriftNamesBothKinds(t *testing.T) {
 	}
 }
 
+// A name drift of either kind renders both shapes alike, KIND(a, b), in each
+// side's property order.
+func TestDiff_ANameDriftRendersBothShapesAlike(t *testing.T) {
+	t.Parallel()
+
+	desiredC := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"a", "b"}}}
+	actualC := []RemoteConstraint{rc("x", "test__Entity", "c", "a")}
+	desiredI := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"a", "b"}}}
+	actualI := []RemoteIndex{{Name: "i", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"c", "a"}}}
+	plan := diff(cypher.Config{}, desiredC, desiredI, actualC, actualI, testOwned())
+	for _, tc := range []struct {
+		kind    string
+		reasons []string
+		want    string
+	}{
+		{"constraint", driftReasons(plan.Constraints.Drift), `constraint "x" exists with a different definition: schema UNIQUENESS(a, b), database UNIQUENESS(c, a)`},
+		{"index", indexDriftReasons(plan.Indexes.Drift), `index "i" exists with a different definition: schema RANGE(a, b), database RANGE(c, a)`},
+	} {
+		if len(tc.reasons) != 1 || !strings.HasPrefix(tc.reasons[0], tc.want) {
+			t.Errorf("%s drift reasons = %q; want one starting %q", tc.kind, tc.reasons, tc.want)
+		}
+	}
+}
+
+func driftReasons(drift []ConstraintDrift) []string {
+	out := make([]string, len(drift))
+	for i, d := range drift {
+		out[i] = d.Reason
+	}
+	return out
+}
+
+func indexDriftReasons(drift []IndexDrift) []string {
+	out := make([]string, len(drift))
+	for i, d := range drift {
+		out[i] = d.Reason
+	}
+	return out
+}
+
 // A kept constraint's backing index serves a declared index over its
 // definition whatever case the server spells its type in.
 func TestIndexDiff_ALowerCaseBackingIndexServes(t *testing.T) {

@@ -93,7 +93,7 @@ func TestEdgeQueries_ImportedSourceTypeWritesUnderClosureShape(t *testing.T) {
 	if len(queries) != 1 {
 		t.Fatalf("got %d edge queries; want 1", len(queries))
 	}
-	for _, want := range []string{"base__Basin", "NEAR"} {
+	for _, want := range []string{"`base__Basin`", "[r:`NEAR`]"} {
 		if !strings.Contains(queries[0].Statement, want) {
 			t.Errorf("edge statement %q does not contain %q", queries[0].Statement, want)
 		}
@@ -249,7 +249,7 @@ func TestNodeQueries_TransitivelyImportedRootWritesUnderItsOwnLabel(t *testing.T
 			continue
 		}
 		for _, label := range []string{shapes.types[local.ID()].label, shapes.types[deep].label} {
-			if strings.Contains(q.Statement, "MERGE (n:"+label+" {") {
+			if strings.Contains(q.Statement, "MERGE (n:`"+label+"` {") {
 				byLabel[label] = &queries[i]
 			}
 		}

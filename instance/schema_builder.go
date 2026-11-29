@@ -1,7 +1,6 @@
 package instance
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -78,15 +77,16 @@ type edgeState struct {
 }
 
 // BuilderFor constructs a schema-aware builder for instances of the given
-// type. Returns an error if s is zero, typeName is not in the schema, or the
-// named type is abstract (abstract types cannot be directly instantiated).
-// Part types are permitted so callers can construct composition children.
+// type. Returns an error if typeName is not in the schema or the named type is
+// abstract (abstract types cannot be directly instantiated), and panics if s is
+// zero, a programmer error. Part types are permitted so callers can construct
+// composition children.
 //
 // typeName may be unqualified ("Person") or qualified with an import alias
 // ("cross.Person"), matching the name-resolution rules [Validator] applies.
 func BuilderFor(s schema.Schema, typeName string) (*SchemaBuilder, error) {
 	if s.IsZero() {
-		return nil, errors.New("instance.BuilderFor: zero Schema")
+		panic("instance.BuilderFor: zero Schema")
 	}
 	typ, found := s.ResolveTypeName(typeName)
 	if !found {

@@ -180,17 +180,17 @@ func TestSnapshotInfoDirMarksWarnings(t *testing.T) {
 
 // TestOwnPhaseDiagnosticsReachTheOperator pins the result a command produces
 // after the schema has loaded, on the path nothing else exercises: an emitter
-// that refuses a property name Cypher reserves.
+// that refuses a property Neo4j cannot store.
 func TestOwnPhaseDiagnosticsReachTheOperator(t *testing.T) {
 	t.Parallel()
 
-	t.Run("gen --to cypher refusing a reserved identifier", func(t *testing.T) {
+	t.Run("gen --to cypher refusing a nested collection", func(t *testing.T) {
 		t.Parallel()
-		code, _, stderr := executeCmdOutput(t, "gen", "--to", "cypher", "--type-constraints", "none", "testdata/reserved_index.yammm")
+		code, _, stderr := executeCmdOutput(t, "gen", "--to", "cypher", "--type-constraints", "none", "testdata/nested_collection.yammm")
 		if code != cli.ExitValidation {
 			t.Errorf("exit code = %d, want %d", code, cli.ExitValidation)
 		}
-		if !strings.Contains(stderr, "E_NEO4J_INVALID_IDENTIFIER") {
+		if !strings.Contains(stderr, "E_NEO4J_UNSUPPORTED_TYPE") {
 			t.Errorf("the emitter's own error was discarded; stderr:\n%s", stderr)
 		}
 	})

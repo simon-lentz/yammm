@@ -162,16 +162,16 @@ func TestGen_AnEmptyOutputIsRefused(t *testing.T) {
 	}
 }
 
-// TestGen_CypherReportsEveryInvalidIdentifier pins that gen --to cypher keeps
-// no issue limit: 150 types that each declare a property named by a Cypher
-// keyword draw 150 errors and no dropped-issue note.
-func TestGen_CypherReportsEveryInvalidIdentifier(t *testing.T) {
+// TestGen_CypherReportsEveryRefusedProperty pins that gen --to cypher keeps no
+// issue limit: 150 types that each declare a nested-collection property draw
+// 150 errors and no dropped-issue note.
+func TestGen_CypherReportsEveryRefusedProperty(t *testing.T) {
 	t.Parallel()
 
 	var src strings.Builder
 	src.WriteString("schema \"res\"\n")
 	for i := range 150 {
-		fmt.Fprintf(&src, "\ntype T%03d {\n    id String primary\n    where String\n    extra String\n\n    @@index(where, extra)\n}\n", i)
+		fmt.Fprintf(&src, "\ntype T%03d {\n    id String primary\n    nested List<List<Integer>>\n}\n", i)
 	}
 	schemaPath := filepath.Join(t.TempDir(), "res150.yammm")
 	if err := os.WriteFile(schemaPath, []byte(src.String()), 0o600); err != nil {
@@ -185,11 +185,11 @@ func TestGen_CypherReportsEveryInvalidIdentifier(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("a failed generation printed a script:\n%s", stdout)
 	}
-	if got := strings.Count(stderr, "error[E_NEO4J_INVALID_IDENTIFIER]"); got != 150 {
-		t.Errorf("gen printed %d E_NEO4J_INVALID_IDENTIFIER errors, want 150", got)
+	if got := strings.Count(stderr, "error[E_NEO4J_UNSUPPORTED_TYPE]"); got != 150 {
+		t.Errorf("gen printed %d E_NEO4J_UNSUPPORTED_TYPE errors, want 150", got)
 	}
 	for _, typeName := range []string{"T000", "T149"} {
-		if !strings.Contains(stderr, fmt.Sprintf(`invalid property "where" declared in %s: the name is a Cypher reserved keyword`, typeName)) {
+		if !strings.Contains(stderr, fmt.Sprintf(`unsupported list element type for property "nested" on type %q: list element kind List`, typeName)) {
 			t.Errorf("no error names %s's property", typeName)
 		}
 	}

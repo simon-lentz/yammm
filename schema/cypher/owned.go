@@ -24,7 +24,11 @@ type OwnedLabels struct {
 // The set comes from the schema in hand. An object a since deleted or renamed
 // type left behind sits on a label no current type produces, so it is never a
 // Drop, and unless a drift names it as a blocker, its half's Excluded counts it.
+// A zero Schema is a programmer error, and OwnedLabels panics on one.
 func (c Config) OwnedLabels(s schema.Schema) *OwnedLabels {
+	if s.IsZero() {
+		panic("cypher.Config.OwnedLabels: zero Schema")
+	}
 	owned := &OwnedLabels{labels: make(map[string]struct{})}
 	for _, label := range c.labels().LabeledTypes(s) {
 		owned.labels[label] = struct{}{}

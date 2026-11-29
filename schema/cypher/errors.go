@@ -7,10 +7,9 @@ import (
 
 // Diagnostic codes for Neo4j DDL generation errors.
 var (
-	// E_NEO4J_INVALID_IDENTIFIER indicates a property name or a composed label
-	// is not a Neo4j identifier under [IsIdentifier], or a label breaks the
-	// label rule [Config.CheckLabels] judges. A label setting can break it for
-	// every type, and is then reported once.
+	// E_NEO4J_INVALID_IDENTIFIER indicates a label setting or a schema name
+	// breaks the label rule [Config.CheckLabels] judges. A label setting can
+	// break it for every type, and is then reported once.
 	E_NEO4J_INVALID_IDENTIFIER = mapping.InvalidIdentifier
 
 	// E_NEO4J_UNSUPPORTED_TYPE indicates a constraint kind cannot be mapped

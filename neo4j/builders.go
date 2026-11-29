@@ -1,8 +1,9 @@
 package neo4j
 
 import (
-	"fmt"
 	"strings"
+
+	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
 // batchKeyParamPrefix namespaces MERGE-key entries away from the `props` and
@@ -39,7 +40,8 @@ const (
 // entries occupy a namespace disjoint from `props` and `update_props`. That
 // matters because `props` and `update_props` are themselves legal DSL property
 // names: without the prefix a primary key so named would collide with the
-// property map in the same row.
+// property map in the same row. The label, each key property and each key's
+// row field are quoted ([mapping.QuoteIdentifier], [writeKeyPattern]).
 //
 // Node batch merges emit no RETURN clause: a MERGE creates the node it does not
 // find, so there is no missed-match case for a count to report. The composition
@@ -48,15 +50,8 @@ func buildBatchNodeMergeQuery(label string, keyNames []string, keys keyMutabilit
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MERGE (n:")
-	b.WriteString(label)
-	b.WriteString(" {")
-	for i, name := range keyNames {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, "%s: row.%s%s", name, batchKeyParamPrefix, name)
-	}
-	b.WriteString("})")
+	writeKeyPattern(&b, label, keyNames, batchKeyParamPrefix)
+	b.WriteString(")")
 
 	if keys == immutableKeys {
 		b.WriteString("\nON CREATE SET n += row.props")
@@ -69,7 +64,12 @@ func buildBatchNodeMergeQuery(label string, keyNames []string, keys keyMutabilit
 
 // BuildBatchRelationshipMergeQuery returns the Cypher template for an
 // UNWIND-batched relationship MERGE between nodes identified by their
-// (label, primary-key) shapes. If hasProps is true, the generated query holds
+// (label, primary-key) shapes. It writes both labels, every key property and
+// relType through [github.com/simon-lentz/yammm/schema/cypher.QuoteIdentifier],
+// and each key's row field too, so no key name can change the statement, and a
+// key name Neo4j can hold as a property key matches the property of that name
+// ([github.com/simon-lentz/yammm/schema/cypher.QuoteIdentifier] states which
+// cannot be held as written). If hasProps is true, the generated query holds
 // `SET r += row.rel_props` before its RETURN, so callers can pass per-edge
 // properties.
 // Parameter shape:
@@ -112,30 +112,34 @@ func BuildBatchRelationshipMergeQuery(
 
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (from:")
-	b.WriteString(fromLabel)
-	b.WriteString(" {")
-	for i, name := range fromKeyNames {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, "%s: row.%s%s", name, RelFromRowPrefix, name)
-	}
-	b.WriteString("})\n")
-
-	b.WriteString("MATCH (to:")
-	b.WriteString(toLabel)
-	b.WriteString(" {")
-	for i, name := range toKeyNames {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, "%s: row.%s%s", name, RelToRowPrefix, name)
-	}
-	fmt.Fprintf(&b, "})\nMERGE (from)-[r:%s]->(to)", relType)
+	writeKeyPattern(&b, fromLabel, fromKeyNames, RelFromRowPrefix)
+	b.WriteString(")\nMATCH (to:")
+	writeKeyPattern(&b, toLabel, toKeyNames, RelToRowPrefix)
+	b.WriteString(")\nMERGE (from)-[r:")
+	b.WriteString(mapping.QuoteIdentifier(relType))
+	b.WriteString("]->(to)")
 
 	if hasProps {
 		b.WriteString("\nSET r += row.rel_props")
 	}
 	b.WriteString("\nRETURN count(*) AS matched_rows")
 	return b.String()
+}
+
+// writeKeyPattern writes a node pattern's label and key map, `<label>
+// {<key>: row.<prefix><key>, ...}`, the label, each key and each row field
+// quoted: BuildBatchRelationshipMergeQuery takes a caller's key names, and a
+// bare row field would read a dot, an operator or a brace in one as Cypher.
+func writeKeyPattern(b *strings.Builder, label string, keyNames []string, prefix string) {
+	b.WriteString(mapping.QuoteIdentifier(label))
+	b.WriteString(" {")
+	for i, name := range keyNames {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(mapping.QuoteIdentifier(name))
+		b.WriteString(": row.")
+		b.WriteString(mapping.QuoteIdentifier(prefix + name))
+	}
+	b.WriteString("}")
 }

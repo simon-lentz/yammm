@@ -1,6 +1,6 @@
 // Package cypher maps a yammm schema to a Neo4j 5 graph: the label each type is
 // written under, and the constraint and index DDL that holds the graph to the
-// schema. It also judges Neo4j identifiers and builds the DROP statements a
+// schema. It also quotes a name for Cypher and builds the DROP statements a
 // diff's plan applies.
 //
 // # Architectural Position
@@ -45,8 +45,8 @@
 // schema gives it, which is the label its nodes are written under. Nothing is
 // rewritten; a label that breaks the rule below is refused, never repaired.
 //
-// [Config.CheckLabels] judges the label of every non-abstract type across the
-// schema's import closure, as its doc states, and every generator and the neo4j write path refuse the schema on its error,
+// [Config.CheckLabels] judges the label settings and the name of every schema of
+// the import closure that labels a type, as its doc states, and every generator and the neo4j write path refuse the schema on its error,
 // each break one [E_NEO4J_INVALID_IDENTIFIER]. The rule:
 //
 //   - LabelPrefix is empty or starts an identifier, and LabelSeparator is ASCII
@@ -59,7 +59,10 @@
 //     its end, so a label decodes to one (schema, type) pair: schema "a" with
 //     type B__C writes a__B__C, so schema "a__B" is refused under "__", and so
 //     is "geo_". A schema name that breaks this is reported once.
-//   - The composed label passes [IsIdentifier].
+//
+// A label that keeps the rule can spell a Cypher keyword, as schema "O",
+// separator "R" and type DER spell ORDER; it is written as any other label is
+// (Quoted Names, below).
 //
 // A load holds one schema per name and one type per name in a schema, so two
 // types whose labels keep the rule never share one.
@@ -82,20 +85,16 @@
 // one property that cannot be emitted withholds every statement. That is
 // deliberate — a partial script looks complete and silently drops the
 // guarantees it omits — but it means the diagnostic is all the user gets, so
-// each one names what it refuses and why: a property; for a label, the schema,
-// the type and the label; for a schema name, the schema; for a prefix or
-// separator, the setting, in its message.
+// each one names what it refuses and why: a property; for a schema name, the
+// schema; for a prefix or separator, the setting, in its message.
 //
-// Beside a name Neo4j refuses as an identifier (Cypher Reserved Words, below)
-// and a label that breaks the label rule (Labels, above), the one shape a valid schema can hit
+// Beside a label that breaks the label rule (Labels, above), the one shape a valid schema can hit
 // here is a list whose ELEMENT resolves to a collection: a List or a Vector,
 // written directly or through an alias. Those are legal yammm and validate
 // normally, but Neo4j has no nested collection property type, so the property is
 // refused with [E_NEO4J_UNSUPPORTED_TYPE] under every Config whose labels keep
-// the label rule, [NoProperties] included. The Config decides whether a
-// property's name is checked as an identifier, since a name is checked only
-// where a returned statement writes it. Beyond its label settings, it never
-// decides whether a nested collection is refused.
+// the label rule, [NoProperties] included. Beyond its label settings, the
+// Config never decides whether a nested collection is refused.
 // The pass judges such a property on every type it emits constraints for, the
 // types and part types that inherit it included. It judges none when a label
 // breaks the label rule, since the pass then returns the label rule's
@@ -107,17 +106,13 @@
 //
 // # Property Type Constraints
 //
-// A property type constraint, REQUIRE n.prop IS :: T, holds a property's stored
+// A property type constraint, REQUIRE n.`prop` IS :: T, holds a property's stored
 // values to the Neo4j type its yammm constraint maps to. [Config.TypeConstraints]
 // selects the properties that get one:
 //
 //   - [AllProperties], the default: every scalar, List and Vector property
 //   - [RequiredProperties]: required properties alone
 //   - [NoProperties]: none, list-shaped and scalar alike
-//
-// A property that gets no type constraint and no other constraint is written by
-// no returned statement, so its name is not checked as an identifier here; the
-// index pass checks a name an index annotation writes.
 //
 // # Edition Gating
 //
@@ -177,37 +172,16 @@
 // nothing and the constraint's backing index serves it; applied first, the index
 // makes the server refuse the constraint with IndexAlreadyExists.
 //
-// # Cypher Reserved Words
+// # Quoted Names
 //
-// The DSL reserves no Cypher keyword as one. Of the six spellings its own
-// grammar refuses as a property name, four are Cypher keywords too ("as", "in",
-// "true" and "false"). A property named "match" or a type named "MATCH" is
-// valid yammm, but can fail Neo4j export. The names a schema writes into
-// generated DDL unquoted — property names, primary keys, and the assembled
-// labels — are judged by [IsIdentifier] during constraint and index generation
-// and refused as [E_NEO4J_INVALID_IDENTIFIER], whose detail says why: "the name
-// is a Cypher reserved keyword" for a reserved property name and "the label is
-// a Cypher reserved keyword" for a reserved label (the check is
-// case-insensitive); a constraint or index name is built from those checked
-// parts. A label usually absorbs a reserved type name — the label "app__MATCH"
-// is not a keyword — but a reserved property name fails wherever a generated
-// constraint or index statement names it. No generated DDL names an edge
-// property, so no pass checks an edge property's name.
-//
-// Under the default Config the constraint pass already checks every node
-// property it emits a constraint for, which is each but an optional list whose
-// element is a collection, refused above, and reports a declared property's name
-// once, naming the type that declares it, however many heirs and statements
-// write it, as the index pass does. Under [RequiredProperties], [NoProperties]
-// or [Community] it checks fewer, and the index pass then covers properties
-// named only by an index annotation. For export-compatibility feedback before
-// write time, run [Config.Constraints] AND [Config.Indexes], or call
-// [IsIdentifier] on names directly.
-//
-// The DROP builders take the opposite path, because they take a name the
-// database already holds rather than one this package generated: every name,
-// a reserved word or one [IsIdentifier] refuses included, is backtick-quoted —
-// see [DropConstraintStatement].
+// Every name a statement writes — the constraint's or index's name, the label
+// and each property key — goes through [QuoteIdentifier], as the neo4j write
+// path's labels, keys and relationship types do. No name is refused for being a
+// Cypher keyword: a property named "match", a type named "MATCH" and a label
+// that spells ORDER are each valid yammm, and each is written as any other name
+// is.
+// The DROP builders quote the name they take the same way, a name a person or
+// another tool chose included — see [DropConstraintStatement].
 //
 // # Neo4j Version
 //

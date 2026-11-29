@@ -6,7 +6,7 @@ cmd/yammm/testdata/annotation_shadowed.yammm
 cmd/yammm/testdata/annotation_shadowed_indexed.yammm
 cmd/yammm/testdata/county.yammm
 cmd/yammm/testdata/invalid.yammm
-cmd/yammm/testdata/reserved_index.yammm
+cmd/yammm/testdata/nested_collection.yammm
 cmd/yammm/testdata/valid.yammm
 editors/vscode/tests/integration/fixtures/workspace/broken.yammm
 editors/vscode/tests/integration/fixtures/workspace/valid.yammm
@@ -113,8 +113,6 @@ schema/cypher/testdata/basic.yammm
 schema/cypher/testdata/composite_pk.yammm
 schema/cypher/testdata/enum_pattern.yammm
 schema/cypher/testdata/indexes.yammm
-schema/cypher/testdata/indexes_bad_ident.yammm
-schema/cypher/testdata/indexes_bad_ident_multi.yammm
 schema/cypher/testdata/indexes_collision.yammm
 schema/cypher/testdata/indexes_duplicate_decl.yammm
 schema/cypher/testdata/indexes_fulltext_collision.yammm
