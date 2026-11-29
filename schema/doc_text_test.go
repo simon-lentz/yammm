@@ -7,8 +7,9 @@ import (
 )
 
 // TestLoad_DocTextLosesTheIndentationItsContinuationLinesShare pins the text
-// docs/SPEC.md's Comments section states: the content between the delimiters,
-// trimmed, and the spaces and tabs every continuation line holding text
+// docs/SPEC.md's Comments section states: the lines between the delimiters
+// joined by LF, each without the blanks that end it, the empty lines at both
+// ends dropped, and the spaces and tabs every continuation line holding text
 // shares, compared byte for byte, removed from each continuation line.
 func TestLoad_DocTextLosesTheIndentationItsContinuationLinesShare(t *testing.T) {
 	t.Parallel()
@@ -20,12 +21,16 @@ func TestLoad_DocTextLosesTheIndentationItsContinuationLinesShare(t *testing.T) 
 		{"aligned continuation", "/* First.\n       Second. */", "First.\nSecond."},
 		{"a paragraph after a blank line", "/* First.\n\n       Para.\n         Deeper. */", "First.\n\nPara.\n  Deeper."},
 		{"a blank line shorter than the indent", "/* First.\n  \n     Text. */", "First.\n\nText."},
-		{"a blank line longer than the indent", "/* First.\n       \n     Text. */", "First.\n  \nText."},
+		{"a blank line longer than the indent", "/* First.\n       \n     Text. */", "First.\n\nText."},
 		{"a tab and spaces share nothing", "/* First.\n\tTabbed.\n    Spaced. */", "First.\n\tTabbed.\n    Spaced."},
 		{"a shared tab", "/* First.\n\t\tTwo.\n\tOne. */", "First.\n\tTwo.\nOne."},
 		{"a first line indented after the delimiter", "/*\n    Body.\n    More.\n*/", "Body.\nMore."},
-		{"CR LF line ends", "/* First.\r\n     Second. */", "First.\r\nSecond."},
-		{"CR line ends", "/* First.\r\r     Second.\r     Third. */", "First.\r\rSecond.\rThird."},
+		{"CR LF line ends", "/* First.\r\n     Second. */", "First.\nSecond."},
+		{"CR line ends", "/* First.\r\r     Second.\r     Third. */", "First.\n\nSecond.\nThird."},
+		{"an LF CR pair is two line ends", "/* First.\n\r     Second. */", "First.\n\nSecond."},
+		{"blanks that end a line", "/* First.  \n     Second.\t\r\n     Third. \t */", "First.\nSecond.\nThird."},
+		{"a backslash that ends a line is text", "/* First.\\\n     Second. */", "First.\\\nSecond."},
+		{"blank lines around the text", "/*\n  \n\t\n    Body.\n \n\t\n*/", "Body."},
 		{"a no-break space is text", "/* \u00a0First.\u00a0 */", "\u00a0First.\u00a0"},
 		{"a form feed is text", "/* A.\n  \fX.\n  \fY. */", "A.\n\fX.\n\fY."},
 		{"indents that differ past their first byte", "/* A.\n\t  X.\n\t\tY. */", "A.\n  X.\n\tY."},

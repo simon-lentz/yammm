@@ -1,0 +1,88 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 46,
+              "e": 52
+            }
+          },
+          "span": {
+            "s": 41,
+            "e": 52
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 64,
+                "e": 70
+              }
+            },
+            "span": {
+              "s": 59,
+              "e": 71
+            }
+          },
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"m\"",
+          "expr": "(\u0026\u0026 (\u0026\u0026 (\u0026\u0026 (\u0026\u0026 (! (StartsWith \"admin,root,operator,service,system,daemon,nobody,wheel,staff,guest,everyone,administrators\" (args (p \"name\")) (params ) \u003cnil\u003e)) (!= (p \"name\") \"bbbbbbbbbbbbbbbb\")) (!= (p \"name\") \"cccccccccccccccccc\")) (!= (p \"name\") \"dddddddddddddddddd\")) (!= (p \"name\") \"eeeeeeeeeeeeeeeeeeeeee\"))",
+          "span": {
+            "s": 73,
+            "e": 323
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 325
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 79,
+      "e": 323
+    }
+  ]
+}

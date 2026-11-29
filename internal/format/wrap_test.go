@@ -1,35 +1,36 @@
 package format
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
-// TestTryCollapseEnum_FindsTheCodesEnumBracket pins that collapsing a
-// multiline Enum locates the Enum[ that is code. An "Enum[" inside a literal
-// earlier on the same line is data, and slicing the prefix at it truncates the
-// declaration into output that does not parse.
-func TestTryCollapseEnum_FindsTheCodesEnumBracket(t *testing.T) {
-	const literal = `"Enum[z"`
-	first := "\t@d(" + literal + ") status Enum["
-	at := strings.Index(first, literal)
+// TestSource_FoldsTheEnumTheTreePlaces pins that folding a multiline Enum
+// slices its prefix at the Enum type the parse tree places, so an "Enum[" in a
+// value is data, on a property, an edge property or a data type.
+func TestSource_FoldsTheEnumTheTreePlaces(t *testing.T) {
+	t.Parallel()
 
-	ls := []line{
+	for _, tt := range []struct{ name, src, want string }{
 		{
-			text:  first,
-			class: lineContent,
-			lex:   lexical{commentAt: noComment, literals: []span{{start: at, end: at + len(literal)}}},
+			"a value that spells Enum[",
+			typeHead + "\tid String primary\n\tstatus Enum[\n\t\t\"Enum[z\",\n\t\t\"a\",\n\t] required\n}\n",
+			typeHead + "\tid     String primary\n\tstatus Enum[\"Enum[z\", \"a\"] required\n}\n",
 		},
-		contentLine("\t\t\"a\","),
-		contentLine("\t] required"),
-	}
-
-	got := tryCollapseEnum(ls)
-	if len(got) != 1 {
-		t.Fatalf("expected one collapsed line, got %d: %q", len(got), textsOf(got))
-	}
-	want := "\t@d(" + literal + ") status Enum[\"a\"] required"
-	if got[0].text != want {
-		t.Errorf("prefix sliced at the literal's Enum[\n got: %q\nwant: %q", got[0].text, want)
+		{
+			"an edge property",
+			typeHead + "\tid String primary\n\t--> R (one) T {\n\t\tkind Enum[\n\t\t\t\"Enum[\",\n\t\t\t\"b\",\n\t\t]\n\t}\n}\n",
+			typeHead + "\tid String primary\n\t--> R (one) T {\n\t\tkind Enum[\"Enum[\", \"b\"]\n\t}\n}\n",
+		},
+		{
+			"a data type",
+			fileHead + "type Kind = Enum[\n\t\"Enum[\",\n\t\"b\",\n]\n",
+			fileHead + "type Kind = Enum[\"Enum[\", \"b\"]\n",
+		},
+	} {
+		got, err := formatText(tt.src)
+		if err != nil {
+			t.Fatalf("%s: Source: %v", tt.name, err)
+		}
+		if got != tt.want {
+			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
+		}
 	}
 }

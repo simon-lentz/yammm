@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -337,15 +338,14 @@ type T {
 	)
 }
 
-// TestMarshal_AnchorsAreGitHubs pins an anchor against the HTML GitHub's
-// renderer gives Marshal's document: a heading nested in a doc comment's raw
-// heading takes no anchor, so <h2><div><h3>Nested</h3>tail</div></h2> before
-// "### Nested" gives the ids nestedtail and nested.
+// TestMarshal_AnchorsAreGitHubs pins that a heading a doc comment writes as
+// raw HTML is text and takes no anchor, nested in another or not, so
+// "### Nested" keeps its slug.
 func TestMarshal_AnchorsAreGitHubs(t *testing.T) {
 	t.Parallel()
 
 	nested := marshalString(t, "schema \"s\"\n/* <h2><div><h3>Nested</h3>tail</div></h2> */\ntype A {\n  id String primary\n  --> TO (one) Nested\n}\ntype Nested {\n  id String primary\n}\n")
-	assertLines(t, nested, "-   `--> TO (one)` [Nested](#nested)")
+	assertLines(t, nested, "\\<h2>\\<div>\\<h3>Nested\\</h3>tail\\</div>\\</h2>", "-   `--> TO (one)` [Nested](#nested)")
 	assertAbsent(t, nested, "#nested-1")
 }
 
@@ -361,16 +361,35 @@ func TestMarshal_ATypesOwnDocHeadingTakesTheAnchorAfterIt(t *testing.T) {
 	assertAbsent(t, doc, "(#b-1)")
 }
 
-// TestMarshal_AHeadingTheTreeLosesTakesNoAnchorATreeHeadingTakes pins that a
-// heading of the generator's that GitHub's tree loses moves no anchor of a
-// heading the tree holds: the lost Ob gives up "ob", so o.B, which GitHub
-// anchors #ob, is linked there.
-func TestMarshal_AHeadingTheTreeLosesTakesNoAnchorATreeHeadingTakes(t *testing.T) {
+// TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading pins that HTML a doc
+// comment leaves open takes none of the generator's headings: Ob keeps "ob",
+// so o.B, whose heading slugs alike, is linked at #ob-1.
+func TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading(t *testing.T) {
 	t.Parallel()
 
 	doc := marshalSources(t, map[string]string{
-		"entry.yammm": "schema \"s\"\n\nimport \"o.yammm\" as o\n\n/* <div>\n<select><option x=\" */\ntype A {\n\tid String primary\n}\n\ntype Ob {\n\tid String primary\n}\n",
+		"entry.yammm": "schema \"s\"\n\nimport \"o.yammm\" as o\n\n/* <div>\n<select><option x=\" */\ntype A {\n\tid String primary\n\t--> TO (one) Ob\n}\n\ntype Ob {\n\tid String primary\n}\n",
 		"o.yammm":     "/* <div>\n<i x=\"1\"><input> */\nschema \"o\"\n\ntype B {\n\tid String primary\n\t--> LOOP (one) B\n}\n",
 	})
-	assertLines(t, doc, "-   `--> LOOP (one)` [o.B](#ob)")
+	assertLines(t, doc, "-   `--> TO (one)` [Ob](#ob)", "-   `--> LOOP (one)` [o.B](#ob-1)")
+}
+
+// TestMarshal_AFenceAnHTMLBlockHidesIsClosed pins that a doc comment's raw HTML
+// is escaped before the fence it leaves open is closed: the escape opens the
+// fence an HTML block held, and the heading after the comment stays a heading.
+func TestMarshal_AFenceAnHTMLBlockHidesIsClosed(t *testing.T) {
+	t.Parallel()
+
+	doc := marshalSources(t, map[string]string{
+		"entry.yammm": "schema \"s\"\n\n/* <b>\n```\n</b> */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\n\ntype B {\n\tid String primary\n}\n",
+	})
+	assertLines(t, doc, "\\<b>", "```", "</b>", "### B", "-   `--> TO (one)` [B](#b)")
+	md := newParser()
+	heads, err := documentHeadings(md, parse(md, []byte(doc)), []byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(heads, func(h parsedHeading) bool { return h.text == "B" }) {
+		t.Errorf("the document reads no heading B:\n%s", doc)
+	}
 }

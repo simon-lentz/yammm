@@ -188,25 +188,24 @@ func TestSelfCheck_AnchorsAreTheOutlinesOwn(t *testing.T) {
 	}
 }
 
-// TestMarshal_AHeadingTheReadLosesIsAnchoredAfterTheReadOnes pins that what
-// a doc comment's HTML does to the read of the document's headings moves no
-// verdict and loses no anchor: a heading of the generator's that the read
-// does not find is anchored after every heading the read finds, and a
-// document the read cannot build keeps the outline's order.
-func TestMarshal_AHeadingTheReadLosesIsAnchoredAfterTheReadOnes(t *testing.T) {
+// TestMarshal_ADocCommentHeadingBesideHTMLTakesItsAnchor pins that a doc
+// comment's HTML moves no heading's anchor: the comment's Markdown heading
+// "B" takes "b" before or after the HTML, however deep the HTML nests, and
+// type B's heading takes the next.
+func TestMarshal_ADocCommentHeadingBesideHTMLTakesItsAnchor(t *testing.T) {
 	t.Parallel()
 
-	for _, tt := range []struct{ name, doc, link string }{
-		{"a doc comment heading before the lost ones is counted", "# B\n\n<template><col>", "[B](#b-1)"},
-		{"a doc comment heading among the lost ones is not", "<template><col>\n\n# B", "[B](#b)"},
-		{"a tree no parser builds", "# B\n\n" + strings.Repeat("<div>", 600), "[B](#b)"},
-		{"a heading of the comment's alone", "# B", "[B](#b-1)"},
+	for _, tt := range []struct{ name, doc string }{
+		{"a heading before HTML", "# B\n\n<template><col>"},
+		{"a heading after HTML", "<template><col>\n\n# B"},
+		{"a heading before deep HTML", "# B\n\n" + strings.Repeat("<div>", 600)},
+		{"a heading alone", "# B"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			doc := marshalString(t, "schema \"s\"\n/* "+tt.doc+" */\ntype A {\n  id String primary\n  --> TO (one) B\n}\ntype B {\n  id String primary\n}\n")
-			if !strings.Contains(doc, tt.link+"\n") {
-				t.Errorf("the document does not link %s:\n%.600s", tt.link, doc)
+			if !strings.Contains(doc, "[B](#b-1)\n") {
+				t.Errorf("the document does not link [B](#b-1):\n%.600s", doc)
 			}
 		})
 	}

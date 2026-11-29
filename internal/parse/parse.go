@@ -1070,68 +1070,98 @@ func stripDoc(d *string) string {
 	return s
 }
 
-// sourceWhiteSpace is the white space docs/SPEC.md defines.
-const sourceWhiteSpace = " \t\r\n"
-
-// DocText returns the documentation a doc comment holding content carries.
-// Trailing white space goes, and leading white space up to the first text, or
-// up to the start of its line when a line end precedes it. Then every line
-// that follows a line end loses the leading spaces and tabs all such lines
-// holding text share, compared byte for byte; docs/SPEC.md's Comments section
-// states the rule.
+// DocText returns the documentation a doc comment holding content carries:
+// its lines joined by LF, each without the spaces and tabs that end it. A line
+// ends at a CR LF, a CR or an LF. The empty lines before the first text and
+// after the last go, and so do the blanks between "/*" and text on its line.
+// Then every line that follows a line end loses the leading spaces and tabs
+// all such lines holding text share, compared byte for byte; docs/SPEC.md's
+// Comments section states the rule.
 func DocText(content string) string {
-	text := strings.TrimRight(content, sourceWhiteSpace)
-	lead := len(text) - len(strings.TrimLeft(text, sourceWhiteSpace))
+	return strings.Join(LayoutDoc(content).Lines, "\n")
+}
+
+// DocLayout is a doc comment's content divided as [DocText] reads it: the
+// documentation's lines, and the white space the documentation leaves out. A
+// tool that rewrites a comment's white space takes the division from here, so
+// it cannot disagree with the parser about which bytes are documentation.
+type DocLayout struct {
+	// Lines is the documentation's lines; [DocText] joins them by LF.
+	Lines []string
+	// First is the index of the first line that follows a line end: 0 when a
+	// line end precedes the text, 1 when the text starts after "/*".
+	First int
+	// Indent is the leading spaces and tabs that every line from First on
+	// holding text shares in the content, and that Lines holds none of.
+	Indent string
+	// Before counts the line ends between "/*" and the text's first line,
+	// and After those between its last line and "*/".
+	Before, After int
+	// Open is the spaces and tabs between "/*" and text on its line. Close
+	// is those before "*/" on its line.
+	Open, Close string
+}
+
+// LayoutDoc divides a doc comment's content. The spaces and tabs before a
+// line end are in no part: a line's text leaves them out.
+func LayoutDoc(content string) DocLayout {
+	lines := docLines(content)
+	l := DocLayout{Close: content[len(strings.TrimRight(content, " \t")):]}
+	text := len(lines)
+	for text > 0 && lines[text-1] == "" {
+		text--
+	}
+	if text == 0 {
+		l.After = len(lines) - 1
+		return l
+	}
+	l.After, lines = len(lines)-text, lines[:text]
 	// A first line that follows "/*" holds none of the indentation; one that
 	// starts a line is indented like every line after it.
-	first := 1
-	if end := strings.LastIndexAny(text[:lead], "\r\n"); end >= 0 {
-		text, first = text[end+1:], 0
+	if first := strings.TrimLeft(lines[0], " \t"); first != "" {
+		l.Open, l.First, lines[0] = lines[0][:len(lines[0])-len(first)], 1, first
 	} else {
-		text = text[lead:]
+		for lines[l.Before] == "" {
+			l.Before++
+		}
+		lines = lines[l.Before:]
 	}
-	lines := splitLinesKeepingEnds(text)
-	var shared string
 	found := false
-	for _, line := range lines[first:] {
-		if strings.Trim(line, sourceWhiteSpace) == "" {
+	for _, line := range lines[l.First:] {
+		if line == "" {
 			continue
 		}
 		lead := leadingBlanks(line)
 		if !found {
-			shared, found = lead, true
+			l.Indent, found = lead, true
 			continue
 		}
-		shared = shared[:commonPrefixLen(shared, lead)]
+		l.Indent = l.Indent[:commonPrefixLen(l.Indent, lead)]
 	}
-	if shared == "" {
-		return text
+	// A first line that follows "/*" starts with text, so it holds none.
+	for i, line := range lines {
+		lines[i] = strings.TrimPrefix(line, l.Indent)
 	}
-	for i := first; i < len(lines); i++ {
-		lines[i] = lines[i][commonPrefixLen(shared, leadingBlanks(lines[i])):]
-	}
-	return strings.Join(lines, "")
+	l.Lines = lines
+	return l
 }
 
-// splitLinesKeepingEnds splits text after each CR LF, CR and LF, keeping each
-// line's end with it, so joining the lines gives text back.
-func splitLinesKeepingEnds(text string) []string {
-	var lines []string
+// docLines splits text at each CR LF, CR and LF and returns each line without
+// its end and without the spaces and tabs before it.
+func docLines(text string) []string {
+	lines := make([]string, 0, 1+strings.Count(text, "\n")+strings.Count(text, "\r"))
 	start := 0
 	for i := 0; i < len(text); i++ {
-		switch text[i] {
-		case '\r':
-			if i+1 < len(text) && text[i+1] == '\n' {
-				i++
-			}
-		case '\n':
-		default:
+		if text[i] != '\r' && text[i] != '\n' {
 			continue
 		}
-		lines = append(lines, text[start:i+1])
+		lines = append(lines, strings.TrimRight(text[start:i], " \t"))
+		if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+			i++
+		}
 		start = i + 1
 	}
-	return append(lines, text[start:])
+	return append(lines, strings.TrimRight(text[start:], " \t"))
 }
 
 // leadingBlanks returns the spaces and tabs line starts with.

@@ -1,0 +1,31 @@
+schema "s"
+
+type A {
+	id String primary
+}
+
+type B {
+	id String primary
+}
+
+type T {
+	id String primary
+	c Enum[
+		"a",
+		"b",
+	] // nb 
+	d Enum[
+		"a",
+		"b"] // nb 
+	! "m" id != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" && id != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" // c 
+}
+
+type C extends Aaaaaaaaaaaaaaaaaaaaaaaaaaa, Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Ccccccccccccccccccccccccc { // c 
+	id String primary
+}
+
+type D extends
+	A,
+	B { // c 
+	id String primary
+}

@@ -39,7 +39,7 @@ func WrapLongLines(text string) string {
 	if text == "" {
 		return ""
 	}
-	return joinLines(wrapLongLines(classifyLexed(text)))
+	return joinLines(wrapLongLines(recordLines(text)))
 }
 
 // AlignColumns runs the alignment phase over text it lexes itself.
@@ -47,5 +47,5 @@ func AlignColumns(text string) string {
 	if text == "" {
 		return ""
 	}
-	return joinLines(alignColumns(classifyLexed(text)))
+	return joinLines(alignColumns(recordLines(text)))
 }

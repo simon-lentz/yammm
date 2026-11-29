@@ -1,0 +1,13 @@
+schema "s"
+
+type T {
+	id   String primary
+	name String
+	tags List<String>
+	! "m"
+		! "admin,root,operator,service,system,daemon,nobody,wheel,staff,guest,everyone,administrators" -> StartsWith(name) &&
+		name != "bbbbbbbbbbbbbbbb" &&
+		name != "cccccccccccccccccc" &&
+		name != "dddddddddddddddddd" &&
+		name != "eeeeeeeeeeeeeeeeeeeeee"
+}

@@ -401,10 +401,10 @@ type Person {
 	})
 }
 
-// TestCloseAuthorText pins that a doc comment's open block is closed exactly
-// when a CommonMark parser reads it as open: a fenced code block, and an HTML
-// block of a type a blank line does not end. A block inside the author's own
-// list or quote is closed by its container and needs nothing.
+// TestCloseAuthorText pins that a doc comment's open fenced code block is
+// closed exactly when a CommonMark parser reads it as open. A block inside the
+// author's own list or quote is closed by its container and needs nothing, and
+// an HTML block, whose "<" Marshal escapes first, takes no closer.
 func TestCloseAuthorText(t *testing.T) {
 	t.Parallel()
 
@@ -428,15 +428,7 @@ func TestCloseAuthorText(t *testing.T) {
 		{"a closer of the other character does not close", "```\n~~~\nx", "```\n~~~\nx\n```"},
 		{"a fence in the author's list closes with the item", "- step:\n  ```sh\n  run", "- step:\n  ```sh\n  run"},
 		{"a fence in the author's quote closes with the quote", "> ```\n> x", "> ```\n> x"},
-		{"an open HTML comment", "note <!-- no\n<!-- open", "note <!-- no\n<!-- open\n-->"},
-		{"an open pre element", "<pre>\nx", "<pre>\nx\n</pre>"},
-		{"an open script element closes on the pre end tag", "<script>\nx", "<script>\nx\n</pre>"},
-		{"an open textarea closes on the pre end tag", "<TEXTAREA>\nx", "<TEXTAREA>\nx\n</pre>"},
-		{"an open style element closes on the pre end tag", "<style>\nx", "<style>\nx\n</pre>"},
-		{"an open processing instruction", "<?php\nx", "<?php\nx\n?>"},
-		{"an open declaration", "<!DOCTYPE html\nx", "<!DOCTYPE html\nx\n>"},
-		{"an open CDATA section", "<![CDATA[\nx", "<![CDATA[\nx\n]]>"},
-		{"a div ends at the blank line", "<div>\nx", "<div>\nx"},
+		{"an open HTML comment takes no closer", "<!-- open\nx", "<!-- open\nx"},
 	}
 	md := newParser()
 	for _, tt := range tests {
@@ -493,10 +485,9 @@ func TestMarshal_ReemissionForgetsTheFirstEmissionsDocComments(t *testing.T) {
 	}
 }
 
-// TestMarshal_OpenHTMLCommentIsClosed pins that a doc comment's unclosed HTML
-// comment is closed at the end of the comment's block, so the type after it
-// keeps its heading.
-func TestMarshal_OpenHTMLCommentIsClosed(t *testing.T) {
+// TestMarshal_OpenHTMLCommentIsText pins that a doc comment's unclosed HTML
+// comment is escaped, so it is text and the table after it keeps its place.
+func TestMarshal_OpenHTMLCommentIsText(t *testing.T) {
 	t.Parallel()
 
 	s := loadSchema(t, "schema \"s\"\n/* Note:\n<!-- draft */\ntype A {\n  id String primary\n}\ntype B {\n  id String primary\n}\n")
@@ -504,8 +495,8 @@ func TestMarshal_OpenHTMLCommentIsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal = %v, want nil", err)
 	}
-	if !strings.Contains(string(out), "<!-- draft\n-->\n\n| Property") {
-		t.Errorf("the HTML comment is not closed before the table:\n%s", out)
+	if !strings.Contains(string(out), "Note:\n\\<!-- draft\n\n| Property") {
+		t.Errorf("the HTML comment is not text before the table:\n%s", out)
 	}
 }
 

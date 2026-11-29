@@ -792,11 +792,8 @@ func jsonTag(name, opt string) string {
 	return fmt.Sprintf("`json:%q`", name)
 }
 
-// docLineEnds makes every CR LF and every lone CR an LF, since a doc's lines end
-// at each, as the parser splits them.
-var docLineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
-
-// emitDoc writes a yammm doc-comment as Go line comments, one per line. A line
+// emitDoc writes a yammm doc-comment as Go line comments, one per line: the
+// schema holds its lines joined by LF, none ending in a space or a tab. A line
 // Go would read as a build line ([buildLineHazard]) is written as a one-line
 // block comment instead, in the same comment group, so go/doc reads the doc's
 // words unchanged. No doc of a loaded schema holds "*/".
@@ -810,8 +807,7 @@ func (g *generator) emitDoc(doc string) {
 	if doc == "" {
 		return
 	}
-	for line := range strings.SplitSeq(docLineEnds.Replace(doc), "\n") {
-		line = strings.TrimRight(line, " \t")
+	for line := range strings.SplitSeq(doc, "\n") {
 		if buildLineHazard(line) {
 			fmt.Fprintf(g.buf, "/*%s*/\n", strings.ReplaceAll(line, "\f", " "))
 			continue

@@ -28,10 +28,10 @@ func foldBytes(doc string) uint64 {
 // TestDescriptionCell_CostIsLinearInItsLines pins the fold's cost by exact
 // counts. It allocates the same number of times for a cell of 1,000 lines and
 // one of 16,000: the folded line and its string, the escaped copy when the
-// cell holds a pipe, one table when it reads a quoted attribute value, the
-// stack of open pre and listing elements when it reads one, the stack of link
-// openers when it reads a "[" that opens one, and the two parenthesis tables when it reads a link
-// destination not in angle brackets. Its
+// cell holds a pipe, the code span a code element is written from, one table
+// when it reads a quoted attribute value, the stack of link openers when it
+// reads a "[" that opens one, and the two parenthesis tables when it reads a
+// link destination not in angle brackets. Its
 // bytes grow with the text and no faster, and so do the bytes its searches for
 // a closer read. It is not parallel: it reads the process's allocation
 // counters, and it runs with the collector off.
@@ -48,9 +48,8 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 		{"a code span a line", "line `c`\n", 2},
 		{"a code span across each break", "a `x\ny` b\n", 2},
 		{"a backslash a line", "line of the text\\\n", 2},
-		{"a backslash and a space a line", "line of the text\\ \n", 2},
 		{"a backslash before a blank line", "a\\\n\n", 2},
-		{"a pre element of eight lines that end in a backslash", "<pre>\n" + strings.Repeat("a\\\n", 8) + "</pre>\n", 3},
+		{"a tag before eight lines that end in a backslash", "<pre>\n" + strings.Repeat("a\\\n", 8) + "</pre>\n", 2},
 		{"three open declarations a line", "<!A <!B <!C x\n", 2},
 		{"a tag a line", "<a\nhref=x>y</a>\n", 2},
 		{"a quoted attribute a line", "<a\nhref=\"x\">y</a>\n", 3},
@@ -67,12 +66,15 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 		{"a pointy destination a line", "[a](<b\\\nc>) d\n", 3},
 		{"an open declaration a line", "<!A b\n", 2},
 		{"an open tag a line", "<a b c\n", 2},
-		{"a pre line", "<pre>\n  a\n</pre>\n", 3},
+		{"a code span holding a pipe a line", "a `b|c` d\n", 4},
 		{"a pipe a line", "a | b\n", 3},
-		{"trailing spaces", "a                \n", 2},
 		{"three failed tails a line", "[a](b c [d](e f [g](h i\n", 5},
 		{"a star a line", "*\n", 2},
 		{"a www link holding brackets a line", "see www.x.co/[a](b c\n", 2},
+		{"four tags a line", "<a><b><c><d>\n", 2},
+		{"a code span holding pipes and entities a line", "a `b|c|d|e&f<g>h` i\n", 4},
+		{"a code span of entities around a pipe a line", "`&&&&|&&&&`\n", 4},
+		{"two code spans holding a pipe a line", "`a|b` and `c|d`\n", 4},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			runtime.GC() // the collector is off: free the row before
@@ -98,10 +100,9 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 }
 
 // searchBound is how many times the text's length the fold's searches for a
-// closer may read: the backtick runs twice, each of the four closers once
-// where it fails and once over the spans it ends, the two quote tables once
-// each, and the start tags, each up to the next "<".
-const searchBound = 12
+// closer may read: the backtick runs twice, each of the four closers once, the
+// two quote tables once each, and the start tags, each up to the next "<".
+const searchBound = 9
 
 // TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes pins the bound
 // over texts made of the pieces the searches look for: 20,000 drawn units,
@@ -123,6 +124,29 @@ func TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes(t *testing.T) 
 		f.fold()
 		if f.read > searchBound*len(doc) {
 			t.Fatalf("200 of %q: the searches read %d bytes of %d, want at most %d times the text", unit.String(), f.read, len(doc), searchBound)
+		}
+	}
+}
+
+// TestDescriptionCell_SearchesReadClusteredOpenersOnce pins the bound on a
+// text of many openers of raw HTML that one closer at its end ends: each
+// opener's search for the closer reads past the others once, not again.
+func TestDescriptionCell_SearchesReadClusteredOpenersOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ opener, closer string }{
+		{"<!--", "-->"},
+		{"<?", "?>"},
+		{"<!X ", ">"},
+		{"<![CDATA[", "]]>"},
+	} {
+		for _, n := range []int{30, 16000} {
+			doc := strings.Repeat(tt.opener, n) + tt.closer
+			f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+			f.fold()
+			if f.read > searchBound*len(doc) {
+				t.Errorf("%d of %q, then %q: the searches read %d bytes of %d, want at most %d times the text", n, tt.opener, tt.closer, f.read, len(doc), searchBound)
+			}
 		}
 	}
 }
@@ -157,5 +181,16 @@ func TestInlineScanner_CountsWhatAStartTagReads(t *testing.T) {
 	f.fold()
 	if want := len(doc) - len("<a"); f.read != want {
 		t.Errorf("a start tag with no end in %d bytes: the searches read %d bytes, want %d", len(doc), f.read, want)
+	}
+}
+
+// TestCodeTagText_AllocatesItsTextOnce pins that a code cell's text is built
+// in one buffer sized for every entity and link break it can take, and then
+// copied once into its string.
+func TestCodeTagText_AllocatesItsTextOnce(t *testing.T) {
+	for _, s := range []string{"x`y\n", "&<>|*_[]~\\$:@.", strings.Repeat("www.a@b:c&d|", 500)} {
+		if got := testing.AllocsPerRun(5, func() { codeTagText(s) }); got > 2 {
+			t.Errorf("codeTagText(%.20q): %v allocations, want at most 2", s, got)
+		}
 	}
 }

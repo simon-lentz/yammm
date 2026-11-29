@@ -22,13 +22,14 @@ func TestPreserves_RefusesEachCorruptionClass(t *testing.T) {
 	}
 
 	corruptions := map[string]string{
-		"a variable split across lines":          "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$\n\tself.v != \"a\"\n}\n",
-		"an enum value dropped":                  "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
-		"a comment's text changed":               "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note,\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
-		"a block comment's blank line collapsed": "schema \"s\"\n\n/*\na\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
-		"a literal's value changed":              "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"B\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
-		"the tail dropped":                       "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n",
-		"code swallowed by a comment":            "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note v Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"a variable split across lines":           "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$\n\tself.v != \"a\"\n}\n",
+		"an enum value dropped":                   "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"a comment's text changed":                "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note,\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"a doc line indented apart from the rest": "schema \"s\"\n\n/*\na\n\n  b\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"a block comment's blank line collapsed":  "schema \"s\"\n\n/*\na\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"a literal's value changed":               "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"B\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
+		"the tail dropped":                        "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note\n\tv Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n",
+		"code swallowed by a comment":             "schema \"s\"\n\n/*\na\n\nb\n*/\ntype T {\n\tid String primary // note v Enum[\"a\", \"b\"]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n",
 	}
 	for name, out := range corruptions {
 		if err := preserves(src, out); err == nil {

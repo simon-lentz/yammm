@@ -1,0 +1,240 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "A",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 41
+      }
+    },
+    {
+      "name": "B",
+      "name_span": {
+        "s": 48,
+        "e": 49
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 56,
+              "e": 62
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 53,
+            "e": 70
+          }
+        }
+      ],
+      "span": {
+        "s": 43,
+        "e": 72
+      }
+    },
+    {
+      "name": "T",
+      "name_span": {
+        "s": 79,
+        "e": 80
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 87,
+              "e": 93
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 84,
+            "e": 101
+          }
+        },
+        {
+          "name": "c",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"a\"",
+              "\"b\""
+            ],
+            "span": {
+              "s": 105,
+              "e": 127
+            }
+          },
+          "span": {
+            "s": 103,
+            "e": 127
+          }
+        },
+        {
+          "name": "d",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"a\"",
+              "\"b\""
+            ],
+            "span": {
+              "s": 139,
+              "e": 158
+            }
+          },
+          "span": {
+            "s": 137,
+            "e": 158
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"m\"",
+          "expr": "(\u0026\u0026 (!= (p \"id\") \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\") (!= (p \"id\") \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"))",
+          "span": {
+            "s": 168,
+            "e": 272
+          }
+        }
+      ],
+      "span": {
+        "s": 74,
+        "e": 281
+      }
+    },
+    {
+      "name": "C",
+      "name_span": {
+        "s": 288,
+        "e": 289
+      },
+      "extends": [
+        {
+          "name": "Aaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "span": {
+            "s": 298,
+            "e": 325
+          }
+        },
+        {
+          "name": "Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "span": {
+            "s": 327,
+            "e": 360
+          }
+        },
+        {
+          "name": "Ccccccccccccccccccccccccc",
+          "span": {
+            "s": 362,
+            "e": 387
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 401,
+              "e": 407
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 398,
+            "e": 415
+          }
+        }
+      ],
+      "span": {
+        "s": 283,
+        "e": 417
+      }
+    },
+    {
+      "name": "D",
+      "name_span": {
+        "s": 424,
+        "e": 425
+      },
+      "extends": [
+        {
+          "name": "A",
+          "span": {
+            "s": 435,
+            "e": 436
+          }
+        },
+        {
+          "name": "B",
+          "span": {
+            "s": 439,
+            "e": 440
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 454,
+              "e": 460
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 451,
+            "e": 468
+          }
+        }
+      ],
+      "span": {
+        "s": 419,
+        "e": 470
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 174,
+      "e": 272
+    }
+  ]
+}

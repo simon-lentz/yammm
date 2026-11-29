@@ -10,6 +10,8 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -320,15 +322,66 @@ type JapaneseUser {
 	}
 }
 
-// TestFormatting_UTF8PositionEncoding verifies that formatting respects
-// the negotiated position encoding (UTF-8 vs UTF-16).
+// The phase tests run one phase over a whole schema, since a phase reads
+// which declaration a line begins from the parse tree: members are a type
+// body's lines, declarations the file's after its header, and a head a type
+// head whose body is empty.
+const (
+	fileHead = "schema \"s\"\n\n"
+	typeHead = fileHead + "type T {\n"
+)
+
+// asMembers runs phase over a schema whose type T holds members and returns
+// the type's members after it.
+func asMembers(t *testing.T, phase func(string) string, members string) string {
+	t.Helper()
+	return between(t, phase(parsing(t, typeHead+members+"}\n")), typeHead, "}\n")
+}
+
+// asDeclarations runs phase over a schema whose file holds decls after its
+// header and returns them after it.
+func asDeclarations(t *testing.T, phase func(string) string, decls string) string {
+	t.Helper()
+	return between(t, phase(parsing(t, fileHead+decls)), fileHead, "")
+}
+
+// asHead runs phase over a schema whose type head, opening an empty body, is
+// head, and returns the head after it.
+func asHead(t *testing.T, phase func(string) string, head string) string {
+	t.Helper()
+	return between(t, phase(parsing(t, fileHead+head+"}\n")), fileHead, "}\n")
+}
+
+// parsing returns src, which must parse: a phase reads no declaration from a
+// source the grammar refuses, so a test over one would hold nothing.
+func parsing(t *testing.T, src string) string {
+	t.Helper()
+	if file, _, _ := parse.LexAndParse(src, location.SourceID{}); len(file.Unparsed) > 0 {
+		t.Fatalf("the test's schema does not parse: %s\n%s", file.Unparsed[0].Message(), src)
+	}
+	return src
+}
+
+// between returns out without prefix and suffix, which the phase must keep.
+func between(t *testing.T, out, prefix, suffix string) string {
+	t.Helper()
+	body, ok := strings.CutPrefix(out, prefix)
+	if ok {
+		body, ok = strings.CutSuffix(body, suffix)
+	}
+	if !ok {
+		t.Fatalf("the phase rewrote the schema around the lines under test:\n%s", out)
+	}
+	return body
+}
+
 func TestAlignColumns_PropertyNamePadding(t *testing.T) {
 	t.Parallel()
 
 	input := "\tname String required\n\tage Integer\n\tscore Float[0.0, 100.0]\n"
 	expected := "\tname  String required\n\tage   Integer\n\tscore Float[0.0, 100.0]\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -342,7 +395,7 @@ func TestAlignColumns_PropertyInlineCommentAlignment(t *testing.T) {
 	// comment col = 21 + 1 = 22
 	expected := "\tname String required // the name\n\tage  Integer         // age\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -353,7 +406,7 @@ func TestAlignColumns_RelationshipNamePadding(t *testing.T) {
 	// REL(3), REL2(4), REL3(4) -> max 4
 	expected := "\t--> REL  (_:many) Target\n\t--> REL2 (_:one) Target\n\t*-> REL3 (one:many) Target\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -364,7 +417,7 @@ func TestAlignColumns_AliasNamePadding(t *testing.T) {
 	// Email(5), Country(7) -> max 7
 	expected := "type Email   = Pattern[\"^.+@.+$\"]\ntype Country = String[2, 2]\n"
 
-	result := AlignColumns(input)
+	result := asDeclarations(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -375,7 +428,7 @@ func TestAlignColumns_GroupBreakAtBlankLine(t *testing.T) {
 	// Blank line splits into two singleton groups -> no alignment
 	expected := "\tname String\n\n\tage Integer\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -386,7 +439,7 @@ func TestAlignColumns_GroupBreakAtComment(t *testing.T) {
 	// Comment-only line splits properties into separate groups
 	expected := "\tname String\n\t// standalone comment\n\tage Integer\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -398,7 +451,7 @@ func TestAlignColumns_GroupBreakAtKindChange(t *testing.T) {
 	// Then kind change -> relationships: REL(3), REL2(4) -> max 4
 	expected := "\tname String\n\tage  Integer\n\t--> REL  (one) Target\n\t--> REL2 (many) Target\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -410,7 +463,7 @@ func TestAlignColumns_MultilineBreaksGroup(t *testing.T) {
 	// name and age are in separate groups (multiline in between)
 	expected := "\tname String\n\tstatus Enum[\n\t\t\"a\",\n\t\t\"b\"\n\t]\n\tage Integer\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -422,7 +475,7 @@ func TestAlignColumns_EdgePropertyBlockAlignment(t *testing.T) {
 	// Edge block: weight(6), score(5) -> max 6
 	expected := "\t--> REL (one) Target {\n\t\tweight Float required\n\t\tscore  Integer\n\t}\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
@@ -432,24 +485,27 @@ func TestAlignColumns_SingleMemberNoChange(t *testing.T) {
 	input := "\tname String required\n"
 	expected := "\tname String required\n"
 
-	result := AlignColumns(input)
+	result := asMembers(t, AlignColumns, input)
 	assert.Equal(t, expected, result, "AlignColumns()")
 }
 
 func TestAlignColumns_Idempotent(t *testing.T) {
 	t.Parallel()
 
-	inputs := []string{
-		"\tname String required\n\tage Integer\n\tscore Float\n",
-		"\t--> REL (_:many) Target\n\t--> REL2 (_:one) Target\n",
-		"type Email = Pattern[\"^.+@.+$\"]\ntype Country = String[2, 2]\n",
-		"\tname String // the name\n\tage Integer // age\n",
+	inputs := []struct {
+		as    func(*testing.T, func(string) string, string) string
+		lines string
+	}{
+		{asMembers, "\tname String required\n\tage Integer\n\tscore Float\n"},
+		{asMembers, "\t--> REL (_:many) Target\n\t--> REL2 (_:one) Target\n"},
+		{asDeclarations, "type Email = Pattern[\"^.+@.+$\"]\ntype Country = String[2, 2]\n"},
+		{asMembers, "\tname String // the name\n\tage Integer // age\n"},
 	}
 
-	for _, input := range inputs {
-		first := AlignColumns(input)
-		second := AlignColumns(first)
-		assert.Equal(t, first, second, "alignColumns not idempotent for input:\n%q", input)
+	for _, in := range inputs {
+		first := in.as(t, AlignColumns, in.lines)
+		second := in.as(t, AlignColumns, first)
+		assert.Equal(t, first, second, "alignColumns not idempotent for input:\n%q", in.lines)
 	}
 }
 
@@ -460,7 +516,7 @@ func TestAlignColumns_EmptyAndPassthrough(t *testing.T) {
 	assert.Empty(t, AlignColumns(""), "empty input should return empty")
 
 	// Non-alignable content passes through unchanged
-	nonAlignable := "schema \"test\"\n\n// comment\n! \"msg\" expr\n}\n"
+	nonAlignable := "schema \"test\"\n\n// comment\ntype T {\n\t! \"msg\" a  > 0\n\t! \"two\" b > 0\n}\n"
 	assert.Equal(t, nonAlignable, AlignColumns(nonAlignable), "non-alignable input should pass through unchanged")
 }
 
@@ -494,7 +550,7 @@ func TestWrapLongLines_ShortEnumUnchanged(t *testing.T) {
 
 	// Short Enum (well under 100 chars) should pass through unchanged
 	input := "\tstatus Enum[\"active\", \"inactive\"] required\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "short Enum should be unchanged")
 }
 
@@ -505,7 +561,7 @@ func TestWrapLongLines_LongEnumWraps(t *testing.T) {
 	input := "\tstatus Enum[\"pending_review\", \"approved\", \"rejected\", \"needs_revision\", \"escalated\", \"archived\", \"deleted\"] required\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should be wrapped: Enum[ on first line, values indented, ] with modifier
 	assert.Contains(t, result, "Enum[\n", "expected Enum[ on first line with newline after")
@@ -519,7 +575,7 @@ func TestWrapLongLines_EnumCollapseToSingleLine(t *testing.T) {
 
 	// Multiline Enum that would fit on a single line
 	input := "\tstatus Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t] required\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should be collapsed to single line (no trailing comma in single-line form)
 	expected := "\tstatus Enum[\"a\", \"b\"] required\n"
@@ -532,7 +588,7 @@ func TestWrapLongLines_EnumCollapseStillLong(t *testing.T) {
 	// Multiline Enum that's still too long when collapsed -> re-canonicalize
 	input := "\tstatus Enum[\n\t\t\"pending_review\",\n\t\t\"approved\",\n\t\t\"rejected\",\n\t\t\"needs_revision\",\n\t\t\"escalated\",\n\t\t\"archived\",\n\t\t\"deleted\",\n\t] required\n"
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should stay multiline with canonical form
 	assert.Contains(t, result, "Enum[\n", "long Enum should stay multiline")
@@ -544,7 +600,7 @@ func TestWrapLongLines_EnumEscapedQuotes(t *testing.T) {
 
 	// Values with escaped quotes should not break the parser
 	input := "\tval Enum[\"say \\\"hello\\\"\", \"say \\\"bye\\\"\", \"normal\", \"another\", \"more_values\", \"extra_long_value_here\", \"padding_it\"] required\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	if displayWidth(strings.TrimSuffix(input, "\n")) > lineWidthThreshold {
 		// Should be wrapped
@@ -561,7 +617,7 @@ func TestWrapLongLines_EnumInlineComment(t *testing.T) {
 	input := "\tstatus Enum[\"pending_review\", \"approved\", \"rejected\", \"needs_revision\", \"escalated\", \"archived\"] required // status field\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Comment should be on the closing line
 	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
@@ -573,7 +629,7 @@ func TestWrapLongLines_ShortExtendsUnchanged(t *testing.T) {
 	t.Parallel()
 
 	input := "type Concrete extends Base, Audit {\n"
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "short extends should be unchanged")
 }
 
@@ -583,7 +639,7 @@ func TestWrapLongLines_LongExtendsWraps(t *testing.T) {
 	input := "type ComplexEntity extends Auditable, Trackable, Validatable, Serializable, Cacheable, Observable, Publishable {\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 
 	assert.Contains(t, result, "type ComplexEntity extends\n", "expected header on first line")
 	assert.Contains(t, result, "\tAuditable,\n", "expected types indented with trailing comma")
@@ -599,7 +655,7 @@ func TestWrapLongLines_ExtendsCollapseToSingleLine(t *testing.T) {
 
 	// Multiline extends that fits on one line
 	input := "type Concrete extends\n\tBase,\n\tAudit,\n{\n"
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 
 	expected := "type Concrete extends Base, Audit {\n"
 	assert.Equal(t, expected, result, "multiline extends should collapse")
@@ -610,7 +666,7 @@ func TestWrapLongLines_ExtendsCollapseStillLong(t *testing.T) {
 
 	// Multiline extends that's still too long when collapsed
 	input := "type ComplexEntity extends\n\tAuditable,\n\tTrackable,\n\tValidatable,\n\tSerializable,\n\tCacheable,\n\tObservable,\n\tPublishable,\n{\n"
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 
 	// Should stay multiline
 	assert.Contains(t, result, "type ComplexEntity extends\n", "long extends should stay multiline")
@@ -624,7 +680,7 @@ func TestWrapLongLines_ExtendsQualifiedTypes(t *testing.T) {
 	input := "type ComplexEntity extends base.Auditable, other.Trackable, third.Validatable, fourth.Serializable, fifth.Cacheable {\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 
 	assert.Contains(t, result, "\tbase.Auditable,\n", "qualified types should be preserved")
 	assert.Contains(t, result, "\tother.Trackable,\n", "qualified types should be preserved")
@@ -636,7 +692,7 @@ func TestWrapLongLines_ExtendsAbstractType(t *testing.T) {
 	input := "abstract type ComplexEntity extends Auditable, Trackable, Validatable, Serializable, Cacheable, Observable {\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asHead(t, WrapLongLines, input)
 
 	assert.Contains(t, result, "abstract type ComplexEntity extends\n", "abstract prefix should be preserved")
 }
@@ -645,7 +701,7 @@ func TestWrapLongLines_ShortDatatypeAliasUnchanged(t *testing.T) {
 	t.Parallel()
 
 	input := "type Status = Enum[\"active\", \"inactive\"]\n"
-	result := WrapLongLines(input)
+	result := asDeclarations(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "short alias should be unchanged")
 }
 
@@ -655,7 +711,7 @@ func TestWrapLongLines_LongDatatypeAliasWraps(t *testing.T) {
 	input := "type RetirementReason = Enum[\"deprecated_entry\", \"replaced\", \"merged\", \"manual\", \"consolidated\", \"corrected\"]\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asDeclarations(t, WrapLongLines, input)
 
 	assert.Contains(t, result, "= Enum[\n", "expected Enum[ on first line")
 	assert.Contains(t, result, "\t\"deprecated_entry\",\n", "expected values indented")
@@ -666,7 +722,7 @@ func TestWrapLongLines_DatatypeAliasCollapses(t *testing.T) {
 
 	// Multiline alias that fits on one line
 	input := "type Status = Enum[\n\t\"a\",\n\t\"b\",\n]\n"
-	result := WrapLongLines(input)
+	result := asDeclarations(t, WrapLongLines, input)
 
 	expected := "type Status = Enum[\"a\", \"b\"]\n"
 	assert.Equal(t, expected, result, "multiline alias should collapse")
@@ -676,17 +732,17 @@ func TestWrapLongLines_ShortInvariantUnchanged(t *testing.T) {
 	t.Parallel()
 
 	input := "\t! \"check\" a > 0 && b < 100\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "short invariant should be unchanged")
 }
 
 func TestWrapLongLines_LongInvariantWrapsAtOr(t *testing.T) {
 	t.Parallel()
 
-	input := "\t! \"size_check\" (kind == \"small\" && Len(code) == 2) || (kind == \"medium\" && Len(code) == 5) || (kind == \"large\" && Len(code) == 7)\n"
+	input := "\t! \"size_check\" (kind == \"small\" && code -> Len == 2) || (kind == \"medium\" && code -> Len == 5) || (kind == \"large\" && code -> Len == 7)\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// First line should be just the prefix
 	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
@@ -702,7 +758,7 @@ func TestWrapLongLines_LongInvariantWrapsAtAnd(t *testing.T) {
 	input := "\t! \"complex_check\" very_long_field_name_one == \"expected_value_one\" && very_long_field_name_two == \"expected_value_two\" && third_field > 0\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
 	require.GreaterOrEqual(t, len(lines), 3, "expected at least 3 lines")
@@ -719,7 +775,7 @@ func TestWrapLongLines_InvariantNeverCollapse(t *testing.T) {
 
 	// Multiline invariant should pass through unchanged — never collapse
 	input := "\t! \"check\"\n\t\ta > 0 &&\n\t\tb < 100\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "multiline invariant should not be collapsed")
 }
 
@@ -730,7 +786,7 @@ func TestWrapLongLines_InvariantNestedOpsSkipped(t *testing.T) {
 	input := "\t! \"check\" (very_long_condition_name && another_very_long_condition_name) || (yet_another_long_condition && final_long_condition_name)\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should wrap at || but NOT at && inside parens
 	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
@@ -755,10 +811,10 @@ func TestWrapLongLines_InvariantNoTopLevelOps(t *testing.T) {
 	t.Parallel()
 
 	// Very long invariant with no top-level && or || -> left as-is
-	input := "\t! \"check\" Len(very_long_field_name_that_makes_line_exceed_one_hundred_characters_by_quite_a_bit_actually) > 0\n"
+	input := "\t! \"check\" very_long_field_name_that_makes_line_exceed_one_hundred_characters_by_quite_a_bit_actually -> Len > 0\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should pass through unchanged (no operators to wrap at)
 	assert.Equal(t, input, result, "invariant with no top-level ops should be unchanged")
@@ -769,7 +825,7 @@ func TestWrapLongLines_InvariantBraceExprPreserved(t *testing.T) {
 
 	// && inside { } braces (lambdas) should not be wrap points
 	input := "\t! \"all_valid\" ITEMS -> All |$item| { $item.qty > 0 && $item.price > 0 }\n"
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Under 100 chars, should pass through unchanged
 	assert.Equal(t, input, result, "invariant with brace expr should be unchanged")
@@ -782,7 +838,7 @@ func TestWrapLongLines_InvariantBracketExprPreserved(t *testing.T) {
 	input := "\t! \"list_logic\" value in [cond_a && cond_b, cond_c || cond_d] || very_long_field_name_that_pushes_past_the_one_hundred_character_threshold > 0\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input should exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	// Should wrap at the top-level || but NOT at && or || inside brackets
 	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
@@ -805,7 +861,7 @@ func TestWrapLongLines_InvariantRegexLiteralPreserved(t *testing.T) {
 	input := "\t! \"pattern_check\" field =~ /very_long_pattern_foo||bar_baz_qux/ && other_very_long_field_name_exceeding_threshold > 0\n"
 	require.Greater(t, displayWidth(strings.TrimSuffix(input, "\n")), lineWidthThreshold, "test input must exceed threshold")
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 
 	for line := range strings.SplitSeq(strings.TrimSuffix(result, "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -819,34 +875,37 @@ func TestWrapLongLines_NonWrappable(t *testing.T) {
 	// Long Pattern or long string — not wrappable, left as-is
 	input := "\tregex Pattern[\"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\\\.[a-zA-Z]{2,}$\"] required // this is a very very long line that exceeds\n"
 
-	result := WrapLongLines(input)
+	result := asMembers(t, WrapLongLines, input)
 	assert.Equal(t, input, result, "non-wrappable line should pass through")
 }
 
 func TestWrapLongLines_Idempotent(t *testing.T) {
 	t.Parallel()
 
-	inputs := []string{
+	inputs := []struct {
+		as    func(*testing.T, func(string) string, string) string
+		lines string
+	}{
 		// Long Enum
-		"\tstatus Enum[\"pending_review\", \"approved\", \"rejected\", \"needs_revision\", \"escalated\", \"archived\", \"deleted\"] required\n",
+		{asMembers, "\tstatus Enum[\"pending_review\", \"approved\", \"rejected\", \"needs_revision\", \"escalated\", \"archived\", \"deleted\"] required\n"},
 		// Long extends
-		"type ComplexEntity extends Auditable, Trackable, Validatable, Serializable, Cacheable, Observable, Publishable {\n",
+		{asHead, "type ComplexEntity extends Auditable, Trackable, Validatable, Serializable, Cacheable, Observable, Publishable {\n"},
 		// Long alias
-		"type RetirementReason = Enum[\"deprecated_entry\", \"replaced\", \"merged\", \"manual\", \"consolidated\", \"corrected\"]\n",
+		{asDeclarations, "type RetirementReason = Enum[\"deprecated_entry\", \"replaced\", \"merged\", \"manual\", \"consolidated\", \"corrected\"]\n"},
 		// Long invariant
-		"\t! \"size_check\" (kind == \"small\" && Len(code) == 2) || (kind == \"medium\" && Len(code) == 5) || (kind == \"large\" && Len(code) == 7)\n",
+		{asMembers, "\t! \"size_check\" (kind == \"small\" && code -> Len == 2) || (kind == \"medium\" && code -> Len == 5) || (kind == \"large\" && code -> Len == 7)\n"},
 		// Multiline Enum (collapsible)
-		"\tstatus Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t] required\n",
+		{asMembers, "\tstatus Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t] required\n"},
 		// Multiline extends (collapsible)
-		"type Concrete extends\n\tBase,\n\tAudit,\n{\n",
+		{asHead, "type Concrete extends\n\tBase,\n\tAudit,\n{\n"},
 		// Short (unchanged)
-		"\tname String required\n",
+		{asMembers, "\tname String required\n"},
 	}
 
-	for _, input := range inputs {
-		first := WrapLongLines(input)
-		second := WrapLongLines(first)
-		assert.Equal(t, first, second, "wrapLongLines not idempotent for input:\n%q", input)
+	for _, in := range inputs {
+		first := in.as(t, WrapLongLines, in.lines)
+		second := in.as(t, WrapLongLines, first)
+		assert.Equal(t, first, second, "wrapLongLines not idempotent for input:\n%q", in.lines)
 	}
 }
 
@@ -864,13 +923,12 @@ func TestWrapLongLines_EmptyAndPassthrough(t *testing.T) {
 func TestWrapLongLines_ExactlyAtThreshold(t *testing.T) {
 	t.Parallel()
 
-	// Build a line that's exactly 100 chars — should NOT be wrapped
-	// "\tstatus Enum[...]" — pad to exactly 100 display width
-	// Tab = 4, so we need 96 more chars after tab
-	line := "\t" + strings.Repeat("x", 96) + "\n"
+	// An Enum property line of exactly 100 cells: a tab is 4, and
+	// `c Enum["` and `"]` are 10 more, so the value holds 86.
+	line := "\tc Enum[\"" + strings.Repeat("x", 86) + "\"]\n"
 	require.Equal(t, 100, displayWidth(strings.TrimSuffix(line, "\n")), "test line should be exactly 100 chars")
 
-	result := WrapLongLines(line)
+	result := asMembers(t, WrapLongLines, line)
 	assert.Equal(t, line, result, "line at exactly 100 chars should NOT be wrapped")
 }
 

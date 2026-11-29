@@ -1,0 +1,54 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 65,
+        "e": 66
+      },
+      "doc": "Doc.\nSecond line.\n\n  Deeper.",
+      "props": [
+        {
+          "name": "id",
+          "doc": "A property.\n  Indented past.",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 124,
+              "e": 130
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 70,
+            "e": 138
+          }
+        },
+        {
+          "name": "name",
+          "doc": "One line.",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 164,
+              "e": 170
+            }
+          },
+          "span": {
+            "s": 140,
+            "e": 170
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 172
+      }
+    }
+  ]
+}

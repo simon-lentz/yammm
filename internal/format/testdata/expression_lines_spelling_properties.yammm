@@ -1,0 +1,18 @@
+schema "s"
+
+type T {
+	id String primary
+	name String
+	tags List<String>
+	! "n" name
+	in Tags
+	y Integer
+}
+
+type U {
+	id String primary
+	verylongname String
+	! "n" verylongname
+		in Tags
+	yy Integer
+}

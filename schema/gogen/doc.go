@@ -47,21 +47,21 @@
 // an annotation's and the schema's own among them, is not written. The text is
 // the loaded schema's, whose continuation lines lost the indentation they all
 // share, byte for byte, when the parser read the comment, so layout that
-// indents every continuation line alike makes no code block; lines indented by
-// different bytes, such as a tab on one and spaces on another, share none and
-// keep theirs, which the Go doc-comment formatter reads as a code block, or as
-// a list when the first starts with a list marker ("-", "*", "+", "•", or a
-// number and "." or ")"). Lines indented deeper than the rest keep the
-// difference and are read by the same rule. [Marshal] formats its output with
-// go/format, and the toolchain that builds its caller decides what that does to
-// a doc comment: Go 1.26 rewrites every one as go/doc reads it, and Go 1.27 a
-// type's alone, leaving a field's as written. A rewritten comment can differ
-// from the schema's words: a code block gains a blank "//" line before it, and
-// after it when text follows; a list is indented again and its markers written
-// "-" or "<n>."; a one-line paragraph that reads as a heading, such as
-// "Overview" between two paragraphs, gains "# "; and in text, each pair of
-// backquotes outside a run of three becomes an opening curly double quote and
-// each pair of single quotes a closing one. A line Go would read as a build
+// indents every continuation line alike makes no code block; lines whose
+// indentation differs at its first byte, such as a tab on one and spaces on
+// another, share none and keep theirs, which the Go doc-comment formatter reads
+// as a code block, or as a list when the first starts with a list marker ("-",
+// "*", "+", "•", or a number and "." or ")"). Lines indented deeper than the
+// rest keep the difference and are read by the same rule. [Marshal] formats its
+// output with go/format, and the toolchain that builds its caller decides what
+// that does to a doc comment: Go 1.26 rewrites every one as go/doc reads it,
+// and Go 1.27 a type's alone, leaving a field's as written. A rewritten comment
+// can differ from the schema's words: a code block gains a blank "//" line
+// before it, and after it when text follows; a list is indented again and its
+// markers written "-" or "<n>."; a one-line paragraph that reads as a heading,
+// such as "Overview" between two paragraphs, gains "# "; and in text, each pair
+// of backquotes outside a run of three becomes an opening curly double quote
+// and each pair of single quotes a closing one. A line Go would read as a build
 // line — "+build ignore" as a "//" line, which gofmt moves into the file's
 // build constraints — is written as a one-line /* */ comment in the same
 // comment group, which neither gofmt nor go vet reads as one, so the doc's

@@ -28,21 +28,17 @@ type inlineScanner struct {
 	// a later search for a length whose last run is behind it stops at once.
 	lastRun      [maxBackticks + 1]int
 	searchedRuns bool
-	// absent[c] records that a search found no closer c in the rest of src.
-	absent [closerCount]bool
+	// absent[c] records that a search found no closer c in the rest of src,
+	// and closerAt[c] is where the closer c a search found starts, when found[c]
+	// is set: a later search that starts at or before it finds the same one.
+	absent   [closerCount]bool
+	found    [closerCount]bool
+	closerAt [closerCount]int
 	// quoteAfter[q][i] is where the first quote q at or after src[i] is, or
 	// len(src); nil until an attribute value quoted with q is read.
 	quoteAfter [2][]int
 	// read is how many bytes of src the searches have read.
 	read int
-}
-
-// htmlTag names the element of an HTML tag read in inline Markdown. The name
-// is empty for a comment, a processing instruction, a declaration, a CDATA
-// section and an autolink.
-type htmlTag struct {
-	name string
-	end  bool // an end tag
 }
 
 // codeSpanEnd returns where the code span that a run of n backticks ending at
@@ -73,43 +69,43 @@ func (sc *inlineScanner) codeSpanEnd(from, n int) int {
 }
 
 // htmlEnd returns where the autolink or the raw HTML that starts at src[i], a
-// "<", ends, and the tag it is; it returns -1 when inline Markdown reads the
-// "<" as text. An autolink is tried first, then a start tag, an end tag, a
-// comment, a processing instruction, a declaration and a CDATA section.
-func (sc *inlineScanner) htmlEnd(i int) (int, htmlTag) {
+// "<", ends, and whether it is an autolink; it returns -1 when inline Markdown
+// reads the "<" as text. An autolink is tried first, then a start tag, an end
+// tag, a comment, a processing instruction, a declaration and a CDATA section.
+func (sc *inlineScanner) htmlEnd(i int) (end int, autolink bool) {
 	rest := sc.src[i+1:]
 	if n := autolinkLength(rest); n > 0 {
-		return i + 1 + n, htmlTag{}
+		return i + 1 + n, true
 	}
 	switch {
 	case rest == "":
 	case rest[0] == '/':
 		name := tagNameLength(rest[1:])
 		if at := 1 + name + spaceLength(rest[1+name:]); name > 0 && at < len(rest) && rest[at] == '>' {
-			return i + 1 + at + 1, htmlTag{name: rest[1 : 1+name], end: true}
+			return i + 1 + at + 1, false
 		}
 	case rest[0] == '?':
-		return sc.through(i+2, instructionCloser), htmlTag{}
+		return sc.through(i+2, instructionCloser), false
 	case rest[0] == '!' && sc.absent[commentCloser]:
 		// cmark-gfm reads no "<!" form after a comment it found no end of.
 	case strings.HasPrefix(rest, "!-->"), strings.HasPrefix(rest, "!--->"):
-		return i + 1 + strings.IndexByte(rest, '>') + 1, htmlTag{}
+		return i + 1 + strings.IndexByte(rest, '>') + 1, false
 	case strings.HasPrefix(rest, "!--"):
-		return sc.through(i+4, commentCloser), htmlTag{}
+		return sc.through(i+4, commentCloser), false
 	case strings.HasPrefix(rest, "![CDATA["):
-		return sc.through(i+1+len("![CDATA["), cdataCloser), htmlTag{}
+		return sc.through(i+1+len("![CDATA["), cdataCloser), false
 	case rest[0] == '!':
 		if name := declarationNameLength(rest); name > 0 {
-			return sc.through(i+1+name, declarationCloser), htmlTag{}
+			return sc.through(i+1+name, declarationCloser), false
 		}
 	default:
 		if name := tagNameLength(rest); name > 0 {
 			if end := sc.startTagEnd(i + 1 + name); end > 0 {
-				return end, htmlTag{name: rest[:name]}
+				return end, false
 			}
 		}
 	}
-	return -1, htmlTag{}
+	return -1, false
 }
 
 // declarationNameLength returns the length of the "!" and the upper-case
@@ -135,6 +131,9 @@ func (sc *inlineScanner) through(from, c int) int {
 	if sc.absent[c] {
 		return -1
 	}
+	if sc.found[c] && from <= sc.closerAt[c] {
+		return sc.closerAt[c] + len(closerText[c])
+	}
 	i := strings.Index(sc.src[from:], closerText[c])
 	if i < 0 {
 		sc.read += len(sc.src) - from
@@ -142,6 +141,7 @@ func (sc *inlineScanner) through(from, c int) int {
 		return -1
 	}
 	sc.read += i + len(closerText[c])
+	sc.found[c], sc.closerAt[c] = true, from+i
 	return from + i + len(closerText[c])
 }
 

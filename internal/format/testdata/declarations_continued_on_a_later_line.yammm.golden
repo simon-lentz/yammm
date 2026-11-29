@@ -1,0 +1,16 @@
+schema "s"
+
+type T {
+	id String primary
+	status
+	Enum["a", "b"] required
+	state // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+	Enum["a", "b"]
+	!
+	"m" id != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" && id != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	! "n" id != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" && id != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" &&
+		id != "c"
+}
+
+type Color = // c
+Enum["red", "green"]
