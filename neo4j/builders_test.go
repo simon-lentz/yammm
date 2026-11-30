@@ -19,7 +19,7 @@ func TestBuildBatchNodeMergeQuery_MutableKeys_Golden(t *testing.T) {
 	t.Parallel()
 	got := buildBatchNodeMergeQuery("ns__Type", []string{"a", "b"}, mutableKeys)
 	want := "UNWIND $rows AS row\n" +
-		"MERGE (n:ns__Type {a: row.key_a, b: row.key_b})\n" +
+		"MERGE (n:`ns__Type` {`a`: row.`key_a`, `b`: row.`key_b`})\n" +
 		"SET n += row.props"
 	if got != want {
 		t.Errorf("MutableKeys batch shape mismatch\n got: %q\nwant: %q", got, want)
@@ -33,7 +33,7 @@ func TestBuildBatchNodeMergeQuery_ImmutableKeys_Golden(t *testing.T) {
 	t.Parallel()
 	got := buildBatchNodeMergeQuery("ns__Type", []string{"a", "b"}, immutableKeys)
 	want := "UNWIND $rows AS row\n" +
-		"MERGE (n:ns__Type {a: row.key_a, b: row.key_b})\n" +
+		"MERGE (n:`ns__Type` {`a`: row.`key_a`, `b`: row.`key_b`})\n" +
 		"ON CREATE SET n += row.props\n" +
 		"ON MATCH SET n += row.update_props"
 	if got != want {
@@ -75,9 +75,9 @@ func TestBuildBatchRelationshipMergeQuery_NoProps_Golden(t *testing.T) {
 		false,
 	)
 	want := "UNWIND $rows AS row\n" +
-		"MATCH (from:A {x: row.from_x})\n" +
-		"MATCH (to:B {y: row.to_y})\n" +
-		"MERGE (from)-[r:KNOWS]->(to)\n" +
+		"MATCH (from:`A` {`x`: row.`from_x`})\n" +
+		"MATCH (to:`B` {`y`: row.`to_y`})\n" +
+		"MERGE (from)-[r:`KNOWS`]->(to)\n" +
 		"RETURN count(*) AS matched_rows"
 	if got != want {
 		t.Errorf("shape mismatch\n got: %q\nwant: %q", got, want)
@@ -93,10 +93,50 @@ func TestBuildBatchRelationshipMergeQuery_WithProps_Golden(t *testing.T) {
 		true,
 	)
 	want := "UNWIND $rows AS row\n" +
-		"MATCH (from:A {x: row.from_x})\n" +
-		"MATCH (to:B {y: row.to_y})\n" +
-		"MERGE (from)-[r:KNOWS]->(to)\n" +
+		"MATCH (from:`A` {`x`: row.`from_x`})\n" +
+		"MATCH (to:`B` {`y`: row.`to_y`})\n" +
+		"MERGE (from)-[r:`KNOWS`]->(to)\n" +
 		"SET r += row.rel_props\n" +
+		"RETURN count(*) AS matched_rows"
+	if got != want {
+		t.Errorf("shape mismatch\n got: %q\nwant: %q", got, want)
+	}
+}
+
+// A caller's label or relationship type holding a backtick or a backslash is
+// written as one quoted name, so it cannot end the name or spell another.
+func TestBuildBatchRelationshipMergeQuery_QuotesACallersNames(t *testing.T) {
+	t.Parallel()
+	got := BuildBatchRelationshipMergeQuery(
+		"a`b", []string{"x"},
+		"R`]->(to) DETACH DELETE from //",
+		"B\\C", []string{"y"},
+		false,
+	)
+	want := "UNWIND $rows AS row\n" +
+		"MATCH (from:`a``b` {`x`: row.`from_x`})\n" +
+		"MATCH (to:`B\\u005CC` {`y`: row.`to_y`})\n" +
+		"MERGE (from)-[r:`R``]->(to) DETACH DELETE from //`]->(to)\n" +
+		"RETURN count(*) AS matched_rows"
+	if got != want {
+		t.Errorf("shape mismatch\n got: %q\nwant: %q", got, want)
+	}
+}
+
+// A caller's key name is quoted in its row field too, so a key that is no DSL
+// property name reads as one map key and cannot end the pattern.
+func TestBuildBatchRelationshipMergeQuery_QuotesACallersRowFields(t *testing.T) {
+	t.Parallel()
+	got := BuildBatchRelationshipMergeQuery(
+		"L", []string{"a.b", "c`d"},
+		"R",
+		"M", []string{"x}) DETACH DELETE from //"},
+		false,
+	)
+	want := "UNWIND $rows AS row\n" +
+		"MATCH (from:`L` {`a.b`: row.`from_a.b`, `c``d`: row.`from_c``d`})\n" +
+		"MATCH (to:`M` {`x}) DETACH DELETE from //`: row.`to_x}) DETACH DELETE from //`})\n" +
+		"MERGE (from)-[r:`R`]->(to)\n" +
 		"RETURN count(*) AS matched_rows"
 	if got != want {
 		t.Errorf("shape mismatch\n got: %q\nwant: %q", got, want)
@@ -114,17 +154,17 @@ func TestBuildBatchNodeMergeQuery_NoReturn(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// Composite-key coverage — pins that the key-loop correctly interleaves
-// separators across two or more key fields in both the param form ($key_<name>)
-// and the batch form (row.key_<name>). Single-key variants are implicitly
-// covered by the smoke/golden tests above; this is the N≥2 case.
+// Composite-key coverage — pins that the key loop interleaves separators
+// across two or more key fields, each with its row field (row.`key_<name>`).
+// Single-key variants are covered by the smoke/golden tests above; this is the
+// N≥2 case.
 // -----------------------------------------------------------------------------
 
 func TestBuildBatchNodeMergeQuery_CompositeKeys(t *testing.T) {
 	t.Parallel()
 	got := buildBatchNodeMergeQuery("X", []string{"a", "b", "c"}, mutableKeys)
 	want := "UNWIND $rows AS row\n" +
-		"MERGE (n:X {a: row.key_a, b: row.key_b, c: row.key_c})\n" +
+		"MERGE (n:`X` {`a`: row.`key_a`, `b`: row.`key_b`, `c`: row.`key_c`})\n" +
 		"SET n += row.props"
 	if got != want {
 		t.Errorf("composite keys mismatch\n got: %q\nwant: %q", got, want)
@@ -140,9 +180,9 @@ func TestBuildBatchRelationshipMergeQuery_CompositeKeys(t *testing.T) {
 		true,
 	)
 	want := "UNWIND $rows AS row\n" +
-		"MATCH (from:Src {a: row.from_a, b: row.from_b})\n" +
-		"MATCH (to:Tgt {x: row.to_x, y: row.to_y})\n" +
-		"MERGE (from)-[r:REL]->(to)\n" +
+		"MATCH (from:`Src` {`a`: row.`from_a`, `b`: row.`from_b`})\n" +
+		"MATCH (to:`Tgt` {`x`: row.`to_x`, `y`: row.`to_y`})\n" +
+		"MERGE (from)-[r:`REL`]->(to)\n" +
 		"SET r += row.rel_props\n" +
 		"RETURN count(*) AS matched_rows"
 	if got != want {

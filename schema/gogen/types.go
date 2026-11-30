@@ -3,13 +3,34 @@ package gogen
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/simon-lentz/yammm/schema"
 )
 
 // goBaseType maps a resolved constraint to its Go type, a Date to the generated
-// Date type.
+// Date type. A List nested n deep is n "[]" prefixes before its innermost
+// element's type, built once, so the cost is linear in n.
 func (g *generator) goBaseType(c schema.Constraint) (string, error) {
+	depth := 0
+	for {
+		lc, ok := schema.ResolveAlias(c).(schema.ListConstraint)
+		if !ok {
+			break
+		}
+		depth++
+		c = lc.Element()
+	}
+	elem, err := g.goElemType(c)
+	if err != nil {
+		return "", err
+	}
+	return strings.Repeat("[]", depth) + elem, nil
+}
+
+// goElemType is [generator.goBaseType] for a constraint that does not resolve
+// to a List.
+func (g *generator) goElemType(c schema.Constraint) (string, error) {
 	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch c.Kind() {
@@ -33,15 +54,9 @@ func (g *generator) goBaseType(c schema.Constraint) (string, error) {
 	case schema.KindVector:
 		return "[]float64", nil
 	case schema.KindList:
-		lc, ok := c.(schema.ListConstraint)
-		if !ok {
-			return "", errors.New("gogen: List kind without ListConstraint")
-		}
-		elem, err := g.goBaseType(lc.Element())
-		if err != nil {
-			return "", err
-		}
-		return "[]" + elem, nil
+		// goBaseType strips every ListConstraint, so a List kind here is held
+		// by some other type.
+		return "", errors.New("gogen: List kind without ListConstraint")
 	case schema.KindAlias:
 		// Reachable only for an unresolved or cyclic alias, which ResolveAlias
 		// returns unchanged; a completed schema never gets here.

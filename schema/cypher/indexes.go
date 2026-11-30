@@ -88,12 +88,18 @@ func (k IndexKind) String() string {
 // fulltext indexes (each in property order), then type-level composites —
 // @@index and @@fulltext interleaved, in annotation order.
 //
+// Each statement writes every name, the index's, the label and each property
+// key, through [QuoteIdentifier].
+//
 // The labels are judged first by [Config.CheckLabels], and on its error the call
 // returns that error alone. A refused schema returns nil beside a
-// *[diag.ResultError] holding every failure, each [E_NEO4J_INVALID_IDENTIFIER],
-// [E_NEO4J_UNKNOWN_PROPERTY] or [E_NEO4J_INVALID_INDEX_TARGET]. Indexes draws no
-// issue below failure severity, so it takes no [Option].
+// *[diag.ResultError] holding every failure, each [E_NEO4J_UNKNOWN_PROPERTY] or
+// [E_NEO4J_INVALID_INDEX_TARGET]. Indexes draws no issue below failure severity,
+// so it takes no [Option]. A zero Schema, a programmer error, panics.
 func (c Config) Indexes(s schema.Schema) ([]Index, error) {
+	if s.IsZero() {
+		panic("cypher.Config.Indexes: zero Schema")
+	}
 	if err := c.CheckLabels(s); err != nil {
 		return nil, err
 	}
@@ -231,32 +237,22 @@ func indexesForType(t schema.Type, label string, collector *diag.Collector, repo
 // reportedTargets dedups a generator-level index diagnostic to one per thing the
 // user has to edit, across the whole schema rather than per type.
 //
-// What that thing is depends on the diagnostic, and the two subjects are not
-// interchangeable — either choice applied to the other diagnostic produces noise
-// in one direction or silence in the other:
+// An unknown or ineligible target is the ANNOTATION's problem — the property
+// may be fine, or may not exist at all — so the subject is the annotation.
+// Keyed by type, a mixin with ten heirs draws ten identical diagnostics,
+// burying every other independent error.
 //
-//   - An illegal Neo4j identifier is the PROPERTY's problem — one rename fixes
-//     every annotation that names it — so the subject is the declared property.
-//     Keyed by annotation, the same reserved keyword draws one diagnostic for its
-//     @index and another for the @@index that also lists it.
-//   - An unknown or ineligible target is the ANNOTATION's problem — the
-//     property may be fine, or may not exist at all — so the subject is the
-//     annotation. Keyed by type, a mixin with ten heirs draws ten identical
-//     diagnostics, burying every other independent error.
-//
-// Both subjects are stable across the merged view: linearization shares the
-// declaring ancestor's Annotation with every heir rather than cloning it, and
-// [schema.Property.Origin] maps a synthesized copy back to the property that
-// was actually declared. Two unrelated types with the same mistake therefore
-// still draw two diagnostics, which is right — each needs its own edit.
+// The subject is stable across the merged view: linearization shares the
+// declaring ancestor's Annotation with every heir rather than cloning it. Two
+// unrelated types with the same mistake therefore still draw two diagnostics,
+// which is right — each needs its own edit.
 type reportedTargets map[indexTargetRef]bool
 
-// indexTargetRef identifies the subject of a diagnostic. Exactly one of ann and
-// prop is set; name carries the property name for both, so a multi-argument
-// @@index naming two bad properties reports both.
+// indexTargetRef identifies the subject of a diagnostic: the annotation, and
+// the property name it targets, so a multi-argument @@index naming two bad
+// properties reports both.
 type indexTargetRef struct {
 	ann  schema.Annotation
-	prop schema.Property
 	name string
 	// code discriminates two different problems that can share a subject. One
 	// @@index on a mixin can be an unknown property on one heir and an
@@ -276,18 +272,12 @@ type indexTargetRef struct {
 func reportIndexTarget(
 	collector *diag.Collector, reported reportedTargets,
 	ref indexTargetRef, ann schema.Annotation,
-	code diag.Code, subj mapping.IdentifierSubject, msg, detail string,
+	code diag.Code, subj targetSubject, msg, detail string,
 ) {
 	if reported[ref] {
 		return
 	}
 	reported[ref] = true
-	subj.Property = ref.name
-	if code == E_NEO4J_INVALID_IDENTIFIER {
-		collector.Collect(mapping.InvalidIdentifierIssue(msg, subj, detail).
-			WithSpan(ann.Span()).Build())
-		return
-	}
 	b := diag.NewIssue(diag.Error, code, msg).
 		WithSpan(ann.Span()).
 		WithDetail(diag.DetailKeyFormat, "neo4j").
@@ -315,44 +305,27 @@ func reportIndexTarget(
 // A relation-scoped property is declared on an EDGE, so its scope is a relation
 // name and it is reported as one. Rendering it into the type detail told a
 // consumer a relation was a type.
-func targetScope(t schema.Type, prop schema.Property) mapping.IdentifierSubject {
+func targetScope(t schema.Type, prop schema.Property) targetSubject {
 	if prop.IsZero() {
-		return mapping.IdentifierSubject{TypeName: t.Name()}
+		return targetSubject{TypeName: t.Name()}
 	}
 	scope := prop.Origin().DeclaringScope()
 	if scope.Kind() == schema.ScopeRelation {
-		return mapping.IdentifierSubject{Relation: scope.RelationName()}
+		return targetSubject{Relation: scope.RelationName()}
 	}
-	return mapping.IdentifierSubject{TypeName: scope.TypeRef().String()}
+	return targetSubject{TypeName: scope.TypeRef().String()}
 }
 
-// validIndexName reports whether a property's own name can appear in emitted
-// DDL. The subject is the property: one rename fixes every annotation naming
-// it, so reporting per annotation would repeat the same message for a reserved
-// keyword listed under both @index and @@index.
-func validIndexName(t schema.Type, prop schema.Property, ann schema.Annotation,
-	collector *diag.Collector, reported reportedTargets,
-) bool {
-	name := prop.Name()
-	scope := targetScope(t, prop)
-	// The message names the DECLARING scope, matching the detail: this
-	// diagnostic is deduped once per declared property for the whole schema, so
-	// naming the emitting heir would disagree with its own span.
-	problem := mapping.IdentifierProblem(name)
-	if problem == "" {
-		return true
-	}
-	reason := "the name " + problem
-	reportIndexTarget(collector, reported,
-		indexTargetRef{prop: prop.Origin(), name: name, code: E_NEO4J_INVALID_IDENTIFIER},
-		ann, E_NEO4J_INVALID_IDENTIFIER, scope,
-		fmt.Sprintf("invalid property %q declared in %s: %s", name, scope, reason),
-		reason)
-	return false
+// targetSubject names the scope an index target issue is attributed to, each
+// field under its own detail key: TypeName is a TYPE, and Relation the
+// declaring relation of an edge property, which is never written as a type.
+type targetSubject struct {
+	TypeName string
+	Relation string
 }
 
 // validScalarTarget reports whether a property named by @index or @@index can be
-// emitted: a usable Neo4j identifier, and a type the loader's own rule accepts.
+// emitted: a type the loader's own rule accepts.
 //
 // The type check is defense in depth. A load refuses @index on a List or on an
 // unresolved alias, and a schema comes from a load alone, so only a defect in
@@ -361,9 +334,6 @@ func validIndexName(t schema.Type, prop schema.Property, ann schema.Annotation,
 func validScalarTarget(t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
-	if !validIndexName(t, prop, ann, collector, reported) {
-		return false
-	}
 	if indexableScalar(prop.Constraint()) {
 		return true
 	}
@@ -391,9 +361,6 @@ func validVectorTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 	vc schema.VectorConstraint, isVector bool,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
-	if !validIndexName(t, prop, ann, collector, reported) {
-		return false
-	}
 	report := func(msg, detail string) bool {
 		reportIndexTarget(collector, reported,
 			indexTargetRef{ann: ann, name: prop.Name(), code: E_NEO4J_INVALID_INDEX_TARGET},
@@ -416,8 +383,7 @@ func validVectorTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 }
 
 // validFulltextTarget reports whether a property named by @fulltext or
-// @@fulltext can be emitted: a usable Neo4j identifier, and a text type the
-// loader's own rule accepts.
+// @@fulltext can be emitted: a text type the loader's own rule accepts.
 //
 // The type check guards the load's rule as [validScalarTarget]'s does: a load
 // refuses @fulltext on a non-text property, and trusting a schema that holds one
@@ -425,9 +391,6 @@ func validVectorTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 func validFulltextTarget(t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
-	if !validIndexName(t, prop, ann, collector, reported) {
-		return false
-	}
 	if fulltextEligibleScalar(prop.Constraint()) {
 		return true
 	}
@@ -519,29 +482,31 @@ func vectorIndex(label, prop string, dimension int, similarity string) Index {
 	}
 }
 
-// renderIndexStatement builds the CREATE statement for an index. It runs after
-// [disambiguateIndexNames] so the statement always carries the index's final
-// name — rewriting an already-rendered statement would mean substring-patching
-// generated Cypher, where the label is a prefix of the name.
+// renderIndexStatement builds the CREATE statement for an index, every name
+// quoted. It runs after [disambiguateIndexNames] so the statement always
+// carries the index's final name — rewriting an already-rendered statement
+// would mean substring-patching generated Cypher, where the label is a prefix
+// of the name.
 func renderIndexStatement(idx Index) string {
+	name, label := mapping.QuoteIdentifier(idx.Name), mapping.QuoteIdentifier(idx.Label)
 	if idx.Kind == IndexVector {
 		return fmt.Sprintf(
-			"CREATE VECTOR INDEX %s IF NOT EXISTS FOR (n:%s) ON (n.%s) "+
+			"CREATE VECTOR INDEX %s IF NOT EXISTS FOR (n:%s) ON (%s) "+
 				"OPTIONS {indexConfig: {`vector.dimensions`: %d, `vector.similarity_function`: '%s'}}",
-			idx.Name, idx.Label, idx.Properties[0], idx.VectorDimensions, idx.VectorSimilarity,
+			name, label, nodeProperty(idx.Properties[0]), idx.VectorDimensions, idx.VectorSimilarity,
 		)
 	}
 	refs := make([]string, len(idx.Properties))
 	for i, p := range idx.Properties {
-		refs[i] = "n." + p
+		refs[i] = nodeProperty(p)
 	}
 	// Fulltext uses the ON EACH list form; range uses the ON tuple form.
 	if idx.Kind == IndexFulltext {
 		return fmt.Sprintf("CREATE FULLTEXT INDEX %s IF NOT EXISTS FOR (n:%s) ON EACH [%s]",
-			idx.Name, idx.Label, strings.Join(refs, ", "))
+			name, label, strings.Join(refs, ", "))
 	}
 	return fmt.Sprintf("CREATE INDEX %s IF NOT EXISTS FOR (n:%s) ON (%s)",
-		idx.Name, idx.Label, strings.Join(refs, ", "))
+		name, label, strings.Join(refs, ", "))
 }
 
 // indexName builds a deterministic index name:
@@ -568,16 +533,15 @@ func indexName(label string, props []string, kind IndexKind) string {
 // short digest of its semantic identity to each member of any group that would
 // otherwise share one.
 //
-// The readable name is not injective and cannot be made so: it joins the label
+// The readable name is not injective: it joins the label
 // and the property names with underscores, and a property name may itself
 // contain underscores, so @@index(a, b_c) and @@index(a_b, c) both render
 // {label}_a_b_c_idx — as do an `a_b` property on type `Item` and a `b` property
 // on type `Item_a`. Ordinary snake_case property names make this reachable
-// rather than exotic. Neo4j identifiers admit only letters, digits, and
-// underscores, so no separator exists that a property name cannot contain.
+// rather than exotic.
 //
-// Because every emitted statement carries IF NOT EXISTS, two indexes sharing a
-// name make the database silently skip the second. Reporting that as an error
+// Because every constraint and index create carries IF NOT EXISTS, two indexes
+// sharing a name make the database silently skip the second. Reporting that as an error
 // would be worse than useless: index emission is all-or-nothing, so one unlucky
 // property-name pair would suppress every unrelated index in the schema and
 // leave the user renaming a domain property to get any DDL at all. The digest is

@@ -1,0 +1,185 @@
+>schema "variables"
+#^^^^^^ source.yammm keyword.control.schema.yammm
+#      ^ source.yammm
+#       ^^^^^^^^^^^ source.yammm string.quoted.yammm
+>
+>type Order {
+#^^^^ source.yammm keyword.declaration.type.yammm
+#    ^ source.yammm
+#     ^^^^^ source.yammm entity.name.type.yammm
+#          ^ source.yammm
+#           ^ source.yammm punctuation.definition.block.begin.yammm
+>	id String primary
+#^ source.yammm
+# ^^ source.yammm variable.other.property.yammm
+#   ^ source.yammm
+#    ^^^^^^ source.yammm support.type.yammm
+#          ^ source.yammm
+#           ^^^^^^^ source.yammm storage.modifier.yammm
+>	total Integer
+#^ source.yammm
+# ^^^^^ source.yammm variable.other.property.yammm
+#      ^ source.yammm
+#       ^^^^^^^ source.yammm support.type.yammm
+>	items List<Integer>
+#^ source.yammm
+# ^^^^^ source.yammm variable.other.property.yammm
+#      ^ source.yammm
+#       ^^^^ source.yammm support.type.yammm
+#           ^ source.yammm
+#            ^^^^^^^ source.yammm support.type.yammm
+#                   ^ source.yammm
+>
+>	! "positional" items -> All { $0 > 0 }
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#               ^ source.yammm meta.invariant-expression.yammm
+#                ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                        ^ source.yammm meta.invariant-expression.yammm
+#                         ^^^ source.yammm meta.invariant-expression.yammm entity.name.function.yammm
+#                            ^^^ source.yammm meta.invariant-expression.yammm
+#                               ^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                 ^ source.yammm meta.invariant-expression.yammm
+#                                  ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                   ^ source.yammm meta.invariant-expression.yammm
+#                                    ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+#                                     ^^^ source.yammm meta.invariant-expression.yammm
+>	! "twelfth" items -> Reduce(0) { $0 + $1 } > $12
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#            ^ source.yammm meta.invariant-expression.yammm
+#             ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                  ^ source.yammm meta.invariant-expression.yammm
+#                   ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^^^^^^ source.yammm meta.invariant-expression.yammm entity.name.function.yammm
+#                            ^ source.yammm meta.invariant-expression.yammm
+#                             ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+#                              ^^^^ source.yammm meta.invariant-expression.yammm
+#                                  ^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                    ^ source.yammm meta.invariant-expression.yammm
+#                                     ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                      ^ source.yammm meta.invariant-expression.yammm
+#                                       ^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                         ^^^ source.yammm meta.invariant-expression.yammm
+#                                            ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                             ^ source.yammm meta.invariant-expression.yammm
+#                                              ^^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+>	! "named" items -> All |$item| { $item > 0 }
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#          ^ source.yammm meta.invariant-expression.yammm
+#           ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                ^ source.yammm meta.invariant-expression.yammm
+#                 ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                   ^ source.yammm meta.invariant-expression.yammm
+#                    ^^^ source.yammm meta.invariant-expression.yammm entity.name.function.yammm
+#                       ^^ source.yammm meta.invariant-expression.yammm
+#                         ^^^^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                              ^^^^ source.yammm meta.invariant-expression.yammm
+#                                  ^^^^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                       ^ source.yammm meta.invariant-expression.yammm
+#                                        ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                         ^ source.yammm meta.invariant-expression.yammm
+#                                          ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+#                                           ^^^ source.yammm meta.invariant-expression.yammm
+>	! "half" total / 2 > 0
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#         ^ source.yammm meta.invariant-expression.yammm
+#          ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#               ^ source.yammm meta.invariant-expression.yammm
+#                ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                 ^ source.yammm meta.invariant-expression.yammm
+#                  ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+#                   ^ source.yammm meta.invariant-expression.yammm
+#                    ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+>	! "pattern" id =~ /^o-[0-9]+$/
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#            ^ source.yammm meta.invariant-expression.yammm
+#             ^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#               ^ source.yammm meta.invariant-expression.yammm
+#                ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                  ^ source.yammm meta.invariant-expression.yammm
+#                   ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.begin.yammm
+#                    ^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm
+#                              ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.end.yammm
+>	! "underscore" $_x > 0
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#               ^^ source.yammm meta.invariant-expression.yammm
+#                 ^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                   ^ source.yammm meta.invariant-expression.yammm
+#                    ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+>	! "named with an underscore" items -> All |$my_item| { $my_item > 0 }
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^^^^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#                             ^ source.yammm meta.invariant-expression.yammm
+#                              ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                                   ^ source.yammm meta.invariant-expression.yammm
+#                                    ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                      ^ source.yammm meta.invariant-expression.yammm
+#                                       ^^^ source.yammm meta.invariant-expression.yammm entity.name.function.yammm
+#                                          ^^ source.yammm meta.invariant-expression.yammm
+#                                            ^^^^^^^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                                    ^^^^ source.yammm meta.invariant-expression.yammm
+#                                                        ^^^^^^^^ source.yammm meta.invariant-expression.yammm variable.parameter.lambda.yammm
+#                                                                ^ source.yammm meta.invariant-expression.yammm
+#                                                                 ^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                                                  ^ source.yammm meta.invariant-expression.yammm
+#                                                                   ^ source.yammm meta.invariant-expression.yammm constant.numeric.yammm
+#                                                                    ^^^ source.yammm meta.invariant-expression.yammm
+>	! "an escaped slash" id =~ /o\/[0-9]+/
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                        ^ source.yammm meta.invariant-expression.yammm
+#                         ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                           ^ source.yammm meta.invariant-expression.yammm
+#                            ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.begin.yammm
+#                             ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm
+#                              ^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm constant.character.escape.yammm
+#                                ^^^^^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm
+#                                      ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.end.yammm
+>	! "an escaped class" id =~ /^o-\d+$/
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#                     ^ source.yammm meta.invariant-expression.yammm
+#                      ^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                        ^ source.yammm meta.invariant-expression.yammm
+#                         ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                           ^ source.yammm meta.invariant-expression.yammm
+#                            ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.begin.yammm
+#                             ^^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm
+#                                ^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm constant.character.escape.yammm
+#                                  ^^ source.yammm meta.invariant-expression.yammm string.regexp.yammm
+#                                    ^ source.yammm meta.invariant-expression.yammm string.regexp.yammm punctuation.definition.string.end.yammm
+>}
+#^ source.yammm punctuation.definition.block.end.yammm
+>

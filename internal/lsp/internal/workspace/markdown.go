@@ -2,16 +2,17 @@ package workspace
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsperr"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
 )
@@ -106,16 +107,17 @@ func (w *Workspace) AnalyzeMarkdownAndPublish(analyzeCtx context.Context, uri st
 	}
 }
 
-// markdownAnalysis is one analysis of a markdown document at the version it read.
+// markdownAnalysis is one analysis of a markdown document at the version it
+// read. A document at a path the resolver refuses has no blocks and a refusal.
 type markdownAnalysis struct {
 	entryVersion int
 	blocks       []markdown.CodeBlock
 	snapshots    []*analysis.Snapshot
+	refusal      *analysis.Snapshot
 }
 
 // analyzeMarkdown analyzes the document's current code blocks. It reports false
-// when the document is not open, its path cannot be resolved or analyzeCtx was
-// cancelled.
+// when the document is not open or analyzeCtx was cancelled.
 func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (markdownAnalysis, bool) {
 	// Read text and version under lock
 	w.mu.RLock()
@@ -131,37 +133,25 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	// Extract blocks
 	blocks := markdown.ExtractCodeBlocks(text)
 
-	// Assign virtual SourceIDs
-	rawPath, err := lsputil.URIToPath(uri)
-	if err != nil {
-		w.logger.Warn(
-			"failed to parse markdown URI",
-			slog.String("uri", uri),
-			slog.Any("error", fmt.Errorf("%w: %w", lsperr.ErrInvalidURI, err)),
-		)
-		return markdownAnalysis{}, false
+	// A block's identity is synthetic and asks nothing of the disk, but a
+	// document at a path the resolver refuses is shown the refusal, as a
+	// schema document there is.
+	path, err := lsputil.URIToPath(uri)
+	if err == nil {
+		_, _, err = location.ResolveSourcePath(path)
 	}
-	// The file is spelled on disk before a block's identity is built on it, so
-	// that identity equals the overlay key the analyzer files the block under.
-	path, err := hostPath(rawPath)
 	if err != nil {
-		w.logger.Warn(
-			"failed to resolve markdown path",
-			slog.String("uri", uri),
-			slog.Any("error", err),
-		)
-		return markdownAnalysis{}, false
+		result := diag.NewCollector(diag.NoLimit)
+		result.Collect(moduleroot.Issue(err))
+		// The refusal is Fatal, so the snapshot always comes with an error.
+		refusal, fatal := w.sched.analyzer.SnapshotForResult(analysis.Document{URI: uri}, nil, result.Result())
+		w.logger.Debug("markdown document refused", slog.String("uri", uri), slog.Any("error", errors.Join(err, fatal)))
+		return markdownAnalysis{entryVersion: entryVersion, refusal: refusal}, true
 	}
 
 	validBlocks := make([]markdown.CodeBlock, 0, len(blocks))
 	for i, block := range blocks {
-		id, err := markdown.VirtualSourceID(path, i)
-		if err != nil {
-			w.logger.Warn("failed to create virtual source ID",
-				slog.String("uri", uri), slog.Int("block", i), slog.Any("error", err))
-			continue
-		}
-		block.SourceID = id
+		block.SourceID, block.SourceKey = markdown.VirtualSourceID(i)
 		validBlocks = append(validBlocks, block)
 	}
 
@@ -177,11 +167,9 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	// Analyze each block
 	snapshots := make([]*analysis.Snapshot, len(validBlocks))
 	for i, block := range validBlocks {
-		virtualPath := block.SourceID.String()
-		overlays := map[string][]byte{
-			virtualPath: []byte(block.Content),
-		}
-		snapshot, err := w.sched.analyzer.Analyze(analyzeCtx, virtualPath, overlays, "", false)
+		doc := analysis.Document{URI: uri, ID: block.SourceID, Key: block.SourceKey, Text: []byte(block.Content)}
+		snapshot, err := w.sched.analyzer.Analyze(analyzeCtx, doc, []analysis.Document{doc},
+			analysis.Load{SyntheticRoot: markdown.SyntheticRoot, NoImports: true})
 		if err != nil {
 			w.logger.Warn("markdown block analysis failed",
 				slog.String("uri", uri), slog.Int("block", i), slog.Any("error", err))
@@ -228,7 +216,25 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) {
 	w.mu.Unlock()
 
 	// Publish diagnostics (no lock held)
+	if run.refusal != nil {
+		w.publishRefusedMarkdown(snap, run.refusal)
+		return
+	}
 	w.publishMarkdownDiagnostics(snap)
+}
+
+// publishRefusedMarkdown publishes the refusal of a markdown document's path
+// alone, in place of every diagnostic published for the document before.
+func (w *Workspace) publishRefusedMarkdown(snap *MarkdownDocumentSnapshot, refusal *analysis.Snapshot) {
+	diagnostics := make([]protocol.Diagnostic, 0, len(refusal.LSPDiagnostics))
+	for _, d := range refusal.LSPDiagnostics {
+		diagnostics = append(diagnostics, d.Diagnostic)
+	}
+	w.mu.Lock()
+	w.mapper.publishedByEntry[snap.URI] = map[string]struct{}{snap.URI: {}}
+	w.mu.Unlock()
+	v := protocol.Integer(snap.Version) //nolint:gosec // LSP version fits int32
+	w.publishDiagnostics(snap.URI, &v, diagnostics)
 }
 
 // publishMarkdownDiagnostics collects diagnostics from all block snapshots,
@@ -278,15 +284,14 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 				},
 			}
 
-			// Remap RelatedInformation URIs and ranges
+			// A block's analysis reads no other source, so each related location
+			// is in the block, under the markdown document's URI.
 			if len(d.RelatedInformation) > 0 {
-				block := snap.Blocks[i]
-				expectedURI := lsputil.PathToURI(block.SourceID.String())
 				var remapped []protocol.DiagnosticRelatedInformation
 				for _, rel := range d.RelatedInformation {
-					if rel.Location.URI != expectedURI {
-						w.logger.Warn("related info URI does not match expected block SourceID; skipping remap",
-							slog.String("expected", expectedURI), slog.String("got", rel.Location.URI))
+					if rel.Location.URI != snap.URI {
+						w.logger.Warn("related info URI is not the markdown document's; skipping remap",
+							slog.String("expected", snap.URI), slog.String("got", rel.Location.URI))
 						remapped = append(remapped, rel)
 						continue
 					}

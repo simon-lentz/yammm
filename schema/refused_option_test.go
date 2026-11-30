@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -71,12 +72,12 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 		},
 		{
 			"LoadString WithImportsAllowed(true)", loadString,
-			[]schema.Option{schema.WithImportsAllowed(true)},
+			[]schema.Option{loadopt.WithImportsAllowed[schema.Option](true)},
 			"schema.LoadString does not take the WithImportsAllowed option",
 		},
 		{
 			"LoadString WithImportsAllowed(false)", loadString,
-			[]schema.Option{schema.WithImportsAllowed(false)},
+			[]schema.Option{loadopt.WithImportsAllowed[schema.Option](false)},
 			"schema.LoadString does not take the WithImportsAllowed option",
 		},
 		{
@@ -91,7 +92,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 		},
 		{
 			"the first refused option is named", loadString,
-			[]schema.Option{schema.WithWarnings(takes), schema.WithImportsAllowed(false), schema.WithModuleRoot(dir)},
+			[]schema.Option{schema.WithWarnings(takes), loadopt.WithImportsAllowed[schema.Option](false), schema.WithModuleRoot(dir)},
 			"schema.LoadString does not take the WithImportsAllowed option",
 		},
 		{
@@ -130,16 +131,16 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 		opts []schema.Option
 	}{
 		{"Load", loadFile(path), []schema.Option{
-			schema.WithModuleRoot(dir), schema.WithImportsAllowed(false), schema.CaptureSources(&captured), schema.WithWarnings(takes),
+			schema.WithModuleRoot(dir), loadopt.WithImportsAllowed[schema.Option](false), loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(takes),
 		}},
-		{"LoadString", loadString, []schema.Option{schema.CaptureSources(&captured), schema.WithWarnings(takes)}},
+		{"LoadString", loadString, []schema.Option{loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(takes)}},
 		{"LoadSourcesWithEntry with a module root", loadSources, []schema.Option{
-			schema.WithModuleRoot(dir), schema.WithSourcesOnly(true), schema.WithImportsAllowed(false),
-			schema.CaptureSources(&captured), schema.WithWarnings(takes),
+			schema.WithModuleRoot(dir), schema.WithSourcesOnly(true), loadopt.WithImportsAllowed[schema.Option](false),
+			loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(takes),
 		}},
 		{"LoadSourcesWithEntry with a synthetic root", loadSources, []schema.Option{
-			schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(false), schema.WithImportsAllowed(true),
-			schema.CaptureSources(&captured), schema.WithWarnings(takes),
+			schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(false), loadopt.WithImportsAllowed[schema.Option](true),
+			loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(takes),
 		}},
 	}
 	for _, row := range taken {

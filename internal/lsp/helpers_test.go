@@ -8,13 +8,9 @@ import (
 
 	"github.com/creachadair/jrpc2"
 
-	"github.com/simon-lentz/yammm/location"
-	"github.com/simon-lentz/yammm/schema"
-
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
@@ -37,7 +33,6 @@ type fakeResolver struct {
 	unit    *workspace.Unit
 	units   []workspace.Unit
 	docSnap *docstate.Snapshot
-	uriMap  map[string]string
 }
 
 func (f *fakeResolver) ResolveUnit(_ string, _, _ int, _ bool) *workspace.Unit {
@@ -50,15 +45,6 @@ func (f *fakeResolver) ResolveAllUnits(_ string) []workspace.Unit {
 
 func (f *fakeResolver) GetDocumentSnapshot(_ string) *docstate.Snapshot {
 	return f.docSnap
-}
-
-func (f *fakeResolver) RemapPathToURI(input string) string {
-	if f.uriMap != nil {
-		if mapped, ok := f.uriMap[input]; ok {
-			return mapped
-		}
-	}
-	return lsputil.PathToURI(input)
 }
 
 // fakeDocManager implements DocumentManager with call tracking.
@@ -102,9 +88,9 @@ func callHandler(t *testing.T, h jrpc2.Handler, params any, result any) error {
 	return nil
 }
 
-// buildTestSnapshot creates a minimal analysis.Snapshot with a type symbol at a
-// known position. The source content is registered in the snapshot's Texts so
-// that PositionFromLSP succeeds.
+// buildTestSnapshot analyzes a document with a type symbol at a known
+// position, open at a path in a fresh directory, and returns the snapshot and
+// the document.
 //
 // Source layout (0-indexed lines):
 //
@@ -117,44 +103,28 @@ func buildTestSnapshot(t *testing.T) (*analysis.Snapshot, *docstate.Snapshot) {
 	t.Helper()
 
 	const content = "schema \"test\"\n\ntype Person {\n\tname String primary\n}\n"
-
-	s, err := schema.LoadString(t.Context(), content, "test.yammm")
-	require.NoError(t, err, "schema should parse without errors: %v", err)
-
-	reg := lsputil.NewTexts()
-	require.NoError(t, reg.Register(s.SourceID(), []byte(content)))
-
-	sourceID := s.SourceID()
-
-	typ, ok := s.Type("Person")
-	require.True(t, ok, "schema should contain type Person")
-
-	// Build the symbol index from the parsed schema so spans are
-	// parser-generated rather than hand-crafted.
-	idx := symbols.BuildSymbolIndex(s)
-
-	snapshot := &analysis.Snapshot{
-		EntrySourceID:   sourceID,
-		EntryVersion:    1,
-		Root:            "/test",
-		Schema:          s,
-		Sources:         reg,
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{sourceID: idx},
-	}
+	path := filepath.Join(t.TempDir(), "test.yammm")
+	snapshot, err := testutil.AnalyzePaths(t.Context(), t, analysis.NewAnalyzer(testutil.DiscardLogger()),
+		path, map[string][]byte{path: []byte(content)}, filepath.Dir(path), true)
+	require.NoError(t, err, "schema should load without errors")
+	snapshot.EntryVersion = 1
 
 	// Verify the symbol index contains the expected symbols so callers
 	// can rely on hover, definition, and completion finding them.
+	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
+	require.NotNil(t, idx, "the entry must have a symbol index")
 	require.NotNil(t, idx.FindByName("test", symbols.SymbolSchema),
 		"symbol index should contain schema symbol 'test'")
 	personSym := idx.FindByName("Person", symbols.SymbolType)
 	require.NotNil(t, personSym, "symbol index should contain type symbol 'Person'")
+	typ, ok := snapshot.Schema.Type("Person")
+	require.True(t, ok, "schema should contain type Person")
 	require.Equal(t, typ, personSym.Data, "Person symbol should reference the parsed type")
 
 	doc := &docstate.Snapshot{
-		URI:      "file:///test.yammm",
-		SourceID: sourceID,
-		Version:  1,
-		Text:     content,
+		URI:     snapshot.EntryURI,
+		Version: 1,
+		Text:    content,
 	}
 
 	return snapshot, doc
@@ -194,20 +164,16 @@ func buildCrossSchemaSnapshotOf(t *testing.T, entryContent string) (*analysis.Sn
 		entryPath: []byte(entryContent),
 	}
 
-	snapshot, err := analyzer.Analyze(t.Context(), entryPath, overlays, tmpDir, true)
+	snapshot, err := testutil.AnalyzePaths(t.Context(), t, analyzer, entryPath, overlays, tmpDir, true)
 	require.NoError(t, err)
 	require.NotNil(t, snapshot)
 	require.False(t, snapshot.Schema.IsZero(), "schema should parse successfully")
 	require.NoError(t, diagtest.Err(snapshot.Result), "schema should have no errors")
 
-	entrySourceID, err := location.SourceIDFromPath(entryPath)
-	require.NoError(t, err)
-
 	doc := &docstate.Snapshot{
-		URI:      lsputil.PathToURI(entryPath),
-		SourceID: entrySourceID,
-		Version:  1,
-		Text:     entryContent,
+		URI:     snapshot.EntryURI,
+		Version: 1,
+		Text:    entryContent,
 	}
 
 	return snapshot, doc, tmpDir

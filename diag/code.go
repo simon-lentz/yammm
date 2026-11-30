@@ -62,21 +62,25 @@ func NewCode(value string) Code {
 
 // Sentinel codes.
 var (
-	// E_INTERNAL indicates a broken invariant, which marks a library defect.
+	// E_INTERNAL indicates a broken invariant, which marks a library or CLI defect.
 	E_INTERNAL = NewCode("E_INTERNAL")
-
-	// E_COMMAND_FAILED carries a command-line failure that is not itself a
-	// diagnostic — a bad flag, an unreadable path, a lost connection — into a
-	// --json document, so a machine consumer reads it by code rather
-	// than as prose beside the document. Its exit_code detail is the code the
-	// process exits with.
-	E_COMMAND_FAILED = NewCode("E_COMMAND_FAILED")
 
 	// E_CONTEXT_CANCELLED indicates the operation was cancelled via context.
 	// An operation that checks its context and reports through a [Result]
 	// raises it when ctx.Err() returns a non-nil error; one that returns another
 	// Go error returns ctx.Err() or wraps it instead.
 	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
+)
+
+// Command-line codes.
+var (
+	// E_COMMAND_FAILED carries a command-line failure that is not itself a
+	// diagnostic — a bad flag, an unreadable path, a lost connection, an exit
+	// code the document's issues do not earn, such as neo4j diff's drift — into a
+	// --json document, so a machine consumer reads it by code rather
+	// than as prose beside the document. Its exit_code detail is the code the
+	// process exits with.
+	E_COMMAND_FAILED = NewCode("E_COMMAND_FAILED")
 )
 
 // Schema codes.
@@ -95,11 +99,16 @@ var (
 	E_DUPLICATE_RELATION = NewCode("E_DUPLICATE_RELATION")
 
 	// E_CASE_COLLISION indicates two property names of a type, or two edge property
-	// names of an association, differ only by case.
+	// names of an association, differ only by case. encoding/json, which reads
+	// the Go code gogen writes, matches a key in a third casing to both members
+	// and silently fills one.
 	E_CASE_COLLISION = NewCode("E_CASE_COLLISION")
 
 	// E_PROPERTY_RELATION_COLLISION indicates a property name and a relation's
 	// field name that share one lower-case spelling, such as owner and OWNER.
+	// Where the property's name is all lower case, the Go code gogen writes tags
+	// both members with that spelling and encoding/json drops both fields;
+	// otherwise encoding/json matches a key in a third casing to both and fills one.
 	E_PROPERTY_RELATION_COLLISION = NewCode("E_PROPERTY_RELATION_COLLISION")
 
 	// E_INVALID_ASSOCIATION_TARGET indicates an association targets an invalid type,
@@ -152,8 +161,8 @@ var (
 	E_DUPLICATE_TYPE = NewCode("E_DUPLICATE_TYPE")
 
 	// E_DUPLICATE_SCHEMA indicates two schemas of one load that declare one name.
-	// Only a schema whose own compile drew no error is judged, because a schema
-	// that failed takes no name.
+	// The second is judged before it is completed, whatever else it draws. A
+	// schema that failed takes no name, so it is never the first.
 	E_DUPLICATE_SCHEMA = NewCode("E_DUPLICATE_SCHEMA")
 
 	// E_RELATION_COLLISION indicates a type carries conflicting relation
@@ -177,15 +186,24 @@ var (
 	E_NO_PRIMARY_KEY = NewCode("E_NO_PRIMARY_KEY")
 
 	// E_LOAD_IO_FAILURE indicates an I/O error during schema loading, or a load
-	// whose arguments or option values the loader refuses. It covers file read
-	// failures, path resolution errors and other filesystem issues. An option
-	// a load does not take is refused with an error that carries no code.
+	// whose arguments or option values the loader refuses. It covers a failed read
+	// of the entry, of an import's file or of a module root, an entry path the
+	// host cannot resolve, and other filesystem issues; an import path that names
+	// no file is E_IMPORT_RESOLVE and a file over the size bound is
+	// E_LOAD_SOURCE_TOO_LARGE. An option a load does not take is refused with an
+	// error that carries no code.
 	E_LOAD_IO_FAILURE = NewCode("E_LOAD_IO_FAILURE")
 
+	// E_LOAD_SOURCE_TOO_LARGE indicates a schema file over the source bound,
+	// 16 MiB: the entry, with no position, or an import, at its declaration. It
+	// is an Error, since the schema's author corrects it. A source a caller hands
+	// to a load in memory is not bounded.
+	E_LOAD_SOURCE_TOO_LARGE = NewCode("E_LOAD_SOURCE_TOO_LARGE")
+
 	// E_LOAD_MODULE_ROOT_MALFORMED indicates a yammm.mod module-root marker
-	// that is not a regular file, is larger than the marker bound, or holds
-	// content that violates the marker rule: it must be empty or hold only
-	// comment lines. Error severity: the marker is user content like a schema,
+	// that is not a regular file, is larger than the marker bound, is a link
+	// that resolves to no file, or holds content that violates the marker rule:
+	// it must be empty or hold only comment lines. Error severity: the marker is user content like a schema,
 	// and the load reports it as it reports an invalid schema.
 	E_LOAD_MODULE_ROOT_MALFORMED = NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 
@@ -458,9 +476,11 @@ var (
 
 	// E_SNAPSHOT_IO indicates an I/O failure reading a snapshot: a file that
 	// fails to open (os.Open, on snapshot.ScanDir's per-file path), a reader
-	// that fails inside snapshot.ReadHeader with an error that is not and does
-	// not wrap io.EOF or io.ErrUnexpectedEOF, or, at yammm snapshot info --dir,
-	// a directory that fails to read. A header that ends early is ReadHeader's
+	// error that stops snapshot.ReadHeader's decode and is not and does not
+	// wrap io.EOF or io.ErrUnexpectedEOF (an error that arrives with or after
+	// the types table's last byte is not read), or, at yammm snapshot info
+	// --dir, a directory that fails to
+	// read. A header that ends early is ReadHeader's
 	// Error-severity E_SNAPSHOT_MALFORMED, never this code.
 	// Per-file emissions land on ScanEntry.Err so the iterator
 	// continues to the next file rather than aborting.
@@ -481,11 +501,15 @@ var (
 	// diagnostic.
 	W_SNAPSHOT_UNRESOLVED_REQUIRED = NewCode("W_SNAPSHOT_UNRESOLVED_REQUIRED")
 
-	// W_SNAPSHOT_PATH_EXTENSION indicates a snapshot was written to a path
-	// that does not end in .ys. The document is correct and the write
-	// succeeded; the warning exists because every reader that discovers
-	// snapshots by extension — a directory scan among them — will not find
-	// this one. Warning severity: the caller named the path deliberately, and
-	// refusing it would make a documented workflow fail rather than work.
+	// W_SNAPSHOT_PATH_EXTENSION indicates a snapshot was written where a scan
+	// for .ys files does not find it: neither the path nor a link it follows
+	// has a name that ends in .ys and names a regular file in a directory the
+	// process can list, or the write ended at one of the writing process's own
+	// descriptor paths, such as /dev/stdout. The document is
+	// correct and the write succeeded; the warning exists because every reader
+	// that discovers snapshots by extension — a directory scan among them — will
+	// not find this one. Warning severity: the caller named the path
+	// deliberately, and refusing it would make a documented workflow fail
+	// rather than work.
 	W_SNAPSHOT_PATH_EXTENSION = NewCode("W_SNAPSHOT_PATH_EXTENSION")
 )

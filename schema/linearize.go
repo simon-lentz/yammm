@@ -10,6 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -171,7 +172,7 @@ func (c *completer) completeTypes() {
 					"unknown type %q in extends clause of type %q", ref.String(), t.Name())
 				return
 			}
-			if !resolved.IsAbstract() && (resolved.IsPart() != t.IsPart() || t.IsAbstract()) {
+			if !typekind.Extends(t.kind(), resolved.kind()) {
 				c.errorf(ref.Span(), diag.E_INVALID_SUPERTYPE,
 					"%s %q extends %s %q: a supertype is abstract or of the subtype's own kind",
 					typeKindName(t), t.Name(), typeKindName(resolved), ref.String())

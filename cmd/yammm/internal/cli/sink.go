@@ -2,9 +2,15 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/loadopt"
+	"github.com/simon-lentz/yammm/internal/termtext"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -85,10 +91,13 @@ func (s *DiagnosticSink) Flush() {
 // reports. The RunE wrapper calls it once, last.
 //
 // Under [FormatJSON] Close writes the command's one document, a clean run
-// included. A failure that carries a message joins it as
-// [diag.E_COMMAND_FAILED], and Close returns that failure's bare exit signal,
-// so nothing is printed beside the document. A second call writes nothing and
-// returns err unchanged.
+// included, and the document accounts for every failing exit. A failure that
+// carries a message joins it as [diag.E_COMMAND_FAILED], and Close returns
+// that failure's bare exit signal, so nothing is printed beside the document.
+// A bare signal whose code the added results do not earn ([ExitForResult])
+// joins it as one E_COMMAND_FAILED that states the signal's reason
+// ([ExitBecause]). A second
+// call writes nothing and returns err unchanged.
 func (s *DiagnosticSink) Close(err error) error {
 	if s.closed {
 		return err
@@ -97,6 +106,8 @@ func (s *DiagnosticSink) Close(err error) error {
 		if failure, ok := FailureResult(err); ok {
 			s.results = append(s.results, failure)
 			err = Exit(ExitForError(err))
+		} else if err != nil && earnedExit(s.results) != ExitForError(err) {
+			s.results = append(s.results, unaccountedExit(err))
 		}
 		// Under FormatJSON nothing is flushed before Close, and the one
 		// document is written even when no result was added.
@@ -108,6 +119,27 @@ func (s *DiagnosticSink) Close(err error) error {
 	}
 	s.renderFrom(s.flushed)
 	s.closed = true
+	return err
+}
+
+// ClosePanic closes the sink for a command that panicked with r, a library or
+// CLI defect: r becomes a Fatal [diag.E_INTERNAL] issue whose stack_trace detail
+// is stack, which earns exit 3. Text output prints the stack after the issue,
+// each line escaped. A sink already closed writes nothing more, and the
+// panic earns exit 3 alone.
+func (s *DiagnosticSink) ClosePanic(r any, stack []byte) error {
+	if s.closed {
+		return Exit(ExitRuntime)
+	}
+	c := diag.NewCollector(diag.NoLimit)
+	c.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, fmt.Sprintf("internal error: %v", r)).WithDetail(diag.DetailKeyStackTrace, string(stack)).Build())
+	s.results = append(s.results, c.Result())
+	err := s.Close(Exit(ExitRuntime))
+	if s.format == FormatText {
+		for line := range strings.SplitSeq(strings.TrimRight(string(stack), "\n"), "\n") {
+			fmt.Fprintln(s.w, termtext.String(line))
+		}
+	}
 	return err
 }
 
@@ -128,7 +160,7 @@ func (s *DiagnosticSink) renderFrom(i int) {
 // it. [DiagnosticSink.AddSchemaLoad] records the load.
 func (s *DiagnosticSink) SchemaLoadOptions() []schema.Option {
 	s.load = diag.NewCollector(callIssueLimit)
-	return []schema.Option{schema.CaptureSources(&s.captured), schema.WithWarnings(s.load.Collect)}
+	return []schema.Option{loadopt.CaptureSources[schema.Option](&s.captured), schema.WithWarnings(s.load.Collect)}
 }
 
 // AddSchemaLoad records the schema load [DiagnosticSink.SchemaLoadOptions]
@@ -138,7 +170,7 @@ func (s *DiagnosticSink) SchemaLoadOptions() []schema.Option {
 func (s *DiagnosticSink) AddSchemaLoad(err error) error {
 	load := s.load
 	s.load = nil
-	return s.addCall(load, err)
+	return s.addCall(load, err, "")
 }
 
 // SnapshotWarnings returns the option that keeps each warning a snapshot read
@@ -156,12 +188,21 @@ func (s *DiagnosticSink) SnapshotWarnings() snapshot.Option {
 func (s *DiagnosticSink) AddSnapshot(err error) error {
 	read := s.read
 	s.read = nil
-	return s.addCall(read, err)
+	return s.addCall(read, err, "")
+}
+
+// AddSnapshotRead is [DiagnosticSink.AddSnapshot] for a call that read the
+// .ys file at path: each issue is placed in that file, by [PlaceIn].
+func (s *DiagnosticSink) AddSnapshotRead(path string, err error) error {
+	read := s.read
+	s.read = nil
+	return s.addCall(read, err, path)
 }
 
 // addCall adds the result of one call: what c kept of its warnings, c nil for
-// a call that kept none, and the failures err holds.
-func (s *DiagnosticSink) addCall(c *diag.Collector, err error) error {
+// a call that kept none, and the failures err holds, placed in the file at path
+// when path is not empty.
+func (s *DiagnosticSink) addCall(c *diag.Collector, err error, path string) error {
 	if c == nil {
 		c = diag.NewCollector(callIssueLimit)
 	}
@@ -173,8 +214,47 @@ func (s *DiagnosticSink) addCall(c *diag.Collector, err error) error {
 		c.Merge(re.Result)
 	}
 	result := c.Result()
+	if path != "" {
+		result = PlaceIn(path, result)
+	}
 	s.Add(result)
 	return Exit(ExitForResult(result))
+}
+
+// SourceOf returns the source that names the file at path in a diagnostic: the
+// file's identity, or for a path no identity names, its quoted spelling, as
+// gofmt names a file as typed. Such a path is one that is not valid UTF-8 once
+// its ".." elements are taken on the text, or one that resolves past the host's
+// path limit and whose links reach no descriptor path.
+func SourceOf(path string) location.SourceID {
+	if id, err := location.SourceIDFromPath(path); err == nil {
+		return id
+	}
+	// strconv.Quote writes a non-empty, printable, valid UTF-8 name that
+	// starts with a quote, which NewSourceID accepts.
+	id, _ := location.NewSourceID(strconv.Quote(path))
+	return id
+}
+
+// PlaceIn returns result with each issue that has no span placed in the file at
+// path, named by [SourceOf]: a snapshot read judges bytes, as a JSON decoder
+// does, so its issues name no source. E_SNAPSHOT_IO names its own path, and a
+// cancellation or an internal fault is no fact of the file; each stays as it
+// is.
+func PlaceIn(path string, result diag.Result) diag.Result {
+	id := SourceOf(path)
+	c := diag.NewCollector(diag.NoLimit)
+	c.MergeFunc(result, func(iss diag.Issue) diag.Issue {
+		switch {
+		case iss.HasSpan(),
+			iss.Code() == diag.E_SNAPSHOT_IO,
+			iss.Code() == diag.E_CONTEXT_CANCELLED,
+			iss.Code() == diag.E_INTERNAL:
+			return iss
+		}
+		return diag.FromIssue(iss).WithSpan(location.Span{Source: id}).Build()
+	})
+	return c.Result()
 }
 
 // CapturedSources returns the sources the last captured load read, or the zero Sources.

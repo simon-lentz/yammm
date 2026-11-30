@@ -2,8 +2,12 @@ package completion
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
+	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -22,23 +26,28 @@ const (
 	AnnotationArgs         // Inside a recognized annotation's argument list
 )
 
-// AnnotationContext is the parsed annotation head DetectContext recovers when it
-// classifies an AnnotationName / AnnotationArgs context. It is threaded out to
-// Complete so the head is parsed once per completion request instead of being
-// re-parsed there; it is the zero value for every non-annotation context.
-type AnnotationContext struct {
+// Site is what DetectContext recovers about the cursor's context, so Complete
+// parses it once. For an AnnotationName or AnnotationArgs context it is the
+// annotation head. For an Extends or RelationTarget context it is the
+// relation's kind and the declaring type's name and kind, each zero where the
+// text does not state it.
+type Site struct {
 	placement schema.AnnotationPlacement
 	name      string
+
+	relation      typekind.Relation
+	declaring     string
+	declaringKind typekind.Kind
 }
 
 // DetectContext analyzes text around cursor to determine context, returning the
-// context and — for an annotation context — the parsed annotation head so the
-// caller need not re-parse it. It accepts a documentSnapshot to leverage cached
-// lineState for O(1) type body detection.
-func DetectContext(doc *docstate.Snapshot, line, character int) (Context, AnnotationContext) {
+// context and the [Site] that context reads: an annotation's parsed head, or a
+// type position's relation and declaring type. It accepts a documentSnapshot to
+// leverage cached lineState for O(1) type body detection.
+func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) {
 	lines := strings.Split(doc.Text, "\n")
 	if line < 0 || line >= len(lines) {
-		return Unknown, AnnotationContext{}
+		return Unknown, Site{}
 	}
 
 	currentLine := lines[line]
@@ -51,17 +60,24 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Annota
 
 	// Check for import path context (before property type to avoid "import " matching)
 	if isImportContext(beforeCursor) {
-		return ImportPath, AnnotationContext{}
+		return ImportPath, Site{}
+	}
+
+	cursor := len(beforeCursor)
+	for _, l := range lines[:line] {
+		cursor += len(l) + 1
 	}
 
 	// Check for extends context
 	if isExtendsContext(beforeCursor, lines, line) {
-		return Extends, AnnotationContext{}
+		name, kind := declaringType(doc.Text, cursor)
+		return Extends, Site{declaring: name, declaringKind: kind}
 	}
 
 	// Check for relation target context (after --> or *->)
-	if isRelationTargetContext(beforeCursor) {
-		return RelationTarget, AnnotationContext{}
+	if rel, ok := relationTarget(beforeCursor); ok {
+		name, kind := declaringType(doc.Text, cursor)
+		return RelationTarget, Site{relation: rel, declaring: name, declaringKind: kind}
 	}
 
 	// Check for annotation contexts (after @ / @@, or inside a recognized
@@ -69,7 +85,7 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Annota
 	// @-prefixed text is not a bare identifier and would otherwise fall through
 	// to the generic type-body member completions.
 	if placement, name, inArgs, ok := annotationHead(beforeCursor, doc.LineStartsInBlockComment(line)); ok {
-		ann := AnnotationContext{placement: placement, name: name}
+		ann := Site{placement: placement, name: name}
 		if inArgs {
 			return AnnotationArgs, ann
 		}
@@ -78,18 +94,50 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Annota
 
 	// Check for property type context (identifier followed by space)
 	if isPropertyTypeContext(beforeCursor) {
-		return PropertyType, AnnotationContext{}
+		return PropertyType, Site{}
 	}
 
 	// Check if we're inside a type body using cached lineState (O(1))
 	// Falls back to direct computation if lineState is unavailable.
 	// Pass character offset to handle cursor before closing brace on same line.
 	if IsInsideTypeBody(doc, lines, line, character) {
-		return TypeBody, AnnotationContext{}
+		return TypeBody, Site{}
 	}
 
 	// Default to top-level
-	return TopLevel, AnnotationContext{}
+	return TopLevel, Site{}
+}
+
+// declaringType returns the name and kind of the type whose declaration holds
+// the cursor at offset in text: the last type head before it outside every
+// body, unless that type's body has closed. It reads the token stream, so a head
+// after a doc comment or another declaration on its line counts, and a brace in
+// a string or comment does not. It returns "" and the zero Kind when no head does.
+func declaringType(text string, offset int) (string, typekind.Kind) {
+	var significant []parse.Token
+	for _, tok := range parse.Lex(text[:offset]) {
+		if tok.Kind != "WS" && tok.Kind != "DOC_COMMENT" && tok.Kind != "SL_COMMENT" {
+			significant = append(significant, tok)
+		}
+	}
+	name, kind, depth := "", typekind.Kind(0), 0
+	for i, tok := range significant {
+		switch {
+		case tok.Kind == "LBRACE":
+			depth++
+		case tok.Kind == "RBRACE":
+			if depth = max(depth-1, 0); depth == 0 {
+				name, kind = "", 0
+			}
+		case depth == 0 && tok.Kind == "LC_WORD" && tok.Value == "type" && i+1 < len(significant) && significant[i+1].Kind == "UC_WORD":
+			modifier := ""
+			if i > 0 && significant[i-1].Kind == "LC_WORD" {
+				modifier = significant[i-1].Value
+			}
+			name, kind = significant[i+1].Value, typekind.Of(modifier == "abstract", modifier == "part")
+		}
+	}
+	return name, kind
 }
 
 // isExtendsContext checks if cursor is after "extends" keyword.
@@ -119,24 +167,38 @@ func isExtendsContext(beforeCursor string, lines []string, currentLine int) bool
 	return false
 }
 
-// isRelationTargetContext checks if cursor is after --> or *-> (relation arrow).
-func isRelationTargetContext(beforeCursor string) bool {
-	trimmed := strings.TrimSpace(beforeCursor)
-
-	// Check for patterns like "--> NAME (one)" or "--> NAME (many)"
-	// Also check for incomplete patterns
-	if strings.Contains(trimmed, "-->") || strings.Contains(trimmed, "*->") {
-		// Check if we're past the relation name and multiplicity
-		if strings.Contains(trimmed, ")") {
-			// After closing paren of multiplicity, we're at the target position.
-			// Allow completion while the user is typing the target name (0 or 1 words after paren).
-			afterParen := strings.TrimSpace(trimmed[strings.LastIndex(trimmed, ")")+1:])
-			words := strings.Fields(afterParen)
-			return len(words) <= 1
-		}
+// relationTarget reports whether the cursor is at a relation's target, and the
+// relation's kind: after the arrow, the relation's name and its optional
+// multiplicity in parentheses, before the target or while its one word is
+// typed.
+func relationTarget(beforeCursor string) (typekind.Relation, bool) {
+	assoc, comp := strings.LastIndex(beforeCursor, "-->"), strings.LastIndex(beforeCursor, "*->")
+	rel, at := typekind.Association, assoc
+	if comp > assoc {
+		rel, at = typekind.Composition, comp
 	}
-
-	return false
+	if at < 0 {
+		return 0, false
+	}
+	rest := beforeCursor[at+len("-->"):]
+	last, _ := utf8.DecodeLastRuneInString(rest)
+	typing := rest != "" && !unicode.IsSpace(last)
+	var target string
+	if open := strings.IndexByte(rest, '('); open >= 0 {
+		closing := strings.LastIndexByte(rest, ')')
+		if closing < open || len(strings.Fields(rest[:open])) != 1 {
+			return 0, false
+		}
+		target = rest[closing+1:]
+	} else {
+		fields := strings.Fields(rest)
+		if len(fields) == 0 || (len(fields) == 1 && typing) {
+			return 0, false
+		}
+		target = rest[strings.Index(rest, fields[0])+len(fields[0]):]
+	}
+	words := len(strings.Fields(target))
+	return rel, words == 0 || (words == 1 && typing)
 }
 
 // isPropertyTypeContext checks if cursor is at property type position.

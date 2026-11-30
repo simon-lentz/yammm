@@ -47,21 +47,21 @@
 // an annotation's and the schema's own among them, is not written. The text is
 // the loaded schema's, whose continuation lines lost the indentation they all
 // share, byte for byte, when the parser read the comment, so layout that
-// indents every continuation line alike makes no code block; lines indented by
-// different bytes, such as a tab on one and spaces on another, share none and
-// keep theirs, which the Go doc-comment formatter reads as a code block, or as
-// a list when the first starts with a list marker ("-", "*", "+", "•", or a
-// number and "." or ")"). Lines indented deeper than the rest keep the
-// difference and are read by the same rule. [Marshal] formats its output with
-// go/format, and the toolchain that builds its caller decides what that does to
-// a doc comment: Go 1.26 rewrites every one as go/doc reads it, and Go 1.27 a
-// type's alone, leaving a field's as written. A rewritten comment can differ
-// from the schema's words: a code block gains a blank "//" line before it, and
-// after it when text follows; a list is indented again and its markers written
-// "-" or "<n>."; a one-line paragraph that reads as a heading, such as
-// "Overview" between two paragraphs, gains "# "; and in text, each pair of
-// backquotes outside a run of three becomes an opening curly double quote and
-// each pair of single quotes a closing one. A line Go would read as a build
+// indents every continuation line alike makes no code block; lines whose
+// indentation differs at its first byte, such as a tab on one and spaces on
+// another, share none and keep theirs, which the Go doc-comment formatter reads
+// as a code block, or as a list when the first starts with a list marker ("-",
+// "*", "+", "•", or a number and "." or ")"). Lines indented deeper than the
+// rest keep the difference and are read by the same rule. [Marshal] formats its
+// output with go/format, and the toolchain that builds its caller decides what
+// that does to a doc comment: Go 1.26 rewrites every one as go/doc reads it,
+// and Go 1.27 a type's alone, leaving a field's as written. A rewritten comment
+// can differ from the schema's words: a code block gains a blank "//" line
+// before it, and after it when text follows; a list is indented again and its
+// markers written "-" or "<n>."; a one-line paragraph that reads as a heading,
+// such as "Overview" between two paragraphs, gains "# "; and in text, each pair
+// of backquotes outside a run of three becomes an opening curly double quote
+// and each pair of single quotes a closing one. A line Go would read as a build
 // line — "+build ignore" as a "//" line, which gofmt moves into the file's
 // build constraints — is written as a one-line /* */ comment in the same
 // comment group, which neither gofmt nor go vet reads as one, so the doc's
@@ -270,7 +270,10 @@
 // caller, discovered from a yammm.mod marker, a synthetic root, or the entry
 // file's own directory), compared as
 // an identity, with ".." segments when the entry lies outside it. A file entry
-// loaded with no root keys against its own directory. A
+// loaded with no root keys against its own directory, or, when the re-load
+// cannot read every key and import under that directory, against the nearest
+// ancestor under which it can, so that no import climbs above the re-load's
+// root. A
 // [github.com/simon-lentz/yammm/schema.LoadString] source has no root and keys
 // by the base name it was loaded under, split at either separator and written
 // in NFC; a name with no base, such as ".", names no file and is refused.
@@ -355,7 +358,8 @@
 //     key, a source has no path relative to the root, a LoadString name has
 //     no base, or a key is one the re-load's key rule refuses (see Embedded
 //     Source);
-//   - the module root the load recorded no longer resolves as a host path;
+//   - the module root the load recorded, or a file entry's directory where it
+//     recorded none, no longer resolves as a host path;
 //   - any other failure, which is a generator bug: emission meets a state it
 //     cannot write, such as an unresolved reference, alias or target, a kind
 //     it does not handle or whose constraint it does not carry, or a name with
@@ -392,11 +396,14 @@
 //
 // # Dependencies
 //
-//	schema/gogen  ──imports──▶  schema, location, internal/ident, internal/source
+//	schema/gogen  ──imports──▶  schema, location, internal/hostpath, internal/ident,
+//	                            internal/source
 //
-// gogen imports two core internal packages: internal/ident, for the
-// identifier-casing transform that turns schema names into Go identifiers, and
-// internal/source, for the rule that cleans an embedded source key.
+// gogen imports three core internal packages: internal/ident, for the
+// identifier-casing transform that turns schema names into Go identifiers,
+// internal/source, for the rule that cleans an embedded source key, and
+// internal/hostpath, for the directory above a host path when a load with no
+// root keys its sources.
 // It does not import instance and, unlike neo4j, imports neither graph
 // nor diag. The
 // generated output depends only on the standard library, importing at most

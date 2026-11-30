@@ -1,0 +1,9 @@
+schema "s"
+
+type T {
+	id String primary
+	c Enum[
+		"a",
+		"b", // x
+	] // nb 
+}

@@ -154,7 +154,7 @@ To resume a persisted batch on a later run, seed the graph from a loaded snapsho
 
 ### Build Instances Programmatically
 
-`instance.BuilderFor` returns a builder bound to a schema type that constructs `RawInstance` values while enforcing schema shape — unknown properties, unknown relations, edge shapes it cannot build (a composition, an association with edge properties, a target key of the wrong arity), and cardinality mismatches surface from `Build()` with the offending call site's file:line:
+`instance.BuilderFor` returns a builder bound to a schema type that constructs `RawInstance` values while enforcing schema shape — unknown properties, unknown relations, edge shapes it cannot build (a composition, an edge property the association does not declare, an empty target key, a target type that is missing or has no primary key, a target key of the wrong arity), and cardinality mismatches surface from `Build()` with the offending call site's file:line:
 
 ```go
 b, err := instance.BuilderFor(s, "Car")
@@ -200,7 +200,7 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 
 ### Entry Point Pattern
 
-Every call that can fail returns `(T, error)`, or an `error` alone when it has no value. `schema.FindModuleRoot` and `location.ResolveSourcePath` return two values before their error, and a call where the caller needs no reason, such as `Validator.PrimaryKeyOf`, returns `false` as its last value. `snapshot.ScanDir` yields an error only when the scan stops, and holds a file's own failure in `ScanEntry.Err`:
+Every call that can fail returns `(T, error)`, or an `error` alone when it has no value. `location.ResolveSourcePath` returns two values before its error, and a call where the caller needs no reason, such as `Validator.PrimaryKeyOf`, returns `false` as its last value. `snapshot.ScanDir` yields an error only when the scan stops, and holds a file's own failure in `ScanEntry.Err`:
 
 - A call that judges its input returns its Fatal and Error issues as one `*diag.ResultError`; others, such as `markdown.Marshal` and `neo4j.CoerceParams`, return a plain error, and each call's doc names what it returns. Read a `*diag.ResultError` with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, diag.E_IMPORT_CYCLE)`.
 - A Warning, Info or Hint is never in the error. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option, as `go/types` takes each error through `Config.Error`.
@@ -369,8 +369,9 @@ A command writes the diagnostics it prints to **stderr**, at every severity,
 and stdout holds a command's own output. One report differs:
 `yammm snapshot info --dir` states each file's result in its stdout report —
 in text the file's first error or first warning, under `--json` its
-diagnostics — and prints on stderr the diagnostics of the directory read
-alone. A command that succeeds prints nothing but its own output and its
+diagnostics — and prints on stderr the diagnostics of the directory read,
+never an entry's. Under `--json`, a scan that fails on an entry also adds one
+`E_COMMAND_FAILED` to the stderr document, stating how many entries failed. A command that succeeds prints nothing but its own output and its
 diagnostics, so `yammm snapshot save` and `yammm snapshot update-metadata` print
 nothing else.
 `yammm validate` exits `0` for a schema that draws warnings and no error, so

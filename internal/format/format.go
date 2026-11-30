@@ -89,15 +89,16 @@ func rewrite(ls []line) string {
 	return finalizeFormattedText(joinLines(ls))
 }
 
-// recordsAfterWrap returns the lines phase 4 reads. Phase 3 builds lines from
-// pieces of others and has no record for them, so when it changed the text the
-// record is the lexer's; when it did not, the lines it was given keep theirs.
+// recordsAfterWrap returns the lines phase 4 reads: records of the text it is
+// given. Phase 3 builds lines from pieces of others and has no record for
+// them, so when it changed the text the records are built from that text;
+// when it did not, the lines it was given keep theirs.
 func recordsAfterWrap(before, after []line) []line {
 	text := joinLines(after)
 	if text == joinLines(before) {
 		return before
 	}
-	return classifyLexed(text)
+	return recordLines(text)
 }
 
 // tokenStream is [Source] over text, with phases 2 to 5 as a parameter, so the
@@ -134,11 +135,22 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 
 	ranges := invariantExpressionRanges(file)
 	starts := lineStarts(file)
+	parents := extendsKeywords(file, allTokens)
+	headWords := typeHeadWords(file, allTokens)
 
-	e := newEmitter()
+	enumWords := enumStarts(file)
+	e := newEmitter(memberStarts(file, allTokens), enumWords, parents)
 	var pendingWS strings.Builder
 	indentLevel := 0
-	var prev *parse.Token
+	// An Enum type's values inside "[" and "]", and every line after "extends"
+	// up to the body's "{", stand one level deeper, as phase 3 writes a list
+	// wrapped, so a formatted file passes phases 1 and 3 unchanged. brackets
+	// holds the "[" open at this point, true for an Enum's.
+	var brackets []bool
+	listDepth := 0
+	inParents := false
+	// prev is the last token written; prevCode the last one that is no comment.
+	var prev, prevCode *parse.Token
 	prevInExpr := false
 	// Annotation-head tracking. prevAtSigil marks that the previous non-hidden
 	// token was @ / @@ (so the current token is the annotation name), and
@@ -193,11 +205,24 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 			e.writeToken(tok)
 			e.inExpr = false
 			prev = tok
+			if !isCommentToken(tok.Kind) {
+				prevCode = tok
+			}
 			prevInExpr = true
 			continue
 		}
 
-		sep := declarationSeparator(prev, tok, pendingStr, indentLevel, false)
+		if tok.Kind == kindLBRACE {
+			inParents = false
+		}
+		listIndent := listDepth
+		if inParents {
+			listIndent++
+		}
+		if tok.Kind == kindRBRACK && len(brackets) > 0 && brackets[len(brackets)-1] {
+			listIndent--
+		}
+		sep := declarationSeparator(prev, tok, pendingStr, indentLevel+listIndent, false)
 		// Every declaration and every member begins a line. Phase 2 inserts a
 		// blank after the schema header's line and the last import's, and phase 4
 		// aligns one member a line, so two on one line move on a second pass or
@@ -214,14 +239,40 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 		if prevAnnotationName && tok.Kind == kindLPAR {
 			sep = ""
 		}
+		// A line break between "Enum" and its "[", or inside a type's head up to
+		// "extends", says nothing, and phase 3 reads each list from the line its
+		// keyword stands on. A comment between them keeps its line.
+		if prev != nil && !isCommentToken(prev.Kind) && strings.Contains(sep, "\n") {
+			switch {
+			case tok.Kind == kindLBRACK && enumWords[prev.Start]:
+				sep = ""
+			case parents[tok.Start], headWords[tok.Start]:
+				sep = " "
+			}
+		}
 		pendingWS.Reset()
 		e.write(sep, chunkPlain)
 		e.writeToken(tok)
+		if parents[tok.Start] {
+			inParents = true
+		}
 
-		if tok.Kind == kindLBRACE {
+		switch {
+		case tok.Kind == kindLBRACE:
 			indentLevel++
-		} else if tok.Kind == kindRBRACE && indentLevel > 0 {
+		case tok.Kind == kindRBRACE && indentLevel > 0:
 			indentLevel--
+		case tok.Kind == kindLBRACK:
+			enum := prevCode != nil && enumWords[prevCode.Start]
+			brackets = append(brackets, enum)
+			if enum {
+				listDepth++
+			}
+		case tok.Kind == kindRBRACK && len(brackets) > 0:
+			if brackets[len(brackets)-1] {
+				listDepth--
+			}
+			brackets = brackets[:len(brackets)-1]
 		}
 
 		// The non-hidden token immediately after @ / @@ is always the annotation
@@ -229,6 +280,9 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 		prevAnnotationName = prevAtSigil
 		prevAtSigil = tok.Kind == kindAT || tok.Kind == kindATAT
 		prev = tok
+		if !isCommentToken(tok.Kind) {
+			prevCode = tok
+		}
 		prevInExpr = false
 	}
 
@@ -269,6 +323,45 @@ func lineStarts(file *parse.File) map[int]bool {
 		}
 	}
 	return starts
+}
+
+// extendsKeywords returns the offset of each extends clause's "extends": the
+// last code token before the clause's first parent.
+func extendsKeywords(file *parse.File, tokens []parse.Token) map[int]bool {
+	out := map[int]bool{}
+	for _, t := range file.Types {
+		if len(t.Extends) == 0 {
+			continue
+		}
+		first := t.Extends[0].Span.Start.Offset
+		i, _ := slices.BinarySearchFunc(tokens, first, func(tok parse.Token, at int) int { return cmp.Compare(tok.Start, at) })
+		for i--; i >= 0; i-- {
+			if k := tokens[i].Kind; k != kindWS && !isCommentToken(k) {
+				out[tokens[i].Start] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// typeHeadWords returns the offset of each word of a type's head after its
+// first, through its name: "type" after "abstract" or "part", and the name.
+func typeHeadWords(file *parse.File, tokens []parse.Token) map[int]bool {
+	out := map[int]bool{}
+	for _, t := range file.Types {
+		first, ok := firstCodeToken(tokens, t.Span.Start.Offset)
+		if !ok {
+			continue
+		}
+		i, _ := slices.BinarySearchFunc(tokens, first, func(tok parse.Token, at int) int { return cmp.Compare(tok.Start, at) })
+		for i++; i < len(tokens) && tokens[i].Start <= t.NameSpan.Start.Offset; i++ {
+			if k := tokens[i].Kind; k != kindWS && !isCommentToken(k) {
+				out[tokens[i].Start] = true
+			}
+		}
+	}
+	return out
 }
 
 // invariantExpressionRanges returns the byte extent of every invariant
@@ -470,13 +563,38 @@ func isCommentToken(kind string) bool {
 	return kind == kindSLComment || kind == kindDocComment
 }
 
-func normalizeDocComment(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimRight(line, " \t")
-		lines[i] = normalizeIndentation(trimmed)
+// formatDocComment writes a block comment's white space canonically and
+// leaves the text [parse.DocText] returns for it as written. The indentation
+// its continuation lines share is rewritten as one block, so a comment whose
+// lines share none keeps every line's own, and a line indented past the
+// others keeps the difference.
+func formatDocComment(comment string) string {
+	l := parse.LayoutDoc(comment[len("/*") : len(comment)-len("*/")])
+	indent := normalizeIndentation(l.Indent)
+
+	var b strings.Builder
+	b.Grow(len(comment))
+	b.WriteString("/*")
+	b.WriteString(strings.Repeat("\n", l.Before))
+	b.WriteString(l.Open)
+	for i, line := range l.Lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		if i >= l.First && line != "" {
+			b.WriteString(indent)
+		}
+		b.WriteString(line)
 	}
-	return strings.Join(lines, "\n")
+	b.WriteString(strings.Repeat("\n", l.After))
+	if l.After > 0 {
+		// The closer stands on a line of its own, under its own indentation.
+		b.WriteString(normalizeIndentation(l.Close))
+	} else {
+		b.WriteString(l.Close)
+	}
+	b.WriteString("*/")
+	return b.String()
 }
 
 // writeExprWhitespace preserves an expression's own spacing, normalizing only
@@ -514,14 +632,16 @@ func (e *emitter) writeToken(tok *parse.Token) {
 	kind := chunkPlain
 	switch tok.Kind {
 	case kindDocComment:
-		text = normalizeDocComment(text)
+		text = formatDocComment(text)
 		kind = chunkComment
 	case kindSLComment:
 		kind = chunkComment
 	case kindSTRING, kindREGEXP:
 		kind = chunkLiteral
 	}
+	e.beginToken(tok)
 	e.write(text, kind)
+	e.endToken(tok)
 }
 
 func updateLineStart(lineStart bool, text string) bool {

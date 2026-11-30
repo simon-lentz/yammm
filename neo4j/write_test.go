@@ -841,7 +841,7 @@ func TestNodeQueries_RowCarriesTheKeyTheTemplateReads(t *testing.T) {
 		}
 		for _, pk := range ns.primaryKeys {
 			// The template must read exactly the entry the row writes.
-			want := "row." + batchKeyParamPrefix + pk
+			want := "row.`" + batchKeyParamPrefix + pk + "`"
 			if !strings.Contains(q.Statement, want) {
 				t.Errorf("statement does not read %q:\n%s", want, q.Statement)
 			}

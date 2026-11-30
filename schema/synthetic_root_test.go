@@ -151,9 +151,8 @@ func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
 
 // TestWithSyntheticRoot_RelativeImportResolvesByKey pins that a relative
 // import under a synthetic root resolves against the importing source's key,
-// as text: "./dep" from "main.yammm" is "dep.yammm", "../dep" from
-// "sub/main.yammm" is "dep.yammm", and one climbing above the root keeps its
-// "..".
+// as text: "./dep" from "main.yammm" is "dep.yammm", and "../dep" from
+// "sub/main.yammm" is "dep.yammm".
 func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
 	t.Parallel()
 
@@ -167,7 +166,6 @@ func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
 	}{
 		{"sibling", "main.yammm", "./dep", "dep.yammm", "embedded://app/dep.yammm"},
 		{"parent", "sub/main.yammm", "../dep", "dep.yammm", "embedded://app/dep.yammm"},
-		{"above the root", "main.yammm", "../dep", "../dep.yammm", "embedded://app/../dep.yammm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -495,13 +493,13 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 		{"module-style from a nested importer", "a/b/main.yammm", "lib/dep", "lib/dep.yammm"},
 		{"a sibling", "a/b/main.yammm", "./dep", "a/b/dep.yammm"},
 		{"a parent", "a/b/main.yammm", "../dep", "a/dep.yammm"},
-		{"above the root", "a/main.yammm", "../../dep", "../dep.yammm"},
-		{"from an importer above the root", "../x/main.yammm", "./dep", "../x/dep.yammm"},
+		{"above the root", "a/main.yammm", "../../dep", ""},
+		{"from an importer above the root", "../x/main.yammm", "./dep", ""},
 		{"cleaned", "main.yammm", "lib/./x/../dep", "lib/dep.yammm"},
 		{"a decomposed name", "main.yammm", "café/dep", "café/dep.yammm"},
 		{"a backslash", "main.yammm", `lib\dep`, ""},
 		{"a path whose last segment is a dot dot", "a/main.yammm", "./x.yammm/..", ""},
-		{"an importer key the loader cleans", "sub/main.yammm/", "./dep", "sub/dep.yammm"},
+		{"an importer key that names a directory", "sub/main.yammm/", "./dep", ""},
 		{"an importer key with a dot segment", "sub/./main.yammm", "../dep", "dep.yammm"},
 		{"an importer key holding a backslash", `sub\main.yammm`, "./dep", ""},
 		{"an absolute importer key", "/abs/main.yammm", "./dep", ""},
@@ -542,6 +540,67 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 			}
 			if id := slices.Collect(s.Imports())[0].ResolvedSourceID().String(); id != root+"/"+tc.want {
 				t.Errorf("the loader resolved %q to %q, want %q", tc.imp, id, root+"/"+tc.want)
+			}
+		})
+	}
+}
+
+// TestWithSyntheticRoot_AnImportAboveTheRootEscapes pins the synthetic root's
+// boundary: an import whose key is absolute or climbs above the root, once
+// cleaned and in NFC as the key rule reads it, is
+// E_PATH_ESCAPE at its declaration, whatever the sources hold at that key, from
+// an importer under the root and from one above it.
+func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, tc := range []struct{ name, entry, imp, depKey string }{
+		{"from the root", "main.yammm", "../dep", "../dep.yammm"},
+		{"through a subdirectory", "a/main.yammm", "../../dep", "../dep.yammm"},
+		{"module-style, climbing by text", "main.yammm", "a/../../dep", "../dep.yammm"},
+		{"from an importer above the root", "../x/main.yammm", "./dep", "../x/dep.yammm"},
+		{"absolute", "main.yammm", "/dep", "dep.yammm"},
+		{"a drive", "main.yammm", "C:/dep", "dep.yammm"},
+		{"a drive once cleaned", "main.yammm", "./C:/dep", "dep.yammm"},
+		{"a drive once in NFC", "main.yammm", "\u212a:/dep", "dep.yammm"},
+		{"absolute, holding a control character", "main.yammm", "/dep\x7f", "dep.yammm"},
+		{"absolute, holding a format character", "main.yammm", "/de\u200bp", "dep.yammm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + tc.imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{tc.depKey: dep, tc.entry: main}, tc.entry,
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			if !s.IsZero() {
+				t.Fatal("an import above the synthetic root loaded")
+			}
+			wantCounts(t, res, map[diag.Code]int{diag.E_PATH_ESCAPE: 1})
+			for issue := range res.Issues() {
+				if issue.Span().Start.Line != 3 || !strings.Contains(issue.Message(), "escapes the synthetic root") {
+					t.Errorf("%q at line %d, want the synthetic root's escape at the declaration, line 3", issue.Message(), issue.Span().Start.Line)
+				}
+			}
+		})
+	}
+}
+
+// TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot holds the
+// root's boundary to whole elements: "..x" is a name, not a climb, so an
+// import of a source under it loads.
+func TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, imp := range []string{"..x/dep", "./..x/dep"} {
+		t.Run(imp, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"..x/dep.yammm": dep, "main.yammm": main}, "main.yammm",
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			if s.IsZero() || res.Len() != 0 {
+				t.Fatalf("import %q drew %v; want it loaded", imp, issueCodes(res))
 			}
 		})
 	}

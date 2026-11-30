@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -28,9 +29,9 @@ import (
 func moduleRootClause(root, origin string) string {
 	switch origin {
 	case diag.ModuleRootDiscovered:
-		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+ModuleRootMarker)
+		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+moduleroot.Marker)
 	case diag.ModuleRootDefault:
-		return fmt.Sprintf("module root %s, defaulted to the entry schema's directory; a %s in an ancestor directory would widen resolution", root, ModuleRootMarker)
+		return fmt.Sprintf("module root %s, defaulted to the entry schema's directory; a %s in an ancestor directory would widen resolution", root, moduleroot.Marker)
 	case diag.ModuleRootExplicit:
 		return fmt.Sprintf("module root %s, given explicitly", root)
 	case diag.ModuleRootSynthetic:
@@ -60,24 +61,37 @@ func resolutionIssue(code diag.Code, root, origin, message string, imp *importDe
 		WithDetail(diag.DetailKeyModuleRoot, root).
 		WithDetail(diag.DetailKeyModuleRootOrigin, origin)
 	if imp != nil {
-		b = b.WithSpan(imp.Span).
-			WithDetail(diag.DetailKeyImportPath, imp.Path).
-			WithDetail(diag.DetailKeyAlias, imp.Alias)
+		b = declarationDetails(b, imp)
 	}
 	return b.Build()
 }
 
-// importResolveIssue builds E_IMPORT_RESOLVE: an import path that does not
-// resolve to a readable schema.
+// declarationDetails places b at imp's declaration with its path, and with its
+// alias when it declares one: a path that names no file derives none.
+func declarationDetails(b *diag.IssueBuilder, imp *importDecl) *diag.IssueBuilder {
+	b = b.WithSpan(imp.Span).WithDetail(diag.DetailKeyImportPath, imp.Path)
+	if !imp.unnamed() {
+		b = b.WithDetail(diag.DetailKeyAlias, imp.Alias)
+	}
+	return b
+}
+
+// importResolveIssue builds E_IMPORT_RESOLVE: an import path that names no
+// file the load can find.
 func importResolveIssue(root, origin, message string, imp *importDecl) diag.Issue {
 	return resolutionIssue(diag.E_IMPORT_RESOLVE, root, origin, message, imp)
 }
 
 // pathEscapeIssue builds E_PATH_ESCAPE: an import path that resolves outside
-// the module root, refused at the kernel level by the sandbox.
+// the root, refused by the sandbox under a module root on disk and on its text
+// under a root that is not on disk or a synthetic root.
 func pathEscapeIssue(root, origin string, imp *importDecl) diag.Issue {
+	which := "module root"
+	if origin == diag.ModuleRootSynthetic {
+		which = "synthetic root"
+	}
 	return resolutionIssue(diag.E_PATH_ESCAPE, root, origin,
-		fmt.Sprintf("import %q escapes module root", imp.Path), imp)
+		fmt.Sprintf("import %q escapes the %s", imp.Path, which), imp)
 }
 
 // importCycleIssue builds E_IMPORT_CYCLE on imp, the declaration that closes a

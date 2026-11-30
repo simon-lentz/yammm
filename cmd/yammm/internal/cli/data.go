@@ -30,7 +30,8 @@ import (
 // The error return captures the failures that stop a read: a path that names no
 // file, one that cannot be read, or one the identity cannot be derived for. The
 // diag.Result carries the parse's diagnostics. The caller refuses an empty path
-// or one that is not valid UTF-8 first ([CheckSourceOperand], exit 2), so every
+// or one that is not valid UTF-8, its ".." elements taken on the text, first
+// ([CheckSourceOperand], exit 2), so every
 // error this returns is a path the filesystem answered, and exits 3.
 func LoadAndParseJSON(ctx context.Context, path string) (map[string]jsondata.Batch, diag.Result, error) {
 	data, err := ReadFile(path)
@@ -39,7 +40,7 @@ func LoadAndParseJSON(ctx context.Context, path string) (map[string]jsondata.Bat
 	}
 	sourceID, err := location.SourceIDFromPath(path)
 	if err != nil {
-		return nil, diag.Result{}, fmt.Errorf("resolve data file %q: %w", path, err)
+		return nil, diag.Result{}, fmt.Errorf("resolve data file: %w", err)
 	}
 	parsed, result := jsondata.Parse(ctx, sourceID, data)
 	return parsed, result, nil
@@ -147,8 +148,11 @@ func (d Validated) Valids() []instance.ValidInstance {
 
 // BuildGraph adds the document's valid instances to base, or to a new graph
 // when base is nil, runs the graph-level checks, and returns the graph with a
-// verdict about the document (see [documentVerdict]).
-func BuildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc Validated) (*graph.Graph, diag.Result) {
+// verdict about the document (see [documentVerdict]). read is what reading the
+// document drew: after an E_DATA_PARSE no target is reported missing, since
+// the fault stopped the read or refused an element, which may be the target's
+// instance.
+func BuildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc Validated, read diag.Result) (*graph.Graph, diag.Result) {
 	g := base
 	if g == nil {
 		g = graph.New(s)
@@ -167,6 +171,9 @@ func BuildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc Val
 	if ctx.Err() == nil && (refusals || len(valids) < doc.rootCount()) {
 		dv = documentVerdict(s, g, base != nil, doc, added)
 		check = dv.explain(check)
+	}
+	if read.HasCode(diag.E_DATA_PARSE) {
+		check = withoutMissingTargets(check)
 	}
 	for _, valid := range valids {
 		if !dv.renamed[valid] {

@@ -12,7 +12,7 @@ import (
 // long comment line could be wrapped as if it were a declaration.
 
 // The consumer's reproduction: the second comment line is padded to the
-// member column, and `fmt --check` then calls the result formatted.
+// member column, and `fmt -l` then calls the result formatted.
 const docCommentContinuation = `schema "t"
 
 type T {
@@ -160,9 +160,9 @@ func TestClassifyText(t *testing.T) {
 		lineContent, // id String // trailing
 		lineBlank,   // the empty tail after the final newline
 	}
-	got := classifyLexed(text)
+	got := recordLines(text)
 	if len(got) != len(want) {
-		t.Fatalf("classifyLexed returned %d lines, want %d", len(got), len(want))
+		t.Fatalf("recordLines returned %d lines, want %d", len(got), len(want))
 	}
 	for i, ln := range got {
 		if ln.class != want[i] {
@@ -170,6 +170,6 @@ func TestClassifyText(t *testing.T) {
 		}
 	}
 	if joined := joinLines(got); joined != text {
-		t.Errorf("joinLines(classifyLexed(text)) != text:\n got %q\nwant %q", joined, text)
+		t.Errorf("joinLines(recordLines(text)) != text:\n got %q\nwant %q", joined, text)
 	}
 }

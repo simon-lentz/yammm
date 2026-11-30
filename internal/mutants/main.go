@@ -23,11 +23,24 @@
 //     TMPDIR's last component "T" spelled "t", the same directory only on a
 //     volume that folds case; a host without one records NOFOLD.
 //   - pkgs, optional: the packages to judge by, as go test takes them, each
-//     word matching a package of the checkout. Without it the set is the
-//     package in the file's directory, every tracked package whose code or
-//     tests import it, and ./docs, which holds the documentation's own tests;
-//     a file in a directory that holds no tracked package, as a file a package
-//     embeds from below it, needs pkgs. ./diag's TestModuleCitesRegisteredCodes
+//     word matching a package of the checkout. Without it the set holds
+//     ./docs, which holds the documentation's own tests, and the packages
+//     whose test runs compile the file. A file a tracked package's build
+//     takes, as a source or an embedded file, is compiled by that package and
+//     by every tracked package whose go test run links it, through its code,
+//     its tests or what either imports at any depth. A file only a package's
+//     tests take, as a _test.go file, and a file no build takes in a
+//     package's directory, as a fixture its tests read, is judged by that
+//     package alone. go list -test decides what each build takes and links,
+//     once under each configuration (see below), so a package that links the
+//     file only under a build tag is a member; but a mutant is judged under
+//     one configuration, and that package's tagged tests run only when it is
+//     that tag's. A caller's GOFLAGS that a configuration's go command
+//     refuses, as -covermode=set beside -race, refuses a run that computes a
+//     set. A file outside every package's directory that no build takes
+//     needs pkgs, and a package that reaches the file only through a program
+//     a test builds and runs is no member: name it in pkgs. ./diag's
+//     TestModuleCitesRegisteredCodes
 //     judges a code a comment or a Markdown file cites, so a mutant of a
 //     citation in docs/*.md names ./diag in pkgs: the set leaves it out.
 //
@@ -87,9 +100,12 @@
 // benchmarks run before the change only for a mutant they judge, and must pass.
 //
 // A file the go command lists in its package is judged under the first
-// configuration in which a test binary of the named packages compiles it: the
-// plain build, -race, GOEXPERIMENT=jsonv2, -tags=mermaid, then
-// -tags=neo4j_integration. A file go list names for no named package and no
+// configuration in which a test binary of a named package links it, in the
+// order the plain build, -race, GOEXPERIMENT=jsonv2, -tags=mermaid, then
+// -tags=neo4j_integration; a package whose tests a build tag holds is judged
+// under that tag. When no configuration has such a binary, the file is judged
+// under the first in which the go test run builds it: go test builds a named
+// package with no test files, and the packages it imports. A file go list names for no named package and no
 // package their tests link is judged under the plain build when it is not Go
 // or the go command ignores it: its name, or a directory's on its path, is
 // testdata or begins with "." or "_", as a fixture's is. A data file only a
@@ -115,11 +131,11 @@
 //   - NOFOLD: the spelling is folded and the host has none. No log is written.
 //   - NOMATCH: the search is not in the file, or the replacement leaves the
 //     file as it was.
-//   - NOTCOMPILED: no test binary of the named packages compiles the file on
-//     this host, before or after the change, under any configuration, and the
-//     file is a Go file the go command does not ignore or a file go list
-//     names for a named package or a package their tests link.
-//     The tests cannot judge it here.
+//   - NOTCOMPILED: the go test run of the named packages compiles the file on
+//     this host in no package, before or after the change, under any
+//     configuration, and the file is a Go file the go command does not
+//     ignore or a file go list names for a named package or a package their
+//     tests link. The tests cannot judge it here.
 //   - RED: the named packages' tests do not pass before the change, or, for a
 //     mutant the tests leave SURVIVED or NOTEST under a configuration that runs
 //     benchmarks, their benchmarks do not.

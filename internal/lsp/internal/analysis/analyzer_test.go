@@ -19,6 +19,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
@@ -134,7 +135,7 @@ func TestOverlayPrecedenceOverDisk(t *testing.T) {
 	analyzer := NewAnalyzer(logger)
 
 	ctx := t.Context()
-	snapshot, err := analyzer.Analyze(ctx, diskPath, overlays, tmpDir, true)
+	snapshot, err := analyzePaths(ctx, t, analyzer, diskPath, overlays, tmpDir, true)
 	require.NoError(t, err, "Analyze() error")
 	require.NotNil(t, snapshot, "Analyze() returned nil snapshot")
 
@@ -200,7 +201,7 @@ func TestOverlayWithSymlinkPath_StillOverridesDisk(t *testing.T) {
 
 	ctx := t.Context()
 	// Use symlink path as entry too (matches how workspace would call this)
-	snapshot, err := analyzer.Analyze(ctx, symlinkPath, overlays, linkDir, true)
+	snapshot, err := analyzePaths(ctx, t, analyzer, symlinkPath, overlays, linkDir, true)
 	require.NoError(t, err, "Analyze() error")
 	require.NotNil(t, snapshot, "Analyze() returned nil snapshot")
 
@@ -247,7 +248,7 @@ func TestSources_PopulatesSourceRegistry(t *testing.T) {
 	analyzer := NewAnalyzer(logger)
 
 	ctx := t.Context()
-	snapshot, err := analyzer.Analyze(ctx, mainPath, overlays, tmpDir, true)
+	snapshot, err := analyzePaths(ctx, t, analyzer, mainPath, overlays, tmpDir, true)
 	require.NoError(t, err, "Analyze() error")
 	require.NotNil(t, snapshot, "Analyze() returned nil snapshot")
 	require.NotNil(t, snapshot.Sources, "snapshot.Sources is nil")
@@ -296,7 +297,7 @@ func TestSources_FailedLoadKeepsEverySourceItRead(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	analyzer := NewAnalyzer(logger)
 
-	snapshot, err := analyzer.Analyze(t.Context(), mainPath, map[string][]byte{
+	snapshot, err := analyzePaths(t.Context(), t, analyzer, mainPath, map[string][]byte{
 		mainPath: []byte(mainContent),
 	}, tmpDir, true)
 	require.NoError(t, err, "a semantic load failure is not an Analyze error")
@@ -354,7 +355,7 @@ func TestSources_DiskFallback(t *testing.T) {
 	analyzer := NewAnalyzer(logger)
 
 	ctx := t.Context()
-	snapshot, err := analyzer.Analyze(ctx, mainPath, overlays, tmpDir, true)
+	snapshot, err := analyzePaths(ctx, t, analyzer, mainPath, overlays, tmpDir, true)
 	require.NoError(t, err, "Analyze() error")
 	require.NotNil(t, snapshot, "Analyze() returned nil snapshot")
 
@@ -384,58 +385,10 @@ func TestSources_DiskFallback(t *testing.T) {
 	// The resolved parent should be "Helper" from the utils schema
 	assert.Equal(t, "Helper", supers[0].Name(), "Parent type name")
 
-	// ImportedPaths holds each import's identity: the on-disk spelling,
-	// '/'-separated on every host.
-	utilsIdentity := spelledSourceID(t, utilsPath).String()
-	assert.True(t, slices.Contains(snapshot.ImportedPaths, utilsIdentity),
-		"ImportedPaths should include %s; got %v", utilsIdentity, snapshot.ImportedPaths)
-}
-
-func TestHasURIScheme_FileURI(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		input string
-		want  bool
-	}{
-		// URIs with schemes - should return true
-		{"file:///path/to/file.yammm", true},
-		{"file:///C:/path/file.yammm", true},
-		{"http://example.com/path", true},
-		{"https://example.com/path", true},
-
-		// Long schemes - RFC3986 compliant, should return true
-		{"custom-scheme://host/path", true},
-		{"verylongscheme://host", true},
-
-		// Filesystem paths - should return false
-		{"/path/to/file.yammm", false},
-		{"/Users/test/project/schema.yammm", false},
-		{"C:\\path\\to\\file.yammm", false},
-		{"./relative/path.yammm", false},
-		{"../parent/path.yammm", false},
-		{"file.yammm", false},
-
-		// Edge cases
-		{"", false},
-		{"://noscheme", false},               // No scheme before ://
-		{"/path/with/colon://inside", false}, // Contains :// but scheme has invalid chars
-		{"a]://short", false},                // Invalid char ']' in scheme per RFC3986
-		{"x://h", true},                      // Minimal valid URI
-		{"ab://host", true},                  // Short scheme
-		{"a+b://host", true},                 // RFC3986 allows + in scheme
-		{"a-b://host", true},                 // RFC3986 allows - in scheme
-		{"a.b://host", true},                 // RFC3986 allows . in scheme
-		{"1st://host", false},                // RFC3986 requires scheme to start with ALPHA
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			t.Parallel()
-			got := lsputil.HasURIScheme(tt.input)
-			assert.Equal(t, tt.want, got, "lsputil.HasURIScheme(%q)", tt.input)
-		})
-	}
+	// Imports holds each import's identity: the on-disk spelling.
+	utilsIdentity := spelledSourceID(t, utilsPath)
+	assert.True(t, slices.Contains(snapshot.Imports, utilsIdentity),
+		"Imports should include %s; got %v", utilsIdentity, snapshot.Imports)
 }
 
 func TestAnalyzer_MultiOpenDocs_CorrectEntrySelection(t *testing.T) {
@@ -480,7 +433,7 @@ type TypeB {
 	ctx := t.Context()
 
 	// Analyze requesting b_main.yammm as entry (even though a_types is lexicographically first)
-	snapshot, err := analyzer.Analyze(ctx, bPath, overlays, tmpDir, true)
+	snapshot, err := analyzePaths(ctx, t, analyzer, bPath, overlays, tmpDir, true)
 	require.NoError(t, err, "Analyze() error")
 	require.NotNil(t, snapshot, "Analyze() returned nil snapshot")
 
@@ -506,7 +459,7 @@ func TestAnalyze_PartialSnapshotOnLoadError(t *testing.T) {
 		"/test/entry.yammm": []byte("schema \"test\"\nimport \"missing.yammm\"\ntype Foo {\n}\n"),
 	}
 
-	snapshot, err := analyzer.Analyze(t.Context(), "/test/entry.yammm", overlays, "", true)
+	snapshot, err := analyzePaths(t.Context(), t, analyzer, "/test/entry.yammm", overlays, "", true)
 	// Should get both a snapshot (with diagnostics) and an error
 	assert.NotNil(t, snapshot, "partial snapshot should be returned on load error")
 	if snapshot != nil {
@@ -517,62 +470,47 @@ func TestAnalyze_PartialSnapshotOnLoadError(t *testing.T) {
 	_ = err
 }
 
-func TestConvertRelatedInfo_URIEncodingWithSpaces(t *testing.T) {
-	// Tests that paths with spaces in RelatedInformation are properly
-	// percent-encoded when converted to file:// URIs.
+// A diagnostic in an import no document holds goes out under the URI written
+// from its file's host path, percent-encoded.
+func TestConvertDiagnostics_AClosedImportIsNamedByItsFilesURI(t *testing.T) {
 	t.Parallel()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dep := filepath.Join(dir, "my dep.yammm")
+	require.NoError(t, os.WriteFile(dep, []byte("schema \"dep\"\n\ntype T {\n\tid String primary\n\tx Missing\n}\n"), 0o600))
+	entry := filepath.Join(dir, "main.yammm")
+	text := []byte("schema \"main\"\n\nimport \"./my dep\" as d\n\ntype U extends d.T {\n}\n")
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	analyzer := NewAnalyzer(logger)
-
-	tests := []struct {
-		name string
-		// path is slash-separated and uriPath is the same path escaped for a URI;
-		// yammmtest.HostAbs and yammmtest.FileURI put both on this host's volume.
-		path    string
-		uriPath string
-	}{
-		{
-			name:    "path with spaces",
-			path:    "/path/with spaces/file.yammm",
-			uriPath: "/path/with%20spaces/file.yammm",
-		},
-		{
-			name:    "path with multiple spaces",
-			path:    "/my projects/my file.yammm",
-			uriPath: "/my%20projects/my%20file.yammm",
-		},
-		{
-			name:    "path without spaces",
-			path:    "/normal/path/file.yammm",
-			uriPath: "/normal/path/file.yammm",
-		},
+	snapshot, _ := analyzePaths(t.Context(), t, NewAnalyzer(nil), entry, map[string][]byte{entry: text}, dir, true)
+	require.NotNil(t, snapshot)
+	want := lsputil.PathToURI(dep)
+	require.Contains(t, want, "my%20dep.yammm")
+	var uris []string
+	for _, d := range snapshot.LSPDiagnostics {
+		uris = append(uris, d.URI)
 	}
+	assert.Contains(t, uris, want)
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+// An issue in a source with neither an open document nor a file is the
+// entry's, at 0:0, and a related location there is left out: an identity's
+// text is never written as a URI.
+func TestConvertDiagnostics_AnIssueInASourceWithNoURIIsTheEntrys(t *testing.T) {
+	t.Parallel()
+	nowhere, err := location.NewSourceID("test:/a.yammm")
+	require.NoError(t, err)
+	span := location.Span{Source: nowhere, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 2}}
+	collector := diag.NewCollector(diag.NoLimit)
+	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "collides").
+		WithSpan(span).WithRelated(diag.RelatedInfo{Span: span, Message: "there"}).Build())
 
-			sourceID, err := location.SourceIDFromPath(yammmtest.HostAbs(tt.path))
-			if err != nil {
-				t.Fatalf("SourceIDFromPath(%q): %v", yammmtest.HostAbs(tt.path), err)
-			}
-
-			related := []diag.RelatedInfo{
-				{
-					Span:    location.Span{Source: sourceID, Start: location.Position{Line: 6, Column: 1}, End: location.Position{Line: 6, Column: 1}},
-					Message: "related info message",
-				},
-			}
-
-			result := analyzer.ConvertRelatedInfo(related, nil)
-
-			require.Len(t, result, 1, "expected 1 related info")
-
-			gotURI := result[0].Location.URI
-			assert.Equal(t, yammmtest.FileURI(tt.uriPath), gotURI)
-		})
-	}
+	entry := Document{URI: "file:///client/entry.yammm"}
+	snapshot, _ := NewAnalyzer(nil).SnapshotForResult(entry, []Document{entry}, collector.Result())
+	require.Len(t, snapshot.LSPDiagnostics, 1)
+	got := snapshot.LSPDiagnostics[0]
+	assert.Equal(t, entry.URI, got.URI)
+	assert.Equal(t, protocol.Range{}, got.Diagnostic.Range)
+	assert.Empty(t, got.Diagnostic.RelatedInformation)
 }
 
 // spelledSourceID returns the identity of path's on-disk spelling, which
@@ -593,4 +531,36 @@ func spelledSourceID(t *testing.T, path string) location.SourceID {
 func hasSource(texts *lsputil.Texts, id location.SourceID) bool {
 	_, ok := texts.ContentBySource(id)
 	return ok
+}
+
+// A related location is published under its own source's URI, whether or not
+// the issue has a place, and a related location in a source with no URI is
+// dropped.
+func TestConvertDiagnostics_ARelatedLocationKeepsItsOwnPlace(t *testing.T) {
+	t.Parallel()
+	entryID, err := location.NewSourceID("test:/entry.yammm")
+	require.NoError(t, err)
+	nowhere, err := location.NewSourceID("test:/nowhere.yammm")
+	require.NoError(t, err)
+	inEntry := location.Span{Source: entryID, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 2}}
+	inNowhere := location.Span{Source: nowhere, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 2}}
+	collector := diag.NewCollector(diag.NoLimit)
+	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "placed, related nowhere").
+		WithSpan(inEntry).WithRelated(diag.RelatedInfo{Span: inNowhere, Message: "there"}).Build())
+	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "no place, related in the entry").
+		WithRelated(diag.RelatedInfo{Span: inEntry, Message: "here"}).Build())
+
+	entry := Document{URI: "file:///client/entry.yammm", ID: entryID, Key: "/client/entry.yammm"}
+	snapshot, _ := NewAnalyzer(nil).SnapshotForResult(entry, []Document{entry}, collector.Result())
+	require.Len(t, snapshot.LSPDiagnostics, 2)
+	for _, d := range snapshot.LSPDiagnostics {
+		switch d.Diagnostic.Message {
+		case "placed, related nowhere":
+			assert.Empty(t, d.Diagnostic.RelatedInformation, "a related location in a source with no URI")
+		case "no place, related in the entry":
+			require.Len(t, d.Diagnostic.RelatedInformation, 1)
+			assert.Equal(t, entry.URI, d.Diagnostic.RelatedInformation[0].Location.URI)
+			assert.Equal(t, "here", d.Diagnostic.RelatedInformation[0].Message)
+		}
+	}
 }

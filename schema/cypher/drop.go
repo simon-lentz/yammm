@@ -1,12 +1,11 @@
 package cypher
 
-import "strings"
+import "github.com/simon-lentz/yammm/internal/mapping"
 
 // DropConstraintStatement returns the Cypher that removes the constraint named
-// name, which introspection or a diff result reports. The name is always
-// backtick-quoted, a backtick in it doubled, so a name a person or another tool
-// chose cannot alter the statement's shape, and a reserved word or a name
-// [IsIdentifier] refuses is dropped like any other.
+// name, which introspection or a diff result reports. The name is quoted by
+// [QuoteIdentifier], so a name a person or another tool chose cannot alter the
+// statement's shape or name another object.
 //
 // The caller owns the choice of verb: a
 // [github.com/simon-lentz/yammm/neo4j.Blockers] lists constraints and
@@ -34,11 +33,5 @@ func (i Index) DropStatement() string {
 }
 
 func dropStatement(kind, name string) string {
-	return "DROP " + kind + " " + quoteIdentifier(name) + " IF EXISTS"
-}
-
-// quoteIdentifier backtick-quotes a name for use in Cypher, doubling any
-// backtick it contains so the quoting cannot be escaped from.
-func quoteIdentifier(name string) string {
-	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+	return "DROP " + kind + " " + mapping.QuoteIdentifier(name) + " IF EXISTS"
 }

@@ -1,6 +1,6 @@
 // Package definition provides pure definition-resolution logic for the LSP server.
-// Functions here convert symbols and references to LSP Locations without
-// depending on server state; they receive a URI-mapping function as a parameter.
+// Functions here convert symbols and references to LSP Locations from an
+// analysis alone, under the URI [analysis.Snapshot.SourceURI] gives.
 package definition
 
 import (
@@ -13,21 +13,20 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// SymbolToLocation converts a Symbol to an LSP Location using proper position conversion.
-// mapURI maps a source path to the client's document URI (important for symlink scenarios).
-func SymbolToLocation(
-	sources *lsputil.Texts,
-	sym *symbols.Symbol,
-	mapURI func(string) string,
-) *protocol.Location {
+// SymbolToLocation converts a Symbol to an LSP Location using proper position
+// conversion. A symbol in a source with no URI has no location.
+func SymbolToLocation(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
 	if sym == nil || sym.Range.IsZero() {
 		return nil
 	}
 
-	uri := mapURI(sym.SourceID.String())
+	uri, ok := snapshot.SourceURI(sym.SourceID)
+	if !ok {
+		return nil
+	}
 
 	// Use proper UTF-16 conversion for the range
-	start, end, ok := lsputil.SpanToLSPRange(sources, sym.Selection)
+	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, sym.Selection)
 	if !ok {
 		// Fallback to naive conversion if span conversion fails
 		return &protocol.Location{
@@ -60,14 +59,13 @@ func ResolveReference(
 	snapshot *analysis.Snapshot,
 	ref *symbols.ReferenceSymbol,
 	fromSourceID location.SourceID,
-	mapURI func(string) string,
 ) *protocol.Location {
 	targetSym := snapshot.ResolveTypeReference(ref, fromSourceID)
 	if targetSym == nil {
 		return nil
 	}
 
-	return SymbolToLocation(snapshot.Sources, targetSym, mapURI)
+	return SymbolToLocation(snapshot, targetSym)
 }
 
 // ResolveSymbol handles definition requests on symbol declarations.
@@ -77,29 +75,27 @@ func ResolveReference(
 func ResolveSymbol(
 	snapshot *analysis.Snapshot,
 	sym *symbols.Symbol,
-	mapURI func(string) string,
 ) *protocol.Location {
 	switch sym.Kind {
 	case symbols.SymbolImport:
-		return resolveImport(snapshot, sym, mapURI)
+		return resolveImport(snapshot, sym)
 	default:
-		return SymbolToLocation(snapshot.Sources, sym, mapURI)
+		return SymbolToLocation(snapshot, sym)
 	}
 }
 
 // resolveImport navigates to the imported schema's declaration.
-func resolveImport(
-	snapshot *analysis.Snapshot,
-	sym *symbols.Symbol,
-	mapURI func(string) string,
-) *protocol.Location {
+func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
 	imp, ok := sym.Data.(schema.Import)
 	if !ok {
 		return nil
 	}
 
 	importedSchema := imp.Schema()
-	uri := mapURI(importedSchema.SourceID().String())
+	uri, ok := snapshot.SourceURI(importedSchema.SourceID())
+	if !ok {
+		return nil
+	}
 	schemaSpan := importedSchema.Span()
 
 	// Try proper conversion if sources are available

@@ -1,16 +1,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -41,7 +48,7 @@ merged file's own created_at forward.`,
 
 func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	outputPath, _ := cmd.Flags().GetString("output")
-	metadataRaw, _ := cmd.Flags().GetStringArray("metadata")
+	metadataRaw := stringArrayFlag(cmd, "metadata")
 	timestamp, _ := cmd.Flags().GetBool("timestamp")
 	indent, _ := cmd.Flags().GetBool("indent")
 	intoPath, _ := cmd.Flags().GetString("into")
@@ -50,6 +57,9 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	// as absent: -o "" with --into would otherwise overwrite the --into file.
 	if cmd.Flags().Changed("output") {
 		if err := cli.CheckOperand("output file", outputPath); err != nil {
+			return err
+		}
+		if err := cli.CheckOutput(outputPath, sink.Format()); err != nil {
 			return err
 		}
 	}
@@ -96,8 +106,11 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	var g *graph.Graph
 	var imported *snapshot.Header
 	if intoPath != "" {
+		if err := cli.CheckRewrite(outputPath, intoPath); err != nil {
+			return cli.Runtime(err)
+		}
 		snap, header, loadErr := cli.LoadSnapshotFile(cmd.Context(), intoPath, s)
-		if err := sink.AddSnapshot(loadErr); err != nil {
+		if err := sink.AddSnapshotRead(intoPath, loadErr); err != nil {
 			return err
 		}
 		g = graph.NewFromSnapshot(snap)
@@ -143,13 +156,16 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	}
 
 	// Raised only once the file exists: the code states that a snapshot was
-	// written where a reader that discovers snapshots by extension will not find it.
-	if !strings.HasSuffix(outputPath, ".ys") {
+	// written where a reader that discovers snapshots by extension will not find
+	// it. A scan follows a link it finds, so either the host path, which reads
+	// "out.ys/x/.." as out.ys, or the file its links reach is found.
+	// The warning is placed in the file written, as a snapshot read's issues
+	// are, so one run names one file one way in text and in JSON.
+	if !foundByExtension(outputPath) {
 		c := diag.NewCollector(diag.NoLimit)
 		c.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION,
-			fmt.Sprintf("output path %q does not use the .ys extension", outputPath)).
-			WithPath(outputPath, "").Build())
-		sink.Add(c.Result())
+			fmt.Sprintf("output path %q reaches no file a scan for .ys files finds", outputPath)).Build())
+		sink.Add(cli.PlaceIn(outputPath, c.Result()))
 	}
 	return nil
 }
@@ -166,22 +182,85 @@ func mergeMetadata(imported *snapshot.Header, flags map[string]string) map[strin
 	return merged
 }
 
+// stringArrayFlag returns the values a repeatable flag was given, each as
+// typed. pflag's GetStringArray reads them back through their CSV form, which
+// drops a lone empty value and turns a CR LF inside one into LF.
+func stringArrayFlag(cmd *cobra.Command, name string) []string {
+	return cmd.Flags().Lookup(name).Value.(pflag.SliceValue).GetSlice()
+}
+
 // parseMetadata parses key=value metadata pairs from --metadata flag values.
-// Returns an empty (non-nil) map when raw is empty.
+// Returns an empty (non-nil) map when raw is empty. A pair whose key or value
+// is not valid UTF-8 is a usage error, judged before any read, though
+// [snapshot.Marshal] would refuse it after the load.
 func parseMetadata(raw []string) (map[string]string, error) {
 	m := make(map[string]string, len(raw))
-	if len(raw) == 0 {
-		return m, nil
-	}
 	for _, kv := range raw {
 		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
+		switch {
+		case !ok:
 			return nil, cli.Usagef("invalid metadata %q: expected key=value format", kv)
-		}
-		if k == "" {
+		case k == "":
 			return nil, cli.Usagef("invalid metadata %q: key must not be empty", kv)
+		case !utf8.ValidString(k):
+			return nil, cli.Usagef("invalid metadata %q: key is not valid UTF-8", kv)
+		case !utf8.ValidString(v):
+			return nil, cli.Usagef("invalid metadata %q: value is not valid UTF-8", kv)
 		}
 		m[k] = v
 	}
 	return m, nil
+}
+
+// foundByExtension reports whether a scan for .ys files can find what a write
+// to path wrote: a name the write passes through, the path or a link it
+// follows, ends in .ys and is an entry [snapshot.ScanDir] admits. A write that
+// ends at one of the writer's own descriptor paths wrote the writer's stream,
+// which a scan in another process cannot reach, so it is never found; another
+// process's procfs entry is a link the kernel follows to the file that process
+// holds, so the name it reads is judged too. A path it cannot resolve or stat
+// is reported found, so no warning rests on a guess.
+func foundByExtension(path string) bool {
+	names, own, err := cli.WrittenNames(path)
+	if err != nil {
+		return true
+	}
+	if own {
+		return false
+	}
+	last := names[len(names)-1]
+	// A pipe's or a socket's entry reads as "pipe:" and a number, no file.
+	if hostpath.Descriptor(last) {
+		if target, err := os.Readlink(last); err == nil && filepath.IsAbs(target) {
+			names = append(names, target)
+		}
+	}
+	for _, name := range names {
+		if strings.HasSuffix(name, ".ys") && scanAdmits(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanAdmits reports whether [snapshot.ScanDir] admits the entry name names: a
+// regular file, or a link whose target is one or cannot be stat'd, in a
+// directory the process can list. A name it cannot stat is admitted, as
+// foundByExtension reports it found; a directory that refuses a listing with
+// EACCES is no guess, since a scan of it fails.
+func scanAdmits(name string) bool {
+	if dir, err := os.Open(hostpath.Parent(name)); errors.Is(err, fs.ErrPermission) {
+		return false
+	} else if err == nil {
+		dir.Close() //nolint:gosec // opened only to learn whether it can be listed
+	}
+	info, err := os.Lstat(name)
+	switch {
+	case err != nil || info.Mode().IsRegular():
+		return true
+	case info.Mode()&fs.ModeSymlink == 0:
+		return false
+	}
+	target, err := os.Stat(name)
+	return err != nil || target.Mode().IsRegular()
 }

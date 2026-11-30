@@ -61,12 +61,12 @@ func (d *importDecl) shownPath() string {
 	return b.String()
 }
 
-// unnamed reports that the declaration has no alias: its path has no value to
-// derive one from and the source wrote none. It is still an import
-// declaration, which a context that takes no import refuses and counts, but
-// nothing can refer to it, so the completer applies no alias rule to it.
+// unnamed reports that the declaration has no alias: the source wrote none and
+// its path has no value or names no file, so none is derived. It is still an
+// import declaration, which a context that takes no import refuses and counts,
+// but nothing can refer to it, so no alias rule applies to it.
 func (d *importDecl) unnamed() bool {
-	return d.PathRefused && d.Alias == ""
+	return d.Alias == ""
 }
 
 // astTypeRef represents a reference to a type, possibly qualified by an import alias.

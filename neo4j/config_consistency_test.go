@@ -91,7 +91,7 @@ func TestConfig_LabelOptionConsistency(t *testing.T) {
 			if len(nodeQueries) != 1 {
 				t.Fatalf("expected 1 node query, got %d", len(nodeQueries))
 			}
-			if !strings.Contains(nodeQueries[0].Statement, tc.wantLabel) {
+			if !strings.Contains(nodeQueries[0].Statement, "`"+tc.wantLabel+"`") {
 				t.Errorf("MERGE statement uses wrong label: %s", nodeQueries[0].Statement)
 			}
 		})
@@ -154,7 +154,7 @@ func TestConfig_LabelConsistency(t *testing.T) {
 		// 4. MERGE label.
 		mergeFound := false
 		for _, nq := range nodeQueries {
-			if strings.Contains(nq.Statement, directLabel) {
+			if strings.Contains(nq.Statement, "`"+directLabel+"`") {
 				mergeFound = true
 				break
 			}
@@ -247,12 +247,12 @@ func TestQueries_TheConfigDecidesTheLabels(t *testing.T) {
 			t.Fatalf("%s: %d edge queries, want 1", book, len(edges))
 		}
 		all := strings.Join(written, "\n")
-		for _, want := range []string{":" + book + " ", ":" + publisher + " "} {
+		for _, want := range []string{":`" + book + "` ", ":`" + publisher + "` "} {
 			if !strings.Contains(all, want) {
 				t.Errorf("no node statement writes %q:\n%s", want, all)
 			}
 		}
-		for _, want := range []string{":" + book + " ", ":" + publisher + " "} {
+		for _, want := range []string{":`" + book + "` ", ":`" + publisher + "` "} {
 			if !strings.Contains(edges[0].Statement, want) {
 				t.Errorf("the edge statement does not match %q:\n%s", want, edges[0].Statement)
 			}

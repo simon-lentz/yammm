@@ -68,6 +68,63 @@ func benchSynthetic(n int) string {
 	return sb.String()
 }
 
+// benchWrappedEnums returns n formatted types, each with an Enum written one
+// value a line, which phase 3 lays out again.
+func benchWrappedEnums(n int) string {
+	var sb strings.Builder
+	sb.WriteString("schema \"bench\"\n\n")
+	for i := range n {
+		fmt.Fprintf(&sb, "type T%05d {\n\tid String primary\n\tstatus Enum[\n", i)
+		for v := range 12 {
+			fmt.Fprintf(&sb, "\t\t\"a_rather_long_status_value_%02d\",\n", v)
+		}
+		sb.WriteString("\t] required // the status\n}\n\n")
+	}
+	return strings.TrimSuffix(sb.String(), "\n")
+}
+
+// BenchmarkSourceWrappedEnums formats 16,000 formatted types: the time grows
+// with the file, never with its square, and a formatted file costs one parse.
+func BenchmarkSourceWrappedEnums(b *testing.B) {
+	src := benchWrappedEnums(16_000)
+	if out, err := formatText(src); err != nil || out != src {
+		b.Fatalf("the benchmark's file is not formatted (err %v)", err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := formatText(src); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkSourceWrapsLongEnums formats 4,000 types whose Enum written on one
+// line is too long, so phase 3 changes every type and phase 4 reads records
+// built by parsing phase 3's text.
+func BenchmarkSourceWrapsLongEnums(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("schema \"bench\"\n\n")
+	for i := range 4_000 {
+		fmt.Fprintf(&sb, "type T%05d {\n\tid String primary\n\tstatus Enum[", i)
+		sep := ""
+		for v := range 12 {
+			fmt.Fprintf(&sb, "%s\"a_rather_long_status_value_%02d\"", sep, v)
+			sep = ", "
+		}
+		sb.WriteString("] required // the status\n}\n\n")
+	}
+	src := sb.String()
+	if out, err := formatText(src); err != nil || out == src {
+		b.Fatalf("phase 3 leaves the benchmark's file unchanged (err %v)", err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := formatText(src); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkSourceCorpus(b *testing.B) {
 	corpus := benchCorpus(b)
 	b.ReportAllocs()

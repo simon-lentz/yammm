@@ -209,7 +209,7 @@ func TestQueries_OrderBySchemaNameThenTypeName(t *testing.T) {
 		rel, _, _ := strings.Cut(rest, "]")
 		relations = append(relations, rel)
 	}
-	if want := []string{"ALSO", "ZED", "AAA"}; !slices.Equal(relations, want) {
+	if want := []string{"`ALSO`", "`ZED`", "`AAA`"}; !slices.Equal(relations, want) {
 		t.Errorf("EdgeQueries writes relationship types %q, want %q", relations, want)
 	}
 
@@ -223,7 +223,7 @@ func TestQueries_OrderBySchemaNameThenTypeName(t *testing.T) {
 			continue
 		}
 		replaced = true
-		if !strings.Contains(q.Statement, "(:app__Line|lib__Line)") {
+		if !strings.Contains(q.Statement, "(:`app__Line`|`lib__Line`)") {
 			t.Errorf("CompositionReplace statement lists its part labels out of order:\n%s", q.Statement)
 		}
 	}

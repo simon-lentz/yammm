@@ -2,19 +2,20 @@ package format
 
 import "strings"
 
-// memberKind identifies the type of an alignable declaration member.
-type memberKind int
+// alignKind is the column an aligned line's name is padded in: a run of one
+// kind aligns, and a change of kind ends the run.
+type alignKind int
 
 const (
-	memberProperty     memberKind = iota // field_name Type [modifier]
-	memberRelationship                   // --> or *-> REL_NAME [(mult)] Target
-	memberAlias                          // type Name = TypeExpr
+	alignProperty     alignKind = iota // field_name Type [modifier], on a type or a relation
+	alignRelationship                  // --> or *-> REL_NAME [(mult)] Target
+	alignAlias                         // type Name = TypeExpr
 )
 
 // alignableLine holds the parsed structure of a single-line declaration for alignment.
 type alignableLine struct {
 	indent  string // leading whitespace (preserved as-is)
-	kind    memberKind
+	kind    alignKind
 	arrow   string // "-->" or "*->" for relationships, empty otherwise
 	name    string // the column to be padded
 	rest    string // everything after name
@@ -23,9 +24,10 @@ type alignableLine struct {
 }
 
 // alignColumns pads the name column within alignment groups to produce
-// columnar output. Groups are contiguous runs of the same member kind, broken
-// by blank lines, comment lines, non-alignable lines, or kind changes; a blank
-// or comment line passes through untouched, whatever its text looks like.
+// columnar output. Groups are contiguous runs of the same kind of declaration,
+// broken by blank lines, comment lines, non-alignable lines, or kind changes;
+// a blank or comment line passes through untouched, whatever its text looks
+// like.
 func alignColumns(ls []line) []line {
 	result := make([]line, 0, len(ls))
 	var group []alignableLine
@@ -69,17 +71,30 @@ func alignColumns(ls []line) []line {
 	return flushAlignGroup(result, group)
 }
 
-// parseAlignableLine extracts the alignable name column, reading the trailing
-// comment's position from the record rather than searching the text for "//".
+// parseAlignableLine extracts the alignable name column of a line that begins
+// a property, a relation or a data type and holds no token of an invariant's
+// expression, as the line's record says. The text is read only for layout:
+// the name and what follows it. The trailing comment's position is the
+// record's, never a search of the text for "//".
 func parseAlignableLine(ln line) (alignableLine, bool) {
-	raw := ln.text
-	trimmed := strings.TrimLeft(raw, "\t ")
-	indent := raw[:len(raw)-len(trimmed)]
-
-	if trimmed == "" {
+	var kind alignKind
+	switch ln.lex.member.kind {
+	case memberProperty:
+		kind = alignProperty
+	case memberRelation:
+		kind = alignRelationship
+	case memberAlias:
+		kind = alignAlias
+	default:
+		return alignableLine{}, false
+	}
+	if ln.lex.expr {
 		return alignableLine{}, false
 	}
 
+	raw := ln.text
+	trimmed := strings.TrimLeft(raw, "\t ")
+	indent := raw[:len(raw)-len(trimmed)]
 	content := trimmed
 	comment := ""
 	if ln.hasComment() {
@@ -90,93 +105,32 @@ func parseAlignableLine(ln line) (alignableLine, bool) {
 		}
 	}
 
-	// Relationship: starts with --> or *->
-	if strings.HasPrefix(content, "-->") || strings.HasPrefix(content, "*->") {
-		arrow := content[:3]
-		afterArrow := content[3:]
-		if len(afterArrow) == 0 || afterArrow[0] != ' ' {
+	al := alignableLine{indent: indent, kind: kind, comment: comment, raw: raw}
+	switch kind {
+	case alignRelationship:
+		// The record places a relation here, so the line starts with its arrow.
+		if len(content) < 4 || content[3] != ' ' {
 			return alignableLine{}, false
 		}
-		afterArrow = afterArrow[1:] // skip space
-		spaceIdx := strings.IndexByte(afterArrow, ' ')
-		if spaceIdx < 0 {
-			return alignableLine{
-				indent: indent, kind: memberRelationship,
-				arrow: arrow, name: afterArrow, rest: "",
-				comment: comment, raw: raw,
-			}, true
+		al.arrow, content = content[:3], content[4:]
+	case alignAlias:
+		after, ok := strings.CutPrefix(content, "type ")
+		if !ok {
+			return alignableLine{}, false
 		}
-		restStart := spaceIdx + 1
-		for restStart < len(afterArrow) && afterArrow[restStart] == ' ' {
-			restStart++
-		}
-		return alignableLine{
-			indent: indent, kind: memberRelationship,
-			arrow: arrow, name: afterArrow[:spaceIdx], rest: afterArrow[restStart:],
-			comment: comment, raw: raw,
-		}, true
+		content = after
+	case alignProperty:
 	}
-
-	// Alias: starts with "type " and holds " = " in its code, so a property named
-	// type whose literal holds " = " is not one.
-	if strings.HasPrefix(content, "type ") && strings.Contains(ln.mask(), " = ") {
-		afterType := content[5:] // skip "type "
-		spaceIdx := strings.IndexByte(afterType, ' ')
-		if spaceIdx < 0 {
+	name, rest, ok := strings.Cut(content, " ")
+	if !ok {
+		if kind != alignRelationship {
 			return alignableLine{}, false
 		}
-		restStart := spaceIdx + 1
-		for restStart < len(afterType) && afterType[restStart] == ' ' {
-			restStart++
-		}
-		return alignableLine{
-			indent: indent, kind: memberAlias,
-			name: afterType[:spaceIdx], rest: afterType[restStart:],
-			comment: comment, raw: raw,
-		}, true
+		name, rest = content, ""
 	}
-
-	// A property is an indented type-body member named by one LC_WORD; an
-	// extends clause's parent line ("c.R, d.S,") starts with no single word.
-	if indent != "" && len(content) > 0 && content[0] >= 'a' && content[0] <= 'z' {
-		spaceIdx := strings.IndexByte(content, ' ')
-		if spaceIdx < 0 {
-			return alignableLine{}, false
-		}
-		firstWord := content[:spaceIdx]
-		if strings.Trim(firstWord, wordBytes) != "" {
-			return alignableLine{}, false
-		}
-		restStart := spaceIdx + 1
-		for restStart < len(content) && content[restStart] == ' ' {
-			restStart++
-		}
-		rest := content[restStart:]
-		if startsTypeReference(rest) {
-			return alignableLine{
-				indent: indent, kind: memberProperty,
-				name: firstWord, rest: rest,
-				comment: comment, raw: raw,
-			}, true
-		}
-	}
-
-	return alignableLine{}, false
+	al.name, al.rest = name, strings.TrimLeft(rest, " ")
+	return al, true
 }
-
-// startsTypeReference reports whether s begins with a property's type as the
-// grammar spells it: an upper-case word, alone or after an import alias and a
-// dot. The formatter reads only source that parses, so word characters before
-// the first dot are that alias, in either case, as in "common.Color".
-func startsTypeReference(s string) bool {
-	if alias, name, ok := strings.Cut(s, "."); ok && strings.Trim(alias, wordBytes) == "" {
-		s = name
-	}
-	return s != "" && s[0] >= 'A' && s[0] <= 'Z'
-}
-
-// wordBytes holds the bytes an LC_WORD or UC_WORD token is made of.
-const wordBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 
 // flushAlignGroup pads names to a common width and rebuilds each line.
 // Groups of 0 or 1 members pass through unchanged.
@@ -208,13 +162,13 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 		b.WriteString(al.indent)
 
 		switch al.kind {
-		case memberProperty:
+		case alignProperty:
 			b.WriteString(al.name)
 			b.WriteString(strings.Repeat(" ", maxNameWidth-displayWidth(al.name)))
 			b.WriteByte(' ')
 			b.WriteString(al.rest)
 
-		case memberRelationship:
+		case alignRelationship:
 			b.WriteString(al.arrow)
 			b.WriteByte(' ')
 			b.WriteString(al.name)
@@ -222,7 +176,7 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 			b.WriteByte(' ')
 			b.WriteString(al.rest)
 
-		case memberAlias:
+		case alignAlias:
 			b.WriteString("type ")
 			b.WriteString(al.name)
 			b.WriteString(strings.Repeat(" ", maxNameWidth-displayWidth(al.name)))

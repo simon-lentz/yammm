@@ -6,7 +6,7 @@ cmd/yammm/testdata/annotation_shadowed.yammm
 cmd/yammm/testdata/annotation_shadowed_indexed.yammm
 cmd/yammm/testdata/county.yammm
 cmd/yammm/testdata/invalid.yammm
-cmd/yammm/testdata/reserved_index.yammm
+cmd/yammm/testdata/nested_collection.yammm
 cmd/yammm/testdata/valid.yammm
 editors/vscode/tests/integration/fixtures/workspace/broken.yammm
 editors/vscode/tests/integration/fixtures/workspace/valid.yammm
@@ -25,18 +25,24 @@ internal/format/testdata/collapse_short_multiline_enum.yammm
 internal/format/testdata/collapses_blank_lines.yammm
 internal/format/testdata/colon_in_multiplicity.yammm
 internal/format/testdata/comment_after_open_brace_keeps_blank.yammm
+internal/format/testdata/comment_ending_in_a_no_break_space.yammm
 internal/format/testdata/comment_handling.yammm
 internal/format/testdata/comment_not_collapsed_as_blank.yammm
 internal/format/testdata/complex_document.yammm
+internal/format/testdata/constructs_closing_on_a_no_break_space.yammm
 internal/format/testdata/convert_spaces_to_tabs.yammm
 internal/format/testdata/declaration_spacing.yammm
+internal/format/testdata/declarations_continued_on_a_later_line.yammm
 internal/format/testdata/doc_comment_multiline_not_collapsed.yammm
 internal/format/testdata/doc_comment_newline_after.yammm
+internal/format/testdata/doc_comment_trailing_blanks.yammm
 internal/format/testdata/edge_property_block_blanks.yammm
 internal/format/testdata/emoji.yammm
 internal/format/testdata/ensure_blank_after_import_block.yammm
 internal/format/testdata/ensure_blank_after_schema.yammm
 internal/format/testdata/enum_closing_line_comment.yammm
+internal/format/testdata/enum_one_cell_over_with_a_trailing_comma.yammm
+internal/format/testdata/expression_lines_spelling_properties.yammm
 internal/format/testdata/expression_preservation.yammm
 internal/format/testdata/extends_multiple_types.yammm
 internal/format/testdata/fts_idempotent.yammm
@@ -49,6 +55,7 @@ internal/format/testdata/golden/unformatted.yammm
 internal/format/testdata/golden/wrapping.yammm
 internal/format/testdata/import_grouping_preserved.yammm
 internal/format/testdata/import_spacing.yammm
+internal/format/testdata/invariant_expression_negating_a_literal.yammm
 internal/format/testdata/keyword_named_properties.yammm
 internal/format/testdata/mixed_indent_normalized.yammm
 internal/format/testdata/multibyte_alignment_cells.yammm
@@ -106,8 +113,6 @@ schema/cypher/testdata/basic.yammm
 schema/cypher/testdata/composite_pk.yammm
 schema/cypher/testdata/enum_pattern.yammm
 schema/cypher/testdata/indexes.yammm
-schema/cypher/testdata/indexes_bad_ident.yammm
-schema/cypher/testdata/indexes_bad_ident_multi.yammm
 schema/cypher/testdata/indexes_collision.yammm
 schema/cypher/testdata/indexes_duplicate_decl.yammm
 schema/cypher/testdata/indexes_fulltext_collision.yammm
@@ -192,4 +197,5 @@ schema/testdata/bench/scalars.yammm
 schema/testdata/bench/wide.yammm
 
 ## excluded (fails production parse by design; covered by its owning package tests)
+editors/vscode/tests/snapshot/variables.yammm	E_SYNTAX
 internal/format/testdata/golden/semantically_invalid.yammm	E_INVALID_CONSTRAINT

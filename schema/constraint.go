@@ -595,29 +595,50 @@ func (c ListConstraint) MinLen() (int64, bool) { return c.minLen, c.hasMin }
 // MaxLen returns the maximum list length and whether a maximum is set.
 func (c ListConstraint) MaxLen() (int64, bool) { return c.maxLen, c.hasMax }
 
+// String writes every List an element nests directly into one builder, so a
+// List nested n deep renders in time and space linear in n.
 func (c ListConstraint) String() string {
 	var sb strings.Builder
-	sb.WriteString("List<")
-	if c.element != nil {
-		sb.WriteString(c.element.String())
+	lists := []ListConstraint{c}
+	for {
+		inner, ok := lists[len(lists)-1].element.(ListConstraint)
+		if !ok {
+			break
+		}
+		lists = append(lists, inner)
 	}
-	sb.WriteString(">")
-	if c.hasMin || c.hasMax {
-		sb.WriteString("[")
-		if c.hasMin {
-			sb.WriteString(strconv.FormatInt(c.minLen, 10))
-		} else {
-			sb.WriteString("_")
-		}
-		sb.WriteString(", ")
-		if c.hasMax {
-			sb.WriteString(strconv.FormatInt(c.maxLen, 10))
-		} else {
-			sb.WriteString("_")
-		}
-		sb.WriteString("]")
+	for range lists {
+		sb.WriteString("List<")
+	}
+	if elem := lists[len(lists)-1].element; elem != nil {
+		sb.WriteString(elem.String())
+	}
+	for _, l := range slices.Backward(lists) {
+		l.writeBounds(&sb)
 	}
 	return sb.String()
+}
+
+// writeBounds writes the closing ">" of c and its length bounds, if any.
+func (c ListConstraint) writeBounds(sb *strings.Builder) {
+	sb.WriteString(">")
+	if !c.hasMin && !c.hasMax {
+		return
+	}
+	var num [20]byte
+	sb.WriteString("[")
+	if c.hasMin {
+		sb.Write(strconv.AppendInt(num[:0], c.minLen, 10))
+	} else {
+		sb.WriteString("_")
+	}
+	sb.WriteString(", ")
+	if c.hasMax {
+		sb.Write(strconv.AppendInt(num[:0], c.maxLen, 10))
+	} else {
+		sb.WriteString("_")
+	}
+	sb.WriteString("]")
 }
 
 func (c ListConstraint) equal(other Constraint) bool {

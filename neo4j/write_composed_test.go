@@ -62,10 +62,10 @@ func TestNodeQueries_ComposedPhaseOrder(t *testing.T) {
 	}
 
 	// Parent-first by depth: the SECTIONS create precedes the NOTES create.
-	if !strings.Contains(queries[2].Statement, "[:SECTIONS]") {
+	if !strings.Contains(queries[2].Statement, "[:`SECTIONS`]") {
 		t.Errorf("first create statement %q is not the depth-1 SECTIONS group", queries[2].Statement)
 	}
-	if !strings.Contains(queries[3].Statement, "[:NOTES]") {
+	if !strings.Contains(queries[3].Statement, "[:`NOTES`]") {
 		t.Errorf("second create statement %q is not the depth-2 NOTES group", queries[3].Statement)
 	}
 }
@@ -94,8 +94,8 @@ func TestNodeQueries_ComposedReplaceStatement(t *testing.T) {
 	}
 
 	want := "UNWIND $rows AS row\n" +
-		"MATCH (p:nested_test__Order {order_id: row.key_order_id})\n" +
-		"MATCH (p) (()-[:NOTES|SECTIONS]->(:nested_test__Note|nested_test__Section)){1,} (c)\n" +
+		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
+		"MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
 		"DETACH DELETE c\n" +
 		"RETURN count(*) AS matched_rows"
 	if replace.Statement != want {
@@ -128,8 +128,8 @@ func TestNodeQueries_ComposedCreateStatements(t *testing.T) {
 	}
 
 	wantSections := "UNWIND $rows AS row\n" +
-		"MATCH (p:nested_test__Order {order_id: row.key_order_id})\n" +
-		"CREATE (p)-[:SECTIONS]->(c:nested_test__Section)\n" +
+		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
+		"CREATE (p)-[:`SECTIONS`]->(c:`nested_test__Section`)\n" +
 		"SET c = row.props\n" +
 		"RETURN count(*) AS matched_rows"
 	if creates[0].Statement != wantSections {
@@ -138,8 +138,8 @@ func TestNodeQueries_ComposedCreateStatements(t *testing.T) {
 
 	// A depth-2 parent is itself a part, matched on its own composed key.
 	wantNotes := "UNWIND $rows AS row\n" +
-		"MATCH (p:nested_test__Section {_composed_key: row.parent_ck})\n" +
-		"CREATE (p)-[:NOTES]->(c:nested_test__Note)\n" +
+		"MATCH (p:`nested_test__Section` {`_composed_key`: row.parent_ck})\n" +
+		"CREATE (p)-[:`NOTES`]->(c:`nested_test__Note`)\n" +
 		"SET c = row.props\n" +
 		"RETURN count(*) AS matched_rows"
 	if creates[1].Statement != wantNotes {
@@ -178,7 +178,7 @@ func TestNodeQueries_ComposedKeys(t *testing.T) {
 			continue
 		}
 		label := "Section"
-		if strings.Contains(q.Statement, "__Note)") {
+		if strings.Contains(q.Statement, "__Note`)") {
 			label = "Note"
 		}
 		for _, row := range q.Params["rows"].([]map[string]any) {
@@ -323,7 +323,7 @@ func TestNodeQueries_OneCompositionComposedKeys(t *testing.T) {
 			continue
 		}
 		label := "Address"
-		if strings.Contains(q.Statement, "__Summary)") {
+		if strings.Contains(q.Statement, "__Summary`)") {
 			label = "Summary"
 		}
 		for _, row := range q.Params["rows"].([]map[string]any) {

@@ -28,7 +28,7 @@ func newNeo4jCmd() *cobra.Command {
 // credentials, each also read from its YAMMM_NEO4J_* variable. Only a command
 // that connects takes them, so none is accepted and then ignored.
 func registerConnectionFlags(cmd *cobra.Command) {
-	cmd.Flags().String("uri", "", "Neo4j bolt URI (e.g., neo4j://localhost:7687) [$YAMMM_NEO4J_URI]")
+	cmd.Flags().String("uri", "", "Neo4j bolt URI, with no user name, password or \"@\" (e.g., neo4j://localhost:7687) [$YAMMM_NEO4J_URI]")
 	cmd.Flags().String("username", "neo4j", "Neo4j username [$YAMMM_NEO4J_USERNAME]")
 	cmd.Flags().String("password", "", "Neo4j password [$YAMMM_NEO4J_PASSWORD]")
 	cmd.Flags().String("database", "neo4j", "Neo4j database name [$YAMMM_NEO4J_DATABASE]")

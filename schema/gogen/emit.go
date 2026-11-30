@@ -4,10 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"go/build/constraint"
+	"io/fs"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/source"
 
 	"github.com/simon-lentz/yammm/location"
@@ -380,7 +384,7 @@ func (g *generator) emitEdgeStructs() error {
 func (g *generator) emitSerializedModel() error {
 	srcs := g.schema.Sources()
 	ids := srcs.SourceIDs()
-	keys, err := g.embeddedKeys(ids)
+	keys, err := embeddedKeys(g.schema, g.keys, ids)
 	if err != nil {
 		return err
 	}
@@ -430,10 +434,11 @@ func (g *generator) emitUniformSources(entryKey string) {
 	g.buf.WriteString("}\n\n")
 }
 
-// embeddedKeys assigns every source its key; the package doc's Embedded Source
-// section states the rule. A source under two keys, or two sources under one
-// key, is an error naming both, since the re-load reads the store as one map.
-func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID]string, error) {
+// embeddedKeys assigns every source of s its key under root; the package doc's
+// Embedded Source section states the rule. A source under two keys, or two
+// sources under one key, is an error naming both, since the re-load reads the
+// store as one map.
+func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[location.SourceID]string, error) {
 	keys := map[location.SourceID]string{}
 	owners := map[string]location.SourceID{}
 	via := map[location.SourceID]string{}
@@ -444,15 +449,15 @@ func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID
 		keys[id], owners[key], via[id] = key, id, how
 		return nil
 	}
-	entry := g.schema.SourceID()
-	k, err := g.keys.key(entry)
+	entry := s.SourceID()
+	k, err := root.key(entry)
 	if err != nil {
 		return nil, err
 	}
 	if err := assign(entry, k, "the entry"); err != nil {
 		return nil, err
 	}
-	for queue := []schema.Schema{g.schema}; len(queue) > 0; queue = queue[1:] {
+	for queue := []schema.Schema{s}; len(queue) > 0; queue = queue[1:] {
 		sch := queue[0]
 		for imp := range sch.Imports() {
 			target := imp.ResolvedSourceID()
@@ -478,7 +483,7 @@ func (g *generator) embeddedKeys(ids []location.SourceID) (map[location.SourceID
 		if _, ok := keys[id]; ok {
 			continue
 		}
-		k, err := g.keys.key(id)
+		k, err := root.key(id)
 		if err != nil {
 			return nil, err
 		}
@@ -497,12 +502,20 @@ type keyRoot struct {
 }
 
 // resolveKeyRoot reads the root from s, or takes a file entry's directory when
-// the load recorded none. A file root is recorded as a host path and is
-// re-derived as an identity, since a host path's bytes can differ from it.
+// the load recorded none ([holdingDirectory]). A file root is recorded as a
+// host path and is re-derived as an identity, since a host path's bytes can
+// differ from it.
 func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 	root := s.ModuleRoot()
 	if root == "" {
-		return keyRoot{dir: s.SourceID().Dir()}, nil
+		if !s.SourceID().IsFilePath() {
+			return keyRoot{}, nil
+		}
+		dir, err := holdingDirectory(s)
+		if err != nil {
+			return keyRoot{}, err
+		}
+		return keyRoot{dir: dir}, nil
 	}
 	if _, err := location.NewSourceID(root); err == nil {
 		return keyRoot{synthetic: root}, nil
@@ -512,6 +525,59 @@ func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 		return keyRoot{}, fmt.Errorf("gogen: module root %q: %w", root, err)
 	}
 	return keyRoot{dir: dir}, nil
+}
+
+// errOutsideKeyRoot is what [keyRoot.candidate] wraps for a source with no key
+// under the root: a wider root may hold it.
+var errOutsideKeyRoot = errors.New("the source lies outside the root")
+
+// holdingDirectory returns the directory a file entry loaded with no root keys
+// against: the entry's own directory, or the nearest ancestor of it under which
+// the re-load's lookup accepts every key and every import ([embeddedKeys]), so
+// that no import climbs above the root the re-load bounds imports by. Each
+// directory is its identity's text cut and resolved as a host path, so a link
+// or a descriptor path in it gets the directory's own identity.
+//
+// With no such ancestor it returns the nearest directory's error that a wider
+// root cannot remove, and the widest directory's when every one names a key
+// outside its root ([outsideRoot]).
+func holdingDirectory(s schema.Schema) (location.SourceID, error) {
+	p := filepath.FromSlash(path.Dir(s.SourceID().String()))
+	entryDir, err := location.SourceIDFromPath(p)
+	if err != nil {
+		// The message names p once: a path error's own path is p's resolution.
+		if pe, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pe.Err
+		}
+		return location.SourceID{}, fmt.Errorf("gogen: the entry's directory %q: %w", p, err)
+	}
+	ids := s.Sources().SourceIDs()
+	var cause error
+	for dir := entryDir; ; {
+		_, keyErr := embeddedKeys(s, keyRoot{dir: dir}, ids)
+		if keyErr == nil {
+			return dir, nil
+		}
+		if cause == nil || outsideRoot(cause) {
+			cause = keyErr
+		}
+		up := hostpath.Parent(p)
+		if up == p {
+			return location.SourceID{}, cause
+		}
+		if dir, err = location.SourceIDFromPath(up); err != nil {
+			// An ancestor with no identity holds nothing: the widest root
+			// with one decides.
+			return location.SourceID{}, cause
+		}
+		p = up
+	}
+}
+
+// outsideRoot reports whether err names a key outside the root it was taken
+// under, which a wider root may hold.
+func outsideRoot(err error) bool {
+	return errors.Is(err, source.ErrKeyAboveRoot) || errors.Is(err, errOutsideKeyRoot)
 }
 
 // key returns id's key under the root, or its base name for a synthetic source
@@ -548,7 +614,7 @@ func (k keyRoot) candidate(id location.SourceID) (string, error) {
 		}
 		return "", fmt.Errorf("gogen: source %q names no file, so it has no key; load it under a name ending in a file name", name)
 	}
-	return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths", id)
+	return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths: %w", id, errOutsideKeyRoot)
 }
 
 func (g *generator) emitType(t schema.Type) error {
@@ -726,11 +792,8 @@ func jsonTag(name, opt string) string {
 	return fmt.Sprintf("`json:%q`", name)
 }
 
-// docLineEnds makes every CR LF and every lone CR an LF, since a doc's lines end
-// at each, as the parser splits them.
-var docLineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
-
-// emitDoc writes a yammm doc-comment as Go line comments, one per line. A line
+// emitDoc writes a yammm doc-comment as Go line comments, one per line: the
+// schema holds its lines joined by LF, none ending in a space or a tab. A line
 // Go would read as a build line ([buildLineHazard]) is written as a one-line
 // block comment instead, in the same comment group, so go/doc reads the doc's
 // words unchanged. No doc of a loaded schema holds "*/".
@@ -744,8 +807,7 @@ func (g *generator) emitDoc(doc string) {
 	if doc == "" {
 		return
 	}
-	for line := range strings.SplitSeq(docLineEnds.Replace(doc), "\n") {
-		line = strings.TrimRight(line, " \t")
+	for line := range strings.SplitSeq(doc, "\n") {
 		if buildLineHazard(line) {
 			fmt.Fprintf(g.buf, "/*%s*/\n", strings.ReplaceAll(line, "\f", " "))
 			continue

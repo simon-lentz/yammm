@@ -9,14 +9,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// InvalidIdentifier is the code the label and identifier rules raise:
-// schema/cypher exports it as E_NEO4J_INVALID_IDENTIFIER, and neo4j's write
-// path raises it too. A property name, a label part or a composed label that
-// [IsIdentifier] refuses, or a schema name a label cannot decode, draws it.
+// InvalidIdentifier is the code the label rule raises: schema/cypher exports
+// it as E_NEO4J_INVALID_IDENTIFIER, and neo4j's write path raises it through
+// [Labels.Check]. A label prefix or separator that composes no label, or a
+// schema name a label cannot decode, draws it.
 var InvalidIdentifier = diag.NewCode("E_NEO4J_INVALID_IDENTIFIER")
-
-// DetailKeyLabel is the neo4j-specific detail key for generated label strings.
-const DetailKeyLabel = "label"
 
 // Labels composes node labels: Prefix + schema name + Separator + type name.
 // An empty Separator means [DefaultSeparator]. [Labels.Check] states the rule a
@@ -63,48 +60,43 @@ func (l Labels) LabeledTypes(s schema.Schema) iter.Seq2[schema.Type, string] {
 	}
 }
 
-// Check judges every label [Labels.LabeledTypes] yields for s by the label
-// rule, one [InvalidIdentifier] per break; the package doc's Label Rule
-// section states the rule. A label setting that breaks it is reported once,
-// and nothing else is then judged; a schema name that breaks it is reported
-// once, and its types' labels are not judged. The breaks are returned as one
-// *[diag.ResultError], nil when there is none.
+// Check judges s's labels by the parts of the label rule no load holds, one
+// [InvalidIdentifier] per break; the package doc's Label Rule section states
+// the rule. A label setting that breaks it is reported once, and nothing else
+// is then judged. A schema name that breaks it is reported once for each
+// schema of s's import closure that declares a non-abstract type. The breaks
+// are returned as one *[diag.ResultError], nil when there is none.
 func (l Labels) Check(s schema.Schema) error {
 	collector := diag.NewCollector(0)
 	sep := l.separator()
 	if problem := settingProblem(l.Prefix, sep); problem != "" {
 		collector.Collect(InvalidIdentifierIssue(
 			fmt.Sprintf("label prefix %q and separator %q compose no node label: %s", l.Prefix, sep, problem),
-			IdentifierSubject{}, problem).Build())
+			"", problem).Build())
 		return collector.Err()
 	}
 	for member := range s.Closure() {
 		name := member.Name()
-		schemaProblem := schemaNameProblem(name, sep)
-		reported := false
-		for t := range member.Types() {
-			if t.IsAbstract() {
-				continue
-			}
-			if schemaProblem != "" {
-				if !reported {
-					collector.Collect(InvalidIdentifierIssue(
-						fmt.Sprintf("schema %q composes no node label: %s", name, schemaProblem),
-						IdentifierSubject{Schema: name}, schemaProblem).Build())
-					reported = true
-				}
-				continue
-			}
-			label := l.Label(t)
-			if problem := IdentifierProblem(label); problem != "" {
-				problem = "the label " + problem
-				collector.Collect(InvalidIdentifierIssue(
-					fmt.Sprintf("type %q of schema %q has no node label %q: %s", t.Name(), name, label, problem),
-					IdentifierSubject{Schema: name, TypeName: t.Name(), Label: label}, problem).Build())
-			}
+		problem := schemaNameProblem(name, sep)
+		if problem == "" || !labelsAType(member) {
+			continue
 		}
+		collector.Collect(InvalidIdentifierIssue(
+			fmt.Sprintf("schema %q composes no node label: %s", name, problem),
+			name, problem).Build())
 	}
 	return collector.Err()
+}
+
+// labelsAType reports whether s declares a non-abstract type, which is the
+// only kind a label is composed for.
+func labelsAType(s schema.Schema) bool {
+	for t := range s.Types() {
+		if !t.IsAbstract() {
+			return true
+		}
+	}
+	return false
 }
 
 // settingProblem returns why a label prefix and separator compose no label,
@@ -129,54 +121,15 @@ func schemaNameProblem(name, sep string) string {
 	return ""
 }
 
-// IdentifierSubject names what an [InvalidIdentifier] is about.
-//
-// Each field means one thing, so a consumer reading a detail key does not have
-// to know which site raised the issue. Schema is a schema's declared name;
-// TypeName is a TYPE; Relation is the declaring relation of an edge property,
-// where a relation-scoped property is attributed instead.
-type IdentifierSubject struct {
-	Schema   string
-	TypeName string
-	Relation string
-	Property string
-	Label    string
-}
-
-// String renders the subject for a diagnostic MESSAGE, which names the
-// declaring scope whether that is a type or a relation.
-func (s IdentifierSubject) String() string {
-	if s.Relation != "" {
-		return s.Relation
-	}
-	return s.TypeName
-}
-
-// InvalidIdentifierIssue builds the one [InvalidIdentifier] every site emits,
-// with reason as its detail, and returns the builder so a caller can add its
-// own span.
-//
-// One constructor per code, so a key means the same thing everywhere: a
-// [schema.DeclaringScope] rendering is a RELATION name for an edge property, so
-// it never goes under the TYPE key.
-func InvalidIdentifierIssue(msg string, subj IdentifierSubject, reason string) *diag.IssueBuilder {
+// InvalidIdentifierIssue builds the one [InvalidIdentifier] [Labels.Check]
+// emits, with reason as its detail and schemaName, when one schema's name is
+// the break, as its schema detail.
+func InvalidIdentifierIssue(msg, schemaName, reason string) *diag.IssueBuilder {
 	b := diag.NewIssue(diag.Error, InvalidIdentifier, msg).
 		WithDetail(diag.DetailKeyFormat, "neo4j").
 		WithDetail(diag.DetailKeyDetail, reason)
-	if subj.Schema != "" {
-		b = b.WithDetail(diag.DetailKeySchemaName, subj.Schema)
-	}
-	if subj.TypeName != "" {
-		b = b.WithDetail(diag.DetailKeyTypeName, subj.TypeName)
-	}
-	if subj.Relation != "" {
-		b = b.WithDetail(diag.DetailKeyRelationName, subj.Relation)
-	}
-	if subj.Property != "" {
-		b = b.WithDetail(diag.DetailKeyPropertyName, subj.Property)
-	}
-	if subj.Label != "" {
-		b = b.WithDetail(DetailKeyLabel, subj.Label)
+	if schemaName != "" {
+		b = b.WithDetail(diag.DetailKeySchemaName, schemaName)
 	}
 	return b
 }

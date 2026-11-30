@@ -105,16 +105,3 @@ func TestIndexDropStatement(t *testing.T) {
 		t.Errorf("Index.DropStatement() = %q, want %q", got, want)
 	}
 }
-
-// Every name the emitters generate must be a valid identifier, since a CREATE
-// statement writes it unquoted. The index half of this assertion already exists
-// beside indexName; this is the constraint half.
-func TestConstraintName_IsAValidIdentifier(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []ConstraintKind{ConstraintUnique, ConstraintNotNull, ConstraintType, ConstraintNodeKey} {
-		name := constraintName("app__Person", []string{"id", "region"}, kind)
-		if !IsIdentifier(name) {
-			t.Errorf("constraintName(...) = %q, which IsIdentifier refuses", name)
-		}
-	}
-}

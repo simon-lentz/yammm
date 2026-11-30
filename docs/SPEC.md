@@ -97,7 +97,7 @@ type Person {
 }
 ```
 
-Every block comment is a documentation comment, legal only directly before a declaration that takes one: a schema, type, property, edge property, association, composition, data type, invariant, or type-level annotation declaration. It becomes that element's documentation and is preserved in the parsed model. A block comment anywhere else is `E_SYNTAX`: before an import, after the last declaration, before a closing brace, alone in a body, between a declaration's tokens, before a property annotation, inside an argument or `extends` list, or a second one before one declaration. A line comment is legal at each of those positions but one: a line comment ends its line, so a property annotation after one begins a line and is refused with `E_INVALID_ANNOTATION`. The documentation is the text between `/*` and `*/` with its trailing white space removed and its leading white space removed up to the first text. Every line that begins after a newline is a continuation line. When a newline comes before the first text, the white space is removed only up to the start of that text's line, which is then a continuation line too. Each continuation line loses the leading spaces and tabs that every continuation line holding text shares. The shared indentation is compared byte by byte: a line indented by a tab and one indented by spaces share none. A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one. In the example above, the documentation's second line is `that spans multiple lines`.
+Every block comment is a documentation comment, legal only directly before a declaration that takes one: a schema, type, property, edge property, association, composition, data type, invariant, or type-level annotation declaration. It becomes that element's documentation and is preserved in the parsed model. A block comment anywhere else is `E_SYNTAX`: before an import, after the last declaration, before a closing brace, alone in a body, between a declaration's tokens, before a property annotation, inside an argument or `extends` list, or a second one before one declaration. A line comment is legal at each of those positions but one: a line comment ends its line, so a property annotation after one begins a line and is refused with `E_INVALID_ANNOTATION`. The documentation is the lines of the text between `/*` and `*/`, joined by U+000A. A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one, and a line's text leaves out the spaces (U+0020) and tabs (U+0009) that end it, so a line holding only spaces and tabs is empty. The documentation therefore does not depend on which newline a file is written with or on the white space that ends a line. The empty lines before the first text and after the last are removed, and so are the spaces and tabs between `/*` and text on its line. Every line that begins after a newline is a continuation line, and when a newline comes before the first text, that text's line is one too. Each continuation line loses the leading spaces and tabs that every continuation line holding text shares. The shared indentation is compared byte by byte: a line indented by a tab and one indented by spaces share none. A backslash that ends a line is text, so where the documentation is read as Markdown it is a hard line break before another line of its paragraph; two spaces that end a line are not text and make none. In the example above, the documentation's second line is `that spans multiple lines`.
 
 A comment cannot start inside a string literal or inside another comment.
 
@@ -382,11 +382,12 @@ import "./common/types" as common   // explicit alias
 
 **Path resolution:**
 
-- Relative paths (`./parts`, `../common`) are resolved against the importing file's directory
+- Relative paths (`./parts`, `../common`) are resolved against the importing file's directory, as text against its place under the root
 - Module-style paths (`internal/common`) are resolved against the module root (see `WithModuleRoot` option)
 - The `.yammm` extension is optional and will be appended if not present
-- Imports must resolve to `.yammm` files, not directories: an empty path, a path of separators alone, and a path whose last segment is `.` or `..`, names no file and draws `E_IMPORT_RESOLVE`. A trailing `/` after a file name is read past
-- The extension is part of the path that is resolved, so a relative path spelling the module root or an ancestor of it, such as `../z` from the root directory `z`, names a file above the root. A load looks among its in-memory sources first, so one that holds that file binds it. A load that then reads the disk draws `E_PATH_ESCAPE`, and a `WithSourcesOnly` load draws `E_IMPORT_RESOLVE`
+- Imports must resolve to `.yammm` files, not directories: an empty path, a path that ends in `/`, and a path whose last segment is `.` or `..`, names no file and draws `E_IMPORT_RESOLVE`
+- An import path spells each element as the disk spells it, whether or not the load has a module root. A filesystem that ignores case or Unicode normalization finds a file under more than one spelling, and an import whose text spells an element otherwise, such as `./Common` for `common.yammm`, draws `E_IMPORT_RESOLVE` naming the disk's spelling: the entry that matches the element under Unicode's canonical caseless match, so `./SS` for `ß.yammm` names `ß.yammm`. The message quotes both names escaped to ASCII, since two names that match caselessly can print alike. Only the elements the path spells are judged, not the importing file's own directory. A directory holding such an element that the load cannot list, one the process may search and not read included, fails the import as a read does: a Fatal `E_LOAD_IO_FAILURE` at the declaration. It names the directory, or the file when the read of the file fails first, as it does under a module root, where the load opens each directory it reads through
+- A path that climbs above the root leaves it, even when it comes back in by the root's name: `../z/dep` from the top of the root directory `z` leaves the root, as `os.Root` judges the text. The extension is part of the path that is resolved, so a relative path spelling the module root or an ancestor of it, such as `../z` from the root directory `z`, names a file above the root too. The import draws `E_PATH_ESCAPE`, whether or not the load holds a source at that path, with or without `WithSourcesOnly`, and under a synthetic root as under a module root
 
 **The module root:** A directory is a module root when it holds a `yammm.mod` marker file. The loader resolves a schema's root in this order: the root the caller supplied (`WithModuleRoot`, or the `--module-root` flag), then the directory of the nearest ancestor holding a `yammm.mod`, then the schema file's own directory. The editor inserts its workspace folder between the second and the third.
 
@@ -394,13 +395,13 @@ In this version the marker file must be empty or hold only comment lines, where 
 
 The nearest marker wins, so a nested marker deliberately narrows a sub-module's root. The walk runs on the canonical (symlink-resolved) ancestor chain: a marker reachable only through a symlinked spelling of the path is not consulted. Under an explicit root no marker is read at all.
 
-**Size:** A schema source — the entry file or an import — is read up to 16 MiB; a larger file is refused before it is parsed.
+**Size:** A schema file a load reads — the entry file or an import — holds at most 16 MiB (16777216 bytes). A file of exactly that size loads. A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity: with no position for the entry, and at the import declaration for an import. Text a caller hands to `LoadString` or `LoadSourcesWithEntry` is not held to the bound.
 
-**Security:** A load that reads imports from disk sandboxes their paths using `os.Root` to prevent path traversal attacks: `os.Root` resolves every component, a symlink's target included, against an open handle on the module root and rejects a path that would leave it. The module root is that sandbox's boundary, so committing a `yammm.mod` grants the loader read access to that directory's whole subtree for imports — which is what makes a repository-relative import resolve. A load under `schema.WithSyntheticRoot` reads no disk: every import is looked up among the sources the caller passed, with or without `WithSourcesOnly`, and a relative import resolves against the importing source's key as text, so one that climbs above the root keeps its `..` rather than being rejected.
+**Security:** A load that reads imports from disk sandboxes their paths using `os.Root` to prevent path traversal attacks: `os.Root` resolves every component, a symlink's target included, against an open handle on the module root and rejects a path that would leave it. The sandbox judges an import path before anything else answers for it, so a path that leaves the root is `E_PATH_ESCAPE` whether the file it reaches is on disk or is an in-memory source of the load. The module root is that sandbox's boundary, so committing a `yammm.mod` grants the loader read access to that directory's whole subtree for imports — which is what makes a repository-relative import resolve. A load under `schema.WithSyntheticRoot` reads no disk: an import is looked up only among the sources the caller passed, with or without `WithSourcesOnly`, and a relative import resolves against the importing source's key as text. The synthetic root bounds imports, judged on the key's text before any lookup: an import whose key is absolute once cleaned and in NFC, such as `/dep` or `./C:/dep`, or climbs above the root is `E_PATH_ESCAPE`. A source key may climb above it.
 
-**Default alias derivation:** When no explicit `as` clause is provided, the alias is derived from the last path segment:
+**Default alias derivation:** When no explicit `as` clause is provided, the alias is derived from the last path segment. A path that names no file derives no alias: its import draws its own `E_IMPORT_RESOLVE` and no duplicate-alias report.
 
-- Strip trailing slashes and `.yammm` extension
+- Strip the `.yammm` extension
 - Replace non-alphanumeric/underscore characters with underscore (e.g., `address-types` becomes `address_types`)
 - If the first character is not a letter, `n` is prepended to produce a valid identifier (e.g., `3rdparty` becomes `n3rdparty`, `_internal` becomes `n_internal`)
 
@@ -818,6 +819,8 @@ EnumT = "Enum" "[" STRING "," STRING { "," STRING } [ "," ] "]" .
 
 At least two options must be provided, and they must be distinct and non-empty. The count is of the values written, and an empty or repeated value is refused at the value, so `Enum["a", "a"]` and `Enum["a", ""]` are each refused with one diagnostic, at the second value, and `Enum["a"]` is refused for its count.
 
+Options are compared by their bytes, as a Go map key is, with no case folding and no Unicode normalization. So `Enum["a", "A"]` holds two options, and so does an `Enum` of `"é"` written once precomposed and once decomposed. A value matches an option only when its bytes are the option's.
+
 Examples:
 
 ```yammm-snippet
@@ -951,7 +954,7 @@ A `List` nests at most 1,000 levels. A deeper one written in one type is a synta
 - List types cannot be used as primary keys (see [Primary Key Types](#primary-key-types)).
 - List types cannot be used in relationship (edge) properties.
 
-**Neo4j portability.** A list whose *element* is itself a collection — `List<List<T>>`, `List<Vector[N]>`, or a list of a list-typed alias — is valid yammm and validates normally, but has no equivalent in Neo4j, which has no nested collection property type. `yammm gen --to cypher` rejects such a property with `E_NEO4J_UNSUPPORTED_TYPE` under every flag, `--type-constraints none` included, and because generation is all-or-nothing it emits **nothing for the whole schema**, constraints and indexes alike, not just for that property. The `neo4j` write path refuses a value of such a property, an empty list included, and not an absent one. `yammm gen --to cypher` judges a property on each concrete type and part type that declares or inherits it. Two exceptions follow from that: it does not report a property of a schema whose labels break the label rule, which it reports with `E_NEO4J_INVALID_IDENTIFIER` instead, or a property declared on an abstract type that no such type extends. Model the inner collection as a `part type` reached by a composition if the model must be written to Neo4j.
+**Neo4j portability.** A list whose *element* is itself a collection — `List<List<T>>`, `List<Vector[N]>`, or a list of a list-typed alias — is valid yammm and validates normally, but has no equivalent in Neo4j, which has no nested collection property type. `yammm gen --to cypher` rejects such a property with `E_NEO4J_UNSUPPORTED_TYPE` under every flag whose labels keep the label rule, `--type-constraints none` included, and because generation is all-or-nothing it emits **nothing for the whole schema**, constraints and indexes alike, not just for that property. The `neo4j` write path refuses a value of such a property, an empty list included, and not an absent one. `yammm gen --to cypher` judges a property on each concrete type and part type that declares or inherits it. Two exceptions follow from that: it does not report a property of a schema whose labels break the label rule, which it reports with `E_NEO4J_INVALID_IDENTIFIER` instead, or a property declared on an abstract type that no such type extends. Model the inner collection as a `part type` reached by a composition if the model must be written to Neo4j.
 
 **Narrowing:**
 
@@ -1802,21 +1805,24 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 **Sentinel** — internal conditions:
 
 - `E_INTERNAL` — unexpected invariant failure (internal bug indicator)
-- `E_COMMAND_FAILED` — a command-line failure that is not itself a diagnostic, carried into a `--json` document with the process exit code as its `exit_code` detail
 - `E_CONTEXT_CANCELLED` — operation cancelled via context
+
+**Command line** — the CLI's own failures:
+
+- `E_COMMAND_FAILED` — a command-line failure that is not itself a diagnostic, or an exit code the document's issues do not earn (such as `neo4j diff` drift), carried into a `--json` document with the process exit code as its `exit_code` detail
 
 **Schema** — schema compilation errors:
 
 - `E_DUPLICATE_TYPE` — a schema declares one name more than once: two types, two data types, or a type and a data type, which share one namespace. The issue stands at each later declaration and names the first
-- `E_DUPLICATE_SCHEMA` — two schemas in one load declare one name. A schema whose load reported an error takes no name and draws no such report
+- `E_DUPLICATE_SCHEMA` — two schemas in one load declare one name. The second is judged once its imports are loaded and before it is completed, so it draws the report whatever else it draws. A schema whose load reported an error takes no name
 - `E_INHERIT_CYCLE` — circular inheritance chain
 - `E_INVALID_SUPERTYPE` — an `extends` clause names a type of a kind the subtype may not extend: a supertype is abstract or of the subtype's own kind
 - `E_UNKNOWN_TYPE` — unresolvable type reference
 - `E_DUPLICATE_PROPERTY`, `E_UNKNOWN_PROPERTY` — a property declared twice on one type or an edge property twice on one association, or an invariant reading a member the type it reads neither declares nor inherits
 - `E_DUPLICATE_RELATION`, `E_RELATION_COLLISION` — relation conflicts
 - `E_DUPLICATE_INVARIANT`, `E_INVARIANT_CONFLICT` — an invariant message declared twice on one type, or inherited with two different expressions (a literal with no value matches any literal of its kind)
-- `E_CASE_COLLISION` — two property names of a type, or two edge property names of an association, differ only by case
-- `E_PROPERTY_RELATION_COLLISION` — a property's lower-cased name equals a relation's field name, the relation name in lower case
+- `E_CASE_COLLISION` — two property names of a type, or two edge property names of an association, differ only by case. `encoding/json`, which reads the Go code `gogen` writes, matches a key in a third casing to both members and silently fills one
+- `E_PROPERTY_RELATION_COLLISION` — a property's lower-cased name equals a relation's field name, the relation name in lower case. Where the property's name is all lower case, the Go code `gogen` writes tags both members with that name, and `encoding/json` drops two fields of one tag, so it reads and writes neither; otherwise `encoding/json` matches a key in a third casing to both and silently fills one
 - `E_INVALID_ASSOCIATION_TARGET`, `E_INVALID_COMPOSITION_TARGET` — relation definition errors
 - `E_COMPOSITION_CYCLE` — a cycle of compositions whose every link is required, which no finite instance satisfies
 - `E_INVALID_CONSTRAINT` — constraint definition error
@@ -1828,8 +1834,9 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_PROPERTY_CONFLICT` — a type's own declaration of a property does not narrow an inherited one, or, with none, no inherited declaration narrows every other
 - `E_UPSTREAM_FAIL` — imported schema failed to compile
 - `E_LOAD_IO_FAILURE` — I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code)
+- `E_LOAD_SOURCE_TOO_LARGE` — a schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import
 - `E_LOAD_MODULE_ROOT_MALFORMED` — a `yammm.mod` module-root marker holds content other than comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file
-- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, arity, argument kind or value, duplicate, or inherited-disagreement errors
+- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, a property annotation that begins a line, arity, argument kind or value, duplicate, or inherited-disagreement errors
 - `E_UNKNOWN_ANNOTATION_TARGET`, `E_INVALID_ANNOTATION_TARGET` — annotation target-property errors (unknown reference / ineligible property)
 - `W_ANNOTATION_SHADOWED` — a re-declaration silently drops an inherited property's annotations (warning)
 
@@ -1843,7 +1850,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_IMPORT_CYCLE` — circular import dependency
 - `E_INVALID_ALIAS` — an import with no `as` clause derives a reserved word as its alias from its path, such as `import "./schema"`. A written `as` clause that holds a reserved word is `E_SYNTAX`
 - `E_PATH_ESCAPE` — import path escapes allowed directory
-- `E_IMPORT_NOT_ALLOWED` — imports refused via `WithImportsAllowed(false)`, and by `LoadString`, which takes none
+- `E_IMPORT_NOT_ALLOWED` — imports refused by `LoadString`, which takes none, and by the language server in a Markdown block it analyzes alone
 - `E_DUPLICATE_IMPORT` — the same schema imported multiple times, or two different schemas sharing one alias
 - `E_IMPORT_ALIAS_COLLISION` — an import alias is the name of a type or a data type the schema declares
 
@@ -1882,7 +1889,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 
 **Snapshot** — persistence errors:
 
-- `E_SNAPSHOT_MALFORMED` — invalid JSON, a header past `MaxHeaderSize` where `snapshot.ReadHeader` reads, missing required fields, a wrong outer shape (the four top-level keys, in order, each once and none null, with nothing after them, and no object repeating a member name or spelling a declared one in another case), or content a structural rule refuses, such as an undeclared name, a stored key its key properties contradict, a key or target key component `graph.ParseKey` cannot read back, a `Timestamp`, `Date` or `UUID` component of a stored key, a target key, a record's source key, or a duplicate's key or conflict key that its kind stores as other text (`Stat` reads no kind and compares keys as written, so it reports such a component only where it parts two keys that name one address: a reference and the root it names as `E_SNAPSHOT_DANGLING_REFERENCE`, a duplicate's key and the key its instance carries as malformed, a duplicate's conflict and the key the duplicate carries as malformed), a target key of the wrong arity, an undocumented reason, a record contradicting itself, records `graph.Add` would not derive, a duplicate with no conflict or another one, a duplicate stating a parent or a relation (a `null` `parent_type`, and a `null` or empty `parent_key` or `relation`, state none, and the next `Marshal` drops the member), or a string holding invalid UTF-8 or a surrogate escape that is half of no pair, which `encoding/json` would silently read as U+FFFD. Every reader raises it for a `created_at` that is not an RFC 3339 time, the empty string included. `snapshot.Marshal` raises it for input it refuses to write: an indent that is not JSON whitespace, a metadata key or value, or a provenance source name or path, that is not valid UTF-8, or a `WithCreatedAt` time with no RFC 3339 form; `snapshot.UpdateMetadata` raises it for such metadata too
+- `E_SNAPSHOT_MALFORMED` — invalid JSON, a header past `MaxHeaderSize` where `snapshot.ReadHeader` reads, missing required fields, a wrong outer shape (the four top-level keys, in order, each once and none null, with nothing after them, and no object repeating a member name or spelling a declared one in another case), or content a structural rule refuses, such as an undeclared name, a stored key its key properties contradict, a key or target key component `graph.ParseKey` cannot read back, a `Timestamp`, `Date` or `UUID` component of a stored key, a target key, a record's source key, or a duplicate's key or conflict key that its kind stores as other text (`Stat` reads no kind and compares keys as written, so it reports such a component only where it parts two keys that name one address: a reference and the root it names as `E_SNAPSHOT_DANGLING_REFERENCE`, a duplicate's key and the key its instance carries as malformed, a duplicate's conflict and the key the duplicate carries as malformed), a root's stored key holding a component that is not a JSON string, a target key of the wrong arity, an undocumented reason, a record contradicting itself, records `graph.Add` would not derive, a duplicate with no conflict or another one, a duplicate stating a parent or a relation (a `null` `parent_type`, and a `null` or empty `parent_key` or `relation`, state none, and the next `Marshal` drops the member), or a string holding invalid UTF-8 or a surrogate escape that is half of no pair, which `encoding/json` would silently read as U+FFFD. Every reader raises it for a `created_at` that is not an RFC 3339 time, the empty string included. `snapshot.Marshal` raises it for input it refuses to write: an indent that is not JSON whitespace, a metadata key or value, or a provenance source name or path, that is not valid UTF-8, or a `WithCreatedAt` time with no RFC 3339 form; `snapshot.UpdateMetadata` raises it for such metadata too
 - `E_SNAPSHOT_UNSUPPORTED_VERSION` — unrecognized format version. A surface that holds the whole document raises it only for a document whose outer shape, member names and text pass, which it judges first
 - `E_SNAPSHOT_UNSUPPORTED_FEATURE` — unrecognized feature flag
 - `E_SNAPSHOT_INCOMPATIBLE_SCHEMA` — schema structural hash mismatch
@@ -1898,11 +1905,11 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM` — the schema hash algorithm in the snapshot header is not recognized. An Error on the body-reading surfaces (`Unmarshal`, `Verify`, `Stat`, `UpdateMetadata`): the document is refused rather than half-trusted. `ReadHeader` and `ScanDir` accept such a header and draw nothing, so a document stays classifiable for dispatch: `Header.SchemaHashAlgorithm` states the algorithm, and the CLI reports it as a Warning; a header that fails another way returns no `Header`, so beside that failure the CLI reports no such Warning
 - `E_SNAPSHOT_IO` — a file that fails to open during `ScanDir`, a failing reader under `ReadHeader`, or a directory `yammm snapshot info --dir` fails to read
 - `W_SNAPSHOT_UNRESOLVED_REQUIRED` — under `WithRevalidation`, a loaded document carries an unresolved record, one no structural check refused, for a required association
-- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written to a path that does not end in `.ys`. The write succeeded; a reader that discovers snapshots by extension will not find it
+- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written where a scan for `.ys` files does not find it: neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write ended at one of the writing process's own descriptor paths, such as `/dev/stdout`, whose stream no scan in another process reaches. The write succeeded; a reader that discovers snapshots by extension will not find it
 
 **Neo4j** — Neo4j mapping, diff and write errors. `schema/cypher` registers each code below but `E_NEO4J_INVALID_REMOTE_OBJECT` when it is linked, and `neo4j`, which imports it, registers that one too:
 
-- `E_NEO4J_INVALID_IDENTIFIER` — an identifier is not usable unquoted in generated Cypher, or a label breaks the label rule
+- `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name breaks the label rule
 - `E_NEO4J_UNSUPPORTED_TYPE` — a property kind Neo4j cannot store
 - `E_NEO4J_UNKNOWN_PROPERTY` — an annotation names a property the type does not declare
 - `E_NEO4J_INVALID_INDEX_TARGET` — an index annotation targets an ineligible property
@@ -1916,7 +1923,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - Snapshot files use the `.ys` extension
 - A schema file is UTF-8. It can start with one byte order mark, which the formatter removes; a snapshot file that starts with one is refused (`E_SNAPSHOT_MALFORMED`)
 - One schema per file
-- Import paths are case-sensitive on case-sensitive filesystems
+- An import path spells each element as the disk spells it, case included, on every filesystem
 - `/` separates an import path's segments on every host, and only a `./` or `../` prefix makes an import relative. An import path holding a backslash is refused: Windows reads a backslash as a separator and every other host as part of a file name, so the path would name a different file on each
 - Canonical formatting is what `yammm fmt` writes (see [API.md](API.md#formatting))
 

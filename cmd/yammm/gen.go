@@ -141,6 +141,9 @@ func runGen(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		if err := cli.CheckOperand("output file", outputPath); err != nil {
 			return err
 		}
+		if err := cli.CheckOutput(outputPath, sink.Format()); err != nil {
+			return err
+		}
 	}
 	var cypherConfig cypher.Config
 	if target == "cypher" {

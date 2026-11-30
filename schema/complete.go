@@ -680,7 +680,7 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 }
 
 // convertAnnotations turns parsed annotationDecls into model Annotations,
-// mirroring convertInvariants. Argument semantic kinds start ArgUnvalidated;
+// mirroring convertInvariants. Argument semantic kinds start at the zero kind;
 // validateAnnotations stamps them after linearization, before sealing. Used for
 // both type-level annotations (in indexTypes) and property-trailing ones (in
 // convertProperties), so property and type annotations share one conversion.
@@ -700,7 +700,6 @@ func convertAnnotations(decls []*annotationDecl) []Annotation {
 				args = append(args, AnnotationArg{
 					text:      a.Text,
 					tokenKind: a.Token,
-					kind:      ArgUnvalidated,
 					span:      a.Span,
 					raw:       a.Raw,
 				})

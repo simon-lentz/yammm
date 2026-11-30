@@ -59,8 +59,26 @@ only a mode's write bit); an existing one keeps its permission bits, and loses s
 `/dev/stdin`, `/dev/stdout`, `/dev/stderr` or `/dev/fd/N` is written through, continuing its
 stream, however the path reaches that directory: through a link to `/dev`, or
 on Linux through any descriptor table under `/proc`, such as `/proc/self/fd/N`.
-Behind `>> log` the bytes are
-appended and the log keeps its history. Any other path
+A descriptor of the process itself is written through that descriptor, at its
+own offset, so behind `2> log` the payload lands between what the command wrote
+to standard error before and after it, and behind `>> log` the bytes are
+appended and the log keeps its history. The file is never truncated: behind
+`3<> file` the payload overwrites the bytes at the descriptor's offset and the
+rest stay, as a write to the descriptor does. A descriptor open only for reading
+refuses the write at exit 3, so `-o /dev/stdin < file` leaves the file as it
+was. Under `--json`, an `--output` that names standard error, by any of these
+spellings, is a usage error, exit 2: standard error carries the document. A command that writes back the file it read
+refuses such a stream at exit 3 before it reads, since a write through it
+would continue the stream instead of replacing the file, leaving the new
+document after or over the old: `fmt -w`, `snapshot
+update-metadata`, and `snapshot save` when its output is its `--into` file or
+reaches it, whether the descriptor is open for reading or, as `>>` opens it,
+for writing alone. The refusal holds for a file that needs no change, where
+`gofmt -w` reads first and rewrites only a file that changed, so `fmt -w
+/dev/fd/N` on a formatted file exits 3 where v0.21.1 exited 0. `fmt -w` judges
+every operand before it formats any, so a refused stream leaves every file as
+it was. `--into` a stream with `-o` naming another file reads the stream
+and writes that file. Any other path
 under `/dev/`, such as a file under Linux's `/dev/shm`, is decided by the file
 it reaches. Anything else is refused at exit 3, naming the path: a
 read-only file, a directory, a looping link, or a file whose directory cannot
@@ -105,15 +123,17 @@ each file it rewrites. v0.21.1's `--check` exited 1 when it listed a file; `-l`
 replaces it. Where `gofmt -l` prints a path's bytes, `-l` writes a control
 character, DEL, a bidi control or a byte that is not valid UTF-8 in a path as
 the text renderer writes it in a diagnostic, so a file's name cannot act on the
-terminal. An empty operand is a usage error before any path is read; otherwise every
-path is read, so one run lists every file that differs, and a
+terminal. An empty operand is a usage error before any path is read, and under
+`-w` an operand that is a stream (see above) is refused before any path is read;
+otherwise every path is read, so one run lists every file that differs, and a
 file's diagnostics are written, in text output, before the next file is formatted; under
 `--json` every file's diagnostics are in the one document written last. A file the grammar does not match, or that holds an escape the
 language does not have outside an invariant expression or an annotation
 argument, is reported as the positioned `E_SYNTAX` diagnostic `validate`
-reports, naming the file, and exits 1; a path that is not valid UTF-8 names no
-source, so there the failure is reported without a position, as a command
-failure, and still exits 1. Any other diagnostic `validate` reports
+reports, naming the file, and exits 1. A path no source identity names, such
+as one that is not valid UTF-8 once its `..` elements are taken on the text, or
+one that resolves past the host's path limit and whose links reach no
+descriptor path, is named by its quoted spelling, at the same position. Any other diagnostic `validate` reports
 does not stop `fmt`.
 
 When formatting would change a schema's tokens or comments, `fmt` refuses. The
@@ -146,7 +166,7 @@ yammm check schema.yammm data.json
 yammm check schema.yammm people.json cars.json
 ```
 
-Validates data against a schema and writes nothing. Several data files are one document, as `snapshot save` reads them. It checks every instance, primary-key uniqueness, and every required association's target. Reports instance and graph diagnostics, the validator's at most 100 for one instance, among them constraint violations, missing and unknown fields, invariant failures, duplicate primary keys and unresolved required associations. The verdict is about the document the data files form: a target the document holds but the validator refuses, or that holds a string `E_DATA_PARSE` refuses, is reported by that refusal and not as a missing target, and a key two instances state is a duplicate even where one of them is refused. Every command that reads data reads each data file as JSON or JSONC, whatever its name, so `/dev/stdin` serves on Linux and macOS, on a pipe or a redirected file. A file that is not well formed, is not one object, holds a type name whose value is not an array of objects, states one member name twice in one object, holds a string that is not valid UTF-8 or holds a `\u` escape that is half of no surrogate pair, or nests deeper than the decoder's 10,000-level limit draws `E_DATA_PARSE`. An instance that holds such a string is refused and not validated, so its other breaks are reported once its strings are the text the file states, and a key that holds one is no key. A JSON object is read as that document, so a `.ys` snapshot draws `E_INVALID_TYPE_TAG` for each of its top-level keys, here and at `snapshot save`.
+Validates data against a schema and writes nothing. Several data files are one document, as `snapshot save` reads them. It checks every instance, primary-key uniqueness, and every required association's target. Reports instance and graph diagnostics, the validator's at most 100 for one instance, among them constraint violations, missing and unknown fields, invariant failures, duplicate primary keys and unresolved required associations. The verdict is about the document the data files form: a target the document holds but the validator refuses, or that holds a string `E_DATA_PARSE` refuses, is reported by that refusal and not as a missing target, and a key two instances state is a duplicate even where one of them is refused. Every command that reads data reads each data file as JSON or JSONC, whatever its name, so `/dev/stdin` serves on Linux and macOS, on a pipe or a redirected file. A data file whose path resolves past the host's path limit (PATH_MAX, 1024 bytes on darwin), through symbolic links, and whose links reach no descriptor path, is refused at exit 3 although the kernel reads it: it has no source identity, and the positions of a data file's diagnostics name the file by its identity. One whose links reach a descriptor path such as `/dev/stdin` is named by its typed last element. `fmt` and the snapshot commands, whose diagnostics are placed in the file after the read, name such a path by its quoted spelling. A file that is not well formed, is not one object, holds a type name whose value is not an array of objects, states one member name twice in one object, holds a string that is not valid UTF-8 or holds a `\u` escape that is half of no surrogate pair, or nests deeper than the decoder's 10,000-level limit draws `E_DATA_PARSE`. After any `E_DATA_PARSE` no target is reported missing (`E_UNRESOLVED_REQUIRED` with the reason `target_missing`), as `go build` checks no types after a syntax error: the fault stopped the read or refused an element, and that element may be the target's instance. The fault of one data file holds for every file of the document. A required association an instance leaves out or holds empty is still reported. A type tag refused with `E_INVALID_TYPE_TAG` names no declared type, so its element is no target, and a missing target is still reported. An instance that holds such a string is refused and not validated, so its other breaks are reported once its strings are the text the file states, and a key that holds one is no key. A JSON object is read as that document, so a `.ys` snapshot draws `E_INVALID_TYPE_TAG` for each of its top-level keys, here and at `snapshot save`.
 
 ---
 
@@ -171,7 +191,7 @@ Builds a graph snapshot from one or more data files and persists it as a `.ys` f
 | `--indent` | Produce indented output |
 | `--into` | Existing `.ys` file to merge new data into. Its `created_at` and metadata are carried forward: `--timestamp` replaces the first, and `-m` overlays the second key by key |
 
-Output is byte-for-byte deterministic unless a `created_at` is written, which happens only through `--timestamp` or `--into`. `W_SNAPSHOT_PATH_EXTENSION` is raised only after the file is written, located at the output path.
+Output is byte-for-byte deterministic unless a `created_at` is written, which happens only through `--timestamp` or `--into`. `W_SNAPSHOT_PATH_EXTENSION` is raised only after the file is written. It is placed in the file the output path reaches, its links followed, as a snapshot read's issues are placed (Diagnostics Go to stderr, below): its span names that file by its source identity, with positions of line 0 and column 0, so text output writes the name relative to the module root when the file lies under that root. A descriptor path such as `/dev/stdout` is named absolute and clean, from the directory that judged it, its link not followed; a path whose links reach one, at the chain's end or on the way, is named by its own last element in its directory's source identity; and a path no source identity names is named by its quoted spelling. The message quotes the output path as typed.
 
 ### snapshot verify
 
@@ -194,7 +214,7 @@ yammm snapshot info output.ys
 
 Displays metadata about a `.ys` file: schema name, version, instance counts, integrity status, timestamps, custom metadata, and the header's attestation (the writer's validity claim, v0.15+).
 
-`--header-only` reads the header and the types table alone. The single-file modes and each `--dir` JSON entry report the file's size as its stat states it, and 0 when the argument is not a regular file, such as a pipe; a `--dir` text row states no size. `--dir <path>` scans the `.ys` files of a directory that `snapshot.ScanDir`'s filtering admits, header-only. For one file, the text and `--json` modes render one structure, so a field one reports the other reports too, and absent `metadata` reads `none` in text and `{}` in JSON; under `--dir` a JSON entry carries the name, path, size, modification time and the header, `null` where it did not parse, where a text row names the file and its status, then the schema, version and `created_at` of a file that read or the first error of one that did not. Under `--json`, each `--dir` entry carries what its read drew, its failures or the CLI's hash-algorithm warning, under `diagnostics` in the wire the diagnostic stream uses: `issues`, plus `limitReached` and `droppedCount` when the entry's issues were truncated. In text, a `warn` row names its first warning. A document that decodes and fails a structural check, such as an integrity mismatch, still has a summary: it prints beside the errors, in both modes, and the command exits 1.
+`--header-only` reads the header and the types table alone. The single-file modes and each `--dir` JSON entry report the file's size as its stat states it, and 0 when the argument is not a regular file, such as a pipe; a `--dir` text row states no size. `--dir <path>` scans the `.ys` files of a directory that `snapshot.ScanDir`'s filtering admits, header-only. A `<path>` that climbs out of the working directory is scanned where the loader reads it, so each entry's path is absolute; a directory that does not open is named once, as typed, quoted when it is not valid UTF-8. For one file, the text and `--json` modes render one structure, so a field one reports the other reports too, and absent `metadata` reads `none` in text and `{}` in JSON; under `--dir` a JSON entry carries the name, path, size, modification time and the header, `null` where it did not parse, where a text row names the file and its status, then the schema, version and `created_at` of a file that read or the first error of one that did not. Under `--json`, each `--dir` entry carries what its read drew, its failures or the CLI's hash-algorithm warning, under `diagnostics` in the wire the diagnostic stream uses: `issues`, plus `limitReached` and `droppedCount` when the entry's issues were truncated. In text, a `warn` row names its first warning. A document that decodes and fails a structural check, such as an integrity mismatch, still has a summary: it prints beside the errors, in both modes, and the command exits 1.
 
 ### snapshot update-metadata
 
@@ -259,6 +279,8 @@ Per-target flags are enforced with a usage error: `--package`/`--initialisms` ap
 | `--password` | `$YAMMM_NEO4J_PASSWORD` | -- | Password |
 | `--database` | `$YAMMM_NEO4J_DATABASE` | `neo4j` | Database name |
 
+A `--uri` that names no server on its text is a usage error, exit 2, judged before the schema is read: one the driver refuses, such as a scheme it does not support or a port that is not a number, and one whose address no dial can use: no host, an address that does not split into a host and a port (a colon in the host outside brackets, as in `bolt://::1`, or `bolt://h:`, which the driver dials as `h::7687`), a port above 65535, or a `bolt+unix` URI with no socket path. So is a `--uri` that holds an `@`, the mark of a user name or a password (`bolt://neo4j:secret@h`), wherever it stands, since a password holding `/`, `?` or `#` ends the host part early and a stray `/` empties it; a socket path or a query value holding an `@` is refused with them: the credentials go through `--username` and `--password`, and the refusal does not quote the URI. A port with no host before it, `bolt://:7687`, names this host. A server that does not answer at a well-formed URI exits 3.
+
 The supported floor is Neo4j 5.26: every statement the CLI emits runs on it in the edition `--edition` names.
 
 ### gen --to cypher
@@ -281,7 +303,7 @@ These flags shape the script, and `neo4j diff` takes the same five:
 | `--separator` | `__` | Label separator (schema__Type); an empty value means `__` |
 | `--prefix` | *(none)* | Global label prefix, if the target graph was generated with one |
 
-A label is `<prefix><schema><separator><Type>`, as written. A prefix or separator that composes no Neo4j identifier, a schema name that holds the separator or runs into it, and a label that is a Cypher reserved keyword are each refused with `E_NEO4J_INVALID_IDENTIFIER`, at exit 1, before any statement is written and before `neo4j diff` connects.
+A label is `<prefix><schema><separator><Type>`, as written. A prefix or separator that composes no Neo4j identifier and a schema name that holds the separator or runs into it are each refused with `E_NEO4J_INVALID_IDENTIFIER`, at exit 1, before any statement is written and before `neo4j diff` connects.
 
 ### neo4j diff
 
@@ -311,9 +333,9 @@ yammm neo4j diff --uri bolt://localhost:7687 schema.yammm
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Success (no errors) |
-| 1 | An error in the input (a validation failure, a constraint violation, a schema `fmt` cannot parse), or drift `neo4j diff` finds |
-| 2 | Usage error (bad flags, missing or extra arguments, an unknown command or help topic, an empty path operand or path flag, a schema, data or module-root path that is not valid UTF-8 given to a command that loads the schema; `fmt` opens its operand as given, so such a path it cannot open exits 3) |
-| 3 | Runtime error (connection failure, I/O error, a path the filesystem refuses, a `neo4j diff` comparison that could not be verified, a database object `neo4j diff` cannot classify, an internal fault, a failure the command did not classify) |
+| 1 | An error in the input (a validation failure, a constraint violation, a schema `fmt` cannot parse, an import that names no file, a schema file larger than 16 MiB given to a command that loads the schema), or drift `neo4j diff` finds |
+| 2 | Usage error (bad flags, missing or extra arguments, an unknown command or help topic, an empty path operand or path flag, a schema, data or module-root path that is not valid UTF-8 once a `..` in it is evaluated on its text, given to a command that loads the schema; `fmt` opens its operand as given, so such a path it cannot open exits 3; a metadata key or value that is not valid UTF-8; a `--uri` that names no server on its text or holds an `@`; an `--output` that names standard error under `--json`) |
+| 3 | Runtime error (connection failure, I/O error, a path the filesystem refuses, an imported schema the filesystem cannot read, such as a directory or a file the process may not read, a module root it cannot open, a `neo4j diff` comparison that could not be verified, a database object `neo4j diff` cannot classify, an internal fault (a command that panics reports a Fatal `E_INTERNAL` whose `stack_trace` detail holds the stack, which text output also prints), a failure the command did not classify) |
 
 ---
 
@@ -344,10 +366,12 @@ command prints, and names what some commands find and do not print.
   match, it reports the first place that does not match. A file the grammar
   matches is formatted, and `fmt` prints none of the diagnostics
   `yammm validate` reports for it, such as inverted bounds.
-- **`yammm check` and `yammm snapshot save` leave out one consequence.** When
+- **`yammm check` and `yammm snapshot save` leave out two consequences.** When
   the document holds a root the pipeline refused, the `E_UNRESOLVED_REQUIRED`
   that names that root as a missing target is not printed. The refusal of the
-  root is.
+  root is. After any `E_DATA_PARSE`, no `E_UNRESOLVED_REQUIRED` that names a
+  missing target is printed, since the fault stopped the read or refused an
+  element, which may be the target's.
 - **A schema that passes can still print.** The `-_`-in-a-constraint-bound
   warning (`E_INVALID_CONSTRAINT`, "minus sign before
   '_' (unbounded) has no effect") is one. `yammm snapshot verify
@@ -371,7 +395,17 @@ a clean run included, so a consumer parses stderr unconditionally. A `help`,
 topic no command answers, and `completion` given no shell or one it does not
 know, exit 2 and write the refusal as any usage error. A failure that is not itself a diagnostic — a bad flag, an
 unreadable path, a lost connection — is inside that document as an
-`E_COMMAND_FAILED` error whose `exit_code` detail is the process exit code. A
-diagnostic's span is `{"source", "start", "end"}`, and each position is
+`E_COMMAND_FAILED` error whose `exit_code` detail is the process exit code.
+So is an exit code the document's issues do not earn: `neo4j diff` drift or an
+index it could not verify, and a `snapshot info --dir` entry that failed, whose
+issues are in the stdout report; the issue states what the exit reads.
+A file the CLI opens or reads itself fails as `E_COMMAND_FAILED`; a read inside
+the snapshot library, as `snapshot info --header-only` and `--dir` make, fails
+as `E_SNAPSHOT_IO`. Both exit 3. A diagnostic's span is `{"source", "start", "end"}`, and each position is
 `{"line", "column", "offset"}`, `offset` being the 0-based byte offset; v0.21.1
-named it `"byte"`.
+named it `"byte"`. A snapshot command that reads one `.ys` file (`snapshot info` without `--dir`,
+`verify`, `update-metadata`, and `save --into`) places each issue the read draws in that
+file (a `--dir` entry carries its issues beside its name and path instead): its span names the file, with positions of line 0 and column 0 and no
+`offset`, and text output prefixes the file's name. `E_SNAPSHOT_IO` names its
+path in its message instead, and a cancellation or an internal fault names no
+file.

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // lineTokens groups the significant tokens of out by line, from a lex of out
@@ -30,18 +31,45 @@ func lineTokens(out string) ([]string, [][]parse.Token) {
 	return lines, byLine
 }
 
-// declarationHeads are the lower-case words that open a declaration rather
-// than name a property.
-var declarationHeads = map[string]bool{
-	"schema": true, "import": true, "type": true, "abstract": true, "part": true, "extends": true,
+// declared is where a parse of the output places what the layout rules read:
+// the name of each property and edge property, and the message of each
+// invariant written on one line, by source offset.
+type declared struct {
+	properties map[int]bool
+	oneLine    map[int]bool
 }
 
-// layoutViolations checks three documented layout rules from a lex of the
-// output alone, sharing no code with the phases that produce them: a blank
-// line after schema and the last import, one type column per property group,
-// and a long invariant wrapped at a top-level logical operator.
+// declarationsOf reads out's tree for the rules below, so an expression line
+// that spells a property or an invariant is not one.
+func declarationsOf(out string) declared {
+	file, _, _ := parse.LexAndParse(out, location.SourceID{})
+	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}}
+	for _, t := range file.Types {
+		for _, p := range t.Properties {
+			d.properties[p.NameSpan.Start.Offset] = true
+		}
+		for _, r := range t.Relations {
+			for _, p := range r.Properties {
+				d.properties[p.NameSpan.Start.Offset] = true
+			}
+		}
+		for _, inv := range t.Invariants {
+			if inv.Span.Start.Line == inv.Span.End.Line {
+				d.oneLine[inv.MessageSpan.Start.Offset] = true
+			}
+		}
+	}
+	return d
+}
+
+// layoutViolations checks three documented layout rules from a lex and a parse
+// of the output alone, sharing no code with the phases that produce them: a
+// blank line after schema and the last import, one type column per property
+// group, and a long invariant on one line wrapped at a top-level logical
+// operator.
 func layoutViolations(out string) []string {
 	lines, toks := lineTokens(out)
+	decl := declarationsOf(out)
 	var v []string
 
 	lastImport := -1
@@ -86,8 +114,7 @@ func layoutViolations(out string) []string {
 				lineDepth--
 			}
 		}
-		isProp := depth == 0 && lineDepth == 0 && len(ts) >= 2 &&
-			ts[0].Kind == "LC_WORD" && !declarationHeads[ts[0].Value] && ts[1].Kind == "UC_WORD"
+		isProp := depth == 0 && lineDepth == 0 && len(ts) >= 2 && decl.properties[ts[0].Start]
 		if isProp {
 			run = append(run, displayWidth(lines[i][:ts[1].Start-lineStart]))
 		} else {
@@ -99,7 +126,7 @@ func layoutViolations(out string) []string {
 	flush()
 
 	for i, ts := range toks {
-		if len(ts) < 3 || ts[0].Kind != "EXCLAMATION" || ts[1].Kind != kindSTRING {
+		if len(ts) < 3 || ts[0].Kind != "EXCLAMATION" || !decl.oneLine[ts[1].Start] {
 			continue
 		}
 		if displayWidth(lines[i]) <= lineWidthThreshold {

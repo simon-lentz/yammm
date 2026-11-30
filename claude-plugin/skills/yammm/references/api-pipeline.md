@@ -1,6 +1,6 @@
 # Go API Pipeline Reference
 
-The yammm Go library follows a four-stage pipeline: **load schema -> validate instances -> build graph -> persist or write**. Every call that can fail returns `(T, error)`, or an `error` alone when it has no value. `schema.FindModuleRoot` and `location.ResolveSourcePath` return two values before their error, a call where the caller needs no reason returns `false` as its last value, and `snapshot.ScanDir` yields an error only when the scan stops, holding a file's own failure in `ScanEntry.Err`. A call that judges its input, such as a schema load, a validation, `Graph.Add`, `Graph.AddOrMerge` and `Graph.Check`, a snapshot read or `snapshot.Marshal`, a Cypher generation and `neo4j.Diff`, returns the failures it finds as a `*diag.ResultError`, with stable error codes and, where a diagnostic has a source position, its span. An option a call does not take is refused with a plain error, and some calls return a plain error for their own refusals, among them `gogen.Marshal`, `markdown.Marshal`, `instance.BuilderFor`, `graph.ParseKey`, and `neo4j.NodeQueries` and `neo4j.EdgeQueries`, which mark a value they cannot write with `neo4j.ErrUnrepresentable`. A plain error can wrap a `*diag.ResultError`, as `NodeQueries`' does when `cypher.Config.CheckLabels` refuses the schema's labels, so read every error with `errors.AsType`.
+The yammm Go library follows a four-stage pipeline: **load schema -> validate instances -> build graph -> persist or write**. Every call that can fail returns `(T, error)`, or an `error` alone when it has no value. `location.ResolveSourcePath` returns two values before its error, a call where the caller needs no reason returns `false` as its last value, and `snapshot.ScanDir` yields an error only when the scan stops, holding a file's own failure in `ScanEntry.Err`. A call that judges its input, such as a schema load, a validation, `Graph.Add`, `Graph.AddOrMerge` and `Graph.Check`, a snapshot read or `snapshot.Marshal`, a Cypher generation and `neo4j.Diff`, returns the failures it finds as a `*diag.ResultError`, with stable error codes and, where a diagnostic has a source position, its span. An option a call does not take is refused with a plain error, and some calls return a plain error for their own refusals, among them `gogen.Marshal`, `markdown.Marshal`, `instance.BuilderFor`, `graph.ParseKey`, and `neo4j.NodeQueries` and `neo4j.EdgeQueries`, which mark a value they cannot write with `neo4j.ErrUnrepresentable`. A plain error can wrap a `*diag.ResultError`, as `NodeQueries`' does when `cypher.Config.CheckLabels` refuses the schema's labels, so read every error with `errors.AsType`.
 
 ---
 
@@ -82,11 +82,10 @@ The third argument names the entry source. An empty entry path selects the lexic
 ```go
 schema.Load(ctx, path,
     schema.WithModuleRoot("/custom/root"),
-    schema.WithImportsAllowed(false),
 )
 ```
 
-`LoadString` refuses `WithModuleRoot` and `WithImportsAllowed`. Two options apply to `LoadSourcesWithEntry` alone, and `Load` and `LoadString` refuse them: `WithSyntheticRoot`, which `LoadSourcesWithEntry` refuses beside `WithModuleRoot`, and `WithSourcesOnly`:
+`LoadString` refuses `WithModuleRoot`. Two options apply to `LoadSourcesWithEntry` alone, and `Load` and `LoadString` refuse them: `WithSyntheticRoot`, which `LoadSourcesWithEntry` refuses beside `WithModuleRoot`, and `WithSourcesOnly`:
 
 ```go
 schema.LoadSourcesWithEntry(ctx, sources, "main.yammm",
@@ -150,7 +149,7 @@ type RawInstance struct {
 
 ### Build RawInstances with SchemaBuilder
 
-`instance.BuilderFor(s, typeName)` returns a `*SchemaBuilder` that constructs `RawInstance` values while enforcing schema shape at build time — unknown properties, unknown relations, cardinality mismatches, and edge-shape mismatches surface from `Build()` with the offending call site's file:line. Errors on a zero schema, an unknown type, or an abstract type. The builder covers properties and property-less association edges; instances carrying edge properties or composed children are constructed from raw data instead.
+`instance.BuilderFor(s, typeName)` returns a `*SchemaBuilder` that constructs `RawInstance` values while enforcing schema shape at build time — unknown properties, unknown relations, cardinality mismatches, and edge-shape mismatches surface from `Build()` with the offending call site's file:line. Errors on an unknown or abstract type, and panics on a zero schema. The builder covers properties and association edges, `EdgeWith(name, props, targetKey...)` for an edge with properties; instances carrying composed children are constructed from raw data instead.
 
 ```go
 b, err := instance.BuilderFor(s, "Person")

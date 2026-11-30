@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/hostpath"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -47,7 +50,7 @@ func quietLogger() *slog.Logger {
 func markerTree(t *testing.T, markerContent string) (root, entry string) {
 	t.Helper()
 	root = t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, schema.ModuleRootMarker), []byte(markerContent), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, moduleroot.Marker), []byte(markerContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return root, importTree(t, root)
@@ -81,17 +84,17 @@ func importTree(t *testing.T, root string) string {
 // another for the same file. Nothing else pins that they agree.
 func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	root, entry := markerTree(t, "# project root\n")
 	canonical := mustDiskSpelling(t, root)
 
-	direct, found, err := schema.FindModuleRoot(filepath.Dir(entry))
+	direct, found, err := moduleroot.Find(filepath.Dir(entry))
 	if err != nil || !found {
-		t.Fatalf("schema.FindModuleRoot = (%q, %v, %v)", direct, found, err)
+		t.Fatalf("moduleroot.Find = (%q, %v, %v)", direct, found, err)
 	}
 	if direct != canonical {
-		t.Errorf("schema.FindModuleRoot = %q, want %q", direct, canonical)
+		t.Errorf("moduleroot.Find = %q, want %q", direct, canonical)
 	}
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -117,7 +120,7 @@ func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 // happened to be opened.
 func TestModuleRoot_MarkerBeatsWorkspaceFolder(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	root, entry := markerTree(t, "")
 	outer := filepath.Dir(root)
@@ -140,7 +143,7 @@ func TestModuleRoot_MarkerBeatsWorkspaceFolder(t *testing.T) {
 // be spelled the same way before it is matched against the folder.
 func TestModuleRoot_WorkspaceFolderHoldsAnotherSpellingOfItsDocument(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	tests := []struct {
 		name  string
@@ -202,7 +205,7 @@ func TestModuleRoot_WorkspaceFolderHoldsAnotherSpellingOfItsDocument(t *testing.
 // the loader's own rule that an explicit root is never overridden.
 func TestModuleRoot_ExplicitConfigBeatsMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	_, entry := markerTree(t, "")
 
@@ -223,7 +226,7 @@ func TestModuleRoot_ExplicitConfigBeatsMarker(t *testing.T) {
 // marker this mechanism exists to remove — or nothing at all.
 func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	_, entry := markerTree(t, "module example.com/thing\n")
 
@@ -241,7 +244,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	if _, err := ws.FindModuleRoot(mustHostPath(t, entry)); err == nil {
 		t.Fatal("Workspace.FindModuleRoot returned no error for a malformed marker")
 	} else {
-		issue := schema.ModuleRootIssue(err)
+		issue := moduleroot.Issue(err)
 		if issue.Code() != diag.E_LOAD_MODULE_ROOT_MALFORMED {
 			t.Errorf("editor issue code = %v, want E_LOAD_MODULE_ROOT_MALFORMED", issue.Code())
 		}
@@ -259,10 +262,12 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	t.Parallel()
 
 	a := analysis.NewAnalyzer(quietLogger())
-	entry := filepath.Join(t.TempDir(), "entry.yammm")
+	entryPath := filepath.Join(t.TempDir(), "entry.yammm")
+	entry := testutil.DocumentAt(entryPath, nil)
+	open := []analysis.Document{entry}
 
 	errorOnly := singleIssueResult(diag.NewIssue(diag.Error, diag.E_LOAD_MODULE_ROOT_MALFORMED, "bad marker").Build())
-	snap, err := a.SnapshotForResult(entry, errorOnly)
+	snap, err := a.SnapshotForResult(entry, open, errorOnly)
 	if err != nil {
 		t.Errorf("SnapshotForResult on an Error-only result returned %v, want nil", err)
 	}
@@ -275,12 +280,12 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	if len(snap.LSPDiagnostics) != 1 {
 		t.Fatalf("snapshot carries %d diagnostics, want 1", len(snap.LSPDiagnostics))
 	}
-	if want := lsputil.PathToURI(entry); snap.LSPDiagnostics[0].URI != want {
+	if want := entry.URI; snap.LSPDiagnostics[0].URI != want {
 		t.Errorf("diagnostic URI = %q, want the entry document %q", snap.LSPDiagnostics[0].URI, want)
 	}
 
 	fatal := singleIssueResult(diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, "cannot read marker").Build())
-	if _, err := a.SnapshotForResult(entry, fatal); err == nil {
+	if _, err := a.SnapshotForResult(entry, open, fatal); err == nil {
 		t.Error("SnapshotForResult on a Fatal result returned nil, want the error Analyze returns")
 	}
 }
@@ -290,7 +295,7 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 // is the only signal that a root moved.
 func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, schema.FindModuleRoot)
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	root, entry := markerTree(t, "")
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -306,7 +311,7 @@ func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 		t.Fatal("opening the document stored no snapshot")
 	}
 
-	markerURI := lsputil.PathToURI(filepath.Join(root, schema.ModuleRootMarker))
+	markerURI := lsputil.PathToURI(filepath.Join(root, moduleroot.Marker))
 	ws.FileChanged(markerURI, 2 /* Changed */)
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -325,12 +330,12 @@ func TestHostPath_RefusedPathMintsNoKey(t *testing.T) {
 	t.Parallel()
 
 	refused := filepath.Join(t.TempDir(), "\xff")
-	got, err := hostPath(refused)
+	got, err := hostpath.Resolve(refused)
 	if !errors.Is(err, location.ErrInvalidUTF8Path) {
-		t.Errorf("hostPath(%q) error = %v, want %v", refused, err, location.ErrInvalidUTF8Path)
+		t.Errorf("hostpath.Resolve(%q) error = %v, want %v", refused, err, location.ErrInvalidUTF8Path)
 	}
 	if got != "" {
-		t.Errorf("hostPath(%q) = %q, want no key", refused, got)
+		t.Errorf("hostpath.Resolve(%q) = %q, want no key", refused, got)
 	}
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -370,9 +375,9 @@ func TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath(t *testing.T)
 
 func mustHostPath(t *testing.T, path string) string {
 	t.Helper()
-	resolved, err := hostPath(path)
+	resolved, err := hostpath.Resolve(path)
 	if err != nil {
-		t.Fatalf("hostPath(%q): %v", path, err)
+		t.Fatalf("hostpath.Resolve(%q): %v", path, err)
 	}
 	return resolved
 }

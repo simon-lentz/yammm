@@ -1,0 +1,16 @@
+schema "s"
+
+/* Doc.   
+   Second line. 	
+
+     Deeper.  
+*/
+type T {
+	/*
+	    A property.   
+	      Indented past.
+	 */
+	id String primary
+	/* One line.   */
+	name String
+}

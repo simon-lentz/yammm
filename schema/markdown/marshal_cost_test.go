@@ -2,7 +2,6 @@ package markdown
 
 import (
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 
@@ -10,14 +9,11 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
 )
 
-// readCounts counts a generator's Markdown parses and the trees it has an
-// HTML5 parser build: each is one render of a whole text and one parse of the
-// HTML.
-type readCounts struct{ parses, trees int }
+// readCounts counts a generator's Markdown parses.
+type readCounts struct{ parses int }
 
 type countingMarkdown struct {
 	goldmark.Markdown
@@ -38,23 +34,12 @@ func (p countingParser) Parse(r text.Reader, opts ...parser.ParseOption) ast.Nod
 	return p.Parser.Parse(r, opts...)
 }
 
-type countingRenderer struct {
-	renderer.Renderer
-	counts *readCounts
-}
-
-func (r countingRenderer) Render(w io.Writer, src []byte, n ast.Node) error {
-	r.counts.trees++
-	return r.Renderer.Render(w, src, n)
-}
-
 // marshalCounting runs Marshal's steps over s and returns what it read.
 func marshalCounting(t *testing.T, s schema.Schema) readCounts {
 	t.Helper()
 	var counts readCounts
 	g := newTestGenerator(t, s)
 	g.md = countingMarkdown{g.md, &counts}
-	g.headings.renderer = countingRenderer{g.headings.renderer, &counts}
 	if _, err := g.marshal(); err != nil {
 		t.Fatalf("marshal = %v, want a document", err)
 	}
@@ -85,14 +70,15 @@ func typesSource(n int, typeDoc, doc string) string {
 
 // TestMarshal_ReadsTheDocumentOnce pins Marshal's cost by what it reads. The
 // document is parsed once, for the self-check, whatever its size and whatever
-// its description cells hold: no cell is parsed, and no HTML5 tree is built.
-// A doc comment written as a block is read alone only when it holds a "<" or
-// a run of three backticks or tildes, once per distinct text: one parse to
-// find the block it leaves open, one more for each closer tried, and for a "<"
-// one parse and one tree for each HTML closer tried, the first try being none.
-// The document is parsed a second time, and its tree built, only when a doc
-// comment may hold a heading (a "#", an underline, or an h1 to h6 tag) or
-// leaves open HTML that no closer closes.
+// its description cells hold: no cell is parsed. A doc comment written as a
+// block is read alone only when it holds a "<" or a run of three backticks or
+// tildes, once per distinct text: for a "<", one parse for each round of
+// escapes, which escapes all the raw HTML a parse finds, and one that finds
+// none, so the count does not grow with the HTML a block holds; one to undo
+// the escapes a code span holds, and one more for each that stays because its
+// "<" opens an HTML block; then one parse to find the block it leaves open,
+// and one more for each closer tried. The document is parsed a second time only when a doc comment written as a block may hold a
+// heading: a "#" or an underline.
 func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 	t.Parallel()
 
@@ -102,29 +88,35 @@ func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 		src  string
 		want readCounts
 	}{
-		{"no doc comment", typesSource(40, "", ""), readCounts{1, 0}},
-		{"400 cells of five lines", typesSource(40, "", cell), readCounts{1, 0}},
-		{"1,600 cells", typesSource(160, "", cell), readCounts{1, 0}},
-		{"a plain block on every type", typesSource(40, "Two lines\nof prose.", ""), readCounts{1, 0}},
-		{"a block of two paragraphs and a list on every type", typesSource(40, "One.\n\nTwo, a - b = c:\n\n- x\n- y", ""), readCounts{1, 0}},
-		{"one block holding a tag, on every type", typesSource(40, "A <b>bold</b> word.", ""), readCounts{3, 1}},
-		{"one block holding a closed fence, on every type", typesSource(40, "```\ncode\n```", ""), readCounts{2, 0}},
-		{"one block that leaves a fence open, on every type", typesSource(40, "```\ncode", ""), readCounts{3, 0}},
-		{"one block that leaves a comment open, on every type", typesSource(40, "<!-- todo", ""), readCounts{4, 1}},
-		{"one block that leaves an attribute open, on every type", typesSource(40, "<div title=\"x", ""), readCounts{6, 4}},
-		{"a block holding a heading", typesSource(40, "# Usage", ""), readCounts{2, 1}},
-		{"a block holding an underline", typesSource(40, "Usage\n-----", ""), readCounts{2, 1}},
-		{"a block holding a number sign", typesSource(40, "See issue #5.", ""), readCounts{2, 1}},
-		{"a block holding a heading tag", typesSource(40, "<h2>Usage</h2>", ""), readCounts{4, 2}},
-		{"a cell holding a heading tag", typesSource(40, "", "<h2>Usage</h2>"), readCounts{2, 1}},
-		{"a cell holding a number sign and an underline", typesSource(40, "", "issue #5\n---"), readCounts{1, 0}},
-		{"a block that leaves HTML open that no closer closes", typesSource(40, "<div>\n<select><option x=\"", ""), readCounts{8, 6}},
-		{"a heading that moves a type's anchor", "schema \"s\"\n/* # B */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n", readCounts{2, 1}},
+		{"no doc comment", typesSource(40, "", ""), readCounts{1}},
+		{"400 cells of five lines", typesSource(40, "", cell), readCounts{1}},
+		{"1,600 cells", typesSource(160, "", cell), readCounts{1}},
+		{"a plain block on every type", typesSource(40, "Two lines\nof prose.", ""), readCounts{1}},
+		{"a block of two paragraphs and a list on every type", typesSource(40, "One.\n\nTwo, a - b = c:\n\n- x\n- y", ""), readCounts{1}},
+		{"one block holding a tag, on every type", typesSource(40, "A <b>bold</b> word.", ""), readCounts{4}},
+		{"one block of 400 tags in one paragraph", typesSource(2, strings.Repeat("a <b>x</b> ", 200), ""), readCounts{4}},
+		{"one block holding an HTML table of 200 rows", typesSource(2, "<table>\n"+strings.Repeat("<tr><td>x</td></tr>\n", 200)+"</table>", ""), readCounts{5}},
+		{"an escape that opens a code span over a later tag", typesSource(2, "<a x=\"`\"> <b> `", ""), readCounts{5}},
+		{"an escape that opens a code span over 400 later tags", typesSource(2, "<a x=\"`\"> <b> `"+strings.Repeat(" <i>", 400), ""), readCounts{5}},
+		{"an escaped block a code span holds after a tag", typesSource(2, "a `<b>\n<div>\n`", ""), readCounts{6}},
+		{"an escaped block a code span holds after 400 tags", typesSource(2, "a `"+strings.Repeat("<b> ", 400)+"\n<div>\n`", ""), readCounts{6}},
+		{"one block holding a closed fence, on every type", typesSource(40, "```\ncode\n```", ""), readCounts{2}},
+		{"one block that leaves a fence open, on every type", typesSource(40, "```\ncode", ""), readCounts{3}},
+		{"one block that leaves a comment open, on every type", typesSource(40, "<!-- todo", ""), readCounts{4}},
+		{"one block that leaves an attribute open, on every type", typesSource(40, "<div title=\"x", ""), readCounts{4}},
+		{"a block holding a heading", typesSource(40, "# Usage", ""), readCounts{2}},
+		{"a block holding an underline", typesSource(40, "Usage\n-----", ""), readCounts{2}},
+		{"a block holding a number sign", typesSource(40, "See issue #5.", ""), readCounts{2}},
+		{"a block holding a heading tag", typesSource(40, "<h2>Usage</h2>", ""), readCounts{5}},
+		{"a cell holding a heading tag", typesSource(40, "", "<h2>Usage</h2>"), readCounts{1}},
+		{"a cell holding a number sign and an underline", typesSource(40, "", "issue #5\n---"), readCounts{1}},
+		{"a block holding HTML that its escape opens to the parser", typesSource(40, "<div>\n<select><option x=\"", ""), readCounts{4}},
+		{"a heading that moves a type's anchor", "schema \"s\"\n/* # B */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n", readCounts{2}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := marshalCounting(t, loadSchema(t, tt.src)); got != tt.want {
-				t.Errorf("Marshal parsed Markdown %d times and built %d trees, want %d and %d", got.parses, got.trees, tt.want.parses, tt.want.trees)
+				t.Errorf("Marshal parsed Markdown %d times, want %d", got.parses, tt.want.parses)
 			}
 		})
 	}

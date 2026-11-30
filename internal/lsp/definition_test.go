@@ -1,11 +1,12 @@
 package lsp
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/location"
-
+	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
@@ -32,11 +33,23 @@ func TestHandleDefinition_NilUnit(t *testing.T) {
 func TestHandleDefinition_WithUnit(t *testing.T) {
 	t.Parallel()
 
-	snapshot, doc := buildTestSnapshot(t)
-
-	// LoadString produces a synthetic sourceID "string://test.yammm".
-	// Map it to a client URI so the remap assertion works.
-	sourceKey := snapshot.EntrySourceID.String()
+	// The document is opened through a linked directory, so the URI the
+	// client sent is not the URI its identity's path would give.
+	const content = "schema \"test\"\n\ntype Person {\n\tname String primary\n}\n"
+	dir := t.TempDir()
+	realDir := filepath.Join(dir, "real")
+	require.NoError(t, os.Mkdir(realDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(realDir, "test.yammm"), []byte(content), 0o600))
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Skip("symlinks not supported: " + err.Error())
+	}
+	path := filepath.Join(link, "test.yammm")
+	snapshot, err := testutil.AnalyzePaths(t.Context(), t, analysis.NewAnalyzer(testutil.DiscardLogger()),
+		path, map[string][]byte{path: []byte(content)}, link, true)
+	require.NoError(t, err)
+	doc := &docstate.Snapshot{URI: snapshot.EntryURI, Version: 1, Text: content}
+	require.NotEqual(t, lsputil.PathToURI(snapshot.EntrySourceID.String()), doc.URI)
 
 	h := handleDefinition(&fakeResolver{
 		unit: &workspace.Unit{
@@ -45,22 +58,19 @@ func TestHandleDefinition_WithUnit(t *testing.T) {
 			LocalLine: 2, // "type Person {"
 			LocalChar: 7, // cursor on "Person"
 		},
-		uriMap: map[string]string{
-			sourceKey: "file:///client/test.yammm",
-		},
 	}, testutil.DiscardLogger())
 
 	var result *protocol.Location
-	err := callHandler(t, h, &protocol.DefinitionParams{
+	err = callHandler(t, h, &protocol.DefinitionParams{
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
 			Position:     protocol.Position{Line: 2, Character: 7},
 		},
 	}, &result)
 
 	require.NoError(t, err)
 	require.NotNil(t, result, "expected non-nil location")
-	assert.Equal(t, "file:///client/test.yammm", result.URI, "URI should be remapped via uriMap")
+	assert.Equal(t, doc.URI, result.URI, "a location in the open document carries the URI the client sent")
 }
 
 // TestHandleDefinition_CrossSchemaImport verifies that go-to-definition on a
@@ -69,17 +79,21 @@ func TestHandleDefinition_WithUnit(t *testing.T) {
 func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 	t.Parallel()
 
-	snapshot, doc, tmpDir := buildCrossSchemaSnapshot(t)
+	_, doc, tmpDir := buildCrossSchemaSnapshot(t)
 
+	// The import is open under a client URI distinct from PathToURI(foundationPath),
+	// the URI of the file: a location in it carries the URI the client sent.
 	foundationPath := filepath.Join(tmpDir, "foundation.yammm")
-	foundationSourceID, err := location.SourceIDFromPath(foundationPath)
-	require.NoError(t, err)
-
-	// A client URI distinct from PathToURI(foundationPath), which is what the
-	// resolver returns on a miss: mapping to it would hide the remap.
 	foundationURI := "file:///client/foundation.yammm"
-	require.NotEqual(t, lsputil.PathToURI(foundationPath), foundationURI,
-		"the mapped URI must differ from the unmapped answer, or the remap is invisible")
+	require.NotEqual(t, lsputil.PathToURI(foundationPath), foundationURI)
+	foundationText, err := os.ReadFile(foundationPath)
+	require.NoError(t, err)
+	entryPath := filepath.Join(tmpDir, "entry.yammm")
+	entry := testutil.DocumentAt(entryPath, []byte(doc.Text))
+	foundation := testutil.DocumentAt(foundationPath, foundationText)
+	foundation.URI = foundationURI
+	snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), entry, []analysis.Document{entry, foundation}, analysis.Load{ModuleRoot: tmpDir})
+	require.NoError(t, err)
 
 	// Entry line 4: "type Listing extends region.Region {"
 	// Character 28 is on 'R' of 'Region'.
@@ -89,9 +103,6 @@ func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 			Doc:       doc,
 			LocalLine: 4,
 			LocalChar: 28,
-		},
-		uriMap: map[string]string{
-			foundationSourceID.String(): foundationURI,
 		},
 	}, testutil.DiscardLogger())
 

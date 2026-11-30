@@ -1,0 +1,172 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 46,
+              "e": 52
+            }
+          },
+          "span": {
+            "s": 41,
+            "e": 52
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 64,
+                "e": 70
+              }
+            },
+            "span": {
+              "s": 59,
+              "e": 71
+            }
+          },
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        },
+        {
+          "name": "y",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 96,
+              "e": 103
+            }
+          },
+          "span": {
+            "s": 94,
+            "e": 103
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"n\"",
+          "expr": "(in (p \"name\") (p \"Tags\"))",
+          "span": {
+            "s": 73,
+            "e": 92
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 105
+      }
+    },
+    {
+      "name": "U",
+      "name_span": {
+        "s": 112,
+        "e": 113
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 120,
+              "e": 126
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 117,
+            "e": 134
+          }
+        },
+        {
+          "name": "verylongname",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 149,
+              "e": 155
+            }
+          },
+          "span": {
+            "s": 136,
+            "e": 155
+          }
+        },
+        {
+          "name": "yy",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 190,
+              "e": 197
+            }
+          },
+          "span": {
+            "s": 187,
+            "e": 197
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"n\"",
+          "expr": "(in (p \"verylongname\") (p \"Tags\"))",
+          "span": {
+            "s": 157,
+            "e": 185
+          }
+        }
+      ],
+      "span": {
+        "s": 107,
+        "e": 199
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 79,
+      "e": 92
+    },
+    {
+      "s": 163,
+      "e": 185
+    }
+  ]
+}

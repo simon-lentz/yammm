@@ -1,0 +1,481 @@
+package lsp_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	lsp "github.com/simon-lentz/yammm/internal/lsp"
+)
+
+const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}`
+
+// response is what these tests read of a message the server writes.
+type response struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code int `json:"code"`
+	} `json:"error"`
+}
+
+// startSession runs a server on pipes standing in for stdio and returns the
+// input's write end, a reader of the responses, and RunStdio's result.
+func startSession(t *testing.T) (io.Writer, func(id string) response, <-chan error) {
+	t.Helper()
+	return startSessionLogging(t, slog.DiscardHandler)
+}
+
+// startSessionLogging is startSession with the server's log going to log.
+func startSessionLogging(t *testing.T, log slog.Handler) (io.Writer, func(id string) response, <-chan error) {
+	t.Helper()
+	input, output := stdioPipes(t)
+	server := lsp.NewServer(slog.New(log), lsp.Config{})
+	t.Cleanup(func() { _ = server.Close() })
+
+	done := make(chan error, 1)
+	go func() { done <- server.RunStdio() }()
+
+	// A Windows pipe takes no deadline, and a closed write end bounds the read on every host.
+	serverOutput := os.Stdout
+	timer := time.AfterFunc(30*time.Second, func() { _ = serverOutput.Close() })
+	t.Cleanup(func() { timer.Stop() })
+	rd := bufio.NewReader(output)
+	// The server answers requests in the order their handlers finish, so next
+	// keeps a response it reads before its turn.
+	early := map[string]response{}
+	next := func(id string) response {
+		t.Helper()
+		if r, ok := early[id]; ok {
+			delete(early, id)
+			return r
+		}
+		for {
+			body, err := readFrame(rd)
+			if err != nil {
+				t.Fatalf("no response %s: %v", id, err)
+			}
+			var r response
+			if err := json.Unmarshal(body, &r); err != nil {
+				t.Fatalf("response %q: %v", body, err)
+			}
+			if r.Method != "" {
+				continue
+			}
+			if string(r.ID) == id {
+				return r
+			}
+			early[string(r.ID)] = r
+		}
+	}
+	return input, next, done
+}
+
+func readFrame(rd *bufio.Reader) ([]byte, error) {
+	length := -1
+	for {
+		line, err := rd.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			break
+		}
+		if name, value, ok := strings.Cut(line, ":"); ok && strings.EqualFold(name, "Content-Length") {
+			if length, err = strconv.Atoi(strings.TrimSpace(value)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	body := make([]byte, length)
+	_, err := io.ReadFull(rd, body)
+	return body, err
+}
+
+func errorCode(t *testing.T, r response) int {
+	t.Helper()
+	if r.Error == nil {
+		t.Fatalf("response %s = %s, want an error", r.ID, r.Result)
+	}
+	return r.Error.Code
+}
+
+// A request before initialize draws the protocol's -32002 (ServerNotInitialized).
+func TestServer_ARequestBeforeInitializeIsRefused(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`)
+	if got := errorCode(t, next("7")); got != -32002 {
+		t.Errorf("a request before initialize drew code %d, want -32002", got)
+	}
+}
+
+// After shutdown every request draws InvalidRequest, as the protocol asks.
+func TestServer_ARequestAfterShutdownIsRefused(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"shutdown"}`)
+	next("2")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`)
+	if got := errorCode(t, next("3")); got != -32600 {
+		t.Errorf("a request after shutdown drew code %d, want -32600", got)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":4,"method":"shutdown"}`)
+	if got := errorCode(t, next("4")); got != -32600 {
+		t.Errorf("a second shutdown drew code %d, want -32600", got)
+	}
+}
+
+// The protocol takes initialize once.
+func TestServer_InitializeIsTakenOnce(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, initializeBody)
+	if r := next("1"); r.Error != nil {
+		t.Fatalf("the first initialize drew code %d", r.Error.Code)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":2`, 1))
+	if got := errorCode(t, next("2")); got != -32600 {
+		t.Errorf("a second initialize drew code %d, want -32600", got)
+	}
+}
+
+// A message jrpc2 refuses moves no state: an initialize or shutdown it refuses
+// leaves the session as it was, and jrpc2 answers it.
+func TestServer_AMessageJrpc2RefusesMovesNoState(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":{"k":1},"method":"initialize","params":{}}`)
+	if got := errorCode(t, next("null")); got != -32600 {
+		t.Errorf("the initialize with an object ID drew code %d, want jrpc2's -32600", got)
+	}
+	// Each is answered before the next is sent: jrpc2 answers in no fixed order.
+	for id, body := range map[string]string{
+		"5": `{"id":5,"method":"initialize","params":{}}`,
+		"6": `{"jsonrpc":"2.0","id":6,"method":"initialize","params":{},"x":1}`,
+		"7": `{"jsonrpc":"2.0","id":7,"method":"initialize","params":3}`,
+	} {
+		writeMessage(t, input, body)
+		if got := errorCode(t, next(id)); got != -32600 {
+			t.Errorf("the refused initialize %s drew code %d, want jrpc2's -32600", id, got)
+		}
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":2`, 1))
+	if r := next("2"); r.Error != nil {
+		t.Fatalf("initialize after refused ones drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":8,"method":"shutdown","x":1}`)
+	if got := errorCode(t, next("8")); got != -32600 {
+		t.Errorf("the refused shutdown drew code %d, want jrpc2's -32600", got)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":9,"method":"shutdown"}`)
+	if r := next("9"); r.Error != nil {
+		t.Errorf("shutdown after a refused one drew code %d, want its null result", r.Error.Code)
+	}
+}
+
+// A message jrpc2 runs is judged by the session's rules whatever members it
+// holds: a null error member leaves a request a request.
+func TestServer_ARequestHoldingANullErrorMemberIsJudgedByTheSession(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}},"error":null}`)
+	if got := errorCode(t, next("7")); got != -32002 {
+		t.Errorf("a request before initialize drew code %d, want -32002", got)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":1,"error":null`, 1))
+	if r := next("1"); r.Error != nil {
+		t.Fatalf("initialize drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":2,"error":null`, 1))
+	if got := errorCode(t, next("2")); got != -32600 {
+		t.Errorf("a second initialize drew code %d, want -32600", got)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","error":null}`)
+	if r := next("3"); r.Error != nil {
+		t.Fatalf("shutdown drew code %d, want its null result", r.Error.Code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":4,"method":"shutdown"}`)
+	if got := errorCode(t, next("4")); got != -32600 {
+		t.Errorf("a request after shutdown drew code %d, want -32600", got)
+	}
+}
+
+// jrpc2 answers a message its parse refuses with ParseError when a member does
+// not decode, and with InvalidRequest otherwise; the null ID stands in for one it
+// refused or never read.
+func TestServer_AMessageJrpc2RefusesDrawsItsCode(t *testing.T) {
+	input, next, _ := startSession(t)
+	for _, tt := range []struct {
+		body, id string
+		code     int
+	}{
+		{`{"jsonrpc":2,"id":5,"method":"initialize"}`, "5", -32700},
+		{`{"jsonrpc":"2.0","id":6,"method":5}`, "6", -32700},
+		{`{"jsonrpc":"2.0","id":7,"method":"initialize","error":5}`, "7", -32700},
+		{`5`, "null", -32700},
+		{`{"jsonrpc":"2.0","id":8`, "null", -32700},
+		{`{"jsonrpc":"1.0","id":9,"method":"initialize"}`, "9", -32600},
+		{`{"jsonrpc":"2.0","id":10,"method":"initialize","result":null}`, "10", -32600},
+		{`{"jsonrpc":"2.0","id":true,"method":"initialize"}`, "null", -32600},
+		{`null`, "null", -32600},
+		{`{"jsonrpc":null,"id":11,"method":"initialize"}`, "11", -32600},
+		{`{"jsonrpc":"2.0","id":12,"method":null}`, "12", -32600},
+		{`{"jsonrpc":"2.0","id":13}`, "13", -32600},
+		{`{"jsonrpc":"2.0","id":14,"result":null}`, "14", -32600},
+		{`[{"jsonrpc":"2.0","id":15`, "null", -32700},
+		{` [5,`, "null", -32700},
+	} {
+		writeMessage(t, input, tt.body)
+		if got := errorCode(t, next(tt.id)); got != tt.code {
+			t.Errorf("%s drew code %d, want %d", tt.body, got, tt.code)
+		}
+	}
+	writeMessage(t, input, initializeBody)
+	if r := next("1"); r.Error != nil {
+		t.Errorf("initialize after the refused messages drew code %d, want its result", r.Error.Code)
+	}
+}
+
+// An initialize the server answers with an error leaves the session
+// uninitialized: a request still draws -32002, and the next initialize is taken.
+func TestServer_AnInitializeAnsweredWithAnErrorMayBeSentAgain(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":5}}`)
+	if got := errorCode(t, next("1")); got != -32602 {
+		t.Errorf("an initialize whose parameters do not decode drew code %d, want -32602", got)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`)
+	if got := errorCode(t, next("2")); got != -32002 {
+		t.Errorf("a request after the failed initialize drew code %d, want -32002", got)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":3`, 1))
+	if r := next("3"); r.Error != nil {
+		t.Fatalf("initialize after a failed one drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":4`, 1))
+	if got := errorCode(t, next("4")); got != -32600 {
+		t.Errorf("a second successful initialize drew code %d, want -32600", got)
+	}
+}
+
+// A request jrpc2 answers with no handler of its own frees its ID as any other
+// does: an unknown method, a reserved rpc. name and a request named exit.
+func TestServer_AnIDAnsweredWithoutAHandlerMayBeUsedAgain(t *testing.T) {
+	input, next, _ := startSession(t)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	for i, method := range []string{"no/such", "rpc.nope", "exit"} {
+		id := strconv.Itoa(7 + i)
+		writeMessage(t, input, fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":%q}`, id, method))
+		if got := errorCode(t, next(id)); got != -32601 {
+			t.Errorf("%s drew code %d, want -32601", method, got)
+		}
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":7,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///a.yammm"}}}`)
+	if r := next("7"); r.Error != nil {
+		t.Errorf("a request under the answered ID 7 drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":8,"method":"shutdown"}`)
+	if r := next("8"); r.Error != nil {
+		t.Errorf("shutdown under the answered ID 8 drew code %d, want its null result", r.Error.Code)
+	}
+}
+
+// An initialize retried under the ID of a request that failed and was answered
+// is taken, and the session is then initialized.
+func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
+	input, next, _ := startSession(t)
+	var batch strings.Builder
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":"x","capabilities":{}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"no/such"}`,
+	} {
+		fmt.Fprintf(&batch, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+	if _, err := io.WriteString(input, batch.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got := errorCode(t, next("1")); got != -32602 {
+		t.Errorf("an initialize whose parameters do not decode drew code %d, want -32602", got)
+	}
+	if got := errorCode(t, next("9")); got != -32601 {
+		t.Errorf("no/such drew code %d, want -32601", got)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":9`, 1))
+	if r := next("9"); r.Error != nil {
+		t.Fatalf("initialize under the answered ID 9 drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":10,"method":"shutdown"}`)
+	if r := next("10"); r.Error != nil {
+		t.Errorf("shutdown after the retried initialize drew code %d, want its null result", r.Error.Code)
+	}
+}
+
+// completedRequests sends the method of each call the server logs as completed.
+type completedRequests chan string
+
+func (completedRequests) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c completedRequests) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "request completed" {
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "method" {
+			select {
+			case c <- a.Value.String():
+			default:
+			}
+		}
+		return true
+	})
+	return nil
+}
+
+func (c completedRequests) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c completedRequests) WithGroup(string) slog.Handler { return c }
+
+// A notification named initialize or shutdown runs no handler in any state:
+// jrpc2 runs a notification before any later message, so the calls logged by the
+// last answer are all the calls that ran.
+func TestServer_ALifecycleNotificationRunsNoHandler(t *testing.T) {
+	completed := make(completedRequests, 16)
+	input, next, _ := startSessionLogging(t, completed)
+	initializeNotification := `{"jsonrpc":"2.0","method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}`
+	shutdownNotification := `{"jsonrpc":"2.0","method":"shutdown"}`
+	writeMessage(t, input, initializeNotification)
+	writeMessage(t, input, shutdownNotification)
+	writeMessage(t, input, initializeBody)
+	if r := next("1"); r.Error != nil {
+		t.Fatalf("initialize drew code %d, want its result", r.Error.Code)
+	}
+	writeMessage(t, input, initializeNotification)
+	writeMessage(t, input, shutdownNotification)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"shutdown"}`)
+	if r := next("2"); r.Error != nil {
+		t.Fatalf("shutdown drew code %d, want its null result", r.Error.Code)
+	}
+	writeMessage(t, input, initializeNotification)
+	writeMessage(t, input, shutdownNotification)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":3,"method":"textDocument/hover"}`)
+	if got := errorCode(t, next("3")); got != -32600 {
+		t.Errorf("a request after shutdown drew code %d, want -32600", got)
+	}
+	var ran []string
+	for len(completed) > 0 {
+		ran = append(ran, <-completed)
+	}
+	if want := []string{"initialize", "shutdown"}; !slices.Equal(ran, want) {
+		t.Errorf("the server ran %q, want %q", ran, want)
+	}
+}
+
+// exit arrives before shutdown's handler runs, and the reply to shutdown must
+// still reach the client before RunStdio returns nil.
+func TestServer_ExitRightAfterShutdownStillAnswersShutdown(t *testing.T) {
+	input, next, done := startSession(t)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	var batch strings.Builder
+	for _, body := range []string{`{"jsonrpc":"2.0","id":2,"method":"shutdown"}`, `{"jsonrpc":"2.0","method":"exit"}`} {
+		fmt.Fprintf(&batch, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+	if _, err := io.WriteString(input, batch.String()); err != nil {
+		t.Fatal(err)
+	}
+	if r := next("2"); r.Error != nil {
+		t.Errorf("shutdown drew code %d, want its null result", r.Error.Code)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("RunStdio after shutdown and exit = %v, want nil", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("RunStdio did not return after exit")
+	}
+}
+
+// The protocol's base specification lets a Content-Type leave out its charset and
+// asks that utf8 be read as utf-8; each such header reads the message.
+func TestServer_AContentTypeTheProtocolAllowsIsRead(t *testing.T) {
+	for _, header := range []string{
+		"application/vscode-jsonrpc",
+		"application/vscode-jsonrpc; charset=utf8",
+		"application/vscode-jsonrpc;charset=UTF-8",
+		`application/vscode-jsonrpc; charset="utf-8"`,
+	} {
+		t.Run(header, func(t *testing.T) {
+			input, next, _ := startSession(t)
+			if _, err := fmt.Fprintf(input, "Content-Type: %s\r\nContent-Length: %d\r\n\r\n%s", header, len(initializeBody), initializeBody); err != nil {
+				t.Fatal(err)
+			}
+			if r := next("1"); r.Error != nil {
+				t.Errorf("initialize under %q drew code %d, want its result", header, r.Error.Code)
+			}
+		})
+	}
+}
+
+// A charset other than UTF-8 draws an error for that request, and the session goes on.
+func TestServer_ACharsetOtherThanUTF8IsRefusedAndTheSessionGoesOn(t *testing.T) {
+	input, next, _ := startSession(t)
+	if _, err := fmt.Fprintf(input, "Content-Type: application/vscode-jsonrpc; charset=latin1\r\nContent-Length: %d\r\n\r\n%s", len(initializeBody), initializeBody); err != nil {
+		t.Fatal(err)
+	}
+	if got := errorCode(t, next("1")); got != -32600 {
+		t.Errorf("a latin1 message drew code %d, want -32600", got)
+	}
+	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":2`, 1))
+	if r := next("2"); r.Error != nil {
+		t.Errorf("the next initialize drew code %d, want its result", r.Error.Code)
+	}
+}
+
+// warnCounter counts the records logged at Warn or above.
+type warnCounter struct{ n atomic.Int64 }
+
+func (h *warnCounter) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *warnCounter) Handle(_ context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn {
+		h.n.Add(1)
+	}
+	return nil
+}
+
+func (h *warnCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *warnCounter) WithGroup(string) slog.Handler      { return h }
+
+// A session the client reads to its end logs no warning: the drain's bound is
+// the only end that warns. The race between the drain and jrpc2's own end is
+// run many times.
+func TestServer_ASessionReadToItsEndLogsNoWarning(t *testing.T) {
+	for range 25 {
+		input, output := stdioPipes(t)
+		logs := &warnCounter{}
+		server := lsp.NewServer(slog.New(logs), lsp.Config{})
+		done := make(chan error, 1)
+		go func() { done <- server.RunStdio() }()
+		go func() { _, _ = io.Copy(io.Discard, output) }()
+		writeMessage(t, input, initializeBody)
+		writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"shutdown"}`)
+		writeMessage(t, input, `{"jsonrpc":"2.0","method":"exit"}`)
+		awaitRunStdio(t, done)
+		_ = server.Close()
+		if n := logs.n.Load(); n != 0 {
+			t.Fatalf("a session read to its end logged %d warnings", n)
+		}
+	}
+}

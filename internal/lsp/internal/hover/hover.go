@@ -2,6 +2,7 @@ package hover
 
 import (
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/simon-lentz/yammm/location"
@@ -45,14 +46,14 @@ func AtPosition(
 		)
 	}
 
-	idx := snapshot.SymbolIndexAt(doc.SourceID)
+	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {
 		return nil, nil
 	}
 
 	internalPos, ok := lsputil.PositionFromLSP(
 		snapshot.Sources,
-		doc.SourceID,
+		snapshot.EntrySourceID,
 		line,
 		char,
 	)
@@ -62,7 +63,7 @@ func AtPosition(
 
 	ref := idx.ReferenceAtPosition(internalPos)
 	if ref != nil {
-		targetSym := snapshot.ResolveTypeReference(ref, doc.SourceID)
+		targetSym := snapshot.ResolveTypeReference(ref, snapshot.EntrySourceID)
 		if targetSym != nil {
 			return BuildHoverForSymbolWithRange(targetSym, snapshot, &ref.Span)
 		}
@@ -185,7 +186,7 @@ func BuildHoverForSymbolWithRange(
 		return nil, nil
 	}
 
-	content := RenderSymbol(sym, snapshot.Root)
+	content := RenderSymbol(sym, sourceText(snapshot, sym.SourceID))
 	if content == "" {
 		return nil, nil
 	}
@@ -233,4 +234,22 @@ func BuildHoverForSymbolWithRange(
 			End:   protocol.Position{Line: lsputil.ToUInteger(end[0]), Character: lsputil.ToUInteger(end[1])},
 		},
 	}, nil
+}
+
+// sourceText returns how a hover names the source id: a file by its path under
+// the module root, and a source the load read from no file, a markdown block,
+// by the path of the open document that holds it.
+func sourceText(snapshot *analysis.Snapshot, id location.SourceID) string {
+	if id.IsZero() {
+		return ""
+	}
+	if _, file := snapshot.FileURI(id); !file {
+		if uri, ok := snapshot.DocumentURI(id); ok {
+			if path, err := lsputil.URIToPath(uri); err == nil {
+				return filepath.ToSlash(path)
+			}
+			return uri
+		}
+	}
+	return relativeSourcePath(id, snapshot.Root)
 }

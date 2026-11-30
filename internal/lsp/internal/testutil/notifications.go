@@ -46,6 +46,20 @@ func (c *NotificationCollector) DiagnosticsFor(uri string) []protocol.Diagnostic
 	return nil
 }
 
+// URIs returns every URI diagnostics were published under, each once, in the
+// order of its first publication.
+func (c *NotificationCollector) URIs() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var uris []string
+	for _, e := range c.entries {
+		if p, ok := e.Params.(protocol.PublishDiagnosticsParams); ok && !slices.Contains(uris, p.URI) {
+			uris = append(uris, p.URI)
+		}
+	}
+	return uris
+}
+
 // Entries returns a copy of all captured notifications.
 func (c *NotificationCollector) Entries() []NotificationEntry {
 	c.mu.Lock()

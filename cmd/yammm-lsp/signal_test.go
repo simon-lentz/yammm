@@ -12,20 +12,8 @@ import (
 	"time"
 )
 
-// TestMain runs the server when the test re-executes this binary as one.
-func TestMain(m *testing.M) {
-	if os.Getenv(serveEnv) != "" {
-		os.Args = os.Args[:1]
-		main()
-		return
-	}
-	os.Exit(m.Run())
-}
-
-const serveEnv = "YAMMM_LSP_TEST_SERVE"
-
-// A client that stops reading fills the output pipe, and the server's write then holds
-// the lock its Stop takes. A signal must still end the process at the bound, and the
+// A client that stops reading fills the output pipe, and the session gate's write of
+// its refusals then blocks. A signal must still end the process at the bound, and the
 // bound's own length is what in-flight handlers get.
 func TestRun_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
 	t.Parallel()

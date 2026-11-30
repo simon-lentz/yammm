@@ -121,115 +121,6 @@ func TestMarshal_ALoneCRInADocCommentEndsALine(t *testing.T) {
 	}
 }
 
-// TestMarshal_RawHTMLHeadingTakesItsAnchor pins that a heading element an
-// author writes as raw HTML takes its anchor in document order, as GitHub
-// gives every h1 to h6 element one: a block, an inline one, an upper-case one,
-// one with its own markup, and one left open, which the next heading closes.
-// An element GitHub's tag filter escapes is text, and so is a heading in code.
-func TestMarshal_RawHTMLHeadingTakesItsAnchor(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ name, doc, link string }{
-		{"a block heading", "<h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"an inline heading", "Text <h3>Zeta</h3> after.", "[Zeta](#zeta-1)"},
-		{"an upper-case tag", "<H4>Zeta</H4>", "[Zeta](#zeta-1)"},
-		{"markup inside", "<h2 id=\"x\">Ze<em>t</em>a</h2>", "[Zeta](#zeta-1)"},
-		{"a heading left open closes at the next heading", "<h2>Zeta\n\n# Other", "[Zeta](#zeta-1)"},
-		{"a heading in code is text", "`<h2>Zeta</h2>`", "[Zeta](#zeta)"},
-		{"a filtered tag is text", "<h2>Ze<textarea>ta</h2>", "[Zeta](#zeta)"},
-		{"a heading after a filtered tag", "a <title> b <h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a heading after a filtered tag's block", "<textarea>\n<h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a processing instruction is a comment", "<h2>Ze<?x?>ta</h2>", "[Zeta](#zeta-1)"},
-		{"an empty comment", "<h2>Ze<!-->ta</h2>", "[Zeta](#zeta-1)"},
-		{"an empty comment with a dash", "<h2>Ze<!--->ta</h2>", "[Zeta](#zeta-1)"},
-		{"a comment ended by --!>", "<!-- x --!> <h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a bogus end tag is a comment", "<h2>Ze</ x>ta</h2>", "[Zeta](#zeta-1)"},
-		{"a quoted attribute holding >", "<h2 title='a>b'>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a double-quoted attribute holding >", "<h2 title=\"a>b\">Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a quote inside an unquoted value", "<h2 x=a\"b>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a quote in an attribute name", "<h2 a\"b>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"an apostrophe in an unquoted value", "<h2 title=it's>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a heading nested in a heading is part of its text", "<h2>Z<em>eta<h3>X</h3></em></h2>", "[Zeta](#zeta)"},
-		{"a heading nested in a heading takes no anchor", "<h2><div><h3>Zeta</h3>tail</div></h2>", "[Zeta](#zeta)"},
-		{"a heading nested deeper in a heading takes no anchor", "<h1><b><h4><i><h5>Zeta</h5></i></h4>tail</b></h1>", "[Zeta](#zeta)"},
-		{"a heading after a nested heading takes its anchor", "<h2><h3>X</h3></h2><h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a heading under a select takes no anchor", "<select><h3>Zeta</h3></select>", "[Zeta](#zeta)"},
-		{"a less-than sign before a heading tag", "<<h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a heading in an option takes no anchor", "<select><option><h3>Zeta</h3></option></select>", "[Zeta](#zeta)"},
-		{"a heading under a select left open takes no anchor", "<select>\n<h3>Zeta</h3>", "[Zeta](#zeta)"},
-		{"a heading after a closed select takes its anchor", "<select></select><h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a keygen element closes a select", "<select><keygen><h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a keygen element in an option closes a select", "<select><option><keygen><h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a heading before a keygen element takes no anchor", "<select><h3>Zeta</h3><keygen>", "[Zeta](#zeta)"},
-		{"a heading holding a keygen element takes no anchor", "<select><h3>Ze<keygen>ta</h3>", "[Zeta](#zeta)"},
-		{"a keygen element in SVG closes a select", "<select><svg><keygen></svg><h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a keygen element in a template closes no select", "<select><template><keygen></template><h3>Zeta</h3>", "[Zeta](#zeta)"},
-		{"a keygen element in a template in SVG closes no select", "<select><svg><template><keygen></template></svg><h3>Zeta</h3>", "[Zeta](#zeta)"},
-		{"a heading in a template under a select takes its anchor", "<select><template><h3>Zeta</h3></template></select>", "[Zeta](#zeta-1)"},
-		{"a heading in a template left open under a select takes its anchor", "<select>\n<template>\n<h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-		{"a select in SVG is no select", "<svg><select><foreignObject><h3>Zeta</h3></foreignObject></select></svg>", "[Zeta](#zeta-1)"},
-		{"a select in MathML is no select", "<math><select><mi><h3>Zeta</h3></mi></select></math>", "[Zeta](#zeta-1)"},
-		{"h7 is no heading", "<h7>Zeta</h7>", "[Zeta](#zeta)"},
-		{"h1 is a heading", "<h1>Zeta</h1>", "[Zeta](#zeta-1)"},
-		{"h6 is a heading", "<h6>Zeta</h6>", "[Zeta](#zeta-1)"},
-		{"a heading tag after another tag", "<b>x</b> <i>y</i> <h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"a heading tag that ends the comment", "Zeta <h2", "[Zeta](#zeta)"},
-		{"a setext heading under a line of equals signs", "Zeta\n===", "[Zeta](#zeta-1)"},
-		{"a setext heading under a line of hyphens", "Zeta\n---", "[Zeta](#zeta-1)"},
-		{"a setext heading under an indented underline", "Zeta\n   ---  ", "[Zeta](#zeta-1)"},
-		{"a setext heading in a quote", "> Zeta\n> ===", "[Zeta](#zeta-1)"},
-		{"a heading after a list marker", "- # Zeta", "[Zeta](#zeta-1)"},
-		{"a mark with another nonce is a raw heading", "<h2 data-yammm-heading=AAAA-0>Zeta</h2>", "[Zeta](#zeta-1)"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := marshalString(t, "schema \"s\"\n/* "+tt.doc+" */\ntype A {\n  id String primary\n  --> TO (one) Zeta\n}\ntype Zeta {\n  id String primary\n}\n")
-			if !strings.Contains(doc, tt.link) {
-				t.Errorf("document does not link %s:\n%s", tt.link, doc)
-			}
-		})
-	}
-}
-
-// TestMarshal_ARawHeadingInADescriptionCellTakesItsAnchor pins that a heading
-// element a doc comment writes in a table cell takes its anchor in document
-// order, as one written in a block does, and that a cell's Markdown heading
-// line, which is text there, takes none.
-func TestMarshal_ARawHeadingInADescriptionCellTakesItsAnchor(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ name, doc, link string }{
-		{"a heading element", "<h2>Zeta</h2>", "[Zeta](#zeta-1)"},
-		{"an upper-case heading element after a line", "See\n<H3>Zeta</H3>", "[Zeta](#zeta-1)"},
-		{"a Markdown heading line", "# Zeta", "[Zeta](#zeta)"},
-		{"an underlined line", "Zeta\n===", "[Zeta](#zeta)"},
-		{"a heading element under a select", "<select><h3>Zeta</h3></select>", "[Zeta](#zeta)"},
-		{"a heading element after a keygen element in a select", "<select><keygen><h3>Zeta</h3>", "[Zeta](#zeta-1)"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := marshalString(t, "schema \"s\"\ntype A {\n  /* "+tt.doc+" */\n  id String primary\n  --> TO (one) Zeta\n}\ntype Zeta {\n  id String primary\n}\n")
-			if !strings.Contains(doc, tt.link) {
-				t.Errorf("document does not link %s:\n%s", tt.link, doc)
-			}
-		})
-	}
-}
-
-// TestMarshal_AnOpenRawTextElementClosesOnPre pins that a doc comment's
-// unclosed raw-text element is closed with </pre>, which ends the HTML block
-// and which GitHub's tag filter leaves an element, not visible text.
-func TestMarshal_AnOpenRawTextElementClosesOnPre(t *testing.T) {
-	t.Parallel()
-
-	for _, tag := range []string{"textarea", "script", "style", "pre"} {
-		doc := marshalString(t, "schema \"s\"\n/* <"+tag+">\nx */\ntype A {\n  id String primary\n}\n")
-		if want := "<" + tag + ">\nx\n</pre>\n"; !strings.Contains(doc, want) {
-			t.Errorf("document does not close <%s> with </pre>:\n%s", tag, doc)
-		}
-	}
-}
-
 // TestMarshal_DescriptionCellKeepsTheAuthorsEscapes pins that a doc comment in
 // a table cell keeps its backslashes, so an author's escape renders as it does
 // in a type's doc comment, and a pipe renders as the author wrote it.
@@ -267,88 +158,27 @@ func TestSelfCheck_NamesTheFirstLinkFailureInOrder(t *testing.T) {
 	}
 }
 
-// TestMarshal_AnHTMLConstructADocCommentLeavesOpenIsClosed pins that raw HTML
-// a doc comment leaves open — a comment, a quoted attribute value, a tag, a
-// noscript element's text — is closed after the comment by a line that reads
-// as nothing, so it takes none of the generator's text, and the schema
-// generates. A Markdown heading inside the comment that the open HTML takes is
-// no heading, as on GitHub.
-func TestMarshal_AnHTMLConstructADocCommentLeavesOpenIsClosed(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ doc, closer string }{
-		{"<div title=\"x\n\n# Heading", "\n<wbr x='\"'>\n"},
-		{"<div class='a\n\n## Sub", "\n<wbr x='\"'>\n"},
-		{"<div>\n<!-- open\n\n# Heading", "\n<!-- -->\n"},
-		{"<!-- a --> <!-- b", "\n<!-- -->\n"},
-		{"<pre>\n<!-- x", "\n</pre>\n<!-- -->\n"},
-		{"<div title=x", "\n<!-- -->\n"},
-		{"<p", "\n<!-- -->\n"},
-		{"<P class=x", "\n<!-- -->\n"},
-		{"text\n<p", "\n<!-- -->\n"},
-		{"<div><p", "\n<!-- -->\n"},
-		{"<p title=\"x", "\n<wbr x='\"'>\n"},
-		{"<div><yammm-end-of-text", "\n<!-- -->\n"},
-		{"<div>yammm-end-of-text</div><div title=\"x", "\n<wbr x='\"'>\n"},
-		{"<div>\n<yammm-end-of-text>\n<!-- open", "\n<!-- -->\n"},
-		{"<div>\n<yammm-end-of-text></yammm-end-of-text>\n<!-- open", "\n<!-- -->\n"},
-		{"<frameset", "\n<!-- -->\n"},
-		{"<frameset>\n<!--", "\n<!-- -->\n"},
-		{"<frameset>\n<a href=\"", "\n<wbr x='\"'>\n"},
-		{"<frameset>", "\n\n"},
-		{"<noscript>\nx", "\n\n"},
-		{"<svg>\n<![CDATA[ x", "\n<![CDATA[ ]]>\n"},
-		{"<div title=\"x\">y</div>", "\n\n"},
-		{"<template><col>", "\n\n"},
-		{"<select>\n<template>\n<keygen>\n</template>", "\n</select>\n"},
-		{strings.Repeat("<div>", 600), "\n\n"},
-	} {
-		out := marshalString(t, "schema \"s\"\n/* "+tt.doc+" */\ntype A {\n  id String primary\n  --> TO (one) B\n}\ntype B {\n  id String primary\n}\n")
-		if !strings.Contains(out, tt.doc+tt.closer) {
-			t.Errorf("doc %q is not followed by %q:\n%s", tt.doc, tt.closer, out)
-		}
-		if !strings.Contains(out, "[B](#b)") {
-			t.Errorf("doc %q: the link to B does not target #b:\n%s", tt.doc, out)
-		}
-	}
-}
-
 // TestMarshal_ADescriptionCellTakesNoCloser pins that a doc comment in a table
 // cell is written as its inline Markdown and nothing after it: what opens a
 // block when the comment is read alone opens nothing in a cell, where a closer
 // would end a comment the author never opened and hide the words before it.
+// The "<" of a raw HTML construct is escaped, and an open one is text already.
 func TestMarshal_ADescriptionCellTakesNoCloser(t *testing.T) {
 	t.Parallel()
 
-	for _, doc := range []string{"<noscript>", "a <noscript> b", "<!-- two words", "<!X y z", "<? x <!-- y", "<div title=\"x", "<![CDATA[ x"} {
-		out := marshalString(t, "schema \"s\"\ntype A {\n  /* "+doc+" */\n  id String primary\n  --> TO (one) B\n}\ntype B {\n  id String primary\n}\n")
-		if !strings.Contains(out, "| "+doc+" |\n") || !strings.Contains(out, "[B](#b)") {
-			t.Errorf("doc %q is not its cell's whole text:\n%s", doc, out)
+	for _, tt := range []struct{ doc, cell string }{
+		{"<noscript>", "\\<noscript>"},
+		{"a <noscript> b", "a \\<noscript> b"},
+		{"<!-- two words", "<!-- two words"},
+		{"<!X y z", "\\<!X y z"},
+		{"<? x <!-- y", "<? x <!-- y"},
+		{"<div title=\"x", "<div title=\"x"},
+		{"<![CDATA[ x", "<![CDATA[ x"},
+	} {
+		out := marshalString(t, "schema \"s\"\ntype A {\n  /* "+tt.doc+" */\n  id String primary\n  --> TO (one) B\n}\ntype B {\n  id String primary\n}\n")
+		if !strings.Contains(out, "| "+tt.cell+" |\n") || !strings.Contains(out, "[B](#b)") {
+			t.Errorf("doc %q is not its cell's whole text %q:\n%s", tt.doc, tt.cell, out)
 		}
-	}
-}
-
-// TestHeadingReader_AMarkdownHeadingOpenHTMLTakes pins the reader's rule for a
-// Markdown heading that no heading element holds: it is no heading, as on
-// GitHub, and the read returns the others.
-func TestHeadingReader_AMarkdownHeadingOpenHTMLTakes(t *testing.T) {
-	t.Parallel()
-
-	r := newHeadingReader()
-	src := []byte("# Kept\n\n<div title=\"x\n\n# Taken\n")
-	got, err := r.headings(parse(newParser(), src), src)
-	if err != nil || len(got) != 1 || got[0].text != "Kept" || got[0].offset != 0 {
-		t.Errorf("headings = %+v, %v; want Kept alone", got, err)
-	}
-}
-
-// TestNewHeadingReader_DrawsItsOwnNonce pins that no two readers share a
-// nonce, so no document can hold a mark a later reader accepts.
-func TestNewHeadingReader_DrawsItsOwnNonce(t *testing.T) {
-	t.Parallel()
-
-	if a, b := newHeadingReader().marker.nonce, newHeadingReader().marker.nonce; a == b || a == "" {
-		t.Errorf("nonces %q and %q, want two distinct ones", a, b)
 	}
 }
 

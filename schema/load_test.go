@@ -17,6 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/loadopt"
+	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -106,7 +108,7 @@ type Bar {
 
 	_, err := schema.LoadSourcesWithEntry(
 		ctx, sources, filepath.Join(tmpDir, "test.yammm"),
-		schema.WithImportsAllowed(true), schema.WithModuleRoot(tmpDir),
+		loadopt.WithImportsAllowed[schema.Option](true), schema.WithModuleRoot(tmpDir),
 	)
 	require.NotErrorIs(t, err, diag.E_IMPORT_NOT_ALLOWED, "imports were refused under WithImportsAllowed(true): %s", err)
 	require.ErrorIs(t, err, diag.E_IMPORT_RESOLVE, "expected the module-style import to be processed and miss under the root: %s", err)
@@ -133,7 +135,7 @@ type Bar {
 	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(
 			ctx, sources, filepath.Join(tmpDir, "test.yammm"),
-			schema.WithImportsAllowed(false), schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn),
+			loadopt.WithImportsAllowed[schema.Option](false), schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn),
 		)
 	})
 
@@ -462,7 +464,7 @@ func TestLoad_PathEscape(t *testing.T) {
 	// Verify the error is about path escape
 	found := false
 	for _, issue := range slices.Collect(result.Issues()) {
-		if strings.Contains(issue.Message(), "escapes module root") {
+		if strings.Contains(issue.Message(), "escapes the module root") {
 			found = true
 			break
 		}
@@ -1045,7 +1047,7 @@ func TestLoad_PathEscape_MultiLevel(t *testing.T) {
 	// Verify the error is about path escape
 	found := false
 	for _, issue := range slices.Collect(result.Issues()) {
-		if strings.Contains(issue.Message(), "escapes module root") {
+		if strings.Contains(issue.Message(), "escapes the module root") {
 			found = true
 			break
 		}
@@ -1755,7 +1757,7 @@ func TestModuleRoot_Recorded(t *testing.T) {
 		// A marker in the entry file's OWN directory makes this assertion
 		// independent of whatever sits above the temp root, and the nearest-
 		// ancestor rule means it names exactly the directory asserted below.
-		require.NoError(t, os.WriteFile(filepath.Join(dir, schema.ModuleRootMarker), nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, moduleroot.Marker), nil, 0o600))
 		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.Load(ctx, path, schema.WithWarnings(warn))
 		})

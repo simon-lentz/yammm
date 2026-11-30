@@ -59,9 +59,9 @@ func TestConstraints_NamedConstraints(t *testing.T) {
 	}
 
 	// Check specific names.
-	assertContains(t, stmts, "CREATE CONSTRAINT basic_test__Entity_id_unique IF NOT EXISTS")
-	assertContains(t, stmts, "CREATE CONSTRAINT basic_test__Entity_id_not_null IF NOT EXISTS")
-	assertContains(t, stmts, "CREATE CONSTRAINT basic_test__Entity_id_type IF NOT EXISTS")
+	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_unique` IF NOT EXISTS")
+	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_not_null` IF NOT EXISTS")
+	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_type` IF NOT EXISTS")
 }
 
 func TestConstraints_NodeKey(t *testing.T) {
@@ -75,14 +75,14 @@ func TestConstraints_NodeKey(t *testing.T) {
 	}
 
 	// Should use NODE KEY instead of UNIQUE.
-	assertContains(t, stmts, "REQUIRE n.id IS NODE KEY")
+	assertContains(t, stmts, "REQUIRE n.`id` IS NODE KEY")
 	assertNotContains(t, stmts, "IS UNIQUE")
 
 	// PK property NOT NULL should be omitted (NODE KEY implies NOT NULL).
-	assertNotContains(t, stmts, "REQUIRE n.id IS NOT NULL")
+	assertNotContains(t, stmts, "REQUIRE n.`id` IS NOT NULL")
 
 	// Non-PK required properties should still have NOT NULL.
-	assertContains(t, stmts, "REQUIRE n.name IS NOT NULL")
+	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
 }
 
 func TestConstraints_NodeKeyComposite(t *testing.T) {
@@ -95,15 +95,15 @@ func TestConstraints_NodeKeyComposite(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	assertContains(t, stmts, "REQUIRE (n.schema_id, n.record_id) IS NODE KEY")
+	assertContains(t, stmts, "REQUIRE (n.`schema_id`, n.`record_id`) IS NODE KEY")
 	assertNotContains(t, stmts, "IS UNIQUE")
 
 	// PK NOT NULL should be omitted.
-	assertNotContains(t, stmts, "REQUIRE n.schema_id IS NOT NULL")
-	assertNotContains(t, stmts, "REQUIRE n.record_id IS NOT NULL")
+	assertNotContains(t, stmts, "REQUIRE n.`schema_id` IS NOT NULL")
+	assertNotContains(t, stmts, "REQUIRE n.`record_id` IS NOT NULL")
 
 	// Non-PK required should remain.
-	assertContains(t, stmts, "REQUIRE n.name IS NOT NULL")
+	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
 }
 
 // countCode returns how many issues in r carry code.
@@ -135,7 +135,7 @@ func TestConstraints_NodeKeyCommunity_DegradesToUnique(t *testing.T) {
 	}
 
 	// The PK is enforced, by the strongest kind Community supports.
-	assertContains(t, stmts, "REQUIRE n.id IS UNIQUE")
+	assertContains(t, stmts, "REQUIRE n.`id` IS UNIQUE")
 	assertNotContains(t, stmts, "IS NODE KEY")
 
 	// Exactly the UNIQUE constraint survives: NOT NULL and TYPE are
@@ -186,7 +186,7 @@ func TestConstraints_NodeKeyCommunity_Composite(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	assertContains(t, stmts, "REQUIRE (n.schema_id, n.record_id) IS UNIQUE")
+	assertContains(t, stmts, "REQUIRE (n.`schema_id`, n.`record_id`) IS UNIQUE")
 	assertNotContains(t, stmts, "IS NODE KEY")
 }
 
@@ -248,10 +248,9 @@ func TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull(t *testing.T)
 	a := Config{NodeKeys: true, Edition: Community}
 
 	collector := diag.NewCollector(0)
-	names := a.newPropertyNameCheck(collector)
 	var unfiltered []Constraint
 	for typ, label := range a.labels().LabeledTypes(s) {
-		unfiltered = append(unfiltered, a.constraintsForType(typ, label, names, collector)...)
+		unfiltered = append(unfiltered, a.constraintsForType(typ, label, collector)...)
 	}
 	if unfiltered == nil {
 		t.Fatal("no constraints emitted for basic.yammm")
@@ -343,18 +342,18 @@ func TestConstraints_RequiredOnlyTypes(t *testing.T) {
 	}
 
 	// Required properties should have TYPE constraints.
-	assertContains(t, stmts, "REQUIRE n.id IS :: STRING")
-	assertContains(t, stmts, "REQUIRE n.name IS :: STRING")
-	assertContains(t, stmts, "REQUIRE n.count IS :: INTEGER")
-	assertContains(t, stmts, "REQUIRE n.active IS :: BOOLEAN")
-	assertContains(t, stmts, "REQUIRE n.created_at IS :: ZONED DATETIME")
+	assertContains(t, stmts, "REQUIRE n.`id` IS :: STRING")
+	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
+	assertContains(t, stmts, "REQUIRE n.`count` IS :: INTEGER")
+	assertContains(t, stmts, "REQUIRE n.`active` IS :: BOOLEAN")
+	assertContains(t, stmts, "REQUIRE n.`created_at` IS :: ZONED DATETIME")
 
 	// Optional properties should NOT have TYPE constraints.
-	assertNotContains(t, stmts, "REQUIRE n.description IS :: STRING")
-	assertNotContains(t, stmts, "REQUIRE n.score IS :: FLOAT")
-	assertNotContains(t, stmts, "REQUIRE n.birth_date IS :: DATE")
-	assertNotContains(t, stmts, "REQUIRE n.ref IS :: STRING")
-	assertNotContains(t, stmts, "REQUIRE n.embedding IS ::")
+	assertNotContains(t, stmts, "REQUIRE n.`description` IS :: STRING")
+	assertNotContains(t, stmts, "REQUIRE n.`score` IS :: FLOAT")
+	assertNotContains(t, stmts, "REQUIRE n.`birth_date` IS :: DATE")
+	assertNotContains(t, stmts, "REQUIRE n.`ref` IS :: STRING")
+	assertNotContains(t, stmts, "REQUIRE n.`embedding` IS ::")
 }
 
 // NoProperties suppresses EVERY property-type constraint,
@@ -376,10 +375,10 @@ func TestConstraints_TypeConstraintsDisabled(t *testing.T) {
 	}
 
 	for _, unwanted := range []string{
-		"REQUIRE n.tags IS :: LIST<STRING NOT NULL>",
-		"REQUIRE n.id IS :: STRING",
-		"REQUIRE n.name IS :: STRING",
-		"REQUIRE n.active IS :: BOOLEAN",
+		"REQUIRE n.`tags` IS :: LIST<STRING NOT NULL>",
+		"REQUIRE n.`id` IS :: STRING",
+		"REQUIRE n.`name` IS :: STRING",
+		"REQUIRE n.`active` IS :: BOOLEAN",
 	} {
 		assertNotContains(t, stmts, unwanted)
 	}
@@ -597,41 +596,6 @@ func TestConstraints_EditionOmission_CoexistsWithNodeKeyWarning(t *testing.T) {
 	}
 }
 
-// A Cypher reserved word as a property name is refused by the constraint
-// emitters, not only by the index ones. All four emitter sites raise the same
-// code, and none of them had a test.
-//
-// Mutation: dropping the property-name check in any emitter arm turns this
-// red for that arm's property.
-func TestConstraints_ReservedPropertyNameRefused(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "indexes_bad_ident.yammm")
-
-	structured, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return Config{}.Constraints(s, WithWarnings(warn))
-	})
-	if structured != nil {
-		t.Errorf("a schema with a reserved property name emitted %d constraints; want none", len(structured))
-	}
-	var found bool
-	for issue := range result.Issues() {
-		if issue.Code() == E_NEO4J_INVALID_IDENTIFIER {
-			found = true
-			if !strings.Contains(issue.Message(), "match") {
-				t.Errorf("issue does not name the offending property: %s", issue.Message())
-			}
-			for _, d := range issue.Details() {
-				if d.Key == diag.DetailKeyDetail && d.Value != "the name is a Cypher reserved keyword" {
-					t.Errorf("detail = %q, want the documented reason", d.Value)
-				}
-			}
-		}
-	}
-	if !found {
-		t.Errorf("no E_NEO4J_INVALID_IDENTIFIER for property %q: %s", "match", result)
-	}
-}
-
 // RequiredProperties skips an OPTIONAL list property, the same way it skips an
 // optional scalar. The list walk carries its own copy of
 // that skip and no test reached it.
@@ -653,7 +617,7 @@ func TestConstraints_RequiredOnlyTypes_SkipsOptionalList(t *testing.T) {
 	}
 	// A required scalar still gets one, so the option narrowed rather than
 	// disabled.
-	assertContains(t, stmts, "REQUIRE n.name IS :: STRING")
+	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
 }
 
 // docs/SPEC.md promises a nested-collection property is rejected with

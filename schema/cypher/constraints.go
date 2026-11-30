@@ -50,36 +50,39 @@ type Constraint struct {
 //
 //   - UNIQUE:    For a primary key, on a type that is not a part: a key of one
 //     property is a simple UNIQUE, and a composite key a tuple UNIQUE,
-//     REQUIRE (n.a, n.b) IS UNIQUE.
+//     REQUIRE (n.`a`, n.`b`) IS UNIQUE.
 //   - NODE KEY:  In place of UNIQUE under [Config.NodeKeys], on an
 //     edition that holds it.
 //   - NOT NULL:  For required properties, and for primary keys other than
 //     those a NODE KEY constraint covers.
 //   - TYPE:      For List<T> and Vector properties
-//     (REQUIRE n.prop IS :: LIST<TYPE>), and for scalar properties
-//     (REQUIRE n.prop IS :: STRING), on the properties [Config.TypeConstraints]
+//     (REQUIRE n.`prop` IS :: LIST<TYPE>), and for scalar properties
+//     (REQUIRE n.`prop` IS :: STRING), on the properties [Config.TypeConstraints]
 //     selects.
 //
 // A part type is keyed on its composed path: it emits a UNIQUE and a NOT NULL
 // constraint on that path's property in place of its primary key's UNIQUE.
 // Abstract types are skipped: no node carries their label.
 // The labels are judged first by [Config.CheckLabels], and on its error the
-// call returns that error alone. Every declared property name a returned
-// statement writes is then judged by [IsIdentifier]: an invalid one draws one
-// issue per declared property, naming the scope that declares it.
+// call returns that error alone. Each statement writes every name, the
+// constraint's, the label and each property key, through [QuoteIdentifier].
 //
 // Returns the constraint statements in deterministic order: types in import
 // closure order, then schema declaration order; within each type: UNIQUE/NODE
 // KEY -> NOT NULL -> TYPE.
 //
-// A refused schema returns nil beside a *[diag.ResultError] holding every
-// failure: [E_NEO4J_INVALID_IDENTIFIER] and [E_NEO4J_UNSUPPORTED_TYPE]. The
+// Once the labels pass, a refused schema returns nil beside a
+// *[diag.ResultError] holding every failure, each [E_NEO4J_UNSUPPORTED_TYPE]. The
 // warnings [W_NEO4J_NODE_KEY_UNSUPPORTED] and
 // [W_NEO4J_EDITION_CONSTRAINT_OMITTED] report what the edition changed; they go
 // to [WithWarnings] once the labels pass [Config.CheckLabels], beside a later
 // failure too, and never into the error.
-// Constraints takes [WithWarnings], the one [Option].
+// Constraints takes [WithWarnings], the one [Option], and panics on a zero
+// Schema, a programmer error.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
+	if s.IsZero() {
+		panic("cypher.Config.Constraints: zero Schema")
+	}
 	cfg := newCallConfig(opts)
 	if err := c.CheckLabels(s); err != nil {
 		return nil, err
@@ -93,9 +96,8 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 	c.warnNodeKeyDegraded(collector)
 
 	var constraints []Constraint
-	names := c.newPropertyNameCheck(collector)
 	for t, label := range c.labels().LabeledTypes(s) {
-		constraints = append(constraints, c.constraintsForType(t, label, names, collector)...)
+		constraints = append(constraints, c.constraintsForType(t, label, collector)...)
 	}
 
 	disambiguateConstraintNames(constraints)
@@ -129,7 +131,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 // primary key: sibling-scoped uniqueness is not a Neo4j constraint, so a
 // UNIQUE there would reject legal data. The declared key's NOT NULL and
 // TYPE constraints still emit through the ordinary walks below.
-func (c Config) constraintsForType(t schema.Type, label string, names *propertyNameCheck, collector *diag.Collector) []Constraint {
+func (c Config) constraintsForType(t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 
 	// 1. PRIMARY KEY constraints (UNIQUE or NODE KEY); the composed-key
@@ -137,13 +139,13 @@ func (c Config) constraintsForType(t schema.Type, label string, names *propertyN
 	if t.IsPart() {
 		constraints = append(constraints, c.composedKeyConstraints(label)...)
 	} else {
-		constraints = append(constraints, c.primaryKeyConstraints(t, label, names)...)
+		constraints = append(constraints, c.primaryKeyConstraints(t, label)...)
 	}
 
 	// 2. NOT NULL constraints for required properties.
-	constraints = append(constraints, c.notNullConstraints(t, label, names)...)
+	constraints = append(constraints, c.notNullConstraints(t, label)...)
 
-	// 3 and 4. PROPERTY-TYPE constraints — `REQUIRE n.p IS :: T` — for lists
+	// 3 and 4. PROPERTY-TYPE constraints — REQUIRE n.`p` IS :: T — for lists
 	// and for scalars alike, under one gate.
 	//
 	// One gate because they are one kind of statement. A `Vector[4]` and a
@@ -154,60 +156,12 @@ func (c Config) constraintsForType(t schema.Type, label string, names *propertyN
 	//
 	// The list walk runs under either setting: it is the pass that judges a
 	// list's element, and the gate is on emission, never on that judgement.
-	constraints = append(constraints, c.listTypeConstraints(t, label, names, collector)...)
+	constraints = append(constraints, c.listTypeConstraints(t, label, collector)...)
 	if c.TypeConstraints != NoProperties {
-		constraints = append(constraints, c.scalarTypeConstraints(t, label, names)...)
+		constraints = append(constraints, c.scalarTypeConstraints(t, label)...)
 	}
 
 	return constraints
-}
-
-// propertyNameCheck judges the property names one call's constraint statements
-// write as Neo4j identifiers. Its subject is the declared property, as the index
-// pass's is ([reportedTargets]): one rename fixes every heir and every statement
-// that writes the name, so it is reported once, naming the scope that declares
-// it. A statement of a kind the edition does not declare is dropped before it is
-// returned, so it writes no name and judges none.
-type propertyNameCheck struct {
-	kinds     []ConstraintKind
-	valid     map[schema.Property]bool
-	collector *diag.Collector
-}
-
-func (c Config) newPropertyNameCheck(collector *diag.Collector) *propertyNameCheck {
-	return &propertyNameCheck{
-		kinds:     c.declarableConstraintKinds(),
-		valid:     make(map[schema.Property]bool),
-		collector: collector,
-	}
-}
-
-// writes reports whether a statement of kind on t may write prop's name, which
-// the pass calls what ("primary key", "property", "list property"). A statement
-// of a kind the edition drops is built, so the omission warning counts it. A
-// name judged invalid is reported once and written by no returned statement.
-func (c *propertyNameCheck) writes(t schema.Type, prop schema.Property, what string, kind ConstraintKind) bool {
-	if !slices.Contains(c.kinds, kind) {
-		return true
-	}
-	origin := prop.Origin()
-	if valid, judged := c.valid[origin]; judged {
-		return valid
-	}
-	name := prop.Name()
-	scope := targetScope(t, prop)
-	problem := mapping.IdentifierProblem(name)
-	c.valid[origin] = problem == ""
-	if problem != "" {
-		scope.Property = name
-		reason := "the name " + problem
-		c.collector.Collect(mapping.InvalidIdentifierIssue(
-			fmt.Sprintf("invalid %s %q declared in %s: %s", what, name, scope, reason),
-			scope,
-			reason,
-		).Build())
-	}
-	return problem == ""
 }
 
 // useNodeKeyConstraints reports whether primary keys are encoded as NODE KEY.
@@ -300,7 +254,7 @@ func constraintKindClause(k ConstraintKind) string {
 }
 
 // primaryKeyConstraints generates UNIQUE or NODE KEY constraints for primary keys.
-func (c Config) primaryKeyConstraints(t schema.Type, label string, names *propertyNameCheck) []Constraint {
+func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint {
 	pks := slices.Collect(t.PrimaryKeys())
 	if len(pks) == 0 {
 		return nil
@@ -313,26 +267,18 @@ func (c Config) primaryKeyConstraints(t schema.Type, label string, names *proper
 		suffix = "IS NODE KEY"
 	}
 
-	var pkNames []string
-	for _, pk := range pks {
-		pkName := pk.Name()
-		if pkName == "" || !names.writes(t, pk, "primary key", kind) {
-			continue
-		}
-		pkNames = append(pkNames, pkName)
-	}
-
-	if len(pkNames) == 0 {
-		return nil
+	pkNames := make([]string, len(pks))
+	for i, pk := range pks {
+		pkNames[i] = pk.Name()
 	}
 
 	var propExpr string
 	if len(pkNames) == 1 {
-		propExpr = "n." + pkNames[0]
+		propExpr = nodeProperty(pkNames[0])
 	} else {
 		refs := make([]string, len(pkNames))
 		for i, pk := range pkNames {
-			refs[i] = "n." + pk
+			refs[i] = nodeProperty(pk)
 		}
 		propExpr = "(" + strings.Join(refs, ", ") + ")"
 	}
@@ -354,9 +300,9 @@ func (c Config) primaryKeyConstraints(t schema.Type, label string, names *proper
 func (c Config) composedKeyConstraints(label string) []Constraint {
 	props := []string{mapping.ComposedKeyProp}
 	unique := c.buildStatement(label, props, ConstraintUnique,
-		fmt.Sprintf("REQUIRE n.%s IS UNIQUE", mapping.ComposedKeyProp))
+		"REQUIRE "+nodeProperty(mapping.ComposedKeyProp)+" IS UNIQUE")
 	notNull := c.buildStatement(label, props, ConstraintNotNull,
-		fmt.Sprintf("REQUIRE n.%s IS NOT NULL", mapping.ComposedKeyProp))
+		"REQUIRE "+nodeProperty(mapping.ComposedKeyProp)+" IS NOT NULL")
 	return []Constraint{
 		{
 			Name:       constraintName(label, props, ConstraintUnique),
@@ -376,7 +322,7 @@ func (c Config) composedKeyConstraints(label string) []Constraint {
 }
 
 // notNullConstraints generates NOT NULL constraints for required properties.
-func (c Config) notNullConstraints(t schema.Type, label string, names *propertyNameCheck) []Constraint {
+func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
@@ -408,13 +354,10 @@ func (c Config) notNullConstraints(t schema.Type, label string, names *propertyN
 			}
 		}
 		seen[propName] = struct{}{}
-		if !names.writes(t, prop, "property", ConstraintNotNull) {
-			continue
-		}
 
 		props := []string{propName}
 		stmt := c.buildStatement(label, props, ConstraintNotNull,
-			fmt.Sprintf("REQUIRE n.%s IS NOT NULL", propName))
+			"REQUIRE "+nodeProperty(propName)+" IS NOT NULL")
 
 		constraints = append(constraints, Constraint{
 			Name:       constraintName(label, props, ConstraintNotNull),
@@ -430,7 +373,7 @@ func (c Config) notNullConstraints(t schema.Type, label string, names *propertyN
 // listTypeConstraints generates IS :: LIST<T> constraints for List properties,
 // and refuses a list whose element Neo4j cannot hold under every setting, the
 // ones that emit no such constraint included.
-func (c Config) listTypeConstraints(t schema.Type, label string, names *propertyNameCheck, collector *diag.Collector) []Constraint {
+func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
@@ -463,20 +406,16 @@ func (c Config) listTypeConstraints(t schema.Type, label string, names *property
 		}
 		// The options gate emission, never the element check above: docs/SPEC.md
 		// rejects a nested-collection property with E_NEO4J_UNSUPPORTED_TYPE
-		// unconditionally. They are read before the name is checked, since with
-		// no statement to hold it the name is not this pass's to refuse.
+		// unconditionally.
 		if !c.typeConstraintsFor(prop.IsRequired()) {
 			continue
 		}
 		seen[propName] = struct{}{}
-		if !names.writes(t, prop, "list property", ConstraintType) {
-			continue
-		}
 
 		typeExpr := "LIST<" + elemType + ">"
 		props := []string{propName}
 		stmt := c.buildStatement(label, props, ConstraintType,
-			fmt.Sprintf("REQUIRE n.%s IS :: %s", propName, typeExpr))
+			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
 
 		constraints = append(constraints, Constraint{
 			Name:       constraintName(label, props, ConstraintType),
@@ -491,7 +430,7 @@ func (c Config) listTypeConstraints(t schema.Type, label string, names *property
 }
 
 // scalarTypeConstraints generates IS :: TYPE constraints for scalar properties.
-func (c Config) scalarTypeConstraints(t schema.Type, label string, names *propertyNameCheck) []Constraint {
+func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
@@ -522,13 +461,10 @@ func (c Config) scalarTypeConstraints(t schema.Type, label string, names *proper
 		}
 
 		seen[propName] = struct{}{}
-		if !names.writes(t, prop, "property", ConstraintType) {
-			continue
-		}
 
 		props := []string{propName}
 		stmt := c.buildStatement(label, props, ConstraintType,
-			fmt.Sprintf("REQUIRE n.%s IS :: %s", propName, typeExpr))
+			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
 
 		constraints = append(constraints, Constraint{
 			Name:       constraintName(label, props, ConstraintType),
@@ -542,17 +478,22 @@ func (c Config) scalarTypeConstraints(t schema.Type, label string, names *proper
 	return constraints
 }
 
-// buildStatement constructs a complete CREATE CONSTRAINT ... Cypher statement.
+// buildStatement constructs a complete CREATE CONSTRAINT ... Cypher statement,
+// the constraint's name and the label quoted.
 func (c Config) buildStatement(label string, properties []string, kind ConstraintKind, requireClause string) string {
 	var b strings.Builder
 	b.WriteString("CREATE CONSTRAINT ")
-	b.WriteString(constraintName(label, properties, kind))
-	b.WriteString(" ")
-	b.WriteString("IF NOT EXISTS FOR (n:")
-	b.WriteString(label)
+	b.WriteString(mapping.QuoteIdentifier(constraintName(label, properties, kind)))
+	b.WriteString(" IF NOT EXISTS FOR (n:")
+	b.WriteString(mapping.QuoteIdentifier(label))
 	b.WriteString(") ")
 	b.WriteString(requireClause)
 	return b.String()
+}
+
+// nodeProperty renders the property name of the statement's node n, quoted.
+func nodeProperty(name string) string {
+	return "n." + mapping.QuoteIdentifier(name)
 }
 
 // constraintName generates a deterministic constraint name: {label}_{prop1}_{prop2}_{kind}.
@@ -679,7 +620,7 @@ func disambiguateConstraintNames(constraints []Constraint) {
 		renamed := uniqueDigestName(c.Name, desiredSemanticKey(c), taken)
 		taken[renamed] = true
 		constraints[i].Name = renamed
-		constraints[i].Statement = strings.Replace(c.Statement, c.Name, renamed, 1)
+		constraints[i].Statement = strings.Replace(c.Statement, mapping.QuoteIdentifier(c.Name), mapping.QuoteIdentifier(renamed), 1)
 	}
 }
 

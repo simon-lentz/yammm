@@ -4,6 +4,7 @@ import (
 	"iter"
 	"slices"
 
+	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -142,6 +143,10 @@ func (t Type) IsAbstract() bool {
 // Part types can only be instantiated as compositions.
 func (t Type) IsPart() bool {
 	return t.isPart
+}
+
+func (t Type) kind() typekind.Kind {
+	return typekind.Of(t.isAbstract, t.isPart)
 }
 
 // Property returns the property with the given name (own or inherited), if it

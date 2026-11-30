@@ -13,6 +13,8 @@ import (
 	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/testcontainers/testcontainers-go"
 	tcneo4j "github.com/testcontainers/testcontainers-go/modules/neo4j"
+
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // defaultImage is a current calendar-versioned release, past the supported
@@ -180,11 +182,11 @@ func driver(t *testing.T) neo4jdriver.Driver {
 }
 
 // run executes one statement and discards its result. Used for DDL.
-func run(t *testing.T, ctx context.Context, cypher string) {
+func run(t *testing.T, ctx context.Context, stmt string) {
 	t.Helper()
-	if _, err := neo4jdriver.ExecuteQuery(ctx, driver(t), cypher, nil,
+	if _, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt, nil,
 		neo4jdriver.EagerResultTransformer); err != nil {
-		t.Fatalf("executing %q: %v", cypher, err)
+		t.Fatalf("executing %q: %v", stmt, err)
 	}
 }
 
@@ -192,12 +194,12 @@ func run(t *testing.T, ctx context.Context, cypher string) {
 // [github.com/simon-lentz/yammm/neo4j.ParseIndexes] and its
 // siblings consume. This is the seam the whole package exists to test: the maps
 // are whatever the driver actually produces, never hand-written.
-func query(t *testing.T, ctx context.Context, cypher string) []map[string]any {
+func query(t *testing.T, ctx context.Context, stmt string) []map[string]any {
 	t.Helper()
-	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), cypher, nil,
+	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt, nil,
 		neo4jdriver.EagerResultTransformer)
 	if err != nil {
-		t.Fatalf("executing %q: %v", cypher, err)
+		t.Fatalf("executing %q: %v", stmt, err)
 	}
 	records := make([]map[string]any, 0, len(result.Records))
 	for _, rec := range result.Records {
@@ -220,24 +222,16 @@ func dropAll(t *testing.T, ctx context.Context) {
 			if typ, _ := rec["type"].(string); typ == "LOOKUP" {
 				continue
 			}
-			kind := "INDEX"
+			drop := cypher.DropIndexStatement(name)
 			if strings.HasPrefix(show, "SHOW CONSTRAINTS") {
-				kind = "CONSTRAINT"
+				drop = cypher.DropConstraintStatement(name)
 			}
-			if _, err := neo4jdriver.ExecuteQuery(ctx,
-				driver(t), fmt.Sprintf("DROP %s %s IF EXISTS", kind, quoteIdentifier(name)), nil,
+			if _, err := neo4jdriver.ExecuteQuery(ctx, driver(t), drop, nil,
 				neo4jdriver.EagerResultTransformer); err != nil {
-				t.Fatalf("dropping %s %q: %v", kind, name, err)
+				t.Fatalf("executing %q: %v", drop, err)
 			}
 		}
 	}
-}
-
-// quoteIdentifier backtick-quotes a name for use in a DROP. Names the library
-// emits never need it, but a hand-created fixture index in one of these tests
-// might.
-func quoteIdentifier(name string) string {
-	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
 // awaitIndexes blocks until no index is left POPULATING, so a test asserting on
@@ -266,11 +260,11 @@ func awaitIndexes(t *testing.T, ctx context.Context) {
 // one. The count is the whole diagnosis — zero means the fixture never landed,
 // more than one means it landed twice — so the message states it and nothing
 // else.
-func single(t *testing.T, ctx context.Context, cypher string) map[string]any {
+func single(t *testing.T, ctx context.Context, stmt string) map[string]any {
 	t.Helper()
-	records := query(t, ctx, cypher)
+	records := query(t, ctx, stmt)
 	if len(records) != 1 {
-		t.Fatalf("%q returned %d records, want exactly 1", cypher, len(records))
+		t.Fatalf("%q returned %d records, want exactly 1", stmt, len(records))
 	}
 	return records[0]
 }

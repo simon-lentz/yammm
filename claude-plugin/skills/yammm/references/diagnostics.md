@@ -55,7 +55,7 @@ Each issue contains:
 
 One load pass reports every *independent* error in a schema and its import closure -- each exactly once:
 
-- **All import failures are reported**, each at its own declaration, save `E_IMPORT_NOT_ALLOWED`, one issue at the first import the parser keeps; a broken import does not hide its siblings, and the schema's own types and datatypes are still judged: a check of one is withheld only when it reads a reference through the failed import, whether the declaration's own, one in a member or a datatype it reads, or one in a type's `extends` chain. A shared broken import (diamond graphs) is compiled once: its own errors appear once, plus one `E_UPSTREAM_FAIL` per import declaration that names it.
+- **All import failures are reported**, each at its own declaration, save `E_IMPORT_NOT_ALLOWED`, one issue at the first import the parser keeps, and a module root on disk that cannot be opened, one Fatal `E_LOAD_IO_FAILURE` for the whole load, at the first import that opens the root or, when the load refuses the root before any import, with no position; a broken import does not hide its siblings, and the schema's own types and datatypes are still judged: a check of one is withheld only when it reads a reference through the failed import, whether the declaration's own, one in a member or a datatype it reads, or one in a type's `extends` chain; a schema whose name a schema of the load already holds draws `E_DUPLICATE_SCHEMA` and is not judged further. A shared broken import (diamond graphs) is compiled once: its own errors appear once, plus one `E_UPSTREAM_FAIL` per import declaration that binds it.
 - **References through a failed import are deferred, not re-blamed.** The import failure is the single root-cause diagnostic; `extends`, relation targets, property datatypes, and a datatype's own `List` element (`type Codes = List<lib.Code>`) reached through that alias stay silent until the import is fixed. A qualifier that names no declared import at all is a genuine `E_UNKNOWN_TYPE`.
 - **An alias binds once (keep-first).** Each later declaration of an alias is reported (`E_DUPLICATE_IMPORT`) and is inert; references resolve against the first binding.
 - **A name binds once (keep-first).** Types and datatypes share one namespace. Each later declaration of a name draws `E_DUPLICATE_TYPE` and is not completed: until the duplicate is gone its body draws no issue but the parser's. A reference that reads a declaration refused because the other kind holds the name stays silent.
@@ -87,8 +87,13 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | Code | Meaning |
 | ---- | ------- |
 | `E_INTERNAL` | Unexpected internal failure (likely a bug) |
-| `E_COMMAND_FAILED` | A command-line failure that is not itself a diagnostic, carried into a `--json` document; its `exit_code` detail is the process exit code |
 | `E_CONTEXT_CANCELLED` | Operation cancelled via context |
+
+### Command line
+
+| Code | Meaning |
+| ---- | ------- |
+| `E_COMMAND_FAILED` | A command-line failure that is not itself a diagnostic, or an exit code the document's issues do not earn (such as `neo4j diff` drift), carried into a `--json` document; its `exit_code` detail is the process exit code |
 
 ### Syntax
 
@@ -117,8 +122,8 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_UNKNOWN_PROPERTY` | Referenced property not found on its type |
 | `E_DUPLICATE_PROPERTY` | Property defined more than once on a type, or an edge property defined more than once on a relation |
 | `E_DUPLICATE_RELATION` | Relation defined more than once on a type |
-| `E_CASE_COLLISION` | Two property names of a type, or two edge-property names of an association, differ only by case |
-| `E_PROPERTY_RELATION_COLLISION` | A property's lower-cased name equals a relation's field name |
+| `E_CASE_COLLISION` | Two property names of a type, or two edge-property names of an association, differ only by case. `encoding/json`, which reads the Go code `gogen` writes, matches a key in a third casing to both members and silently fills one |
+| `E_PROPERTY_RELATION_COLLISION` | A property's lower-cased name equals a relation's field name. Where the property's name is all lower case, the Go code `gogen` writes tags both members with that name, and `encoding/json` drops two fields of one tag, so it reads and writes neither; otherwise `encoding/json` matches a key in a third casing to both and silently fills one |
 | `E_INVALID_ASSOCIATION_TARGET` | Association targets an invalid type, or a part type declares or inherits an association |
 | `E_INVALID_COMPOSITION_TARGET` | Composition targets an invalid type |
 | `E_COMPOSITION_CYCLE` | A cycle of compositions whose every link is required, which no finite instance satisfies; make one link optional |
@@ -131,16 +136,17 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_PROPERTY_CONFLICT` | A type's own declaration of a property does not narrow an inherited one, or, with none, no inherited declaration narrows every other |
 | `E_UNKNOWN_TYPE` | Referenced type or datatype not found (`extends`, relation target, a property datatype, or a datatype declaration's reference such as a `List` element) |
 | `E_DUPLICATE_TYPE` | A name declared more than once in one schema. Types and datatypes share one namespace, so a type and a datatype of one name draw it too. The issue stands at each later declaration and names the first |
-| `E_DUPLICATE_SCHEMA` | Two schemas in one load declare one name, and both compile with no error. A schema with an error takes no name |
+| `E_DUPLICATE_SCHEMA` | Two schemas in one load declare one name. The second is judged before it is completed, whatever else it draws. A schema with an error takes no name |
 | `E_RELATION_COLLISION` | A type carries two relation definitions under one field name that do not merge: an inherited one that differs from another it carries, or an association and a composition (two relations one type declares under one exact name are `E_DUPLICATE_RELATION`) |
 | `E_INVALID_EDGE_PROPERTY_TYPE` | A relationship property of a type an edge does not hold: a `List` or a `Vector`, written or through a datatype |
 | `E_INVALID_PRIMARY_KEY_TYPE` | Type not allowed as primary key |
 | `E_NO_PRIMARY_KEY` | Concrete type declares or inherits no primary key |
 | `E_LOAD_IO_FAILURE` | I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code) |
+| `E_LOAD_SOURCE_TOO_LARGE` | A schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import |
 | `E_LOAD_MODULE_ROOT_MALFORMED` | A `yammm.mod` module-root marker holds content other than comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file |
 | `E_UNKNOWN_ANNOTATION` | Annotation name the built-in registry holds at neither placement (one it holds only at the other placement is `E_INVALID_ANNOTATION`) |
 | `E_UNKNOWN_ANNOTATION_TARGET` | Annotation property-reference argument names no property of the type |
-| `E_INVALID_ANNOTATION` | Annotation placement, arity, argument-kind, keyword, or duplicate violation, or conflicting annotations a type inherits for one property |
+| `E_INVALID_ANNOTATION` | Annotation placement, a property annotation that begins a line, arity, argument-kind, keyword, or duplicate violation, or conflicting annotations a type inherits for one property |
 | `E_INVALID_ANNOTATION_TARGET` | Annotation attached to an ineligible property |
 | `W_ANNOTATION_SHADOWED` | A re-declaration silently drops an inherited property's annotations (warning) |
 
@@ -200,7 +206,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM` | Schema hash algorithm not recognized — Error from every surface that reads the body; `ReadHeader` and `ScanDir` accept the header and draw nothing, and the CLI reports it as a Warning (v0.15+), except beside another header failure |
 | `E_SNAPSHOT_IO` | A file that fails to open during `snapshot.ScanDir`, a directory `yammm snapshot info --dir` fails to read (v0.3+), or a reader `snapshot.ReadHeader` reads failing with an error that is not a truncation, Fatal (unreleased; on the line after v0.21.0, not in v0.21.1) |
 | `W_SNAPSHOT_UNRESOLVED_REQUIRED` | A loaded document carries an unresolved record, one no structural check refused, for an association the schema declares required (read from the schema, never the record); reported only under `snapshot.WithRevalidation`, at that option's severity (v0.15+) |
-| `W_SNAPSHOT_PATH_EXTENSION` | A snapshot was written to a path that does not end in `.ys`; the write succeeded, and a reader that discovers snapshots by extension will not find it |
+| `W_SNAPSHOT_PATH_EXTENSION` | A snapshot was written where a scan for `.ys` files does not find it: neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write ended at one of the writing process's own descriptor paths, such as `/dev/stdout`; the write succeeded, and a reader that discovers snapshots by extension will not find it |
 
 ### Neo4j
 
@@ -208,7 +214,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 
 | Code | Meaning |
 | ---- | ------- |
-| `E_NEO4J_INVALID_IDENTIFIER` | A label setting, schema name or label that breaks the label rule, or a property name that is no Neo4j identifier |
+| `E_NEO4J_INVALID_IDENTIFIER` | A label setting or schema name that breaks the label rule |
 | `E_NEO4J_UNSUPPORTED_TYPE` | Constraint kind has no Neo4j type mapping |
 | `E_NEO4J_UNKNOWN_PROPERTY` | An index annotation names a property the type does not have |
 | `E_NEO4J_INVALID_INDEX_TARGET` | An index annotation names a property whose type cannot carry it (`@index` or `@@index` on a non-scalar, `@vector` on a non-Vector or a dimension outside 1 to 4096, `@fulltext` or `@@fulltext` on a non-text property) |

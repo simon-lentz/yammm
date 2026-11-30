@@ -88,8 +88,12 @@ func mergedInitialisms(extra []string) map[string]bool {
 // type-checked Go source that embeds the sources the load held. It returns a
 // plain error for each refusal the package doc's Error Conditions section lists,
 // save an embedded store that does not re-load, whose error wraps the load's
-// *[github.com/simon-lentz/yammm/diag.ResultError].
+// *[github.com/simon-lentz/yammm/diag.ResultError]. A zero Schema is a
+// programmer error, and Marshal panics on it.
 func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
+	if s.IsZero() {
+		panic("gogen.Marshal: zero Schema")
+	}
 	g, err := newGenerator(s, opts...)
 	if err != nil {
 		return nil, err

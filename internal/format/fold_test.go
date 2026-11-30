@@ -40,7 +40,7 @@ func TestFoldsLosslessly(t *testing.T) {
 		{"a comment line", "\tv Enum[\n\t\t// c\n\t\t\"a\",\n\t]", false},
 		{"a blank line", "\tv Enum[\n\t\t\"a\",\n\n\t\t\"b\",\n\t]", false},
 	} {
-		if got := foldsLosslessly(classifyLexed(tt.text)); got != tt.want {
+		if got := foldsLosslessly(recordLines(tt.text)); got != tt.want {
 			t.Errorf("%s: foldsLosslessly = %v, want %v", tt.name, got, tt.want)
 		}
 	}

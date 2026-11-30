@@ -95,8 +95,8 @@ func TestDiff_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{Edition: cypher.Community, NodeKeys: true, TypeConstraints: cypher.NoProperties}
 	for name, src := range map[string]string{
-		"a plan":           "schema \"p\"\n\ntype T {\n\tid String primary\n\tx String @index\n}\n",
-		"an index failure": "schema \"p\"\n\ntype T {\n\tid String primary\n\tmatch String @index\n}\n",
+		"a plan":               "schema \"p\"\n\ntype T {\n\tid String primary\n\tx String @index\n}\n",
+		"a constraint failure": "schema \"p\"\n\ntype T {\n\tid String primary\n\tnested List<List<String>>\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +106,7 @@ func TestDiff_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 			if len(got) != 2 || !slices.Contains(got, cypher.W_NEO4J_NODE_KEY_UNSUPPORTED) || !slices.Contains(got, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED) {
 				t.Errorf("the callback received %v, want the node-key and the edition warning", got)
 			}
-			if wantErr := name == "an index failure"; (err != nil) != wantErr || wantErr && !errors.Is(err, cypher.E_NEO4J_INVALID_IDENTIFIER) {
+			if wantErr := name == "a constraint failure"; (err != nil) != wantErr || wantErr && !errors.Is(err, cypher.E_NEO4J_UNSUPPORTED_TYPE) {
 				t.Fatalf("Diff = %v, want an error %t", err, wantErr)
 			}
 			if re, ok := errors.AsType[*diag.ResultError](err); ok && re.Result.HasWarnings() {

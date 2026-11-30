@@ -50,38 +50,25 @@
 // data file names the type.
 //
 // Every heading GitHub anchors takes the anchor GitHub gives it, within the
-// two limits this paragraph ends with: the heading's slug — its
-// text lowercased, every character but letters and other alphabetic
-// characters, marks, decimal digits, connector punctuation, hyphens and the
-// two join controls U+200C and U+200D removed, spaces made hyphens — suffixed
-// -1, -2, … when an earlier heading took it. GitHub anchors every h1 to h6
-// element it renders that is not inside another, so a heading inside a doc
-// comment takes an anchor too: a Markdown heading, and each heading a doc
-// comment writes as raw HTML, whose anchor is the slug of its text content,
-// the text of a heading nested in it included. A heading nested in another
-// takes no anchor and no slug. When a doc comment holds what such a heading
-// needs (an h1 to h6 tag or, where it is written as a block, a "#" or a line
-// of "=" or "-" alone), the generator reads the emitted document with a
-// CommonMark parser, renders it to HTML, applies GitHub's tag filter, builds
-// the tree an HTML5 parser builds, and allocates over every heading element
-// of that tree that is not inside another or below a select element that no
-// keygen element in it closed first, which GitHub's parser loses. GitHub's
-// parser reads a template's content apart: a heading in it is not lost, and a
-// keygen in it closes no select outside it. It reads the document too when a
-// doc comment written as a block leaves open HTML that no closer (below)
-// closes. The generator's own headings take their anchors in their own order:
-// one the tree holds at its place among the tree's headings, and one the tree
-// loses after every heading the tree holds, so a link to it leads nowhere
-// rather than to another heading. So each link lands on the heading it names,
-// save one to a heading the tree loses, which leads nowhere: two headings that
-// slug alike each keep a working link, and a type whose heading slugs like a
-// section heading — a type named Types — links to its own heading. The two
-// limits: the document is read with goldmark and golang.org/x/net/html, not
-// with GitHub's cmark-gfm and HTML parser, so where they read a doc comment's
-// text in two ways, a link can land on another heading; and x/net/html
-// rejects HTML nested deeper than 512 elements, so a document a doc comment
-// nests that deep keeps the anchors of the generator's headings alone, and a
-// link can land on a doc comment's heading that slugs alike.
+// limit this paragraph ends with: the heading's slug — its text lowercased,
+// every character but letters and other alphabetic characters, marks, decimal
+// digits, connector punctuation, hyphens and the two join controls U+200C and
+// U+200D removed, spaces made hyphens — suffixed -1, -2, … when an earlier
+// heading took it. A Markdown heading inside a doc comment takes an anchor
+// too, and no doc comment writes raw HTML (below), so the document's headings
+// are its Markdown headings. When a doc comment written as a block holds what
+// a Markdown heading needs (a "#" or a line of "=" or "-" alone), the
+// generator reads the emitted document with a CommonMark parser and allocates
+// over every heading it reads, in document order, the generator's own at their
+// places among them. A doc comment leaves nothing open, so the read holds every
+// heading the generator wrote, and one it does not hold is a generator bug
+// that [Marshal] returns as an error. With no such doc comment the document is
+// not read: its headings take the anchors the generator gives them as it
+// writes them, and a heading lost to a doc comment draws no error. So each link lands on the heading it names: two headings that slug alike each
+// keep a working link, and a type whose heading slugs like a section heading —
+// a type named Types — links to its own heading. The limit: the document is
+// read with goldmark, not with GitHub's cmark-gfm, so where they read a doc
+// comment's text in two ways, a link can land on another heading.
 //
 // # Tables Own Detail; the Diagram Owns Shape
 //
@@ -175,39 +162,45 @@
 // backtick run in their body. A failure there is a generator bug surfaced as
 // an error, never emitted output.
 //
-// Doc-comment text is written as the Markdown its author wrote, so a link, a
-// table or a heading inside it is the author's own and is not checked. A
-// description cell holds it as inline Markdown (below) and is checked only
-// for a line break, which the fold never writes. The text is the schema's documentation,
-// whose continuation lines lost the indentation they all share, byte for byte,
-// when the parser read the comment, so layout
-// that indents every continuation line alike makes no indented code block;
-// lines indented by different bytes, such as a tab on one and spaces on
-// another, share none and keep theirs. Its line ends are written as LF, a CR LF or a lone CR each being a
-// line end to CommonMark. A block a doc comment
-// leaves open — a fenced code block, or an HTML block that a blank line does
-// not end — is closed at the end of that comment's block with the line the
-// parser reads as its end, and a raw-text element such as <textarea> with
-// </pre>, which ends its HTML block and which GitHub's tag filter leaves
-// alone, so it cannot swallow the rest of the document. An HTML block that
-// opens with <!-- or <![CDATA[ is closed this way, by --> or ]]>. In a
-// paragraph a comment, a tag or an attribute value left open is text. Raw HTML
-// a doc comment leaves open for an HTML parser inside an HTML block — a
-// comment, a CDATA section, a tag, a quoted attribute value or a select
-// element, as in <div><!-- x — is closed after it by one line that reads as
-// nothing from a closed state (<!-- -->, <![CDATA[ ]]>, <wbr x='"'> or
-// </select>), kept only when an HTML5 parser, reading the rendered HTML with
-// GitHub's tag filter applied and scripting off, as GitHub parses it, and
-// counting an element under a select element that no keygen element closed
-// first as lost, as GitHub's parser loses it (a template's content read
-// apart), then reads an element written after the comment. The closer is a
-// courtesy and never a condition: a comment that none of the four lines closes
-// is written as it is, and [Marshal] refuses nothing for it. The parser is
-// golang.org/x/net/html. A description cell takes no closer: in a cell's
-// inline Markdown a comment, a tag or an attribute value left open is text. A
-// Markdown heading inside the comment that its own open HTML takes is no heading, as on GitHub.
-// An element the comment leaves open, such as a <div>, is the author's, and
-// an HTML parser can place the generator's text after it inside it.
+// Doc-comment text is written as the Markdown its author wrote, save its raw
+// HTML, so a link, a table or a heading inside it is the author's own and is
+// not checked. A description cell holds it as inline Markdown (below) and is
+// checked only for a line break, which the fold never writes. The text is the
+// schema's documentation, whose continuation lines lost the indentation they
+// all share, byte for byte, when the parser read the comment, so layout that
+// indents every continuation line alike makes no indented code block; lines
+// whose indentation differs at its first byte, such as a tab on one and spaces
+// on another, share none and keep theirs. Its lines are joined by LF and none
+// ends in a space or a tab, whichever line ends the schema file holds, so a
+// backslash that ends a line is the one hard line break a doc comment writes
+// outside a description cell.
+//
+// The "<" that starts each raw HTML span and each HTML block a CommonMark
+// parser reads in a doc comment is written "\<", so the HTML shows as its text
+// on GitHub, save where GitHub reads the comment otherwise (below): no element,
+// comment or attribute value a doc comment opens takes the generator's text
+// after it, and no heading element, select element or raw-text element of the
+// author's reaches the document. GitHub reads a www link or a URL up to white
+// space or a "<", a backslash included, so where a "<" follows "www." or "://"
+// with no white space or other "<" between, the byte after the "<" is escaped
+// instead: a backslash before punctuation, and a letter as its character
+// reference, as in "<&#98;>". An escaped tag's text reads as Markdown, which
+// can hold raw HTML of its own, as the lines of an HTML block do, so the
+// comment is read again after each round of escapes until the parser reads no
+// raw HTML in it. Each round escapes every raw HTML start the parser reads. An
+// escape that a code span or a code block of the last read then holds would
+// show there, and is undone, since its "<" is code. An escape stays and shows
+// where its line, unescaped, opens an HTML block that ends a paragraph: an
+// escaped HTML block can join the paragraph before it, so a code span can hold
+// such a line's escape. The escape finds raw HTML as goldmark reads the
+// comment, and where GitHub's cmark-gfm reads it otherwise, the HTML can reach
+// the document, as with a www link or a URL that GitHub reads on through a
+// backslash, a "*" or a backtick to a "<", and a tag that starts an HTML block
+// for one parser and not the other, as source and search do. A code span and an
+// autolink are left as they are, and a "<" that starts no HTML, as in
+// <issue_id>, is text already. A fenced code block a doc comment leaves open is
+// closed at the end of that comment's block with the line the parser reads as
+// its end, so it cannot swallow the rest of the document.
 //
 // Every other text the schema supplies renders literally under GitHub-flavored
 // Markdown. Outside a code span, the empty comment that splits each colon
@@ -215,40 +208,34 @@
 // DataType's name and Definition — shows its text byte for byte: a code span
 // with each pipe escaped, or, for text holding a backtick, a backslash before a
 // pipe or a line break, a <code> element whose Markdown-significant characters
-// are entities, each pipe written \| and each line break <br>. A description cell holds the doc comment's text on one line,
-// and GitHub reads a cell as inline Markdown. No block of the comment is a
-// block there: a heading, a list, a quote or a table shows as its characters,
-// a fence of backticks reads as a code span, and Markdown between the tags of
-// an HTML block is live. Text of more than one line folds to one line of
-// inline text, read as cmark-gfm, GitHub's parser, reads it; text of one line
-// is written as it is, save the pipe rule below. A line break inside a code span or inside a tag
-// (a comment, a declaration, a processing instruction and a CDATA section are
-// tags here) folds to a space, and the white space that starts the next line
+// are entities, each pipe written \| and each line break <br>. A description
+// cell holds the doc comment's text on one line, and GitHub reads a cell as
+// inline Markdown. No block of the comment is a block there: a heading, a
+// list, a quote or a table shows as its characters, a fence of backticks reads
+// as a code span, and Markdown between the tags of an HTML block is live. The
+// text folds to one line of inline text, read as cmark-gfm, GitHub's parser,
+// reads it. The "<" that starts raw HTML is escaped as in a block, and the
+// text after it is read on as Markdown. A line break inside a code span or
+// an autolink folds to a space, and the white space that starts the next line
 // goes. So does one in an inline link's "(destination title)" tail, save one
 // inside the destination or the title, whose value holds it: that one is
-// written as the character reference &#10;. In a pre or listing element's
-// text it is a <br> and the line is kept whole, save the one right after that
-// element's start tag, which an HTML parser drops and which folds to nothing.
-// The fold tracks pre and listing elements alone: the end tag of an element
-// that holds one, such as </div>, leaves it open, and an end tag that an
-// element such as <object> hides from GitHub's parser closes it all the same.
-// Any other line break folds to <br>, the white space around it dropped. A
-// <br> is punctuation where the line break was white space, so a space stays
-// beside it after a "*", "_" or "~" no backslash escapes and, outside pre and
-// listing text, before a line that starts with one or with "www.". A www link
-// or a URL that GitHub's autolink extension reads where no link's text is open
-// is written as it is, its brackets and a backslash that ends it included. In
-// the fold, the "(" after a link's text whose tail does not form is written
-// "\(", so the cell reads no tail there either. An unescaped backslash that
-// ends a line before a line of text is the hard break it writes and gives way
-// to the <br>; one that ends a line before a blank line, one that white space
-// follows at the line's end, and one inside a pre or listing element's text
-// are doubled before the <br>, so each shows as one backslash. In the fold,
-// the "<" of a declaration that nothing ends (<!DOCTYPE html with no ">" after
-// it) is written "\<", so the ">" of a <br> does not end it. A pipe after an even run of backslashes
-// gains one, so the row keeps its cells; the table then drops one backslash
-// before a pipe, inside a code span too, so a code span that holds a
-// backslash before a pipe shows the pipe alone. A
+// written as the character reference &#10;. Any other line break folds to
+// <br>, the white space that starts the next line dropped. A <br> is
+// punctuation where the line break was white space, so a space stays beside it
+// after a "*", "_" or "~" no backslash escapes and before a line that starts
+// with one or with "www.". A www link or a URL that GitHub's autolink extension
+// reads where no link's text is open is written as it is, its brackets and a
+// backslash that ends it included. In the fold, the "(" after a link's text
+// whose tail does not form is written "\(", so the cell reads no tail there
+// either. An unescaped backslash that ends a line before a line of text is the
+// hard break it writes and gives way to the <br>; one that ends a line before
+// a blank line is doubled before the <br>, so it shows as one backslash. In
+// the fold, the "<" of a declaration that nothing ends (<!DOCTYPE html with no
+// ">" after it) is escaped too, so the ">" of a <br> does not end it. A pipe
+// after an even run of backslashes gains one, so the row keeps its cells. The
+// table then drops one backslash before a pipe, inside a code span too, so a
+// code span that holds a pipe is written as a <code> element, whose text is
+// written as a code cell's is, and shows every character. A
 // schema name, an invariant message, the name or import tag the entry gives a
 // type, and a type reference are escaped for Markdown. GitHub reads a
 // www host, a URL and an email address as a link even through an escape, so an
@@ -289,11 +276,13 @@
 // # Error Conditions
 //
 // [Marshal] returns an error, and no output, only when the text it wrote fails
-// the structural self-check Output Guarantees describes. That is a generator
-// bug: the escapes above keep every schema-supplied text in a form the check
-// accepts, and the check reads no doc comment's Markdown: of a description
+// the structural self-check Output Guarantees describes, or when the read of
+// its headings (Document Structure) does not hold a heading it wrote. Each is a
+// generator bug. The escapes above keep every schema-supplied text in a form the
+// check accepts, and the check reads no doc comment's Markdown: of a description
 // cell it reads only that the cell holds no line break, which the fold never
-// writes. So no schema is refused for its names or its doc-comment text.
+// writes. So no schema is refused for its names or its doc-comment text. A zero
+// Schema is a programmer error, and [Marshal] panics on it.
 //
 // # Thread Safety
 //
@@ -326,18 +315,12 @@
 //	                               github.com/yuin/goldmark/ast,
 //	                               github.com/yuin/goldmark/extension,
 //	                               github.com/yuin/goldmark/extension/ast,
-//	                               github.com/yuin/goldmark/renderer,
-//	                               github.com/yuin/goldmark/renderer/html,
-//	                               github.com/yuin/goldmark/text,
-//	                               github.com/yuin/goldmark/util,
-//	                               golang.org/x/net/html
+//	                               github.com/yuin/goldmark/text
 //
-// markdown imports public yammm packages, the standard library, goldmark, a
-// CommonMark parser with GitHub's extensions and no dependencies of its own,
-// and golang.org/x/net/html, the Go team's HTML5 parser, to read the HTML a
-// doc comment renders to, for its closer, and the HTML the document renders
-// to, for the anchors of its headings, and to decode the entities in the text
-// of a heading the self-check reads.
+// markdown imports public yammm packages, the standard library, and goldmark,
+// a CommonMark parser with GitHub's extensions and no dependencies of its own,
+// to read the raw HTML of a doc comment, the block it leaves open, the
+// headings of the document, and, in the self-check, the generator's own text.
 // No internal/*, no instance/graph, no diag, and no Mermaid tooling: the
 // golden corpus plus the parser-backed self-check carry output verification,
 // and a test behind the mermaid build tag parses every golden's diagram with

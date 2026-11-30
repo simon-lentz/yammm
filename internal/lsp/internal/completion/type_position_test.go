@@ -8,6 +8,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
 func TestTypePositions_AFailedLoadCompletesBuiltinsAlone(t *testing.T) {
@@ -17,14 +18,14 @@ func TestTypePositions_AFailedLoadCompletesBuiltinsAlone(t *testing.T) {
 	if err := os.WriteFile(bad, text, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), bad, map[string][]byte{bad: text}, dir, true)
+	snap, err := testutil.AnalyzePaths(t.Context(), t, analysis.NewAnalyzer(nil), bad, map[string][]byte{bad: text}, dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !snap.Schema.IsZero() {
 		t.Fatal("the load must fail for this test to assert anything")
 	}
-	if got := TypeCompletions(snap, snap.EntrySourceID); len(got) != 0 {
+	if got := TypeCompletions(snap, snap.EntrySourceID, everyType); len(got) != 0 {
 		t.Errorf("TypeCompletions = %d items, want none", len(got))
 	}
 	if got := PropertyTypeCompletions(snap, snap.EntrySourceID); len(got) != len(BuiltinTypes) {
@@ -42,7 +43,7 @@ func TestPropertyTypeCompletions_ImportedDatatypesComeFromTheImport(t *testing.T
 	if err := os.WriteFile(filepath.Join(dir, "parts.yammm"), []byte("schema \"parts\"\n\ntype Word = String\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), entry, map[string][]byte{entry: text}, dir, true)
+	snap, err := testutil.AnalyzePaths(t.Context(), t, analysis.NewAnalyzer(nil), entry, map[string][]byte{entry: text}, dir, true)
 	if err != nil || diagtest.Err(snap.Result) != nil {
 		t.Fatal(err, snap.Result)
 	}

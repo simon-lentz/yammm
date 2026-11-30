@@ -3,14 +3,14 @@ package workspace
 import (
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/simon-lentz/yammm/internal/hostpath"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
@@ -348,13 +348,13 @@ func TestWorkspace_documentOpened_InvalidURI(t *testing.T) {
 	assert.Nil(t, doc, "GetDocumentSnapshot() should return nil for invalid URI")
 }
 
-func TestDocumentOpened_RegistersARefusedPathWithNoIdentity(t *testing.T) {
+func TestDocumentOpened_OpensARefusedPath(t *testing.T) {
 	t.Parallel()
 
 	uri := lsputil.PathToURI(filepath.Join(t.TempDir(), "caf\xff.yammm"))
 	path, err := lsputil.URIToPath(uri)
 	require.NoError(t, err)
-	_, err = hostPath(path)
+	_, err = hostpath.Resolve(path)
 	require.ErrorIs(t, err, location.ErrInvalidUTF8Path, "the resolver must refuse %q", path)
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -362,7 +362,6 @@ func TestDocumentOpened_RegistersARefusedPathWithNoIdentity(t *testing.T) {
 
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "a document whose path the resolver refuses must still be open")
-	assert.True(t, doc.SourceID.IsZero(), "SourceID = %q, want the zero identity", doc.SourceID)
 	assert.Equal(t, "content", doc.Text)
 }
 
@@ -551,23 +550,9 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 	wg.Wait()
 }
 
-func TestDocument_SourceID(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	uri := yammmtest.FileURI("/test/schema.yammm")
-	ws.documentOpened(uri, 1, "content")
-
-	doc := ws.GetDocumentSnapshot(uri)
-	require.NotNil(t, doc, "GetDocumentSnapshot() returned nil")
-
-	// SourceID should be set from the path
-	assert.Equal(t, filepath.ToSlash(yammmtest.HostAbs("/test/schema.yammm")), doc.SourceID.String())
-}
-
-func TestDocumentOpened_RecordsTheHostPathTheFileIsReadFrom(t *testing.T) {
+// A link and its target resolve to the one host path the file is read from, so
+// the load is handed one key for both.
+func TestResolveOpen_ALinkAndItsTargetShareTheHostPath(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
@@ -580,21 +565,16 @@ func TestDocumentOpened_RecordsTheHostPathTheFileIsReadFrom(t *testing.T) {
 	want := mustDiskSpelling(t, realPath)
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
-	for _, path := range []string{linkPath, realPath} {
-		uri := lsputil.PathToURI(path)
-		ws.documentOpened(uri, 1, "content")
-
-		ws.mu.RLock()
-		doc := ws.docs.Open[uri]
-		ws.mu.RUnlock()
-		require.NotNil(t, doc, "document opened as %s", path)
-		assert.Equal(t, want, doc.HostPath, "HostPath of the document opened as %s", path)
+	linkURI, realURI := lsputil.PathToURI(linkPath), lsputil.PathToURI(realPath)
+	open, entry, err, ok := ws.resolveOpen([]docstate.Opened{{URI: linkURI}, {URI: realURI}}, realURI)
+	require.True(t, ok)
+	require.NoError(t, err)
+	require.Len(t, open, 2)
+	for _, doc := range open {
+		assert.Equal(t, want, doc.Key, "the key of the document opened as %s", doc.URI)
 	}
-
-	ws.mu.RLock()
-	overlays := ws.docs.CollectOverlays()
-	ws.mu.RUnlock()
-	assert.Equal(t, []string{want}, slices.Collect(maps.Keys(overlays)), "overlay keys")
+	assert.Equal(t, open[0].ID, entry.ID)
+	assert.Equal(t, realURI, entry.URI)
 }
 
 func TestUpdateDeps_AddsReverseDeps(t *testing.T) {
@@ -604,7 +584,7 @@ func TestUpdateDeps_AddsReverseDeps(t *testing.T) {
 	ws := newTestWorkspace(t, logger, Config{})
 
 	entryURI := "file:///main.yammm"
-	imports := []string{"/parts.yammm", "/utils.yammm"}
+	imports := ids(t, "/parts.yammm", "/utils.yammm")
 
 	ws.updateDeps(entryURI, imports)
 
@@ -615,8 +595,8 @@ func TestUpdateDeps_AddsReverseDeps(t *testing.T) {
 	assert.Len(t, ws.deps.importsByEntry[entryURI], 2)
 
 	// Check reverse deps
-	partsURI := lsputil.PathToURI("/parts.yammm")
-	utilsURI := lsputil.PathToURI("/utils.yammm")
+	partsURI := idOf(t, "/parts.yammm")
+	utilsURI := idOf(t, "/utils.yammm")
 
 	assert.Contains(t, ws.deps.reverseDeps[partsURI], entryURI)
 	assert.Contains(t, ws.deps.reverseDeps[utilsURI], entryURI)
@@ -631,10 +611,10 @@ func TestUpdateDeps_ClearsOldDeps(t *testing.T) {
 	entryURI := "file:///main.yammm"
 
 	// First update: imports parts.yammm
-	ws.updateDeps(entryURI, []string{"/parts.yammm"})
+	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
 
 	// Second update: now imports utils.yammm (removed parts.yammm)
-	ws.updateDeps(entryURI, []string{"/utils.yammm"})
+	ws.updateDeps(entryURI, ids(t, "/utils.yammm"))
 
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
@@ -643,11 +623,11 @@ func TestUpdateDeps_ClearsOldDeps(t *testing.T) {
 	assert.Len(t, ws.deps.importsByEntry[entryURI], 1)
 
 	// Reverse deps for parts should be cleaned up
-	partsURI := lsputil.PathToURI("/parts.yammm")
+	partsURI := idOf(t, "/parts.yammm")
 	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted (empty)", partsURI)
 
 	// Reverse deps for utils should exist
-	utilsURI := lsputil.PathToURI("/utils.yammm")
+	utilsURI := idOf(t, "/utils.yammm")
 	assert.Contains(t, ws.deps.reverseDeps[utilsURI], entryURI)
 }
 
@@ -660,7 +640,7 @@ func TestUpdateDeps_ClearsAllOnNil(t *testing.T) {
 	entryURI := "file:///main.yammm"
 
 	// Add some dependencies
-	ws.updateDeps(entryURI, []string{"/parts.yammm"})
+	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
 
 	// Clear by passing nil (document closed)
 	ws.updateDeps(entryURI, nil)
@@ -672,7 +652,7 @@ func TestUpdateDeps_ClearsAllOnNil(t *testing.T) {
 	assert.NotContains(t, ws.deps.importsByEntry, entryURI, "importsByEntry[%s] should be deleted", entryURI)
 
 	// Reverse deps should be cleaned up
-	partsURI := lsputil.PathToURI("/parts.yammm")
+	partsURI := idOf(t, "/parts.yammm")
 	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted", partsURI)
 }
 
@@ -686,13 +666,13 @@ func TestUpdateDeps_MultipleEntries(t *testing.T) {
 	entry2 := "file:///main2.yammm"
 
 	// Both entries import parts.yammm
-	ws.updateDeps(entry1, []string{"/parts.yammm"})
-	ws.updateDeps(entry2, []string{"/parts.yammm"})
+	ws.updateDeps(entry1, ids(t, "/parts.yammm"))
+	ws.updateDeps(entry2, ids(t, "/parts.yammm"))
 
 	ws.mu.RLock()
 
 	// parts.yammm should have two reverse deps
-	partsURI := lsputil.PathToURI("/parts.yammm")
+	partsURI := idOf(t, "/parts.yammm")
 	assert.Len(t, ws.deps.reverseDeps[partsURI], 2)
 	ws.mu.RUnlock()
 
@@ -707,335 +687,40 @@ func TestUpdateDeps_MultipleEntries(t *testing.T) {
 	assert.Contains(t, ws.deps.reverseDeps[partsURI], entry2)
 }
 
-func TestBuildCanonicalToURIMap_SymlinkResolution(t *testing.T) {
+// A document opened through a link publishes under the URI the client sent:
+// a diagnostic and its related location in that document both carry it.
+func TestAnalyzeAndPublish_ALinkedDocumentPublishesUnderItsOwnURI(t *testing.T) {
 	t.Parallel()
 
-	// Create temp directory with real file and symlink
 	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
+	realDir := filepath.Join(tmpDir, "real")
+	require.NoError(t, os.MkdirAll(realDir, 0o750))
+	content := "schema \"test\"\n\ntype A {\n\tid String primary\n}\n\ntype A {\n\tid String primary\n}\n"
+	realPath := filepath.Join(realDir, "schema.yammm")
+	require.NoError(t, os.WriteFile(realPath, []byte(content), 0o600))
+	linkPath := filepath.Join(tmpDir, "link.yammm")
 	if err := os.Symlink(realPath, linkPath); err != nil {
 		t.Skip("symlinks not supported: " + err.Error())
 	}
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via symlink URI
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
 	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content")
+	ws.OpenDocument(linkURI, 1, content)
 
-	// Build the canonical mapping
-	ws.mu.RLock()
-	mapping := ws.mapper.buildCanonicalToURIMap(ws.docs.Open)
-	ws.mu.RUnlock()
-
-	// The mapping should map the real file's identity to the symlink URI
-	key := spelledIdentity(t, realPath)
-	require.Contains(t, mapping, key, "mapping should contain resolved path %q; got keys: %v", key, slices.Collect(maps.Keys(mapping)))
-	assert.Equal(t, linkURI, mapping[key])
-}
-
-func TestBuildCanonicalToURIMap_NoSymlinks(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with a real file (no symlinks)
-	tmpDir := t.TempDir()
-	realPath := tmpDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via real path
-	realURI := lsputil.PathToURI(realPath)
-	ws.documentOpened(realURI, 1, "content")
-
-	// Build the canonical mapping
-	ws.mu.RLock()
-	mapping := ws.mapper.buildCanonicalToURIMap(ws.docs.Open)
-	ws.mu.RUnlock()
-
-	// The mapping should map the file's identity to the original URI
-	key := spelledIdentity(t, realPath)
-	require.Contains(t, mapping, key, "mapping should contain path %q; got keys: %v", key, slices.Collect(maps.Keys(mapping)))
-	assert.Equal(t, realURI, mapping[key])
-}
-
-// TestBuildCanonicalToURIMap_DuplicateDocumentViaSymlink is a regression test for issue 2.3.
-// It verifies that when the same file is opened via both a symlink and the real path,
-// the first-opened document's URI is used in the canonical mapping (deterministic selection
-// based on OpenOrder).
-func TestBuildCanonicalToURIMap_DuplicateDocumentViaSymlink(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real file and symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
-	if err := os.Symlink(realPath, linkPath); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
+	diags := collector.DiagnosticsFor(linkURI)
+	require.NotEmpty(t, diags, "the duplicate type must be reported on the URI the client opened")
+	var related int
+	for _, d := range diags {
+		for _, rel := range d.RelatedInformation {
+			related++
+			assert.Equal(t, linkURI, rel.Location.URI, "a related location in the open document")
+		}
 	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via symlink URI FIRST (openOrder=1)
-	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content via symlink")
-
-	// Open same document via real path URI SECOND (openOrder=2)
-	realURI := lsputil.PathToURI(realPath)
-	ws.documentOpened(realURI, 1, "content via real path")
-
-	// Both documents should be tracked (different URIs)
-	ws.mu.RLock()
-	assert.Len(t, ws.docs.Open, 2)
-	ws.mu.RUnlock()
-
-	// Build the canonical mapping - should prefer first-opened (symlink) due to lower OpenOrder
-	ws.mu.RLock()
-	mapping := ws.mapper.buildCanonicalToURIMap(ws.docs.Open)
-	ws.mu.RUnlock()
-
-	key := spelledIdentity(t, realPath)
-	require.Contains(t, mapping, key, "mapping should contain resolved path %q; got keys: %v", key, slices.Collect(maps.Keys(mapping)))
-	assert.Equal(t, linkURI, mapping[key], "should prefer first-opened symlink URI")
-
-	// Now close the symlink document
-	ws.documentClosed(linkURI)
-
-	// Rebuild mapping - should now prefer the real path URI (only one remaining)
-	ws.mu.RLock()
-	mapping2 := ws.mapper.buildCanonicalToURIMap(ws.docs.Open)
-	ws.mu.RUnlock()
-
-	require.Contains(t, mapping2, key, "after close: mapping should contain resolved path %q; got keys: %v", key, slices.Collect(maps.Keys(mapping2)))
-	assert.Equal(t, realURI, mapping2[key], "should use remaining real path URI")
-}
-
-func TestRemapToOpenDocURI_MatchFound(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Simulate the mapping
-	canonicalPath := yammmtest.HostAbs("/real/path/schema.yammm")
-	symlinkURI := yammmtest.FileURI("/symlink/path/schema.yammm")
-	mapping := map[string]string{
-		filepath.ToSlash(canonicalPath): symlinkURI,
-	}
-
-	// Diagnostic URI uses canonical path
-	diagURI := lsputil.PathToURI(canonicalPath)
-
-	// Should remap to symlink URI
-	result := ws.mapper.remapToOpenDocURI(diagURI, mapping)
-	assert.Equal(t, symlinkURI, result)
-}
-
-func TestRemapToOpenDocURI_NoMatch(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Empty mapping - no open documents
-	mapping := map[string]string{}
-
-	// Diagnostic URI for a file that's not open
-	diagURI := "file:///some/path/schema.yammm"
-
-	// Should return original URI unchanged
-	result := ws.mapper.remapToOpenDocURI(diagURI, mapping)
-	assert.Equal(t, diagURI, result)
-}
-
-func TestRemapToOpenDocURI_InvalidURI(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	mapping := map[string]string{
-		"/some/path": "file:///some/path",
-	}
-
-	// Invalid URI should be returned unchanged
-	invalidURI := "http://not-a-file-uri"
-	result := ws.mapper.remapToOpenDocURI(invalidURI, mapping)
-	assert.Equal(t, invalidURI, result)
-}
-
-func TestRemapToOpenDocURI_RawPathNoMatch(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Empty mapping - no open documents
-	mapping := map[string]string{}
-
-	// Raw filesystem path (not a file:// URI)
-	rawPath := yammmtest.HostAbs("/some/path/schema.yammm")
-
-	// Should convert to proper file:// URI for protocol correctness
-	result := ws.mapper.remapToOpenDocURI(rawPath, mapping)
-	expectedURI := yammmtest.FileURI("/some/path/schema.yammm")
-	assert.Equal(t, expectedURI, result)
-}
-
-func TestRemapToOpenDocURI_RawPathWithMatch(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Mapping contains the raw path
-	rawPath := "/some/path/schema.yammm"
-	openDocURI := "file:///opened/via/different/path.yammm"
-	mapping := map[string]string{
-		rawPath: openDocURI,
-	}
-
-	// Should return the mapped URI
-	result := ws.mapper.remapToOpenDocURI(rawPath, mapping)
-	assert.Equal(t, openDocURI, result)
-}
-
-func TestRemapToOpenDocURI_NonFileURIPreserved(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Empty mapping
-	mapping := map[string]string{}
-
-	// Non-file URI schemes should be preserved as-is
-	testCases := []string{
-		"https://example.com/file.yammm",
-		"custom-scheme://host/path/file.yammm",
-	}
-
-	for _, uri := range testCases {
-		result := ws.mapper.remapToOpenDocURI(uri, mapping)
-		assert.Equal(t, uri, result, "remapToOpenDocURILocked(%q) should preserve original", uri)
-	}
-}
-
-func TestPublishSnapshotDiagnostics_SymlinkURIRemapping(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real file and symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
-	if err := os.Symlink(realPath, linkPath); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via symlink URI
-	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content")
-
-	// Create a snapshot with diagnostics under the real file's on-disk spelling,
-	// the path the loader reports
-	canonicalURI := lsputil.PathToURI(mustDiskSpelling(t, realPath))
-	snapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{
-				URI:        canonicalURI, // Loader uses canonical/resolved path
-				Diagnostic: mockDiagnostic("test error"),
-			},
-		},
-	}
-
-	// Use computePublicationPlan to test the remapping logic
-	// (without needing a real glsp.Context)
-	diagsByURI, _, _ := ws.computePublicationPlan(linkURI, snapshot)
-
-	// The diagnostic should be remapped to the symlink URI
-	require.NotEmpty(t, diagsByURI, "diagsByURI should not be empty")
-
-	// Check that the diagnostic is published under the symlink URI, not the canonical URI
-	assert.Contains(t, diagsByURI, linkURI, "diagsByURI should contain symlink URI %q; got keys: %v", linkURI, slices.Collect(maps.Keys(diagsByURI)))
-	assert.NotContains(t, diagsByURI, canonicalURI, "diagsByURI should NOT contain canonical URI %q", canonicalURI)
-}
-
-func TestPublishSnapshotDiagnostics_RelatedInfoURIRemapping(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real file and symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
-	if err := os.Symlink(realPath, linkPath); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via symlink URI
-	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content")
-
-	// Create a snapshot with RelatedInformation also under the on-disk spelling
-	canonicalURI := lsputil.PathToURI(mustDiskSpelling(t, realPath))
-	snapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{
-				URI:        canonicalURI,
-				Diagnostic: mockDiagnosticWithRelated("test error", canonicalURI),
-			},
-		},
-	}
-
-	diagsByURI, _, _ := ws.computePublicationPlan(linkURI, snapshot)
-
-	// Check that the diagnostic is published under the symlink URI
-	require.Contains(t, diagsByURI, linkURI, "diagsByURI should contain symlink URI %q; got keys: %v", linkURI, slices.Collect(maps.Keys(diagsByURI)))
-	diags := diagsByURI[linkURI]
-	require.NotEmpty(t, diags, "should have at least one diagnostic")
-
-	// Check that RelatedInformation URIs are also remapped
-	require.NotEmpty(t, diags[0].RelatedInformation, "diagnostic should have RelatedInformation")
-
-	relatedURI := diags[0].RelatedInformation[0].Location.URI
-	assert.Equal(t, linkURI, relatedURI, "RelatedInformation.Location.URI")
+	assert.NotZero(t, related, "the duplicate type must name its first declaration")
+	assert.Empty(t, collector.DiagnosticsFor(lsputil.PathToURI(mustDiskSpelling(t, realPath))),
+		"nothing is published under a URI the client did not send")
 }
 
 // mustFindRoot resolves a module root and fails the test on a discovery
@@ -1091,31 +776,6 @@ func mockDiagnostic(message string) protocol.Diagnostic {
 		},
 		Severity: &severity,
 		Message:  message,
-	}
-}
-
-// mockDiagnosticWithRelated creates a mock diagnostic with RelatedInformation.
-func mockDiagnosticWithRelated(message string, relatedURI string) protocol.Diagnostic {
-	severity := protocol.DiagnosticSeverityError
-	return protocol.Diagnostic{
-		Range: protocol.Range{
-			Start: protocol.Position{Line: 0, Character: 0},
-			End:   protocol.Position{Line: 0, Character: 10},
-		},
-		Severity: &severity,
-		Message:  message,
-		RelatedInformation: []protocol.DiagnosticRelatedInformation{
-			{
-				Location: protocol.Location{
-					URI: relatedURI,
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 5, Character: 0},
-						End:   protocol.Position{Line: 5, Character: 10},
-					},
-				},
-				Message: "related info",
-			},
-		},
 	}
 }
 
@@ -1340,7 +1000,7 @@ func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 
 	mainURI := "file:///main.yammm"
 	ws.documentOpened(mainURI, 1, "import parts")
-	ws.updateDeps(mainURI, []string{canonicalParts})
+	ws.updateDeps(mainURI, ids(t, canonicalParts))
 
 	// A change notification arrives via the SYMLINKED path.
 	linkedParts := linkedDir + "/parts.yammm"
@@ -1367,10 +1027,10 @@ func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
 
 	// Set up dependency on a canonical path
 	canonicalPath := "/canonical/parts.yammm"
-	ws.updateDeps(mainURI, []string{canonicalPath})
+	ws.updateDeps(mainURI, ids(t, canonicalPath))
 
-	// Verify the reverse dependency uses the canonical URI
-	canonicalURI := lsputil.PathToURI(canonicalPath)
+	// The reverse dependency is keyed by the path's identity.
+	canonicalURI := idOf(t, canonicalPath)
 
 	ws.mu.RLock()
 	deps := ws.deps.reverseDeps[canonicalURI]
@@ -1466,112 +1126,6 @@ func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	// Clean up
 	ws.cancelPendingAnalysis(uri)
-}
-
-func TestRemapPathToURI_OpenDocument(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open a document - the URI used by client
-	clientURI := "file:///symlink/path/schema.yammm"
-	ws.documentOpened(clientURI, 1, "content")
-
-	// Get the canonical path from the document's SourceID
-	doc := ws.GetDocumentSnapshot(clientURI)
-	require.NotNil(t, doc, "document should be open")
-	canonicalPath := doc.SourceID.String()
-
-	// RemapPathToURI should return the client's URI, not a new URI from the canonical path
-	result := ws.RemapPathToURI(canonicalPath)
-	assert.Equal(t, clientURI, result)
-}
-
-func TestRemapPathToURI_NotOpen(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Don't open any documents
-	canonicalPath := "/some/canonical/path.yammm"
-
-	// RemapPathToURI should return a file:// URI for the canonical path
-	result := ws.RemapPathToURI(canonicalPath)
-	expected := lsputil.PathToURI(canonicalPath)
-	assert.Equal(t, expected, result)
-}
-
-func TestRemapPathToURI_SymlinkResolution(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real file and symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
-	if err := os.Symlink(realPath, linkPath); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open document via symlink URI
-	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content")
-
-	// RemapPathToURI with the real file's identity should return the symlink URI
-	result := ws.RemapPathToURI(spelledIdentity(t, realPath))
-	assert.Equal(t, linkURI, result, "should return symlink URI")
-}
-
-func TestRemapPathToURI_MultipleDocumentsSameCanonical(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real file and symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	realPath := realDir + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realPath, []byte("content"), 0o600), "failed to write file")
-
-	// Create symlink
-	linkPath := tmpDir + "/link.yammm"
-	if err := os.Symlink(realPath, linkPath); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	canonicalRealPath := spelledIdentity(t, realPath)
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Open via symlink FIRST (lower OpenOrder)
-	linkURI := lsputil.PathToURI(linkPath)
-	ws.documentOpened(linkURI, 1, "content via symlink")
-
-	// Open via real path SECOND (higher OpenOrder)
-	realURI := lsputil.PathToURI(realPath)
-	ws.documentOpened(realURI, 1, "content via real path")
-
-	// RemapPathToURI should prefer the first-opened (symlink) URI
-	result := ws.RemapPathToURI(canonicalRealPath)
-	assert.Equal(t, linkURI, result, "should prefer first-opened URI")
-
-	// Close symlink document
-	ws.documentClosed(linkURI)
-
-	// Now RemapPathToURI should return the real URI (only one remaining)
-	result = ws.RemapPathToURI(canonicalRealPath)
-	assert.Equal(t, realURI, result, "after close: should use remaining URI")
 }
 
 func TestComputeBraceDepths_CRLF(t *testing.T) {
@@ -1915,109 +1469,6 @@ func TestDocumentChanged_Version0_InvalidatesLineStateCache(t *testing.T) {
 	require.Len(t, doc2.LineState.BraceDepth, 1)
 	assert.Equal(t, 0, doc2.LineState.BraceDepth[0], "updated BraceDepth (cache should have been invalidated)")
 }
-
-func TestRemapPathToURI_ForwardSlashNormalization(t *testing.T) {
-	t.Parallel()
-
-	// Create temp file for testing
-	dir := t.TempDir()
-	path := filepath.Join(dir, "test.yammm")
-	require.NoError(t, os.WriteFile(path, []byte("type Test {}"), 0o600))
-
-	ws := newTestWorkspace(t, nil, Config{})
-	uri := lsputil.PathToURI(path)
-	ws.documentOpened(uri, 1, "type Test {}")
-
-	// On all platforms, RemapPathToURI should work with forward-slash paths
-	forwardSlashPath := filepath.ToSlash(path)
-	result := ws.RemapPathToURI(forwardSlashPath)
-
-	assert.Equal(t, uri, result)
-}
-
-func TestRemapPathToURI_NonexistentPathWithDotDot(t *testing.T) {
-	// Tests that RemapPathToURI returns a cleaned file:// URI for a path that
-	// does not exist and holds "." and ".." elements: the resolver removes them
-	// lexically and keeps the components it cannot find as typed.
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	tests := []struct {
-		name  string
-		input string
-		want  string // Expected file:// URI (with cleaned path)
-	}{
-		{
-			name:  "dotdot in nonexistent path",
-			input: "/nonexistent/../real/path.yammm",
-			want:  "file:///real/path.yammm",
-		},
-		{
-			name:  "multiple dotdot components",
-			input: "/a/b/c/../../d/file.yammm",
-			want:  "file:///a/d/file.yammm",
-		},
-		{
-			name:  "single dot in path",
-			input: "/real/./path/./file.yammm",
-			want:  "file:///real/path/file.yammm",
-		},
-		{
-			name:  "mixed dots and dotdots",
-			input: "/a/./b/../c/file.yammm",
-			want:  "file:///a/c/file.yammm",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			input := yammmtest.HostAbs(tt.input)
-			result := ws.RemapPathToURI(input)
-			assert.Equal(t, yammmtest.FileURI(strings.TrimPrefix(tt.want, "file://")), result, "RemapPathToURI(%q)", input)
-		})
-	}
-}
-
-func TestRemapPathToURI_SpellsAPathAsTheDiskDoes(t *testing.T) {
-	t.Parallel()
-
-	t.Run("missing file under a symlinked directory", func(t *testing.T) {
-		t.Parallel()
-
-		tmpDir := t.TempDir()
-		realDir := filepath.Join(tmpDir, "real")
-		require.NoError(t, os.MkdirAll(realDir, 0o750))
-		linkDir := filepath.Join(tmpDir, "link")
-		if err := os.Symlink(realDir, linkDir); err != nil {
-			t.Skip("symlinks not supported: " + err.Error())
-		}
-
-		ws := newTestWorkspace(t, quietLogger(), Config{})
-		input := filepath.Join(linkDir, "missing.yammm")
-		want := lsputil.PathToURI(filepath.Join(mustDiskSpelling(t, realDir), "missing.yammm"))
-		assert.Equal(t, want, ws.RemapPathToURI(input), "RemapPathToURI(%q)", input)
-	})
-
-	t.Run("existing file typed in another case", func(t *testing.T) {
-		t.Parallel()
-
-		tmpDir := t.TempDir()
-		if !yammmtest.CaseFoldingFilesystem(t, tmpDir) {
-			t.Skip("the filesystem does not fold case")
-		}
-		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Schema.yammm"), []byte("content"), 0o600))
-
-		ws := newTestWorkspace(t, quietLogger(), Config{})
-		input := filepath.Join(tmpDir, "schema.yammm")
-		want := lsputil.PathToURI(mustDiskSpelling(t, input))
-		assert.Equal(t, want, ws.RemapPathToURI(input), "RemapPathToURI(%q)", input)
-	})
-}
-
-// notificationCollector is a test helper that records LSP notifications.
 
 func TestPublishDiagnostics_HashDedup_SuppressesIdentical(t *testing.T) {
 	t.Parallel()
@@ -2837,8 +2288,8 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 
 // TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath opens a document through a
 // symlink. The configured module root is one the loader refuses, so the load
-// fails before it reads a source, with a diagnostic that has no span and is
-// filed under the entry path the analyzer was given.
+// fails before it reads a source, with a diagnostic that has no span: it goes
+// out under the URI the client sent, with no lookup.
 func TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath(t *testing.T) {
 	t.Parallel()
 
@@ -2860,8 +2311,9 @@ func TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath(t *testing.T) {
 	snap := w.LatestSnapshot(uri)
 	require.NotNil(t, snap, "a failed load must still store a snapshot")
 	require.Len(t, snap.LSPDiagnostics, 1, "diagnostics: %+v", snap.LSPDiagnostics)
-	assert.Equal(t, lsputil.PathToURI(mustDiskSpelling(t, realPath)), snap.LSPDiagnostics[0].URI,
+	assert.Equal(t, spelledIdentity(t, realPath), snap.EntrySourceID.String(),
 		"the analyzer must be given the host path the link resolves to")
+	assert.Equal(t, uri, snap.LSPDiagnostics[0].URI, "a span-less diagnostic is the entry document's")
 	assert.Len(t, collector.DiagnosticsFor(uri), 1, "the diagnostic must be published on the URI the client opened")
 }
 
@@ -2892,53 +2344,6 @@ func TestAnalyzeMarkdownAndPublish_ValidSchema(t *testing.T) {
 	assert.Empty(t, diags, "expected no diagnostics for valid schema")
 }
 
-func TestAnalyzeMarkdownAndPublish_BlockIdentityNamesTheFileOnDisk(t *testing.T) {
-	t.Parallel()
-
-	content := "# Doc\n\n```yammm\nschema \"doc\"\n```\n"
-	tests := []struct {
-		name  string
-		typed func(t *testing.T, dir, realPath string) string
-	}{
-		{"through a symlink", func(t *testing.T, dir, realPath string) string {
-			t.Helper()
-			link := filepath.Join(dir, "link.md")
-			if err := os.Symlink(realPath, link); err != nil {
-				t.Skip("symlinks not supported: " + err.Error())
-			}
-			return link
-		}},
-		{"in another case", func(t *testing.T, dir, _ string) string {
-			t.Helper()
-			if !yammmtest.CaseFoldingFilesystem(t, dir) {
-				t.Skip("the filesystem does not fold case")
-			}
-			return filepath.Join(dir, "DOC.md")
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			realPath := filepath.Join(dir, "doc.md")
-			require.NoError(t, os.WriteFile(realPath, []byte(content), 0o600))
-			uri := lsputil.PathToURI(tt.typed(t, dir, realPath))
-
-			w := newTestWorkspace(t, quietLogger(), Config{})
-			w.OpenDocument(uri, 1, content)
-
-			snap := w.GetMarkdownDocumentSnapshot(uri)
-			require.NotNil(t, snap)
-			require.Len(t, snap.Blocks, 1)
-			want, err := markdown.VirtualSourceID(mustDiskSpelling(t, realPath), 0)
-			require.NoError(t, err)
-			assert.Equal(t, want, snap.Blocks[0].SourceID, "block identity of %s", uri)
-		})
-	}
-}
-
 func TestBuildBlockDocumentSnapshot(t *testing.T) {
 	t.Parallel()
 
@@ -2955,15 +2360,11 @@ func TestBuildBlockDocumentSnapshot(t *testing.T) {
 		},
 	}
 
-	// Assign a source ID to the block
-	id, err := markdown.VirtualSourceID(yammmtest.HostAbs("/test/doc.md"), 0)
-	require.NoError(t, err)
-	mdSnap.Blocks[0].SourceID = id
+	mdSnap.Blocks[0].SourceID, mdSnap.Blocks[0].SourceKey = markdown.VirtualSourceID(0)
 
 	docSnap := BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[0])
 
 	assert.Equal(t, mdSnap.URI, docSnap.URI, "URI should come from mdSnap")
-	assert.Equal(t, id, docSnap.SourceID, "SourceID should come from block")
 	assert.Equal(t, 42, docSnap.Version, "Version should come from mdSnap")
 	assert.Equal(t, mdSnap.Blocks[0].Content, docSnap.Text, "Text should be block content")
 	require.NotNil(t, docSnap.LineState, "lineState should be computed")

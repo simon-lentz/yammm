@@ -1,15 +1,10 @@
 package snapshot
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
-	"math/rand/v2"
-	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
@@ -19,11 +14,6 @@ import (
 // a file beside its target. A sweep that removes that residue keys on this
 // constant, not on the literal ".tmp".
 const TmpSuffix = ".tmp"
-
-// maxLinkHops is how many symbolic links [WriteFile] follows from path before
-// it refuses the next, the bound Linux sets (MAXSYMLINKS), so a loop is refused
-// rather than followed.
-const maxLinkHops = 40
 
 // WriteFile writes data to path atomically: it stages the bytes beside the file
 // it replaces, fsyncs and closes the staging file, then renames it into place.
@@ -45,80 +35,67 @@ func WriteFile(path string, data []byte) error {
 	if err := hostpath.RefusedWrite(text); err != nil {
 		return fmt.Errorf("resolve target: %w", &fs.PathError{Op: "stat", Path: path, Err: err})
 	}
-	target, err := followFinalLinks(text)
+	walk, err := followFinalLinks(text)
 	if err != nil {
 		return fmt.Errorf("resolve target: %w", err)
 	}
-	f, err := createStaging(target)
+	stage, err := createStaging(walk)
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
-	tmp := f.Name()
+	f := stage.File
 	if _, err := f.Write(data); err != nil {
-		f.Close()      //nolint:gosec // best-effort close before cleanup
-		os.Remove(tmp) //nolint:gosec // best-effort cleanup on write failure
+		stage.Discard()
 		return fmt.Errorf("write temp: %w", err)
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()      //nolint:gosec // best-effort close before cleanup
-		os.Remove(tmp) //nolint:gosec // best-effort cleanup on sync failure
+		stage.Discard()
 		return fmt.Errorf("sync temp: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(tmp) //nolint:gosec // best-effort cleanup on close failure
+		stage.Discard()
 		return fmt.Errorf("close temp: %w", err)
 	}
-	if err := os.Rename(tmp, target); err != nil {
-		os.Remove(tmp) //nolint:gosec // best-effort cleanup on rename failure
+	if err := stage.Commit(); err != nil {
+		stage.Discard()
 		return fmt.Errorf("rename temp to final: %w", err)
 	}
 	return nil
 }
 
-// followFinalLinks returns the path the kernel reaches through the chain of
-// symbolic links at path, each target read uncleaned so the staging file and the
-// rename name one directory. A target in directory form is judged as the path
-// itself is ([hostpath.RefusedWrite]). A path that is not a link, or cannot be
-// examined, is returned as it is, and staging reports why.
-func followFinalLinks(path string) (string, error) {
-	for hops := 0; ; hops++ {
-		info, err := os.Lstat(path)
+// followFinalLinks walks the chain of symbolic links at path as the kernel
+// follows it ([hostpath.WalkLinks]), each target read uncleaned from its link's
+// own directory, which the walk holds, so the staging file and the rename name
+// one directory. A target in directory form is judged as the path itself is
+// ([hostpath.RefusedWrite]). An element that is not a link, or cannot be
+// examined, ends the walk, and staging reports why.
+func followFinalLinks(path string) (*hostpath.LinkWalk, error) {
+	walk, err := hostpath.WalkLinks(path)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // WriteFile wraps the error with the failing step
+	}
+	for {
+		info, err := walk.Lstat()
 		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
-			return path, nil //nolint:nilerr // staging reports a path that cannot be examined
+			return walk, nil //nolint:nilerr // staging reports a path that cannot be examined
 		}
-		if hops == maxLinkHops {
-			return "", &fs.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
+		if err := walk.Follow(); err != nil {
+			walk.Close()
+			return nil, err //nolint:wrapcheck // WriteFile wraps the error with the failing step
 		}
-		dest, err := os.Readlink(path)
-		if err != nil {
-			return "", err //nolint:wrapcheck // WriteFile wraps the error with the failing step
-		}
-		path = hostpath.FollowLink(path, dest)
-		if err := hostpath.RefusedWrite(path); err != nil {
-			return "", &fs.PathError{Op: "stat", Path: path, Err: err}
+		if err := hostpath.RefusedWrite(walk.Name()); err != nil {
+			walk.Close()
+			return nil, &fs.PathError{Op: "stat", Path: walk.Name(), Err: err}
 		}
 	}
 }
 
-// createStaging creates a staging file for target that no other call shares,
-// in the directory the kernel reaches for target. A name another file already
-// holds is retried, as os.CreateTemp retries.
-func createStaging(target string) (*os.File, error) {
-	dir := hostpath.Parent(target)
-	if !os.IsPathSeparator(dir[len(dir)-1]) {
-		dir += string(filepath.Separator)
-	}
-	base := filepath.Base(target)
+// createStaging creates a staging file for the element walk reached that no
+// other call shares, in the directory the walk holds: the target's stem, a
+// token, then its extension and [TmpSuffix].
+func createStaging(walk *hostpath.LinkWalk) (*hostpath.Staging, error) {
+	base := filepath.Base(walk.Name())
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
-	for range 10000 {
-		token := strconv.FormatUint(uint64(rand.Uint32()), 10) //nolint:gosec // O_EXCL makes the name unique; the token only spreads the attempts
-		name := dir + stem + "." + token + ext + TmpSuffix
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666) //nolint:gosec // 0o666 under umask is the documented mode, as os.Create gives
-		if errors.Is(err, fs.ErrExist) {
-			continue
-		}
-		return f, err //nolint:wrapcheck // WriteFile wraps the error with the failing step
-	}
-	return nil, fmt.Errorf("no unused staging name beside %s: %w", target, fs.ErrExist)
+	return walk.Stage(0o666, func(token string) string { return stem + "." + token + ext + TmpSuffix }) //nolint:wrapcheck // WriteFile wraps the error with the failing step
 }

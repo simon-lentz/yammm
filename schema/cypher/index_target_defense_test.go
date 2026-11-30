@@ -8,7 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -155,7 +154,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 func TestTargetScope_AnUnknownPropertyNamesTheAnnotatedType(t *testing.T) {
 	t.Parallel()
 	book := defenseModel(t)
-	if got := targetScope(book, schema.Property{}); got != (mapping.IdentifierSubject{TypeName: "Entity"}) {
+	if got := targetScope(book, schema.Property{}); got != (targetSubject{TypeName: "Entity"}) {
 		t.Errorf("targetScope = %+v", got)
 	}
 }

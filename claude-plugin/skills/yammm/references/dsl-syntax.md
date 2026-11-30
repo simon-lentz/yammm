@@ -27,7 +27,7 @@ import "./defaults"                        // alias auto-derived as "defaults"
 
 ### Rules
 
-- The `as alias` clause is optional. When omitted, the alias is auto-derived from the last path segment of the import path.
+- The `as alias` clause is optional. When omitted, the alias is auto-derived from the last path segment of the import path; a path that names no file (an empty path, one ending in `/`, or one whose last segment is `.` or `..`, such as `./a/..`) derives none and draws `E_IMPORT_RESOLVE`.
 - Aliases must start with a letter (a-z, A-Z).
 - Reserved keywords cannot be used as aliases: `schema`, `import`, `as`, `type`, `datatype`, `abstract`, `part`, `extends`, `includes`, `required`, `primary`, `one`, `many`, `in`. The literals `true`, `false`, and `nil` are also reserved. Built-in type names (`Integer`, `Float`, `Boolean`, `String`, `Enum`, `Pattern`, `Timestamp`, `Date`, `UUID`, `Vector`, `List`) are reserved too. The lexer reads every keyword as a plain word: the grammar refuses a written alias that spells one (`E_SYNTAX`), and a derived alias that spells one draws `E_INVALID_ALIAS`.
 - Circular imports are detected and rejected.

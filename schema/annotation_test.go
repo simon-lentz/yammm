@@ -208,7 +208,7 @@ type Document {
 func TestAnnotationArgKind_String(t *testing.T) {
 	t.Parallel()
 	cases := map[schema.AnnotationArgKind]string{
-		schema.ArgUnvalidated: "unvalidated",
+		0:                     "unknown",
 		schema.ArgPropertyRef: "property-ref",
 		schema.ArgKeyword:     "keyword",
 	}
@@ -219,5 +219,10 @@ func TestAnnotationArgKind_String(t *testing.T) {
 	}
 	if got := schema.AnnotationArgKind(99).String(); got != "unknown" {
 		t.Errorf("out-of-range String() = %q, want %q", got, "unknown")
+	}
+	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind
+	// reads the same across the release.
+	if schema.ArgPropertyRef != 1 || schema.ArgKeyword != 2 {
+		t.Errorf("ArgPropertyRef = %d, ArgKeyword = %d, want 1 and 2", schema.ArgPropertyRef, schema.ArgKeyword)
 	}
 }

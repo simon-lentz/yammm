@@ -33,13 +33,78 @@
 // and implements LSP 3.16. It leverages the schema package's Load functions
 // for analysis to ensure consistency between CLI and editor behavior.
 //
+// # Transport
+//
+// Each message is a header and a body, as the protocol's base specification
+// states. The server reads the header's fields by name in any case and ignores a
+// field it does not know; a field name holds no space or tab, and a line that
+// begins with one is no field. Content-Length is required, given once, and
+// digits alone from 0 to 2147483647. The body's buffer starts at 1 MiB and grows
+// as the body arrives, to at most twice what arrived, so a stated length the
+// client does not send costs at most 1 MiB. A header line is at most 4096 bytes.
+//
+// Content-Type is optional and given at most once. A Content-Type with no
+// charset, or with the charset utf-8 or utf8 in any case, reads the body as
+// UTF-8. Another charset draws an InvalidRequest error for a message with an ID
+// and for a batch, drops anything else, and the session goes on. Any other fault
+// in a header, or an input that ends inside a message, ends the session:
+// [Server.RunStdio] returns the fault, and the yammm-lsp command exits 1. A
+// Content-Type given twice, an empty one, and one that is no media type,
+// type/subtype (RFC 7231), are such faults.
+//
+// # Lifecycle
+//
+// The server judges each message against the session's state when it arrives.
+// Before initialize, a request draws the protocol's -32002 (ServerNotInitialized).
+// An initialize whose handler fails returns the session to uninitialized, so the
+// client may send it again, as the protocol's InitializeError.retry allows.
+// Another initialize draws InvalidRequest. After shutdown, every request draws
+// InvalidRequest. Before initialize and after shutdown, every notification but
+// exit is dropped, and a notification named initialize or shutdown is dropped in
+// every state. A message whose ID, as written, is that of a message the server
+// passed to jrpc2 and has not yet answered, a message jrpc2 refuses among them,
+// draws InvalidRequest and moves no state. A request for a method the server
+// does not handle, an rpc. name among them, draws MethodNotFound (-32601). A
+// JSON-RPC batch, a JSON array, draws InvalidRequest, since the protocol sends
+// one message a frame.
+//
+// The server reads each message with jrpc2's own parse, so a message jrpc2
+// refuses moves no state, and jrpc2 answers it. A body that is neither a JSON
+// object nor null, a jsonrpc or method member that is neither a string nor null,
+// and an error member that is neither an error object nor null draw ParseError
+// (-32700). Any other refused message draws InvalidRequest (-32600): no
+// "jsonrpc": "2.0", an ID that is no string, number or null, no method,
+// parameters that are no array or object, a method beside a result or beside an
+// error that is not null, or another member. A message with two of these faults
+// may draw either code. The answer goes under a null ID when jrpc2 refused the
+// message's own ID or read none.
+//
+// The session ends at exit, at the end of the input, at a framing fault or at
+// [Server.Close]. The server then takes no more messages and answers each request
+// it already took, for at most five seconds. [Server.RunStdio] returns nil, or
+// [ErrExitWithoutShutdown] when exit came before shutdown, which the yammm-lsp
+// command maps to the protocol's exit code 1.
+//
 // # Markdown Embedded Blocks
 //
 // YAMMM code blocks in Markdown files (.md, .markdown) receive diagnostics,
 // hover, completion, go-to-definition, and document symbols support. Each
-// code block is analyzed in isolation as an independent schema. Imports are
-// not supported in markdown blocks and produce an E_IMPORT_NOT_ALLOWED
-// diagnostic. Formatting is intentionally disabled for markdown files.
+// code block is analyzed in isolation as an independent schema. A block is
+// text inside the document and no file, so it is a synthetic source, and no
+// analysis asks the filesystem about it. Imports are not supported in markdown
+// blocks and produce an E_IMPORT_NOT_ALLOWED diagnostic. A Markdown document
+// at a path the resolver refuses is shown the refusal alone, in place of its
+// blocks' diagnostics. Formatting is intentionally disabled for markdown files.
+//
+// # Module Root
+//
+// A configured module root is judged at each analysis, as the command line
+// judges --module-root: a root that is not a directory the loader can open is
+// a Fatal E_LOAD_IO_FAILURE on each .yammm document, and never a failed start.
+// A Markdown block loads under a synthetic root, so no module root applies to it. With
+// no configured root, the root is the nearest ancestor holding a yammm.mod
+// marker, else the workspace folder that holds the file, else the file's own
+// directory.
 //
 // # Architecture
 //
@@ -50,7 +115,7 @@
 // The server consists of:
 //   - Server: Main LSP server handling protocol lifecycle
 //   - Feature providers: definition, hover, completion, symbols, formatting
-//   - internal/workspace: Manages open documents, workspace roots and module roots, markdown lifecycle, analysis scheduling, per-entry snapshots, diagnostic publishing, dependency tracking, and URI mapping
+//   - internal/workspace: Manages open documents, workspace roots and module roots, markdown lifecycle, analysis scheduling, per-entry snapshots, diagnostic publishing, and dependency tracking
 //   - internal/docstate: Pure document types (.yammm overlays, text normalization, brace scanning) — true leaf, no internal imports
 //   - internal/analysis: Wraps schema loading for import-aware analysis
 //   - internal/completion: Completion provider (keywords, types, snippets, annotation names and their arguments)
@@ -65,7 +130,7 @@
 // # Callers
 //
 // The package is internal to the module, and the yammm-lsp command is its one
-// caller. That command validates a [Config], builds the [Server] with
+// caller. That command applies a [Config]'s defaults, builds the [Server] with
 // [NewServer], runs [Server.RunStdio], and calls [Server.Close] on SIGINT or
 // SIGTERM.
 //
@@ -91,16 +156,30 @@
 //
 // Documents must be opened (via textDocument/didOpen) before most LSP features
 // work for that document. Specifically, hover, definition, completion,
-// document symbols and formatting require the document to be open. This is because the server
-// relies on overlay content for the most current text and analysis snapshots
-// for semantic information. Imported files referenced by an open document
-// are loaded from disk automatically during analysis.
+// document symbols and formatting require the document to be open, since they
+// read the analysis of the open document. Imported files referenced by an open
+// document are loaded from disk automatically during analysis.
+//
+// Of the open documents that name one file, a link and its target among them,
+// the first opened is the file's text for every analysis. When it closes, the
+// next of them is analysed from its own text.
 //
 // A position counts characters in the text the client holds. For an open
 // document that is the text the client sent, a leading byte order mark
 // included. For an imported file read from disk it is the file's text without
 // one leading byte order mark, which an editor decodes away when it opens the
 // file.
+//
+// A document's URI is the client's name for it. The server reads it as a path
+// by RFC 8089 when it analyses the document: an empty authority is a local
+// path, and so is localhost, on Windows only before a drive letter. Another
+// authority is a UNC path on Windows, file://localhost/C$/x included, and is
+// refused elsewhere. An authority with a user, a port or a bracketed address is
+// refused on every host, and so are a separator percent-encoded inside a segment
+// (%2F, and %5C on Windows), a NUL byte and, on Windows, a raw backslash. Every
+// diagnostic and location in an open document goes out under the URI the client
+// sent, byte for byte. A file no open document names is written as a URI from its
+// host path, file:///C:/... or file://host/share/... on Windows.
 //
 // Only file:// URIs are supported. Documents with other URI schemes (such as
 // untitled:, vscode-notebook-cell://, or custom editor schemes) are silently
@@ -111,14 +190,14 @@
 //
 // The [Server] handles concurrent LSP requests internally via the jrpc2
 // server, which runs requests on concurrent goroutines and notifications in
-// order. [Server.Close] ends [Server.RunStdio], which returns nil once its in-flight
-// handlers and writes finish, and a RunStdio called after Close reads nothing. One goroutine of a
-// RunStdio that Close ended can stay in a read of the input until the input delivers
-// or ends, and it drops what it reads.
+// order. [Server.Close] ends the session as "# Lifecycle" states, and a
+// [Server.RunStdio] called after Close reads nothing. One goroutine of a
+// RunStdio that Close ended can stay in a read of the input until the input
+// delivers or ends, and it drops what it reads.
 //
 // # Dependencies
 //
-//	internal/lsp  ──imports──▶  internal/format, internal/hostpath,
+//	internal/lsp  ──imports──▶  internal/format,
 //	                            internal/lsp/internal/completion,
 //	                            internal/lsp/internal/definition,
 //	                            internal/lsp/internal/docstate,
@@ -131,7 +210,6 @@
 //	                            github.com/creachadair/jrpc2/channel,
 //	                            github.com/creachadair/jrpc2/handler
 //
-// The server package itself holds the transport and the handler wiring; it
-// imports internal/hostpath to resolve a configured module root, and reaches
-// schema and diag through the internal sub-packages.
+// The server package itself holds the transport and the handler wiring, and
+// reaches schema and diag through the internal sub-packages.
 package lsp

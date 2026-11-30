@@ -1,0 +1,122 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "datatypes": [
+    {
+      "name": "Color",
+      "constraint": {
+        "kind": "Enum",
+        "args": [
+          "\"red\"",
+          "\"green\""
+        ],
+        "span": {
+          "s": 474,
+          "e": 494
+        }
+      },
+      "span": {
+        "s": 455,
+        "e": 494
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        },
+        {
+          "name": "status",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"a\"",
+              "\"b\""
+            ],
+            "span": {
+              "s": 50,
+              "e": 64
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 41,
+            "e": 73
+          }
+        },
+        {
+          "name": "state",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"a\"",
+              "\"b\""
+            ],
+            "span": {
+              "s": 187,
+              "e": 201
+            }
+          },
+          "span": {
+            "s": 75,
+            "e": 201
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"m\"",
+          "expr": "(\u0026\u0026 (!= (p \"id\") \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\") (!= (p \"id\") \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"))",
+          "span": {
+            "s": 203,
+            "e": 330
+          }
+        },
+        {
+          "msg": "\"n\"",
+          "expr": "(\u0026\u0026 (\u0026\u0026 (!= (p \"id\") \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\") (!= (p \"id\") \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\")) (!= (p \"id\") \"c\"))",
+          "span": {
+            "s": 332,
+            "e": 451
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 453
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 210,
+      "e": 330
+    },
+    {
+      "s": 338,
+      "e": 451
+    }
+  ]
+}

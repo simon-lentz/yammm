@@ -177,8 +177,10 @@ func WithWarnings(fn func(diag.Issue)) Option {
 //
 // Each call derives every type's label and keys from the snapshot's own schema
 // (see the package doc's "Write Surface"), and refuses a zero snapshot with
-// [ErrZeroSnapshot]. NodeQueries takes [WithNodeChunkSize], and refuses any
-// other option with an error naming it.
+// [ErrZeroSnapshot]. Each query writes the labels, the key properties and the
+// compositions' relationship types through [cypher.QuoteIdentifier].
+// NodeQueries takes [WithNodeChunkSize], and refuses any other option with an
+// error naming it.
 func NodeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -227,7 +229,7 @@ func NodeQueries(
 			}
 			// Key entries are prefixed to keep them in a namespace disjoint from
 			// `props` and `update_props`; see [buildBatchNodeMergeQuery], whose
-			// template reads them back as row.key_<name>.
+			// template reads them back as row.`key_<name>`.
 			row := make(map[string]any, len(keyProps)+2)
 			for k, v := range keyProps {
 				row[batchKeyParamPrefix+k] = v
@@ -263,10 +265,10 @@ func NodeQueries(
 //
 // Returns one [EdgeQuery] per signature per chunk. Each endpoint's label and
 // keys are derived as [NodeQueries] derives them, so a zero snapshot
-// and a schema whose labels that derivation refuses are refused here too. An edge
-// whose relationship type [cypher.IsIdentifier] refuses, a reserved keyword
-// included, is refused with an error that names it. EdgeQueries takes
-// [WithEdgeChunkSize], and refuses any other option with an error naming it.
+// and a schema whose labels that derivation refuses are refused here too. Each
+// query writes the labels, the key properties and the relationship type through
+// [cypher.QuoteIdentifier]. EdgeQueries takes [WithEdgeChunkSize], and refuses
+// any other option with an error naming it.
 func EdgeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -284,14 +286,6 @@ func EdgeQueries(
 	}
 
 	edges := slices.Collect(snap.Edges())
-
-	// Validate all relationship types upfront (fail fast).
-	for _, edge := range edges {
-		if problem := mapping.IdentifierProblem(edge.Relation()); problem != "" {
-			return nil, fmt.Errorf("relationship type %q is not a Neo4j identifier: the name %s", edge.Relation(), problem)
-		}
-	}
-
 	groups := groupEdgesBySignature(edges)
 
 	// Sort signatures for deterministic output.

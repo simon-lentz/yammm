@@ -9,10 +9,10 @@ import (
 )
 
 // TestLexicalRecordAgreesWithLexer is the second implementation of the record.
-// Phase 1 builds it from the tokens it is already emitting; classifyLexed
-// builds it by lexing the finished text. The two derive the same facts by
-// different routes, so a disagreement is a defect in one of them and neither
-// can drift alone.
+// Phase 1 builds it from the tokens it is already emitting; recordLines builds
+// it by parsing the finished text. The two derive the same facts by different
+// routes, so a disagreement is a defect in one of them and neither can drift
+// alone.
 func TestLexicalRecordAgreesWithLexer(t *testing.T) {
 	t.Parallel()
 
@@ -33,7 +33,7 @@ func TestLexicalRecordAgreesWithLexer(t *testing.T) {
 			if err != nil {
 				t.Skipf("fixture does not parse: %v", err)
 			}
-			independent := classifyLexed(joinLines(emitted))
+			independent := recordLines(joinLines(emitted))
 
 			if len(emitted) != len(independent) {
 				t.Fatalf("phase 1 produced %d lines, the lexer sees %d", len(emitted), len(independent))
@@ -46,7 +46,7 @@ func TestLexicalRecordAgreesWithLexer(t *testing.T) {
 }
 
 // TestPhaseRecordsAgreeWithLexer extends the agreement to the lines phases 3
-// and 4 read. Each source is formatted twice, because a second pass over
+// and 4 read, every fact of the record included. Each source is formatted twice, because a second pass over
 // formatted text is where phase 3 rebuilds a construct without changing it.
 func TestPhaseRecordsAgreeWithLexer(t *testing.T) {
 	t.Parallel()
@@ -80,18 +80,21 @@ func TestPhaseRecordsAgreeWithLexer(t *testing.T) {
 	}
 }
 
-// agreeWithLexer reports every line of ls whose record differs from a lex of
-// the lines' own text.
+// agreeWithLexer reports every line of ls whose record differs from the
+// record recordLines builds from the lines' own text.
 func agreeWithLexer(t *testing.T, boundary string, ls []line) {
 	t.Helper()
-	independent := classifyLexed(joinLines(ls))
+	independent := recordLines(joinLines(ls))
 	if len(ls) != len(independent) {
 		t.Fatalf("%s %d lines, the lexer sees %d", boundary, len(ls), len(independent))
 	}
 	for i := range ls {
-		if ls[i].class != independent[i].class || ls[i].lex.commentAt != independent[i].lex.commentAt {
-			t.Errorf("%s line %d %q: class %v commentAt %d, lexer says class %v commentAt %d",
-				boundary, i, ls[i].text, ls[i].class, ls[i].lex.commentAt, independent[i].class, independent[i].lex.commentAt)
+		if ls[i].class != independent[i].class || ls[i].lex.commentAt != independent[i].lex.commentAt ||
+			ls[i].lex.expr != independent[i].lex.expr || ls[i].lex.member != independent[i].lex.member ||
+			ls[i].lex.enumAt != independent[i].lex.enumAt || ls[i].lex.extendsAt != independent[i].lex.extendsAt {
+			t.Errorf("%s line %d %q: class %v commentAt %d expr %v member %+v enumAt %d extendsAt %d, the tree says class %v commentAt %d expr %v member %+v enumAt %d extendsAt %d",
+				boundary, i, ls[i].text, ls[i].class, ls[i].lex.commentAt, ls[i].lex.expr, ls[i].lex.member, ls[i].lex.enumAt, ls[i].lex.extendsAt,
+				independent[i].class, independent[i].lex.commentAt, independent[i].lex.expr, independent[i].lex.member, independent[i].lex.enumAt, independent[i].lex.extendsAt)
 		}
 	}
 }
@@ -109,6 +112,18 @@ func compareRecords(t *testing.T, i int, emitted, independent line) {
 	if emitted.lex.commentAt != independent.lex.commentAt {
 		t.Errorf("line %d %q: commentAt %d, lexer says %d",
 			i, emitted.text, emitted.lex.commentAt, independent.lex.commentAt)
+	}
+	if emitted.lex.expr != independent.lex.expr {
+		t.Errorf("line %d %q: expr %v, the tree says %v", i, emitted.text, emitted.lex.expr, independent.lex.expr)
+	}
+	if emitted.lex.member != independent.lex.member {
+		t.Errorf("line %d %q: member %+v, the tree says %+v", i, emitted.text, emitted.lex.member, independent.lex.member)
+	}
+	if emitted.lex.enumAt != independent.lex.enumAt {
+		t.Errorf("line %d %q: enumAt %d, the tree says %d", i, emitted.text, emitted.lex.enumAt, independent.lex.enumAt)
+	}
+	if emitted.lex.extendsAt != independent.lex.extendsAt {
+		t.Errorf("line %d %q: extendsAt %d, the tree says %d", i, emitted.text, emitted.lex.extendsAt, independent.lex.extendsAt)
 	}
 	if len(emitted.lex.literals) != len(independent.lex.literals) {
 		t.Errorf("line %d %q: %d literals, lexer says %d",

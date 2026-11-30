@@ -44,8 +44,12 @@ func WithClassMembers(include bool) Option {
 // the same schema, options and build of the generator — and the text the
 // generator wrote is structurally verified before return; an error reports a
 // generator bug, and no doc comment's text draws one. The error is plain, never
-// a *[github.com/simon-lentz/yammm/diag.ResultError].
+// a *[github.com/simon-lentz/yammm/diag.ResultError], and a zero Schema, a
+// programmer error, panics.
 func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
+	if s.IsZero() {
+		panic("markdown.Marshal: zero Schema")
+	}
 	cfg := config{classDiagram: true, classMembers: true}
 	for _, o := range opts {
 		o(&cfg)
@@ -53,30 +57,34 @@ func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
 	return newGenerator(s, cfg).marshal()
 }
 
-// marshal emits the document, emits it again when the read of its heading
-// elements moved an anchor of the outline, and returns it checked.
+// marshal emits the document, emits it again when the read of its headings
+// moved an anchor of the outline, and returns it checked.
 func (g *generator) marshal() ([]byte, error) {
 	g.emitDocument()
-	if g.authorHeadings && g.reanchor() {
-		g.reset()
-		g.emitDocument()
+	if g.authorHeadings {
+		moved, err := g.reanchor()
+		if err != nil {
+			return nil, err
+		}
+		if moved {
+			g.reset()
+			g.emitDocument()
+		}
 	}
 	return g.finish()
 }
 
-// reanchor allocates every anchor over the heading elements read in the
-// emitted document, doc-comment headings included, as GitHub allocates them,
-// and reports whether an outline anchor moved. An outline heading the read
-// loses, which GitHub anchors not at all, takes an anchor after every heading
-// the read finds, so it moves none of theirs and its links lead nowhere
-// rather than to another heading. A document that cannot be read keeps the
-// outline's anchors. Heading text does not depend on anchors, so a second
+// reanchor allocates every anchor over the headings read in the emitted
+// document, doc-comment headings included, as GitHub allocates them, and
+// reports whether an outline anchor moved. A doc comment leaves nothing open,
+// so the read holds every outline heading, and one it does not hold is a
+// generator bug. Heading text does not depend on anchors, so a second
 // emission allocates the same anchors.
-func (g *generator) reanchor() bool {
+func (g *generator) reanchor() (bool, error) {
 	src := g.buf.Bytes()
-	read, err := g.headings.headings(parse(g.md, src), src)
+	read, err := documentHeadings(g.md, parse(g.md, src), src)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("markdown: %w", err)
 	}
 	at := make(map[int]int, len(g.outline))
 	for i, h := range g.outline {
@@ -84,18 +92,17 @@ func (g *generator) reanchor() bool {
 	}
 	var alloc anchorAllocator
 	anchors := make([]string, len(g.outline))
-	found := make([]bool, len(g.outline))
+	found := 0
 	for _, p := range read {
 		if i, own := at[p.offset]; own {
-			anchors[i], found[i] = alloc.allocate(g.outline[i].text), true
+			anchors[i] = alloc.allocate(g.outline[i].text)
+			found++
 		} else {
 			alloc.allocate(p.text)
 		}
 	}
-	for i, h := range g.outline {
-		if !found[i] {
-			anchors[i] = alloc.allocate(h.text)
-		}
+	if found != len(g.outline) {
+		return false, fmt.Errorf("markdown: the document reads %d of its %d headings", found, len(g.outline))
 	}
 	moved := false
 	for i, anchor := range anchors {
@@ -109,7 +116,7 @@ func (g *generator) reanchor() bool {
 			g.types[h.typ.ID()].anchor = h.anchor
 		}
 	}
-	return moved
+	return moved, nil
 }
 
 // reset discards the emitted document and the state emitting it recorded.
@@ -347,44 +354,36 @@ func (g *generator) ownText() ([]byte, func(int) int) {
 	}
 }
 
-// leavesNothingOpen reports whether doc holds none of what an open block or an
-// open HTML construct needs: a run of three backticks or tildes, which starts
-// a fenced code block, and a "<", which starts every HTML construct.
-func leavesNothingOpen(doc string) bool {
+// writtenAsIs reports whether doc holds none of what raw HTML or an open
+// block needs: a "<", which starts all raw HTML, and a run of three backticks
+// or tildes, which starts a fenced code block.
+func writtenAsIs(doc string) bool {
 	return !strings.Contains(doc, "<") && !strings.Contains(doc, "```") && !strings.Contains(doc, "~~~")
 }
 
-// closed returns doc with the Markdown block and the HTML construct it leaves
-// open closed, read once per distinct text, and whether an HTML5 parser then
-// reads what follows it. When it does not, the doc comment's HTML takes the
-// generator's headings after it, and GitHub anchors none of them.
-func (g *generator) closed(doc string) (text string, readsPast bool) {
-	if leavesNothingOpen(doc) {
-		return doc, true
+// closed returns doc with its raw HTML escaped and the fenced code block it
+// leaves open closed, read once per distinct text.
+func (g *generator) closed(doc string) string {
+	if writtenAsIs(doc) {
+		return doc
 	}
-	if c, ok := g.closedDocs[doc]; ok {
-		return c.text, c.readsPast
+	if text, ok := g.closedDocs[doc]; ok {
+		return text
 	}
-	text, readsPast = closeAuthorText(g.md, doc), true
+	text := doc
 	if strings.Contains(doc, "<") {
-		text, readsPast = g.headings.closeAuthorHTML(g.md, text)
+		text = escapeRawHTML(g.md, doc)
 	}
-	g.closedDocs[doc] = closedDoc{text: text, readsPast: readsPast}
-	return text, readsPast
-}
-
-// closedDoc is a doc comment closed, as closed returns it.
-type closedDoc struct {
-	text      string
-	readsPast bool
+	text = closeAuthorText(g.md, text)
+	g.closedDocs[doc] = text
+	return text
 }
 
 // writeAuthorText writes a doc comment as a block, indented under its bullet
-// when underBullet is set, with its line endings made LF and the Markdown
-// block and the HTML construct it leaves open closed.
+// when underBullet is set, with its raw HTML escaped and the fenced code block
+// it leaves open closed. The schema holds a doc comment's lines joined by LF.
 func (g *generator) writeAuthorText(doc string, underBullet bool) {
-	doc = lfLineEndings(doc)
-	text, readsPast := g.closed(doc)
+	text := g.closed(doc)
 	standIn := docStandIn
 	if underBullet {
 		text, standIn = indentUnderBullet(text), indentUnderBullet(standIn)
@@ -392,7 +391,7 @@ func (g *generator) writeAuthorText(doc string, underBullet bool) {
 	start := g.buf.Len()
 	g.buf.WriteString(text)
 	g.authored = append(g.authored, authorText{start: start, end: g.buf.Len(), standIn: standIn})
-	g.authorHeadings = g.authorHeadings || !readsPast || holdsHeadingTag(doc) || mayHoldMarkdownHeading(doc)
+	g.authorHeadings = g.authorHeadings || mayHoldMarkdownHeading(doc)
 }
 
 // authorText is a doc comment's byte range in the emitted document, and the
@@ -400,21 +399,6 @@ func (g *generator) writeAuthorText(doc string, underBullet bool) {
 type authorText struct {
 	start, end int
 	standIn    string
-}
-
-// holdsHeadingTag reports whether s holds the start of an h1 to h6 tag, which
-// a heading element written as raw HTML needs.
-func holdsHeadingTag(s string) bool {
-	for {
-		i := strings.IndexByte(s, '<')
-		if i < 0 || i+2 >= len(s) {
-			return false
-		}
-		if (s[i+1] == 'h' || s[i+1] == 'H') && '1' <= s[i+2] && s[i+2] <= '6' {
-			return true
-		}
-		s = s[i+1:]
-	}
 }
 
 // mayHoldMarkdownHeading reports whether a doc comment written as a block
@@ -456,10 +440,9 @@ type tableCell struct {
 func codeCellOf(s string) tableCell { return tableCell{md: codeCell(s)} }
 
 // descriptionCellOf writes a doc comment as a table cell. The cell is inline
-// Markdown, where nothing a doc comment leaves open as a block is open, so it
-// takes no closer and is never read alone.
+// Markdown, which holds no heading and where nothing a doc comment leaves open
+// as a block is open, so it takes no closer and is never read alone.
 func (g *generator) descriptionCellOf(doc string) tableCell {
-	g.authorHeadings = g.authorHeadings || holdsHeadingTag(doc)
 	return tableCell{md: descriptionCell(doc), author: true}
 }
 
@@ -531,16 +514,14 @@ type generator struct {
 	contents   map[location.SourceID][]byte // each source's content, read once
 	cfg        config
 
-	md         goldmark.Markdown    // the parser the self-check and the closing of doc comments read with
-	headings   headingReader        // reads the heading elements of what md parses
-	links      []string             // the anchor of every internal link emitted
-	authored   []authorText         // every doc comment written, in document order
-	tables     []*tableWriter       // every table emitted
-	closedDocs map[string]closedDoc // each doc comment closed reads, by its text
+	md         goldmark.Markdown // the parser the self-check, the anchors and the closing of doc comments read with
+	links      []string          // the anchor of every internal link emitted
+	authored   []authorText      // every doc comment written, in document order
+	tables     []*tableWriter    // every table emitted
+	closedDocs map[string]string // each doc comment's text as closed writes it, by its text
 
-	// authorHeadings records that a doc comment written may hold a heading
-	// element, which takes an anchor the outline did not allocate, or leaves
-	// open HTML that takes the outline's headings after it.
+	// authorHeadings records that a doc comment written as a block may hold a
+	// Markdown heading, which takes an anchor the outline did not allocate.
 	authorHeadings bool
 
 	// labelled records that writeClass emitted a labelled class, which is
@@ -566,8 +547,7 @@ func newGenerator(s schema.Schema, cfg config) *generator {
 		contents:   map[location.SourceID][]byte{},
 		cfg:        cfg,
 		md:         newParser(),
-		headings:   newHeadingReader(),
-		closedDocs: map[string]closedDoc{},
+		closedDocs: map[string]string{},
 		diagramAt:  -1,
 	}
 	mermaidIDs := map[string]bool{}

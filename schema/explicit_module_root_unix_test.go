@@ -93,8 +93,9 @@ func holdsEntry(entries []os.DirEntry, name string) bool {
 }
 
 // TestLoadSourcesWithEntry_AFIFORootNeverBlocks pins that an in-memory load
-// whose missing import falls back to a root that is a FIFO fails at that
-// import, where opening the root waited for a writer forever.
+// under a root that is a FIFO fails at its first import, which opens the root
+// to judge it, where opening the root waited for a writer forever. A root that
+// cannot be opened is the filesystem's failure, a Fatal E_LOAD_IO_FAILURE.
 func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -113,8 +114,11 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	}()
 	select {
 	case res := <-done:
-		if !res.HasCode(diag.E_IMPORT_RESOLVE) {
-			t.Errorf("got %s, want E_IMPORT_RESOLVE at the import", res)
+		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+		for issue := range res.Issues() {
+			if issue.Severity() != diag.Fatal || issue.Span().Start.Line == 0 {
+				t.Errorf("got %v at line %d; want a Fatal at the import", issue.Severity(), issue.Span().Start.Line)
+			}
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("LoadSourcesWithEntry under a FIFO root did not return")

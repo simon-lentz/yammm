@@ -1,5 +1,5 @@
 // Package mapping holds the parts of the Neo4j storage mapping that
-// schema/cypher and neo4j both read: the identifier rule, the label
+// schema/cypher and neo4j both read: the quoting of a name, the label
 // composition and the walk that labels a schema's types, the diagnostic code
 // those raise, the identity keys a declaration and a database object are
 // paired by, and the names the DDL and the write path must agree on.
@@ -29,7 +29,7 @@
 //
 // A label is Prefix + S + separator + T, where S is the declaring schema's name
 // and T the type's. Nothing is rewritten: a label that breaks the rule is
-// refused, never repaired. The rule has four parts:
+// refused, never repaired. The rule has three parts:
 //
 //   - The prefix is empty or starts a Neo4j identifier, and the separator is
 //     ASCII letters, digits and underscores; an empty separator is "__".
@@ -42,7 +42,11 @@
 //     (S, T) pair. Schema "a" with type B__C and schema "a__B" with type C
 //     would both write a__B__C; the rule refuses the second, and "geo_" under
 //     "__" too, since geo_ + __ first holds __ inside the name.
-//   - The composed label is no Cypher reserved keyword ([IsIdentifier]).
+//
+// A label that keeps the rule can spell a Cypher keyword: schema "O",
+// separator "R" and type DER give ORDER. Every name the generated Cypher
+// writes goes through [QuoteIdentifier], so such a label is written as any
+// other is.
 //
 // A load holds one schema per name (E_DUPLICATE_SCHEMA) and one type per name
 // within a schema, so (S, T) is unique across a closure; with the decoding

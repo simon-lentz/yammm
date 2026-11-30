@@ -70,16 +70,25 @@ func sameToken(a, b parse.Token) bool {
 	case kindSLComment:
 		return strings.TrimRight(a.Value, " \t") == strings.TrimRight(b.Value, " \t")
 	case kindDocComment:
-		return commentLines(a.Value) == commentLines(b.Value)
+		return commentLines(a.Value) == commentLines(b.Value) && docText(a.Value) == docText(b.Value)
 	default:
 		return a.Value == b.Value
 	}
 }
 
+// docText returns the documentation a block comment carries, which is what
+// the parser hands every reader of the schema.
+func docText(comment string) string {
+	return parse.DocText(comment[len("/*") : len(comment)-len("*/")])
+}
+
+// commentLines returns a comment's lines with the blanks around each set
+// aside. It holds what [docText] does not read: the lines before and after
+// the text.
 func commentLines(text string) string {
 	ls := strings.Split(text, "\n")
 	for i, l := range ls {
-		ls[i] = strings.TrimSpace(l)
+		ls[i] = trimBlanks(l)
 	}
 	return strings.Join(ls, "\n")
 }

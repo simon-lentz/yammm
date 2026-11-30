@@ -18,7 +18,7 @@ import (
 func TestLoadString_ImportDoesNotReadTheWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	const imported = "shared.yammm"
-	// A relative-path import is the form that reaches readImportFile; a bare
+	// A relative-path import is the form that reaches findImport; a bare
 	// name is refused a tier earlier as module-style.
 	const importSpec = "./" + imported
 	if err := os.WriteFile(filepath.Join(dir, imported), []byte(`schema "shared"
@@ -50,6 +50,6 @@ type Main {
 	// The message names the CONDITION; the caller's wrapper names the import,
 	// once.
 	if got := res.Error(); !strings.Contains(got, "not among the pre-registered sources, and no module root is in play") {
-		t.Errorf("want readImportFile's no-module-root refusal; got %v", got)
+		t.Errorf("want findImport's no-module-root refusal; got %v", got)
 	}
 }

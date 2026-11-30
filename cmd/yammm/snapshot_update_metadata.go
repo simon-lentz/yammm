@@ -2,6 +2,8 @@ package main
 
 import (
 	"maps"
+	"os"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -28,7 +30,9 @@ check the instances of the body: the verified hash seals the body a writer
 wrote, and snapshot info checks it whole.
 
 A regular file is replaced atomically (tmp+fsync+rename) and keeps its
-permission bits; a FIFO or a device is written through.`,
+permission bits, and loses setuid, setgid and sticky. A FIFO, a device or a descriptor path such as /dev/fd/3 is
+refused before it is read: a write through it would continue the stream
+instead of replacing the file, leaving the new document after or over the old.`,
 		Args: cobra.ExactArgs(1),
 		RunE: withDiagnostics(runSnapshotUpdateMetadata),
 	}
@@ -40,8 +44,8 @@ permission bits; a FIFO or a device is written through.`,
 }
 
 func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
-	setRaw, _ := cmd.Flags().GetStringArray("set")
-	unsetKeys, _ := cmd.Flags().GetStringArray("unset")
+	setRaw := stringArrayFlag(cmd, "set")
+	unsetKeys := stringArrayFlag(cmd, "unset")
 
 	if len(setRaw) == 0 && len(unsetKeys) == 0 {
 		return cli.Usagef("at least one --set or --unset is required")
@@ -52,10 +56,14 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 		return err
 	}
 
-	// Applying --set then --unset on one key deleted it, exited 0, and reported
-	// the count as if nothing had been asked. Documenting a precedence would
-	// turn a silent contradiction into a documented one, so it is refused.
 	for _, k := range unsetKeys {
+		if !utf8.ValidString(k) {
+			return cli.Usagef("invalid --unset %q: key is not valid UTF-8", k)
+		}
+		// Applying --set then --unset on one key deleted it, exited 0, and
+		// reported the count as if nothing had been asked. Documenting a
+		// precedence would turn a silent contradiction into a documented one,
+		// so it is refused.
 		if _, both := setPairs[k]; both {
 			return cli.Usagef("--set and --unset both name %q; pass one or the other", k)
 		}
@@ -65,9 +73,16 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	if err := cli.CheckOperand("snapshot file", path); err != nil {
 		return err
 	}
+	// What the read draws names the file relative to where the command was run.
+	if wd, err := os.Getwd(); err == nil {
+		sink.SetSource(nil, wd)
+	}
+	if err := cli.CheckRewrite(path, path); err != nil {
+		return cli.Runtime(err)
+	}
 	data, err := cli.ReadFile(path)
 	if err != nil {
-		return cli.Runtimef("read %q: %v", path, err)
+		return cli.Runtimef("read snapshot file: %v", err)
 	}
 
 	ctx := cmd.Context()
@@ -77,7 +92,7 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	// header of any size.
 	read, headerErr := snapread.HeaderOf(ctx, data)
 	if headerErr != nil {
-		return sink.AddSnapshot(headerErr)
+		return sink.AddSnapshotRead(path, headerErr)
 	}
 	header := read.(*snapshot.Header)
 
@@ -95,12 +110,12 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	// UpdateMetadata refuses a document whose hash does not verify, so a
 	// tampered file is never sealed under a fresh hash.
 	out, updateErr := snapshot.UpdateMetadata(ctx, data, newMeta)
-	if err := sink.AddSnapshot(updateErr); err != nil {
+	if err := sink.AddSnapshotRead(path, updateErr); err != nil {
 		return err
 	}
 
 	if err := cli.WriteFile(path, out); err != nil {
-		return cli.Runtimef("write %q: %v", path, err)
+		return cli.Runtimef("write snapshot file: %v", err)
 	}
 	return nil
 }

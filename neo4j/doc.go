@@ -7,7 +7,8 @@
 //
 // Package neo4j depends on library packages (schema, graph, immutable, diag),
 // on internal/value, the rule the validator, the graph and the snapshot reader
-// read a value by, on internal/mapping, the label, identifier and storage rules
+// read a value by, on internal/typeorder, the order its edge and composition
+// queries take types in, on internal/mapping, the label, quoting and storage rules
 // it shares with schema/cypher, and on [github.com/simon-lentz/yammm/schema/cypher], whose
 // [cypher.Config] is the storage mapping its write calls and its diff take. No library
 // package depends on neo4j.
@@ -48,15 +49,13 @@
 // refusals of a value so too. No other error
 // carries the class: a caller's own, such as a constraint
 // [schema.CheckConstraint] refuses, a zero snapshot, a closure whose labels
-// break the label rule, a relationship type that is no valid identifier, and a
-// cancelled context.
+// break the label rule, and a cancelled context.
 //
-// A label that is no valid identifier is refused with
-// [cypher.E_NEO4J_INVALID_IDENTIFIER]. The write queries write relationship
-// types unquoted too and check only an edge's ([EdgeQueries]): a composition's
-// relation name, which the composition statements write, is checked nowhere.
-// The write path is not a property-name gate; [cypher.Config.Constraints] and
-// [cypher.Config.Indexes] check the property names their statements write.
+// Every label, key property and relationship type a write query names goes
+// through [cypher.QuoteIdentifier], as the DDL's names do, so a name that
+// spells a Cypher keyword is written as any other is. A key's row field, a
+// fixed prefix and the key's name, is quoted too; a fixed row field such as
+// props and a parameter are written bare.
 //
 // A value of a property whose List element is itself a List or a Vector is
 // refused by its type, before any element is read, with
@@ -266,8 +265,8 @@
 //
 // # One Plan Over Both Sides
 //
-// Index and constraint names share one Neo4j namespace. Every emitted statement
-// carries IF NOT EXISTS, so a create over a name that an object of its own kind
+// Index and constraint names share one Neo4j namespace. Every constraint and
+// index create carries IF NOT EXISTS, so a create over a name that an object of its own kind
 // holds does nothing. A UNIQUE or NODE KEY constraint's backing index holds the
 // constraint's name as an index, so an index create over that name does
 // nothing too. The server refuses a constraint create over an index's name, and

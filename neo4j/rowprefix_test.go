@@ -32,9 +32,9 @@ func TestBatchRelationshipMergeQuery_ComposesFromTheExportedRowPrefixes(t *testi
 		true,
 	)
 	for _, want := range []string{
-		"row." + RelFromRowPrefix + "src_id",
-		"row." + RelFromRowPrefix + "src_region",
-		"row." + RelToRowPrefix + "dst_id",
+		"row.`" + RelFromRowPrefix + "src_id`",
+		"row.`" + RelFromRowPrefix + "src_region`",
+		"row.`" + RelToRowPrefix + "dst_id`",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("query does not read %q:\n%s", want, got)
@@ -90,7 +90,7 @@ func TestEdgeQueries_KeysRowsOnTheExportedRowPrefixes(t *testing.T) {
 				if k == "rel_props" {
 					continue
 				}
-				if !strings.Contains(b.Statement, "row."+k) {
+				if !strings.Contains(b.Statement, "row.`"+k+"`") {
 					t.Errorf("row carries %q but the statement never reads it:\n%s", k, b.Statement)
 				}
 			}

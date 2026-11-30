@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -57,12 +58,14 @@ func isWordRune(r rune) bool {
 }
 
 // descriptionCell writes a doc comment as a table cell, which GitHub reads as
-// inline Markdown on one line: the comment's lines fold into one (foldLines),
-// and a pipe after an even backslash run gains one backslash, so the row keeps
-// its cells. The table then drops one backslash before a pipe, in a code span
-// too.
+// inline Markdown on one line. No line of a schema's documentation ends in a
+// space or a tab: the comment is read as the cell reads it
+// (foldLines), and a pipe after an even backslash run gains one backslash, so
+// the row keeps its cells. The table then drops one backslash before a pipe,
+// in a code span too, so foldLines writes a code span that holds a pipe as a
+// <code> element.
 func descriptionCell(s string) string {
-	if s = lfLineEndings(s); strings.Contains(s, "\n") {
+	if strings.ContainsAny(s, "\n<`") {
 		s = foldLines(s)
 	}
 	pipes := strings.Count(s, "|")
@@ -87,40 +90,39 @@ func descriptionCell(s string) string {
 	return b.String()
 }
 
-// foldLines joins a doc comment's lines into one cell line, reading the text
-// as the cell is read: as inline Markdown, never as a document of blocks. A
-// line break inside a code span, an HTML tag or an inline link's tail
+// foldLines writes a doc comment as one cell line, reading the text as the
+// cell is read: as inline Markdown, never as a document of blocks. The "<" of
+// raw HTML is escaped, and the text after it is read on as Markdown. A line
+// break inside a code span, an autolink or an inline link's tail
 // (writeLinkTail) folds to a space, with the white space that starts the next
-// line dropped. In a pre or listing element's text it is a <br> and the line
-// is kept whole, a backslash that ends it included, save the one right after
-// the element's start tag, which an HTML parser drops and which folds to
-// nothing. Any other folds to <br> with the white space around it dropped,
-// save a space lineBreak keeps. A www link or URL is written as it is
-// (extendedAutolinkLength). The "(" after a link text whose tail does not
-// form is escaped (closeBracket).
-// An unescaped backslash that ends a line before a line of text is the hard
-// break it writes and goes; one that ends a line before a blank line, or
-// inside a pre element's text, is doubled before the <br>, so it stays a
-// backslash. The "<" of a declaration with no end is
-// escaped, so no <br> ends it.
+// line dropped. Any other folds to <br> with the white space around it dropped,
+// save a space lineBreak keeps. A code span that holds a pipe is written as a
+// <code> element (writeCodeTag). A www link or URL is written as it is
+// (extendedAutolinkLength). The "(" after a link text whose tail does not form
+// is escaped (closeBracket). An unescaped backslash that ends a line before a
+// line of text is the hard break it writes and goes; one that ends a line
+// before a blank line is doubled before the <br>, so it stays a backslash. The
+// "<" of a declaration with no end is escaped, so no <br> ends it.
 func foldLines(s string) string {
-	// A line break adds at most five bytes, and a declaration's "<" and a
-	// failed tail's "(" one each.
-	grow := 5*strings.Count(s, "\n") + strings.Count(s, "<!") + strings.Count(s, "](")
+	// A line break adds at most five bytes, a "<" and a failed tail's "(" one
+	// each, and a code span's <code> element its tags and its entities.
+	grow := 5*strings.Count(s, "\n") + strings.Count(s, "<") + strings.Count(s, "](")
+	if strings.Contains(s, "|") {
+		grow += 7*strings.Count(s, "`") + codeTagGrowth(s)
+	}
 	f := lineFolder{inlineScanner: inlineScanner{src: s}, out: make([]byte, 0, len(s)+grow)}
 	f.fold()
-	return string(bytes.TrimSpace(f.out))
+	// The table trims only ASCII white space from a cell, so a no-break space at
+	// either end is the author's text.
+	return string(bytes.Trim(f.out, " \t"))
 }
 
 // lineFolder is foldLines' state over one doc comment.
 type lineFolder struct {
 	inlineScanner
 	out []byte
-	// pre holds the pre and listing elements open at this point, innermost
-	// last, true for a listing element, and preStarted is set when the last
-	// thing read is such an element's start tag.
-	pre        []bool
-	preStarted bool
+	// span holds the code span writeCodeTag writes, reused from span to span.
+	span []byte
 	// brackets holds the link and image openers, "[" and "![", open at this
 	// point, innermost last, true for an image. linkFormed is set when a link
 	// formed after the last "[" was opened: cmark-gfm then reads no "[" before
@@ -139,8 +141,6 @@ type lineFolder struct {
 func (f *lineFolder) fold() {
 	s := f.src
 	for i := 0; i < len(s); {
-		afterPreStart := f.preStarted
-		f.preStarted = false
 		switch c := s[i]; {
 		case c == '\\' && i+1 < len(s) && isASCIIPunct(s[i+1]):
 			f.out = append(f.out, c, s[i+1])
@@ -148,27 +148,35 @@ func (f *lineFolder) fold() {
 		case c == '`':
 			n := runLength(s, i, '`')
 			end := f.codeSpanEnd(i+n, n)
-			if end < 0 {
-				end = i + n
+			switch {
+			case end < 0:
+				f.writeSpan(s[i : i+n])
+				i += n
+			case strings.Contains(s[i:end], "|"):
+				f.writeCodeTag(s[i+n : end-n])
+				i = end
+			default:
+				f.writeSpan(s[i:end])
+				i = end
 			}
-			f.writeSpan(s[i:end])
-			i = end
 		case c == '<':
-			end, tag := f.htmlEnd(i)
-			if end < 0 {
-				if declarationNameLength(s[i+1:]) > 0 {
-					// The ">" of a <br> written after it would end the declaration.
-					f.out = append(f.out, '\\')
-				}
+			end, autolink := f.htmlEnd(i)
+			switch {
+			case autolink:
+				f.writeSpan(s[i:end])
+				i = end
+			case end >= 0, declarationNameLength(s[i+1:]) > 0:
+				// Raw HTML shows as its text. The ">" of a <br> written after a
+				// declaration with no end would end it.
+				text, n := escapeHTMLStart(f.out, s[i+1:i+2])
+				f.out = append(f.out, text...)
+				i += n
+			default:
 				f.out = append(f.out, c)
 				i++
-				break
 			}
-			f.writeSpan(s[i:end])
-			f.countPre(tag)
-			i = end
 		case c == '\n':
-			i = f.lineBreak(i, afterPreStart)
+			i = f.lineBreak(i)
 		case c == '[':
 			f.openBracket(i, false)
 			f.linkFormed = false
@@ -231,7 +239,27 @@ func (f *lineFolder) closeBracket(i int) int {
 	return t.end
 }
 
-// writeSpan writes a code span or a tag on one line.
+// writeCodeTag writes the content of a code span as a <code> element. The
+// table drops the backslash before a pipe in a code span, and an element's
+// content is written by appendCodeTagText, which keeps every character. A line
+// end in the span is a space, and one space that starts and one that ends the
+// content go, as CommonMark reads a code span: the content holds a pipe, so it
+// is never all spaces.
+func (f *lineFolder) writeCodeTag(content string) {
+	start := len(f.out)
+	f.writeSpan(content)
+	f.span = append(f.span[:0], f.out[start:]...)
+	f.out = f.out[:start]
+	c := f.span
+	if len(c) >= 2 && c[0] == ' ' && c[len(c)-1] == ' ' {
+		c = c[1 : len(c)-1]
+	}
+	f.out = append(f.out, "<code>"...)
+	f.out = appendCodeTagText(f.out, c)
+	f.out = append(f.out, "</code>"...)
+}
+
+// writeSpan writes a code span or an autolink on one line.
 func (f *lineFolder) writeSpan(span string) {
 	for {
 		line, rest, more := strings.Cut(span, "\n")
@@ -244,56 +272,20 @@ func (f *lineFolder) writeSpan(span string) {
 	}
 }
 
-// countPre reads a pre or listing element's start or end tag as an HTML
-// parser reads it in a body: a start tag opens the element, self-closing too,
-// and an end tag closes the innermost open one of its name and all inside it,
-// or is ignored when none is open. No other element is tracked, so an end tag
-// a scope boundary hides closes its element here all the same, and the end
-// tag of an element that holds one, such as </div>, leaves it open here.
-func (f *lineFolder) countPre(tag htmlTag) {
-	listing := strings.EqualFold(tag.name, "listing")
-	if !listing && !strings.EqualFold(tag.name, "pre") {
-		return
-	}
-	if !tag.end {
-		f.pre = append(f.pre, listing)
-		f.preStarted = true
-		return
-	}
-	for i, l := range slices.Backward(f.pre) {
-		if l == listing {
-			f.pre = f.pre[:i]
-			return
-		}
-	}
-}
-
-// lineBreak folds the line break at src[i] that no code span and no tag holds,
-// and returns where the next line's text starts. A <br> is punctuation where
-// the line break was white space, so a space beside it keeps an emphasis
-// delimiter's flanking and a www link's start as the doc comment reads them.
-func (f *lineFolder) lineBreak(i int, afterPreStart bool) int {
-	if len(f.pre) > 0 {
-		if afterPreStart {
-			return i + 1
-		}
-		if endsInOddBackslashRun(f.out) && len(f.out) != f.autolinkEnd {
-			f.out = append(f.out, '\\')
-		}
-		f.spaceAfterDelimiter()
-		f.out = append(f.out, "<br>"...)
-		return i + 1
-	}
+// lineBreak folds the line break at src[i] that no code span and no autolink
+// holds, and returns where the next line's text starts. A <br> is punctuation
+// where the line break was white space, so a space beside it keeps an
+// emphasis delimiter's flanking and a www link's start as the doc comment
+// reads them.
+func (f *lineFolder) lineBreak(i int) int {
 	next := i + 1
 	for next < len(f.src) && (f.src[next] == ' ' || f.src[next] == '\t') {
 		next++
 	}
-	untrimmed := len(f.out)
-	f.out = bytes.TrimRight(f.out, " \t")
 	switch {
 	case !endsInOddBackslashRun(f.out) || len(f.out) == f.autolinkEnd:
 		f.spaceAfterDelimiter()
-	case len(f.out) == untrimmed && next < len(f.src) && f.src[next] != '\n':
+	case next < len(f.src) && f.src[next] != '\n':
 		// Markdown reads this backslash as the hard break itself.
 		f.out = f.out[:len(f.out)-1]
 	default:
@@ -358,22 +350,41 @@ func codeCell(s string) string {
 // cell: HTML metacharacters and inline syntax become entities, a pipe the
 // table layer's \|, a line break <br>, and a linkBreak stops each autolink.
 func codeTagText(s string) string {
-	rs := []rune(lfLineEndings(s))
-	var b strings.Builder
-	for i, r := range rs {
-		if breaksLinkAt(rs, i) {
-			b.WriteString(linkBreak)
-		}
-		if e, ok := codeTagEntities[r]; ok {
-			b.WriteString(e)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
+	s = lfLineEndings(s)
+	return string(appendCodeTagText(make([]byte, 0, len(s)+codeTagGrowth(s)), s))
 }
 
-var codeTagEntities = map[rune]string{
+// appendCodeTagText appends s to dst as codeTagText writes it. Every character
+// it rewrites is ASCII, so it reads s byte by byte and copies every other
+// byte as it is.
+func appendCodeTagText[T ~string | ~[]byte](dst []byte, s T) []byte {
+	for i := range len(s) {
+		c := s[i]
+		if breaksLinkAt(s[:i], c) {
+			dst = append(dst, linkBreak...)
+		}
+		if e := codeTagEntities[c]; e != "" {
+			dst = append(dst, e...)
+			continue
+		}
+		dst = append(dst, c)
+	}
+	return dst
+}
+
+// codeTagGrowth returns how many bytes appendCodeTagText can add to s at most.
+func codeTagGrowth(s string) int {
+	n := 0
+	for i := range len(s) {
+		n += max(len(codeTagEntities[s[i]])-1, 0)
+		if c := s[i]; c == ':' || c == '@' || c == '.' {
+			n += len(linkBreak)
+		}
+	}
+	return n
+}
+
+var codeTagEntities = [256]string{
 	'&':  "&amp;",
 	'<':  "&lt;",
 	'>':  "&gt;",
@@ -393,15 +404,17 @@ var codeTagEntities = map[rune]string{
 // autolink extension scans, and a browser shows nothing for it.
 const linkBreak = "<!---->"
 
-// breaksLinkAt reports whether a linkBreak goes before rs[i], where GitHub
-// would read an autolink: a colon ends a URL scheme, an at sign joins an email
-// address, and a dot after "www", in any case, starts a www link.
-func breaksLinkAt(rs []rune, i int) bool {
-	switch rs[i] {
+// breaksLinkAt reports whether a linkBreak goes before c, the byte after
+// before, where GitHub would read an autolink: a colon ends a URL scheme, an
+// at sign joins an email address, and a dot after "www", in any case, starts a
+// www link.
+func breaksLinkAt[T ~string | ~[]byte](before T, c byte) bool {
+	switch c {
 	case ':', '@':
 		return true
 	case '.':
-		return i >= 3 && strings.EqualFold(string(rs[i-3:i]), "www")
+		n := len(before)
+		return n >= 3 && before[n-3]|0x20 == 'w' && before[n-2]|0x20 == 'w' && before[n-1]|0x20 == 'w'
 	}
 	return false
 }
@@ -418,10 +431,9 @@ const dollarSpan = "<span>$</span>"
 // underscore between two letters or digits opens no emphasis in GFM and is
 // left as is.
 func escapeInline(s string) string {
-	rs := []rune(s)
 	var b strings.Builder
-	for i, r := range rs {
-		if breaksLinkAt(rs, i) {
+	for i, r := range s {
+		if r < utf8.RuneSelf && breaksLinkAt(s[:i], s[i]) {
 			b.WriteString(linkBreak)
 		}
 		if r == '$' {
@@ -430,7 +442,9 @@ func escapeInline(s string) string {
 		}
 		escape := strings.ContainsRune("\\`*[]<>&~|!#", r)
 		if r == '_' {
-			escape = i == 0 || i == len(rs)-1 || !isAlnum(rs[i-1]) || !isAlnum(rs[i+1])
+			before, _ := utf8.DecodeLastRuneInString(s[:i])
+			after, _ := utf8.DecodeRuneInString(s[i+1:])
+			escape = i == 0 || i == len(s)-1 || !isAlnum(before) || !isAlnum(after)
 		}
 		if escape {
 			b.WriteByte('\\')

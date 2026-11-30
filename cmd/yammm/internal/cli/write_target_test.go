@@ -117,6 +117,9 @@ func writeTargetCases() []writeTargetCase {
 				if !isSymlink(target) {
 					return "the looping symlink was replaced"
 				}
+				if n := strings.Count(err.Error(), target); n != 1 {
+					return fmt.Sprintf("error %q names %s %d times, want once", err, target, n)
+				}
 				return ""
 			},
 		},
@@ -180,6 +183,32 @@ func writeTargetCases() []writeTargetCase {
 					return "the link was replaced"
 				}
 				return expectRefused(filepath.Join(dir, "real.txt"), err, fs.ErrPermission)
+			},
+		},
+		{
+			name: "a link to a read-only file names the operator's path once",
+			setup: func(dir string) (string, error) {
+				if err := writeFixture(filepath.Join(dir, "real.txt"), 0o400); err != nil {
+					return "", err
+				}
+				link := filepath.Join(dir, "link.txt")
+				return link, os.Symlink("real.txt", link)
+			},
+			check: func(dir, target string, err error) string {
+				return expectErrorNamesOnce(target, filepath.Join(dir, "real.txt"), err)
+			},
+		},
+		{
+			name: "a link into a regular file's child names the operator's path once",
+			setup: func(dir string) (string, error) {
+				if err := writeFixture(filepath.Join(dir, "file.txt"), 0o600); err != nil {
+					return "", err
+				}
+				link := filepath.Join(dir, "link.txt")
+				return link, os.Symlink(filepath.Join("file.txt", "x.json"), link)
+			},
+			check: func(dir, target string, err error) string {
+				return expectErrorNamesOnce(target, filepath.Join(dir, "file.txt"), err)
 			},
 		},
 		{
@@ -359,8 +388,16 @@ const earlierOutput = "earlier output\n"
 // exist.
 func heldDescriptor(t *testing.T) (f *os.File, spellings []string) {
 	t.Helper()
+	return heldDescriptorOpened(t, os.O_APPEND)
+}
+
+// heldDescriptorOpened is [heldDescriptor] for a file opened write-only with
+// the extra flag: O_APPEND, or O_TRUNC for a descriptor whose writes land at
+// its own offset, as a shell's `2>log` opens one.
+func heldDescriptorOpened(t *testing.T, flag int) (f *os.File, spellings []string) {
+	t.Helper()
 	dir := t.TempDir()
-	f, err := os.OpenFile(filepath.Join(dir, "held.txt"), os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, "held.txt"), os.O_CREATE|os.O_EXCL|os.O_WRONLY|flag, 0o600)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -413,30 +450,35 @@ func procDescriptorPaths(t *testing.T, fd uintptr) []string {
 // already wrote, under each spelling [heldDescriptor] returns.
 func TestWriteFile_DescriptorPathContinuesItsStream(t *testing.T) {
 	t.Parallel()
-	_, spellings := heldDescriptor(t)
-	for i := range spellings {
-		f, paths := heldDescriptor(t)
-		path := paths[i]
-		before, err := os.Stat(f.Name())
-		if err != nil {
-			t.Fatalf("stat: %v", err)
-		}
-		if err := WriteFile(path, []byte(targetPayload)); err != nil {
-			t.Errorf("WriteFile(%s): %v", path, err)
-			continue
-		}
-		if _, err := f.WriteString("later output\n"); err != nil {
-			t.Fatalf("write later output: %v", err)
-		}
-		after, err := os.Stat(f.Name())
-		if err != nil {
-			t.Fatalf("stat after: %v", err)
-		}
-		if !os.SameFile(before, after) {
-			t.Errorf("WriteFile(%s) replaced the file the descriptor holds, so the descriptor now names a file no path reaches", path)
-		}
-		if got, _ := os.ReadFile(f.Name()); string(got) != earlierOutput+targetPayload+"later output\n" {
-			t.Errorf("after WriteFile(%s) the descriptor's file holds %q, want %q: the payload must continue the stream", path, got, earlierOutput+targetPayload+"later output\n")
+	for _, opened := range []struct {
+		name string
+		flag int
+	}{{"opened to append", os.O_APPEND}, {"opened at its own offset", os.O_TRUNC}} {
+		_, spellings := heldDescriptorOpened(t, opened.flag)
+		for i := range spellings {
+			f, paths := heldDescriptorOpened(t, opened.flag)
+			path := paths[i]
+			before, err := os.Stat(f.Name())
+			if err != nil {
+				t.Fatalf("stat: %v", err)
+			}
+			if err := WriteFile(path, []byte(targetPayload)); err != nil {
+				t.Errorf("%s: WriteFile(%s): %v", opened.name, path, err)
+				continue
+			}
+			if _, err := f.WriteString("later output\n"); err != nil {
+				t.Fatalf("write later output: %v", err)
+			}
+			after, err := os.Stat(f.Name())
+			if err != nil {
+				t.Fatalf("stat after: %v", err)
+			}
+			if !os.SameFile(before, after) {
+				t.Errorf("%s: WriteFile(%s) replaced the file the descriptor holds, so the descriptor now names a file no path reaches", opened.name, path)
+			}
+			if got, _ := os.ReadFile(f.Name()); string(got) != earlierOutput+targetPayload+"later output\n" {
+				t.Errorf("%s: after WriteFile(%s) the descriptor's file holds %q, want %q: the payload must continue the stream", opened.name, path, got, earlierOutput+targetPayload+"later output\n")
+			}
 		}
 	}
 }
@@ -496,6 +538,23 @@ func expectErrorNames(path string, err error) string {
 	}
 	if !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), ".tmp") {
 		return fmt.Sprintf("error %q must name %s and no staging file", err, path)
+	}
+	return ""
+}
+
+// expectErrorNamesOnce reports an error that does not name path exactly once,
+// or that names resolved, the file a link led the write to: the operator typed
+// path, and a second or resolved name is the host's spelling leaking through.
+func expectErrorNamesOnce(path, resolved string, err error) string {
+	if err == nil {
+		return "the write succeeded"
+	}
+	text := err.Error()
+	if n := strings.Count(text, path); n != 1 {
+		return fmt.Sprintf("error %q names %s %d times, want once", text, path, n)
+	}
+	if strings.Contains(text, resolved) {
+		return fmt.Sprintf("error %q names the resolved %s", text, resolved)
 	}
 	return ""
 }

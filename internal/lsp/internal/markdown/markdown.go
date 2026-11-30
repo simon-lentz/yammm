@@ -3,18 +3,18 @@ package markdown
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/simon-lentz/yammm/location"
 )
 
 // CodeBlock represents a yammm fenced code block extracted from a markdown document.
-// SourceID is intentionally zero-valued after extraction; workspace integration
-// populates it via VirtualSourceID.
+// SourceID and SourceKey are zero after extraction; workspace integration
+// populates them via VirtualSourceID.
 type CodeBlock struct {
 	Content     string            // Block content (without fences), lines joined by "\n"
 	SourceID    location.SourceID // Virtual SourceID — zero-value from ExtractCodeBlocks
+	SourceKey   string            // The key under SyntheticRoot that mints SourceID
 	StartLine   int               // 0-based line where content starts (line after opening fence)
 	EndLine     int               // 0-based line of closing fence
 	FenceChar   byte              // '`' or '~'
@@ -112,20 +112,21 @@ func ExtractCodeBlocks(content string) []CodeBlock {
 	return blocks
 }
 
-// VirtualSourceID creates a virtual SourceID for a code block within a markdown file.
-// markdownPath is the markdown file's resolved host path. blockIndex is the 0-based
-// index of the block within the markdown file.
-func VirtualSourceID(markdownPath string, blockIndex int) (location.SourceID, error) {
-	if !filepath.IsAbs(markdownPath) {
-		return location.SourceID{}, fmt.Errorf("virtual source ID for %s block %d: the markdown path is not absolute", markdownPath, blockIndex)
-	}
-	virtualPath := fmt.Sprintf("%s#block-%d", markdownPath, blockIndex)
-	id, err := location.SourceIDFromPath(virtualPath)
+// SyntheticRoot is the root every markdown block is loaded under. A block is
+// text inside a document and no file, so its identity is synthetic and no site
+// asks the filesystem about it.
+const SyntheticRoot = "markdown://block"
+
+// VirtualSourceID returns the identity of the code block at the 0-based
+// blockIndex, and the key that mints it under [SyntheticRoot]. Each block is
+// analysed alone, so the index tells the blocks of one analysis apart.
+func VirtualSourceID(blockIndex int) (id location.SourceID, key string) {
+	key = fmt.Sprintf("block-%d.yammm", blockIndex)
+	id, err := location.NewSourceID(SyntheticRoot + "/" + key)
 	if err != nil {
-		return location.SourceID{}, fmt.Errorf("virtual source ID for %s block %d: %w",
-			markdownPath, blockIndex, err)
+		panic(fmt.Sprintf("virtual source ID for block %d: %v", blockIndex, err)) // the root and the key are fixed forms the identity rule takes
 	}
-	return id, nil
+	return id, key
 }
 
 // HasSchemaDeclaration reports whether content contains a schema declaration line.

@@ -7,7 +7,7 @@
       "id"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_id_unique IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.id IS UNIQUE"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_id_unique` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`id` IS UNIQUE"
   },
   {
     "Name": "basic_test__Entity_id_not_null",
@@ -17,7 +17,7 @@
       "id"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_id_not_null IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.id IS NOT NULL"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_id_not_null` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`id` IS NOT NULL"
   },
   {
     "Name": "basic_test__Entity_name_not_null",
@@ -27,7 +27,7 @@
       "name"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_name_not_null IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.name IS NOT NULL"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_name_not_null` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`name` IS NOT NULL"
   },
   {
     "Name": "basic_test__Entity_count_not_null",
@@ -37,7 +37,7 @@
       "count"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_count_not_null IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.count IS NOT NULL"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_count_not_null` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`count` IS NOT NULL"
   },
   {
     "Name": "basic_test__Entity_active_not_null",
@@ -47,7 +47,7 @@
       "active"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_active_not_null IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.active IS NOT NULL"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_active_not_null` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`active` IS NOT NULL"
   },
   {
     "Name": "basic_test__Entity_created_at_not_null",
@@ -57,7 +57,7 @@
       "created_at"
     ],
     "TypeExpr": "",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_created_at_not_null IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.created_at IS NOT NULL"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_created_at_not_null` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`created_at` IS NOT NULL"
   },
   {
     "Name": "basic_test__Entity_id_type",
@@ -67,7 +67,7 @@
       "id"
     ],
     "TypeExpr": "STRING",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_id_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.id IS :: STRING"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_id_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`id` IS :: STRING"
   },
   {
     "Name": "basic_test__Entity_name_type",
@@ -77,7 +77,7 @@
       "name"
     ],
     "TypeExpr": "STRING",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_name_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.name IS :: STRING"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_name_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`name` IS :: STRING"
   },
   {
     "Name": "basic_test__Entity_description_type",
@@ -87,7 +87,7 @@
       "description"
     ],
     "TypeExpr": "STRING",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_description_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.description IS :: STRING"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_description_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`description` IS :: STRING"
   },
   {
     "Name": "basic_test__Entity_count_type",
@@ -97,7 +97,7 @@
       "count"
     ],
     "TypeExpr": "INTEGER",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_count_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.count IS :: INTEGER"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_count_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`count` IS :: INTEGER"
   },
   {
     "Name": "basic_test__Entity_score_type",
@@ -107,7 +107,7 @@
       "score"
     ],
     "TypeExpr": "FLOAT",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_score_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.score IS :: FLOAT"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_score_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`score` IS :: FLOAT"
   },
   {
     "Name": "basic_test__Entity_active_type",
@@ -117,7 +117,7 @@
       "active"
     ],
     "TypeExpr": "BOOLEAN",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_active_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.active IS :: BOOLEAN"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_active_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`active` IS :: BOOLEAN"
   },
   {
     "Name": "basic_test__Entity_created_at_type",
@@ -127,7 +127,7 @@
       "created_at"
     ],
     "TypeExpr": "ZONED DATETIME",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_created_at_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.created_at IS :: ZONED DATETIME"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_created_at_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`created_at` IS :: ZONED DATETIME"
   },
   {
     "Name": "basic_test__Entity_birth_date_type",
@@ -137,7 +137,7 @@
       "birth_date"
     ],
     "TypeExpr": "DATE",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_birth_date_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.birth_date IS :: DATE"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_birth_date_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`birth_date` IS :: DATE"
   },
   {
     "Name": "basic_test__Entity_ref_type",
@@ -147,7 +147,7 @@
       "ref"
     ],
     "TypeExpr": "STRING",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_ref_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.ref IS :: STRING"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_ref_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`ref` IS :: STRING"
   },
   {
     "Name": "basic_test__Entity_embedding_type",
@@ -157,6 +157,6 @@
       "embedding"
     ],
     "TypeExpr": "LIST\u003cFLOAT NOT NULL\u003e",
-    "Statement": "CREATE CONSTRAINT basic_test__Entity_embedding_type IF NOT EXISTS FOR (n:basic_test__Entity) REQUIRE n.embedding IS :: LIST\u003cFLOAT NOT NULL\u003e"
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_embedding_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`embedding` IS :: LIST\u003cFLOAT NOT NULL\u003e"
   }
 ]

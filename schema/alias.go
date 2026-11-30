@@ -7,18 +7,14 @@ import (
 // deriveAliasFromPath extracts the default alias from an import path.
 //
 // Rules:
-//  1. Strip trailing slashes
-//  2. Extract last path segment (after final `/`)
-//  3. Remove .yammm extension if present
-//  4. Replace non-alphanumeric/underscore chars with underscore
-//  5. Prepend "n" if first character is a digit (produces valid identifier)
-//  6. Return "n" if result is empty
+//  1. Extract last path segment (after final `/`)
+//  2. Remove .yammm extension if present
+//  3. Replace non-alphanumeric/underscore chars with underscore
+//  4. Prepend "n" if first character is a digit (produces valid identifier)
+//  5. Return "n" if result is empty
 //
 // The alias is NOT uppercased: "./parts" -> "parts", not "Parts".
 func deriveAliasFromPath(path string) string {
-	// Strip trailing slashes
-	path = strings.TrimRight(path, "/")
-
 	// Get last segment
 	lastSlash := strings.LastIndex(path, "/")
 	segment := path
