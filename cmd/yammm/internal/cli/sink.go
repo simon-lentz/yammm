@@ -2,11 +2,14 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/loadopt"
+	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -119,6 +122,27 @@ func (s *DiagnosticSink) Close(err error) error {
 	return err
 }
 
+// ClosePanic closes the sink for a command that panicked with r, a library or
+// CLI defect: r becomes a Fatal [diag.E_INTERNAL] issue whose stack_trace detail
+// is stack, which earns exit 3. Text output prints the stack after the issue,
+// each line escaped. A sink already closed writes nothing more, and the
+// panic earns exit 3 alone.
+func (s *DiagnosticSink) ClosePanic(r any, stack []byte) error {
+	if s.closed {
+		return Exit(ExitRuntime)
+	}
+	c := diag.NewCollector(diag.NoLimit)
+	c.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, fmt.Sprintf("internal error: %v", r)).WithDetail(diag.DetailKeyStackTrace, string(stack)).Build())
+	s.results = append(s.results, c.Result())
+	err := s.Close(Exit(ExitRuntime))
+	if s.format == FormatText {
+		for line := range strings.SplitSeq(strings.TrimRight(string(stack), "\n"), "\n") {
+			fmt.Fprintln(s.w, termtext.String(line))
+		}
+	}
+	return err
+}
+
 // renderFrom writes the results from index i on, as one result, and marks them
 // written.
 func (s *DiagnosticSink) renderFrom(i int) {
@@ -198,10 +222,10 @@ func (s *DiagnosticSink) addCall(c *diag.Collector, err error, path string) erro
 }
 
 // SourceOf returns the source that names the file at path in a diagnostic: the
-// file's identity, or for a path no identity names, such as one that is not
-// valid UTF-8 once its ".." elements are taken on the text or resolves past the
-// host's path limit, its quoted spelling, as
-// gofmt names a file as typed.
+// file's identity, or for a path no identity names, its quoted spelling, as
+// gofmt names a file as typed. Such a path is one that is not valid UTF-8 once
+// its ".." elements are taken on the text, or one that resolves past the host's
+// path limit and whose links reach no descriptor path.
 func SourceOf(path string) location.SourceID {
 	if id, err := location.SourceIDFromPath(path); err == nil {
 		return id

@@ -32,3 +32,17 @@ func (d stageDir) remove(name string) error {
 }
 
 func (stageDir) close() {}
+
+func (d stageDir) lstat(name string) (fs.FileInfo, error) { return os.Lstat(d.path(name)) } //nolint:wrapcheck // the caller names the element
+
+func (d stageDir) readlink(name string) (string, error) { return os.Readlink(d.path(name)) } //nolint:wrapcheck // the caller names the link
+
+func (d stageDir) open(name string, flag int, _ string) (*os.File, error) {
+	return os.OpenFile(d.path(name), flag, 0) //nolint:wrapcheck // the caller names the element
+}
+
+func (d stageDir) openDir(_, name string) (stageDir, error) { return openStageDir(name) }
+
+// ownName names no directory: off darwin and Linux a descriptor path is judged
+// by its text.
+func (stageDir) ownName() (string, bool) { return "", false }

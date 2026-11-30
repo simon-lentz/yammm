@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
@@ -13,9 +14,13 @@ import (
 // NewNeo4jDriver creates a Neo4j driver with basic authentication and dials
 // nothing. A URI that names no server on its text is a usage error: one the
 // driver refuses, such as an unsupported scheme, and one whose address no dial
-// can use ([checkNeo4jAddress]). A command calls it where it judges its flags,
-// before any read, and [VerifyNeo4j] dials.
+// can use ([checkNeo4jAddress]). So is a URI that holds an "@", the mark of a
+// user name or a password, refused before any message quotes it. A command calls it where it
+// judges its flags, before any read, and [VerifyNeo4j] dials.
 func NewNeo4jDriver(ctx context.Context, uri, username, password string) (neo4j.Driver, error) {
+	if carriesUserinfo(uri) {
+		return nil, Usagef("connect to neo4j: the URI holds an \"@\", which marks a user name or password; pass them with --username and --password")
+	}
 	driver, err := neo4j.NewDriver(uri, neo4j.BasicAuth(username, password, ""))
 	if err != nil {
 		return nil, Usagef("connect to neo4j at %q: %w", uri, err)
@@ -26,6 +31,14 @@ func NewNeo4jDriver(ctx context.Context, uri, username, password string) (neo4j.
 	}
 	return driver, nil
 }
+
+// carriesUserinfo reports whether uri holds an "@" anywhere. RFC 3986 reads
+// userinfo only in the authority, but a password that holds "/", "?" or "#"
+// ends the authority early, a stray "/" empties it, and the driver's error and
+// every message here quote the URI, so any "@" is judged on the text before
+// anything parses it. A socket path or a query value that holds an "@" is
+// refused with them.
+func carriesUserinfo(uri string) bool { return strings.Contains(uri, "@") }
 
 // checkNeo4jAddress refuses a target the driver accepted and no dial can use:
 // an empty socket path, an empty network address, one net cannot split into a

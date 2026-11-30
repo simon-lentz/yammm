@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -132,9 +133,11 @@ func unknownSubcommand(c *cobra.Command) error {
 //
 // Every error it returns carries an exit code: one the command did not classify
 // is a runtime failure here ([cli.Runtime]), so [run] can tell a command's
-// failure from one cobra raised before any command ran.
+// failure from one cobra raised before any command ran. A command that panics
+// is a defect, reported as an E_INTERNAL issue at exit 3 ([cli.DiagnosticSink.ClosePanic]),
+// so under --json the panic is inside the document.
 func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) error) func(*cobra.Command, []string) error {
-	return func(cmd *cobra.Command, args []string) error {
+	return func(cmd *cobra.Command, args []string) (err error) {
 		format := cli.FormatText
 		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 			format = cli.FormatJSON
@@ -143,6 +146,11 @@ func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) err
 		// The terminal test reads the process stream while the writer is
 		// cobra's, as it was when every render built its own renderer.
 		sink := cli.NewDiagnosticSink(cmd.ErrOrStderr(), format, noColor, cli.IsTTY(os.Stderr.Fd()))
+		defer func() {
+			if r := recover(); r != nil {
+				err = sink.ClosePanic(r, debug.Stack())
+			}
+		}()
 		return sink.Close(cli.Runtime(run(cmd, args, sink)))
 	}
 }

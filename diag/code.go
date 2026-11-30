@@ -62,9 +62,18 @@ func NewCode(value string) Code {
 
 // Sentinel codes.
 var (
-	// E_INTERNAL indicates a broken invariant, which marks a library defect.
+	// E_INTERNAL indicates a broken invariant, which marks a library or CLI defect.
 	E_INTERNAL = NewCode("E_INTERNAL")
 
+	// E_CONTEXT_CANCELLED indicates the operation was cancelled via context.
+	// An operation that checks its context and reports through a [Result]
+	// raises it when ctx.Err() returns a non-nil error; one that returns another
+	// Go error returns ctx.Err() or wraps it instead.
+	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
+)
+
+// Command-line codes.
+var (
 	// E_COMMAND_FAILED carries a command-line failure that is not itself a
 	// diagnostic — a bad flag, an unreadable path, a lost connection, an exit
 	// code the document's issues do not earn, such as neo4j diff's drift — into a
@@ -72,12 +81,6 @@ var (
 	// than as prose beside the document. Its exit_code detail is the code the
 	// process exits with.
 	E_COMMAND_FAILED = NewCode("E_COMMAND_FAILED")
-
-	// E_CONTEXT_CANCELLED indicates the operation was cancelled via context.
-	// An operation that checks its context and reports through a [Result]
-	// raises it when ctx.Err() returns a non-nil error; one that returns another
-	// Go error returns ctx.Err() or wraps it instead.
-	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
 )
 
 // Schema codes.

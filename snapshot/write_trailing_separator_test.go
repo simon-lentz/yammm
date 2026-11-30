@@ -50,7 +50,8 @@ func TestWriteFile_ATrailingSeparatorNamesADirectory(t *testing.T) {
 // refusal of a directory-form path on every host: an [fs.PathError] that names
 // the path as given, matches syscall.ENOTDIR and never fs.ErrNotExist, tagged
 // with the resolve step, so no staging file is made. An existing directory is
-// refused and left a directory.
+// refused and left a directory; in directory form it is refused by the staging
+// step's EISDIR, before a staging file is made beside it.
 func TestWriteFile_ADirectoryFormIsRefusedBeforeStaging(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -106,6 +107,9 @@ func TestWriteFile_ADirectoryFormIsRefusedBeforeStaging(t *testing.T) {
 		if info, err := os.Stat(sub); err != nil || !info.IsDir() {
 			t.Errorf("WriteFile(%q) replaced the directory: %v", typed, err)
 		}
+	}
+	if err := snapshot.WriteFile(sub+sep, []byte("new")); !errors.Is(err, syscall.EISDIR) || !strings.HasPrefix(err.Error(), "create temp: stage ") {
+		t.Errorf("WriteFile(%q) = %v; want EISDIR from the staging step, before a staging file is made", sub+sep, err)
 	}
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {

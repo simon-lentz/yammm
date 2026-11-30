@@ -361,3 +361,61 @@ func TestStat_UnderADanglingLinkWithALongTargetIsMissing(t *testing.T) {
 		t.Errorf("Stat(under a dangling link with a %d-byte target) = %v; want missing", len(target), err)
 	}
 }
+
+// TestOpenFile_RefusesALinkInDirectoryFormToAFile holds OpenFile to
+// ErrNotDirectory for a link in directory form whose target is a regular file
+// or a device: macOS 26 opens a device through "x/", so the refusal cannot be
+// left to a Unix kernel.
+func TestOpenFile_RefusesALinkInDirectoryFormToAFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(file, []byte("f"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	targets := []string{file}
+	if runtime.GOOS != "windows" {
+		targets = append(targets, "/dev/null", "/dev/stderr")
+	}
+	for i, target := range targets {
+		link := filepath.Join(dir, fmt.Sprintf("link%d", i))
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		f, err := OpenFile(link+string(filepath.Separator), os.O_RDONLY)
+		if err == nil {
+			if cerr := f.Close(); cerr != nil {
+				t.Fatal(cerr)
+			}
+		}
+		if !errors.Is(err, ErrNotDirectory) {
+			t.Errorf("OpenFile(a link to %s in directory form) = %v, want ErrNotDirectory", target, err)
+		}
+	}
+}
+
+// TestRefusedWrite_ACycleIsRefusedWithELOOP holds RefusedWrite to ELOOP for a
+// path in directory form at a cycle of links, one level under it, or through a
+// link into it, as the kernel refuses each: Windows answers the last two as
+// missing and the first with its own error, ERROR_CANT_RESOLVE_FILENAME.
+func TestRefusedWrite_ACycleIsRefusedWithELOOP(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Symlink("d2", filepath.Join(dir, "d1")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink("d1", filepath.Join(dir, "d2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("d1", "y"), filepath.Join(dir, "mid")); err != nil {
+		t.Fatal(err)
+	}
+	sep := string(filepath.Separator)
+	for _, p := range []string{
+		filepath.Join(dir, "d1") + sep, filepath.Join(dir, "d1", "sub") + sep, filepath.Join(dir, "mid", "sub") + sep,
+	} {
+		if err := RefusedWrite(p); !errors.Is(err, syscall.ELOOP) {
+			t.Errorf("RefusedWrite(%s) = %v, want ELOOP", p, err)
+		}
+	}
+}

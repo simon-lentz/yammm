@@ -45,8 +45,8 @@
 //
 // # A ".." is evaluated on the text
 //
-// Case, the on-disk normalization and every symbolic link are read from disk, as
-// far as the path exists, the process can look and the path does not reach a
+// Every symbolic link is read from disk, and so are the case and the on-disk
+// normalization where the host's answer above reads them, as far as the path exists, the process can look and the path does not reach a
 // descriptor's file. A ".." is not. It is evaluated
 // on the path's text before anything is looked up, so "dir/link/../x" names
 // "dir/x" whatever "dir/link" resolves to. A "." and a repeated separator are
@@ -125,13 +125,16 @@
 // same way. A path under a regular file can never exist and is refused. On
 // Unix a dangling link whose target holds a ".." has the part of its target up
 // to the last ".." spelled by the host's speller, which takes each ".." on disk
-// as the kernel does, and a target the speller refuses, one that takes a ".."
-// past a component that does not exist or is not a directory, or out of a
-// directory whose resolved form is too long, is refused with the speller's
-// error. So is a cycle of dangling links, and so is an existing path whose
-// resolution passes through a resolved form longer than the host allows a path
-// to be (PATH_MAX, 1024 bytes on darwin), though its own resolved form may be
-// shorter and the kernel may open it.
+// as the kernel does. A target the speller refuses, one that takes a ".." past
+// a component that does not exist or out of a directory whose resolved form is
+// too long, is refused with the speller's error; one that takes a ".." past a
+// regular file is refused as a path under a regular file is. A cycle of
+// dangling links is refused with the kernel's answer to it, ELOOP on Unix. An
+// existing path is refused too when its resolution passes through a resolved
+// form longer than the host allows a path to be (PATH_MAX, 1024 bytes on
+// darwin) and its links reach no descriptor path, though its own resolved form
+// may be shorter and the kernel may open it. One whose links reach a
+// descriptor path is named as Descriptor paths below states.
 //
 // # Descriptor paths
 //

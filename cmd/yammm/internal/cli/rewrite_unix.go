@@ -5,6 +5,7 @@ package cli
 import (
 	"io/fs"
 	"os"
+	"strconv"
 	"syscall"
 )
 
@@ -19,4 +20,14 @@ func descriptorInfo(n int) (fs.FileInfo, bool) {
 	defer f.Close()
 	info, err := f.Stat()
 	return info, err == nil
+}
+
+// dupDescriptor returns a duplicate of descriptor n, which shares n's file
+// description and so its offset.
+func dupDescriptor(n int) (*os.File, error) {
+	d, err := syscall.Dup(n)
+	if err != nil {
+		return nil, &fs.PathError{Op: "dup", Path: "/dev/fd/" + strconv.Itoa(n), Err: err}
+	}
+	return os.NewFile(uintptr(d), "/dev/fd/"+strconv.Itoa(n)), nil //nolint:gosec // Dup returns a non-negative descriptor or an error
 }

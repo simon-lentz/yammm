@@ -59,6 +59,9 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		if err := cli.CheckOperand("output file", outputPath); err != nil {
 			return err
 		}
+		if err := cli.CheckOutput(outputPath, sink.Format()); err != nil {
+			return err
+		}
 	}
 	if cmd.Flags().Changed("into") {
 		if err := cli.CheckOperand("snapshot file", intoPath); err != nil {
@@ -218,14 +221,14 @@ func parseMetadata(raw []string) (map[string]string, error) {
 // holds, so the name it reads is judged too. A path it cannot resolve or stat
 // is reported found, so no warning rests on a guess.
 func foundByExtension(path string) bool {
-	names, err := cli.WrittenNames(path)
+	names, own, err := cli.WrittenNames(path)
 	if err != nil {
 		return true
 	}
-	last := names[len(names)-1]
-	if _, own := hostpath.DescriptorNumber(last); own {
+	if own {
 		return false
 	}
+	last := names[len(names)-1]
 	// A pipe's or a socket's entry reads as "pipe:" and a number, no file.
 	if hostpath.Descriptor(last) {
 		if target, err := os.Readlink(last); err == nil && filepath.IsAbs(target) {

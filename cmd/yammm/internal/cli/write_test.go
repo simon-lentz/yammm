@@ -164,7 +164,11 @@ func TestReplace_ARefusedRenameLeavesNoStagingFile(t *testing.T) {
 	if err := os.Mkdir(target, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	err := replace(writeTarget{path: target, mode: NewFileMode}, []byte(targetPayload))
+	walk, err := hostpath.WalkLinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = replace(writeTarget{path: target, mode: NewFileMode, walk: walk}, []byte(targetPayload))
 	if err == nil {
 		t.Fatal("a rename over a directory reported success")
 	}
@@ -253,7 +257,11 @@ func TestReplace_StagesAtTheModeTheWriteEndsWith(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows keeps no Unix permission bits")
 	}
-	stage, err := writeTarget{path: filepath.Join(t.TempDir(), "out.ys"), mode: NewFileMode}.stage()
+	target, err := resolveWriteTarget(filepath.Join(t.TempDir(), "out.ys"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := target.walk.Stage(target.mode, stagingName)
 	if err != nil {
 		t.Fatal(err)
 	}

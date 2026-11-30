@@ -79,7 +79,7 @@ func Open(path string) (*os.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: operandName(path), Err: err}
 	}
 	f, err := hostpath.OpenFile(host, os.O_RDONLY)
-	return f, renamePathError(err, path)
+	return f, NameOperand(err, path)
 }
 
 // SpelledReader returns a reader of f, which [Open] opened for path, whose
@@ -96,11 +96,13 @@ type spelledReader struct {
 
 func (r spelledReader) Read(p []byte) (int, error) {
 	n, err := r.f.Read(p)
-	return n, renamePathError(err, r.path)
+	return n, NameOperand(err, r.path)
 }
 
-// renamePathError makes an [fs.PathError] name path, by [operandName].
-func renamePathError(err error, path string) error {
+// NameOperand makes an [fs.PathError] name path as an operand is named: as
+// typed, or quoted when it is not valid UTF-8 ([operandName]). Any other error
+// is returned as it is.
+func NameOperand(err error, path string) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return &fs.PathError{Op: pe.Op, Path: operandName(path), Err: pe.Err}
 	}

@@ -67,3 +67,47 @@ func retryEINTR(open func() (int, error)) (int, error) {
 		}
 	}
 }
+
+// lstat is fstatat(2) of name in d, a link not followed.
+func (d stageDir) lstat(name string) (fs.FileInfo, error) {
+	var st unix.Stat_t
+	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return nil, err //nolint:wrapcheck // the caller names the element
+	}
+	return statInfo{name: name, st: st}, nil
+}
+
+// readlink is readlinkat(2) of name in d.
+func (d stageDir) readlink(name string) (string, error) {
+	for size := 256; ; size *= 2 {
+		buf := make([]byte, size)
+		n, err := unix.Readlinkat(d.fd, name, buf)
+		if err != nil {
+			return "", err //nolint:wrapcheck // the caller names the link
+		}
+		if n < size {
+			return string(buf[:n]), nil
+		}
+	}
+}
+
+// open is openat(2) of name in d with flag; path names the file it returns.
+func (d stageDir) open(name string, flag int, path string) (*os.File, error) {
+	fd, err := retryEINTR(func() (int, error) { return unix.Openat(d.fd, name, flag|unix.O_CLOEXEC, 0) })
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), path), nil //nolint:gosec // a descriptor openat returned is not negative
+}
+
+// openDir opens the directory rel, relative to d, as openStageDir opens one;
+// name names it.
+func (d stageDir) openDir(rel, name string) (stageDir, error) {
+	fd, err := retryEINTR(func() (int, error) {
+		return unix.Openat(d.fd, rel, searchOnly|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	})
+	if err != nil {
+		return stageDir{}, &fs.PathError{Op: "open", Path: name, Err: err}
+	}
+	return stageDir{fd: fd, name: name}, nil
+}

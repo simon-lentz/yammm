@@ -21,11 +21,11 @@ func TestCreateStaging_NameKeepsTheExtensionBeforeTmpSuffix(t *testing.T) {
 		ext := filepath.Ext(base)
 		stem := strings.TrimSuffix(base, ext)
 
-		first, err := createStaging(path)
+		first, err := stagingFor(t, path)
 		if err != nil {
 			t.Fatalf("%s: %v", base, err)
 		}
-		second, err := createStaging(path)
+		second, err := stagingFor(t, path)
 		if err != nil {
 			t.Fatalf("%s: %v", base, err)
 		}
@@ -57,7 +57,7 @@ func TestCreateStaging_NameKeepsTheExtensionBeforeTmpSuffix(t *testing.T) {
 func TestCreateStaging_ModeMatchesOSCreate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	st, err := createStaging(filepath.Join(dir, "snap.ys"))
+	st, err := stagingFor(t, filepath.Join(dir, "snap.ys"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,4 +80,14 @@ func TestCreateStaging_ModeMatchesOSCreate(t *testing.T) {
 	if got.Mode().Perm() != want.Mode().Perm() {
 		t.Errorf("staging mode %v, os.Create gives %v", got.Mode().Perm(), want.Mode().Perm())
 	}
+}
+
+// stagingFor is createStaging for the element a walk from path reaches.
+func stagingFor(t *testing.T, path string) (*hostpath.Staging, error) {
+	t.Helper()
+	walk, err := hostpath.WalkLinks(path)
+	if err != nil {
+		return nil, err
+	}
+	return createStaging(walk)
 }

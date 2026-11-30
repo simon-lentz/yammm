@@ -9,8 +9,8 @@ import (
 )
 
 // A command that writes back a file it read refuses a write that would go
-// through a stream: the write appends after the bytes already there, so the
-// file would hold two documents. A write that replaces a file, or that goes
+// through a stream: the write continues the stream instead of replacing the
+// file, so the new document lands after or over the one read. A write that replaces a file, or that goes
 // through a stream to a file the command did not read, is no rewrite of what it
 // read and stays.
 func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {

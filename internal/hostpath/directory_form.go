@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 )
@@ -25,10 +26,13 @@ func (notDirectory) Is(target error) bool { return target == syscall.ENOTDIR }
 // names a directory ([NamesDirectory]) and the element it names, or the first
 // element above it that exists, is not a directory, and when that element does
 // not exist in an existing directory, where the write would create a file. It
-// refuses with the host's own error an element under a directory that does not
-// exist, or one its stat fails for, and returns nil for any other p. A dangling
-// link is judged at the path the kernel reaches through it. Windows renames
-// onto "f\" as onto "f", so a writer cannot leave this to the rename.
+// refuses with syscall.ELOOP an element the kernel refuses as a chain of links,
+// or, on Windows, one it answers missing with such a refusal on the way to it
+// ([loopUnder]). It refuses with the host's own error an element under a
+// directory that does not exist, or one its stat fails for otherwise, and
+// returns nil for any other p. A dangling link is judged at the path the
+// kernel reaches through it. Windows renames onto "f\" as onto "f", so a
+// writer cannot leave this to the rename.
 func RefusedWrite(p string) error {
 	return refusedWriteIn(hostLookups{}, p)
 }
@@ -48,11 +52,16 @@ func refusedWriteIn(l Lookups, p string) error {
 			return ErrNotDirectory
 		case err == nil:
 			return nil
+		case kernelLoop(err):
+			return syscall.ELOOP
 		case !errors.Is(err, fs.ErrNotExist):
 			return bareErr(err)
 		}
 		next, link := danglingHop(l, element)
 		if !link {
+			if runtime.GOOS == "windows" && loopUnder(l, element) {
+				return syscall.ELOOP
+			}
 			return absentElement(l, element, err)
 		}
 		if hops == maxLinkHops {
@@ -66,8 +75,9 @@ func refusedWriteIn(l Lookups, p string) error {
 // first element above it that exists: a non-directory there is refused, as is
 // the element in an existing directory, and above a missing one the write is
 // refused with err, the element's own stat failure. A stat that answered
-// missing for the element reached every element above it that exists, so the
-// climb meets no other stat failure.
+// missing for the element reached every element above it that exists, and
+// [RefusedWrite] has refused a chain of links on the way to it, so the climb
+// meets no other stat failure.
 func absentElement(l Lookups, element string, err error) error {
 	parent := Parent(element)
 	for dir := parent; ; {

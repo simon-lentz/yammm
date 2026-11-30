@@ -179,9 +179,11 @@ func classify(code int, err error) error {
 
 // Usagef returns a failure carrying ExitUsage and a formatted message.
 //
-// A command returns one instead of printing: the message reaches the operator
-// through [ReportError] at the top level, so the CLI has one write site for
-// every failure rather than one per site.
+// A command returns one instead of printing. Under text output the message
+// reaches the operator through [ReportError] at the top level. Under --json a
+// command's [DiagnosticSink.Close] folds it into the one document, and the top
+// level writes as a document one that no command's sink closed over, as help's
+// refusal of a topic. No command writes a failure itself.
 func Usagef(format string, args ...any) error {
 	return &exitError{code: ExitUsage, err: fmt.Errorf(format, args...)}
 }

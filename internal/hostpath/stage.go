@@ -11,6 +11,10 @@ import (
 	"syscall"
 )
 
+// errNoStagingName is the cause of a staging file that found no unused name
+// beside its target; it is an [fs.ErrExist].
+var errNoStagingName = fmt.Errorf("no unused staging name: %w", fs.ErrExist)
+
 // Staging is a file created beside a target, for a write that renames it over
 // the target. On darwin and Linux the create and the rename go through one
 // descriptor of the directory that holds the target ([stageDir]), so each names
@@ -40,6 +44,12 @@ func Stage(target string, perm fs.FileMode, name func(token string) string) (*St
 	if err != nil {
 		return nil, err
 	}
+	return stageIn(dir, target, filepath.Base(target), perm, name)
+}
+
+// stageIn is [Stage] in dir, the directory that holds target, whose name there
+// is base. It owns dir: the staging file holds it, and a failure closes it.
+func stageIn(dir stageDir, target, base string, perm fs.FileMode, name func(token string) string) (*Staging, error) {
 	for range 10000 {
 		token := strconv.FormatUint(uint64(rand.Uint32()), 10) //nolint:gosec // O_EXCL makes the name unique; the token only spreads the attempts
 		n := name(token)
@@ -51,10 +61,10 @@ func Stage(target string, perm fs.FileMode, name func(token string) string) (*St
 			dir.close()
 			return nil, err
 		}
-		return &Staging{File: f, dir: dir, open: true, name: n, base: filepath.Base(target)}, nil
+		return &Staging{File: f, dir: dir, open: true, name: n, base: base}, nil
 	}
 	dir.close()
-	return nil, fmt.Errorf("no unused staging name beside %s: %w", target, fs.ErrExist)
+	return nil, &fs.PathError{Op: "stage", Path: target, Err: errNoStagingName}
 }
 
 // path names the element name of d, written after d's name with no cleaning: a

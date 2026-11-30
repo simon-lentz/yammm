@@ -3,10 +3,8 @@ package snapshot
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
@@ -16,11 +14,6 @@ import (
 // a file beside its target. A sweep that removes that residue keys on this
 // constant, not on the literal ".tmp".
 const TmpSuffix = ".tmp"
-
-// maxLinkHops is how many symbolic links [WriteFile] follows from path before
-// it refuses the next, the bound Linux sets (MAXSYMLINKS), so a loop is refused
-// rather than followed.
-const maxLinkHops = 40
 
 // WriteFile writes data to path atomically: it stages the bytes beside the file
 // it replaces, fsyncs and closes the staging file, then renames it into place.
@@ -42,11 +35,11 @@ func WriteFile(path string, data []byte) error {
 	if err := hostpath.RefusedWrite(text); err != nil {
 		return fmt.Errorf("resolve target: %w", &fs.PathError{Op: "stat", Path: path, Err: err})
 	}
-	target, err := followFinalLinks(text)
+	walk, err := followFinalLinks(text)
 	if err != nil {
 		return fmt.Errorf("resolve target: %w", err)
 	}
-	stage, err := createStaging(target)
+	stage, err := createStaging(walk)
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
@@ -70,37 +63,39 @@ func WriteFile(path string, data []byte) error {
 	return nil
 }
 
-// followFinalLinks returns the path the kernel reaches through the chain of
-// symbolic links at path, each target read uncleaned so the staging file and the
-// rename name one directory. A target in directory form is judged as the path
-// itself is ([hostpath.RefusedWrite]). A path that is not a link, or cannot be
-// examined, is returned as it is, and staging reports why.
-func followFinalLinks(path string) (string, error) {
-	for hops := 0; ; hops++ {
-		info, err := os.Lstat(path)
+// followFinalLinks walks the chain of symbolic links at path as the kernel
+// follows it ([hostpath.WalkLinks]), each target read uncleaned from its link's
+// own directory, which the walk holds, so the staging file and the rename name
+// one directory. A target in directory form is judged as the path itself is
+// ([hostpath.RefusedWrite]). An element that is not a link, or cannot be
+// examined, ends the walk, and staging reports why.
+func followFinalLinks(path string) (*hostpath.LinkWalk, error) {
+	walk, err := hostpath.WalkLinks(path)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // WriteFile wraps the error with the failing step
+	}
+	for {
+		info, err := walk.Lstat()
 		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
-			return path, nil //nolint:nilerr // staging reports a path that cannot be examined
+			return walk, nil //nolint:nilerr // staging reports a path that cannot be examined
 		}
-		if hops == maxLinkHops {
-			return "", &fs.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
+		if err := walk.Follow(); err != nil {
+			walk.Close()
+			return nil, err //nolint:wrapcheck // WriteFile wraps the error with the failing step
 		}
-		next, err := hostpath.Hop(path)
-		if err != nil {
-			return "", err //nolint:wrapcheck // WriteFile wraps the error with the failing step
-		}
-		path = next
-		if err := hostpath.RefusedWrite(path); err != nil {
-			return "", &fs.PathError{Op: "stat", Path: path, Err: err}
+		if err := hostpath.RefusedWrite(walk.Name()); err != nil {
+			walk.Close()
+			return nil, &fs.PathError{Op: "stat", Path: walk.Name(), Err: err}
 		}
 	}
 }
 
-// createStaging creates a staging file for target that no other call shares,
-// in the directory the kernel reaches for target: the target's stem, a token,
-// then its extension and [TmpSuffix].
-func createStaging(target string) (*hostpath.Staging, error) {
-	base := filepath.Base(target)
+// createStaging creates a staging file for the element walk reached that no
+// other call shares, in the directory the walk holds: the target's stem, a
+// token, then its extension and [TmpSuffix].
+func createStaging(walk *hostpath.LinkWalk) (*hostpath.Staging, error) {
+	base := filepath.Base(walk.Name())
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
-	return hostpath.Stage(target, 0o666, func(token string) string { return stem + "." + token + ext + TmpSuffix }) //nolint:wrapcheck // WriteFile wraps the error with the failing step
+	return walk.Stage(0o666, func(token string) string { return stem + "." + token + ext + TmpSuffix }) //nolint:wrapcheck // WriteFile wraps the error with the failing step
 }

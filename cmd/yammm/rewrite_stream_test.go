@@ -16,7 +16,8 @@ import (
 
 // A command that writes back what it read refuses a descriptor path to that
 // file at exit 3 and leaves the file as it was: a write through the descriptor
-// appends after the bytes already there, so the file would hold two documents.
+// continues it instead of replacing the file, so the new document would land
+// after or over the one read.
 // A descriptor open for writing alone, as a shell's ">>" opens it, is refused
 // too.
 func TestRewrite_RefusesADescriptorPathToTheFileRead(t *testing.T) {

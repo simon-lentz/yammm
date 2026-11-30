@@ -127,13 +127,44 @@ func danglingHop(l Lookups, element string) (string, bool) {
 	return followLink(element, dest), true
 }
 
+// loopUnder reports whether a lookup the kernel refuses as a chain of links
+// ([kernelLoop]) lies on the way to p, which it answered missing: p and each
+// element above it are stat'ed, each dangling link on the way followed to the
+// path the kernel reaches through it, until one exists or is refused. Windows
+// answers a lookup under a cycle as missing and refuses only the cyclic
+// element, and a dangling link can lead there from outside the path's text.
+func loopUnder(l Lookups, p string) bool {
+	element := p
+	for hops := 0; ; {
+		_, err := l.Stat(element)
+		switch {
+		case kernelLoop(err):
+			return true
+		case !errors.Is(err, fs.ErrNotExist):
+			return false
+		}
+		if next, ok := danglingHop(l, element); ok {
+			if hops++; hops > maxLinkHops {
+				return false
+			}
+			element = directoryElement(next)
+			continue
+		}
+		up := Parent(element)
+		if up == element {
+			return false
+		}
+		element = up
+	}
+}
+
 // OpenFile opens p, a path [Text] returned, for reading with flag, and judges a
 // failure as [Classify] does. A path that names a directory is refused when its
-// element is not one, on every host: Windows would open the file a
-// directory-form ending names, so there [Stat] judges p first, and a Unix kernel
-// answers ENOTDIR to the open itself. An error is an [fs.PathError] naming p.
+// element is not one, on every host, by [Stat] before the open: Windows opens
+// the file a directory-form ending names, and macOS 26 opens a device through
+// a link in that form. An error is an [fs.PathError] naming p.
 func OpenFile(p string, flag int) (*os.File, error) {
-	if runtime.GOOS == "windows" && NamesDirectory(p) {
+	if NamesDirectory(p) {
 		if _, err := Stat(p); err != nil {
 			return nil, &fs.PathError{Op: "open", Path: p, Err: bareErr(err)}
 		}
@@ -147,7 +178,8 @@ func OpenFile(p string, flag int) (*os.File, error) {
 
 // Hop returns the path the kernel reaches through the symbolic link at link:
 // its target, read as [readLinkIn] reads it, from the link's own directory and
-// uncleaned. Every walk that follows links by hand takes each hop through it.
+// uncleaned. Every walk that follows links by hand takes each hop through it,
+// or, as [LinkWalk] does in a directory it holds, by [nonEmptyTarget]'s rule.
 func Hop(link string) (string, error) {
 	dest, err := readLinkIn(hostLookups{}, link)
 	if err != nil {
@@ -156,14 +188,20 @@ func Hop(link string) (string, error) {
 	return followLink(link, dest), nil
 }
 
-// readLinkIn reads the target of the link at name. An empty target reaches no
-// file, as darwin's kernel answers it, so it is read as ENOENT on every host.
+// readLinkIn reads the target of the link at name, by [nonEmptyTarget]'s rule.
 func readLinkIn(l Lookups, name string) (string, error) {
 	dest, err := l.Readlink(name)
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", err //nolint:wrapcheck // the lookup's own error names the link
-	case dest == "":
+	}
+	return nonEmptyTarget(name, dest)
+}
+
+// nonEmptyTarget returns dest, the target read from the link at name. An empty
+// target reaches no file, as darwin's kernel answers it, so it is read as
+// ENOENT on every host.
+func nonEmptyTarget(name, dest string) (string, error) {
+	if dest == "" {
 		return "", &fs.PathError{Op: "readlink", Path: name, Err: syscall.ENOENT}
 	}
 	return dest, nil

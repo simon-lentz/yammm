@@ -66,6 +66,15 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 			// A thread's table holds the process's own descriptors.
 			targets["thread.ys"] = fmt.Sprintf("/proc/thread-self/fd/%d", stream.Fd())
 		}
+		// A target whose text joined to its link's directory passes the host's
+		// path limit reaches the descriptor as the write does, through fdl.
+		if limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]; limit > 0 {
+			if err := os.Symlink("/dev/fd", filepath.Join(dir, "fdl")); err != nil {
+				t.Fatal(err)
+			}
+			tail := fmt.Sprintf("fdl/%d", stream.Fd())
+			targets["long.ys"] = strings.Repeat("./", (limit-len(tail)-16)/2) + tail
+		}
 		for name, target := range targets {
 			link := filepath.Join(dir, name)
 			if err := os.Symlink(target, link); err != nil {

@@ -10,39 +10,41 @@ import (
 )
 
 // errStreamRewrite is the cause of a refused rewrite.
-var errStreamRewrite = errors.New("names a stream, which a write appends to after the bytes the command read; name the file instead")
+var errStreamRewrite = errors.New("names a stream, which a write continues instead of replacing the file the command read; name the file instead")
 
 // CheckRewrite refuses a command that writes to write what it read from read,
 // when [WriteFile] would write through write rather than replace a file (a
 // descriptor path, a FIFO or a device) and write is read or reaches read's
-// file. Such a write appends after the bytes already there, so the file would
-// hold two documents. Call it before reading read: a stream that is refused
+// file. Such a write continues the stream at its offset instead of replacing
+// the file, so the file would hold the new document after or over the one read
+// rather than in its place. Call it before reading read: a stream that is refused
 // then keeps its bytes. Any other failure is left to the read and the write.
 func CheckRewrite(write, read string) error {
-	stream, ok := writtenThrough(write)
-	if !ok || (write != read && !sameFile(stream, read)) {
+	t, ok := writtenThrough(write)
+	if !ok || (write != read && !sameFile(t, read)) {
 		return nil
 	}
-	return &fs.PathError{Op: "rewrite", Path: write, Err: errStreamRewrite}
+	return &fs.PathError{Op: "rewrite", Path: operandName(write), Err: errStreamRewrite}
 }
 
-// writtenThrough returns the descriptor path, FIFO or device that a write to
-// path is written through, its links followed, and reports false for a path
-// [WriteFile] replaces. A path that does not resolve answers false, and the
-// write reports it.
-func writtenThrough(path string) (string, bool) {
-	host, err := HostPath(path)
+// writtenThrough returns the target of a write to path that goes through a
+// descriptor path, a FIFO or a device, its links followed, and reports false
+// for a path [WriteFile] replaces. A path that does not resolve, or that
+// [WriteFile] refuses before it resolves it, answers false, and the write
+// reports it.
+func writtenThrough(path string) (writeTarget, bool) {
+	t, err := resolveWriteTarget(path)
 	if err != nil {
-		return "", false
+		return writeTarget{}, false
 	}
-	t, err := resolveWriteTarget(host)
-	return t.stream, err == nil && t.through
+	t.close()
+	return t, t.through
 }
 
-// sameFile reports whether stream, a host path [resolveWriteTarget] writes
-// through, and read, read as [Open] reads it, are one file.
-func sameFile(stream, read string) bool {
-	wi, ok := streamInfo(stream)
+// sameFile reports whether t, a target [resolveWriteTarget] writes through,
+// and read, read as [Open] reads it, are one file.
+func sameFile(t writeTarget, read string) bool {
+	wi, ok := targetInfo(t)
 	if !ok {
 		return false
 	}
@@ -52,6 +54,15 @@ func sameFile(stream, read string) bool {
 	}
 	ri, ok := streamInfo(host)
 	return ok && os.SameFile(wi, ri)
+}
+
+// targetInfo returns the info of the file t writes through: the descriptor
+// it names, or the file its path reaches.
+func targetInfo(t writeTarget) (fs.FileInfo, bool) {
+	if t.ownFD {
+		return descriptorInfo(t.fd)
+	}
+	return streamInfo(t.path)
 }
 
 // streamInfo returns the info of the file host reaches. A descriptor of the

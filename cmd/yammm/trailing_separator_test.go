@@ -75,6 +75,28 @@ func TestCommands_ADirectoryFormIsRefusedAsNotADirectory(t *testing.T) {
 		}
 	})
 
+	t.Run("check and gen, a link to the file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		for _, name := range []string{"data.json", "valid.yammm"} {
+			target, err := filepath.Abs(filepath.Join("testdata", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}
+		data := filepath.Join(dir, "data.json") + sep
+		if code, msg := refusal(t, "check", "testdata/valid.yammm", data); code != cli.ExitRuntime || !strings.Contains(msg, "not a directory") {
+			t.Errorf("check %s: exit %d, %q; want exit %d naming not a directory", data, code, msg, cli.ExitRuntime)
+		}
+		schema := filepath.Join(dir, "valid.yammm") + sep
+		if code, _, stderr := executeCmdOutput(t, "gen", "--to", "md", schema); code == cli.ExitOK || !strings.Contains(stderr, "not a directory") {
+			t.Errorf("gen %s: exit %d, stderr %q; want a refusal naming not a directory", schema, code, stderr)
+		}
+	})
+
 	t.Run("check, an absent data file", func(t *testing.T) {
 		t.Parallel()
 		code, msg := refusal(t, "check", "testdata/valid.yammm", "testdata/absent.json"+sep)

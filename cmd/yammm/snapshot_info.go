@@ -396,6 +396,7 @@ func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result
 	var entries []snapshot.ScanEntry
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
 		if err != nil {
+			err = cli.NameOperand(err, dir)
 			code := diag.E_SNAPSHOT_IO
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				code = diag.E_CONTEXT_CANCELLED

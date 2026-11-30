@@ -84,27 +84,31 @@ func inDescriptorTable(p string) bool {
 }
 
 // reachesDescriptor reports whether the chain of symbolic links at p ends at, or
-// passes through, a descriptor path. The host names such a descriptor's file by
-// a path that may reach no file or another file, so only p is sure to reach it.
+// passes through, a descriptor path, judged as a write judges it ([LinkWalk]),
+// so also through a target whose text passes the host's path limit. The host
+// names such a descriptor's file by a path that may reach no file or another
+// file, so only p is sure to reach it.
 func reachesDescriptor(p string) bool {
 	if runtime.GOOS == "windows" {
 		return false
 	}
-	for hops := 0; hops <= maxLinkHops; hops++ {
-		info, err := os.Lstat(p)
+	w, err := WalkLinks(p)
+	if err != nil {
+		return false
+	}
+	defer w.Close()
+	for {
+		info, err := w.Lstat()
 		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
 			return false
 		}
-		next, err := Hop(p)
-		if err != nil {
+		if w.Follow() != nil {
 			return false
 		}
-		if Descriptor(next) {
+		if _, _, ok := w.Descriptor(); ok {
 			return true
 		}
-		p = next
 	}
-	return false
 }
 
 // DescriptorNumber returns the number of the process's own descriptor that path

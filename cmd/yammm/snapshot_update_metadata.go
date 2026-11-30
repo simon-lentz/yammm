@@ -30,9 +30,9 @@ check the instances of the body: the verified hash seals the body a writer
 wrote, and snapshot info checks it whole.
 
 A regular file is replaced atomically (tmp+fsync+rename) and keeps its
-permission bits. A FIFO, a device or a descriptor path such as /dev/fd/3 is
-refused before it is read: a write through it would append a second document
-after the first.`,
+permission bits, and loses setuid, setgid and sticky. A FIFO, a device or a descriptor path such as /dev/fd/3 is
+refused before it is read: a write through it would continue the stream
+instead of replacing the file, leaving the new document after or over the old.`,
 		Args: cobra.ExactArgs(1),
 		RunE: withDiagnostics(runSnapshotUpdateMetadata),
 	}
@@ -82,7 +82,7 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	}
 	data, err := cli.ReadFile(path)
 	if err != nil {
-		return cli.Runtimef("read %q: %v", path, err)
+		return cli.Runtimef("read snapshot file: %v", err)
 	}
 
 	ctx := cmd.Context()
@@ -115,7 +115,7 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	}
 
 	if err := cli.WriteFile(path, out); err != nil {
-		return cli.Runtimef("write %q: %v", path, err)
+		return cli.Runtimef("write snapshot file: %v", err)
 	}
 	return nil
 }
