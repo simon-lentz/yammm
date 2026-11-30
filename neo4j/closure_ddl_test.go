@@ -44,7 +44,7 @@ func loadClosureDDLSchema(t *testing.T) schema.Schema {
 // its ownership. The write path's shape walks the import closure and gives base.Basin a
 // label, so NodeQueries writes Basin nodes; a constraint walk over the
 // entry schema's own types alone left those nodes with no uniqueness
-// constraint, no index, and no entry in OwnedLabels — which also made them
+// constraint, no index, and no place in Ownership — which also made them
 // invisible to the diff, so nothing would ever report the gap.
 func TestClosureDDL_ImportedTypeGetsConstraintsIndexesAndOwnership(t *testing.T) {
 	t.Parallel()
@@ -83,27 +83,27 @@ func TestClosureDDL_ImportedTypeGetsConstraintsIndexesAndOwnership(t *testing.T)
 			basinLabel, indexes)
 	}
 
-	if owned := a.OwnedLabels(s); !owned.Contains(basinLabel) {
-		t.Errorf("OwnedLabels does not contain %q; the diff cannot see a label this schema writes", basinLabel)
+	if _, owned := a.Ownership(s).Lookup("NODE", []string{basinLabel}); !owned {
+		t.Errorf("Ownership does not hold %q; the diff cannot see a label this schema writes", basinLabel)
 	}
 }
 
 // The emit set and the own set are one set. Every label any emitter produces is
-// a label OwnedLabels claims, so the diff can never plan a DROP for a label the
+// a label Ownership holds, so the diff can never plan a DROP for a label the
 // emitter still writes.
 func TestClosureDDL_EmitSetAndOwnSetAgree(t *testing.T) {
 	t.Parallel()
 	s := loadClosureDDLSchema(t)
 	a := cypher.Config{}
 
-	owned := a.OwnedLabels(s)
+	owned := a.Ownership(s)
 	shape, err := shapeFor(a, s)
 	if shape == nil {
 		t.Fatalf("shapeFor: %s", err)
 	}
 	for id, ns := range shape.types {
-		if !owned.Contains(ns.label) {
-			t.Errorf("type %s is written under label %q, which OwnedLabels does not claim", id, ns.label)
+		if _, ok := owned.Lookup("NODE", []string{ns.label}); !ok {
+			t.Errorf("type %s is written under label %q, which Ownership does not hold", id, ns.label)
 		}
 	}
 }

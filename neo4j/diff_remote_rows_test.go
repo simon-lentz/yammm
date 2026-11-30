@@ -59,6 +59,26 @@ func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 			want:        []string{"remote constraint 0 is a property type constraint that reports no property type"},
 		},
 		{
+			name:        "a constraint with no entity type",
+			constraints: []RemoteConstraint{unique("a"), {Name: "b", Type: "RELATIONSHIP_PROPERTY_EXISTENCE", LabelsOrTypes: []string{"T"}, Properties: []string{"x"}}},
+			want:        []string{"remote constraint 1 reports no entity type"},
+		},
+		{
+			name:        "a constraint whose entity type names no namespace",
+			constraints: []RemoteConstraint{{Name: "e", Type: "UNIQUENESS", EntityType: "EDGE", LabelsOrTypes: []string{"p__T"}, Properties: []string{"id"}}},
+			want:        []string{`remote constraint 0 reports the entity type "EDGE", which is neither NODE nor RELATIONSHIP`},
+		},
+		{
+			name:    "an index whose entity type is padded",
+			indexes: []RemoteIndex{{Name: "i", Type: "RANGE", EntityType: " NODE", LabelsOrTypes: []string{"p__T"}, Properties: []string{"x"}, State: "ONLINE"}},
+			want:    []string{`remote index 0 reports the entity type " NODE", which is neither NODE nor RELATIONSHIP`},
+		},
+		{
+			name:    "an index with no entity type",
+			indexes: []RemoteIndex{{Name: "i", Type: "RANGE", LabelsOrTypes: []string{"p__T"}, Properties: []string{"x"}, State: "ONLINE"}},
+			want:    []string{"remote index 0 reports no entity type"},
+		},
+		{
 			name:        "a nameless property type constraint with no property type",
 			constraints: []RemoteConstraint{typed("", "")},
 			want:        []string{"remote constraint 0 has no name", "remote constraint 0 is a property type constraint that reports no property type"},
@@ -133,7 +153,7 @@ func TestDiff_ReportsARemoteRowBesideASchemaError(t *testing.T) {
 
 	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
 	plan, result := diagtest.Capture(t, func(warn func(diag.Issue)) (Plan, error) {
-		return Diff(cypher.Config{LabelPrefix: "9"}, s, []RemoteConstraint{{Type: "UNIQUENESS"}}, nil, WithWarnings(warn))
+		return Diff(cypher.Config{LabelPrefix: "9"}, s, []RemoteConstraint{{Type: "UNIQUENESS", EntityType: "NODE"}}, nil, WithWarnings(warn))
 	})
 	if !reflect.DeepEqual(plan, Plan{}) {
 		t.Errorf("plan = %+v, want the zero Plan", plan)

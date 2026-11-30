@@ -79,7 +79,7 @@
 // NOT NULL, TYPE, and NODE KEY constraints are Enterprise-only. On Community no
 // record carries the propertyType value that the constraint half of a plan
 // compares, the library emits UNIQUE alone,
-// and three of its four constraint kinds would never execute here.
+// and five of its six constraint kinds would never execute here.
 //
 // YAMMM_NEO4J_TEST_IMAGE overrides the image. Pointing it at a Community image
 // is supported and the licence acceptance is inert there: the Config under test

@@ -105,7 +105,7 @@ func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned owner) inde
 	side := indexSide{actual: actual}
 	var ownedRemotes []scoped[RemoteIndex]
 	for at, ri := range actual {
-		if label, isOwned := owned.LabelOf(ri.LabelsOrTypes); isOwned && ri.Declarable() {
+		if label, isOwned := owned.Lookup(ri.EntityType, ri.LabelsOrTypes); isOwned && ri.Declarable() {
 			ownedRemotes = append(ownedRemotes, scoped[RemoteIndex]{obj: ri, label: label, at: at})
 		}
 	}
@@ -331,15 +331,8 @@ func DeclarableIndexType(remoteType string) bool {
 // POPULATING one, the declaration is a Create unless another blocker makes it
 // a Drift.
 //
-// The entity type must be NODE or unreported. An unreported one is treated as
-// NODE: the field reads empty where a server or fixture does not report it or
-// reports it in a shape the parser cannot read, and every index the generator
-// emits is a node index. The reverse — treating an
-// unreadable entityType as not-a-node-index — would silently drop real drift on
-// any server whose driver shape this package does not recognise, which is the
-// worse failure: an admitted relationship index is at most a spurious drop
-// line, or a false match where its type name equals an owned label, while a
-// dropped node index is undetected drift.
+// The entity type must be NODE: every index the generator emits is a node
+// index. [Diff] refuses a row that reports none.
 //
 // Both string comparisons fold case. The columns are canonically upper-case,
 // but a consumer assembling records from its own SHOW INDEXES mapping may
@@ -356,7 +349,7 @@ func (ri RemoteIndex) Declarable() bool {
 	if len(ri.LabelsOrTypes) > 1 {
 		return false
 	}
-	if ri.EntityType != "" && !strings.EqualFold(ri.EntityType, "NODE") {
+	if !strings.EqualFold(ri.EntityType, "NODE") {
 		return false
 	}
 	return DeclarableIndexType(ri.Type)
@@ -440,16 +433,23 @@ func firstLabel(labels []string) string {
 	return labels[0]
 }
 
-// describeLabels renders every label a remote object carries, in Neo4j's own
-// multi-label index syntax, so a message telling an operator which object to
-// drop names the whole thing. A FULLTEXT node index created
-// `FOR (n:Other|Doc)` reports both, and naming only the first sends the operator
-// looking under a label the object does not exclusively belong to.
-func describeLabels(labels []string) string {
-	if len(labels) == 0 {
+// describeLabels renders every label or relationship type a remote object
+// carries, in Neo4j's own multi-label index syntax, so a message telling an
+// operator which object to drop names the whole thing. A FULLTEXT node index
+// created `FOR (n:Other|Doc)` reports both, and naming only the first sends the
+// operator looking under a label the object does not exclusively belong to. A
+// RELATIONSHIP row's names are relationship types, and the text says so.
+func describeLabels(entityType string, labelsOrTypes []string) string {
+	if strings.EqualFold(entityType, "RELATIONSHIP") {
+		if len(labelsOrTypes) == 0 {
+			return "no relationship type"
+		}
+		return "relationship type " + strings.Join(labelsOrTypes, "|")
+	}
+	if len(labelsOrTypes) == 0 {
 		return "no label"
 	}
-	return strings.Join(labels, "|")
+	return strings.Join(labelsOrTypes, "|")
 }
 
 // indexBlockerFinder indexes every remote object that can block a desired
@@ -490,7 +490,7 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 		// Node and relationship indexes occupy separate definition namespaces,
 		// and a multi-label node index serves no single-label declaration: the
 		// server creates the declaration beside either. Their NAMES still block.
-		if ri.EntityType != "" && !strings.EqualFold(ri.EntityType, "NODE") {
+		if !strings.EqualFold(ri.EntityType, "NODE") {
 			continue
 		}
 		if len(ri.LabelsOrTypes) > 1 {
@@ -534,7 +534,7 @@ func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 			constraint: &rc,
 			target:     constraintTarget(rc),
 			why: fmt.Sprintf("name %q is already held by a %s constraint on %s; index and constraint names share one namespace, so drop or rename it before this index can be created",
-				rc.Name, rc.Type, describeLabels(rc.LabelsOrTypes)),
+				rc.Name, rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes)),
 		})
 	}
 	return out
@@ -551,10 +551,10 @@ func describeIndexBlocker(d cypher.Index, blocker RemoteIndex, claimed map[strin
 		}
 		if _, isOurs := claimed[blocker.Name]; isOurs {
 			return fmt.Sprintf("index name %q is already held by a %s index on %s that realises another declaration in this schema; drop it, and that declaration is created again under its own name",
-				blocker.Name, blocker.Type, describeLabels(blocker.LabelsOrTypes))
+				blocker.Name, blocker.Type, describeLabels(blocker.EntityType, blocker.LabelsOrTypes))
 		}
 		return fmt.Sprintf("index name %q is already held by a %s index on %s; drop it before this index can be created",
-			blocker.Name, blocker.Type, describeLabels(blocker.LabelsOrTypes))
+			blocker.Name, blocker.Type, describeLabels(blocker.EntityType, blocker.LabelsOrTypes))
 	}
 	return fmt.Sprintf("this definition is already served by index %q; drop it before this index can be created", blocker.Name)
 }

@@ -163,7 +163,7 @@ func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 			if key < 0 {
 				t.Fatalf("the emitter declared no UNIQUE or NODE KEY: %+v", desired)
 			}
-			plan := diff(tc.config.c, desired, nil, tc.remote, nil, tc.config.c.OwnedLabels(tc.schema)).Constraints
+			plan := diff(tc.config.c, desired, nil, tc.remote, nil, tc.config.c.Ownership(tc.schema)).Constraints
 
 			keyCreated := slices.ContainsFunc(plan.Create, func(c cypher.Constraint) bool { return c.Name == desired[key].Name && c.Kind == desired[key].Kind })
 			if tc.wantBlocker == "-" {
@@ -212,8 +212,8 @@ func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 func TestConstraintDiff_AKeyKindHolderBlocksEveryDeclarationOfTheOtherKind(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
-		{Name: "a", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}},
-		{Name: "b", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}},
+		{Name: "a", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}},
+		{Name: "b", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}},
 	}
 	actual := []RemoteConstraint{{Name: "u", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}}}
 	plan := diff(cypher.Config{}, desired, nil, actual, nil, ownedSet("probe__Doc")).Constraints
@@ -235,7 +235,7 @@ func TestConstraintDiff_AnUnownedKeyConstraintCostsWhatAnyUnownedRowCosts(t *tes
 	}
 	a := cypher.Config{NodeKeys: true}
 	desired, _ := a.Constraints(s)
-	owned := a.OwnedLabels(s)
+	owned := a.Ownership(s)
 	allocs := func(typ string) float64 {
 		remote := make([]RemoteConstraint, 500)
 		for i := range remote {
@@ -260,7 +260,7 @@ func TestConstraintDiff_AKeyKindHolderPairedByNameStillBlocks(t *testing.T) {
 	a := cypher.Config{NodeKeys: true}
 	desired, _ := a.Constraints(s)
 	u := RemoteConstraint{Name: "flip__Doc_name_not_null", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"flip__Doc"}, Properties: []string{"id"}}
-	plan := diff(a, desired, nil, []RemoteConstraint{u}, nil, a.OwnedLabels(s)).Constraints
+	plan := diff(a, desired, nil, []RemoteConstraint{u}, nil, a.Ownership(s)).Constraints
 	var kinds []cypher.ConstraintKind
 	for _, d := range plan.Drift {
 		if !reflect.DeepEqual(d.Blockers, Blockers{Constraints: []RemoteConstraint{u}}) {
@@ -291,7 +291,7 @@ func TestConstraintDiff_ACleanPlanHasNilDrift(t *testing.T) {
 // not hold the label, as the name and RANGE-index blockers do.
 func TestConstraintDiff_TheKeyKindRuleReadsTheLabelNotOwnership(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	u := RemoteConstraint{Name: "u", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}}
 	plan := diff(cypher.Config{}, desired, nil, []RemoteConstraint{u}, nil, ownedSet("probe__Other")).Constraints
 	if len(plan.Drift) != 1 || !slices.Equal(blockerNames(plan.Drift[0].Blockers), []string{"c:u"}) || len(plan.Create) != 0 || plan.Excluded != 0 {
@@ -308,7 +308,7 @@ func TestConstraintDiff_TheKeyKindRuleReadsTheLabelNotOwnership(t *testing.T) {
 // as the drift's blockers, so neither is left standing to refuse the create.
 func TestConstraintDiff_EveryKeyKindHolderIsABlocker(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	row := func(name string) RemoteConstraint {
 		return RemoteConstraint{Name: name, Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}}
 	}
@@ -339,7 +339,7 @@ func TestConstraintDiff_ANameOnlyPairStatesTheNodeKeyExistenceRule(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id", "b"}}}
+			desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id", "b"}}}
 			plan := diff(cypher.Config{}, desired, nil, []RemoteConstraint{tc.remote}, nil, ownedSet("probe__Doc", "probe__Other")).Constraints
 			if len(plan.Drift) != 1 {
 				t.Fatalf("Drift = %+v, want the name pair's drift", plan.Drift)
@@ -356,7 +356,7 @@ func TestConstraintDiff_ANameOnlyPairStatesTheNodeKeyExistenceRule(t *testing.T)
 // holding the NODE KEY's name is that drift's blocker.
 func TestConstraintDiff_ANameHolderStatesTheNodeKeyExistenceRule(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	u := RemoteConstraint{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}}
 	plan := diff(cypher.Config{}, desired, nil, []RemoteConstraint{u}, nil, ownedSet("probe__Other")).Constraints
 	if len(plan.Drift) != 1 || !strings.Contains(plan.Drift[0].Reason, "requires every node to hold each key property") {
@@ -369,7 +369,7 @@ func TestConstraintDiff_ANameHolderStatesTheNodeKeyExistenceRule(t *testing.T) {
 // both, and leaves neither a Drop.
 func TestConstraintDiff_TwoBlockersAreBothNamed(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	nameHolder := RemoteConstraint{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}}
 	keyHolder := RemoteConstraint{Name: "u", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}}
 	plan := diff(cypher.Config{}, desired, nil, []RemoteConstraint{nameHolder, keyHolder}, nil, ownedSet("probe__Doc")).Constraints

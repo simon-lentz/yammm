@@ -37,9 +37,9 @@ func requireEnterprise(t *testing.T, ctx context.Context) {
 	}
 }
 
-// Every constraint kind the library can emit must execute. Three of the four —
-// NOT NULL, TYPE, and NODE KEY — are Enterprise-only, so on Community this
-// assertion covers a quarter of the surface.
+// Each Enterprise-only node constraint kind the library emits must execute on an
+// Enterprise server; TestRelationshipConstraints_ExecuteAndReadBackInSync
+// covers the relationship kinds.
 func TestAllConstraintKindsExecute(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -258,7 +258,7 @@ func TestTypeConstraint_DriftIsDetected(t *testing.T) {
 	}
 	run(t, ctx, fmt.Sprintf(
 		"CREATE CONSTRAINT %s IF NOT EXISTS FOR (n:%s) REQUIRE n.%s IS :: STRING",
-		target.Name, target.Label, target.Properties[0],
+		target.Name, target.LabelOrType, target.Properties[0],
 	))
 
 	parsed, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
@@ -415,8 +415,9 @@ func TestNameHeldByAnotherKind_ServerBehavior(t *testing.T) {
 }
 
 // Relationship indexes and relationship constraints live in a different
-// namespace: LabelsOrTypes holds a relationship TYPE, not a label. Neither may
-// be claimed as a schema-owned orphan.
+// namespace: LabelsOrTypes holds a relationship TYPE, not a label. One on a
+// type the schema does not write is not claimed as a schema-owned orphan, even
+// when the type is spelled like a label the schema owns.
 func TestRelationshipObjects_AreNotClaimed(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

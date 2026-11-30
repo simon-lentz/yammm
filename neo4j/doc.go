@@ -238,18 +238,22 @@
 //
 // [Diff] compares what a schema declares under a [cypher.Config] with a
 // database's constraints and indexes and returns one [Plan] over both. It
-// derives the desired constraints, the desired indexes and the owned labels from
-// the Config and the schema, so the three agree by construction:
+// derives the desired constraints, the desired indexes and the ownership from
+// the Config and the schema, so the three agree by construction. The schema
+// describes the whole database, its import closure every schema that writes it,
+// as the cypher package doc's One Schema Describes the Database section states:
 //
 //	plan, err := neo4j.Diff(c, s, constraints, indexes, neo4j.WithWarnings(warn))
 //
 // An option Diff does not take is refused with an error that names it. Any
 // other refusal is one *[diag.ResultError]. It holds one
 // [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows that [Diff]
-// cannot plan from: each row with no name, each name that two or more rows of
-// one kind share, and each property type constraint that reports no property
-// type. A plan pairs, blocks and drops a row by its name, and one server read
-// holds none of these; a constraint and the index backing it share their name.
+// cannot plan from: each row with no name, each row whose entity type is not
+// NODE or RELATIONSHIP in any case, each name that two or more rows of one kind share, and
+// each property type constraint that reports no property type. A plan pairs, blocks and drops a row by its name,
+// and reads its labels or types in the namespace its entity type names; one
+// server read holds none of these breaks, and a constraint and the index backing
+// it share their name.
 // Beside them the error holds the constraint generation's failures. When there
 // are none, the indexes are generated and the error holds their failures too,
 // sorted with the rest as [diag.Collector.Err] sorts. A constraint failure
@@ -258,10 +262,11 @@
 // [WithWarnings] as they are found, never into the error.
 //
 // Ownership is set membership, not a rule applied to a remote object's label
-// string: [cypher.Config.OwnedLabels] says what the set covers and why. Only an
-// owned remote object is paired with a declaration or is a Drop. Any remote
-// object, owned or not, can block a declaration's create, and the plan then
-// drops it.
+// string: [cypher.Config.Ownership] says what the set covers, and
+// [cypher.Ownership.Lookup] reads a row's labels or relationship types in the
+// namespace its entity type names. Only an owned remote object is paired with a
+// declaration or is a Drop. Any remote object, owned or not, can block a
+// declaration's create, and the plan then drops it.
 //
 // # One Plan Over Both Sides
 //
@@ -288,13 +293,17 @@
 // A row is in one place only. It is a Match or an index Unverified Actual, a Drop, a row
 // whose drop target a drift names or a Drop removes, or it is counted in
 // Excluded. A row that a drift on either side names is never a Drop. Excluded
-// counts the rows the plan leaves alone: rows on a label the schema does not
-// own, and rows the schema cannot declare as they stand. A non-zero count is
+// counts the rows the plan leaves alone: rows on a label or relationship type
+// the schema does not own, and rows the schema cannot declare as they stand. A non-zero count is
 // normal in a shared database. It exists so that "0 to drop" does not read as
 // "the database is accounted for". An object that a type deleted or renamed
-// since the last apply left behind is on a label that no current type declares.
-// No declaration pairs with it, and it is a blocker only where it holds a
-// declared name.
+// since the last apply left behind is on a label nothing current declares, and
+// one a relation left behind is on a relationship type nothing current writes:
+// no declaration pairs with such an object, and it is a blocker only where it
+// holds a declared name. While another relation still writes that relationship
+// type, the type is owned instead, and a relationship NOT NULL or TYPE
+// constraint no relation declares there is a Drop under Enterprise, unless a
+// drift names it as a blocker.
 //
 // The plan does not depend on the order of the rows passed in. [Diff] sorts
 // its own copies by name, and among equal candidates the first in that order
@@ -311,8 +320,8 @@
 // [ConstraintDrift.Blockers] names every database object that its create needs
 // dropped. These producers add objects:
 //
-//   - a TYPE constraint that pairs with the declaration and enforces another
-//     type, or a constraint that holds the declaration's name under another
+//   - a TYPE constraint that pairs with the declaration and enforces other
+//     types, a union's members compared as a set, or a constraint that holds the declaration's name under another
 //     definition: that object;
 //   - a constraint or an index, on any label, that holds the declaration's name,
 //     when the declaration drifts or nothing realises it. A declaration that
@@ -386,12 +395,15 @@
 //     definition makes the server refuse that constraint.
 //
 // A constraint's create succeeds only when the data meets it. A refused create
-// after step 1 leaves the label without the dropped object's guarantee. Before
+// after step 1 leaves the label or relationship type without the dropped
+// object's guarantee. Before
 // step 1, compare each create's precondition with the data:
 //
 //   - UNIQUE: no two nodes on the label hold one tuple of the properties;
 //   - NOT NULL: every node on the label holds the property;
 //   - TYPE: every value of the property on the label is of the declared type;
+//   - relationship NOT NULL and TYPE: the same, over every relationship of the
+//     type;
 //   - NODE KEY: both the UNIQUE and the NOT NULL preconditions, for every key
 //     property.
 //

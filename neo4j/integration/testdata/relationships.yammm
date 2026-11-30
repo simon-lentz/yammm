@@ -1,0 +1,33 @@
+schema "rc"
+
+type Person {
+    person_id String primary
+}
+
+/* Each edge property kind a relationship type constraint can enforce, each
+   required, so every relationship existence and type constraint the adapter
+   emits is applied to a server and read back. FUNDS is written by Company as
+   an Integer and by Bank as a String, so its type constraint is a union. */
+type Company {
+    company_id String primary
+    --> FUNDS (_:many) Person {
+        amount Integer required
+    }
+    --> EMPLOYS (_:many) Person {
+        role      String    required
+        grade     Integer   required
+        rate      Float     required
+        active    Boolean   required
+        since     Date      required
+        hired_at  Timestamp required
+        badge     UUID      required
+        level     Enum["a", "b"] required
+    }
+}
+
+type Bank {
+    bank_id String primary
+    --> FUNDS (_:many) Person {
+        amount String required
+    }
+}

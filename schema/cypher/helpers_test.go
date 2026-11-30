@@ -22,6 +22,16 @@ func loadSchema(t *testing.T, name string) schema.Schema {
 	return s
 }
 
+// loadSource loads src as one schema and returns it sealed.
+func loadSource(t *testing.T, src string) schema.Schema {
+	t.Helper()
+	s, err := schema.LoadString(t.Context(), src, "source.yammm")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	return s
+}
+
 // constraintStatements returns the statement of each constraint c emits for
 // s, and nil when the call fails or there is none, beside every issue it drew.
 func constraintStatements(tb testing.TB, c Config, s schema.Schema) ([]string, diag.Result) {

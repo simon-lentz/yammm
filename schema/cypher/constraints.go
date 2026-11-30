@@ -15,10 +15,12 @@ type ConstraintKind int
 
 // The zero ConstraintKind names no kind.
 const (
-	ConstraintUnique  ConstraintKind = iota + 1 // Uniqueness of a key: a primary key, or a part's composed key
-	ConstraintNotNull                           // Presence: a required property, or a part's composed key
-	ConstraintType                              // Property type (scalar or list)
-	ConstraintNodeKey                           // Combined uniqueness + NOT NULL (NODE KEY)
+	ConstraintUnique              ConstraintKind = iota + 1 // Uniqueness of a key: a primary key, or a part's composed key
+	ConstraintNotNull                                       // Presence: a required property, or a part's composed key
+	ConstraintType                                          // Property type (scalar or list)
+	ConstraintNodeKey                                       // Combined uniqueness + NOT NULL (NODE KEY)
+	ConstraintRelationshipNotNull                           // Presence of an edge property on every relationship of its type
+	ConstraintRelationshipType                              // Property type of an edge property
 )
 
 // String returns the constraint kind's Neo4j remote type name, so a
@@ -35,12 +37,12 @@ func (k ConstraintKind) String() string {
 // Constraint is a structured representation of a single Neo4j constraint.
 // Construct via [Config.Constraints]; do not create directly.
 type Constraint struct {
-	Name       string         // Deterministic constraint name
-	Kind       ConstraintKind // Constraint category
-	Label      string         // Fully qualified Neo4j label (e.g., "book_catalog__Publisher")
-	Properties []string       // Property names involved in the constraint
-	TypeExpr   string         // Neo4j type expression (e.g., "STRING", "LIST<STRING NOT NULL>")
-	Statement  string         // Complete CREATE CONSTRAINT IF NOT EXISTS ... Cypher statement
+	Name        string         // Deterministic constraint name
+	Kind        ConstraintKind // Constraint category
+	LabelOrType string         // The node label ("book_catalog__Publisher"), or a relationship kind's relationship type ("WORKS_AT")
+	Properties  []string       // Property names involved in the constraint
+	TypeExpr    string         // Neo4j type expression (e.g., "STRING", "LIST<STRING NOT NULL>")
+	Statement   string         // Complete CREATE CONSTRAINT IF NOT EXISTS ... Cypher statement
 }
 
 // Constraints generates Neo4j 5 constraint statements from a yammm schema
@@ -59,24 +61,32 @@ type Constraint struct {
 //     (REQUIRE n.`prop` IS :: LIST<TYPE>), and for scalar properties
 //     (REQUIRE n.`prop` IS :: STRING), on the properties [Config.TypeConstraints]
 //     selects.
+//   - Relationship NOT NULL and TYPE: for each edge property of a relationship
+//     type the closure writes, FOR ()-[r:`T`]-() REQUIRE r.`p` IS NOT NULL and
+//     IS :: <type>; the package doc's Relationship Constraints section states
+//     when each is emitted.
 //
 // A part type is keyed on its composed path: it emits a UNIQUE and a NOT NULL
 // constraint on that path's property in place of its primary key's UNIQUE.
 // Abstract types are skipped: no node carries their label.
 // The labels are judged first by [Config.CheckLabels], and on its error the
 // call returns that error alone. Each statement writes every name, the
-// constraint's, the label and each property key, through [QuoteIdentifier].
+// constraint's, the label or relationship type and each property key, through
+// [QuoteIdentifier].
 //
 // Returns the constraint statements in deterministic order: types in import
 // closure order, then schema declaration order; within each type: UNIQUE/NODE
-// KEY -> NOT NULL -> TYPE.
+// KEY -> NOT NULL -> TYPE. The relationship constraints follow, each
+// relationship type in the order the walk first reaches it, NOT NULL before
+// TYPE.
 //
 // Once the labels pass, a refused schema returns nil beside a
-// *[diag.ResultError] holding every failure, each [E_NEO4J_UNSUPPORTED_TYPE]. The
-// warnings [W_NEO4J_NODE_KEY_UNSUPPORTED] and
-// [W_NEO4J_EDITION_CONSTRAINT_OMITTED] report what the edition changed; they go
-// to [WithWarnings] once the labels pass [Config.CheckLabels], beside a later
-// failure too, and never into the error.
+// *[diag.ResultError] holding every failure, each [E_NEO4J_UNSUPPORTED_TYPE].
+// The warnings [W_NEO4J_NODE_KEY_UNSUPPORTED],
+// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED] and
+// [W_NEO4J_EDITION_CONSTRAINT_OMITTED] name the guarantees the output omits;
+// they go to [WithWarnings] once the labels pass [Config.CheckLabels], beside a
+// later failure too, and never into the error.
 // Constraints takes [WithWarnings], the one [Option], and panics on a zero
 // Schema, a programmer error.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
@@ -98,6 +108,9 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 	var constraints []Constraint
 	for t, label := range c.labels().LabeledTypes(s) {
 		constraints = append(constraints, c.constraintsForType(t, label, collector)...)
+	}
+	for _, rel := range mapping.Relationships(s) {
+		constraints = append(constraints, c.relationshipConstraints(rel, collector)...)
 	}
 
 	disambiguateConstraintNames(constraints)
@@ -248,6 +261,10 @@ func constraintKindClause(k ConstraintKind) string {
 		return "PROPERTY_TYPE"
 	case ConstraintNodeKey:
 		return "NODE KEY"
+	case ConstraintRelationshipNotNull:
+		return "relationship NOT NULL"
+	case ConstraintRelationshipType:
+		return "relationship PROPERTY_TYPE"
 	default:
 		return k.String()
 	}
@@ -287,11 +304,11 @@ func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint 
 		fmt.Sprintf("REQUIRE %s %s", propExpr, suffix))
 
 	return []Constraint{{
-		Name:       constraintName(label, pkNames, kind),
-		Kind:       kind,
-		Label:      label,
-		Properties: pkNames,
-		Statement:  stmt,
+		Name:        constraintName(label, pkNames, kind),
+		Kind:        kind,
+		LabelOrType: label,
+		Properties:  pkNames,
+		Statement:   stmt,
 	}}
 }
 
@@ -305,18 +322,18 @@ func (c Config) composedKeyConstraints(label string) []Constraint {
 		"REQUIRE "+nodeProperty(mapping.ComposedKeyProp)+" IS NOT NULL")
 	return []Constraint{
 		{
-			Name:       constraintName(label, props, ConstraintUnique),
-			Kind:       ConstraintUnique,
-			Label:      label,
-			Properties: []string{mapping.ComposedKeyProp},
-			Statement:  unique,
+			Name:        constraintName(label, props, ConstraintUnique),
+			Kind:        ConstraintUnique,
+			LabelOrType: label,
+			Properties:  []string{mapping.ComposedKeyProp},
+			Statement:   unique,
 		},
 		{
-			Name:       constraintName(label, props, ConstraintNotNull),
-			Kind:       ConstraintNotNull,
-			Label:      label,
-			Properties: []string{mapping.ComposedKeyProp},
-			Statement:  notNull,
+			Name:        constraintName(label, props, ConstraintNotNull),
+			Kind:        ConstraintNotNull,
+			LabelOrType: label,
+			Properties:  []string{mapping.ComposedKeyProp},
+			Statement:   notNull,
 		},
 	}
 }
@@ -360,11 +377,11 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 			"REQUIRE "+nodeProperty(propName)+" IS NOT NULL")
 
 		constraints = append(constraints, Constraint{
-			Name:       constraintName(label, props, ConstraintNotNull),
-			Kind:       ConstraintNotNull,
-			Label:      label,
-			Properties: props,
-			Statement:  stmt,
+			Name:        constraintName(label, props, ConstraintNotNull),
+			Kind:        ConstraintNotNull,
+			LabelOrType: label,
+			Properties:  props,
+			Statement:   stmt,
 		})
 	}
 	return constraints
@@ -418,12 +435,12 @@ func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag
 			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
 
 		constraints = append(constraints, Constraint{
-			Name:       constraintName(label, props, ConstraintType),
-			Kind:       ConstraintType,
-			Label:      label,
-			Properties: props,
-			TypeExpr:   typeExpr,
-			Statement:  stmt,
+			Name:        constraintName(label, props, ConstraintType),
+			Kind:        ConstraintType,
+			LabelOrType: label,
+			Properties:  props,
+			TypeExpr:    typeExpr,
+			Statement:   stmt,
 		})
 	}
 	return constraints
@@ -467,12 +484,12 @@ func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint 
 			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
 
 		constraints = append(constraints, Constraint{
-			Name:       constraintName(label, props, ConstraintType),
-			Kind:       ConstraintType,
-			Label:      label,
-			Properties: props,
-			TypeExpr:   typeExpr,
-			Statement:  stmt,
+			Name:        constraintName(label, props, ConstraintType),
+			Kind:        ConstraintType,
+			LabelOrType: label,
+			Properties:  props,
+			TypeExpr:    typeExpr,
+			Statement:   stmt,
 		})
 	}
 	return constraints
@@ -496,7 +513,8 @@ func nodeProperty(name string) string {
 	return "n." + mapping.QuoteIdentifier(name)
 }
 
-// constraintName generates a deterministic constraint name: {label}_{prop1}_{prop2}_{kind}.
+// constraintName generates a deterministic constraint name:
+// {label or type}_{prop1}_{prop2}_{kind}.
 func constraintName(label string, properties []string, kind ConstraintKind) string {
 	// //exhaustive:enforce because there is no default arm to fall into: a kind
 	// added without a case here leaves suffix empty and silently emits a name
@@ -513,6 +531,10 @@ func constraintName(label string, properties []string, kind ConstraintKind) stri
 		suffix = "type"
 	case ConstraintNodeKey:
 		suffix = "node_key"
+	case ConstraintRelationshipNotNull:
+		suffix = "rel_not_null"
+	case ConstraintRelationshipType:
+		suffix = "rel_type"
 	}
 	return label + "_" + strings.Join(properties, "_") + "_" + suffix
 }
@@ -565,7 +587,7 @@ func neo4jScalarType(c schema.Constraint) (string, bool) {
 		// values and version gating for the 5.x floor — and note that the type is
 		// WRITTEN as VECTOR(3, FLOAT32) but REPORTED by SHOW CONSTRAINTS as
 		// VECTOR<FLOAT32 NOT NULL>(3), so the diff's TypeExpr-to-propertyType
-		// comparison would need a normalizer, not just its case fold.
+		// comparison would need a normalizer, not just its member-set comparison.
 		return "LIST<FLOAT NOT NULL>", true
 	case schema.KindList:
 		return "", false
@@ -627,7 +649,7 @@ func disambiguateConstraintNames(constraints []Constraint) {
 // desiredSemanticKey builds the semantic identity of a desired Constraint. A
 // constraint's members are a set, so they are sorted.
 func desiredSemanticKey(con Constraint) string {
-	return mapping.ConstraintKey(con.Label, constraintKindToRemoteType(con.Kind), con.Properties)
+	return mapping.ConstraintKey(con.LabelOrType, constraintKindToRemoteType(con.Kind), con.Properties)
 }
 
 // constraintKindToRemoteType maps a ConstraintKind to the corresponding
@@ -647,6 +669,10 @@ func constraintKindToRemoteType(kind ConstraintKind) string {
 		return mapping.NodePropertyType
 	case ConstraintNodeKey:
 		return mapping.NodeKey
+	case ConstraintRelationshipNotNull:
+		return mapping.RelationshipPropertyExistence
+	case ConstraintRelationshipType:
+		return mapping.RelationshipPropertyType
 	default:
 		return mapping.UnknownRemoteType
 	}
@@ -673,4 +699,5 @@ func (c Config) declarableConstraintKinds() []ConstraintKind {
 // to find kinds this list omits, wherever they sit.
 var allConstraintKinds = []ConstraintKind{
 	ConstraintUnique, ConstraintNotNull, ConstraintType, ConstraintNodeKey,
+	ConstraintRelationshipNotNull, ConstraintRelationshipType,
 }

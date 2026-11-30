@@ -47,6 +47,9 @@ const (
 	NodePropertyType      = "NODE_PROPERTY_TYPE"
 	NodeKey               = "NODE_KEY"
 
+	RelationshipPropertyExistence = "RELATIONSHIP_PROPERTY_EXISTENCE"
+	RelationshipPropertyType      = "RELATIONSHIP_PROPERTY_TYPE"
+
 	Range    = "RANGE"
 	Vector   = "VECTOR"
 	Fulltext = "FULLTEXT"
@@ -56,14 +59,25 @@ const (
 
 // DeclarableConstraintTypes returns the remote types of the constraint kinds an
 // edition can hold, which are the kinds the generator emits and the kinds a
-// diff owns. A Community server holds UNIQUE alone. The generator's edition
-// filter and the diff's declarability gate both read this, so the desired side
-// and the owned actual side cannot disagree.
+// diff owns. A Community server holds UNIQUE alone; the node existence, type
+// and key kinds and the relationship existence and type kinds are
+// Enterprise's. The generator's
+// edition filter and the diff's declarability gate both read this, so the
+// desired side and the owned actual side cannot disagree.
 func DeclarableConstraintTypes(community bool) []string {
 	if community {
 		return []string{Uniqueness}
 	}
-	return []string{Uniqueness, NodePropertyExistence, NodePropertyType, NodeKey}
+	return []string{
+		Uniqueness, NodePropertyExistence, NodePropertyType, NodeKey,
+		RelationshipPropertyExistence, RelationshipPropertyType,
+	}
+}
+
+// RelationshipConstraintType reports whether remoteType, canonically spelled,
+// is a constraint kind on a relationship type rather than on a label.
+func RelationshipConstraintType(remoteType string) bool {
+	return remoteType == RelationshipPropertyExistence || remoteType == RelationshipPropertyType
 }
 
 // IndexTypes lists the remote types of the index kinds the DSL declares.

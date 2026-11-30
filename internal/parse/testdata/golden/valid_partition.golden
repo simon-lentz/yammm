@@ -86,6 +86,7 @@ internal/format/testdata/wrap_long_enum.yammm
 internal/lsp/testdata/lsp/formatting/unformatted.yammm
 internal/parse/testdata/corpus/expr_postfix.yammm
 internal/parse/testdata/corpus/multibyte.yammm
+neo4j/integration/testdata/relationships.yammm
 neo4j/integration/testdata/roundtrip.yammm
 neo4j/testdata/abstract_types.yammm
 neo4j/testdata/basic.yammm
@@ -122,6 +123,7 @@ schema/cypher/testdata/list_properties.yammm
 schema/cypher/testdata/multiple_types.yammm
 schema/cypher/testdata/nested_list_optional.yammm
 schema/cypher/testdata/part_types.yammm
+schema/cypher/testdata/relationships.yammm
 schema/gogen/testdata/composite_pk.yammm
 schema/gogen/testdata/edge_datatype.yammm
 schema/gogen/testdata/edge_where_collision.yammm

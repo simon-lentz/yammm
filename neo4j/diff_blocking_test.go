@@ -11,10 +11,10 @@ import (
 func blockingProbe(t *testing.T, ri RemoteIndex) ConstraintDiff {
 	t.Helper()
 	desired := []cypher.Constraint{{
-		Name:       "probe__Doc_title_unique",
-		Kind:       cypher.ConstraintUnique,
-		Label:      "probe__Doc",
-		Properties: []string{"title"},
+		Name:        "probe__Doc_title_unique",
+		Kind:        cypher.ConstraintUnique,
+		LabelOrType: "probe__Doc",
+		Properties:  []string{"title"},
 	}}
 	return diff(cypher.Config{}, desired, nil, nil, []RemoteIndex{ri}, ownedSet("probe__Doc")).Constraints
 }
@@ -115,7 +115,7 @@ func TestConstraintDiff_FulltextOnASolePrimaryKeyConverges(t *testing.T) {
 		t.Fatal("the fixture emitted no FULLTEXT index, so it cannot exercise the collision")
 	}
 
-	plan := diff(a, constraints, nil, nil, remote, a.OwnedLabels(s)).Constraints
+	plan := diff(a, constraints, nil, nil, remote, a.Ownership(s)).Constraints
 	for _, d := range plan.Drift {
 		t.Errorf("a schema the SPEC blesses reports permanent drift: %s -> %s", d.Desired.Name, d.Reason)
 	}
@@ -133,10 +133,10 @@ func TestConstraintDiff_FulltextOnASolePrimaryKeyConverges(t *testing.T) {
 func TestConstraintDiff_CompositeIndexBlocksInDeclaredOrderOnly(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{
-		Name:       "probe__Doc_title_year_unique",
-		Kind:       cypher.ConstraintUnique,
-		Label:      "probe__Doc",
-		Properties: []string{"title", "year"},
+		Name:        "probe__Doc_title_year_unique",
+		Kind:        cypher.ConstraintUnique,
+		LabelOrType: "probe__Doc",
+		Properties:  []string{"title", "year"},
 	}}
 	index := func(props ...string) RemoteIndex {
 		return RemoteIndex{

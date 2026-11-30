@@ -80,7 +80,7 @@ func TestDocumentedDiffCallShapes(t *testing.T) {
 		t.Fatalf("planning: %v", err)
 	}
 	cDiff, iDiff := plan.Constraints, plan.Indexes
-	owned := c.OwnedLabels(s)
+	owned := c.Ownership(s)
 
 	// Every bucket the documentation names, on both results.
 	cBuckets := len(cDiff.Match) + len(cDiff.Drift) + len(cDiff.Create) + len(cDiff.Drop) + cDiff.Excluded
@@ -105,13 +105,10 @@ func TestDocumentedDiffCallShapes(t *testing.T) {
 		t.Error("in-sync predicate reported an empty database as in sync")
 	}
 
-	// OwnedLabels accessors, which a caller reporting on a drop or drift needs
+	// The Ownership accessor, which a caller reporting on a drop or drift needs
 	// to resolve a remote object's labels the way the diff did.
-	if _, ok := owned.LabelOf([]string{"Probe__Document"}); !ok {
-		t.Error("OwnedLabels does not own the label the mapping gives Document")
-	}
-	if !owned.Contains("Probe__Document") {
-		t.Error("OwnedLabels.Contains disagrees with LabelOf")
+	if _, ok := owned.Lookup("NODE", []string{"Probe__Document"}); !ok {
+		t.Error("Ownership does not own the label the mapping gives Document")
 	}
 }
 

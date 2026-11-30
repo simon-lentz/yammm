@@ -32,7 +32,7 @@ var (
 	E_NEO4J_INVALID_INDEX_TARGET = diag.NewCode("E_NEO4J_INVALID_INDEX_TARGET")
 )
 
-// Warning-severity diagnostic codes for edition degradations.
+// Warning-severity diagnostic codes for the guarantees the output omits.
 var (
 	// W_NEO4J_NODE_KEY_UNSUPPORTED indicates [Config.NodeKeys] was combined
 	// with [Community], which cannot hold a NODE KEY
@@ -50,4 +50,12 @@ var (
 	// warning, not an error: the UNIQUE constraints that survive are correct
 	// output for the edition.
 	W_NEO4J_EDITION_CONSTRAINT_OMITTED = diag.NewCode("W_NEO4J_EDITION_CONSTRAINT_OMITTED")
+
+	// W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED indicates one relation of the
+	// import closure requires an edge property and another relation that writes
+	// the same relationship type omits it or holds it optional. The database
+	// holds one NOT NULL for every edge of the type, so the NOT NULL is omitted.
+	// Reported once for each relationship type and property, naming the first
+	// relation that does not require it.
+	W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED = diag.NewCode("W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED")
 )

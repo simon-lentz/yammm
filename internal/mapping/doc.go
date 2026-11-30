@@ -6,13 +6,15 @@
 //
 // # One Walk
 //
-// INVARIANT: the set [Labels.LabeledTypes] yields is both the EMIT set and the
-// OWN set. The constraint and index generators, the label check, the
+// INVARIANT: the set [Types] yields is both the EMIT set and the OWN set.
+// [Labels.LabeledTypes] labels it and [Relationships] reads the relationship
+// types it writes. The constraint and index generators, the label check, the
 // ownership set and the write path's shape all reach their types through it, so
 // what is created, what is claimed and what is written cannot diverge. That is
-// what keeps the diff safe: a label is owned exactly when it is desired, so
-// widening the walk can never make a plan DROP a label the emitter still
-// writes. Narrowing one caller without the others would break that.
+// what keeps the diff safe: a label or a relationship type is owned exactly when
+// the walk reaches it, whether or not it derives a constraint, so widening the
+// walk can never make a plan DROP an object the emitter still writes. Narrowing one caller without the others would break
+// that.
 //
 // The closure is the scope because the write path gives every closure member's
 // types a label and writes nodes under it. A walk over the entry schema's own
@@ -21,7 +23,7 @@
 //
 // Every generator and write path judges the closure with [Labels.Check]
 // before it walks, and refuses the whole schema on an error, so no walk skips
-// a type; schema/cypher's OwnedLabels lists labels without judging them. The
+// a type; schema/cypher's Ownership lists labels without judging them. The
 // type name is used as written; a load rejects a name that is not an
 // identifier, and the write path keys its shape by [schema.TypeID].
 //

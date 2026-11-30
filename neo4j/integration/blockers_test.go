@@ -195,8 +195,8 @@ func TestConstraintDriftWithTwoBlockers_ConvergesInOneApply(t *testing.T) {
 		t.Fatalf("emitting constraints: %v", res)
 	}
 	key := named(t, desired, func(c cypher.Constraint) bool { return c.Kind == cypher.ConstraintUnique })
-	run(t, ctx, "CREATE INDEX "+key.Name+" FOR (n:"+key.Label+") ON (n.z)")
-	run(t, ctx, "CREATE INDEX blk_range FOR (n:"+key.Label+") ON (n.id)")
+	run(t, ctx, "CREATE INDEX "+key.Name+" FOR (n:"+key.LabelOrType+") ON (n.z)")
+	run(t, ctx, "CREATE INDEX blk_range FOR (n:"+key.LabelOrType+") ON (n.id)")
 	awaitIndexes(t, ctx)
 
 	plan := liveDiff(t, ctx, a, s)
@@ -363,7 +363,7 @@ func readCrossSideNames(t *testing.T, s schema.Schema) crossSideNames {
 	}
 	notNull := named(t, constraints, func(c cypher.Constraint) bool { return c.Kind == cypher.ConstraintNotNull && on("title")(c.Properties) })
 	return crossSideNames{
-		label:        notNull.Label,
+		label:        notNull.LabelOrType,
 		idUnique:     named(t, constraints, func(c cypher.Constraint) bool { return c.Kind == cypher.ConstraintUnique && on("id")(c.Properties) }).Name,
 		titleNotNull: notNull.Name,
 		zType:        named(t, constraints, func(c cypher.Constraint) bool { return c.Kind == cypher.ConstraintType && on("z")(c.Properties) }).Name,

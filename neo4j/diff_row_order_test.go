@@ -30,8 +30,8 @@ func permutations[T any](rows []T) [][]T {
 func TestConstraintDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
-		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}},
-		{Name: "app__T_k_key", Kind: cypher.ConstraintNodeKey, Label: "app__T", Properties: []string{"k"}},
+		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}},
+		{Name: "app__T_k_key", Kind: cypher.ConstraintNodeKey, LabelOrType: "app__T", Properties: []string{"k"}},
 	}
 	row := func(name, typ string, props ...string) RemoteConstraint {
 		return RemoteConstraint{Name: name, Type: typ, EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: props}
@@ -61,7 +61,7 @@ func TestConstraintDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 // first, and leaves the reordered one a Drop.
 func TestConstraintDiff_TheDeclaredOrderWinsAReorderedTwin(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"a", "b"}}}
+	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"a", "b"}}}
 	reordered := RemoteConstraint{Name: "aaa", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b", "a"}}
 	declared := RemoteConstraint{Name: "zzz", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}}
 	for _, rows := range [][]RemoteConstraint{{reordered, declared}, {declared, reordered}} {
@@ -104,8 +104,8 @@ func TestIndexDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 func TestDiff_RowOrderDoesNotChangeTheJointPlan(t *testing.T) {
 	t.Parallel()
 	desiredConstraints := []cypher.Constraint{
-		{Name: "app__T_title_not_null", Kind: cypher.ConstraintNotNull, Label: "app__T", Properties: []string{"title"}},
-		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}},
+		{Name: "app__T_title_not_null", Kind: cypher.ConstraintNotNull, LabelOrType: "app__T", Properties: []string{"title"}},
+		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}},
 	}
 	desiredIndexes := []cypher.Index{
 		{Name: "app__T_title_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"title"}},

@@ -7,9 +7,10 @@ import (
 )
 
 // E_NEO4J_INVALID_REMOTE_OBJECT indicates a remote row [Diff] cannot plan
-// from: a constraint or an index with no name, two rows of one kind under one
-// name, or a property type constraint that reports no property type. One
-// [ShowConstraints] and [ShowIndexes] read holds none of them.
+// from: a constraint or an index with no name, or whose entity type is not NODE
+// or RELATIONSHIP in any case, two rows of one kind under one name, or a property type
+// constraint that reports no property type. One [ShowConstraints] and [ShowIndexes] read holds none of
+// them.
 var E_NEO4J_INVALID_REMOTE_OBJECT = diag.NewCode("E_NEO4J_INVALID_REMOTE_OBJECT")
 
 // Sentinel errors for write-path refusals.

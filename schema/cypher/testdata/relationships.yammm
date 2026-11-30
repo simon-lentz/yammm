@@ -1,0 +1,28 @@
+schema "rel_test"
+
+type Person {
+    id String primary
+}
+
+type Company {
+    id String primary
+    --> EMPLOYS (_:many) Person {
+        since Date required
+        title String
+    }
+}
+
+type Agency {
+    id String primary
+    --> EMPLOYS (_:many) Person {
+        since Date required
+        title Enum["lead", "staff"] required
+    }
+}
+
+type Org {
+    id String primary
+    --> FUNDS (_:one) Company {
+        amount Integer required
+    }
+}

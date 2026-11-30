@@ -1,0 +1,273 @@
+{
+  "name": "\"rel_test\"",
+  "span": {
+    "s": 0,
+    "e": 17
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 24,
+        "e": 30
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 40,
+              "e": 46
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 37,
+            "e": 54
+          }
+        }
+      ],
+      "span": {
+        "s": 19,
+        "e": 56
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 63,
+        "e": 70
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 80,
+              "e": 86
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 77,
+            "e": 94
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYS",
+          "name_span": {
+            "s": 103,
+            "e": 110
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 120,
+              "e": 126
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 143,
+                  "e": 147
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 137,
+                "e": 156
+              }
+            },
+            {
+              "name": "title",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 171,
+                  "e": 177
+                }
+              },
+              "span": {
+                "s": 165,
+                "e": 177
+              }
+            }
+          ],
+          "span": {
+            "s": 99,
+            "e": 183
+          }
+        }
+      ],
+      "span": {
+        "s": 58,
+        "e": 185
+      }
+    },
+    {
+      "name": "Agency",
+      "name_span": {
+        "s": 192,
+        "e": 198
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 208,
+              "e": 214
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 205,
+            "e": 222
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYS",
+          "name_span": {
+            "s": 231,
+            "e": 238
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 248,
+              "e": 254
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 271,
+                  "e": 275
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 265,
+                "e": 284
+              }
+            },
+            {
+              "name": "title",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"lead\"",
+                  "\"staff\""
+                ],
+                "span": {
+                  "s": 299,
+                  "e": 320
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 293,
+                "e": 329
+              }
+            }
+          ],
+          "span": {
+            "s": 227,
+            "e": 335
+          }
+        }
+      ],
+      "span": {
+        "s": 187,
+        "e": 337
+      }
+    },
+    {
+      "name": "Org",
+      "name_span": {
+        "s": 344,
+        "e": 347
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 357,
+              "e": 363
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 354,
+            "e": 371
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FUNDS",
+          "name_span": {
+            "s": 380,
+            "e": 385
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 394,
+              "e": 401
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "amount",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 419,
+                  "e": 426
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 412,
+                "e": 435
+              }
+            }
+          ],
+          "span": {
+            "s": 376,
+            "e": 441
+          }
+        }
+      ],
+      "span": {
+        "s": 339,
+        "e": 443
+      }
+    }
+  ]
+}

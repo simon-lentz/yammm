@@ -1061,6 +1061,8 @@ edge is resolved by the target's identity, and neither an abstract type (never
 instantiated) nor a part type (reachable only through composition) can be the
 referenced node.
 
+**Neo4j portability.** The Neo4j write path writes a relation's edges under its name as written, so in a database every association and composition of one name is one relationship type, whatever type declares it. `yammm gen --to cypher` derives that type's constraints from every relation of the import closure's non-abstract types that declares the name: an existence constraint on an edge property only when every one of them declares it `required`, and a type constraint on it as on a node property. An edge property that one relation holds optional, or that one omits (a composition holds none), keeps its existence constraint off the type; when another relation requires it, `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` says so. When the declarations of one edge property map to two or more Neo4j types, its type constraint admits their union, as `STRING | INTEGER`; an Enum and a String are both a Neo4j STRING.
+
 ### Compositions
 
 Compositions represent ownership where child entities are embedded within their parent:
@@ -1915,7 +1917,8 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_NEO4J_INVALID_INDEX_TARGET` — an index annotation targets an ineligible property
 - `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
 - `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
-- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name, two rows of one kind under one name, or a property type constraint that reports no property type
+- `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted
+- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a property type constraint that reports no property type
 
 ## File Extension and Conventions
 

@@ -113,7 +113,7 @@ func TestConfig_LabelConsistency(t *testing.T) {
 	// Build constraint label set.
 	constraintLabels := make(map[string]bool)
 	for _, c := range structured {
-		constraintLabels[c.Label] = true
+		constraintLabels[c.LabelOrType] = true
 	}
 
 	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{

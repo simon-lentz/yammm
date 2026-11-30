@@ -303,8 +303,8 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 			t.Errorf("constraint %q is not on the server:\n%s", con.Name, con.Statement)
 			continue
 		}
-		if !slices.Equal(got.labels, []string{con.Label}) || !slices.Equal(got.props, con.Properties) {
-			t.Errorf("constraint %q: server holds %q %q, want [%q] %q", con.Name, got.labels, got.props, con.Label, con.Properties)
+		if !slices.Equal(got.labels, []string{con.LabelOrType}) || !slices.Equal(got.props, con.Properties) {
+			t.Errorf("constraint %q: server holds %q %q, want [%q] %q", con.Name, got.labels, got.props, con.LabelOrType, con.Properties)
 		}
 	}
 	remoteIndexes := held("SHOW INDEXES YIELD name, labelsOrTypes, properties")

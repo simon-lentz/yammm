@@ -96,9 +96,9 @@ func TestRemoteIndexDeclarable(t *testing.T) {
 			want:   false,
 		},
 		{
-			name:   "unreported entity type defaults to NODE",
+			name:   "an unreported entity type is not declarable",
 			mutate: func(ri RemoteIndex) RemoteIndex { ri.EntityType = ""; return ri },
-			want:   true,
+			want:   false,
 		},
 		{
 			name:   "lower-case entity type still folds",

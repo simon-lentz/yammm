@@ -1,0 +1,321 @@
+{
+  "name": "\"rc\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 18,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "person_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 41,
+              "e": 47
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 31,
+            "e": 55
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 57
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 372,
+        "e": 379
+      },
+      "doc": "Each edge property kind a relationship type constraint can enforce, each\nrequired, so every relationship existence and type constraint the adapter\nemits is applied to a server and read back. FUNDS is written by Company as\nan Integer and by Bank as a String, so its type constraint is a union.",
+      "props": [
+        {
+          "name": "company_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 397,
+              "e": 403
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 386,
+            "e": 411
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FUNDS",
+          "name_span": {
+            "s": 420,
+            "e": 425
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 435,
+              "e": 441
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "amount",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 459,
+                  "e": 466
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 452,
+                "e": 475
+              }
+            }
+          ],
+          "span": {
+            "s": 416,
+            "e": 481
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "EMPLOYS",
+          "name_span": {
+            "s": 490,
+            "e": 497
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 507,
+              "e": 513
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 534,
+                  "e": 540
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 524,
+                "e": 552
+              }
+            },
+            {
+              "name": "grade",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 571,
+                  "e": 578
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 561,
+                "e": 589
+              }
+            },
+            {
+              "name": "rate",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 608,
+                  "e": 613
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 598,
+                "e": 626
+              }
+            },
+            {
+              "name": "active",
+              "constraint": {
+                "kind": "Boolean",
+                "span": {
+                  "s": 645,
+                  "e": 652
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 635,
+                "e": 663
+              }
+            },
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 682,
+                  "e": 686
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 672,
+                "e": 700
+              }
+            },
+            {
+              "name": "hired_at",
+              "constraint": {
+                "kind": "Timestamp",
+                "span": {
+                  "s": 719,
+                  "e": 728
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 709,
+                "e": 737
+              }
+            },
+            {
+              "name": "badge",
+              "constraint": {
+                "kind": "UUID",
+                "span": {
+                  "s": 756,
+                  "e": 760
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 746,
+                "e": 774
+              }
+            },
+            {
+              "name": "level",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"a\"",
+                  "\"b\""
+                ],
+                "span": {
+                  "s": 793,
+                  "e": 807
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 783,
+                "e": 816
+              }
+            }
+          ],
+          "span": {
+            "s": 486,
+            "e": 822
+          }
+        }
+      ],
+      "span": {
+        "s": 59,
+        "e": 824
+      }
+    },
+    {
+      "name": "Bank",
+      "name_span": {
+        "s": 831,
+        "e": 835
+      },
+      "props": [
+        {
+          "name": "bank_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 850,
+              "e": 856
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 842,
+            "e": 864
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FUNDS",
+          "name_span": {
+            "s": 873,
+            "e": 878
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 888,
+              "e": 894
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "amount",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 912,
+                  "e": 918
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 905,
+                "e": 927
+              }
+            }
+          ],
+          "span": {
+            "s": 869,
+            "e": 933
+          }
+        }
+      ],
+      "span": {
+        "s": 826,
+        "e": 935
+      }
+    }
+  ]
+}

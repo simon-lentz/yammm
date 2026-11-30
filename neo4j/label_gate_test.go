@@ -44,11 +44,11 @@ func assertGated(t *testing.T, gotNil, hasCode bool, err error) {
 	}
 }
 
-// A diff under a nil *OwnedLabels owns nothing. This is a documented,
+// A diff under a nil *Ownership owns nothing. This is a documented,
 // deliberate zero value, pinned so it cannot become incidental.
-func TestOwnedLabels_NilOwnsNothing(t *testing.T) {
+func TestOwnership_NilOwnsNothing(t *testing.T) {
 	t.Parallel()
-	var owned *cypher.OwnedLabels
+	var owned *cypher.Ownership
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"x"}}}, nil, []RemoteIndex{{
 		Name: "i", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"},
