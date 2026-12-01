@@ -185,9 +185,9 @@ func TestRecovery_MembersAfterAFailedOneSurvive(t *testing.T) {
 			nil, 0, 0,
 		},
 		{
-			"a rejected bound keeps the properties after it",
+			"a rejected bound costs its property alone",
 			"schema \"s\"\ntype T {\n\tid String primary\n\tn Integer[1.5, 3]\n\tzz String\n\tww Integer\n}\n",
-			[]string{"id", "n", "zz", "ww"},
+			[]string{"id", "zz", "ww"},
 			nil, 0, 0,
 		},
 		{

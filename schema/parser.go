@@ -39,6 +39,7 @@ func (p *schemaParser) Parse(source []byte) *model {
 		Name:          file.Name,
 		Span:          file.Span,
 		Documentation: file.Doc,
+		Lost:          file.Lost,
 	}
 	for _, imp := range file.Imports {
 		if decl := p.importDecl(imp); decl != nil {
@@ -48,10 +49,11 @@ func (p *schemaParser) Parse(source []byte) *model {
 	for _, dt := range file.DataTypes {
 		constraint, _ := p.constraint(dt.Constraint)
 		m.DataTypes = append(m.DataTypes, &dataTypeDecl{
-			Name:          dt.Name,
-			Constraint:    constraint,
-			Documentation: dt.Doc,
-			Span:          dt.Span,
+			Name:            dt.Name,
+			Constraint:      constraint,
+			Documentation:   dt.Doc,
+			Span:            dt.Span,
+			ArgumentRefused: argumentRefused(dt.Constraint),
 		})
 	}
 	for _, t := range file.Types {
@@ -129,13 +131,14 @@ func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {
 func (p *schemaParser) property(prop *parse.Property) *propertyDecl {
 	constraint, ref := p.constraint(prop.Constraint)
 	out := &propertyDecl{
-		Name:          prop.Name,
-		Constraint:    constraint,
-		DataTypeRef:   ref,
-		Optional:      !prop.IsRequired && !prop.IsPrimaryKey,
-		IsPrimaryKey:  prop.IsPrimaryKey,
-		Documentation: prop.Doc,
-		Span:          prop.Span,
+		Name:            prop.Name,
+		Constraint:      constraint,
+		DataTypeRef:     ref,
+		Optional:        !prop.IsRequired && !prop.IsPrimaryKey,
+		IsPrimaryKey:    prop.IsPrimaryKey,
+		Documentation:   prop.Doc,
+		Span:            prop.Span,
+		ArgumentRefused: argumentRefused(prop.Constraint),
 	}
 	for _, ann := range prop.Annotations {
 		out.Annotations = append(out.Annotations, annotationDeclOf(ann))
@@ -148,13 +151,25 @@ func (p *schemaParser) property(prop *parse.Property) *propertyDecl {
 func (p *schemaParser) edgeProperty(prop *parse.Property) *propertyDecl {
 	constraint, ref := p.constraint(prop.Constraint)
 	return &propertyDecl{
-		Name:          prop.Name,
-		Constraint:    constraint,
-		DataTypeRef:   ref,
-		Optional:      !prop.IsRequired,
-		Documentation: prop.Doc,
-		Span:          prop.Span,
+		Name:            prop.Name,
+		Constraint:      constraint,
+		DataTypeRef:     ref,
+		Optional:        !prop.IsRequired,
+		Documentation:   prop.Doc,
+		Span:            prop.Span,
+		ArgumentRefused: argumentRefused(prop.Constraint),
 	}
+}
+
+// argumentRefused reports whether the parser refused an argument of c or of
+// any List element inside it.
+func argumentRefused(c *parse.Constraint) bool {
+	for ; c != nil; c = c.Elem {
+		if c.Invalid {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *schemaParser) relationDecl(rel *parse.Relation) *relationDecl {

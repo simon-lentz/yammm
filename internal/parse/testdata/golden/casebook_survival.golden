@@ -40,6 +40,7 @@ defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
   Alpha.id
+  Alpha.owner
   Beta.id
   type Alpha
   type Beta
@@ -74,7 +75,6 @@ defects:
   d1   syntax   E_SYNTAX                     matched
   d2   syntax   E_SYNTAX                     matched
 decls:
-  Alpha.id
   Beta.id
   Gamma.note
   type Alpha
@@ -137,7 +137,6 @@ noise: 0
 defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
-  Alpha.id
   type Alpha
 
 ## invalid_number_expr.yammm [A]
@@ -199,7 +198,6 @@ defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
   Alpha.id
-  Alpha.l
   type Alpha
 
 ## length_bounds_string.yammm [G]
@@ -209,7 +207,6 @@ defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
   Alpha.id
-  Alpha.s
   type Alpha
 
 ## lowercase_type_name.yammm [A]
@@ -273,7 +270,6 @@ defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
   Alpha.id
-  Alpha.n
   Alpha.ww
   Alpha.zz
   type Alpha
@@ -341,7 +337,6 @@ defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
   Alpha.id
-  Alpha.n
   type Alpha
 
 ## property_missing_type.yammm [A]
@@ -358,7 +353,6 @@ noise: 0
 defects:
   d1   syntax   E_SYNTAX                     matched
 decls:
-  Alpha --> R
   Alpha.id
   Beta.id
   type Alpha

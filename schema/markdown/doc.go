@@ -129,9 +129,9 @@
 // schema source via the invariant's span. The source is laid out as written:
 // the first line starts at the declaration's "!", and each continuation line
 // loses as much of the white space up to the declaration's column as it
-// starts with and keeps the rest, a CR LF or
-// a lone CR is a line end, and the comments the span starts with, the doc
-// comment first, are stripped whatever they hold, since the doc renders apart.
+// starts with and keeps the rest, and a CR LF or a lone CR is a line end. The
+// span starts at the "!", so the doc comment, which renders apart, is not in
+// the fence.
 //
 // # Output Guarantees
 //

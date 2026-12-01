@@ -134,12 +134,12 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 	}
 
 	ranges := invariantExpressionRanges(file)
-	starts := lineStarts(file)
+	starts := lineStarts(file, allTokens)
 	parents := extendsKeywords(file, allTokens)
 	headWords := typeHeadWords(file, allTokens)
 
 	enumWords := enumStarts(file)
-	e := newEmitter(memberStarts(file, allTokens), enumWords, parents)
+	e := newEmitter(memberStarts(file), enumWords, parents)
 	var pendingWS strings.Builder
 	indentLevel := 0
 	// An Enum type's values inside "[" and "]", and every line after "extends"
@@ -294,32 +294,39 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 }
 
 // lineStarts returns the byte offset at which each file-scope declaration and
-// each type-body member begins: its doc comment when it has one. A property's own
-// annotations are part of the property, so none of them starts a line.
-func lineStarts(file *parse.File) map[int]bool {
+// each type-body member begins: its doc comment when it has one. A property's
+// own annotations are part of the property, so none of them starts a line.
+func lineStarts(file *parse.File, tokens []parse.Token) map[int]bool {
 	starts := map[int]bool{}
+	begin := func(span location.Span) {
+		at := span.Start.Offset
+		if doc, ok := docStart(tokens, at); ok {
+			at = doc
+		}
+		starts[at] = true
+	}
 	for _, d := range file.Imports {
-		starts[d.Span.Start.Offset] = true
+		begin(d.Span)
 	}
 	for _, d := range file.DataTypes {
-		starts[d.Span.Start.Offset] = true
+		begin(d.Span)
 	}
 	for _, t := range file.Types {
-		starts[t.Span.Start.Offset] = true
+		begin(t.Span)
 		for _, p := range t.Properties {
-			starts[p.Span.Start.Offset] = true
+			begin(p.Span)
 		}
 		for _, r := range t.Relations {
-			starts[r.Span.Start.Offset] = true
+			begin(r.Span)
 			for _, p := range r.Properties {
-				starts[p.Span.Start.Offset] = true
+				begin(p.Span)
 			}
 		}
 		for _, inv := range t.Invariants {
-			starts[inv.Span.Start.Offset] = true
+			begin(inv.Span)
 		}
 		for _, a := range t.Annotations {
-			starts[a.Span.Start.Offset] = true
+			begin(a.Span)
 		}
 	}
 	return starts
@@ -350,11 +357,7 @@ func extendsKeywords(file *parse.File, tokens []parse.Token) map[int]bool {
 func typeHeadWords(file *parse.File, tokens []parse.Token) map[int]bool {
 	out := map[int]bool{}
 	for _, t := range file.Types {
-		first, ok := firstCodeToken(tokens, t.Span.Start.Offset)
-		if !ok {
-			continue
-		}
-		i, _ := slices.BinarySearchFunc(tokens, first, func(tok parse.Token, at int) int { return cmp.Compare(tok.Start, at) })
+		i, _ := slices.BinarySearchFunc(tokens, t.Span.Start.Offset, func(tok parse.Token, at int) int { return cmp.Compare(tok.Start, at) })
 		for i++; i < len(tokens) && tokens[i].Start <= t.NameSpan.Start.Offset; i++ {
 			if k := tokens[i].Kind; k != kindWS && !isCommentToken(k) {
 				out[tokens[i].Start] = true

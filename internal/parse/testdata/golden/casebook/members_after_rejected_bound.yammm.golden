@@ -28,20 +28,6 @@
           }
         },
         {
-          "name": "n",
-          "constraint": {
-            "kind": "Integer",
-            "span": {
-              "s": 52,
-              "e": 59
-            }
-          },
-          "span": {
-            "s": 50,
-            "e": 59
-          }
-        },
-        {
           "name": "zz",
           "constraint": {
             "kind": "String",
@@ -80,10 +66,10 @@
     {
       "code": "E_SYNTAX",
       "severity": "error",
-      "msg": "unexpected token \"[\" in a type body",
+      "msg": "unexpected token \"1.5\" in a type body",
       "span": {
-        "s": 59,
-        "e": 60
+        "s": 60,
+        "e": 63
       },
       "line": 5,
       "end_line": 5

@@ -759,7 +759,9 @@ func (c *completer) walkCallParts(children []expr.Expression, sc *staticScope, o
 }
 
 // typeProperty resolves a bare name: a member of the owner, else a lambda
-// variable named without its sigil, as the evaluator's scope resolves it.
+// variable named without its sigil, as the evaluator's scope resolves it. A
+// name neither declares is silent on a type that lost a member to a syntax
+// error, since the lost member may be the one it names.
 func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	// A variable of exactly this name shadows a same-named member, as the
@@ -770,7 +772,7 @@ func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) {
+	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
 		return unknownType
 	}
 	c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
@@ -795,7 +797,8 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 // typeVariable resolves a lambda parameter, a member of the owner, or a
 // numeric variable, in the evaluator's order. self is an ordinary bound
 // variable, so a parameter of that name shadows it by binding order alone. Any
-// other name names nothing the author declared, so it is refused here.
+// other name names nothing the author declared, so it is refused here, save on
+// an owner that lost a member to a syntax error, as in [completer.typeProperty].
 func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	if t, found := sc.lookupVar(name); found {
@@ -804,7 +807,7 @@ func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) {
+	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
 		return unknownType
 	}
 	if isNumericVar(name) {
@@ -858,20 +861,23 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 // typeInstanceMember resolves name on every type the receiver may be: the
 // member is the join of what each declares, and an alternative that lacks it
 // is the unknown-property error, since the evaluator reads nil there on the
-// input that selects it. A type whose supertype chain has an unresolved link
-// has an incomplete member set, so nothing is claimed; the link's root
-// cause is already reported.
+// input that selects it. A type whose member set is incomplete, since its
+// supertype chain has an unresolved link or it lost a member to a syntax error,
+// is not judged for lacking name, and the member is then unknown; the root
+// cause is already reported. Every other type is judged.
 func (c *completer) typeInstanceMember(recv staticType, name string, owner Type, inv Invariant) staticType {
-	if slices.ContainsFunc(recv.typs, c.hasUnresolvedSupertype) {
-		return unknownType
-	}
 	member := nilType
 	declared := make([]staticType, 0, len(recv.typs))
+	incomplete := false
 	for _, ty := range recv.typs {
 		t, found := c.membersOf(ty)[name]
 		if !found {
 			if c.relationMiscased(owner, ty, name, inv) {
 				return unknownType
+			}
+			if c.hasUnresolvedSupertype(ty) || c.lostAMember(ty) {
+				incomplete = true
+				continue
 			}
 			if len(recv.typs) == 1 {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
@@ -896,6 +902,9 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 				return unknownType
 			}
 		}
+	}
+	if incomplete {
+		return unknownType
 	}
 	return member
 }

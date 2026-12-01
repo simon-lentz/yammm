@@ -420,8 +420,8 @@ func (c *completer) validateAssociationTargets() {
 // resolveRelationTargets binds every own relation to its target's identity
 // (phase 3c). A target that does not exist is reported here once; a target
 // behind an import the loader could not resolve, or one whose type declaration
-// is displaced, is deferred, since the import failure or the duplicate already
-// carries the root cause.
+// names an invalid name, is deferred, since the import failure, the duplicate
+// or the lost declaration already carries the root cause.
 func (c *completer) resolveRelationTargets() {
 	for _, t := range c.schema.types {
 		for r := range t.Associations() {

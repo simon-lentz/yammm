@@ -198,7 +198,7 @@ func recordLines(text string) []line {
 		lexes[i] = newLexical()
 	}
 	ranges := invariantExpressionRanges(file)
-	members := memberStarts(file, tokens)
+	members := memberStarts(file)
 	enums := enumStarts(file)
 	parents := extendsKeywords(file, tokens)
 	first := 0
@@ -287,15 +287,13 @@ func markToken(lexes []lexical, starts []int, raw []string, first, start, end in
 }
 
 // memberStarts returns each declaration the tree holds, with the source's
-// offsets, keyed by the source offset of its first token after its doc
-// comment. A property's own annotations trail it, so none of them begins a
+// offsets, keyed by the source offset of its first token, where its span
+// starts. A property's own annotations trail it, so none of them begins a
 // declaration.
-func memberStarts(file *parse.File, tokens []parse.Token) map[int]member {
+func memberStarts(file *parse.File) map[int]member {
 	out := map[int]member{}
 	add := func(span location.Span, m member) {
-		if at, ok := firstCodeToken(tokens, span.Start.Offset); ok {
-			out[at] = m
-		}
+		out[span.Start.Offset] = m
 	}
 	for _, d := range file.DataTypes {
 		add(d.Span, member{kind: memberAlias})
@@ -343,17 +341,19 @@ func enumStarts(file *parse.File) map[int]bool {
 	return out
 }
 
-// firstCodeToken returns the offset of the first token at or after off that
-// is neither white space nor a comment: a declaration's span starts at its doc
-// comment when it has one.
-func firstCodeToken(tokens []parse.Token, off int) (int, bool) {
+// docStart returns the offset of the doc comment of the declaration whose
+// first token starts at off: the block comment directly before it, past white
+// space and line comments, which the parser attached to it.
+func docStart(tokens []parse.Token, off int) (int, bool) {
 	i, _ := slices.BinarySearchFunc(tokens, off, func(t parse.Token, off int) int { return t.Start - off })
-	for ; i < len(tokens); i++ {
+	for i--; i >= 0; i-- {
 		switch tokens[i].Kind {
-		case kindWS, kindSLComment, kindDocComment:
+		case kindWS, kindSLComment:
 			continue
+		case kindDocComment:
+			return tokens[i].Start, true
 		}
-		return tokens[i].Start, true
+		return 0, false
 	}
 	return 0, false
 }

@@ -181,7 +181,7 @@
           "has_parens": true,
           "doc": "composite lookup",
           "span": {
-            "s": 214,
+            "s": 237,
             "e": 265
           }
         },

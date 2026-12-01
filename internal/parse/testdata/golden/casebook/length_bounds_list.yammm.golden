@@ -26,27 +26,6 @@
             "s": 31,
             "e": 48
           }
-        },
-        {
-          "name": "l",
-          "constraint": {
-            "kind": "List",
-            "elem": {
-              "kind": "String",
-              "span": {
-                "s": 57,
-                "e": 63
-              }
-            },
-            "span": {
-              "s": 52,
-              "e": 64
-            }
-          },
-          "span": {
-            "s": 50,
-            "e": 64
-          }
         }
       ],
       "span": {
@@ -59,10 +38,10 @@
     {
       "code": "E_SYNTAX",
       "severity": "error",
-      "msg": "unexpected token \"[\" in a type body",
+      "msg": "unexpected token \"-\" in a type body",
       "span": {
-        "s": 64,
-        "e": 65
+        "s": 65,
+        "e": 66
       },
       "line": 5,
       "end_line": 5

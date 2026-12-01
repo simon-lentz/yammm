@@ -43,8 +43,7 @@ type lcWordNode struct {
 type schemaHeadNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string `parser:"@DOC_COMMENT?"`
-	Name   strTok  `parser:"'schema' @@"`
+	Name   strTok `parser:"'schema' @@"`
 }
 
 type importNode struct {
@@ -66,7 +65,6 @@ type anyNameNode struct {
 type dtDeclNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string     `parser:"@DOC_COMMENT?"`
 	Name   ucWordNode  `parser:"'type' (?! 'Integer' | 'Float' | 'Boolean' | 'String' | 'Enum' | 'Pattern' | 'Timestamp' | 'Date' | 'UUID' | 'Vector' | 'List') @@"`
 	C      builtinNode `parser:"'=' @@"`
 }
@@ -74,7 +72,6 @@ type dtDeclNode struct {
 type typeHeadNode struct {
 	Pos      lexer.Position
 	EndPos   lexer.Position
-	Doc      *string      `parser:"@DOC_COMMENT?"`
 	Abstract bool         `parser:"( @'abstract'"`
 	Part     bool         `parser:"| @'part' )?"`
 	Name     ucWordNode   `parser:"'type' (?! 'Integer' | 'Float' | 'Boolean' | 'String' | 'Enum' | 'Pattern' | 'Timestamp' | 'Date' | 'UUID' | 'Vector' | 'List') @@"`
@@ -94,8 +91,7 @@ type typeRefNode struct {
 }
 
 // memberNode is one type-body member. Alternatives are tried in order with
-// backtracking, so the shared optional DOC_COMMENT prefix disambiguates one
-// token later.
+// backtracking.
 type memberNode struct {
 	Inv   *invNode     `parser:"  @@"`
 	TAnn  *typeAnnNode `parser:"| @@"`
@@ -110,7 +106,6 @@ type memberNode struct {
 type assocNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string      `parser:"@DOC_COMMENT?"`
 	Name   anyNameNode  `parser:"'-->' @@"`
 	Mult   *multNode    `parser:"@@?"`
 	Target typeRefNode  `parser:"@@"`
@@ -120,7 +115,6 @@ type assocNode struct {
 type compNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string     `parser:"@DOC_COMMENT?"`
 	Name   anyNameNode `parser:"'*->' @@"`
 	Mult   *multNode   `parser:"@@?"`
 	Target typeRefNode `parser:"@@"`
@@ -148,7 +142,6 @@ type relBodyNode struct {
 type relPropNode struct {
 	Pos      lexer.Position
 	EndPos   lexer.Position
-	Doc      *string        `parser:"@DOC_COMMENT?"`
 	Name     lcWordNode     `parser:"(?! 'as' | 'part' | 'in' | 'nil' | 'true' | 'false') @@"`
 	Type     constraintNode `parser:"@@"`
 	Required bool           `parser:"( @'required' (?! UC_WORD | LC_WORD '.') )?"`
@@ -157,7 +150,6 @@ type relPropNode struct {
 type invNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string     `parser:"@DOC_COMMENT?"`
 	Msg    strTok      `parser:"'!' @@"`
 	Expr   exprCapture `parser:"@@"`
 }
@@ -165,7 +157,6 @@ type invNode struct {
 type typeAnnNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
-	Doc    *string    `parser:"@DOC_COMMENT?"`
 	Name   lcWordNode `parser:"'@@' (?! 'as' | 'part' | 'in' | 'nil' | 'true' | 'false') @@"`
 	Args   *argsNode  `parser:"@@?"`
 }
@@ -176,7 +167,6 @@ type typeAnnNode struct {
 type propNode struct {
 	Pos      lexer.Position
 	EndPos   lexer.Position
-	Doc      *string        `parser:"@DOC_COMMENT?"`
 	Name     lcWordNode     `parser:"(?! 'as' | 'part' | 'in' | 'nil' | 'true' | 'false') @@"`
 	Type     constraintNode `parser:"@@"`
 	Primary  bool           `parser:"( @'primary' (?! UC_WORD | LC_WORD '.')"`
@@ -429,8 +419,10 @@ func mustParsers() *parsers {
 // elidedTokens names the kinds the grammar never sees. Both the Elide option
 // and the token types Parse hands participle are derived from this one list,
 // because participle reads its elide set off the PeekingLexer the caller
-// built — so a second hand-kept copy would silently be the live one.
-var elidedTokens = []string{"WS", "SL_COMMENT"}
+// built — so a second hand-kept copy would silently be the live one. A block
+// comment is among them: the builder attaches it by position to the
+// declaration it stands directly before.
+var elidedTokens = []string{"WS", "SL_COMMENT", "DOC_COMMENT"}
 
 func buildParsers() {
 	def, err := definition()

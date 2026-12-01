@@ -156,9 +156,9 @@ func (c *completer) completeTypes() {
 		linearize = func(ref TypeRef) {
 			resolved := c.resolveTypeRef(ref)
 			if resolved.IsZero() {
-				// Defer a displaced local name, and a qualified ref when its
+				// Defer an invalid local name, and a qualified ref when its
 				// qualifier names an import the loader saw but could not resolve:
-				// the duplicate or the import failure already carries the
+				// the refused declaration or the import failure already carries the
 				// root-cause diagnostic, and blaming every reference to it would
 				// bury it in noise. With a resolved
 				// import, a qualified supertype that still does not resolve is a genuine error (an undefined alias, or a type absent
@@ -367,9 +367,11 @@ type annotationSource struct {
 //     narrows every other. With none, the load fails.
 //
 // The verdict does not depend on the order of an extends clause. A failure
-// draws one E_PROPERTY_CONFLICT per type and property, unless a declaration of
-// that name has a type that is not known ([typeUnknown]): its cause is already
-// reported, and a known type there could make the declarations agree.
+// draws one E_PROPERTY_CONFLICT per type and property. The report is withheld
+// when a declaration of the name has a type that is not known ([typeUnknown]),
+// or when the declarations that do not agree could once an argument the parser
+// refused is restored: the cause is already reported, and the source could make
+// them agree.
 //
 // Declarations that narrow each other are equal, and the merged view holds the
 // one the first of direct supertypes holds, so a re-declaration stands in place
@@ -378,7 +380,8 @@ type annotationSource struct {
 // declaration in linearization order; key order, generated field order and
 // documentation order read it. Where no declaration is the property, the place
 // holds the first of unknown type, so the rules that read the merged view defer
-// to its reported cause, or else the first. The rule decides STRUCTURE only:
+// to its reported cause, or else the first whose argument was refused when its
+// conflict is withheld, or else the first. The rule decides STRUCTURE only:
 // [completer.resolveInheritedAnnotations] settles annotations.
 func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Property {
 	result := slices.Collect(t.Properties())
@@ -412,7 +415,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			unknown = unknown || typeUnknown(p)
 			var wider []Property
 			for _, d := range decls {
-				if !narrows(p, d) {
+				if !narrows(p, d) && !c.couldNarrow(p, d) {
 					wider = append(wider, d)
 				}
 			}
@@ -443,6 +446,19 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			result[i] = decls[slices.IndexFunc(decls, typeUnknown)]
 			continue
 		}
+		if refused := slices.IndexFunc(decls, c.argumentRefused); refused >= 0 && c.couldAgree(decls) {
+			// Each pair holding a definition the parser refused an argument of
+			// is withheld; the pairs of the others are judged.
+			apart = -1
+			if known := slices.DeleteFunc(slices.Clone(decls), c.argumentRefused); len(known) > 0 {
+				d = minimal(known)
+				apart = slices.IndexFunc(decls, func(e Property) bool { return !c.argumentRefused(e) && !narrows(d, e) })
+			}
+			if apart < 0 {
+				result[i] = decls[refused]
+				continue
+			}
+		}
 		related := make([]diag.RelatedInfo, len(decls))
 		for j, e := range decls {
 			related[j] = diag.RelatedInfo{Span: e.Span(), Message: "definition declared here"}
@@ -462,6 +478,104 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		}
 	}
 	return result
+}
+
+// argumentRefused reports whether p's constraint lost an argument the parser
+// refused, in p's own declaration or in a local datatype it names, at any depth
+// of List and alias. An imported datatype is never refused: a schema that
+// refused one did not load.
+func (c *completer) argumentRefused(p Property) bool {
+	if c.refusedProperties[p.Origin()] {
+		return true
+	}
+	seen := map[string]bool{}
+	con := p.Constraint()
+	for con != nil {
+		switch k := con.(type) {
+		case ListConstraint:
+			con = k.Element()
+		case AliasConstraint:
+			qualifier, name, _ := referenceParts(k.DataTypeName())
+			if qualifier != "" || seen[name] {
+				return false
+			}
+			if c.refusedDataTypes[name] {
+				return true
+			}
+			seen[name] = true
+			con = k.Resolved()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// couldNarrow reports whether a could narrow b once the arguments the parser
+// refused are restored: one of them lost an argument, and they agree in every
+// part no argument decides. Its verdict is withheld, since the source's
+// arguments are unknown; [mergeProperties] reports the conflicts no argument
+// could resolve.
+func (c *completer) couldNarrow(a, b Property) bool {
+	return (c.argumentRefused(a) || c.argumentRefused(b)) &&
+		a.IsPrimaryKey() == b.IsPrimaryKey() && (b.IsOptional() || !a.IsOptional()) &&
+		sameShape(a.Constraint(), b.Constraint())
+}
+
+// couldAgree reports whether declarations of one property, one of which lost
+// an argument the parser refused, could narrow one another once the arguments
+// are restored: each pair has one key status and one shape.
+func (c *completer) couldAgree(decls []Property) bool {
+	for _, d := range decls[1:] {
+		if d.IsPrimaryKey() != decls[0].IsPrimaryKey() || !sameShape(d.Constraint(), decls[0].Constraint()) {
+			return false
+		}
+	}
+	return true
+}
+
+// couldEqual reports whether two relations of one field could be equal once
+// the arguments the parser refused are restored: they differ only in edge
+// properties that one of each pair could narrow to the other.
+func (c *completer) couldEqual(a, b Relation) bool {
+	if a.equal(b) || a.Name() != b.Name() || a.Kind() != b.Kind() || a.TargetID().IsZero() ||
+		a.TargetID() != b.TargetID() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
+		return false
+	}
+	own := map[string]Property{}
+	for p := range a.Properties() {
+		own[p.Name()] = p
+	}
+	refused, n := false, 0
+	for q := range b.Properties() {
+		n++
+		p, ok := own[q.Name()]
+		switch {
+		case !ok:
+			return false
+		case p.equal(q):
+		case p.IsOptional() == q.IsOptional() && c.couldNarrow(p, q):
+			refused = true
+		default:
+			return false
+		}
+	}
+	return refused && n == len(own)
+}
+
+// sameShape reports whether two constraints have one kind once aliases are
+// resolved, and, for two Lists, elements of one shape.
+func sameShape(a, b Constraint) bool {
+	a, b = ResolveAlias(a), ResolveAlias(b)
+	if a == nil || b == nil || a.Kind() != b.Kind() {
+		return false
+	}
+	la, aList := a.(ListConstraint)
+	lb, bList := b.(ListConstraint)
+	if aList && bList {
+		return sameShape(la.Element(), lb.Element())
+	}
+	return true
 }
 
 // narrows reports whether declaration a narrows declaration b: the two are
@@ -1167,12 +1281,32 @@ func relationUnknown(r Relation) bool {
 // Similar to mergeProperties but for relations of a specific kind.
 // An inherited relation that conflicts with an existing relation (own or
 // from another ancestor) draws E_RELATION_COLLISION, unless a definition of
-// the relation is not known ([relationUnknown]).
+// the relation is not known ([relationUnknown]). Definitions that hold an edge
+// property whose argument the parser refused are judged by
+// [completer.refusedClashes].
 func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind RelationKind) []Relation {
 	result := own
 	seen := make(map[string]Relation)
+	// defs holds each field's definitions in arrival order, and fields the
+	// order the fields first arrived in.
+	defs := make(map[string][]Relation)
+	var fields []string
+	add := func(r Relation) {
+		f := r.FieldName()
+		if _, ok := defs[f]; !ok {
+			fields = append(fields, f)
+		}
+		defs[f] = appendUniqueRelation(defs[f], r)
+	}
 	for _, r := range result {
-		seen[r.FieldName()] = r
+		f := r.FieldName()
+		seen[f] = r
+		if _, ok := defs[f]; !ok {
+			fields = append(fields, f)
+		}
+		// Two own relations under one field are judged where they are
+		// declared, so the merge judges only the one seen keeps.
+		defs[f] = []Relation{r}
 	}
 
 	// One collision is one diagnostic per affected type. Ancestors that merely
@@ -1203,9 +1337,10 @@ func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind
 		}
 
 		for _, r := range inherited {
+			add(r)
 			if existing, ok := seen[r.FieldName()]; ok {
-				// The cause of a relation that is not known is already reported,
-				// and no definition can be judged against it.
+				// The cause of a relation that is not known is already
+				// reported, and no definition can be judged against it.
 				if relationUnknown(existing) || relationUnknown(r) {
 					if unjudged == nil {
 						unjudged = make(map[string]bool)
@@ -1241,27 +1376,122 @@ func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind
 	// first detected. Collapsing identical rivals into one report is only safe
 	// because the report points at all of them; naming just the first would
 	// leave the user to fix what they were shown and meet the rest on reload.
+	refused := func(f string) bool { return slices.ContainsFunc(defs[f], c.relationRefused) }
 	for _, cl := range collisions {
-		if unjudged[cl.survivor.FieldName()] {
+		if f := cl.survivor.FieldName(); !unjudged[f] && !refused(f) {
+			c.reportClash(t, cl, true)
+		}
+	}
+	for _, f := range fields {
+		if unjudged[f] || !refused(f) {
 			continue
 		}
-		related := make([]diag.RelatedInfo, 0, len(cl.rivals)+1)
-		related = append(related, diag.RelatedInfo{
-			Span:    cl.survivor.Span(),
-			Message: "surviving definition declared here",
-		})
-		for _, rival := range cl.rivals {
-			related = append(related, diag.RelatedInfo{
-				Span:    rival.Span(),
-				Message: "conflicting definition declared here",
-			})
+		for _, cl := range c.refusedClashes(defs[f]) {
+			c.reportClash(t, cl, cl.survivor == defs[f][0])
 		}
-		c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, related,
-			"type %q inherits conflicting definitions of relation %q from %s and %s",
-			t.Name(), cl.survivor.Name(), cl.survivor.Owner(), cl.rivals[0].Owner())
 	}
 
 	return result
+}
+
+// reportClash reports one collision on t. survives says whether cl.survivor is
+// the definition the merge kept.
+func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
+	related := make([]diag.RelatedInfo, 0, len(cl.rivals)+1)
+	label := "definition declared here"
+	if survives {
+		label = "surviving definition declared here"
+	}
+	related = append(related, diag.RelatedInfo{Span: cl.survivor.Span(), Message: label})
+	for _, rival := range cl.rivals {
+		related = append(related, diag.RelatedInfo{
+			Span:    rival.Span(),
+			Message: "conflicting definition declared here",
+		})
+	}
+	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, related,
+		"type %q inherits conflicting definitions of relation %q from %s and %s",
+		t.Name(), cl.survivor.Name(), cl.survivor.Owner(), cl.rivals[0].Owner())
+}
+
+// refusedClashes judges the definitions of one field, one of which holds an
+// edge property whose argument the parser refused, pair by pair: two that
+// could be equal once the arguments are restored draw nothing. Each collision
+// is against the first definition that holds no such property, or, when each
+// holds one, the first declared. Rivals that hold none group by
+// [Relation.equal]; a rival that holds one joins each group it could equal, or
+// else groups with its like in declaration order, so the number of collisions
+// does not depend on the order of the extends clause.
+func (c *completer) refusedClashes(defs []Relation) []*relationClash {
+	alike := func(a, b Relation) bool { return a.equal(b) || c.couldEqual(a, b) }
+	byDeclaration := func(a, b Relation) int { return a.Span().Compare(b.Span()) }
+	var ref Relation
+	if i := slices.IndexFunc(defs, func(r Relation) bool { return !c.relationRefused(r) }); i >= 0 {
+		ref = defs[i]
+	} else {
+		ref = slices.MinFunc(defs, byDeclaration)
+	}
+	var clashes []*relationClash
+	var refusedRivals []Relation
+	for _, r := range defs {
+		switch {
+		case alike(ref, r):
+		case c.relationRefused(r):
+			refusedRivals = append(refusedRivals, r)
+		default:
+			if k := slices.IndexFunc(clashes, func(cl *relationClash) bool { return cl.rivals[0].equal(r) }); k >= 0 {
+				clashes[k].rivals = append(clashes[k].rivals, r)
+				continue
+			}
+			clashes = append(clashes, &relationClash{survivor: ref, rivals: []Relation{r}})
+		}
+	}
+	// could-equal is not transitive, so a refused rival's place is fixed by
+	// what it could equal and by declaration order, never by arrival order.
+	slices.SortFunc(refusedRivals, byDeclaration)
+	known := len(clashes)
+	for _, r := range refusedRivals {
+		joined := false
+		for _, cl := range clashes[:known] {
+			if alike(cl.rivals[0], r) {
+				cl.rivals = append(cl.rivals, r)
+				joined = true
+			}
+		}
+		if joined {
+			continue
+		}
+		if k := slices.IndexFunc(clashes[known:], func(cl *relationClash) bool { return alike(cl.rivals[0], r) }); k >= 0 {
+			clashes[known+k].rivals = append(clashes[known+k].rivals, r)
+			continue
+		}
+		clashes = append(clashes, &relationClash{survivor: ref, rivals: []Relation{r}})
+	}
+	if len(clashes) > 0 {
+		return clashes
+	}
+	// Every definition could equal ref, which holds a refused argument too; two
+	// of the others may still differ where no refused argument decides.
+	declared := slices.SortedFunc(slices.Values(defs), byDeclaration)
+	for i, a := range declared {
+		for _, b := range declared[i+1:] {
+			if !alike(a, b) {
+				return []*relationClash{{survivor: a, rivals: []Relation{b}}}
+			}
+		}
+	}
+	return nil
+}
+
+// relationRefused reports whether an edge property of r lost an argument the
+// parser refused.
+func (c *completer) relationRefused(r Relation) bool {
+	for p := range r.Properties() {
+		if c.argumentRefused(p) {
+			return true
+		}
+	}
+	return false
 }
 
 // relationClash is one recorded relation collision: the relation that survived

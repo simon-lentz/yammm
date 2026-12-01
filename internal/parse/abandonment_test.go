@@ -12,8 +12,9 @@ import (
 // These rows record what nine sites do today, so a replacement is scored against
 // a measured bar rather than a remembered one. They are neither a survey of the
 // grammar nor a statement of the rule that decides which construct survives.
-// Every row draws exactly one diagnostic; the duplicates two of them once
-// recorded went with the recovery predicate's repair.
+// Every row draws exactly one diagnostic. A member whose own optional part
+// began and did not parse is refused at the token that part failed on, so no
+// member is built without a bound list or an edge body its author wrote.
 var abandonedGroups = []struct {
 	name   string
 	src    string
@@ -25,26 +26,24 @@ var abandonedGroups = []struct {
 	{
 		name:   "length bounds on String",
 		src:    "schema \"s\"\ntype T {\n\ts String[-1, 2]\n}\n",
-		want:   `unexpected token "[" in a type body`,
-		anchor: "[",
+		want:   `unexpected token "-" in a type body`,
+		anchor: "-",
 		types:  1,
 		count:  1,
 	},
 	{
 		name:   "length bounds on List",
 		src:    "schema \"s\"\ntype T {\n\tl List<String>[-1, 2]\n}\n",
-		want:   `unexpected token "[" in a type body`,
-		anchor: "[",
+		want:   `unexpected token "-" in a type body`,
+		anchor: "-",
 		types:  1,
 		count:  1,
 	},
 	{
-		// The second diagnostic lands on the ',' inside the member recovery
-		// just left. Recorded, not endorsed: it is one defect reported twice.
 		name:   "numeric bounds",
 		src:    "schema \"s\"\ntype T {\n\tn Integer[abc, 2]\n}\n",
-		want:   `unexpected token "[" in a type body`,
-		anchor: "[",
+		want:   `unexpected token "abc" in a type body`,
+		anchor: "abc",
 		types:  1,
 		count:  1,
 	},
@@ -67,8 +66,8 @@ var abandonedGroups = []struct {
 	{
 		name:   "relation body",
 		src:    "schema \"s\"\ntype T {\n\t--> R B { nil String }\n}\n",
-		want:   `unexpected token "{" in a type body`,
-		anchor: "{",
+		want:   `unexpected token "nil" in a type body`,
+		anchor: "nil",
 		types:  1,
 		count:  1,
 	},

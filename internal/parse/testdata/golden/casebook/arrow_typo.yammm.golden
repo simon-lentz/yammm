@@ -26,6 +26,23 @@
             "s": 31,
             "e": 48
           }
+        },
+        {
+          "name": "owner",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Beta"
+            ],
+            "span": {
+              "s": 59,
+              "e": 63
+            }
+          },
+          "span": {
+            "s": 53,
+            "e": 63
+          }
         }
       ],
       "span": {

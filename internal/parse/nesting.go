@@ -33,7 +33,7 @@ func checkListLevel(lx *lexer.PeekingLexer, tok tokenTypes) (listLevel, error) {
 	level, opened := 0, false
 	for _, t := range slices.Backward(lx.Range(0, lx.RawCursor())) {
 		switch {
-		case t.Type == tok.ws || t.Type == tok.slComment:
+		case tok.trivia(&t):
 			continue
 		case !opened && t.Value == "<":
 			opened = true
@@ -68,7 +68,7 @@ func (b *builder) firstDeepList(from, to int) *lexer.Token {
 		switch {
 		case t.EOF() || t.Pos.Offset >= to:
 			return nil
-		case t.Type == tok.ws || t.Type == tok.slComment:
+		case tok.trivia(t):
 		case opened && tok.isList(t):
 			if level++; level > MaxNesting {
 				return t

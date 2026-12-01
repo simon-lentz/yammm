@@ -97,13 +97,12 @@ func TestLoad_ASkipThatHoldsNoMemberLeavesTheKeyJudged(t *testing.T) {
 	}
 }
 
-// A parenthesis left open where parsing resumes may have swallowed a member its
-// author wrote, so the type is not blamed for its key, though a later skip
-// closes it.
+// A parenthesis that never closes may have swallowed a member its author wrote,
+// so the type is not blamed for its key.
 func TestLoad_AMemberSwallowedByAnOpenParenthesisIsNotBlamedForTheKey(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{
-		"name String @index(1 id String primary", "name String @index(1 id Strin\n\tage Integer\n\t)",
+		"name String @index(1 id String primary", "name String @index(1 id Strin\n\tage Integer",
 	} {
 		t.Run(body, func(t *testing.T) {
 			t.Parallel()
@@ -118,16 +117,15 @@ func TestLoad_AMemberSwallowedByAnOpenParenthesisIsNotBlamedForTheKey(t *testing
 	}
 }
 
-// The grammar reads an annotation's name past spaces and line comments, so a
-// name written apart from its "@" is no member either, after a relation where
-// no annotation parses. A doc comment ends the annotation, as the grammar
-// reads it, so the word after one may be a member.
+// The grammar reads an annotation's name past spaces and comments, so a name
+// written apart from its "@" is no member either, after a relation where no
+// annotation parses.
 func TestLoad_AnAnnotationNameApartFromItsAtSignLosesNoMember(t *testing.T) {
 	t.Parallel()
 	for stray, lost := range map[string]bool{
 		"@ unique": false, "@\n\tunique": false, "@ // c\n\tunique": false, "@ unique(1 2)": false,
 		"@\tunique(1)": false, "@ Primary": false, "@ unique ( name String )": false, "@unique": false,
-		"@/* d */unique": true, "@-->": true,
+		"@/* d */unique": false, "@-->": true,
 	} {
 		t.Run(stray, func(t *testing.T) {
 			t.Parallel()
@@ -147,12 +145,13 @@ func TestLoad_AnAnnotationNameApartFromItsAtSignLosesNoMember(t *testing.T) {
 	}
 }
 
-// A member start inside parentheses that close holds no member, though an
-// outer parenthesis stays open where the body ends.
+// A member start inside parentheses that close holds no member, across lines
+// too, though an outer parenthesis stays open where the body ends.
 func TestLoad_AMemberInsideClosedParenthesesWithinAnOpenOneIsNoMember(t *testing.T) {
 	t.Parallel()
 	for body, lost := range map[string]bool{
-		"name String @index( ( name2 )": false, "name String @index( ( name2 ) id String primary": true,
+		"name String @index(1 id Strin\n\tage Integer\n\t)": false,
+		"name String @index( ( name2 )":                     false, "name String @index( ( name2 ) id String primary": true,
 		"name String @index( id String primary ( name2 )": true,
 	} {
 		t.Run(body, func(t *testing.T) {

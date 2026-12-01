@@ -20,6 +20,7 @@ type model struct {
 	DataTypes     []*dataTypeDecl
 	Documentation string
 	Span          location.Span
+	Lost          []parse.LostDecl // the declarations that did not parse after their name
 }
 
 // importDecl represents an import statement in a schema file.
@@ -96,7 +97,7 @@ type typeDecl struct {
 	Annotations   []*annotationDecl // Type-level @@name(args) members
 	IsPart        bool
 	IsAbstract    bool
-	LostMember    bool // a member of the body did not parse
+	LostMember    bool // the body may lack a member its author wrote
 	Documentation string
 	Span          location.Span // Span of the entire type declaration
 }
@@ -107,6 +108,9 @@ type dataTypeDecl struct {
 	Constraint    Constraint // Typed constraint (not []string)
 	Documentation string
 	Span          location.Span
+	// ArgumentRefused reports that the parser refused an argument the
+	// constraint's source wrote, so Constraint holds less than the source.
+	ArgumentRefused bool
 }
 
 // propertyDecl mirrors the parsed property syntax before semantic validation.
@@ -119,6 +123,9 @@ type propertyDecl struct {
 	Documentation string
 	Annotations   []*annotationDecl // Property-trailing @name(args) decorators
 	Span          location.Span
+	// ArgumentRefused is [dataTypeDecl.ArgumentRefused] for the property's
+	// constraint.
+	ArgumentRefused bool
 }
 
 // relationDecl captures association and composition declarations. Associations

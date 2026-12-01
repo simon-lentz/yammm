@@ -7,9 +7,9 @@ import (
 
 // TestMarshal_InvariantFenceShowsTheDeclarationAsWritten pins the declaration
 // source an invariant's fence holds. A lone CR or a CR LF in it is the line end
-// it is in the source. A comment the span starts with is the declaration's doc
-// comment, stripped whether it says anything or not. A continuation line keeps
-// its indent beyond the declaration's own.
+// it is in the source. The span starts at the "!", so a doc comment, whatever
+// it says, is not in the fence. A continuation line keeps its indent beyond the
+// declaration's own.
 func TestMarshal_InvariantFenceShowsTheDeclarationAsWritten(t *testing.T) {
 	t.Parallel()
 

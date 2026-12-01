@@ -767,35 +767,14 @@ func (g *generator) writeInvariantList(t schema.Type, invs []schema.Invariant) {
 	}
 }
 
-// invariantSource extracts the invariant's declaration text from its source.
-// The comments the span starts with — the doc comment, which renders separately,
-// and any other before the "!" — are stripped, whatever they hold, so the fence
-// starts at the declaration.
+// invariantSource extracts the invariant's declaration text from its source:
+// its span, which starts at the "!" and leaves out the doc comment, which
+// renders separately.
 func (g *generator) invariantSource(inv schema.Invariant) string {
 	span := inv.Span()
 	content := g.sourceContent(span.Source)
-	end := span.End.Offset
-	text := withoutLeadingComments(string(content[span.Start.Offset:end]))
-	at := end - len(text)
-	return dedent(lfLineEndings(text), lineIndent(content, at))
-}
-
-// withoutLeadingComments returns text from its first character that is neither
-// white space nor inside a comment. text ends at a declaration's last token, so
-// every comment in it ends.
-func withoutLeadingComments(text string) string {
-	for {
-		text = strings.TrimLeft(text, " \t\r\n")
-		if rest, ok := strings.CutPrefix(text, "/*"); ok {
-			_, text, _ = strings.Cut(rest, "*/")
-			continue
-		}
-		if rest, ok := strings.CutPrefix(text, "//"); ok {
-			text = rest[strings.IndexAny(rest, "\r\n"):]
-			continue
-		}
-		return text
-	}
+	text := string(content[span.Start.Offset:span.End.Offset])
+	return dedent(lfLineEndings(text), lineIndent(content, span.Start.Offset))
 }
 
 // lineIndent returns the source line holding pos up to pos, with every

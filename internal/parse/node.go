@@ -47,6 +47,18 @@ type File struct {
 	Imports   []*Import
 	DataTypes []*DataTypeDecl
 	Types     []*TypeDecl
+
+	// Lost holds, in source order, each type or datatype declaration that did
+	// not parse after its name. The name is declared: a reference to it is no
+	// unknown name, and another declaration of it is a duplicate.
+	Lost []LostDecl
+}
+
+// LostDecl is a type or datatype declaration that did not parse after its name.
+type LostDecl struct {
+	Name     string
+	DataType bool          // an "=" follows the name
+	Span     location.Span // its words up to and including the name
 }
 
 // Import is one import declaration. Alias holds only an alias the source wrote
@@ -90,8 +102,9 @@ type TypeDecl struct {
 	Annotations []*Annotation // the type-level '@@' members
 
 	// LostMember reports that the body may lack a member its author wrote: it
-	// ends at end of input, or text recovery skipped holds, outside parentheses
-	// that close, a token that can begin a member or an upper-case word.
+	// ends without its "}", at end of input or at a declaration, or text
+	// recovery skipped holds, outside parentheses that close, a token that can
+	// begin a member or an upper-case word.
 	LostMember bool
 
 	Doc  string
@@ -298,6 +311,12 @@ type Constraint struct {
 	EnumLits   []Literal
 	PatternLit *Literal // Pattern only
 	DimsLit    *IntLit
+
+	// Invalid reports that the parser refused an argument the source wrote: a
+	// bound that does not parse or overflows, an enum value or a pattern. The
+	// constraint keeps the source's kind but not its arguments, so a rule that
+	// compares arguments does not judge it. An inverted bound is kept as written.
+	Invalid bool
 
 	// Values, absent when the source omitted the bound or it did not parse.
 	IntMin, IntMax     *int64
