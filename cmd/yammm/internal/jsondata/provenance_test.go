@@ -3,6 +3,7 @@ package jsondata
 import (
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
@@ -171,12 +172,12 @@ func TestParse_DiagnosticCodesAreStable(t *testing.T) {
 		doc  string
 		code diag.Code
 	}{
-		{"malformed document", "not json", diag.E_DATA_PARSE},
-		{"root is an array", "[]", diag.E_DATA_PARSE},
-		{"lower case type name", `{"type": []}`, diag.E_INVALID_TYPE_TAG},
-		{"type name with a space", `{"a b": []}`, diag.E_INVALID_TYPE_TAG},
-		{"reserved datatype name", `{"List": []}`, diag.E_INVALID_TYPE_TAG},
-		{"reserved alias", `{"type.Person": []}`, diag.E_INVALID_TYPE_TAG},
+		{"malformed document", "not json", clicode.DataParse},
+		{"root is an array", "[]", clicode.DataParse},
+		{"lower case type name", `{"type": []}`, clicode.InvalidTypeTag},
+		{"type name with a space", `{"a b": []}`, clicode.InvalidTypeTag},
+		{"reserved datatype name", `{"List": []}`, clicode.InvalidTypeTag},
+		{"reserved alias", `{"type.Person": []}`, clicode.InvalidTypeTag},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

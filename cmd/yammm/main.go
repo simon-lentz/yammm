@@ -37,17 +37,11 @@ func run() int {
 	return cli.ExitForError(err)
 }
 
-// execute runs cmd and classifies what it returns. Every error a command
+// executeC runs cmd and classifies what it returns, with the command cobra
+// found for the arguments: cmd itself when it found none. Every error a command
 // returns carries an exit code ([withDiagnostics], [initHelpAndCompletion]), so
 // any other error is cobra's own — an unknown command or flag, a wrong operand
 // count — and is a usage error.
-func execute(cmd *cobra.Command) error {
-	_, err := executeC(cmd)
-	return err
-}
-
-// executeC is [execute], with the command cobra found for the arguments: cmd
-// itself when it found none.
 func executeC(cmd *cobra.Command) (*cobra.Command, error) {
 	helpRefusal := initHelpAndCompletion(cmd)
 	found, err := cmd.ExecuteC()

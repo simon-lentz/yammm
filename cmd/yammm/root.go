@@ -52,7 +52,7 @@ yammm --version prints the version; the flag is the program's alone.`,
 // makes each refuse what it cannot answer: cobra's help exits 0 for a topic no
 // command answers, printing the usage or the nearest command's help, and its
 // completion parent prints help and exits 0. A shell command that cannot
-// write its script is a runtime failure. [execute] calls it once the caller has set root's streams, since each shell command
+// write its script is a runtime failure. [executeC] calls it once the caller has set root's streams, since each shell command
 // binds its output when it is created.
 //
 // It also refuses an unknown subcommand on the help and flag-error paths, through

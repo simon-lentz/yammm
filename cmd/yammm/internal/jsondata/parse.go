@@ -14,6 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
@@ -600,7 +601,7 @@ func (pc *parseContext) textFault(open, closing int) (diag.Issue, bool) {
 // parseError creates an E_DATA_PARSE issue at span.
 // msg is the human-readable message; detail is the machine-oriented parse detail.
 func (pc *parseContext) parseError(span location.Span, msg, detail string) diag.Issue {
-	return diag.NewIssue(diag.Error, diag.E_DATA_PARSE, msg).
+	return diag.NewIssue(diag.Error, clicode.DataParse, msg).
 		WithSpan(span).
 		WithDetail(diag.DetailKeyFormat, "json").
 		WithDetail(diag.DetailKeyDetail, detail).
@@ -610,7 +611,7 @@ func (pc *parseContext) parseError(span location.Span, msg, detail string) diag.
 // typeTagError creates an E_INVALID_TYPE_TAG issue for type name validation errors.
 func typeTagError(span location.Span, typeName, fault string) diag.Issue {
 	msg := fmt.Sprintf("invalid type name %s: %s", diag.QuoteValue(typeName), fault)
-	return diag.NewIssue(diag.Error, diag.E_INVALID_TYPE_TAG, msg).
+	return diag.NewIssue(diag.Error, clicode.InvalidTypeTag, msg).
 		WithSpan(span).
 		WithDetail(diag.DetailKeyGot, typeName).
 		WithDetail(diag.DetailKeyDetail, fault).

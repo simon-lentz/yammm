@@ -14,7 +14,7 @@ import (
 // TestDocumentedInvocationsExist points the invocation gate at every tracked
 // Markdown file: each `yammm …` example names a command
 // the CLI has and flags that command defines, so a flag legal only on another
-// command is reported. The table is read from newRootCmd's tree as execute
+// command is reported. The table is read from newRootCmd's tree as executeC
 // builds it, cobra's help and completion commands and the help and version
 // flags included.
 func TestDocumentedInvocationsExist(t *testing.T) {
@@ -33,7 +33,7 @@ func TestDocumentedInvocationsExist(t *testing.T) {
 
 const invocationFloor = 110
 
-// executedCommandTable returns newRootCmd's table as execute builds the tree:
+// executedCommandTable returns newRootCmd's table as executeC builds the tree:
 // cobra's help and completion commands included.
 func executedCommandTable() []doclint.Command {
 	root := newRootCmd("test")
@@ -81,9 +81,9 @@ func visitFlags(c *cobra.Command, fn func(*pflag.Flag)) {
 }
 
 // TestCommandTable_HoldsWhatCobraAccepts pins the table the gate reads: the
-// commands execute adds, a help flag and the inherited flags on every command,
+// commands executeC adds, a help flag and the inherited flags on every command,
 // every flag one cobra defines there, NoValue exactly on the boolean flags, and
-// no hidden command. execute defines the help and version flags before cobra's
+// no hidden command. executeC defines the help and version flags before cobra's
 // lookup, so the table holds them only when the lookup knows them.
 func TestCommandTable_HoldsWhatCobraAccepts(t *testing.T) {
 	t.Parallel()

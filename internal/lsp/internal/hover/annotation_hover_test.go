@@ -155,3 +155,35 @@ func TestAtPosition_AnnotationHover_InRegexNoHover(t *testing.T) {
 		t.Errorf("no annotation hover expected inside a regex literal, got %q", h.Contents.Value)
 	}
 }
+
+// An annotation hover shows the catalogue's entry at the token's placement in
+// full, and nothing for a name the catalogue holds at neither placement or at
+// the other one only.
+func TestAtPosition_AnnotationHoverShowsTheEntryAtItsPlacement(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		line string
+		want string
+	}{
+		{"\tstate String @index", "**@index**\n\nSingle-property range index on a scalar property."},
+		{"\t@@index(id)", "**@@index**\n\nComposite range index over ordered scalar properties.\n\n*Arguments:* property, …"},
+		{"\te Vector[4] @vector(cosine)", "**@vector**\n\nApproximate-nearest-neighbour vector index on a Vector property.\n\n*Arguments:* cosine | euclidean"},
+		{"\t@@vector(cosine)", ""},
+		{"\t@@writeOnce", ""},
+		{"\tx String @nope", ""},
+		{"\t@@nope", ""},
+	} {
+		doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n" + c.line + "\n}\n"}
+		h, err := AtPosition(nil, doc, 3, strings.LastIndex(c.line, "@")+1, discardLogger())
+		if err != nil {
+			t.Fatalf("%q: hover error: %v", c.line, err)
+		}
+		var got string
+		if h != nil {
+			got = h.Contents.Value
+		}
+		if got != c.want {
+			t.Errorf("hover on %q = %q, want %q", c.line, got, c.want)
+		}
+	}
+}

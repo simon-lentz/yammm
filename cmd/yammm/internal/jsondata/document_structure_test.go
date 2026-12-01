@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
@@ -23,7 +24,7 @@ func allIssues(result diag.Result) []diag.Issue {
 // message contains text and whose span starts at line:column.
 func issueAt(result diag.Result, text string, line, column int) bool {
 	for issue := range result.Issues() {
-		if issue.Severity() == diag.Error && issue.Code() == diag.E_DATA_PARSE &&
+		if issue.Severity() == diag.Error && issue.Code() == clicode.DataParse &&
 			strings.Contains(issue.Message(), text) &&
 			issue.Span().Start.Line == line && issue.Span().Start.Column == column {
 			return true
@@ -36,7 +37,7 @@ func issueAt(result diag.Result, text string, line, column int) bool {
 // message contains text, or "" when no issue carries one.
 func detailAt(result diag.Result, text string) string {
 	for issue := range result.Issues() {
-		if issue.Code() != diag.E_DATA_PARSE || !strings.Contains(issue.Message(), text) {
+		if issue.Code() != clicode.DataParse || !strings.Contains(issue.Message(), text) {
 			continue
 		}
 		for _, d := range issue.Details() {

@@ -190,8 +190,8 @@ const (
 // tree, and its E_SYNTAX is its one diagnostic. DetachedFromLine records the shape
 // where what the author wrote and what the grammar binds can disagree: a
 // trailing annotation binds to the property before it even across a line
-// break, so an annotation that begins a line carries that property's line
-// number and every other annotation carries zero.
+// break, so an annotation that begins a line, and every later annotation of
+// the property, carries that property's line number; any other carries zero.
 type Annotation struct {
 	Name             string
 	NameSpan         location.Span

@@ -168,9 +168,9 @@ func TestRouteWarnings_CollectAllStoresAFailureBeforeTheWarningAfterIt(t *testin
 	var seen []int
 	c.RouteWarnings(func(diag.Issue) { seen = append(seen, c.ErrorCount()) })
 	c.CollectAll([]diag.Issue{
-		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION, "w1").Build(),
+		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w1").Build(),
 		diag.NewIssue(diag.Error, diag.E_SYNTAX, "e1").Build(),
-		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION, "w2").Build(),
+		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w2").Build(),
 	})
 	if !slices.Equal(seen, []int{0, 1}) {
 		t.Errorf("error counts at each delivery = %v; want [0 1]", seen)
@@ -184,8 +184,8 @@ func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 	t.Parallel()
 	for _, sev := range []diag.Severity{diag.Info, diag.Hint} {
 		src := diag.NewCollector(1)
-		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_PATH_EXTENSION, "kept").Build())
-		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_PATH_EXTENSION, "dropped").Build())
+		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "kept").Build())
+		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped").Build())
 		c := diag.NewCollector(diag.NoLimit)
 		c.RouteWarnings(func(diag.Issue) {})
 		msg := func() (msg string) {
@@ -205,7 +205,7 @@ func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 func TestRouteWarnings_MergeCountsNoWarningCode(t *testing.T) {
 	t.Parallel()
 	src := diag.NewCollector(diag.NoLimit)
-	src.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION, "w").Build())
+	src.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
 	src.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e").Build())
 	c := diag.NewCollector(diag.NoLimit)
 	c.RouteWarnings(func(diag.Issue) {})

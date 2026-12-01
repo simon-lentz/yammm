@@ -59,8 +59,9 @@ func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 	}
 }
 
-// executeRecovered is [execute] that reports a panic instead of raising it.
+// executeRecovered is [executeC] that reports a panic instead of raising it.
 func executeRecovered(root *cobra.Command) (panicked any, err error) {
 	defer func() { panicked = recover() }()
-	return nil, execute(root)
+	_, err = executeC(root)
+	return nil, err
 }

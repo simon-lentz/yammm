@@ -97,7 +97,7 @@ type Person {
 }
 ```
 
-Every block comment is a documentation comment, legal only directly before a declaration that takes one: a schema, type, property, edge property, association, composition, data type, invariant, or type-level annotation declaration. It becomes that element's documentation and is preserved in the parsed model. A block comment anywhere else is `E_SYNTAX`: before an import, after the last declaration, before a closing brace, alone in a body, between a declaration's tokens, before a property annotation, inside an argument or `extends` list, or a second one before one declaration. A line comment is legal at each of those positions but one: a line comment ends its line, so a property annotation after one begins a line and is refused with `E_INVALID_ANNOTATION`. The documentation is the lines of the text between `/*` and `*/`, joined by U+000A. A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one, and a line's text leaves out the spaces (U+0020) and tabs (U+0009) that end it, so a line holding only spaces and tabs is empty. The documentation therefore does not depend on which newline a file is written with or on the white space that ends a line. The empty lines before the first text and after the last are removed, and so are the spaces and tabs between `/*` and text on its line. Every line that begins after a newline is a continuation line, and when a newline comes before the first text, that text's line is one too. Each continuation line loses the leading spaces and tabs that every continuation line holding text shares. The shared indentation is compared byte by byte: a line indented by a tab and one indented by spaces share none. A backslash that ends a line is text, so where the documentation is read as Markdown it is a hard line break before another line of its paragraph; two spaces that end a line are not text and make none. In the example above, the documentation's second line is `that spans multiple lines`.
+Every block comment is a documentation comment, legal only directly before a declaration that takes one: a schema, type, property, edge property, association, composition, data type, invariant, or type-level annotation declaration. It becomes that element's documentation and is preserved in the parsed model. A block comment anywhere else is `E_SYNTAX`: before an import, after the last declaration, before a closing brace, alone in a body, between a declaration's tokens, before a property annotation, inside an argument or `extends` list, or a second one before one declaration. A line comment is legal at each of those positions but one: a line comment ends its line, so a property annotation after one begins a line and is refused as [Placement on the line](#annotations) states. The documentation is the lines of the text between `/*` and `*/`, joined by U+000A. A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one, and a line's text leaves out the spaces (U+0020) and tabs (U+0009) that end it, so a line holding only spaces and tabs is empty. The documentation therefore does not depend on which newline a file is written with or on the white space that ends a line. The empty lines before the first text and after the last are removed, and so are the spaces and tabs between `/*` and text on its line. Every line that begins after a newline is a continuation line, and when a newline comes before the first text, that text's line is one too. Each continuation line loses the leading spaces and tabs that every continuation line holding text shares. The shared indentation is compared byte by byte: a line indented by a tab and one indented by spaces share none. A backslash that ends a line is text, so where the documentation is read as Markdown it is a hard line break before another line of its paragraph; two spaces that end a line are not text and make none. In the example above, the documentation's second line is `that spans multiple lines`.
 
 A comment cannot start inside a string literal or inside another comment.
 
@@ -1200,7 +1200,7 @@ type Document {
 
 The single/double sigil split is required, not stylistic. Because whitespace — including newlines — is not significant to the parser, a standalone type-level annotation written with a single `@` after a property would be parsed as another annotation on that property; the `@@` sigil disambiguates.
 
-**Placement on the line.** A property-level annotation may not begin a line: it follows the property's last token on the line where the property ends. Because whitespace is not significant, an annotation that begins a line still binds to the property **above** it — never the one below — so writing it prefix-style, as decorators are written in Python, TypeScript, or Java, would silently mark the wrong property and emit the wrong store DDL. That shape is rejected with `E_INVALID_ANNOTATION` naming the property it would have attached to. A property may carry several annotations (`first_seen Timestamp @writeOnce @index`), and a property that spans lines carries them after its closing `]` (`] required @index`); a marker meant for the type as a whole is written `@@name` on its own line.
+**Placement on the line.** A property-level annotation may not begin a line: it follows the property's last token on the line where the property ends. Because whitespace is not significant, an annotation that begins a line still binds to the property **above** it — never the one below — so writing it prefix-style, as decorators are written in Python, TypeScript, or Java, would silently mark the wrong property and emit the wrong store DDL. That shape is rejected with `E_INVALID_ANNOTATION` naming the property it would have attached to, and so is every later annotation of that property; a name yammm does not define at the property placement draws the code it draws after the property, such as `E_UNKNOWN_ANNOTATION`. A property may carry several annotations (`first_seen Timestamp @writeOnce @index`), and a property that spans lines carries them after its closing `]` (`] required @index`); a marker meant for the type as a whole is written `@@name` on its own line.
 
 **Ordering.** A property-level annotation must follow the datatype and any modifier: `state String @index` is valid, but `state String @index primary` is a syntax error — the modifier must precede the annotation. Recovery does not target the misplaced modifier, because `primary` is also a legal property name and the parser cannot tell the two readings apart. The reported `E_SYNTAX` is anchored at the first token that cannot continue the type body — often its closing brace, a line below the mistake. The property itself is still recorded, so the rest of the type is checked normally, except its primary key: the skipped `primary` may be a member, so the type draws no `E_NO_PRIMARY_KEY` and no index-redundancy refusal (see Property Modifiers).
 
@@ -1234,7 +1234,7 @@ Annotation eligibility is **not** independent of type category. `@writeOnce` is 
 Annotations are validated at load, after inheritance linearization. Violations produce these diagnostics:
 
 - `E_UNKNOWN_ANNOTATION` — the name is not a blessed annotation at either placement. A name blessed at the *other* placement draws `E_INVALID_ANNOTATION` instead.
-- `E_INVALID_ANNOTATION` — a structural violation: wrong placement (e.g. `@@writeOnce`), a property annotation that begins a line, wrong arity, a literal where a reference or keyword is required, an unknown similarity keyword, a duplicate, or an annotation two supertypes pass down in conflict.
+- `E_INVALID_ANNOTATION` — a structural violation: wrong placement (e.g. `@@writeOnce`), a property-level annotation that begins a line, wrong arity, a literal where a reference or keyword is required, an unknown similarity keyword, a duplicate, or an annotation two supertypes pass down in conflict.
 - `E_UNKNOWN_ANNOTATION_TARGET` — a `@@index` or `@@fulltext` reference names no property of the type (the same failure class as `E_UNKNOWN_PROPERTY`, on a different construct).
 - `E_INVALID_ANNOTATION_TARGET` — the annotation is attached to an ineligible property (a non-scalar `@index`, a non-`Vector` `@vector` or one over 4,096 dimensions, a non-text `@fulltext`, `@writeOnce` on a primary key, and so on).
 - `W_ANNOTATION_SHADOWED` — a warning (not an error): a subtype re-declaration drops an inherited property's annotations without re-stating them (see [Annotation Inheritance](#annotation-inheritance)). The load still succeeds.
@@ -1802,7 +1802,7 @@ YAMMM uses structured diagnostics with stable error codes. The Go programmatic i
 
 ### Diagnostic Codes
 
-Codes are stable identifiers for programmatic matching. `diag/code.go` holds the built-in codes. The Neo4j codes, which `schema/cypher` and `neo4j` declare, register when their package is linked. The codes, grouped by what they report:
+Codes are stable identifiers for programmatic matching. `diag/code.go` holds the built-in codes. The Neo4j codes, which `schema/cypher` and `neo4j` declare, register when their package is linked. `E_COMMAND_FAILED`, `E_INVALID_TYPE_TAG`, `E_DATA_PARSE` and `W_SNAPSHOT_PATH_EXTENSION` are the `yammm` command's own: no library call reports them, and no public package declares or registers them. The codes, grouped by what they report:
 
 **Sentinel** — internal conditions:
 
@@ -1838,7 +1838,7 @@ Codes are stable identifiers for programmatic matching. `diag/code.go` holds the
 - `E_LOAD_IO_FAILURE` — I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code)
 - `E_LOAD_SOURCE_TOO_LARGE` — a schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import
 - `E_LOAD_MODULE_ROOT_MALFORMED` — a `yammm.mod` module-root marker holds content other than comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file
-- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, a property annotation that begins a line, arity, argument kind or value, duplicate, or inherited-disagreement errors
+- `E_UNKNOWN_ANNOTATION`, `E_INVALID_ANNOTATION` — annotation name, placement, a property-level annotation that begins a line, arity, argument kind or value, duplicate, or inherited-disagreement errors
 - `E_UNKNOWN_ANNOTATION_TARGET`, `E_INVALID_ANNOTATION_TARGET` — annotation target-property errors (unknown reference / ineligible property)
 - `W_ANNOTATION_SHADOWED` — a re-declaration silently drops an inherited property's annotations (warning)
 
@@ -1968,8 +1968,14 @@ also accepts every argument its tokens spell, and a later check refuses with
 bound `Integer[5, 1]`. A relation name that is no reserved word and is not upper
 snake case, such as `worksAt`, draws `E_INVALID_NAME`, and so do a schema name
 whose text is no identifier, such as `"Vehicle Management"`, and a type's own
-property named `self`. A property annotation that begins a line draws
-`E_INVALID_ANNOTATION`.
+property named `self`. A property-level annotation that begins a line, and every
+later annotation of that property, draws `E_INVALID_ANNOTATION`; a name yammm
+defines at neither placement draws `E_UNKNOWN_ANNOTATION` there as anywhere. An annotation's argument list also parses an upper-case
+name, a string, a number, a boolean and a regular expression, and no annotation
+loads one: a later check refuses each. An argument spelled as a built-in type
+name, such as `@@index(Integer)`, is `E_SYNTAX`. A relationship property parses
+with any data type, and one that is a `List` or a `Vector`, written or through a
+datatype, draws `E_INVALID_EDGE_PROPERTY_TYPE`.
 
 It is maintained by hand. Nothing checks it automatically, and no second grammar
 exists to check it against. Two non-terminals it names are defined elsewhere in
@@ -1992,7 +1998,7 @@ ExtendsClause = "extends" TypeRef { "," TypeRef } [ "," ] .
 TypeBody   = { Property | Association | Composition | Invariant | TypeAnnotation } .
 
 Property   = [ DOC_COMMENT ] PropertyName DataTypeRef [ "primary" | "required" ] { Annotation } .
-             // the name not self; an Annotation that begins a line is E_INVALID_ANNOTATION
+             // the name not self; an Annotation that begins a line: see Placement on the line
 PropertyName = LC_WORD .   // except as, part, in, nil, true, false
 DataTypeRef = BuiltIn | QualifiedAlias .
 QualifiedAlias = [ AliasName "." ] TypeName .
@@ -2000,8 +2006,7 @@ QualifiedAlias = [ AliasName "." ] TypeName .
 Annotation     = "@" PropertyName [ AnnotationArgs ] .
 TypeAnnotation = [ DOC_COMMENT ] "@@" PropertyName [ AnnotationArgs ] .
 AnnotationArgs = "(" AnnotationArg { "," AnnotationArg } [ "," ] ")" .
-AnnotationArg  = PropertyName | UC_WORD | STRING | INTEGER | FLOAT | BOOLEAN | REGEXP .
-                 // UC_WORD except the eleven built-in type names: @@index(Integer) is E_SYNTAX
+AnnotationArg  = PropertyName .
 
 Association  = [ DOC_COMMENT ] "-->" RelationName [ Multiplicity ] TypeRef
                [ "{" { RelProperty } "}" ] .
@@ -2014,6 +2019,7 @@ MultiplicitySpec = "_" [ ":" ( "one" | "many" ) ]
 
 Invariant  = [ DOC_COMMENT ] "!" STRING Expr .
 RelProperty = [ DOC_COMMENT ] PropertyName DataTypeRef [ "required" ] .
+              // the type not a List or a Vector, written or through a datatype
 
 BuiltIn    = "Integer" [ "[" IntBound "," IntBound "]" ]
            | "Float" [ "[" FloatBound "," FloatBound "]" ]

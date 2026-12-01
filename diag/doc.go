@@ -18,7 +18,7 @@
 //     ([Issue.Related], [Issue.Details]) return defensive copies.
 //   - Stable error codes: [Code] values are stable identifiers that tools can
 //     match on, even when message text changes. The code set is open: the Neo4j
-//     mapping and consumers register codes through [NewCode].
+//     mapping, the yammm command and consumers register codes through [NewCode].
 //   - Deterministic ordering: [Collector.Result] sorts issues by location, a span
 //     in [location.Span.Compare] order, then by code, so output is stable across runs.
 //   - Builder pattern: [IssueBuilder] is the only valid construction path for

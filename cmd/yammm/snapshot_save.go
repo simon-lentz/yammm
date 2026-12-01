@@ -17,6 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -163,7 +164,7 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	// are, so one run names one file one way in text and in JSON.
 	if !foundByExtension(outputPath) {
 		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION,
+		c.Collect(diag.NewIssue(diag.Warning, clicode.SnapshotPathExtension,
 			fmt.Sprintf("output path %q reaches no file a scan for .ys files finds", outputPath)).Build())
 		sink.Add(cli.PlaceIn(outputPath, c.Result()))
 	}

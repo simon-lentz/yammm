@@ -384,7 +384,7 @@ The `yammm-lsp` binary ([`cmd/yammm-lsp/`](cmd/yammm-lsp/)) is a Language Server
 - Real-time diagnostics (parse errors, semantic errors, import issues)
 - Go-to-definition for types, properties, and imports
 - Hover information with documentation, constraints, and annotations
-- Completion for keywords, types, snippets, and annotations (names and arguments, sourced from the built-in registry)
+- Completion for keywords, types, snippets, and annotations (names and arguments, sourced from the annotations yammm defines)
 - Document symbols for outline and breadcrumbs
 - Formatting with canonical style
 

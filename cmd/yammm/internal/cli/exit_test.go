@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -411,7 +412,7 @@ func TestFailureResult(t *testing.T) {
 	}
 	var got []string
 	for iss := range result.Issues() {
-		if iss.Code() != diag.E_COMMAND_FAILED || iss.Severity() != diag.Error {
+		if iss.Code() != clicode.CommandFailed || iss.Severity() != diag.Error {
 			t.Errorf("issue %s at %s, want E_COMMAND_FAILED at error", iss.Code(), iss.Severity())
 		}
 		details := iss.Details()

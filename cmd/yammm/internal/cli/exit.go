@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/neo4j"
 )
@@ -137,7 +138,7 @@ func Exit(code int) error {
 
 // ExitBecause is [Exit] for a command whose exit code the diagnostics it added
 // do not earn, such as drift `neo4j diff` finds: under --json
-// [DiagnosticSink.Close] states reason as the [diag.E_COMMAND_FAILED] issue
+// [DiagnosticSink.Close] states reason as the [clicode.CommandFailed] issue
 // that carries the code. Text output prints nothing for it, as for any bare
 // signal.
 func ExitBecause(code int, reason string) error {
@@ -148,7 +149,7 @@ func ExitBecause(code int, reason string) error {
 	return err
 }
 
-// unaccountedExit returns the [diag.E_COMMAND_FAILED] issue that states a
+// unaccountedExit returns the [clicode.CommandFailed] issue that states a
 // failing exit the document's issues do not earn: err's reason
 // ([ExitBecause]), or the code's own text when it carries none.
 func unaccountedExit(err error) diag.Result {
@@ -158,7 +159,7 @@ func unaccountedExit(err error) diag.Result {
 		msg = e.reason
 	}
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_COMMAND_FAILED, msg).WithDetail(diag.DetailKeyExitCode, strconv.Itoa(code)).Build())
+	c.Collect(diag.NewIssue(diag.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, strconv.Itoa(code)).Build())
 	return c.Result()
 }
 
@@ -270,7 +271,7 @@ func (j joined) Error() string {
 func (j joined) Unwrap() []error { return j }
 
 // FailureResult returns err's failures as one diagnostic result — one
-// [diag.E_COMMAND_FAILED] Error per message, each carrying the process exit
+// [clicode.CommandFailed] Error per message, each carrying the process exit
 // code as its exit_code detail — and false when err is nil or a bare exit
 // signal.
 //
@@ -284,7 +285,7 @@ func FailureResult(err error) (diag.Result, bool) {
 	code := strconv.Itoa(ExitForError(err))
 	c := diag.NewCollector(diag.NoLimit)
 	for _, msg := range msgs {
-		c.Collect(diag.NewIssue(diag.Error, diag.E_COMMAND_FAILED, msg).WithDetail(diag.DetailKeyExitCode, code).Build())
+		c.Collect(diag.NewIssue(diag.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, code).Build())
 	}
 	return c.Result(), true
 }

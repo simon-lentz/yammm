@@ -361,8 +361,6 @@ Annotations declared in `.yammm` are carried on the loaded schema:
 - `Property.Annotations()` / `Annotation(name) (Annotation, bool)` — a property's `@name` annotations.
 - `Type.Annotations()` / `AllAnnotations()` — a type's `@@` members (own, and own-plus-inherited).
 - `Annotation` exposes `IsZero()`, `Name()`, `Args() []AnnotationArg`, `Documentation()`, `Span()`; `AnnotationArg` exposes `Text()`, `Kind() AnnotationArgKind`, `Span()`.
-- `schema.AnnotationSpecs() []AnnotationSpec` returns the built-in registry for editor tooling — a read-only surface, not a registration API. Each `AnnotationSpec` exposes `Name()`, `Placement() AnnotationPlacement` (`PlacementProperty` or `PlacementType`), `Documentation()`, and `ArgHint()`.
-- `schema.VectorSimilarityFunctions() []string` returns the similarity keywords `@vector` accepts, so tooling cannot suggest one the loader rejects.
 
 Annotation structure and eligibility are validated at load; see [SPEC.md](SPEC.md#annotations) for the blessed set and the diagnostics they produce.
 

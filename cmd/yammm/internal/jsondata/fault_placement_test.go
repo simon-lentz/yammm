@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
@@ -43,7 +44,7 @@ func isDecoderFault(issue diag.Issue) bool {
 func issueWithSpan(result diag.Result, msg string, byteOffset, line, column int) bool {
 	for issue := range result.Issues() {
 		start := issue.Span().Start
-		if issue.Code() == diag.E_DATA_PARSE && issue.Message() == msg &&
+		if issue.Code() == clicode.DataParse && issue.Message() == msg &&
 			start.Offset == byteOffset && start.Line == line && start.Column == column {
 			return true
 		}

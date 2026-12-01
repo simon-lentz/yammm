@@ -699,11 +699,69 @@ type Doc {
 	// The message must name the property it actually attached to, so the user
 	// can see which reading the loader took.
 	for _, want := range []string{
-		"@index", "begins a line", `"state"`, "@@index",
+		"@index", "stands on a line below", `"state"`, "@@index",
 		"write it after that property on the line where the property ends",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message should mention %q; got %q", want, msg)
+		}
+	}
+}
+
+// A detached annotation is advised to take its type-level form only when the
+// loader accepts one: it refuses @@vector and @@writeOnce. A name the property
+// placement does not accept draws the refusal it draws after the property.
+func TestAnnotation_DetachedFromProperty_AdvisesOnlyAnAcceptedForm(t *testing.T) {
+	t.Parallel()
+	const detached = `stands on a line below property "a" declared on line 4, but attaches to it; ` +
+		"write it after that property on the line where the property ends"
+	for _, c := range []struct {
+		line string
+		code diag.Code
+		want string
+	}{
+		{"\t@index", diag.E_INVALID_ANNOTATION, "annotation @index " + detached + ", or use @@index for a type-level annotation"},
+		{"\t@vector(cosine)", diag.E_INVALID_ANNOTATION, "annotation @vector " + detached},
+		{"\t@writeOnce", diag.E_INVALID_ANNOTATION, "annotation @writeOnce " + detached},
+		{"\t@nope", diag.E_UNKNOWN_ANNOTATION, "unknown annotation @nope"},
+	} {
+		res := loadStringErr(t, "schema \"main\"\ntype Doc {\n\tid String primary\n\ta Vector[3]\n"+c.line+"\n\tb String\n}")
+		var got []string
+		for i := range res.Issues() {
+			got = append(got, i.Code().String()+" "+i.Message())
+		}
+		if want := []string{c.code.String() + " " + c.want}; !slices.Equal(got, want) {
+			t.Errorf("%s: issues %q, want %q", c.line, got, want)
+		}
+	}
+}
+
+// Each annotation on a line that begins with one is refused: none follows the
+// property's last token, whatever the line's first name is.
+func TestAnnotation_DetachedFromProperty_RefusesTheWholeLine(t *testing.T) {
+	t.Parallel()
+	const detached = `stands on a line below property "a" declared on line 4, but attaches to it; ` +
+		"write it after that property on the line where the property ends"
+	for _, c := range []struct {
+		line string
+		want []string
+	}{
+		{"\t@nope @index", []string{
+			"E_UNKNOWN_ANNOTATION unknown annotation @nope",
+			"E_INVALID_ANNOTATION annotation @index " + detached + ", or use @@index for a type-level annotation",
+		}},
+		{"\t@index @writeOnce", []string{
+			"E_INVALID_ANNOTATION annotation @index " + detached + ", or use @@index for a type-level annotation",
+			"E_INVALID_ANNOTATION annotation @writeOnce " + detached,
+		}},
+	} {
+		res := loadStringErr(t, "schema \"main\"\ntype Doc {\n\tid String primary\n\ta String\n"+c.line+"\n\tb String\n}")
+		var got []string
+		for i := range res.Issues() {
+			got = append(got, i.Code().String()+" "+i.Message())
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: issues %q, want %q", c.line, got, c.want)
 		}
 	}
 }

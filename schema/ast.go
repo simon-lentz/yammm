@@ -159,9 +159,10 @@ type annotationDecl struct {
 	Span          location.Span
 
 	// DetachedFromLine is the source line of the property this annotation was
-	// parsed as trailing, set only when the annotation begins a line — the
-	// shape where what the author wrote and what the grammar binds can
-	// disagree. Zero for any other annotation and for every type-level one.
+	// parsed as trailing, set when the annotation or an earlier one of the
+	// property begins a line — the shape where what the author wrote and what
+	// the grammar binds can disagree. Zero for any other annotation and for
+	// every type-level one.
 	DetachedFromLine int
 }
 

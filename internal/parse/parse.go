@@ -472,10 +472,12 @@ func (b *builder) addProp(nt *TypeDecl, p *propNode) {
 		Span:         b.spanOf(p.Pos, p.EndPos),
 	}
 	nameLine := b.positionAt(p.Name.Pos.Offset).Line
+	// Every annotation after one that begins a line stands on that line or a
+	// later one, so none of them follows the property's last token either.
+	detached := 0
 	for i := range p.Anns {
 		a := &p.Anns[i]
-		detached := 0
-		if b.startsLine(a.Pos.Offset) {
+		if detached == 0 && b.startsLine(a.Pos.Offset) {
 			detached = nameLine
 		}
 		if na := b.annotation(a.Name, a.Args, "", b.spanOf(a.Pos, a.EndPos), detached); na != nil {

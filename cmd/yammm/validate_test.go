@@ -52,7 +52,7 @@ func executeCmdOutput(t *testing.T, args ...string) (int, string, string) {
 
 	// The same mapping run() uses, called rather than repeated: a second copy
 	// is a place for the harness and the binary to disagree about an exit code.
-	err := execute(cmd)
+	_, err := executeC(cmd)
 	return cli.ExitForError(err), outBuf.String(), errBuf.String()
 }
 

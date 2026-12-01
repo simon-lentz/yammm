@@ -180,7 +180,7 @@ func refusal(t *testing.T, args ...string) (int, string) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetArgs(args)
-	err := execute(cmd)
+	_, err := executeC(cmd)
 	if err == nil {
 		return cli.ExitOK, ""
 	}

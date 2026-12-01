@@ -149,7 +149,7 @@
 // # Dependencies
 //
 //	cmd/yammm/internal/jsondata  ──imports──▶  instance, diag, location, instance/path,
-//	                                           internal/value, internal/jsonstring,
+//	                                           internal/value, internal/jsonstring, internal/clicode,
 //	                                           github.com/tidwall/jsonc
 //
 // [tidwall/jsonc]: https://github.com/tidwall/jsonc

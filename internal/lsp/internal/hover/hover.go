@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/location"
-	"github.com/simon-lentz/yammm/schema"
 
+	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
@@ -28,7 +28,7 @@ func AtPosition(
 ) (*protocol.Hover, error) {
 	// Annotation hover is parse-independent: an annotation name is not a symbol,
 	// so recognize @name / @@name under the cursor from the line text and return
-	// the registry documentation directly, before any symbol lookup (which would
+	// the catalogue's documentation directly, before any symbol lookup (which would
 	// otherwise resolve to the enclosing type symbol).
 	if h := annotationHoverAt(doc, line, char); h != nil {
 		return h, nil
@@ -96,13 +96,13 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if !ok {
 		return nil
 	}
-	spec, ok := lookupAnnotationSpec(placement, name)
+	spec, ok := annotation.Lookup(placement, name)
 	if !ok {
 		return nil
 	}
-	value := "**" + placement.String() + spec.Name() + "**\n\n" + spec.Documentation()
-	if spec.ArgHint() != "" {
-		value += "\n\n*Arguments:* " + spec.ArgHint()
+	value := "**" + placement.String() + spec.Name + "**\n\n" + spec.Doc
+	if spec.ArgHint != "" {
+		value += "\n\n*Arguments:* " + spec.ArgHint
 	}
 	// start/end are byte columns; the protocol wants UTF-16 units, so they
 	// convert back out the same way SpanToLSPRange converts every other
@@ -130,7 +130,7 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 // inside a string literal or comment is not an annotation token, so it is
 // skipped — startInBlockComment carries the block-comment state at the start of
 // the line.
-func annotationTokenAt(line string, col int, startInBlockComment bool) (placement schema.AnnotationPlacement, name string, start, end int, ok bool) {
+func annotationTokenAt(line string, col int, startInBlockComment bool) (placement annotation.Placement, name string, start, end int, ok bool) {
 	for i := 0; i < len(line); {
 		if line[i] != '@' {
 			i++
@@ -141,10 +141,10 @@ func annotationTokenAt(line string, col int, startInBlockComment bool) (placemen
 			continue
 		}
 		tokenStart := i
-		p := schema.PlacementProperty
+		p := annotation.Property
 		i++
 		if i < len(line) && line[i] == '@' {
-			p = schema.PlacementType
+			p = annotation.Type
 			i++
 		}
 		nameStart := i
@@ -156,16 +156,6 @@ func annotationTokenAt(line string, col int, startInBlockComment bool) (placemen
 		}
 	}
 	return 0, "", 0, 0, false
-}
-
-// lookupAnnotationSpec finds a registry spec by placement and name.
-func lookupAnnotationSpec(placement schema.AnnotationPlacement, name string) (schema.AnnotationSpec, bool) {
-	for _, spec := range schema.AnnotationSpecs() {
-		if spec.Placement() == placement && spec.Name() == name {
-			return spec, true
-		}
-	}
-	return schema.AnnotationSpec{}, false
 }
 
 func isNameByte(b byte) bool {

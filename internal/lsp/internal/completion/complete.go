@@ -10,6 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
+	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
@@ -105,7 +106,7 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	case AnnotationName:
 		items = AnnotationNameCompletions(ann.placement)
 	case AnnotationArgs:
-		items = AnnotationArgCompletions(ann.name)
+		items = AnnotationArgCompletions(ann.placement, ann.name)
 	default:
 		items = TopLevelCompletions()
 	}
@@ -348,27 +349,27 @@ func ImportCompletions() []protocol.CompletionItem {
 }
 
 // AnnotationNameCompletions returns annotation-name completions for the given
-// placement, sourced from the built-in registry. A property context offers the
+// placement, sourced from the annotation catalogue. A property context offers the
 // property-placement names; a @@ context offers the type-placement names.
-func AnnotationNameCompletions(placement schema.AnnotationPlacement) []protocol.CompletionItem {
+func AnnotationNameCompletions(placement annotation.Placement) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
-	for _, spec := range schema.AnnotationSpecs() {
-		if spec.Placement() != placement {
+	for spec := range annotation.All() {
+		if spec.Placement != placement {
 			continue
 		}
 		kind := protocol.CompletionItemKindKeyword
-		detail := spec.Documentation()
-		sortText := "0_" + spec.Name()
+		detail := spec.Doc
+		sortText := "0_" + spec.Name
 		item := protocol.CompletionItem{
-			Label:    spec.Name(),
+			Label:    spec.Name,
 			Kind:     &kind,
 			Detail:   &detail,
 			SortText: &sortText,
 		}
 		// Annotations that take arguments insert a "(...)" with the cursor
 		// inside, where the argument context (e.g. @vector keywords) takes over.
-		if spec.ArgHint() != "" {
-			insert := spec.Name() + "($1)"
+		if spec.ArgHint != "" {
+			insert := spec.Name + "($1)"
 			format := protocol.InsertTextFormatSnippet
 			item.InsertText = &insert
 			item.InsertTextFormat = &format
@@ -378,17 +379,17 @@ func AnnotationNameCompletions(placement schema.AnnotationPlacement) []protocol.
 	return items
 }
 
-// AnnotationArgCompletions returns argument completions inside a recognized
-// annotation's parentheses. Only @vector offers a fixed keyword set in v1;
-// @@index property-reference completion is a deferred stretch goal. The keyword
-// set is sourced from schema.VectorSimilarityFunctions so a suggested keyword
-// cannot drift from what the loader accepts.
-func AnnotationArgCompletions(name string) []protocol.CompletionItem {
-	if name != "vector" {
+// AnnotationArgCompletions returns argument completions inside the parentheses
+// of the annotation named name at placement. Only @vector offers a fixed keyword
+// set, read from the catalogue's [annotation.VectorSimilarity], so a suggested
+// keyword cannot drift from what the loader accepts. @@vector is no annotation,
+// so its parentheses offer nothing.
+func AnnotationArgCompletions(placement annotation.Placement, name string) []protocol.CompletionItem {
+	if placement != annotation.Property || name != "vector" {
 		return nil
 	}
 	var items []protocol.CompletionItem
-	for _, kw := range schema.VectorSimilarityFunctions() {
+	for kw := range annotation.VectorSimilarity() {
 		kind := protocol.CompletionItemKindValue
 		detail := "vector similarity function"
 		sortText := "0_" + kw
