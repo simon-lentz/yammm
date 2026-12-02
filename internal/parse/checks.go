@@ -108,7 +108,7 @@ func (b *builder) intConstraint(c *intC, span location.Span) *Constraint {
 	minV, badMin := b.intBound(&bounds.MinTok)
 	maxV, badMax := b.intBound(&bounds.MaxTok)
 	out.IntMin, out.IntMax = minV, maxV
-	out.Invalid = badMin || badMax
+	out.MinRefused, out.MaxRefused = badMin, badMax
 	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"integer bounds inverted: min %d > max %d", *minV, *maxV)
@@ -148,7 +148,7 @@ func (b *builder) floatConstraint(c *fltC, span location.Span) *Constraint {
 	minV, badMin := b.floatBound(&bounds.MinTok)
 	maxV, badMax := b.floatBound(&bounds.MaxTok)
 	out.FloatMin, out.FloatMax = minV, maxV
-	out.Invalid = badMin || badMax
+	out.MinRefused, out.MaxRefused = badMin, badMax
 	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"float bounds inverted: min %v > max %v", *minV, *maxV)
@@ -194,7 +194,7 @@ func (b *builder) stringConstraint(c *strC, span location.Span) *Constraint {
 		return out
 	}
 	out.Bounds = b.lenBoundsOf(bounds)
-	out.LenMin, out.LenMax, out.Invalid = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "string")
+	out.LenMin, out.LenMax, out.MinRefused, out.MaxRefused = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "string")
 	return out
 }
 
@@ -208,21 +208,21 @@ func (b *builder) listConstraint(c *lstC, span location.Span) *Constraint {
 		return out
 	}
 	out.Bounds = b.lenBoundsOf(bounds)
-	out.LenMin, out.LenMax, out.Invalid = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "list")
+	out.LenMin, out.LenMax, out.MinRefused, out.MaxRefused = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "list")
 	return out
 }
 
-// lengthBounds parses an unsigned length pair and reports whether it refused a
-// bound. kind names the constraint in the diagnostics, which say "string length
+// lengthBounds parses an unsigned length pair and reports which bounds it
+// refused. kind names the constraint in the diagnostics, which say "string length
 // bound" or "list length bound".
-func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64, refused bool) {
+func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64, minRefused, maxRefused bool) {
 	minV, badMin := b.lengthBound(&bd.MinTok, kind, "minimum")
 	maxV, badMax := b.lengthBound(&bd.MaxTok, kind, "maximum")
 	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"%s length bounds inverted: min %d > max %d", kind, *minV, *maxV)
 	}
-	return minV, maxV, badMin || badMax
+	return minV, maxV, badMin, badMax
 }
 
 // lengthBound parses one length bound. The negative case cannot be written —
@@ -271,7 +271,6 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 			lit.Text, lit.Kept = text, true
 		}
 		out.EnumLits = append(out.EnumLits, lit)
-		out.Invalid = out.Invalid || !lit.Kept
 	}
 	if len(c.Values) < 2 {
 		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(c.Pos, c.EndPos),
@@ -283,7 +282,7 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 func (b *builder) patternConstraint(c *patC, span location.Span) *Constraint {
 	p := &c.Pattern
 	lit := b.patternLiteral(p)
-	return &Constraint{Kind: ConstraintPattern, Span: span, PatternLit: lit, Invalid: !lit.Kept}
+	return &Constraint{Kind: ConstraintPattern, Span: span, PatternLit: lit}
 }
 
 // patternLiteral judges a Pattern's literal. It is Kept only when it unquotes,

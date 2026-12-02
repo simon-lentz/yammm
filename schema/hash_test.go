@@ -456,25 +456,30 @@ func assertConstraintsMatch(t *testing.T, propA, propB schema.Property) {
 func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 	// Map of constraint type name → set of field names that are hashed.
 	// Each entry must correspond to a field on the concrete struct.
-	// "compiled" on PatternConstraint is hashed by whether it is nil.
+	// "compiled" on PatternConstraint is hashed by whether it is nil. A field
+	// mapped to false marks an argument the parser refused: a schema that
+	// holds one does not load, so no hash reads it.
 	hashedFields := map[string]map[string]bool{
 		"StringConstraint": {
-			"minLen": true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs min")
-			"maxLen": true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs max")
-			"hasMin": true, // implied by minLen presence
-			"hasMax": true, // implied by maxLen presence
+			"minLen":  true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs min")
+			"maxLen":  true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs max")
+			"hasMin":  true, // implied by minLen presence
+			"hasMax":  true, // implied by maxLen presence
+			"refusal": false,
 		},
 		"IntegerConstraint": {
-			"min":    true, // TestStructuralHash_ConstraintSensitivity ("integer unbounded vs min")
-			"max":    true, // TestStructuralHash_ConstraintSensitivity ("integer different max")
-			"hasMin": true,
-			"hasMax": true,
+			"min":     true, // TestStructuralHash_ConstraintSensitivity ("integer unbounded vs min")
+			"max":     true, // TestStructuralHash_ConstraintSensitivity ("integer different max")
+			"hasMin":  true,
+			"hasMax":  true,
+			"refusal": false,
 		},
 		"FloatConstraint": {
-			"min":    true, // TestStructuralHash_ConstraintSensitivity ("float unbounded vs min")
-			"max":    true, // TestStructuralHash_ConstraintSensitivity ("float different max")
-			"hasMin": true,
-			"hasMax": true,
+			"min":     true, // TestStructuralHash_ConstraintSensitivity ("float unbounded vs min")
+			"max":     true, // TestStructuralHash_ConstraintSensitivity ("float different max")
+			"hasMin":  true,
+			"hasMax":  true,
+			"refusal": false,
 		},
 		"BooleanConstraint":   {}, // no fields
 		"TimestampConstraint": {}, // no fields
@@ -482,6 +487,7 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 		"UUIDConstraint":      {}, // no fields
 		"EnumConstraint": {
 			"values": true, // TestStructuralHash_ConstraintSensitivity ("enum different values")
+			"lost":   false,
 		},
 		"PatternConstraint": {
 			"pattern":  true, // TestStructuralHash_ConstraintSensitivity ("pattern different patterns")
@@ -489,6 +495,7 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 		},
 		"VectorConstraint": {
 			"dimension": true, // TestStructuralHash_ConstraintSensitivity ("vector dimension")
+			"refused":   false,
 		},
 		"ListConstraint": {
 			"element": true, // TestStructuralHash_ConstraintSensitivity ("list different element types")
@@ -496,6 +503,7 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 			"maxLen":  true, // TestStructuralHash_ConstraintSensitivity ("list different max")
 			"hasMin":  true,
 			"hasMax":  true,
+			"refusal": false,
 		},
 	}
 

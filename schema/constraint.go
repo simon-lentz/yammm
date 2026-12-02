@@ -107,12 +107,15 @@ type Constraint interface {
 	constraint()
 }
 
-// StringConstraint constrains string values with optional min/max length.
+// StringConstraint constrains string values with optional min/max length,
+// counted in runes. A loaded schema holds no length minimum of 0 and no length
+// maximum of MaxInt64: the load drops a bound at its domain's edge.
 type StringConstraint struct {
 	minLen int64
 	maxLen int64
 	hasMin bool
 	hasMax bool
+	refusal
 }
 
 // newStringConstraint creates a StringConstraint with no bounds.
@@ -179,12 +182,15 @@ func (c StringConstraint) narrowsTo(child Constraint) bool {
 
 func (StringConstraint) isResolved() bool { return true }
 
-// IntegerConstraint constrains integer values with optional min/max bounds.
+// IntegerConstraint constrains integer values with optional min/max bounds. A
+// loaded schema holds no minimum of MinInt64 and no maximum of MaxInt64: the
+// load drops a bound at its domain's edge.
 type IntegerConstraint struct {
 	min    int64
 	max    int64
 	hasMin bool
 	hasMax bool
+	refusal
 }
 
 // newIntegerConstraint creates an IntegerConstraint with no bounds.
@@ -251,12 +257,16 @@ func (c IntegerConstraint) narrowsTo(child Constraint) bool {
 
 func (IntegerConstraint) isResolved() bool { return true }
 
-// FloatConstraint constrains float values with optional min/max bounds.
+// FloatConstraint constrains float values with optional min/max bounds. A
+// loaded schema holds no minimum of -MaxFloat64 and no maximum of MaxFloat64,
+// the edges of the finite values a Float holds, and no bound of -0: the load
+// drops a bound at its domain's edge and reads -0 as 0.
 type FloatConstraint struct {
 	min    float64
 	max    float64
 	hasMin bool
 	hasMax bool
+	refusal
 }
 
 // newFloatConstraint creates a FloatConstraint with no bounds.
@@ -411,13 +421,15 @@ func (UUIDConstraint) isResolved() bool { return true }
 // EnumConstraint constrains string values to a fixed set of allowed values.
 type EnumConstraint struct {
 	values []string
+	// lost counts the values the parser refused, which values does not hold.
+	lost int
 }
 
 // parsedEnumConstraint creates an EnumConstraint that keeps values, which
-// internal/parse unquoted and kept as non-empty, distinct and valid UTF-8, so
-// it records no fault. It takes the slice as its own.
-func parsedEnumConstraint(values []string) EnumConstraint {
-	return EnumConstraint{values: values}
+// internal/parse unquoted and kept as non-empty, distinct and valid UTF-8, and
+// counts the lost values it refused. It takes the slice as its own.
+func parsedEnumConstraint(values []string, lost int) EnumConstraint {
+	return EnumConstraint{values: values, lost: lost}
 }
 
 func (EnumConstraint) Kind() ConstraintKind { return KindEnum }
@@ -439,7 +451,7 @@ func (c EnumConstraint) String() string {
 // equal compares the values as sets, so their order does not matter.
 func (c EnumConstraint) equal(other Constraint) bool {
 	o, ok := ResolveAlias(other).(EnumConstraint)
-	if !ok || len(c.values) != len(o.values) {
+	if !ok || len(c.values) != len(o.values) || c.lost != o.lost {
 		return false
 	}
 	// Set equality: same elements regardless of order
@@ -522,6 +534,9 @@ func (PatternConstraint) isResolved() bool { return true }
 // VectorConstraint constrains vector values to a fixed dimension.
 type VectorConstraint struct {
 	dimension int
+	// refused reports that the parser refused the dimension, so dimension is
+	// 0 and not known.
+	refused bool
 }
 
 // newVectorConstraint creates a VectorConstraint with the given dimension.
@@ -541,20 +556,23 @@ func (c VectorConstraint) String() string {
 
 func (c VectorConstraint) equal(other Constraint) bool {
 	o, ok := ResolveAlias(other).(VectorConstraint)
-	return ok && c.dimension == o.dimension
+	return ok && c == o
 }
 
 func (c VectorConstraint) narrowsTo(child Constraint) bool { return c.equal(child) }
 
 func (VectorConstraint) isResolved() bool { return true }
 
-// ListConstraint constrains list values with an element type and optional min/max length.
+// ListConstraint constrains list values with an element type and optional
+// min/max length. A loaded schema holds no length minimum of 0 and no length
+// maximum of MaxInt64: the load drops a bound at its domain's edge.
 type ListConstraint struct {
 	element Constraint
 	minLen  int64
 	maxLen  int64
 	hasMin  bool
 	hasMax  bool
+	refusal
 }
 
 // newListConstraint creates a ListConstraint with no length bounds. The
@@ -646,7 +664,7 @@ func (c ListConstraint) equal(other Constraint) bool {
 	if !ok {
 		return false
 	}
-	if c.hasMin != o.hasMin || c.hasMax != o.hasMax || c.minLen != o.minLen || c.maxLen != o.maxLen {
+	if c.hasMin != o.hasMin || c.hasMax != o.hasMax || c.minLen != o.minLen || c.maxLen != o.maxLen || c.refusal != o.refusal {
 		return false
 	}
 	if c.element == nil || o.element == nil {
@@ -665,19 +683,264 @@ func (c ListConstraint) narrowsTo(child Constraint) bool {
 	if c.element == nil || o.element == nil || !c.element.narrowsTo(o.element) {
 		return false
 	}
-	// Child min must be >= parent min (if parent has a min).
-	if c.hasMin && (!o.hasMin || o.minLen < c.minLen) {
+	return c.lengthNarrows(o)
+}
+
+// lengthNarrows reports whether child's length bounds lie within c's.
+func (c ListConstraint) lengthNarrows(child ListConstraint) bool {
+	if c.hasMin && (!child.hasMin || child.minLen < c.minLen) {
 		return false
 	}
-	// Child max must be <= parent max (if parent has a max).
-	if c.hasMax && (!o.hasMax || o.maxLen > c.maxLen) {
-		return false
-	}
-	return true
+	return !c.hasMax || (child.hasMax && child.maxLen <= c.maxLen)
 }
 
 func (c ListConstraint) isResolved() bool {
 	return c.element != nil && c.element.isResolved()
+}
+
+// verdict is a judgment between two definitions that an unknown part can
+// leave open.
+type verdict uint8
+
+const (
+	// undecided: a part not known, or an argument the parser refused, decides
+	// the judgment [completer.propertyVerdict] gives.
+	undecided verdict = iota
+	holds
+	fails
+)
+
+// shapeRulesOut reports whether child cannot narrow parent by the parts a type
+// left unknown does not hide: another kind, or List length bounds outside the
+// parent's, at any List depth. Scalar bounds rule nothing out here, and
+// neither does a part not known: a constraint the schema parser did not
+// build, a name that resolved to no constraint, or a length bound the parser
+// refused.
+func shapeRulesOut(parent, child Constraint) bool {
+	parent, child = ResolveAlias(parent), ResolveAlias(child)
+	if !known(parent) || !known(child) {
+		return false
+	}
+	if parent.Kind() != child.Kind() {
+		return true
+	}
+	pl, parentList := parent.(ListConstraint)
+	cl, childList := child.(ListConstraint)
+	if !parentList || !childList {
+		return false
+	}
+	return cl.lengths().outside(pl.lengths()) || shapeRulesOut(pl.element, cl.element)
+}
+
+// shapesDisjoint reports whether no constraint can narrow both a and b:
+// another kind, or ranges that share no value (an Integer's or a Float's
+// values, a String's or a List's lengths, at any List depth), or two Vector
+// dimensions, or two Enum value sets that share no value. An argument the
+// parser refused decides nothing, so a lost Enum value or a refused dimension
+// leaves the two not disjoint.
+func shapesDisjoint(a, b Constraint) bool {
+	a, b = ResolveAlias(a), ResolveAlias(b)
+	if !known(a) || !known(b) {
+		return false
+	}
+	if a.Kind() != b.Kind() {
+		return true
+	}
+	x, aList := a.(ListConstraint)
+	y, bList := b.(ListConstraint)
+	if aList && bList {
+		return x.lengths().apart(y.lengths()) || shapesDisjoint(x.element, y.element)
+	}
+	return eachArgument(a, b, argumentTest{
+		bounds[int64].apart, bounds[float64].apart, EnumConstraint.apart, VectorConstraint.apart,
+	})
+}
+
+// argumentsRuleOut reports whether child cannot narrow parent by the
+// arguments both kept, whatever an argument the parser refused resolves to: a
+// bound of child's beyond parent's, ranges that share no value, more Enum
+// values outside parent's set than parent lost, or another Vector dimension,
+// at any List depth.
+func argumentsRuleOut(parent, child Constraint) bool {
+	return eachArgument(child, parent, argumentTest{
+		bounds[int64].outside, bounds[float64].outside, EnumConstraint.outside, VectorConstraint.apart,
+	})
+}
+
+// argumentsDiffer reports whether a and b differ in an argument both kept,
+// whatever an argument the parser refused resolves to, at any List depth, so
+// no restored argument makes them equal.
+func argumentsDiffer(a, b Constraint) bool {
+	return eachArgument(a, b, argumentTest{
+		bounds[int64].differs, bounds[float64].differs, EnumConstraint.differs, VectorConstraint.apart,
+	})
+}
+
+// refused reports whether the parser refused an argument c's source wrote, at
+// any List depth or in a local datatype c names. A schema that refused an
+// argument does not load, so an imported datatype holds none.
+func refused(c Constraint) bool {
+	switch x := ResolveAlias(c).(type) {
+	case StringConstraint:
+		return x.any()
+	case IntegerConstraint:
+		return x.any()
+	case FloatConstraint:
+		return x.any()
+	case EnumConstraint:
+		return x.lost > 0
+	case PatternConstraint:
+		return x.compiled == nil
+	case VectorConstraint:
+		return x.refused
+	case ListConstraint:
+		return x.any() || refused(x.element)
+	}
+	return false
+}
+
+// argumentTest is a judgement of two arguments at one place, one function for
+// each kind of argument.
+type argumentTest struct {
+	ints    func(x, y bounds[int64]) bool
+	floats  func(x, y bounds[float64]) bool
+	enums   func(x, y EnumConstraint) bool
+	vectors func(x, y VectorConstraint) bool
+}
+
+// eachArgument reports whether t holds for an argument of a and the argument
+// of b at the same place: an Integer's or a Float's values, a String's or a
+// List's lengths, an Enum's values or a Vector's dimension, at any List depth.
+// Two constraints of different kinds hold no argument at one place.
+func eachArgument(a, b Constraint, t argumentTest) bool {
+	a, b = ResolveAlias(a), ResolveAlias(b)
+	switch x := a.(type) {
+	case StringConstraint:
+		y, ok := b.(StringConstraint)
+		return ok && t.ints(x.lengths(), y.lengths())
+	case IntegerConstraint:
+		y, ok := b.(IntegerConstraint)
+		return ok && t.ints(x.values(), y.values())
+	case FloatConstraint:
+		y, ok := b.(FloatConstraint)
+		return ok && t.floats(x.values(), y.values())
+	case EnumConstraint:
+		y, ok := b.(EnumConstraint)
+		return ok && t.enums(x, y)
+	case VectorConstraint:
+		y, ok := b.(VectorConstraint)
+		return ok && t.vectors(x, y)
+	case ListConstraint:
+		y, ok := b.(ListConstraint)
+		return ok && (t.ints(x.lengths(), y.lengths()) || eachArgument(x.element, y.element, t))
+	}
+	return false
+}
+
+// refusal marks the bounds of a range the parser refused: the range holds no
+// bound at a refused end, and that bound is not known.
+type refusal struct {
+	minRefused, maxRefused bool
+}
+
+func (r refusal) any() bool { return r.minRefused || r.maxRefused }
+
+// bounds is the range one constraint admits: an Integer's or a Float's
+// values, or a String's or a List's lengths. An end without a bound is
+// unbounded, unless refusal marks it unknown.
+type bounds[T int64 | float64] struct {
+	lo, hi       T
+	hasLo, hasHi bool
+	refusal
+}
+
+// empty reports an inverted range. Its constraint is reported already, so it
+// decides no verdict.
+func (r bounds[T]) empty() bool { return r.hasLo && r.hasHi && r.hi < r.lo }
+
+// apart reports whether no value lies in both ranges. A refused bound holds no
+// value, so the end reads as unbounded and apart never claims too much.
+func (r bounds[T]) apart(o bounds[T]) bool {
+	if r.empty() || o.empty() {
+		return false
+	}
+	return r.hasHi && o.hasLo && r.hi < o.lo || o.hasHi && r.hasLo && o.hi < r.lo
+}
+
+// outside reports whether r cannot lie inside p whatever a refused bound
+// resolves to: at an end neither refused, r reaches beyond p, or no value lies
+// in both.
+func (r bounds[T]) outside(p bounds[T]) bool {
+	if r.empty() || p.empty() {
+		return false
+	}
+	below := !r.minRefused && !p.minRefused && p.hasLo && (!r.hasLo || r.lo < p.lo)
+	above := !r.maxRefused && !p.maxRefused && p.hasHi && (!r.hasHi || r.hi > p.hi)
+	return below || above || r.apart(p)
+}
+
+// differs reports whether r and o differ at an end neither refused: one holds
+// a bound there and the other none, or the two bounds have two values.
+func (r bounds[T]) differs(o bounds[T]) bool {
+	if r.empty() || o.empty() {
+		return false
+	}
+	lo := !r.minRefused && !o.minRefused && (r.hasLo != o.hasLo || r.hasLo && r.lo != o.lo)
+	hi := !r.maxRefused && !o.maxRefused && (r.hasHi != o.hasHi || r.hasHi && r.hi != o.hi)
+	return lo || hi
+}
+
+func (c StringConstraint) lengths() bounds[int64] {
+	return bounds[int64]{c.minLen, c.maxLen, c.hasMin, c.hasMax, c.refusal}
+}
+
+func (c IntegerConstraint) values() bounds[int64] {
+	return bounds[int64]{c.min, c.max, c.hasMin, c.hasMax, c.refusal}
+}
+
+func (c FloatConstraint) values() bounds[float64] {
+	return bounds[float64]{c.min, c.max, c.hasMin, c.hasMax, c.refusal}
+}
+
+func (c ListConstraint) lengths() bounds[int64] {
+	return bounds[int64]{c.minLen, c.maxLen, c.hasMin, c.hasMax, c.refusal}
+}
+
+// outside reports whether c cannot narrow o whatever the values the parser
+// refused resolve to: more of c's values lie outside o's than o lost. A value c
+// lost only widens c.
+func (c EnumConstraint) outside(o EnumConstraint) bool { return c.missing(o) > o.lost }
+
+// differs reports whether no restored values make c and o one set.
+func (c EnumConstraint) differs(o EnumConstraint) bool { return c.outside(o) || o.outside(c) }
+
+// apart reports whether c and o share no value, when neither lost one.
+func (c EnumConstraint) apart(o EnumConstraint) bool {
+	return c.lost == 0 && o.lost == 0 && c.missing(o) == len(c.values)
+}
+
+// missing counts the values of c that o does not hold.
+func (c EnumConstraint) missing(o EnumConstraint) int {
+	n := 0
+	for _, v := range c.values {
+		if !slices.Contains(o.values, v) {
+			n++
+		}
+	}
+	return n
+}
+
+// apart reports whether c and o have two dimensions, when the parser refused
+// neither.
+func (c VectorConstraint) apart(o VectorConstraint) bool {
+	return !c.refused && !o.refused && c.dimension != o.dimension
+}
+
+// known reports whether c, a constraint [ResolveAlias] returned, has a kind:
+// it is not nil and not a reference that resolved to no constraint.
+func known(c Constraint) bool {
+	_, open := c.(AliasConstraint)
+	return c != nil && !open
 }
 
 // AliasConstraint represents a reference to a named DataType.

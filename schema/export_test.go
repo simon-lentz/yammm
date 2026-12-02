@@ -102,7 +102,7 @@ var (
 	TestListMaxLen              = listMaxLen
 	TestListLenBetween          = listLenBetween
 	TestNewAliasConstraint      = newAliasConstraint
-	TestParsedEnumConstraint    = parsedEnumConstraint
+	TestParsedEnumConstraint    = func(values []string) EnumConstraint { return parsedEnumConstraint(values, 0) }
 	TestParsedPatternConstraint = parsedPatternConstraint
 )
 

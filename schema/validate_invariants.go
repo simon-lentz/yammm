@@ -22,7 +22,7 @@ import (
 type staticKind uint8
 
 const (
-	kindUnknown  staticKind = iota // no claim; member access is not checked
+	kindUnknown  staticKind = iota // no claim; member access is checked only through an association
 	kindInstance                   // an instance of one of typs: its members are those every one declares
 	kindList                       // a list of elem
 	kindScalar                     // a string, a number or a boolean: no members
@@ -213,10 +213,15 @@ type staticMembers map[string]staticType
 // keyTypeOf is what an association to target evaluates to: the target's
 // single primary-key property as the scalar it is — every key kind renders
 // as a string — or a list of those for a composite key. An unresolved target
-// makes no claim.
+// makes no claim. A target whose key shape is unsettled
+// ([completer.keyShapeUnsettled]) leaves sole and composite open, and the key
+// is still no instance.
 func (c *completer) keyTypeOf(target Type) staticType {
 	if target.IsZero() {
 		return unknownType
+	}
+	if c.keyShapeUnsettled(target) {
+		return staticType{kind: kindUnknown, viaAssociation: true}
 	}
 	pks := slices.Collect(target.PrimaryKeys())
 	switch len(pks) {
@@ -411,11 +416,12 @@ func arithmeticType(l, r staticType) staticType {
 
 // join is the static type a value that is one of two expressions has, and
 // whether the two are disjoint: of different kinds, or scalars of different
-// known subkinds. The nil literal yields the other side, unknown yields
-// unknown, two instances yield their union, two lists a list of their joined
-// element or the other when one is the empty literal, two scalars their shared
-// subkind, two numbers of different kinds a number, or a scalar of unknown
-// subkind.
+// known subkinds, or an association's key beside an instance. The nil literal
+// yields the other side, unknown yields unknown, keeping the association mark
+// either side carries, two instances yield their union, two lists a list of
+// their joined element or the other when one is the empty literal, two scalars
+// their shared subkind, two numbers of different kinds a number, or a scalar of
+// unknown subkind.
 // It is the one join every position where two expressions meet reads —
 // a guard, a conditional, a list literal, concatenation — so no two of them
 // can disagree about what a value may be.
@@ -426,7 +432,12 @@ func join(a, b staticType) (staticType, bool) {
 	case b.kind == kindNil:
 		return a, false
 	case a.kind == kindUnknown || b.kind == kindUnknown:
-		return unknownType, false
+		// An association to a type whose key shape is unsettled is still a
+		// key, never an instance, and a member read through it is refused.
+		if a.viaAssociation && b.kind == kindInstance || b.viaAssociation && a.kind == kindInstance {
+			return unknownType, true
+		}
+		return staticType{kind: kindUnknown, viaAssociation: a.viaAssociation || b.viaAssociation}, false
 	case a.kind != b.kind:
 		return unknownType, true
 	}
@@ -835,10 +846,10 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 	recv := c.typeExpr(children[0], sc, owner, inv)
 	name, _ := expr.StringLiteral(children[1])
 
-	switch recv.kind {
-	case kindInstance:
+	switch {
+	case recv.kind == kindInstance:
 		return c.typeInstanceMember(recv, name, owner, inv)
-	case kindList, kindScalar, kindNil:
+	case recv.kind != kindUnknown || recv.viaAssociation:
 		switch {
 		case recv.viaAssociation:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
@@ -853,7 +864,6 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 				"%q is read from a value that has no members in invariant %q on type %q",
 				name, inv.Name(), owner.Name())
 		}
-	case kindUnknown:
 	}
 	return unknownType
 }

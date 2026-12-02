@@ -42,8 +42,10 @@
 // constraint whose written arguments Parse refuses, among them inverted
 // bounds, an unparseable bound, an empty or duplicate enum value,
 // an enum of fewer than two values, a regex that does not compile, and a
-// vector dimension out of range. A constraint whose argument was refused is
-// marked [Constraint.Invalid]. E_INVALID_INVARIANT covers a literal inside
+// vector dimension out of range. A constraint keeps its kind when the
+// parser refuses an argument, and marks which: [Constraint.MinRefused],
+// [Constraint.MaxRefused], a [Literal] not Kept, or a nil VectorDims.
+// E_INVALID_INVARIANT covers a literal inside
 // an invariant expression that will not convert, such as a number out of range
 // or an unquotable string. E_INVALID_NAME covers a schema name that is not an
 // identifier and a relation name that is not UPPER_SNAKE. Parse never reports

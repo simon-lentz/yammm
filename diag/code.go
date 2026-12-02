@@ -85,7 +85,8 @@ var (
 	// type, or an edge property more than once on one relation.
 	E_DUPLICATE_PROPERTY = NewCode("E_DUPLICATE_PROPERTY")
 
-	// E_DUPLICATE_RELATION indicates a relation is defined more than once on a type.
+	// E_DUPLICATE_RELATION indicates a type declares two relations of one field:
+	// one name twice, or two spellings that differ only by case.
 	E_DUPLICATE_RELATION = NewCode("E_DUPLICATE_RELATION")
 
 	// E_CASE_COLLISION indicates two property names of a type, or two edge property

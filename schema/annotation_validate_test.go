@@ -2,11 +2,13 @@ package schema_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -526,32 +528,37 @@ type T {
 	t.Fatalf("expected an E_INVALID_ANNOTATION issue, got: %v", res)
 }
 
-// A property whose constraint never built — parse-error recovery leaves it nil —
-// must not draw a second, misleading annotation-target diagnostic on top of the
-// constraint error that is the real cause. The old phrasing blamed the
-// annotation and called a property that plainly declares a type "missing type".
-func TestAnnotation_Validation_UnbuiltConstraintNoTargetCascade(t *testing.T) {
+// A Vector whose dimension the parser refused keeps its kind, so every
+// annotation-target rule judges it as it judges a Vector of a legal dimension,
+// beside the constraint error that refused the dimension.
+func TestAnnotation_Validation_ARefusedVectorDimensionIsJudgedAsAVector(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
 		body string
 	}{
-		{"vector", "\te Vector[0] @vector(cosine)"},
-		{"index", "\te Vector[0] @index"},
-		{"compositeIndex", "\te Vector[0]\n\t@@index(e)"},
-		{"fulltext", "\te Vector[0] @fulltext"},
-		{"compositeFulltext", "\te Vector[0]\n\t@@fulltext(e)"},
+		{"vector", "\te Vector[%s] @vector(cosine)"},
+		{"index", "\te Vector[%s] @index"},
+		{"compositeIndex", "\te Vector[%s]\n\t@@index(e)"},
+		{"fulltext", "\te Vector[%s] @fulltext"},
+		{"compositeFulltext", "\te Vector[%s]\n\t@@fulltext(e)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			res := loadStringErr(t, "schema \"main\"\ntype T {\n\tid String primary\n"+tt.body+"\n}")
-			if !res.HasCode(diag.E_INVALID_CONSTRAINT) {
-				t.Fatalf("precondition: the constraint error should be reported, got: %v", res)
+			load := func(dims string) map[diag.Code]int {
+				src := "schema \"main\"\ntype T {\n\tid String primary\n" + fmt.Sprintf(tt.body, dims) + "\n}"
+				_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.LoadString(t.Context(), src, "main.yammm", schema.WithWarnings(warn))
+				})
+				return codeCounts(res)
 			}
-			if n := codeCounts(res)[diag.E_INVALID_ANNOTATION_TARGET]; n != 0 {
-				t.Errorf("an unbuilt constraint must not cascade into %d annotation-target error(s): %v",
-					n, res)
+			refused, legal := load("0"), load("3")
+			if refused[diag.E_INVALID_CONSTRAINT] != 1 {
+				t.Fatalf("the refused dimension draws %d constraint error(s), want 1", refused[diag.E_INVALID_CONSTRAINT])
+			}
+			if got, want := refused[diag.E_INVALID_ANNOTATION_TARGET], legal[diag.E_INVALID_ANNOTATION_TARGET]; got != want {
+				t.Errorf("annotation-target errors: Vector[0] draws %d, Vector[3] draws %d", got, want)
 			}
 		})
 	}

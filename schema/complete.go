@@ -86,8 +86,9 @@ func completeModel(
 		unresolvedSupertypeMemo: make(map[Type]bool),
 		diagnosedAnnotations:    make(map[Annotation]bool),
 		conflictedProperties:    make(map[Property]bool),
-		refusedProperties:       make(map[Property]bool),
-		refusedDataTypes:        make(map[string]bool),
+		failedProperties:        make(map[propertyKey][]Property),
+		failedRelations:         make(map[relationKey][]Relation),
+		dataTypeReferences:      make(map[DataType]location.Span),
 	}
 
 	return c.complete()
@@ -178,15 +179,20 @@ type completer struct {
 	// report. The shadow warning does not advise editing such a declaration.
 	conflictedProperties map[Property]bool
 
+	// failedProperties and failedRelations hold, for each type and member the
+	// merge found a conflict on, the definitions it judged, so a descendant
+	// that reaches no other draws nothing: the conflict is reported where it
+	// forms.
+	failedProperties map[propertyKey][]Property
+	failedRelations  map[relationKey][]Relation
+
 	// dtStates holds each datatype's resolution state, for
 	// [completer.resolveDataType].
 	dtStates map[DataType]dtState
 
-	// refusedProperties and refusedDataTypes hold the declared properties and
-	// the local datatype names whose constraint lost an argument the parser
-	// refused. [completer.argumentRefused] reads them.
-	refusedProperties map[Property]bool
-	refusedDataTypes  map[string]bool
+	// dataTypeReferences holds the span of the datatype name each local
+	// datatype's constraint reads, for [completer.reportDataTypeCycle].
+	dataTypeReferences map[DataType]location.Span
 }
 
 func (c *completer) complete() Schema {
@@ -456,9 +462,7 @@ func (c *completer) indexDataTypes() {
 		)
 
 		c.dataIndex[dd.Name] = dt
-		if dd.ArgumentRefused {
-			c.refusedDataTypes[dd.Name] = true
-		}
+		c.dataTypeReferences[dt] = dd.Reference
 		dataTypes = append(dataTypes, dt)
 	}
 
@@ -565,44 +569,44 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 			scope,
 			convertAnnotations(pd.Annotations),
 		)
-		if pd.ArgumentRefused {
-			c.refusedProperties[p] = true
-		}
 		props = append(props, p)
 	}
 
 	return props
 }
 
-// convertRelations converts relationDecl to Relation, splitting by kind.
-// Detects duplicate relation declarations within the same type.
+// convertRelations converts relationDecl to Relation, splitting by kind. A
+// type declares one relation per field, of either kind, as go/types keeps the
+// first of two declarations of one name: a later relation of a field is
+// E_DUPLICATE_RELATION and is not a member. A relation name is UPPER_SNAKE, so of
+// two spellings of a field, the one that is not also drew E_INVALID_NAME.
 func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (assocs, comps []Relation) {
-	seen := make(map[string]*relationDecl) // Track first occurrence by raw name
+	seen := make(map[string]*relationDecl) // the first relation of each field
 
 	for _, rd := range decls {
 		if rd == nil {
 			continue
 		}
 
-		// Check for duplicate relation within same type (by raw name)
-		if existing, ok := seen[rd.Name]; ok {
-			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_RELATION,
-				fmt.Sprintf("relation %q is defined multiple times in type %q", rd.Name, ownerType)).
-				WithSpan(rd.Span).
+		fieldName := strings.ToLower(rd.Name)
+		if existing, ok := seen[fieldName]; ok {
+			msg := fmt.Sprintf("relation %q is defined multiple times in type %q", rd.Name, ownerType)
+			if existing.Name != rd.Name {
+				msg += fmt.Sprintf(" (first as %q)", existing.Name)
+			}
+			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
 				WithRelated(diag.RelatedInfo{
 					Span:    existing.Span,
 					Message: "first defined here",
 				}).Build())
-			continue // Skip duplicate
+			continue
 		}
-		seen[rd.Name] = rd
+		seen[fieldName] = rd
 
 		var target TypeRef
 		if rd.Target != nil {
 			target = newTypeRef(rd.Target.Qualifier, rd.Target.Name, rd.Target.Span)
 		}
-
-		fieldName := strings.ToLower(rd.Name)
 
 		// Convert edge properties (associations only). A name declared twice
 		// is one error, as it is for a node property.
@@ -634,9 +638,6 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 					scope,
 					nil, // relation edge properties take no annotations
 				)
-				if pd.ArgumentRefused {
-					c.refusedProperties[p] = true
-				}
 				props = append(props, p)
 			}
 		}
@@ -756,7 +757,7 @@ func convertAnnotations(decls []*annotationDecl) []Annotation {
 // reference graph, each once, so a datatype is complete before any reference
 // copies its constraint, whatever the declaration order. A reference cycle
 // runs through List elements alone, since no door admits a datatype declared as
-// another, and is reported at every datatype on it. A datatype or a property
+// another, and is one issue at its first-declared member. A datatype or a property
 // whose List nests past the parser's bound through the datatypes it names is
 // refused as one the source writes out is.
 func (c *completer) resolveAliasConstraints() {
@@ -792,8 +793,8 @@ const (
 
 // resolveDataType resolves dt's constraint once, after that of each datatype
 // the chain from dt names, and nests no call per link. A chain that returns to
-// one of its datatypes is a cycle: each datatype from that one on is reported
-// and fails, and a datatype that fails keeps its declared constraint.
+// one of its datatypes is a cycle: each datatype on it fails, and a datatype
+// that fails keeps its declared constraint.
 func (c *completer) resolveDataType(dt DataType) {
 	var chain []DataType
 walk:
@@ -803,11 +804,11 @@ walk:
 			c.dtStates[next] = dtResolving
 			chain = append(chain, next)
 		case dtResolving:
-			for _, member := range chain[slices.Index(chain, next):] {
-				c.errorf(member.Span(), diag.E_INVALID_CONSTRAINT,
-					"datatype %q forms a cycle", member.Name())
+			cycle := chain[slices.Index(chain, next):]
+			for _, member := range cycle {
 				c.dtStates[member] = dtFailed
 			}
+			c.reportDataTypeCycle(cycle)
 			break walk
 		case dtResolved, dtFailed, dtTooDeep:
 			break walk
@@ -828,6 +829,33 @@ walk:
 			c.dtStates[member] = dtResolved
 		}
 	}
+}
+
+// reportDataTypeCycle reports cycle, the datatypes in the order each names the
+// next, once, at its first-declared member: one cycle is one mistake, and an
+// issue per member would let a long cycle meet the issue limit. The message
+// names the cycle from that member, and each member's reference to the next is
+// related information, as each extends reference of an inheritance cycle is.
+func (c *completer) reportDataTypeCycle(cycle []DataType) {
+	first := 0
+	for i, member := range cycle {
+		if member.Span().Compare(cycle[first].Span()) < 0 {
+			first = i
+		}
+	}
+	ordered := append(slices.Clone(cycle[first:]), cycle[:first]...)
+	names := make([]string, 0, len(ordered)+1)
+	related := make([]diag.RelatedInfo, 0, len(ordered))
+	for i, member := range ordered {
+		names = append(names, member.Name())
+		related = append(related, diag.RelatedInfo{
+			Span:    c.dataTypeReferences[member],
+			Message: fmt.Sprintf("%s names %s", member.Name(), ordered[(i+1)%len(ordered)].Name()),
+		})
+	}
+	names = append(names, ordered[0].Name())
+	c.errorfRelated(ordered[0].Span(), diag.E_INVALID_CONSTRAINT, related,
+		"datatype %q forms a cycle: %s", ordered[0].Name(), strings.Join(names, " -> "))
 }
 
 // namedDataType returns the local datatype that dt's constraint names under
@@ -893,18 +921,8 @@ func (c *completer) resolveConstraint(con Constraint, span location.Span) (Const
 		if !ok {
 			return con, false
 		}
-		minLen, hasMin := x.MinLen()
-		maxLen, hasMax := x.MaxLen()
-		switch {
-		case hasMin && hasMax:
-			return listLenBetween(elem, minLen, maxLen), true
-		case hasMin:
-			return listMinLen(elem, minLen), true
-		case hasMax:
-			return listMaxLen(elem, maxLen), true
-		default:
-			return newListConstraint(elem), true
-		}
+		x.element = held(elem)
+		return x, true
 	}
 	return con, true
 }
@@ -997,15 +1015,13 @@ func (c *completer) referenceDeferred(ref TypeRef) bool {
 	return state == aliasDeferred
 }
 
-// constraintKindUnknown reports whether a constraint's kind is not known: the schema
-// parser could not build the type (a nil constraint, such as a Vector dimension
-// it refused), or the constraint bottoms out in an alias that did not resolve
-// (an undeclared name, a deferred import, an invalid name). The cause of each
-// is already reported, so a rule that judges a property by its kind, as the
-// primary-key and annotation-target rules do, defers rather than stack a second
-// issue on it. A List is known whatever its element resolves to, since no such
-// rule reads the element; one whose element the parser could not build, such as
-// List<Vector[0]>, is nil.
+// constraintKindUnknown reports whether a constraint's kind is not known: it is
+// nil, or it bottoms out in an alias that did not resolve (an undeclared name,
+// a deferred import, an invalid name). The cause of each is already reported,
+// so a rule that judges a property by its kind, as the primary-key and
+// annotation-target rules do, defers rather than stack a second issue on it. A
+// List is known whatever its element resolves to, since no such rule reads the
+// element. A constraint whose argument the parser refused keeps its kind.
 //
 // It couples to [completer.resolveAliasConstraints] leaving an unresolved
 // terminal as an [AliasConstraint]: a placeholder there would turn this false.

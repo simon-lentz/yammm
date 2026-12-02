@@ -161,13 +161,13 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 	}
 }
 
-// checkRelationCollisions detects relation name collisions after normalization.
 // checkRelationCollisions reports an association and a composition that reach
 // the merged view under one name. Within one kind the merge already settled a
-// shared name (keep-first, with E_RELATION_COLLISION when definitions that
-// are known differ), and two own relations under one name are E_DUPLICATE_RELATION, so
-// the only clash left to find is across the two kinds — inherited from
-// different ancestors, or one own and one inherited.
+// shared name (keep-first, with E_RELATION_COLLISION when two definitions could
+// not be equal whatever their unknown parts resolve to), and a type keeps one
+// own relation per field, of either kind and spelling, a later one being
+// E_DUPLICATE_RELATION. The only clash left to find is across the two kinds:
+// inherited from different ancestors, or one own and one inherited.
 func (c *completer) checkRelationCollisions(t Type) {
 	ownAssocs := make(map[Relation]bool)
 	for r := range t.Associations() {
@@ -249,60 +249,95 @@ func (c *completer) detectRequiredCompositionCycles() {
 			}
 		}
 	}
-	for _, group := range c.stronglyConnected(types, links) {
+	for _, group := range stronglyConnected(types, c.requiredParts(links)) {
 		c.reportCompositionCycle(group, links, order)
 	}
 }
 
-// stronglyConnected returns the strongly connected components of the required
-// composition links that hold a cycle (more than one type, or a type that
-// requires itself), by Tarjan's algorithm.
-func (c *completer) stronglyConnected(types []Type, links map[Type][]Relation) [][]Type {
-	index := make(map[Type]int, len(types))
-	low := make(map[Type]int, len(types))
-	onStack := make(map[Type]bool, len(types))
-	var stack []Type
-	var groups [][]Type
+// stronglyConnected returns the strongly connected components of the graph
+// over nodes that succ draws, by Tarjan's algorithm, keeping only those that
+// hold a cycle: more than one node, or a node that is its own successor. A
+// successor not in nodes is visited too.
+func stronglyConnected[N comparable](nodes []N, succ func(N) []N) [][]N {
+	index := make(map[N]int, len(nodes))
+	low := make(map[N]int, len(nodes))
+	onStack := make(map[N]bool, len(nodes))
+	var stack []N
+	var groups [][]N
 	next := 0
 
-	var visit func(t Type)
-	visit = func(t Type) {
-		index[t], low[t] = next, next
+	var visit func(n N)
+	visit = func(n N) {
+		index[n], low[n] = next, next
 		next++
-		stack = append(stack, t)
-		onStack[t] = true
-		for _, r := range links[t] {
-			w := c.resolveTypeID(r.TargetID())
+		stack = append(stack, n)
+		onStack[n] = true
+		for _, w := range succ(n) {
 			if _, seen := index[w]; !seen {
 				visit(w)
-				low[t] = min(low[t], low[w])
+				low[n] = min(low[n], low[w])
 			} else if onStack[w] {
-				low[t] = min(low[t], index[w])
+				low[n] = min(low[n], index[w])
 			}
 		}
-		if low[t] != index[t] {
+		if low[n] != index[n] {
 			return
 		}
-		var group []Type
+		var group []N
 		for {
 			w := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			onStack[w] = false
 			group = append(group, w)
-			if w == t {
+			if w == n {
 				break
 			}
 		}
-		if len(group) > 1 || slices.ContainsFunc(links[t], func(r Relation) bool { return c.resolveTypeID(r.TargetID()) == t }) {
+		if len(group) > 1 || slices.Contains(succ(n), n) {
 			groups = append(groups, group)
 		}
 	}
-	for _, t := range types {
-		if _, seen := index[t]; !seen {
-			visit(t)
+	for _, n := range nodes {
+		if _, seen := index[n]; !seen {
+			visit(n)
 		}
 	}
 	return groups
+}
+
+// shortestCycle returns the shortest cycle from anchor back to it through the
+// nodes of group, as the names of its nodes with anchor at both ends. The walk
+// is breadth-first in the order succ gives, so the cycle is the same on every
+// load. anchor must be on a cycle within group.
+func shortestCycle[N comparable](anchor N, group []N, succ func(N) []N, name func(N) string) []string {
+	in := make(map[N]bool, len(group))
+	for _, n := range group {
+		in[n] = true
+	}
+	parent := map[N]N{}
+	var closing N
+	closed := false
+	queue := []N{anchor}
+	for len(queue) > 0 && !closed {
+		n := queue[0]
+		queue = queue[1:]
+		for _, w := range succ(n) {
+			if w == anchor {
+				closing, closed = n, true
+				break
+			}
+			if _, seen := parent[w]; !seen && in[w] {
+				parent[w] = n
+				queue = append(queue, w)
+			}
+		}
+	}
+	names := []string{name(anchor)}
+	for n := closing; n != anchor; n = parent[n] {
+		names = append(names, name(n))
+	}
+	slices.Reverse(names[1:])
+	return append(names, name(anchor))
 }
 
 // reportCompositionCycle reports one group at its first-declared type. The
@@ -316,33 +351,7 @@ func (c *completer) reportCompositionCycle(group []Type, links map[Type][]Relati
 		in[t] = true
 	}
 	anchor := group[0]
-
-	// Breadth-first from the anchor back to it, in declaration order, so the
-	// named cycle is the shortest and the same on every load.
-	parent := map[Type]Type{}
-	var closing Type
-	queue := []Type{anchor}
-	for len(queue) > 0 && closing.IsZero() {
-		t := queue[0]
-		queue = queue[1:]
-		for _, r := range links[t] {
-			w := c.resolveTypeID(r.TargetID())
-			if w == anchor {
-				closing = t
-				break
-			}
-			if _, seen := parent[w]; !seen && in[w] {
-				parent[w] = t
-				queue = append(queue, w)
-			}
-		}
-	}
-	names := []string{anchor.Name()}
-	for t := closing; t != anchor; t = parent[t] {
-		names = append(names, t.Name())
-	}
-	slices.Reverse(names[1:])
-	names = append(names, anchor.Name())
+	names := shortestCycle(anchor, group, c.requiredParts(links), Type.Name)
 
 	var related []diag.RelatedInfo
 	for _, t := range group {
@@ -358,6 +367,18 @@ func (c *completer) reportCompositionCycle(group []Type, links map[Type][]Relati
 	c.errorfRelated(anchor.Span(), diag.E_COMPOSITION_CYCLE, related,
 		"composition cycle detected: %s; every composition on it is required, so no instance of %q is finite",
 		strings.Join(names, " -> "), anchor.Name())
+}
+
+// requiredParts returns the successor function of the required composition
+// links: the types a type requires, in the order of its links.
+func (c *completer) requiredParts(links map[Type][]Relation) func(Type) []Type {
+	return func(t Type) []Type {
+		parts := make([]Type, 0, len(links[t]))
+		for _, r := range links[t] {
+			parts = append(parts, c.resolveTypeID(r.TargetID()))
+		}
+		return parts
+	}
 }
 
 // validateAssociationTargets checks that part types don't declare associations

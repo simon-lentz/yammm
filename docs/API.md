@@ -294,14 +294,17 @@ closure — each exactly once:
   duplicate is gone its body draws no issue but the parser's. A reference that wants a
   declaration refused because a declaration of the other kind holds the name
   resolves to nothing and is skipped silently.
-- **The inheritance merge reports no conflict on a member of unknown type.**
-  A property or an edge property has an unknown type when the parser could not
-  build the type or when the type reads a name that did not resolve. That
-  cause is already reported, once. On each type a property reaches with such a
-  definition, the property's definitions draw no `E_PROPERTY_CONFLICT`. On
-  each type a relation reaches with an unresolved target or such an edge
-  property, the definitions of that relation kind draw no
-  `E_RELATION_COLLISION`. The answer is the same in any order of the `extends`
+- **A member of unknown type withholds only the merge verdicts it decides.**
+  A property or an edge property has an unknown type when the type reads a
+  name that did not resolve. That cause is already reported, once. A type
+  whose argument the parser refused keeps its kind and is judged by the
+  arguments it kept. A pair of definitions that holds such a
+  member, or a relation whose target did not resolve, draws
+  `E_PROPERTY_CONFLICT` or `E_RELATION_COLLISION` only when every resolution
+  leaves the two apart, as another kind or multiplicity does. Two known
+  definitions beside one of unknown type are judged as for any member, and an
+  own declaration of unknown type over two inherited definitions of another
+  kind is one conflict. The answer is the same in any order of the `extends`
   clause.
 - **The all-or-nothing contract is unchanged.** Any error still yields a
   zero `Schema`; completeness changes what the error carries, not the
@@ -691,7 +694,7 @@ Each member is framed under its schema name — renaming any member's `schema "X
 
 So a test that compares a generated package's `SchemaHash` constant with `StructuralHash` cannot see stale generated code after any change the digest leaves out: the code embeds the schema sources and their documentation comments. After a change to the name surface, a supertype's owner or a property's data type, a field's Go type or a graph field can differ too. Regenerate the code whenever a schema source changes.
 
-The hash is used by the `snapshot` package to verify that a persisted snapshot is compatible with the schema provided at load time. `StructuralHashVersion` (currently `4`) identifies the hashing algorithm version; v0.15.0 raised it from `1` when invariants and the `abstract` / `part` markers joined the input, v0.17.0 raised it to `3` when the input widened from the entry schema's own declarations to its whole import closure, and version 4 raised it again when a relation target became the pair (owning schema name, type name). A hash can also move within a version: under version 4 a composite key is now hashed in key order and a negative number in an invariant as a signed literal, so a snapshot v0.21 wrote for a schema with a composite key declared out of name order, or with such a number, draws `E_SNAPSHOT_INCOMPATIBLE_SCHEMA`.
+The hash is used by the `snapshot` package to verify that a persisted snapshot is compatible with the schema provided at load time. `StructuralHashVersion` (currently `4`) identifies the hashing algorithm version; v0.15.0 raised it from `1` when invariants and the `abstract` / `part` markers joined the input, v0.17.0 raised it to `3` when the input widened from the entry schema's own declarations to its whole import closure, and version 4 raised it again when a relation target became the pair (owning schema name, type name). A hash can also move within a version: under version 4 a composite key is now hashed in key order, a negative number in an invariant as a signed literal, and a bound at its domain's edge, such as the `0` of `String[0, 10]`, as no bound, so a snapshot v0.21 wrote for a schema with a composite key declared out of name order, with such a number or with such a bound draws `E_SNAPSHOT_INCOMPATIBLE_SCHEMA`.
 
 ## Snapshot Persistence
 

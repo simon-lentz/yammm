@@ -108,9 +108,9 @@ type dataTypeDecl struct {
 	Constraint    Constraint // Typed constraint (not []string)
 	Documentation string
 	Span          location.Span
-	// ArgumentRefused reports that the parser refused an argument the
-	// constraint's source wrote, so Constraint holds less than the source.
-	ArgumentRefused bool
+	// Reference is the span of the datatype name the constraint reads, itself
+	// or as a List element, when it reads one.
+	Reference location.Span
 }
 
 // propertyDecl mirrors the parsed property syntax before semantic validation.
@@ -123,9 +123,6 @@ type propertyDecl struct {
 	Documentation string
 	Annotations   []*annotationDecl // Property-trailing @name(args) decorators
 	Span          location.Span
-	// ArgumentRefused is [dataTypeDecl.ArgumentRefused] for the property's
-	// constraint.
-	ArgumentRefused bool
 }
 
 // relationDecl captures association and composition declarations. Associations

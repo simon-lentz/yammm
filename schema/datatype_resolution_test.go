@@ -63,19 +63,19 @@ func innermost(c schema.Constraint) schema.Constraint {
 }
 
 // A datatype that reaches itself through its references, a List element
-// included, has no constraint to resolve to. Each datatype on the cycle is
-// refused at its own declaration, and one outside it that lists a member draws
+// included, has no constraint to resolve to. The cycle is refused once, at its
+// first-declared member, and a datatype outside it that lists a member draws
 // nothing more.
-func TestLoad_RefusesADataTypeCycleAtEachMember(t *testing.T) {
+func TestLoad_RefusesADataTypeCycleOnceAtItsFirstMember(t *testing.T) {
 	cases := map[string]struct {
 		datatypes string
-		members   []string
+		first     string
 	}{
-		"a datatype listing itself":            {"type A = List<A>\n", []string{"A"}},
-		"two datatypes listing each other":     {"type A = List<B>\ntype B = List<A>\n", []string{"A", "B"}},
-		"a cycle through a nested List":        {"type A = List<List<B>[1, 2]>\ntype B = List<A>\n", []string{"A", "B"}},
-		"a datatype outside the cycle":         {"type X = List<A>\ntype A = List<B>\ntype B = List<A>\n", []string{"A", "B"}},
-		"a cycle entered from its last member": {"type B = List<A>\ntype A = List<B>\ntype X = List<A>\n", []string{"A", "B"}},
+		"a datatype listing itself":            {"type A = List<A>\n", "A"},
+		"two datatypes listing each other":     {"type A = List<B>\ntype B = List<A>\n", "A"},
+		"a cycle through a nested List":        {"type A = List<List<B>[1, 2]>\ntype B = List<A>\n", "A"},
+		"a datatype outside the cycle":         {"type X = List<A>\ntype A = List<B>\ntype B = List<A>\n", "A"},
+		"a cycle entered from its last member": {"type X = List<A>\ntype B = List<A>\ntype A = List<B>\n", "B"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -97,19 +97,15 @@ func TestLoad_RefusesADataTypeCycleAtEachMember(t *testing.T) {
 				}
 				got[member]++
 			}
-			want := map[string]int{}
-			for _, m := range tc.members {
-				want[m] = 1
-			}
-			if !maps.Equal(got, want) {
-				t.Errorf("cycle reports = %v; want one at each of %v", got, tc.members)
+			if want := map[string]int{tc.first: 1}; !maps.Equal(got, want) {
+				t.Errorf("cycle reports = %v; want one at %s", got, tc.first)
 			}
 		})
 	}
 }
 
-// A cycle that nests more List levels than the bound is a cycle at each member:
-// none is counted through the others and refused for the List bound.
+// A cycle that nests more List levels than the bound is one cycle: no member is
+// counted through the others and refused for the List bound.
 func TestLoad_ADataTypeCyclePastTheListBoundIsACycle(t *testing.T) {
 	t.Parallel()
 	const members, levels = 60, 20 // 1,200 levels round the cycle, under the load's issue limit
@@ -123,8 +119,8 @@ func TestLoad_ADataTypeCyclePastTheListBoundIsACycle(t *testing.T) {
 	}
 	b.WriteString("type T {\n\tid String primary\n}\n")
 	res := loadStringErr(t, b.String())
-	if res.Len() != members {
-		t.Errorf("got %d issues, want one at each of the %d members", res.Len(), members)
+	if res.Len() != 1 {
+		t.Errorf("got %d issues, want one for the cycle of %d members", res.Len(), members)
 	}
 	for issue := range res.Issues() {
 		if issue.Code() != diag.E_INVALID_CONSTRAINT || !strings.Contains(issue.Message(), "forms a cycle") {
@@ -154,7 +150,7 @@ func TestLoad_AFailedDataTypeKeepsItsShapeForLaterPhases(t *testing.T) {
 		want      map[diag.Code]int
 	}{
 		"an unknown element": {"type X = List<Mystery>\n", map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_INVALID_EDGE_PROPERTY_TYPE: 1}},
-		"a cycle":            {"type X = List<Y>\ntype Y = List<X>\n", map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 2, diag.E_INVALID_EDGE_PROPERTY_TYPE: 1}},
+		"a cycle":            {"type X = List<Y>\ntype Y = List<X>\n", map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_EDGE_PROPERTY_TYPE: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := "schema \"p\"\n\n" + tc.datatypes + edge

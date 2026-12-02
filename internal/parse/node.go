@@ -312,11 +312,13 @@ type Constraint struct {
 	PatternLit *Literal // Pattern only
 	DimsLit    *IntLit
 
-	// Invalid reports that the parser refused an argument the source wrote: a
-	// bound that does not parse or overflows, an enum value or a pattern. The
-	// constraint keeps the source's kind but not its arguments, so a rule that
-	// compares arguments does not judge it. An inverted bound is kept as written.
-	Invalid bool
+	// MinRefused and MaxRefused report that the parser refused the bound the
+	// source wrote at that end: one that does not parse, overflows or is a
+	// negative length. The value at that end is then absent and not known,
+	// apart from a bound the source left unbounded. A refused enum value is a
+	// Literal not Kept, a refused pattern a PatternLit not Kept, and a refused
+	// Vector dimension a nil VectorDims. An inverted bound is kept as written.
+	MinRefused, MaxRefused bool
 
 	// Values, absent when the source omitted the bound or it did not parse.
 	IntMin, IntMax     *int64

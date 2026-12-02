@@ -301,13 +301,9 @@ func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, e
 func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 	var first Type
 	for e := range c.concreteEmitters(t) {
-		// Defer on any emitter whose key shape is not settled: an unresolved
-		// supertype may add a co-key, a rejected primary means the intended
-		// composite currently reads as sole, and a member lost to a syntax error
-		// may be a co-key. Either way the sole-vs-composite question has no
-		// stable answer yet, and firing would stack a redundancy error on the
-		// real one (the unresolved reference, the bad key type, or the E_SYNTAX).
-		if c.hasUnresolvedSupertype(e) || e.hasRejectedPrimary() || c.lostAMember(e) {
+		// Firing on an emitter whose key shape is not settled would stack a
+		// redundancy error on the reported cause.
+		if c.keyShapeUnsettled(e) {
 			return Type{}, false
 		}
 		// A part is keyed on its composed path, so no constraint over its
@@ -320,6 +316,14 @@ func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 		}
 	}
 	return first, !first.IsZero()
+}
+
+// keyShapeUnsettled reports whether t's key is sole or composite has no
+// stable answer yet: an unresolved supertype may add a co-key, a rejected
+// primary means the intended composite reads as sole, and a member lost to a
+// syntax error may be a co-key. Each cause is already reported.
+func (c *completer) keyShapeUnsettled(t Type) bool {
+	return c.hasUnresolvedSupertype(t) || t.hasRejectedPrimary() || c.lostAMember(t)
 }
 
 // concreteEmitters yields the types that emit store-level constraints covering
