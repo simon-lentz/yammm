@@ -58,15 +58,21 @@
 //
 // The server judges each message against the session's state when it arrives.
 // Before initialize, a request draws the protocol's -32002 (ServerNotInitialized).
-// An initialize whose handler fails returns the session to uninitialized, so the
-// client may send it again, as the protocol's InitializeError.retry allows.
-// Another initialize draws InvalidRequest. After shutdown, every request draws
+// From initialize's arrival until its answer is written the server reads no
+// further message, so the next is judged against initialize's outcome, finds
+// initialize's ID free, and no other handler runs before initialize succeeds; a
+// client cannot cancel a running initialize. An initialize answered with an
+// error returns the session to uninitialized, so the client may
+// send it again, as the protocol's InitializeError.retry allows. Another
+// initialize draws InvalidRequest. After shutdown, every request draws
 // InvalidRequest. Before initialize and after shutdown, every notification but
 // exit is dropped, and a notification named initialize or shutdown is dropped in
 // every state. A message whose ID, as written, is that of a message the server
-// passed to jrpc2 and has not yet answered, a message jrpc2 refuses among them,
-// draws InvalidRequest and moves no state. A request for a method the server
-// does not handle, an rpc. name among them, draws MethodNotFound (-32601). A
+// has not yet answered, whether the server or jrpc2 refuses that message, draws
+// InvalidRequest and moves no state. Once the write of an answer has begun, an
+// answer under its ID to a later message is written after it. A request for a
+// method the server does not handle, an rpc. name among them, draws
+// MethodNotFound (-32601). A
 // JSON-RPC batch, a JSON array, draws InvalidRequest, since the protocol sends
 // one message a frame.
 //

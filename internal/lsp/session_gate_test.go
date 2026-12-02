@@ -1,12 +1,14 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -246,11 +248,21 @@ func TestStoppableChannel_TheDrainEndsWhenNothingIsOwed(t *testing.T) {
 			_, _ = c.Recv()
 			_ = c.Send(answer)
 		}, 0},
-		{"an answer a second after the input's end", false, initializeThenEOF, func(c *stoppableChannel) {
+		{"an answer a second after the input's end", false, func(call int32) ([]byte, error) {
+			switch call {
+			case 1:
+				return requestBody(1, "initialize"), nil
+			case 2:
+				return requestBody(2, "textDocument/hover"), nil
+			}
+			return nil, io.EOF
+		}, func(c *stoppableChannel) {
+			_, _ = c.Recv()
+			_ = c.Send(answer)
 			_, _ = c.Recv()
 			go func() {
 				time.Sleep(time.Second)
-				_ = c.Send(answer)
+				_ = c.Send([]byte(`{"jsonrpc":"2.0","id":2,"result":null}`))
 			}()
 		}, time.Second},
 		{"a notification taken after the input's end", false, func(call int32) ([]byte, error) {
@@ -262,9 +274,10 @@ func TestStoppableChannel_TheDrainEndsWhenNothingIsOwed(t *testing.T) {
 			}
 			return nil, io.EOF
 		}, func(c *stoppableChannel) {
-			synctest.Wait()
 			_, _ = c.Recv()
 			_ = c.Send(answer)
+			synctest.Wait()
+			_, _ = c.Recv()
 		}, 0},
 		{"a failed refusal write", true, func(call int32) ([]byte, error) {
 			if call <= 2 {
@@ -430,20 +443,19 @@ func TestStoppableChannel_WhatTheGateForwardsAndAnswers(t *testing.T) {
 	}
 }
 
-// Only initialize's own failure returns the gate to uninitialized: an error
-// response written under initialize's ID leaves the session initialized.
-func TestStoppableChannel_AnErrorUnderInitializesIDLeavesTheSessionInitialized(t *testing.T) {
+// Only the first answer under initialize's ID moves the gate out of
+// initializing: an error a later request under that ID draws leaves the session
+// initialized.
+func TestStoppableChannel_ALaterErrorUnderInitializesIDLeavesTheSessionInitialized(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
 		ch := &heldChannel{}
 		ch.answer = func(call int32) ([]byte, error) {
 			switch call {
 			case 1:
 				return requestBody(1, "initialize"), nil
 			case 2:
-				<-release
-				return requestBody(2, "textDocument/hover"), nil
+				return requestBody(1, "textDocument/hover"), nil
 			}
 			return nil, io.EOF
 		}
@@ -451,39 +463,255 @@ func TestStoppableChannel_AnErrorUnderInitializesIDLeavesTheSessionInitialized(t
 		if _, err := c.Recv(); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.Send([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"duplicate request ID"}}`)); err != nil {
+		if err := c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)); err != nil {
 			t.Fatal(err)
 		}
-		close(release)
 		bits, err := c.Recv()
 		if err != nil {
-			t.Fatalf("the request after the error drew no forward: %v", err)
+			t.Fatalf("the request after initialize's answer drew no forward: %v", err)
 		}
 		if m, ok := callOf(bits); !ok || m.Method != "textDocument/hover" {
 			t.Errorf("the gate forwarded %s, want the hover", bits)
 		}
-		synctest.Wait()
-		if got := ch.sends(); got != 1 {
-			t.Errorf("the channel carried %d messages, want the one error the test sent", got)
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"internal error"}}`))
+		c.mu.Lock()
+		got := c.state
+		c.mu.Unlock()
+		if got != initialized {
+			t.Errorf("an error under initialize's ID after its answer moved the state to %d", got)
 		}
-		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":2,"result":null}`))
 	})
 }
 
-// A request under an ID not yet answered is refused by the gate and moves no
-// state, since jrpc2 would run no handler for it; once the answer is being
-// written, the ID may be used again.
-func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
+// The gate's own refusal holds its ID until it is written, as jrpc2's answer
+// does: initialize under the ID of a refused request still unwritten draws
+// InvalidRequest, moves no state, and its answer follows the refusal's. The
+// writer is held in the write of a first refusal under ID 5, so the refusal
+// under ID 1 waits behind it, unwritten.
+func TestStoppableChannel_ARefusalHoldsItsIDUntilItIsWritten(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{hold: make(chan struct{})}
+		ch.answer = func(call int32) ([]byte, error) {
+			switch call {
+			case 1:
+				return requestBody(5, "textDocument/hover"), nil
+			case 2:
+				return requestBody(1, "textDocument/hover"), nil
+			case 3:
+				return requestBody(1, "initialize"), nil
+			}
+			<-block
+			return nil, io.EOF
+		}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		synctest.Wait()
+		c.mu.Lock()
+		state, queued := c.state, len(c.queue)
+		c.mu.Unlock()
+		if state != uninitialized || queued != 0 {
+			t.Errorf("initialize under a held ID left state %d and %d messages for jrpc2, want %d and 0", state, queued, uninitialized)
+		}
+		close(ch.hold)
+		synctest.Wait()
+		var codes []int
+		ch.mu.Lock()
+		for _, bits := range ch.sent {
+			var r struct {
+				ID    int `json:"id"`
+				Error struct {
+					Code int `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(bits, &r); err != nil {
+				t.Errorf("the gate wrote %s, want an answer", bits)
+			}
+			if r.ID == 1 {
+				codes = append(codes, r.Error.Code)
+			}
+		}
+		ch.mu.Unlock()
+		if want := []int{int(serverNotInitialized), int(jrpc2.InvalidRequest)}; !slices.Equal(codes, want) {
+			t.Errorf("the answers under ID 1 carry codes %v, want %v", codes, want)
+		}
+		c.stop()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
+	})
+}
+
+// A refusal under an ID a forwarded message holds frees nothing when it is
+// written: the ID stays in use until jrpc2 answers that message, so a third
+// message under it draws InvalidRequest and moves no state.
+func TestStoppableChannel_ARefusalUnderAHeldIDFreesNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		var entered atomic.Int32
+		refused := make(chan struct{})
+		ch := &heldChannel{enter: func() {
+			if entered.Add(1) == 2 {
+				close(refused)
+			}
+		}}
+		ch.answer = func(call int32) ([]byte, error) {
+			switch call {
+			case 1:
+				return requestBody(9, "initialize"), nil
+			case 2, 3:
+				return requestBody(1, "textDocument/hover"), nil
+			case 4:
+				<-refused // the refusal of the second hover under ID 1 is written
+				return requestBody(1, "shutdown"), nil
+			}
+			<-block
+			return nil, io.EOF
+		}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Send([]byte(`{"jsonrpc":"2.0","id":9,"result":{}}`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		c.mu.Lock()
+		state, queued := c.state, len(c.queue)
+		c.mu.Unlock()
+		if state != initialized || queued != 0 {
+			t.Errorf("shutdown under an ID jrpc2 still holds left state %d and %d messages for jrpc2, want %d and 0", state, queued, initialized)
+		}
+		if n := ch.sends(); n != 3 {
+			t.Errorf("the gate wrote %d answers, want initialize's and two refusals", n)
+		}
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":null}`))
+		c.stop()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
+	})
+}
+
+// Once the gate's refusal under an ID is being written the ID is free, and an
+// answer jrpc2 writes under it waits for that write, so the answers under one ID
+// are written in the messages' order.
+func TestStoppableChannel_AnswersUnderOneIDAreWrittenInOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		var entered atomic.Int32
+		began := make(chan struct{})
+		ch := &heldChannel{hold: make(chan struct{}), enter: func() {
+			if entered.Add(1) == 1 {
+				close(began)
+			}
+		}}
+		ch.answer = func(call int32) ([]byte, error) {
+			switch call {
+			case 1:
+				return requestBody(1, "textDocument/hover"), nil
+			case 2:
+				<-began // the refusal under ID 1 is being written
+				return requestBody(1, "initialize"), nil
+			}
+			<-block
+			return nil, io.EOF
+		}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		synctest.Wait()
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		written := make(chan struct{})
+		go func() {
+			_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+			close(written)
+		}()
+		synctest.Wait()
+		if n := entered.Load(); n != 1 {
+			t.Errorf("%d writes began while the refusal under ID 1 was being written, want 1", n)
+		}
+		close(ch.hold)
+		<-written
+		ch.mu.Lock()
+		if len(ch.sent) != 2 || !bytes.Contains(ch.sent[0], []byte(`"error"`)) {
+			t.Errorf("the gate wrote %q, want the refusal under ID 1 before initialize's answer", ch.sent)
+		}
+		ch.mu.Unlock()
+		c.stop()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
+	})
+}
+
+// While initialize's answer is being written the gate reads nothing, so no
+// answer to a later message can be written before it.
+func TestStoppableChannel_NothingIsReadWhileInitializesAnswerIsWritten(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{hold: make(chan struct{})}
+		ch.answer = func(call int32) ([]byte, error) {
+			switch call {
+			case 1:
+				return requestBody(1, "initialize"), nil
+			case 2:
+				return requestBody(2, "textDocument/hover"), nil
+			}
+			<-block
+			return nil, io.EOF
+		}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		written := make(chan struct{})
+		go func() {
+			_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+			close(written)
+		}()
+		synctest.Wait()
+		if n := ch.recvs.Load(); n != 1 {
+			t.Errorf("the gate read %d messages while initialize's answer was being written, want 1", n)
+		}
+		close(ch.hold)
+		<-written
+		synctest.Wait()
+		if n := ch.recvs.Load(); n < 2 {
+			t.Errorf("the gate read %d messages after initialize's answer was written, want the hover read", n)
+		}
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":2,"result":null}`))
+		c.stop()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
+	})
+}
+
+// Each refusal names its own reason: an initialize after shutdown is refused
+// because the server has shut down, not because initialize came twice.
+func TestStoppableChannel_ARefusalNamesItsReason(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		inputs := [][]byte{
 			requestBody(1, "initialize"),
-			requestBody(2, "textDocument/hover"),
 			requestBody(2, "shutdown"),
-			requestBody(1, "initialize"),
-			requestBody(1, "initialize"),
+			requestBody(3, "initialize"),
+			requestBody(4, "initialize"),
 		}
-		step := make(chan struct{})
 		block := make(chan struct{})
 		defer close(block)
 		ch := &heldChannel{}
@@ -492,7 +720,62 @@ func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
 				<-block
 				return nil, io.EOF
 			}
-			<-step
+			return inputs[call-1], nil
+		}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+		if _, err := c.Recv(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		got := map[string]string{}
+		ch.mu.Lock()
+		for _, bits := range ch.sent {
+			var r struct {
+				ID    json.RawMessage `json:"id"`
+				Error *jrpc2.Error    `json:"error"`
+			}
+			if json.Unmarshal(bits, &r) == nil && r.Error != nil {
+				got[string(r.ID)] = r.Error.Message
+			}
+		}
+		ch.mu.Unlock()
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":2,"result":null}`))
+		c.stop()
+		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("Recv after stop = %v, want io.EOF", err)
+		}
+		for _, id := range []string{"3", "4"} {
+			if got[id] != "the server has shut down" {
+				t.Errorf("the initialize under %s after shutdown drew %q, want %q", id, got[id], "the server has shut down")
+			}
+		}
+	})
+}
+
+// The gate reads nothing while initialize is unanswered, so the message after it
+// finds initialize's ID free, even an initialize retried under it after a
+// failure. A request under an ID still open is refused and moves no state.
+func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		inputs := [][]byte{
+			requestBody(1, "initialize"),
+			requestBody(1, "initialize"),
+			requestBody(2, "textDocument/hover"),
+			requestBody(2, "shutdown"),
+		}
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{}
+		ch.answer = func(call int32) ([]byte, error) {
+			if int(call) > len(inputs) {
+				<-block
+				return nil, io.EOF
+			}
 			return inputs[call-1], nil
 		}
 		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
@@ -510,7 +793,7 @@ func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
 					ID    json.RawMessage `json:"id"`
 					Error *jrpc2.Error    `json:"error"`
 				}
-				if json.Unmarshal(bits, &r) == nil && r.Error != nil && r.Error.Code == jrpc2.InvalidRequest {
+				if json.Unmarshal(bits, &r) == nil && r.Error != nil && r.Error.Message == idInUse {
 					ids = append(ids, string(r.ID))
 				}
 			}
@@ -525,41 +808,31 @@ func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
 			return m.Method
 		}
 
-		step <- struct{}{}
 		if got := recvMethod(); got != "initialize" {
 			t.Fatalf("jrpc2 received %q, want initialize", got)
 		}
-		step <- struct{}{}
+		synctest.Wait()
+		if got, n := state(), ch.recvs.Load(); got != initializing || n != 1 {
+			t.Errorf("while initialize was unanswered the state was %d after %d reads, want initializing after one", got, n)
+		}
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"invalid params"}}`))
+		if got := recvMethod(); got != "initialize" {
+			t.Errorf("an initialize retried under the failed one's ID reached jrpc2 as %q", got)
+		}
+		if got := state(); got != initializing {
+			t.Errorf("the state after the retried initialize = %d, want initializing", got)
+		}
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		if got := recvMethod(); got != "textDocument/hover" {
 			t.Fatalf("jrpc2 received %q, want the hover", got)
 		}
-		step <- struct{}{}
 		synctest.Wait()
 		if got := state(); got != initialized {
 			t.Errorf("a shutdown under the hover's open ID moved the state to %d", got)
 		}
-		c.initializeFailed()
-		step <- struct{}{}
-		synctest.Wait()
-		if got := state(); got != uninitialized {
-			t.Errorf("an initialize under its predecessor's open ID moved the state to %d", got)
+		if got := refusedIDs(); !slices.Equal(got, []string{"2"}) {
+			t.Errorf("the gate refused %v as in use, want [2]", got)
 		}
-		if got := refusedIDs(); !slices.Equal(got, []string{"2", "1"}) {
-			t.Errorf("the gate refused %v, want [2 1]", got)
-		}
-		ch.enter = func() {
-			ch.enter = nil
-			step <- struct{}{}
-			synctest.Wait()
-		}
-		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"invalid params"}}`))
-		if got := recvMethod(); got != "initialize" {
-			t.Errorf("an initialize under an ID whose answer was being written reached jrpc2 as %q", got)
-		}
-		if got := state(); got != initialized {
-			t.Errorf("the state after the reused ID's initialize = %d, want initialized", got)
-		}
-		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":2,"result":null}`))
 		c.stop()
 		if _, err := c.Recv(); !errors.Is(err, io.EOF) {
@@ -592,7 +865,10 @@ func TestStoppableChannel_ARefusedMessageUnderAnOpenIDNeverFreesIt(t *testing.T)
 		}
 		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
 		var forwarded []string
-		for range 3 {
+		for k := range 3 {
+			if k == 1 {
+				_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+			}
 			bits, err := c.Recv()
 			if err != nil {
 				t.Fatalf("Recv: %v", err)
@@ -602,8 +878,6 @@ func TestStoppableChannel_ARefusedMessageUnderAnOpenIDNeverFreesIt(t *testing.T)
 		if want := []string{string(inputs[0]), string(inputs[1]), string(inputs[4])}; !slices.Equal(forwarded, want) {
 			t.Errorf("jrpc2 received %q, want %q", forwarded, want)
 		}
-		synctest.Wait()
-		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		synctest.Wait()
 		c.mu.Lock()
 		state, done := c.state, c.isDone
@@ -644,17 +918,24 @@ func TestStoppableChannel_ARefusedMessageUnderAnOpenIDNeverFreesIt(t *testing.T)
 	})
 }
 
-// initializeFailed returns the gate to uninitialized, and leaves a shutdown that
-// arrived meanwhile as it stands.
-func TestStoppableChannel_InitializeFailedKeepsAShutdown(t *testing.T) {
+// While initialize is unanswered the gate reads nothing more, and its answer
+// ends initializing: to initialized when it is a result and to uninitialized
+// when it is an error. The message after initialize is then judged against that
+// outcome, and outside initializing an answer under its ID moves nothing.
+func TestStoppableChannel_InitializesAnswerEndsInitializing(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name    string
-		methods []string
-		want    sessionState
+		name      string
+		methods   []string
+		succeeded bool
+		want      sessionState
+		refused   []string // the codes the gate answers with
 	}{
-		{"after initialize", []string{"initialize"}, uninitialized},
-		{"after shutdown", []string{"initialize", "shutdown"}, shutDown},
+		{"a failed initialize", []string{"initialize"}, false, uninitialized, nil},
+		{"a successful initialize", []string{"initialize"}, true, initialized, nil},
+		{"a shutdown after a failed initialize", []string{"initialize", "shutdown"}, false, uninitialized, []string{"-32002"}},
+		{"a shutdown after a successful initialize", []string{"initialize", "shutdown"}, true, shutDown, nil},
+		{"no initialize", nil, true, uninitialized, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -672,12 +953,35 @@ func TestStoppableChannel_InitializeFailedKeepsAShutdown(t *testing.T) {
 				c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
 				defer c.stop()
 				synctest.Wait()
-				c.initializeFailed()
+				if n := ch.recvs.Load(); len(tt.methods) > 0 && n != 1 {
+					t.Errorf("the gate read %d messages while initialize ran, want 1", n)
+				}
+				answer := `{"jsonrpc":"2.0","id":1,"result":{}}`
+				if !tt.succeeded {
+					answer = `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"invalid params"}}`
+				}
+				_ = c.Send([]byte(answer))
+				synctest.Wait()
 				c.mu.Lock()
 				got := c.state
 				c.mu.Unlock()
 				if got != tt.want {
-					t.Errorf("the state after initializeFailed = %d, want %d", got, tt.want)
+					t.Errorf("the state after an answer that succeeded=%t = %d, want %d", tt.succeeded, got, tt.want)
+				}
+				var refused []string
+				ch.mu.Lock()
+				for _, bits := range ch.sent {
+					var r struct {
+						ID    json.RawMessage `json:"id"`
+						Error *jrpc2.Error    `json:"error"`
+					}
+					if json.Unmarshal(bits, &r) == nil && r.Error != nil && string(r.ID) != "1" {
+						refused = append(refused, strconv.Itoa(int(r.Error.Code)))
+					}
+				}
+				ch.mu.Unlock()
+				if !slices.Equal(refused, tt.refused) {
+					t.Errorf("the gate answered %v, want %v", refused, tt.refused)
 				}
 			})
 		})

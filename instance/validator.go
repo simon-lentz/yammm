@@ -50,10 +50,10 @@ func NewValidator(s schema.Schema, opts ...Option) *Validator {
 // returns one entry per raw, the zero instance where the validator refused it,
 // beside a *[diag.ResultError] holding every refusal, or nil when it refused
 // none; a batch that does not run (a type name that does not resolve, an
-// abstract or part type named by an empty batch, a cancellation) returns a nil
-// slice beside its error. An issue about one element of raws carries one
-// [diag.DetailKeyInstanceIndex] detail naming it, and one about typeName itself
-// carries none. The error carries each instance's truncation facts
+// abstract or part type, a cancellation) returns a nil slice beside its error.
+// An issue about one element of raws carries one [diag.DetailKeyInstanceIndex]
+// detail naming it, and one about typeName itself, anchored at the batch's
+// root, carries none. The error carries each instance's truncation facts
 // ([diag.Result.LimitReached], [diag.Result.DroppedCount]), save a cancelled
 // row's, whose issues other than E_INTERNAL it drops, and Validate panics if
 // the receiver or ctx is nil.
@@ -68,18 +68,16 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 		return nil, resultErr(cancelledResult(err, batchProvenance(raws)))
 	}
 
-	// The type resolves before the empty-batch answer: an unknown name is a
-	// failure whatever the batch.
+	// The type is judged before the empty-batch answer: an unknown name, and a
+	// type that cannot hold a root, are failures of the name whatever the batch.
 	typ, found := v.schema.ResolveTypeName(typeName)
 	if !found {
 		return nil, resultErr(typeResolutionResultForBatch(typeName, raws))
 	}
+	if res, refused := instantiationRefusal(typ, typeName, false, batchProvenance(raws)); refused {
+		return nil, resultErr(res)
+	}
 	if len(raws) == 0 {
-		// An empty batch names a type that must be able to hold a root, as a
-		// row of it must: an abstract or part type name is refused either way.
-		if res, refused := instantiationRefusal(typ, typeName, false, Provenance{}); refused {
-			return nil, resultErr(res)
-		}
 		if raws == nil {
 			return nil, nil
 		}

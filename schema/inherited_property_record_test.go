@@ -28,8 +28,9 @@ type C extends P {
 	if got := x.Documentation(); got != "the parent's" {
 		t.Errorf("C.x's documentation is %q, want the parent's", got)
 	}
-	if got := x.DeclaringScope().String(); got != "P" {
-		t.Errorf("C.x is declared on %s, want P", got)
+	p, _ := s.Type("P")
+	if got := x.DeclaringScope().TypeID(); got != p.ID() {
+		t.Errorf("C.x is declared on %s, want %s", got, p.ID())
 	}
 	if got := x.DataTypeRef().Name(); got != "D" {
 		t.Errorf("C.x reads datatype %q, want D", got)

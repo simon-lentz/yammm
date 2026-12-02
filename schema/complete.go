@@ -561,7 +561,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 		}
 		seen[pd.Name] = pd
 
-		scope := typeScope(newTypeRef("", ownerType, pd.Span))
+		scope := typeScope(TypeID{schemaPath: c.sourceID, name: ownerType})
 		p := newProperty(
 			pd.Name,
 			pd.Span,
@@ -665,7 +665,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			rd.Documentation,
 			rd.Optional,
 			rd.Many,
-			ownerType,
+			TypeID{schemaPath: c.sourceID, name: ownerType},
 			props,
 		)
 

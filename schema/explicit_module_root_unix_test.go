@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -93,9 +94,9 @@ func holdsEntry(entries []os.DirEntry, name string) bool {
 }
 
 // TestLoadSourcesWithEntry_AFIFORootNeverBlocks pins that an in-memory load
-// under a root that is a FIFO fails at its first import, which opens the root
-// to judge it, where opening the root waited for a writer forever. A root that
-// cannot be opened is the filesystem's failure, a Fatal E_LOAD_IO_FAILURE.
+// under a root that is a FIFO is refused at the start, as any root that is not a
+// directory is, where opening the root waited for a writer forever. The refusal
+// is one Fatal E_LOAD_IO_FAILURE naming the root, before any source is read.
 func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -116,11 +117,37 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	case res := <-done:
 		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
 		for issue := range res.Issues() {
-			if issue.Severity() != diag.Fatal || issue.Span().Start.Line == 0 {
-				t.Errorf("got %v at line %d; want a Fatal at the import", issue.Severity(), issue.Span().Start.Line)
+			if issue.Severity() != diag.Fatal || !strings.Contains(issue.Message(), "invalid module root") {
+				t.Errorf("got %v %q; want a Fatal refusing the module root", issue.Severity(), issue.Message())
 			}
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("LoadSourcesWithEntry under a FIFO root did not return")
+	}
+}
+
+// A root is judged after the ".." text rule, as every path the loader reads is:
+// x/link/../f names the directory x/f, though the link's target holds a regular
+// file of that name beside it.
+func TestLoadSourcesWithEntry_JudgesARootAfterTheDotDotTextRule(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, d := range []string{"x/f", "y/z"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "y", "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "y", "z"), filepath.Join(dir, "x", "link")); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "x", "link") + string(filepath.Separator) + ".." + string(filepath.Separator) + "f"
+	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\n\ntype T { id String primary }\n"),
+	}, "main.yammm", schema.WithModuleRoot(root))
+	if err != nil {
+		t.Errorf("the root %q, the directory x/f by the text rule, was refused: %v", root, err)
 	}
 }

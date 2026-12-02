@@ -78,11 +78,7 @@ type rootLoader struct {
 // Every error is an *fs.PathError naming moduleRoot, which [rootCause] takes
 // off for a message that names the root itself.
 func newRootLoader(moduleRoot string) (*rootLoader, error) {
-	info, err := os.Stat(moduleRoot)
-	if err == nil && !info.IsDir() {
-		err = &fs.PathError{Op: "open", Path: moduleRoot, Err: hostpath.ErrNotDirectory}
-	}
-	if err != nil {
+	if err := statRoot(moduleRoot); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(moduleRoot)
@@ -90,6 +86,17 @@ func newRootLoader(moduleRoot string) (*rootLoader, error) {
 		return nil, err //nolint:wrapcheck // a path error naming the root, which the caller names once
 	}
 	return &rootLoader{root: root, spell: spellings{open: root.Open}}, nil
+}
+
+// statRoot returns nil for a module root that is a directory, a path error
+// matching [hostpath.ErrNotDirectory] for one that is anything else, and the
+// error [os.Stat] gives otherwise.
+func statRoot(moduleRoot string) error {
+	info, err := os.Stat(moduleRoot)
+	if err == nil && !info.IsDir() {
+		err = &fs.PathError{Op: "open", Path: moduleRoot, Err: hostpath.ErrNotDirectory}
+	}
+	return err
 }
 
 // judge asks the sandbox about one import candidate before anything answers
@@ -637,10 +644,17 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 	}
 
 	// Resolve the module root, so a relative key joins the host path every
-	// identity under the root is resolved from.
+	// identity under the root is resolved from. A root that is not a directory
+	// is refused here whether it is a file or lies under one, since no key
+	// under it has an identity; a missing root loads.
 	moduleRoot := cfg.moduleRoot
 	if moduleRoot != "" {
 		canonical, err := hostpath.Resolve(moduleRoot)
+		if err == nil {
+			if serr := statRoot(canonical); errors.Is(serr, hostpath.ErrNotDirectory) {
+				err = serr
+			}
+		}
 		if err != nil {
 			return Schema{}, fatalErr(moduleRootRefusal(moduleRoot, err), nil)
 		}

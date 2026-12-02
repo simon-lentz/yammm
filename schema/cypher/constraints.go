@@ -110,7 +110,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 		constraints = append(constraints, c.constraintsForType(t, label, collector)...)
 	}
 	for _, rel := range mapping.Relationships(s) {
-		constraints = append(constraints, c.relationshipConstraints(rel, collector)...)
+		constraints = append(constraints, c.relationshipConstraints(s, rel, collector)...)
 	}
 
 	disambiguateConstraintNames(constraints)

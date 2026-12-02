@@ -14,8 +14,9 @@ import (
 
 // Under loadopt.OpenRootAtStart a load of sources refuses a root that is not a
 // directory, for a schema that imports nothing, with Load's own Fatal. Without
-// it the root is opened at the first import, so a load that imports nothing
-// passes under a root that resolves. A directory root loads either way.
+// it a root that is a file or lies under one is still refused, and a missing
+// root is opened at the first import, so a load that imports nothing passes
+// under it. A directory root loads either way.
 func TestLoadSourcesWithEntry_OpenRootAtStartRefusesTheRootAsLoadDoes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -30,9 +31,9 @@ func TestLoadSourcesWithEntry_OpenRootAtStartRefusesTheRootAsLoadDoes(t *testing
 	sources := map[string][]byte{entry: []byte(soloSchema)}
 
 	for _, row := range []struct {
-		root     string
-		resolves bool
-	}{{plain, true}, {filepath.Join(dir, "missing"), true}, {filepath.Join(plain, "sub"), false}} {
+		root  string
+		loads bool
+	}{{plain, false}, {filepath.Join(dir, "missing"), true}, {filepath.Join(plain, "sub"), false}} {
 		root := row.root
 		_, want := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
 		if want == nil {
@@ -46,8 +47,12 @@ func TestLoadSourcesWithEntry_OpenRootAtStartRefusesTheRootAsLoadDoes(t *testing
 		if !errors.As(got, &re) || !re.Result.HasFatal() {
 			t.Errorf("under the root %q the refusal %v is no Fatal", root, got)
 		}
-		if _, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(root)); row.resolves && err != nil {
+		_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(root))
+		if row.loads && err != nil {
 			t.Errorf("without the option the root %q failed a load that imports nothing: %v", root, err)
+		}
+		if !row.loads && (err == nil || err.Error() != want.Error()) {
+			t.Errorf("without the option the root %q gave %v, want Load's %v", root, err, want)
 		}
 	}
 	if _, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(dir), loadopt.OpenRootAtStart[schema.Option]()); err != nil {

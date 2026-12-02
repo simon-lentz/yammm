@@ -99,7 +99,7 @@ label := c.Label(t)  // "inventory__Product" for type Product of schema inventor
 err := c.CheckLabels(s)
 ```
 
-A label is `LabelPrefix` + schema name + `LabelSeparator` + type name, as written; nothing is sanitized. `CheckLabels` returns every break as one `*diag.ResultError`, each an `E_NEO4J_INVALID_IDENTIFIER`: a prefix that does not start an identifier or a separator that is not ASCII letters, digits and underscores (once per call), a schema name that holds the separator or runs into it from its end, as `"a__B"` and `"geo_"` do under `__` (once per schema that declares a non-abstract type). A label that keeps the rule decodes to one (schema, type) pair, so two types never share one. `Config.Constraints`, `Config.Indexes` and the two write calls, `neo4j.NodeQueries` and `neo4j.EdgeQueries`, run it first.
+A label is `LabelPrefix` + schema name + `LabelSeparator` + type name, as written; nothing is sanitized. `CheckLabels` returns the breaks it finds as one `*diag.ResultError`, each an `E_NEO4J_INVALID_IDENTIFIER`: a prefix that does not start an identifier or a separator that is not ASCII letters, digits and underscores, reported alone (once per call, and no schema name is then judged); otherwise a schema name that holds the separator or runs into it from its end, as `"a__B"` and `"geo_"` do under `__` (once per schema that declares a non-abstract type). A label that keeps the rule decodes to one (schema, type) pair, so two types never share one. `Config.Constraints`, `Config.Indexes` and the two write calls, `neo4j.NodeQueries` and `neo4j.EdgeQueries`, run it first.
 
 **Quoted names:** every name the generated Cypher writes is backtick-quoted
 through `cypher.QuoteIdentifier`, an inner backtick doubled and a backslash

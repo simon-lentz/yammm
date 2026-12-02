@@ -292,7 +292,9 @@ func TestServer_AnIDAnsweredWithoutAHandlerMayBeUsedAgain(t *testing.T) {
 }
 
 // An initialize retried under the ID of a request that failed and was answered
-// is taken, and the session is then initialized.
+// is taken, and the session is then initialized. The request sent with the
+// first initialize is judged once that initialize has failed, so it draws -32002
+// whatever the handler's timing.
 func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
 	input, next, _ := startSession(t)
 	var batch strings.Builder
@@ -308,8 +310,8 @@ func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
 	if got := errorCode(t, next("1")); got != -32602 {
 		t.Errorf("an initialize whose parameters do not decode drew code %d, want -32602", got)
 	}
-	if got := errorCode(t, next("9")); got != -32601 {
-		t.Errorf("no/such drew code %d, want -32601", got)
+	if got := errorCode(t, next("9")); got != -32002 {
+		t.Errorf("no/such, sent with a failing initialize, drew code %d, want -32002", got)
 	}
 	writeMessage(t, input, strings.Replace(initializeBody, `"id":1`, `"id":9`, 1))
 	if r := next("9"); r.Error != nil {
@@ -318,6 +320,81 @@ func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
 	writeMessage(t, input, `{"jsonrpc":"2.0","id":10,"method":"shutdown"}`)
 	if r := next("10"); r.Error != nil {
 		t.Errorf("shutdown after the retried initialize drew code %d, want its null result", r.Error.Code)
+	}
+}
+
+// A message sent with initialize, under initialize's ID, is read only once
+// initialize's answer is written: it finds the ID free, is judged against
+// initialize's outcome, and its answer follows initialize's.
+func TestServer_AMessagePipelinedUnderInitializesIDIsJudgedAfterItsAnswer(t *testing.T) {
+	failing := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":"x","capabilities":{}}}`
+	for _, tt := range []struct {
+		name          string
+		first, second string
+		want          [2]int // each answer's code, 0 for a result
+	}{
+		{"a request", initializeBody, `{"jsonrpc":"2.0","id":1,"method":"no/such"}`, [2]int{0, -32601}},
+		{"a second initialize", initializeBody, initializeBody, [2]int{0, -32600}},
+		{"an initialize after a failed one", failing, initializeBody, [2]int{-32602, 0}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input, next, _ := startSession(t)
+			var batch strings.Builder
+			for _, body := range []string{tt.first, tt.second} {
+				fmt.Fprintf(&batch, "Content-Length: %d\r\n\r\n%s", len(body), body)
+			}
+			if _, err := io.WriteString(input, batch.String()); err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range tt.want {
+				got := 0
+				if r := next("1"); r.Error != nil {
+					got = r.Error.Code
+				}
+				if got != want {
+					t.Errorf("answer %d under ID 1 drew code %d, want %d", i+1, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A message jrpc2 refuses under an ID, read before initialize, can be answered
+// before initialize: the session still ends initializing at initialize's own
+// answer, so a request after it is taken and a second initialize is refused.
+func TestServer_ARefusedMessageAnsweredFirstLeavesInitializeToEndInitializing(t *testing.T) {
+	for _, first := range []string{
+		`{"jsonrpc":"2.0","id":7,"result":null}`,
+		`{"jsonrpc":"2.0","id":7,"method":"no/such","params":1}`,
+		`{"jsonrpc":"1.0","id":7,"method":"no/such"}`,
+	} {
+		t.Run(first, func(t *testing.T) {
+			input, next, _ := startSession(t)
+			var batch strings.Builder
+			for _, body := range []string{
+				first,
+				initializeBody,
+				`{"jsonrpc":"2.0","id":2,"method":"no/such"}`,
+				`{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}`,
+			} {
+				fmt.Fprintf(&batch, "Content-Length: %d\r\n\r\n%s", len(body), body)
+			}
+			if _, err := io.WriteString(input, batch.String()); err != nil {
+				t.Fatal(err)
+			}
+			if r := next("1"); r.Error != nil {
+				t.Fatalf("initialize drew code %d, want its result", r.Error.Code)
+			}
+			for id, want := range map[string]int{"2": -32601, "3": -32600} {
+				got := 0
+				if r := next(id); r.Error != nil {
+					got = r.Error.Code
+				}
+				if got != want {
+					t.Errorf("the message under ID %s drew code %d, want %d", id, got, want)
+				}
+			}
+		})
 	}
 }
 

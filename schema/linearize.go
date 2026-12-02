@@ -407,7 +407,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 						{Span: d1.Span(), Message: "inherited definition it cannot narrow with the other"},
 						{Span: d2.Span(), Message: "inherited definition it cannot narrow with the other"},
 					}, "type %q declares property %q, which cannot narrow both its definitions from %s and %s",
-						t.Name(), p.Name(), d1.DeclaringScope(), d2.DeclaringScope())
+						t.Name(), p.Name(), c.scopeRef(d1), c.scopeRef(d2))
 				}
 				continue
 			}
@@ -417,7 +417,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			}
 			c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
 				"type %q declares property %q, which does not narrow its definition from %s",
-				t.Name(), p.Name(), wider[0].DeclaringScope())
+				t.Name(), p.Name(), c.scopeRef(wider[0]))
 			continue
 		}
 		if d := minimal(decls); !slices.ContainsFunc(decls, func(e Property) bool { return !narrows(d, e) }) {
@@ -446,7 +446,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		}
 		c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
 			"type %q inherits definitions of property %q from %s and %s, and neither narrows the other",
-			t.Name(), p.Name(), d.DeclaringScope(), apart.DeclaringScope())
+			t.Name(), p.Name(), c.scopeRef(d), c.scopeRef(apart))
 	}
 
 	for _, s := range direct {
@@ -458,6 +458,12 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		}
 	}
 	return result
+}
+
+// scopeRef names the type that declares p, an inherited property of a type,
+// as [completer.typeIDRef] names it.
+func (c *completer) scopeRef(p Property) string {
+	return c.typeIDRef(p.DeclaringScope().TypeID())
 }
 
 // propertyKey names one property of one type.
@@ -840,7 +846,7 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 			if dropper := suppressingSuper(supers, name, a.name); !dropper.IsZero() {
 				c.reportAnnotationDisagreement(t, name, a, reported,
 					fmt.Sprintf("type %q inherits @%s for property %q from %s, but %s drops it; re-state or omit it on %s to decide",
-						t.Name(), a.name, name, s.Name(), dropper.Name(), t.Name()),
+						t.Name(), a.name, name, c.typeRef(s), c.typeRef(dropper), t.Name()),
 					dropper.Span(), "dropped by this type's re-declaration")
 				continue
 			}
@@ -858,7 +864,7 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 			default:
 				c.reportAnnotationDisagreement(t, name, a, reported,
 					fmt.Sprintf("type %q inherits conflicting @%s annotations for property %q from %s and %s",
-						t.Name(), a.name, name, prior.from.Name(), s.Name()),
+						t.Name(), a.name, name, c.typeRef(prior.from), c.typeRef(s)),
 					prior.ann.Span(), "conflicting annotation declared here")
 			}
 		}
@@ -1078,7 +1084,7 @@ func (c *completer) flushShadowedAnnotations() {
 		// declarations the re-declaration shadowed.
 		msg := fmt.Sprintf(
 			"re-declaration of property %q drops annotation(s) %s inherited from %s; re-state them on this declaration to keep them",
-			g.own.Name(), strings.Join(display, ", "), g.from.Name(),
+			g.own.Name(), strings.Join(display, ", "), c.typeRef(g.from),
 		)
 		c.collector.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, msg).
 			WithSpan(g.own.Span()).WithRelated(related...).Build())
@@ -1436,7 +1442,7 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 	}
 	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, related,
 		"type %q inherits conflicting definitions of relation %q from %s and %s",
-		t.Name(), cl.survivor.Name(), cl.survivor.Owner(), cl.rivals[0].Owner())
+		t.Name(), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
 }
 
 // undecidedClashes judges the definitions of one field, one of which has a part

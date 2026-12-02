@@ -30,7 +30,7 @@ if err != nil {
 - A value and a nil error — success. Where the value is a slice, success covers each entry. `snapshot.ScanDir` yields one `snapshot.ScanEntry` per file, and the entry holds that file's failure in its own `Err`. A record is a handle (see [Values](#values)), so `IsZero` reports that it holds none.
 - No value and an error — failure.
 - A value and an error — a partial answer, and a documented contract on two surfaces. `snapshot.Stat` returns a populated summary beside an error holding the body's failures, such as `E_SNAPSHOT_INTEGRITY_MISMATCH`; `instance.Validator.Validate` returns one slot per input, a zero `ValidInstance` for each refused one, beside an error that holds every refusal. Discarding the value here loses real data.
-- No value and a nil error — nothing to do. `instance.Validator.Validate` returns `nil, nil` for nil input and the empty slice for a non-nil empty input, once the type name resolves to a type that is neither abstract nor a part type; an unknown name returns `nil` beside an error, and so does a nil or empty batch of an abstract or part type.
+- No value and a nil error — nothing to do. `instance.Validator.Validate` returns `nil, nil` for nil input and the empty slice for a non-nil empty input, once the type name resolves to a type that is neither abstract nor a part type; an unknown name returns `nil` beside an error, and so does the name of an abstract or part type, whatever the batch holds.
 
 ## Conventions
 
@@ -94,7 +94,7 @@ Every load takes `schema.Option` values. A load refuses an option it does not ta
 
 | Option | Taken by | Description |
 | ------ | -------- | ----------- |
-| `WithModuleRoot` | `Load`, `LoadSourcesWithEntry` | Root directory for module-style imports; under these two calls an empty root sets no root. A call that refuses the option refuses an empty root too. It is the first rung of the ladder in [Module root discovery](#module-root-discovery), and under it no `yammm.mod` marker is read at all. `Load` refuses a root that is not a directory it can open with a Fatal `E_LOAD_IO_FAILURE`, whether or not the schema imports anything |
+| `WithModuleRoot` | `Load`, `LoadSourcesWithEntry` | Root directory for module-style imports; under these two calls an empty root sets no root. A call that refuses the option refuses an empty root too. It is the first rung of the ladder in [Module root discovery](#module-root-discovery), and under it no `yammm.mod` marker is read at all. `Load` refuses a root that is not a directory it can open with a Fatal `E_LOAD_IO_FAILURE`, whether or not the schema imports anything, and `LoadSourcesWithEntry` refuses one that is a file or lies under one; a missing root loads there |
 | `WithSourcesOnly` | `LoadSourcesWithEntry` | With `true`, read imports only from the pre-registered in-memory sources: a miss errors instead of reading a file. Under a module root on disk the sandbox still judges each import first, so the root is opened, and an import whose file is on disk is held to the disk's spelling. It decides where an import is read from, never a source's identity |
 | `WithSyntheticRoot` | `LoadSourcesWithEntry`, without `WithModuleRoot` | Give in-memory sources synthetic identities under a root such as `embedded://app`, so type identities do not move with the working directory (see [Synthetic source identities](#synthetic-source-identities)) |
 | `WithWarnings(fn)` | every load | Receive each Warning, Info and Hint the load draws, in the order found, before the load returns; no such issue is in the load's error |
@@ -165,8 +165,8 @@ read, such as a directory or a file the process may not read, draws a Fatal
 `E_LOAD_IO_FAILURE` at the declaration, as the entry's failed read does, and
 the `yammm` command exits 3. A module root on disk that cannot be opened draws
 one Fatal `E_LOAD_IO_FAILURE` for the load: `Load` refuses an explicit root
-before it reads any import, `LoadSourcesWithEntry` refuses a source key that
-does not resolve under a root that is not a directory before any import, and
+before it reads any import, `LoadSourcesWithEntry` refuses a root that is a
+file or lies under one before it reads any source, and
 otherwise the load draws it at the first import that opens the root, whatever
 the root's origin and whatever source then binds the import. The `yammm-lsp`
 server is the one exception: it opens a configured root before it reads any
@@ -410,7 +410,7 @@ if err != nil {
 one, err := validator.ValidateOne(ctx, "Person", rawInstance)
 ```
 
-A batch call returns one entry per input instance when the batch ran — a record for a success, a zero entry for a failure — beside an error that holds every refusal, and a nil slice when it did not: a nil batch, an unknown type, an abstract or part type named by `Validate`'s empty batch, or a cancellation, before the first row or on one. A diagnostic that belongs to a row carries exactly one `instance_index` detail, the index into the slice the caller passed; a batch-wide diagnostic carries none and is anchored on the batch's source at its root. A cancelled batch draws exactly one `E_CONTEXT_CANCELLED`, stamped with the row it stopped on; a cancellation before the first row is batch-wide, anchored on the batch's source at its root with no `instance_index`. The batch error's `Result` carries the truncation facts (`LimitReached`, `DroppedCount`) of each row that finished under a live context, so such a row is never reported as complete when it was capped. A row the cancellation stopped keeps its `E_INTERNAL` issues alone, with their counts exact, and the truncation facts of its other issues are lost.
+A batch call returns one entry per input instance when the batch ran — a record for a success, a zero entry for a failure — beside an error that holds every refusal, and a nil slice when it did not: a nil batch, an unknown type, an abstract or part type (one batch-wide issue, whatever the batch holds), or a cancellation, before the first row or on one. A diagnostic that belongs to a row carries exactly one `instance_index` detail, the index into the slice the caller passed; a batch-wide diagnostic carries none and is anchored on the batch's source at its root. A cancelled batch draws exactly one `E_CONTEXT_CANCELLED`, stamped with the row it stopped on; a cancellation before the first row is batch-wide, anchored on the batch's source at its root with no `instance_index`. The batch error's `Result` carries the truncation facts (`LimitReached`, `DroppedCount`) of each row that finished under a live context, so such a row is never reported as complete when it was capped. A row the cancellation stopped keeps its `E_INTERNAL` issues alone, with their counts exact, and the truncation facts of its other issues are lost.
 
 **Paths name the input document.** A diagnostic's path, and a composed child's provenance path, address the token in the document the caller supplied: the input key as written (`$.age` for the property `age`, `$.Age` for an unknown key `Age`, `$.lines[0].qty` for a child under the input key `lines`), or the parent object for something absent. The details name the declared property or relation an issue is about (`property`, `relation`), and an unknown key's `field` detail holds the key as written. A child's provenance is the parent's, extended by that path; a parent without provenance yields children without.
 

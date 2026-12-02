@@ -76,3 +76,51 @@ func TestAddRoot_CanonicalisesLikeEveryOtherSite(t *testing.T) {
 		t.Errorf("FindModuleRoot(%q) = %q after RemoveRoot, want the directory fallback %q", doc, got, sub)
 	}
 }
+
+// A workspace folder that names the document itself holds no file, so the
+// document's own directory is its module root.
+func TestFindModuleRoot_AFolderThatIsTheDocumentIsNoRoot(t *testing.T) {
+	dir, err := yammmtest.DiskSpelling(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(dir, "solo.yammm")
+	if err := os.WriteFile(doc, []byte("schema \"solo\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewWorkspace(slog.New(slog.DiscardHandler), Config{})
+	w.AddRoot(lsputil.PathToURI(doc))
+
+	got, err := w.FindModuleRoot(doc)
+	if err != nil {
+		t.Fatalf("FindModuleRoot(%q): %v", doc, err)
+	}
+	if got != dir {
+		t.Errorf("FindModuleRoot(%q) = %q with the document as a folder, want its directory %q", doc, got, dir)
+	}
+}
+
+// A folder at the volume root holds every file on that volume.
+func TestFindModuleRoot_AFolderAtTheVolumeRootHoldsTheDocument(t *testing.T) {
+	dir, err := yammmtest.DiskSpelling(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(dir, "solo.yammm")
+	if err := os.WriteFile(doc, []byte("schema \"solo\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	volume := filepath.VolumeName(dir) + string(filepath.Separator)
+
+	w := NewWorkspace(slog.New(slog.DiscardHandler), Config{})
+	w.AddRoot(lsputil.PathToURI(volume))
+
+	got, err := w.FindModuleRoot(doc)
+	if err != nil {
+		t.Fatalf("FindModuleRoot(%q): %v", doc, err)
+	}
+	if got != volume {
+		t.Errorf("FindModuleRoot(%q) = %q with the folder %q, want the folder", doc, got, volume)
+	}
+}

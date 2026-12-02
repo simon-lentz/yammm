@@ -42,10 +42,10 @@ func edgeProperties(rel mapping.Relationship) []edgeProperty {
 // type only when every one of those relations declares it required: an edge of
 // a relation that omits it, or holds it optional, can be written without it.
 // Its type constraint admits the type of every declaration.
-func (c Config) relationshipConstraints(rel mapping.Relationship, collector *diag.Collector) []Constraint {
+func (c Config) relationshipConstraints(s schema.Schema, rel mapping.Relationship, collector *diag.Collector) []Constraint {
 	var notNull, typed []Constraint
 	for _, p := range edgeProperties(rel) {
-		required := requiredOnType(rel, p, collector)
+		required := requiredOnType(s, rel, p, collector)
 		if required {
 			notNull = append(notNull, relationshipConstraint(rel.Type, p.name, ConstraintRelationshipNotNull, ""))
 		}
@@ -83,8 +83,9 @@ func edgeTypeUnion(p edgeProperty) string {
 
 // requiredOnType reports whether every relation of rel declares p required. A
 // relation that does not, beside one that does, draws
-// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED].
-func requiredOnType(rel mapping.Relationship, p edgeProperty, collector *diag.Collector) bool {
+// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED], which names its declaring type as s
+// reads it ([schema.TagForm]).
+func requiredOnType(s schema.Schema, rel mapping.Relationship, p edgeProperty, collector *diag.Collector) bool {
 	var requiring schema.Property
 	for _, d := range p.decls {
 		if d.IsRequired() {
@@ -107,7 +108,7 @@ func requiredOnType(rel mapping.Relationship, p edgeProperty, collector *diag.Co
 		}
 		collector.Collect(diag.NewIssue(diag.Warning, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED,
 			fmt.Sprintf("edge property %q of relationship type %q is required in one declaration, and the relation %s declared on type %q %s; one relationship type holds one NOT NULL for every edge, so its NOT NULL is omitted",
-				p.name, rel.Type, r.Name(), r.Owner(), how)).
+				p.name, rel.Type, r.Name(), schema.TagForm(s, r.OwnerID()), how)).
 			WithSpan(at).
 			WithRelated(diag.RelatedInfo{Span: requiring.Span(), Message: "declared required here"}).
 			WithDetail(diag.DetailKeyFormat, "neo4j").

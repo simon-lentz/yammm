@@ -296,21 +296,42 @@ func TestValidate_AnAbstractOrPartNameFailsOnAnEmptyBatch(t *testing.T) {
 	}
 }
 
-// A row's refusal under an abstract name carries the row's own span.
-func TestValidate_AnAbstractRowRefusalCarriesItsSpan(t *testing.T) {
+// An abstract or a part type's name is refused once for the batch, at its
+// root, as an unknown name is: the name is at fault, not a row, so no row's
+// path, span or index is named.
+func TestValidate_AnAbstractOrPartNameIsRefusedOnceAtTheBatchRoot(t *testing.T) {
 	t.Parallel()
-	s := loadT(t, "schema \"a\"\n\nabstract type A {\n\tid String primary\n}\n")
-	span := location.Span{Source: sourcetest.ID("rows.json"), Start: location.Position{Line: 7, Column: 3}, End: location.Position{Line: 7, Column: 3}}
-	raw := instance.RawInstance{Properties: map[string]any{"id": "x"}, Provenance: instance.NewProvenance("rows.json", path.Root, span)}
-	_, res := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
-		return instance.NewValidator(s).Validate(t.Context(), "A", []instance.RawInstance{raw})
-	})
-	if !res.HasCode(diag.E_ABSTRACT_TYPE) {
-		t.Fatalf("Validate = %s, want E_ABSTRACT_TYPE", res)
+	s := loadT(t, "schema \"p\"\n\nabstract type A {\n\tid String primary\n}\n\npart type P {\n\tid String primary\n}\n\ntype T {\n\tid String primary\n\t*-> PS (many) P\n}\n")
+	v := instance.NewValidator(s)
+	row := func(i int) instance.RawInstance {
+		span := location.Span{Source: sourcetest.ID("rows.json"), Start: location.Position{Line: i + 2, Column: 3}, End: location.Position{Line: i + 2, Column: 3}}
+		return instance.RawInstance{
+			Properties: map[string]any{"id": "x"},
+			Provenance: instance.NewProvenance("rows.json", path.Root.Index(i), span),
+		}
 	}
-	for issue := range res.Issues() {
-		if issue.Span() != span {
-			t.Errorf("the refusal's span is %v, want the row's %v", issue.Span(), span)
+	for _, c := range []struct {
+		name string
+		code diag.Code
+	}{{"A", diag.E_ABSTRACT_TYPE}, {"P", diag.E_PART_TYPE_DIRECT}} {
+		valids, res := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
+			return v.Validate(t.Context(), c.name, []instance.RawInstance{row(0), row(1), row(2)})
+		})
+		if valids != nil {
+			t.Errorf("%s: a batch that did not run returned %v, want a nil slice", c.name, valids)
+		}
+		if res.Len() != 1 || !res.HasCode(c.code) {
+			t.Fatalf("%s: Validate = %s, want one %s", c.name, res, c.code)
+		}
+		for issue := range res.Issues() {
+			if issue.SourceName() != "rows.json" || issue.Path() != path.Root.String() || !issue.Span().IsZero() {
+				t.Errorf("%s: the refusal sits at %q %q %v, want rows.json's root and no span", c.name, issue.SourceName(), issue.Path(), issue.Span())
+			}
+			for _, d := range issue.Details() {
+				if d.Key == diag.DetailKeyInstanceIndex {
+					t.Errorf("%s: the refusal names instance %s, but the name is at fault", c.name, d.Value)
+				}
+			}
 		}
 	}
 }

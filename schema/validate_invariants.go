@@ -107,25 +107,31 @@ func instanceOf(t Type) staticType {
 	return staticType{kind: kindInstance, typs: []Type{t}}
 }
 
-// typeRef names ty for the schema being completed, in the forms [TagForm]
+// typeRef names ty for the schema being completed, as [completer.typeIDRef]
+// names its identity.
+func (c *completer) typeRef(ty Type) string {
+	return c.typeIDRef(ty.ID())
+}
+
+// typeIDRef names id for the schema being completed, in the forms [TagForm]
 // writes: bare for its own type, "alias.Name" through the first import that
-// binds ty's schema, and "schema#Name" for a type of another schema the load
+// binds id's schema, and "schema#Name" for a type of another schema the load
 // holds. It reads what completion holds, since the schema's imports and
 // closure are wired after completion; a deferred import binds no schema.
-func (c *completer) typeRef(ty Type) string {
-	path := ty.ID().SchemaPath()
+func (c *completer) typeIDRef(id TypeID) string {
+	path := id.SchemaPath()
 	if path == c.sourceID {
-		return ty.Name()
+		return id.Name()
 	}
 	for _, imp := range c.model.Imports {
 		if c.resolvedImports[imp.Alias].sourceID == path {
-			return imp.Alias + "." + ty.Name()
+			return imp.Alias + "." + id.Name()
 		}
 	}
 	if s, ok := c.loaded[path]; ok {
-		return s.Name() + "#" + ty.Name()
+		return s.Name() + "#" + id.Name()
 	}
-	return ty.Name()
+	return id.Name()
 }
 
 // typeNames names an instance type as a diagnostic reads it: one type's

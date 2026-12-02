@@ -129,7 +129,8 @@ raws := []instance.RawInstance{
     {Properties: map[string]any{"id": "abc-123", "name": "Widget"}},
 }
 // One slot per input, a zero instance for each one err refuses, when the
-// batch runs; nil when it does not (an unknown type, a cancellation)
+// batch runs; nil when it does not (a nil batch, an unknown, abstract or
+// part type, a cancellation)
 valids, err := v.Validate(ctx, "Product", raws)
 
 // Validate a single instance

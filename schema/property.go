@@ -34,13 +34,13 @@ func (k DeclaringScopeKind) String() string {
 // For inherited properties, this identifies the original declaring ancestor.
 type DeclaringScope struct {
 	kind    DeclaringScopeKind
-	typeRef TypeRef // for ScopeType: preserves qualification
-	relName string  // for ScopeRelation: relation name
+	typeID  TypeID // for ScopeType: the declaring type's identity
+	relName string // for ScopeRelation: relation name
 }
 
-// typeScope creates a DeclaringScope for a property declared in a type body.
-func typeScope(typeRef TypeRef) DeclaringScope {
-	return DeclaringScope{kind: ScopeType, typeRef: typeRef}
+// typeScope creates a DeclaringScope for a property the type id declares in its body.
+func typeScope(id TypeID) DeclaringScope {
+	return DeclaringScope{kind: ScopeType, typeID: id}
 }
 
 // relationScope creates a DeclaringScope for an edge property on a relation.
@@ -53,10 +53,11 @@ func (s DeclaringScope) Kind() DeclaringScopeKind {
 	return s.kind
 }
 
-// TypeRef returns the type reference for ScopeType declarations.
-// Returns zero value for ScopeRelation.
-func (s DeclaringScope) TypeRef() TypeRef {
-	return s.typeRef
+// TypeID returns the declaring type's identity for ScopeType declarations,
+// and the zero TypeID for ScopeRelation. [TagForm] names it as a schema that
+// reads it does.
+func (s DeclaringScope) TypeID() TypeID {
+	return s.typeID
 }
 
 // RelationName returns the relation name for ScopeRelation declarations.
@@ -65,12 +66,13 @@ func (s DeclaringScope) RelationName() string {
 	return s.relName
 }
 
-// String returns a human-readable representation.
-// Returns "unknown" for zero-value DeclaringScope.
+// String returns the declaring type's identity as [TypeID.String] writes it,
+// the relation name for ScopeRelation, and "unknown" for the zero
+// DeclaringScope.
 func (s DeclaringScope) String() string {
 	switch s.kind {
 	case ScopeType:
-		return s.typeRef.String()
+		return s.typeID.String()
 	case ScopeRelation:
 		return s.relName
 	default:

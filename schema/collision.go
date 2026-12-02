@@ -409,7 +409,7 @@ func (c *completer) validateAssociationTargets() {
 				c.errorfRelated(t.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					[]diag.RelatedInfo{{Span: r.Span(), Message: "association declared here"}},
 					"part type %q inherits association %q from %s; a part type cannot carry an association",
-					t.Name(), r.Name(), r.Owner())
+					t.Name(), r.Name(), c.typeIDRef(r.OwnerID()))
 			}
 		}
 

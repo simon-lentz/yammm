@@ -9,6 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
 )
 
 // relationshipStatements returns the statements of the relationship kinds c
@@ -353,5 +354,44 @@ func TestConstraints_AUnionKeepsTheOmissionWarning(t *testing.T) {
 	}
 	if n := countCode(result, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED); n != 1 {
 		t.Errorf("got %d %s, want 1: %v", n, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED, result)
+	}
+}
+
+// A relation inherited from an imported type is named on the type that declares
+// it, as the reading schema spells that type.
+func TestConstraints_TheOmissionWarningNamesAnImportedOwnerAsTheSchemaReadsIt(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./lib.yammm" as lib
+
+type A extends lib.Base { id String primary }
+
+type B {
+	id String primary
+	--> KNOWS (_:many) lib.P { since Date required }
+}
+`),
+		"lib.yammm": []byte(`schema "lib"
+
+type P { id String primary }
+
+abstract type Base { --> KNOWS (_:many) P }
+`),
+	}, "main.yammm", schema.WithModuleRoot(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
+		return Config{}.Constraints(s, WithWarnings(warn))
+	})
+	var messages []string
+	for issue := range result.Issues() {
+		if issue.Code() == W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED {
+			messages = append(messages, issue.Message())
+		}
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], `declared on type "lib.Base" does not declare it`) {
+		t.Errorf("%s messages = %q, want one naming lib.Base", W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED, messages)
 	}
 }

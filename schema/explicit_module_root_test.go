@@ -2,6 +2,8 @@ package schema_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,5 +132,33 @@ func TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds(t *testing.T) {
 	s, err := schema.LoadSourcesWithEntry(context.Background(), sources, "entry.yammm", schema.WithModuleRoot(root))
 	if s.IsZero() || err != nil {
 		t.Errorf("LoadSourcesWithEntry under root %s failed: %s", root, err)
+	}
+}
+
+// A root that is a regular file, or lies under one, gives no source key an
+// identity, so a load of sources refuses it before it reads one: one Fatal
+// naming the root, whether a key is relative to it or not.
+func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	solo := []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n")
+	for _, root := range []string{plain, filepath.Join(plain, "sub")} {
+		for _, key := range []string{"entry.yammm", filepath.Join(dir, "entry.yammm")} {
+			_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: solo}, key, schema.WithModuleRoot(root))
+			var re *diag.ResultError
+			if !errors.As(err, &re) || re.Result.Len() != 1 {
+				t.Fatalf("root %s, key %s: got %v, want one issue", root, key, err)
+			}
+			for issue := range re.Result.Issues() {
+				if issue.Severity() != diag.Fatal || issue.Code() != diag.E_LOAD_IO_FAILURE ||
+					issue.Message() != fmt.Sprintf("invalid module root %q: not a directory", root) {
+					t.Errorf("root %s, key %s: got %v %s %q, want a Fatal refusing the root", root, key, issue.Severity(), issue.Code(), issue.Message())
+				}
+			}
+		}
 	}
 }

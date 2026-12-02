@@ -65,7 +65,7 @@ func makeAssoc(name, targetName string, optional, many bool, edgeProps []schema.
 		"",
 		optional,
 		many,
-		"",
+		schema.TypeID{},
 		edgeProps,
 	)
 }
@@ -83,7 +83,7 @@ func makeComp(name, targetName string, optional, many bool) schema.Relation {
 		"",
 		optional,
 		many,
-		"",
+		schema.TypeID{},
 		nil,
 	)
 }

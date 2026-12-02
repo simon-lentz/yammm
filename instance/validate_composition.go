@@ -189,9 +189,8 @@ func (v *Validator) validateComposition(
 		inputIndex = append(inputIndex, i)
 	}
 
-	// Recursively validate children against the relation already in hand;
-	// rel.Owner() is a declaring-schema-local name the entry schema may not
-	// know, so no name round-trips through public tag resolution.
+	// Recursively validate children against the relation already in hand, so
+	// no name round-trips through public tag resolution.
 	// The relation detail is the innermost one — the relation that reached
 	// the faulty child; an outer level must not stack a second entry under
 	// the same keys.

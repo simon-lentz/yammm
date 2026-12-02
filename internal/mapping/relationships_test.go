@@ -57,7 +57,7 @@ type T2 extends Base {
 	for _, rel := range Relationships(s) {
 		r := row{typ: rel.Type}
 		for _, relation := range rel.Relations {
-			r.owners = append(r.owners, relation.Owner())
+			r.owners = append(r.owners, relation.OwnerID().Name())
 		}
 		got = append(got, r)
 	}
