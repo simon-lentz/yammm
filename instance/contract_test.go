@@ -109,7 +109,7 @@ func TestContract_ErrCorpus(t *testing.T) {
 		`E_EVAL_ERROR: invariant "x_int_div_zero": division by zero`,
 		`E_EVAL_ERROR: invariant "x_min_empty": min of empty sequence`,
 		`E_EVAL_ERROR: invariant "x_mod_zero": modulo by zero`,
-		`E_EVAL_ERROR: invariant "x_nonbool_invariant_result": expected boolean, got int64`,
+		`E_EVAL_ERROR: invariant "x_nonbool_invariant_result": evaluates to an integer, and an invariant evaluates to a boolean`,
 		`E_EVAL_ERROR: invariant "x_reduce_empty_no_init": reduce of empty sequence with no initial value`,
 		"E_INVARIANT_FAIL: f_nil_result_is_falsey",
 	}

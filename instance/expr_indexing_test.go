@@ -185,7 +185,7 @@ func TestComparison_TimestampOrdersBothRepresentations(t *testing.T) {
 		if !ok {
 			t.Errorf("comparing a %s Timestamp: %s", name, detail)
 		}
-		if strings.Contains(detail, "unsupported type comparison") {
+		if strings.Contains(detail, "cannot rank") {
 			t.Errorf("comparing a %s Timestamp still draws the strata error: %s", name, detail)
 		}
 	}
@@ -213,7 +213,7 @@ func TestComparison_UUIDOrdersBothRepresentations(t *testing.T) {
 		if !ok {
 			t.Errorf("comparing a %s UUID: %s", name, detail)
 		}
-		if strings.Contains(detail, "unsupported type comparison") {
+		if strings.Contains(detail, "cannot rank") {
 			t.Errorf("comparing a %s UUID still draws the strata error: %s", name, detail)
 		}
 	}

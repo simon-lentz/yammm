@@ -128,12 +128,11 @@ func TestStaticInvariant_Table(t *testing.T) {
 		// Then runs no body on nil, so its parameter is never the nil literal
 		`(nil -> Then |$x| { $x -> Upper }) == nil`,
 		`(nil -> Then { $0 % 2 }) == nil`,
-		// the empty list literal has no element, so nothing read from it is
-		// of a known kind
+		// the empty list literal has no element, so a lambda over it binds a
+		// value of no known kind
 		`[] -> All |$x| { !$x && $x % 2 == 0 }`,
-		`[][0] -> Upper != ""`,
-		`[][0][0] == nil`,
-		`([] -> First)[0] == nil`,
+		`([] -> First) == nil`,
+		`[][0] == nil`,
 		// Min with an argument is the lower of the two, and Max is of either
 		// kind, since an absent higher side leaves the lower
 		`(name -> Min(1)) -> Abs > 0`,

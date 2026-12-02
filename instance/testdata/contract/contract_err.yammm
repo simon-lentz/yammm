@@ -2,13 +2,17 @@ schema "contract_err"
 
 type T {
 	id String primary
+	empties List<Integer>
+	zero Integer
 
 	// Every invariant must draw a diagnostic: x_* an evaluation error with the
 	// exact message the driving test asserts, f_* E_INVARIANT_FAIL (nil is falsey).
-	! "x_reduce_empty_no_init" ([] -> Reduce |$a, $x| { $a }) == nil
-	! "x_min_empty" ([] -> Min) == nil
-	! "x_int_div_zero" 1 / 0 == 0
-	! "x_mod_zero" 1 % 0 == 0
+	// The empty list and the zero come from the data: written as literals, each
+	// fails on every instance and the load refuses it.
+	! "x_reduce_empty_no_init" (empties -> Reduce |$a, $x| { $a }) == nil
+	! "x_min_empty" (empties -> Min) == nil
+	! "x_int_div_zero" 1 / zero == 0
+	! "x_mod_zero" 1 % zero == 0
 	! "x_nonbool_invariant_result" [5, 1] -> Reduce(0) |$a, $x| { $a + $x }
 	! "f_nil_result_is_falsey" nil -> Then |$v| { true }
 }

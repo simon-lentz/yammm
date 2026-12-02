@@ -36,5 +36,5 @@ func TestEvaluate_AMemberInAnotherCaseReadsNothing(t *testing.T) {
 	for name, want := range map[string]any{"name": "Alice", "WORKS_AT": "k", "Name": nil, "nAmE": nil, "works_at": nil, "wORKS_AT": nil} {
 		evalEq(t, sx(".", lit(m), lit(name)), want)
 	}
-	evalErr(t, sx(".", lit(map[string]any{"name": "x"}), lit("name")), "cannot access member")
+	evalErr(t, sx(".", lit(map[string]any{"name": "x"}), lit("name")), "which has no members")
 }

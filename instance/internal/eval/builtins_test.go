@@ -574,7 +574,7 @@ func TestBuiltin_Len_WithSlice(t *testing.T) {
 func TestBuiltin_Len_Unsupported(t *testing.T) {
 	// Len on int should error
 	e := makeBuiltinCall(expr.NewLiteral(int64(42)), "Len", nil, nil, nil)
-	evalErr(t, e, "unsupported")
+	evalErr(t, e, "Len takes a string, a list or a map, and its receiver is an integer")
 }
 
 func TestBuiltin_Floor_Error(t *testing.T) {
@@ -868,7 +868,7 @@ func TestBuiltin_Sort(t *testing.T) {
 			expr.NewLiteral(map[string]any{"b": 2}),
 		}
 		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		evalErr(t, e, "sort")
+		evalErr(t, e, "Sort cannot rank a map against a map")
 	})
 }
 

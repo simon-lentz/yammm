@@ -159,6 +159,10 @@ type completer struct {
 	// keyed as an invariant expression writes them.
 	staticMembers map[Type]staticMembers
 	invariantSeen map[string]bool // diagnostics already reported for the invariant being typed
+	// patternPosition counts the operands being typed where a pattern literal
+	// goes and something else stands: that position's issue is the one break,
+	// so a pattern literal inside the operand draws none of its own.
+	patternPosition int
 	// noValue maps each literal that stands in for one with no value, in any
 	// invariant this completion converts, to the kind of literal the source
 	// wrote. Only a load that is refused holds one.

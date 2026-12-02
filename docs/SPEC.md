@@ -638,7 +638,7 @@ type Car {
 }
 ```
 
-Every concrete (instantiable) type must declare or inherit at least one primary property. A type with no primary key has no identity — it cannot be added to a graph or referenced by an association — so it is rejected at load with `E_NO_PRIMARY_KEY`. Abstract types (never instantiated) and part types (identified through their parent composition) are exempt. A type may declare more than one primary property; together they form a composite key. A key's properties are in key order: the type's own primary properties in declaration order, then inherited ones in linearization order (see [Inheritance](#inheritance)). An instance's key, a stored key and a key read as a list follow that order, and the structural hash reads it. A type whose body, or a supertype's body, may have lost a member to a syntax error draws no `E_NO_PRIMARY_KEY`: the lost member may be its key, and the `E_SYNTAX` is the report. A body may have lost a member when it ends without its closing brace, at end of input or at the next declaration, or when the text the parser skipped holds, outside parentheses that close, a token a member can begin with or an upper-case word; an annotation's name, next to its `@` or after spaces and comments, and an argument list whose parentheses close lose none. For the same reason, an invariant that reads a name no member of such a type declares draws no issue for it: a bare name or a `$` variable on the type itself, which would otherwise be `E_UNKNOWN_PROPERTY` or `E_INVALID_INVARIANT`, and a member of an instance of the type, however the instance was reached. Another type the instance may be is judged as for any type.
+Every concrete (instantiable) type must declare or inherit at least one primary property. A type with no primary key has no identity — it cannot be added to a graph or referenced by an association — so it is rejected at load with `E_NO_PRIMARY_KEY`. Abstract types (never instantiated) and part types (identified through their parent composition) are exempt. A type may declare more than one primary property; together they form a composite key. A key's properties are in key order: the type's own primary properties in declaration order, then inherited ones in linearization order (see [Inheritance](#inheritance)). An instance's key, a stored key and a key read as a list follow that order, and the structural hash reads it. A type whose body, or a supertype's body, may have lost a member to a syntax error draws no `E_NO_PRIMARY_KEY`: the lost member may be its key, and the `E_SYNTAX` is the report. Nor does a type whose declared primary property the load refuses as a key (`E_INVALID_PRIMARY_KEY_TYPE` is the report), or a type with a supertype that did not resolve, which may hold the key. A body may have lost a member when it ends without its closing brace, at end of input or at the next declaration, or when the text the parser skipped holds, outside parentheses that close, a token a member can begin with or an upper-case word; an annotation's name, next to its `@` or after spaces and comments, and an argument list whose parentheses close lose none. For the same reason, an invariant that reads a name no member of such a type declares draws no issue for it: a bare name or a `$` variable on the type itself, which would otherwise be `E_UNKNOWN_PROPERTY` or `E_INVALID_INVARIANT`, and a member of an instance of the type, however the instance was reached. Another type the instance may be is judged as for any type.
 
 **Required properties** must be present in all instances:
 
@@ -1354,7 +1354,9 @@ its `TypeOf`.
 A regex literal is no value. It stands only on the right of `=~` or `!~` and as
 the argument of `Match`, and anywhere else it is refused at load
 (`E_INVALID_INVARIANT`). The reference parser reads any expression in those two
-positions, so the static check reports one that is no regex literal.
+positions, so the static check reports one that is no regex literal, once,
+however many regex literals it holds. A literal with no value draws its own
+issue alone wherever it stands, those two positions included.
 
 An expression's tree is at most 1,000 levels deep, and a deeper one is a syntax
 error (`E_SYNTAX`). A literal or a name is one level. Each operator, call, index,
@@ -1407,13 +1409,14 @@ The static check judges each operand by one table, as it judges a builtin's rece
 | `=~`, `!~` | the right | a regex literal |
 | `+` | both | two numbers, two strings or two lists |
 | `in` | the right | a list |
+| `Filter`, `Count`, `All`, `Any`, `AllOrNone` | the body | a boolean |
 | `==`, `!=` | each | any value |
 
-An operand of a known kind that its operator does not take is refused at load (`E_INVALID_INVARIANT`): the evaluator refuses every non-nil value of that kind where it reads the operand, save at an ordered comparison, where the check is the narrower of the two ([Comparison Operators](#comparison-operators)). The check refuses the right operand of `&&` and `||` by the same rule, though the evaluator does not read it when the left operand decides: `flag || name` does not load. The message names the operator and what it takes, as in `% takes an integer as its right operand`. An operand whose kind the check does not know loads, save on the right of `=~` and `!~`, which takes a regex literal alone.
+An operand of a known kind that its operator does not take is refused at load (`E_INVALID_INVARIANT`): the evaluator refuses every non-nil value of that kind where it reads the operand, save at an ordered comparison, where the check is the narrower of the two ([Comparison Operators](#comparison-operators)), and at an index, which the evaluator does not read when the receiver is nil ([Indexing](#indexing)). The check refuses the right operand of `&&` and `||` by the same rule, though the evaluator does not read it when the left operand decides: `flag || name` does not load. The message names the operator and what it takes, as in `% takes an integer as its right operand`. An operand whose kind the check does not know loads, save on the right of `=~` and `!~`, which takes a regex literal alone; a literal with no value there draws its own issue alone.
 
 The `nil` literal is refused at each of these positions but three: an ordered comparison ranks it below every value, `in` reads it as an empty list, and equality takes any value. An optional property that is absent at evaluation is not the literal. It loads, and the operator's own section states what the evaluator does with it.
 
-The check knows when a number is a float. A `Float` property, a float literal, an element of a `Vector` or of a `List<Float>`, and arithmetic with a float operand are floats, and so is `Abs`, `Floor`, `Ceil` or `Round` of a float. A float where an integer is taken is refused, whole or not: `tags[1.0]` and `count % 2.0` do not load. Every other number loads there. `Sum` is one over any list, since an empty list sums to the integer `0`.
+The check knows when a number is a float. A `Float` property, a float literal, an element of a `Vector` or of a `List<Float>`, and arithmetic with a float operand are floats, and so is `Abs`, `Floor`, `Ceil` or `Round` of a float. A float where an integer is taken is refused, whole or not: `tags[1.0]` and `count % 2.0` do not load. Every other number passes the kind check there; a modulo by the constant `0` is refused by its own rule ([Arithmetic Operators](#arithmetic-operators)). `Sum` is one over any list, since an empty list sums to the integer `0`.
 
 #### Arithmetic Operators
 
@@ -1427,7 +1430,7 @@ The check knows when a number is a float. A `Float` property, a float literal, a
 
 `+` is polymorphic three ways: numbers add (mixed integer/float promotes to float), strings concatenate, and lists concatenate (`[1] + [2]` is `[1, 2]`). The static check refuses any other pairing at load — a list beside a scalar, a string beside a number, a boolean on either side, the `nil` literal on either side, an instance on either side. An association to a String-keyed type is a string here, as it is everywhere: `PLACED_BY + "!"` concatenates the key.
 
-Integer arithmetic is exact within `int64`. A result outside it — `+`, `-`, `*`, `/` (the minimum divided by `-1`), unary `-` of the minimum, `Sum`, `Abs` — is an evaluation error, as division and modulo by zero are; it never wraps and never promotes to a float. An arithmetic operator applied to `nil` is an evaluation error too, `+` included: guard an absent value with `IsNil`, `Then`, `Lest` or `Default` — an absent list under `+` is written `(xs -> Default([])) + [1]`.
+Integer arithmetic is exact within `int64`. A result outside it — `+`, `-`, `*`, `/` (the minimum divided by `-1`), unary `-` of the minimum, `Sum`, `Abs` — is an evaluation error, as division and modulo by zero are; it never wraps and never promotes to a float. A modulo by the constant `0`, and a division of an integer constant by it, are refused at load (`E_INVALID_INVARIANT`) wherever they are written, as an operand of the wrong kind is, under a guard that keeps them from being evaluated too: `n % 0`, `n % -(0)` and `1 / 0` do not load. An integer constant is an integer literal, or the negation of an integer constant that `int64` holds, and no other expression is folded: `n % (1 - 1)` and `n % -(-9223372036854775808)` load. A modulo whose left operand is a literal the check refuses on its own, a regex or one with no value, draws that issue alone. A division whose left operand is no integer constant loads, since the check does not know that a number is an integer, and a float division by zero follows IEEE 754: ±Inf, or NaN when the dividend is zero or NaN. An arithmetic operator applied to `nil` is an evaluation error too, `+` included: guard an absent value with `IsNil`, `Then`, `Lest`, `Default` or `Coalesce` — an absent list under `+` is written `(xs -> Default([])) + [1]`.
 
 #### Comparison Operators
 
@@ -1487,7 +1490,7 @@ The left operand is a string and the right operand is a regex literal:
 
 A match is a search. The pattern matches when any part of the string matches it, as Go's `regexp.MatchString` reads one: `name =~ /or/` holds for `"north"`. To match the whole string, anchor the pattern: `name =~ /^north$/`.
 
-A left operand that is no string is an evaluation error, `nil` among them: guard an optional property, as in `email == nil || email =~ /.+@.+/`. The static check refuses a left operand of another known kind, and a right operand that is no regex literal (`E_INVALID_INVARIANT`).
+A left operand that is no string is an evaluation error, `nil` among them: guard an optional property, as in `email == nil || email =~ /.+@.+/`. The static check refuses a left operand of another known kind, and a right operand that is no regex literal (`E_INVALID_INVARIANT`), save a literal with no value, whose own issue is the one break.
 
 The operators test no datatype. To test a value's kind, compare its `TypeOf`: `value -> TypeOf == "integer"`.
 
@@ -1544,9 +1547,9 @@ name               // implicit property reference
 $item.price        // lambda parameter property
 ```
 
-Invariant expressions are checked **statically** at schema load. The checker types every sub-expression it reads — as an instance, an association key, a list, a scalar, a value that is always `nil`, or a value of no known kind — and follows the type through member access, indexing and every pipeline stage whose builtin declares its result (`Reduce` declares none), so a lambda parameter is the element its collection holds and `ITEMS -> Map |$i| { $i.PART } -> All |$p| { $p.sku != "" }` binds `$p` to a `Part`. It does not read the body of a lambda written on a builtin that takes none, since the lambda itself is refused, and it reads no invariant of a type with a supertype the load could not resolve, a link that load already reports. A builtin's result is typed by its subkind — `Len`, `Count`, `Compare` and `Sum` yield a number, and `Abs`, `Floor`, `Ceil` and `Round` a number that is a float when the receiver is one ([Operand Kinds](#operand-kinds)); `Upper`, `Lower`, `Trim`, `TrimPrefix`, `TrimSuffix`, `Join`, `Replace`, `Substring` and `TypeOf` a string; `Split` and `Match` a list of strings; the predicates and `IsNil` a boolean; `Min` with an argument the lower-ranked of the two where both are scalars the total order separates (a boolean, a number, a string) and a value of either's kind for any other pair, and `Max` with an argument a value of either's kind, since it yields the lower one when the higher is absent — so the stage after it is judged: `name -> Len -> Upper` is refused, as `age -> Upper` is. Among what it rejects: a reference to a property not declared on the type (`E_UNKNOWN_PROPERTY`), however the instance was reached, unless the type may have lost a member to a syntax error ([Property Modifiers](#property-modifiers)) or has a supertype the load could not resolve, either of which may hold the member; a member read through an association key, a scalar or a list (`E_INVALID_INVARIANT`); an undefined named variable; a function name the language does not define; and a call shape its builtin refuses — a missing or unexpected lambda, too many parameters, a `Reduce` lambda that binds one name twice, too few or too many arguments; and a receiver or an argument of a kind its builtin refuses on every input (`E_INVALID_INVARIANT`) — `age -> Upper` on a number, `name -> Match("nor")` with a string where a pattern is required, `name -> Substring("a")` with a string where an integer is — because a call that errors on every value of that kind is a defect in the schema, not in the data.
+Invariant expressions are checked **statically** at schema load. The checker types every sub-expression it reads — as an instance, an association key, a list, a scalar, a value that is always `nil`, or a value of no known kind — and follows the type through member access, indexing and every pipeline stage whose builtin declares its result (`Reduce` declares none), so a lambda parameter is the element its collection holds and `ITEMS -> Map |$i| { $i.PART } -> All |$p| { $p.sku != "" }` binds `$p` to a `Part`. It reads the body of a lambda written on a builtin that takes none as it reads an unknown function's, each parameter of no known kind, beside the issue that refuses the lambda, and it reads only what the load keeps: a break the load reports first, such as `E_INHERIT_CYCLE`, a redeclared type, a repeated invariant message or a supertype the load could not resolve, keeps the invariants it touches from being read. A builtin's result is typed by its subkind — `Len`, `Count`, `Compare` and `Sum` yield a number, and `Abs`, `Floor`, `Ceil` and `Round` a number that is a float when the receiver is one ([Operand Kinds](#operand-kinds)); `Upper`, `Lower`, `Trim`, `TrimPrefix`, `TrimSuffix`, `Join`, `Replace`, `Substring` and `TypeOf` a string; `Split` and `Match` a list of strings; `All`, `Any`, `AllOrNone`, `Contains`, `StartsWith`, `EndsWith` and `IsNil` a boolean; `Min` with an argument nil when either side is always nil and otherwise the lower-ranked of the two where both are scalars the total order separates (a boolean, a number, a string) and a value of either's kind for any other pair, and `Max` with an argument a value of either's kind, since it yields the lower one when the higher is absent — so the stage after it is judged: `name -> Len -> Upper` is refused, as `age -> Upper` is. Among what it rejects: a reference to a property not declared on the type (`E_UNKNOWN_PROPERTY`), however the instance was reached, unless the type may have lost a member to a syntax error ([Property Modifiers](#property-modifiers)) or has a supertype the load could not resolve, either of which may hold the member; a member read through an association key, a scalar or a list (`E_INVALID_INVARIANT`); an undefined named variable; a function name the language does not define; and a call shape its builtin refuses — a missing or unexpected lambda, too many parameters, a `Reduce` lambda that binds one name twice, too few or too many arguments; and a receiver, an argument or a predicate body of a kind its builtin refuses on every input (`E_INVALID_INVARIANT`) — `age -> Upper` on a number, `name -> Match("nor")` with a string where a pattern is required, `name -> Substring("a")` with a string where an integer is, `tags -> All { 1 }` with a predicate body that is no boolean, `name -> Max(tags)` with a list where a scalar is — because a call that errors on every value of that kind is a defect in the schema, not in the data.
 
-**The `nil` literal is refused where a position takes no `nil`.** It is refused as an operand at every position the [Operand Kinds](#operand-kinds) table lists but the three it names, as an argument that takes a string, an integer or a pattern, as the receiver of an index or of a member read, and as the receiver of a builtin that errors on nil: each function that takes a string receiver (the string functions but `Join`, and `Match`), `Abs`, `Floor`, `Ceil` and `Round`, `Min` and `Max` with no argument, and `Reduce` with no initial value. The literal is a mistake the schema's author can see. An expression the check knows is always nil is judged as the literal is: `x -> Then { nil }` and `[nil][0]` are two. The empty list `[]` has no element, so the check knows no kind for a value read from it. `Then` runs no body on nil, so the check knows no kind for the parameter of `nil -> Then { ... }`. A property that is absent at evaluation is data, and the guards below are for it.
+**The `nil` literal is refused where a position takes no `nil`.** It is refused as an operand at every position the [Operand Kinds](#operand-kinds) table lists but the three it names, as an argument that takes a string, an integer or a pattern, as the receiver of an index or of a member read, and as the receiver of a builtin that errors on nil: each function that takes a string receiver (the string functions but `Join`, and `Match`), `Abs`, `Floor`, `Ceil` and `Round`, `Min` and `Max` with no argument, and `Reduce` with no initial value. The literal is a mistake the schema's author can see. An expression the check knows is always nil is judged as the literal is: `x -> Then { nil }`, `[nil][0]`, `nil -> Then { x }`, `x -> Min(nil)`, and `First`, `Last` or an index read from the empty list `[]` are among them. A function that builds its list from the receiver's elements (`Filter`, `Compact`, `Unique`, `Sort`, `Reverse`, `Map`, `Flatten`) is typed as the empty list over a receiver that is always nil or always empty. `Min` and `Max` with no argument and `Reduce` with no initial value refuse a receiver the check knows is empty as they refuse `nil`: `[] -> Min` and `nil -> Sort -> Min` do not load. A lambda over `[]` binds a value of no known kind. `Then` runs no body on nil, so the check knows no kind for the parameter of `nil -> Then { ... }`. A property that is absent at evaluation is data, and the guards below are for it.
 
 **A lambda binds each name once.** `Reduce` binds its accumulator and its element, as its two parameters or as `$0` and `$1`. A lambda that gives both one name is refused at load (`E_INVALID_INVARIANT`): `|$x, $x|`, and also `|$1|`, whose one parameter names the accumulator and leaves the element as `$1`.
 
@@ -1635,7 +1638,7 @@ A function's name is matched exactly, as the tables below write it: `Len` is a f
 | `AllOrNone` | True if all match or none (true on empty) |
 | `Reduce` | Aggregate with accumulator: `items -> Reduce(0) \|$acc, $item\| { $acc + $item }` |
 | `Compact` | Remove nil entries from slices |
-| `Unique` | Deduplicate slice/array inputs |
+| `Unique` | Remove repeated elements by `==`, keeping each first occurrence in order: `[1, 1.0, 2] -> Unique` is `[1, 2]` |
 | `Sum` | Sum numeric elements: `items -> Sum` |
 | `First` | First element (nil if empty): `items -> First` |
 | `Last` | Last element (nil if empty): `items -> Last` |
@@ -1658,8 +1661,8 @@ Results on an empty collection are a mixed family:
 | `First`, `Last` | `nil` |
 | `Sum`, `Count` | `0` |
 | `Sort`, `Reverse`, `Flatten`, `Unique`, `Compact`, `Map`, `Filter` | empty list |
-| `Min`, `Max` | evaluation error |
-| `Reduce` without an initial value | evaluation error |
+| `Min`, `Max` | evaluation error, refused at load where the check knows the list is empty |
+| `Reduce` without an initial value | evaluation error, refused at load where the check knows the list is empty |
 
 #### Numeric Functions
 
@@ -1667,11 +1670,11 @@ Results on an empty collection are a mixed family:
 | -------- | ----------- |
 | `Len` | Length of string (runes), list, or map (nil yields 0) |
 | `Abs` | Absolute value |
-| `Floor` | Floor of float |
-| `Ceil` | Ceiling of float |
+| `Floor` | Round down to a whole number; an Integer is unchanged and a Float yields a Float (`2.5 -> Floor` is `2.0`) |
+| `Ceil` | Round up to a whole number; an Integer is unchanged and a Float yields a Float (`2.5 -> Ceil` is `3.0`) |
 | `Round` | Round to the nearest whole number (banker's rounding); the result keeps the operand's kind, as `Floor` and `Ceil` do — a Float yields a Float |
-| `Min` | Minimum value: `a -> Min(b)` or `items -> Min` |
-| `Max` | Maximum value: `a -> Max(b)` or `items -> Max` |
+| `Min` | The lesser of two values, `a -> Min(b)`, or the least element of a list, `items -> Min`. With an argument both sides are scalars: a list receiver or a list argument is refused at load, and is an evaluation error at evaluation. `nil` ranks below every value, so `a -> Min(nil)` is `nil` |
+| `Max` | The greater of two values, `a -> Max(b)`, or the greatest element of a list, `items -> Max`. With an argument both sides are scalars: a list receiver or a list argument is refused at load, and is an evaluation error at evaluation. `nil` ranks below every value, so `a -> Max(nil)` is `a` |
 | `Compare` | Three-way comparison: `a -> Compare(b)` returns -1, 0, or 1, for any two values the total order ranks; an instance is refused, and a list that holds one |
 
 #### String Functions
@@ -1694,7 +1697,7 @@ Results on an empty collection are a mixed family:
 
 | Function | Description |
 | -------- | ----------- |
-| `Then` | Execute body when non-nil: `value -> Then \|$v\| { $v.prop }`; typed as the body |
+| `Then` | Execute body when non-nil: `value -> Then \|$v\| { $v.prop }`; typed as the body, and as `nil` over a receiver that is always nil |
 | `Lest` | Execute body when nil: `value -> Lest { default }`; typed as the join of receiver and body |
 | `With` | Bind params and execute: `value -> With \|$v\| { $v.prop }` |
 
@@ -1786,7 +1789,7 @@ Invariant expressions are always evaluated against concrete instance data. There
 - Named variables (`$item`, `$acc`, ...) are rejected at schema load if not bound by a lambda parameter or an instance member
 - Lambda parameters shadow outer variables for the duration of the body
 
-**Division semantics:** Integer division by zero produces an evaluation error. Float division by zero yields +/-Inf per IEEE 754. Integer modulo by zero produces an evaluation error.
+**Division semantics:** Integer division by zero produces an evaluation error. Float division by zero follows IEEE 754: +/-Inf, or NaN when the dividend is zero or NaN. Integer modulo by zero produces an evaluation error. A modulo by the constant `0`, and a division of an integer constant by it, are refused at load ([Arithmetic Operators](#arithmetic-operators)).
 
 **Panic recovery:** Panics during constraint checking or invariant evaluation are recovered at the validator boundary. Recovered panics become `E_INTERNAL` fatal diagnostics with a captured stack trace.
 

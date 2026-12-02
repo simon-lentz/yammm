@@ -51,7 +51,7 @@ func TestSum_SumsInTheKindItReturns(t *testing.T) {
 		{"integers in range", []any{int64(1), int64(2)}, int64(3), ""},
 		{"json.Number integers stay integer", []any{json.Number("1"), json.Number("2")}, int64(3), ""},
 		{"json.Number fraction is float", []any{json.Number("1"), json.Number("2.5")}, 3.5, ""},
-		{"non-numeric", []any{int64(1), "a"}, nil, "numeric"},
+		{"non-numeric", []any{int64(1), "a"}, nil, "Sum takes a list of numbers, and element 1 of its receiver is a string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

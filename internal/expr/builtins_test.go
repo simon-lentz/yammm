@@ -92,3 +92,32 @@ func TestBuiltins_FieldsAgree(t *testing.T) {
 		t.Errorf("Lest evaluates its body in the caller's scope: AcceptBody, BindNone, MaxParams 0; got %+v", lest)
 	}
 }
+
+// A builtin states a body kind only when it takes a body. The predicates read
+// each evaluation of theirs as a boolean, and Min and Max with an argument
+// take a scalar, since the order would rank a list above every scalar.
+func TestBuiltins_BodyAndScalarKinds(t *testing.T) {
+	predicates := []string{"Filter", "Count", "All", "Any", "AllOrNone"}
+	for _, s := range expr.Builtins() {
+		want := expr.ArgAny
+		if slices.Contains(predicates, s.Name) {
+			want = expr.ArgBoolean
+		}
+		if s.Body != want {
+			t.Errorf("%s: body kind %v, want %v", s.Name, s.Body, want)
+		}
+		if s.Body != expr.ArgAny && !s.AcceptBody {
+			t.Errorf("%s: states a body kind but takes no body", s.Name)
+		}
+	}
+	for _, name := range []string{"Min", "Max"} {
+		s, _ := expr.LookupBuiltin(name)
+		if k, ok := s.ArgAt(0); !ok || k != expr.ArgOrderedScalar {
+			t.Errorf("%s's argument: %v, %v; want a scalar the total order ranks", name, k, ok)
+		}
+	}
+	then, _ := expr.LookupBuiltin("Then")
+	if then.Result != expr.ResultPresentBody || then.Params != expr.BindPresentReceiver {
+		t.Errorf("Then runs its body on a present receiver alone: got %+v", then)
+	}
+}

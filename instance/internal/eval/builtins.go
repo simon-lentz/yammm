@@ -206,9 +206,9 @@ func builtinFilter(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, p
 		if err != nil {
 			return nil, err
 		}
-		b, ok := val.(bool)
-		if !ok {
-			return nil, errors.New("filter expression did not return a boolean value")
+		b, err := predicateValue("Filter", val)
+		if err != nil {
+			return nil, err
 		}
 		if b {
 			result = append(result, elem)
@@ -235,9 +235,9 @@ func builtinCount(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, pa
 		if err != nil {
 			return nil, err
 		}
-		b, ok := val.(bool)
-		if !ok {
-			return nil, errors.New("count expression did not return a boolean value")
+		b, err := predicateValue("Count", val)
+		if err != nil {
+			return nil, err
 		}
 		if b {
 			count++
@@ -268,9 +268,9 @@ func builtinAll(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 		if err != nil {
 			return nil, err
 		}
-		b, ok := val.(bool)
-		if !ok {
-			return nil, errors.New("all expression did not return a boolean value")
+		b, err := predicateValue("All", val)
+		if err != nil {
+			return nil, err
 		}
 		if !b {
 			return false, nil
@@ -296,9 +296,9 @@ func builtinAny(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 		if err != nil {
 			return nil, err
 		}
-		b, ok := val.(bool)
-		if !ok {
-			return nil, errors.New("any expression did not return a boolean value")
+		b, err := predicateValue("Any", val)
+		if err != nil {
+			return nil, err
 		}
 		if b {
 			return true, nil
@@ -330,9 +330,9 @@ func builtinAllOrNone(ctx context.Context, ev builtinEvaluator, lhs any, _ []any
 		if err != nil {
 			return nil, err
 		}
-		b, ok := val.(bool)
-		if !ok {
-			return nil, errors.New("AllOrNone expression did not return a boolean value")
+		b, err := predicateValue("AllOrNone", val)
+		if err != nil {
+			return nil, err
 		}
 		if b {
 			count++
@@ -402,10 +402,6 @@ func builtinLen(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	}
 
 	rv := reflect.ValueOf(lhs)
-	if !rv.IsValid() {
-		return nil, fmt.Errorf("Len() unsupported for type %T", lhs)
-	}
-
 	switch rv.Kind() {
 	case reflect.Slice:
 		if rv.IsNil() {
@@ -419,7 +415,7 @@ func builtinLen(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 		return int64(rv.Len()), nil
 	}
 
-	return nil, fmt.Errorf("Len() unsupported for type %T", lhs)
+	return nil, receiverError("Len", "a string, a list or a map", lhs)
 }
 
 func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
@@ -438,7 +434,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	// so the integer subtotal it would discard cannot overflow it; an integer
 	// carried by a json.Number is an integer.
 	hasFloat := false
-	for _, elem := range slice {
+	for i, elem := range slice {
 		if _, ok := value.GetInt64(elem); ok {
 			continue
 		}
@@ -446,7 +442,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 			hasFloat = true
 			continue
 		}
-		return nil, fmt.Errorf("Sum() expects numeric elements, got %T", elem)
+		return nil, elementError("Sum", "a list of numbers", i, elem)
 	}
 	if hasFloat {
 		var sum float64
@@ -520,7 +516,7 @@ func builtinSort(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 		}
 		cmp, err := value.Order(a, b)
 		if err != nil {
-			sortErr = fmt.Errorf("sort: %w", err)
+			sortErr = orderError("Sort", err)
 			return 0
 		}
 		return cmp
@@ -635,7 +631,7 @@ func builtinAbs(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	if f, ok := value.GetFloat64(lhs); ok {
 		return math.Abs(f), nil
 	}
-	return nil, fmt.Errorf("Abs() expects numeric argument, got %T", lhs)
+	return nil, receiverError("Abs", "a number", lhs)
 }
 
 func builtinFloor(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
@@ -645,7 +641,7 @@ func builtinFloor(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	if f, ok := value.GetFloat64(lhs); ok {
 		return math.Floor(f), nil
 	}
-	return nil, fmt.Errorf("Floor() expects numeric argument, got %T", lhs)
+	return nil, receiverError("Floor", "a number", lhs)
 }
 
 func builtinCeil(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
@@ -655,7 +651,7 @@ func builtinCeil(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 	if f, ok := value.GetFloat64(lhs); ok {
 		return math.Ceil(f), nil
 	}
-	return nil, fmt.Errorf("Ceil() expects numeric argument, got %T", lhs)
+	return nil, receiverError("Ceil", "a number", lhs)
 }
 
 func builtinRound(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
@@ -665,18 +661,18 @@ func builtinRound(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	if f, ok := value.GetFloat64(lhs); ok {
 		return math.RoundToEven(f), nil
 	}
-	return nil, fmt.Errorf("Round() expects numeric argument, got %T", lhs)
+	return nil, receiverError("Round", "a number", lhs)
 }
 
 func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	// Two-arg form: Min(a, b)
 	if len(args) == 1 {
-		if err := refuseListReceiver("Min", lhs); err != nil {
+		if err := refuseListOperand("Min", lhs, args[0]); err != nil {
 			return nil, err
 		}
 		cmp, err := value.Order(lhs, args[0])
 		if err != nil {
-			return nil, fmt.Errorf("min: %w", err)
+			return nil, orderError("Min", err)
 		}
 		if cmp <= 0 {
 			return lhs, nil
@@ -697,7 +693,7 @@ func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 	for i := 1; i < len(slice); i++ {
 		cmp, err := value.Order(slice[i], result)
 		if err != nil {
-			return nil, fmt.Errorf("min: %w", err)
+			return nil, orderError("Min", err)
 		}
 		if cmp < 0 {
 			result = slice[i]
@@ -709,12 +705,12 @@ func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	// Two-arg form: Max(a, b)
 	if len(args) == 1 {
-		if err := refuseListReceiver("Max", lhs); err != nil {
+		if err := refuseListOperand("Max", lhs, args[0]); err != nil {
 			return nil, err
 		}
 		cmp, err := value.Order(lhs, args[0])
 		if err != nil {
-			return nil, fmt.Errorf("max: %w", err)
+			return nil, orderError("Max", err)
 		}
 		if cmp >= 0 {
 			return lhs, nil
@@ -735,7 +731,7 @@ func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 	for i := 1; i < len(slice); i++ {
 		cmp, err := value.Order(slice[i], result)
 		if err != nil {
-			return nil, fmt.Errorf("max: %w", err)
+			return nil, orderError("Max", err)
 		}
 		if cmp > 0 {
 			result = slice[i]
@@ -744,24 +740,31 @@ func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 	return result, nil
 }
 
-// refuseListReceiver is the two-argument form's guard for Min and Max: they
-// rank a scalar against the argument and promise a scalar, where value.Order
-// would rank a list above every scalar and hand the list back. nil is a
-// scalar here — it ranks below everything.
-func refuseListReceiver(name string, lhs any) error {
-	if lhs == nil {
-		return nil
+// refuseListOperand is the two-argument form's guard for Min and Max: they
+// rank a scalar against a scalar and promise a scalar, where value.Order would
+// rank a list above every scalar and hand the list back. nil is a scalar here,
+// since it ranks below everything.
+func refuseListOperand(name string, lhs, arg any) error {
+	if isList(lhs) {
+		return fmt.Errorf("%s takes a scalar when it has an argument, and its receiver is a list", name)
 	}
-	if _, err := asSlice(name, lhs); err == nil {
-		return fmt.Errorf("%s ranks its receiver against its argument, and a list cannot be ranked against a scalar", name)
+	if isList(arg) {
+		return argumentError(name, expr.ArgOrderedScalar.String(), 1, arg)
 	}
 	return nil
+}
+
+// isList reports whether v is a list, the empty list among them. A value that
+// holds none, a nil slice included, is not one ([value.ListElems]).
+func isList(v any) bool {
+	_, ok := value.ListElems(v)
+	return ok
 }
 
 func builtinCompare(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	cmp, err := value.Order(lhs, args[0])
 	if err != nil {
-		return nil, fmt.Errorf("compare: %w", err)
+		return nil, orderError("Compare", err)
 	}
 	return int64(cmp), nil
 }
@@ -771,7 +774,7 @@ func builtinCompare(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 func builtinUpper(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Upper() expects string argument, got %T", lhs)
+		return nil, receiverError("Upper", "a string", lhs)
 	}
 	return strings.ToUpper(s), nil
 }
@@ -779,7 +782,7 @@ func builtinUpper(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 func builtinLower(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Lower() expects string argument, got %T", lhs)
+		return nil, receiverError("Lower", "a string", lhs)
 	}
 	return strings.ToLower(s), nil
 }
@@ -787,7 +790,7 @@ func builtinLower(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 func builtinTrim(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Trim() expects string argument, got %T", lhs)
+		return nil, receiverError("Trim", "a string", lhs)
 	}
 	return strings.TrimSpace(s), nil
 }
@@ -795,11 +798,11 @@ func builtinTrim(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 func builtinTrimPrefix(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("TrimPrefix() expects string receiver, got %T", lhs)
+		return nil, receiverError("TrimPrefix", "a string", lhs)
 	}
 	prefix, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("TrimPrefix() expects string argument, got %T", args[0])
+		return nil, argumentError("TrimPrefix", "a string", 1, args[0])
 	}
 	return strings.TrimPrefix(s, prefix), nil
 }
@@ -807,11 +810,11 @@ func builtinTrimPrefix(_ context.Context, _ builtinEvaluator, lhs any, args []an
 func builtinTrimSuffix(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("TrimSuffix() expects string receiver, got %T", lhs)
+		return nil, receiverError("TrimSuffix", "a string", lhs)
 	}
 	suffix, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("TrimSuffix() expects string argument, got %T", args[0])
+		return nil, argumentError("TrimSuffix", "a string", 1, args[0])
 	}
 	return strings.TrimSuffix(s, suffix), nil
 }
@@ -819,11 +822,11 @@ func builtinTrimSuffix(_ context.Context, _ builtinEvaluator, lhs any, args []an
 func builtinSplit(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Split() expects string receiver, got %T", lhs)
+		return nil, receiverError("Split", "a string", lhs)
 	}
 	sep, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("Split() expects string separator, got %T", args[0])
+		return nil, argumentError("Split", "a string", 1, args[0])
 	}
 	parts := strings.Split(s, sep)
 	// Convert to []any for consistency
@@ -841,14 +844,14 @@ func builtinJoin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ [
 	}
 	sep, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("Join() expects string separator, got %T", args[0])
+		return nil, argumentError("Join", "a string", 1, args[0])
 	}
 	// Convert elements to strings
 	parts := make([]string, len(slice))
 	for i, elem := range slice {
 		s, ok := elem.(string)
 		if !ok {
-			return nil, fmt.Errorf("Join() expects all string elements, got %T at index %d", elem, i)
+			return nil, elementError("Join", "a list of strings", i, elem)
 		}
 		parts[i] = s
 	}
@@ -858,11 +861,11 @@ func builtinJoin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ [
 func builtinStartsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("StartsWith() expects string receiver, got %T", lhs)
+		return nil, receiverError("StartsWith", "a string", lhs)
 	}
 	prefix, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("StartsWith() expects string argument, got %T", args[0])
+		return nil, argumentError("StartsWith", "a string", 1, args[0])
 	}
 	return strings.HasPrefix(s, prefix), nil
 }
@@ -870,11 +873,11 @@ func builtinStartsWith(_ context.Context, _ builtinEvaluator, lhs any, args []an
 func builtinEndsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("EndsWith() expects string receiver, got %T", lhs)
+		return nil, receiverError("EndsWith", "a string", lhs)
 	}
 	suffix, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("EndsWith() expects string argument, got %T", args[0])
+		return nil, argumentError("EndsWith", "a string", 1, args[0])
 	}
 	return strings.HasSuffix(s, suffix), nil
 }
@@ -882,15 +885,15 @@ func builtinEndsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any,
 func builtinReplace(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Replace() expects string receiver, got %T", lhs)
+		return nil, receiverError("Replace", "a string", lhs)
 	}
 	old, ok := args[0].(string)
 	if !ok {
-		return nil, fmt.Errorf("Replace() expects string for old value, got %T", args[0])
+		return nil, argumentError("Replace", "a string", 1, args[0])
 	}
 	replacement, ok := args[1].(string)
 	if !ok {
-		return nil, fmt.Errorf("Replace() expects string for new value, got %T", args[1])
+		return nil, argumentError("Replace", "a string", 2, args[1])
 	}
 	return strings.ReplaceAll(s, old, replacement), nil
 }
@@ -898,12 +901,12 @@ func builtinReplace(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("Substring() expects string receiver, got %T", lhs)
+		return nil, receiverError("Substring", "a string", lhs)
 	}
 
 	start, ok := value.GetInt64(args[0])
 	if !ok {
-		return nil, fmt.Errorf("Substring() expects integer start index, got %T", args[0])
+		return nil, argumentError("Substring", "an integer", 1, args[0])
 	}
 
 	// Indexes are runes, and every clamp runs in int64: narrowing first would
@@ -925,7 +928,7 @@ func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any
 	if len(args) == 2 {
 		end, ok = value.GetInt64(args[1])
 		if !ok {
-			return nil, fmt.Errorf("Substring() expects integer end index, got %T", args[1])
+			return nil, argumentError("Substring", "an integer", 2, args[1])
 		}
 		if end < 0 {
 			end += length
@@ -946,12 +949,12 @@ func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any
 func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	re, ok := args[0].(*regexp.Regexp)
 	if !ok {
-		return nil, fmt.Errorf("match expects regexp argument, got %T", args[0])
+		return nil, argumentError("Match", "a pattern literal", 1, args[0])
 	}
 
 	s, ok := lhs.(string)
 	if !ok {
-		return nil, fmt.Errorf("match expects string receiver, got %T", lhs)
+		return nil, receiverError("Match", "a string", lhs)
 	}
 
 	matches := re.FindStringSubmatch(s)
@@ -971,6 +974,64 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 
 func builtinTypeOf(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	return dslTypeName(lhs), nil
+}
+
+// predicateValue reads one evaluation of the body of name, a predicate, whose
+// every evaluation yields a boolean.
+func predicateValue(name string, v any) (bool, error) {
+	b, ok := v.(bool)
+	if !ok {
+		return false, operandError(name, builtinRegistry[name].spec.Body.String(), "its body", v)
+	}
+	return b, nil
+}
+
+// receiverError reports that name takes what as its receiver, and v is of
+// another kind. The message is the static check's, with v's kind named.
+func receiverError(name, what string, v any) error {
+	return fmt.Errorf("%s takes %s, and its receiver is %s", name, what, described(v))
+}
+
+// argumentError reports that name takes what at argument position, counted
+// from 1, and v is of another kind.
+func argumentError(name, what string, position int, v any) error {
+	return fmt.Errorf("%s takes %s as its argument, and argument %d is %s", name, what, position, described(v))
+}
+
+// elementError reports that name takes what as its receiver, and the element
+// at index i, counted from 0 as an index reads it, is v.
+func elementError(name, what string, i int, v any) error {
+	return fmt.Errorf("%s takes %s, and element %d of its receiver is %s", name, what, i, described(v))
+}
+
+// operandError reports that op takes what at position, and v is of another
+// kind: "&& takes a boolean as its left operand, and it is a string".
+func operandError(op, what, position string, v any) error {
+	return fmt.Errorf("%s takes %s as %s, and it is %s", op, what, position, described(v))
+}
+
+// orderError reports that name met a pair of values the total order does not
+// rank, naming both kinds; any other error from the order is wrapped as is.
+func orderError(name string, err error) error {
+	if ue, ok := errors.AsType[*value.UnorderedError](err); ok {
+		return fmt.Errorf("%s cannot rank %s against %s", name, described(ue.Left), described(ue.Right))
+	}
+	return fmt.Errorf("%s: %w", name, err)
+}
+
+// described names the kind of v with its article, in the vocabulary TypeOf
+// reports: "nil", "an integer", "a list".
+func described(v any) string {
+	switch name := dslTypeName(v); name {
+	case "nil":
+		return name
+	case "integer":
+		return "an integer"
+	case "unknown":
+		return "a value of unknown kind"
+	default:
+		return "a " + name
+	}
 }
 
 // dslTypeName maps an evaluator value onto the DSL type vocabulary that TypeOf
@@ -1048,7 +1109,7 @@ func asSlice(funcName string, val any) ([]any, error) {
 	}
 	elems, ok := value.ListElems(val)
 	if !ok {
-		return nil, fmt.Errorf("%s expects a list, got %T", funcName, val)
+		return nil, receiverError(funcName, "a list", val)
 	}
 	return elems, nil
 }
