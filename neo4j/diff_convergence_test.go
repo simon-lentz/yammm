@@ -26,7 +26,7 @@ func blockerNames(b Blockers) []string {
 // reaches it, and the server still refuses the create.
 func TestConstraintDiff_AnIndexHoldingOnlyTheNameIsABlocker(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "n", Kind: cypher.ConstraintNotNull, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "n", Kind: cypher.ConstraintNotNull, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	indexes := []RemoteIndex{{Name: "n", Type: "TEXT", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"z"}}}
 	plan := diff(cypher.Config{}, desired, nil, nil, indexes, ownedSet("probe__Doc")).Constraints
 	if len(plan.Drift) != 1 || len(plan.Create) != 0 {
@@ -46,7 +46,7 @@ func TestConstraintDiff_AnIndexHoldingOnlyTheNameIsABlocker(t *testing.T) {
 // in one drift, since the server refuses the create while any of them stands.
 func TestConstraintDiff_EveryBlockerIsNamed(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: "probe__Doc", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
 	actual := []RemoteConstraint{
 		{Name: "nk", Type: "NODE_KEY", EntityType: "NODE", LabelsOrTypes: []string{"probe__Doc"}, Properties: []string{"id"}},
 		{Name: "k", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}},
@@ -73,7 +73,7 @@ func TestConstraintDiff_EveryBlockerIsNamed(t *testing.T) {
 // the create is a silent no-op while the name is held.
 func TestConstraintDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "app__T_z_type", Kind: cypher.ConstraintType, Label: "app__T", Properties: []string{"z"}, TypeExpr: "INTEGER"}}
+	desired := []cypher.Constraint{{Name: "app__T_z_type", Kind: cypher.ConstraintType, LabelOrType: "app__T", Properties: []string{"z"}, TypeExpr: "INTEGER"}}
 	actual := []RemoteConstraint{
 		{Name: "a", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"z"}, PropertyType: "STRING"},
 		{Name: "app__T_z_type", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"q"}},
@@ -96,8 +96,8 @@ func TestConstraintDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 func TestConstraintDiff_ARealisationAnotherCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
-		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}},
-		{Name: "app__T_z_type", Kind: cypher.ConstraintType, Label: "app__T", Properties: []string{"z"}, TypeExpr: "INTEGER"},
+		{Name: "app__T_id_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}},
+		{Name: "app__T_z_type", Kind: cypher.ConstraintType, LabelOrType: "app__T", Properties: []string{"z"}, TypeExpr: "INTEGER"},
 	}
 	actual := []RemoteConstraint{
 		{Name: "a", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"z"}, PropertyType: "STRING"},
@@ -183,7 +183,7 @@ func TestIndexDiff_EveryBlockerIsNamed(t *testing.T) {
 // named after it, each clause joined by "; ".
 func TestConstraintDiff_TheExistenceClauseFollowsItsBlocker(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, Label: "app__T", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "app__T", Properties: []string{"id"}}}
 	actual := []RemoteConstraint{{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"id"}}}
 	indexes := []RemoteIndex{{Name: "r", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"id"}}}
 	plan := diff(cypher.Config{}, desired, nil, actual, indexes, ownedSet("app__T")).Constraints
@@ -199,7 +199,7 @@ func TestConstraintDiff_TheExistenceClauseFollowsItsBlocker(t *testing.T) {
 // declared order when the server spells UNIQUE as CYPHER 25 does.
 func TestConstraintDiff_TheDeclaredOrderWinsInEitherSpelling(t *testing.T) {
 	t.Parallel()
-	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"a", "b"}}}
+	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"a", "b"}}}
 	reordered := RemoteConstraint{Name: "aaa", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b", "a"}}
 	declared := RemoteConstraint{Name: "zzz", Type: "NODE_PROPERTY_UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}}
 	plan := diff(cypher.Config{}, desired, nil, []RemoteConstraint{reordered, declared}, nil, ownedSet("app__T")).Constraints
@@ -227,7 +227,7 @@ func TestIndexDiff_ABackingIndexNeverBlocksADefinition(t *testing.T) {
 // blocker's EntityType, which says whether to drop a node or relationship object.
 func TestDiff_ABlockerOfTheOtherKindCarriesItsEntityType(t *testing.T) {
 	t.Parallel()
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}}}, nil, nil,
+	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil, nil,
 		[]RemoteIndex{{Name: "k", Type: "TEXT", EntityType: "RELATIONSHIP", LabelsOrTypes: []string{"REL"}, Properties: []string{"z"}}}, ownedSet("app__T")).Constraints
 	if len(c.Drift) != 1 || len(c.Drift[0].Blockers.Indexes) != 1 || c.Drift[0].Blockers.Indexes[0].EntityType != "RELATIONSHIP" {
 		t.Errorf("constraint drift = %+v; want the index blocker's EntityType", c.Drift)
@@ -274,7 +274,7 @@ func TestIndexDiff_TwoHoldersOfADefinitionAreBothNamed(t *testing.T) {
 // verb.
 func TestDiff_ABlockerWithNoTypeKeepsItsKind(t *testing.T) {
 	t.Parallel()
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}}}, nil,
+	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil,
 		[]RemoteConstraint{{Name: "k", EntityType: "NODE", LabelsOrTypes: []string{"o__T"}, Properties: []string{"z"}}}, nil, ownedSet("app__T")).Constraints
 	if len(c.Drift) != 1 || !slices.Equal(blockerNames(c.Drift[0].Blockers), []string{"c:k"}) {
 		t.Errorf("constraint drift = %+v; want the untyped constraint k listed as a constraint", c.Drift)
@@ -291,7 +291,7 @@ func TestDiff_ABlockerWithNoTypeKeepsItsKind(t *testing.T) {
 func TestDiff_ALookupIndexHoldingADeclaredNameIsABlocker(t *testing.T) {
 	t.Parallel()
 	lookup := []RemoteIndex{{Name: "k", Type: "LOOKUP", EntityType: "NODE", State: "ONLINE"}}
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: "app__T", Properties: []string{"id"}}}, nil, nil, lookup, ownedSet("app__T")).Constraints
+	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil, nil, lookup, ownedSet("app__T")).Constraints
 	if len(c.Drift) != 1 || !slices.Equal(blockerNames(c.Drift[0].Blockers), []string{"i:k"}) || len(c.Create) != 0 {
 		t.Fatalf("constraint plan = %+v; want k drifted on the LOOKUP index", c)
 	}

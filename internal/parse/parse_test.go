@@ -594,6 +594,34 @@ func TestParse_DetachedAnnotationRecordsItsPropertyLine(t *testing.T) {
 	}
 }
 
+// An annotation that shares a line with a detached one is detached too: it does
+// not follow the property's last token, though another annotation precedes it.
+func TestParse_DetachedAnnotationDetachesTheRestOfItsLine(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want []int
+	}{
+		{"two on a detached line", "schema \"s\"\ntype T {\n\tid String primary\n\t@index @fulltext\n}\n", []int{3, 3}},
+		{"one trailing, two on the next line", "schema \"s\"\ntype T {\n\tid String primary @index\n\t@fulltext @writeOnce\n}\n", []int{0, 3, 3}},
+		{"two trailing a property that spans lines", "schema \"s\"\ntype T {\n\tid Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t] primary @index @fulltext\n}\n", []int{0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			if len(issues) != 0 {
+				t.Fatalf("unexpected issues: %v", issues)
+			}
+			var got []int
+			for _, a := range file.Types[0].Properties[0].Annotations {
+				got = append(got, a.DetachedFromLine)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("DetachedFromLine = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestParse_ExpressionsPairWithTheTreesInvariants pins the extents a formatter
 // reads to leave an invariant's own spacing untouched, against the tree: a
 // clean source's Expressions holds one extent for each invariant, in the order

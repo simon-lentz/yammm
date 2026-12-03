@@ -25,7 +25,7 @@ func TestPrintConstraintDiff_AllMatch(t *testing.T) {
 
 	diff := &neo4j.ConstraintDiff{
 		Match: []neo4j.ConstraintMatch{
-			{Desired: cypher.Constraint{Name: "c1"}, Actual: neo4j.RemoteConstraint{Name: "c1"}},
+			{Desired: cypher.Constraint{Name: "c1"}, Actual: neo4j.RemoteConstraint{Name: "c1", EntityType: "NODE"}},
 		},
 	}
 
@@ -46,8 +46,8 @@ func TestPrintConstraintDiff_WithDrift(t *testing.T) {
 			{
 				Desired: cypher.Constraint{Name: "c1"},
 				Blockers: neo4j.Blockers{
-					Constraints: []neo4j.RemoteConstraint{{Name: "c1", Type: "NODE_PROPERTY_TYPE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}}},
-					Indexes:     []neo4j.RemoteIndex{{Name: "held", Type: "TEXT", LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}}},
+					Constraints: []neo4j.RemoteConstraint{{Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}}},
+					Indexes:     []neo4j.RemoteIndex{{Name: "held", Type: "TEXT", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}}},
 				},
 				Reason: "type mismatch",
 			},
@@ -72,12 +72,12 @@ func TestPrintIndexDiff_AllMatch(t *testing.T) {
 
 	diff := &neo4j.IndexDiff{
 		Match: []neo4j.IndexMatch{
-			{Desired: cypher.Index{Name: "i1"}, Actual: neo4j.RemoteIndex{Name: "i1"}},
+			{Desired: cypher.Index{Name: "i1"}, Actual: neo4j.RemoteIndex{Name: "i1", EntityType: "NODE"}},
 		},
 	}
 
 	var buf bytes.Buffer
-	printIndexDiff(&buf, diff, nil)
+	printIndexDiff(&buf, diff)
 
 	assert.Contains(t, buf.String(), "matched: 1 indexes")
 	assert.Contains(t, buf.String(), "0 to create")
@@ -92,10 +92,10 @@ func TestPrintIndexDiff_DriftCreateDrop(t *testing.T) {
 			{
 				Desired: cypher.Index{Name: "i1"},
 				Blockers: neo4j.Blockers{
-					Constraints: []neo4j.RemoteConstraint{{Name: "nn", Type: "NODE_PROPERTY_EXISTENCE", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"v"}}},
+					Constraints: []neo4j.RemoteConstraint{{Name: "nn", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"v"}}},
 					Indexes: []neo4j.RemoteIndex{
-						{Name: "i1", Type: "VECTOR", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"v"}},
-						{Name: "pk", Type: "RANGE", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"id"}, OwningConstraint: "pk"},
+						{Name: "i1", Type: "VECTOR", EntityType: "NODE", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"v"}},
+						{Name: "pk", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"test__Foo"}, Properties: []string{"id"}, OwningConstraint: "pk"},
 					},
 				},
 				Reason: "vector dimension mismatch",
@@ -105,12 +105,12 @@ func TestPrintIndexDiff_DriftCreateDrop(t *testing.T) {
 			{Name: "i2", Statement: "CREATE INDEX i2 IF NOT EXISTS ..."},
 		},
 		Drop: []neo4j.RemoteIndex{
-			{Name: "i3", Type: "RANGE", LabelsOrTypes: []string{"test__Foo"}},
+			{Name: "i3", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"test__Foo"}},
 		},
 	}
 
 	var buf bytes.Buffer
-	printIndexDiff(&buf, diff, nil)
+	printIndexDiff(&buf, diff)
 
 	assert.Contains(t, buf.String(), "index drift: i1")
 	assert.Contains(t, buf.String(), "vector dimension mismatch")
@@ -132,16 +132,16 @@ func TestPrintConstraintDiff_BlockersFollowTheirDrift(t *testing.T) {
 			{
 				Desired: cypher.Constraint{Name: "c1"},
 				Blockers: neo4j.Blockers{
-					Constraints: []neo4j.RemoteConstraint{{Name: "c1", Type: "NODE_KEY", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}}},
-					Indexes:     []neo4j.RemoteIndex{{Name: "multi", Type: "TEXT", LabelsOrTypes: []string{"app__T", "app__U"}, Properties: []string{"a"}}},
+					Constraints: []neo4j.RemoteConstraint{{Name: "c1", Type: "NODE_KEY", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}}},
+					Indexes:     []neo4j.RemoteIndex{{Name: "multi", Type: "TEXT", EntityType: "NODE", LabelsOrTypes: []string{"app__T", "app__U"}, Properties: []string{"a"}}},
 				},
 				Reason: "r1",
 			},
 			{
 				Desired: cypher.Constraint{Name: "c2"},
 				Blockers: neo4j.Blockers{
-					Constraints: []neo4j.RemoteConstraint{{Name: "untyped", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
-					Indexes:     []neo4j.RemoteIndex{{Name: "range", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}, OwningConstraint: "k"}},
+					Constraints: []neo4j.RemoteConstraint{{Name: "untyped", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
+					Indexes:     []neo4j.RemoteIndex{{Name: "range", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}, OwningConstraint: "k"}},
 				},
 				Reason: "r2",
 			},
@@ -171,16 +171,16 @@ func TestPrintIndexDiff_BlockersFollowTheirDrift(t *testing.T) {
 			{
 				Desired: cypher.Index{Name: "i1"},
 				Blockers: neo4j.Blockers{Indexes: []neo4j.RemoteIndex{
-					{Name: "idx", Type: "RANGE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}, OwningConstraint: "c"},
-					{Name: "multi", Type: "TEXT", LabelsOrTypes: []string{"app__T", "app__U"}, Properties: []string{"a"}},
+					{Name: "idx", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"a", "b"}, OwningConstraint: "c"},
+					{Name: "multi", Type: "TEXT", EntityType: "NODE", LabelsOrTypes: []string{"app__T", "app__U"}, Properties: []string{"a"}},
 				}},
 				Reason: "r1",
 			},
 			{
 				Desired: cypher.Index{Name: "i2"},
 				Blockers: neo4j.Blockers{
-					Constraints: []neo4j.RemoteConstraint{{Name: "nn", Type: "NODE_PROPERTY_EXISTENCE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
-					Indexes:     []neo4j.RemoteIndex{{Name: "untyped", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
+					Constraints: []neo4j.RemoteConstraint{{Name: "nn", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
+					Indexes:     []neo4j.RemoteIndex{{Name: "untyped", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"b"}}},
 				},
 				Reason: "r2",
 			},
@@ -188,7 +188,7 @@ func TestPrintIndexDiff_BlockersFollowTheirDrift(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	printIndexDiff(&buf, diff, nil)
+	printIndexDiff(&buf, diff)
 
 	assert.Contains(t, buf.String(), "index drift: i1 (r1)\n"+
 		"  index blocker: RANGE index \"idx\" on app__T(a, b), which backs constraint \"c\": drop the constraint\n"+
@@ -240,7 +240,7 @@ func TestPrintIndexDiff_Unverified(t *testing.T) {
 			Desired: cypher.Index{Name: "test__Entity_embedding_vector_idx"},
 			Reason:  "database reported no vector configuration",
 		}},
-	}, nil)
+	})
 
 	out := buf.String()
 	if !strings.Contains(out, "index unverified: test__Entity_embedding_vector_idx") {
@@ -313,7 +313,7 @@ func TestReportPlan_WritesBothHalves(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	reportPlan(&buf, plan, nil)
+	reportPlan(&buf, plan)
 	out := buf.String()
 
 	for _, want := range []string{"c_new", "i_new", "\nsummary: ", "\nindex summary: "} {
@@ -398,7 +398,7 @@ func TestPrintDiffSummary_TotalsEveryBucket(t *testing.T) {
 			Drop:       []neo4j.RemoteIndex{{}},
 			Unverified: []neo4j.IndexUnverified{{}, {}},
 		},
-	}, nil)
+	})
 	out := buf.String()
 
 	for _, want := range []string{
@@ -426,23 +426,52 @@ func TestPrintBlockers_AnObjectWithNoLabel(t *testing.T) {
 			},
 			Reason: "r",
 		}},
-	}, nil)
+	})
 
 	assert.Contains(t, buf.String(), "index drift: i1 (r)\n"+
 		"  index blocker: NODE_KEY constraint \"c\" on no label(a)\n"+
 		"  index blocker: LOOKUP index \"i1\" on no label()\n")
 }
 
-// An index Drop names its owned label, and every label it carries when the
-// owned set does not hold it.
+// An index Drop names every label it carries.
 func TestPrintIndexDiff_ADropNamesItsLabel(t *testing.T) {
 	t.Parallel()
 
-	drop := &neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{Name: "i3", Type: "RANGE", LabelsOrTypes: []string{"test__Foo", "test__Bar"}}}}
+	drop := &neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{Name: "i3", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"test__Foo", "test__Bar"}}}}
 	var buf bytes.Buffer
-	printIndexDiff(&buf, drop, nil)
+	printIndexDiff(&buf, drop)
 
 	assert.Contains(t, buf.String(), "index drop: i3 (RANGE on test__Foo|test__Bar)\n")
+}
+
+// A blocker on a relationship row is named as a relationship type, never
+// written as a label.
+func TestPrintBlockers_ARelationshipRowNamesItsType(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	printBlockers(&buf, "  blocker: ", neo4j.Blockers{
+		Constraints: []neo4j.RemoteConstraint{{Name: "c", Type: "RELATIONSHIP_PROPERTY_TYPE", EntityType: "RELATIONSHIP", LabelsOrTypes: []string{"OTHER"}, Properties: []string{"title"}}},
+		Indexes:     []neo4j.RemoteIndex{{Name: "i", Type: "RANGE", EntityType: "relationship", Properties: []string{"since"}}},
+	})
+
+	assert.Contains(t, buf.String(), "  blocker: RELATIONSHIP_PROPERTY_TYPE constraint \"c\" on relationship type OTHER(title)\n")
+	assert.Contains(t, buf.String(), "  blocker: RANGE index \"i\" on no relationship type(since)\n")
+}
+
+// Each half's note counts the rows the plan left out and says why a row is
+// left out: its label or relationship type, or its kind.
+func TestPrintDiffSummary_TheNoteNamesWhatIsLeftOut(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	reportPlan(&buf, neo4j.Plan{
+		Constraints: neo4j.ConstraintDiff{Excluded: 1},
+		Indexes:     neo4j.IndexDiff{Excluded: 2},
+	})
+
+	assert.Contains(t, buf.String(), "note: 1 database constraint(s) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express\n")
+	assert.Contains(t, buf.String(), "index note: 2 database index(es) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express\n")
 }
 
 // diffSchema reads both introspection queries from the database it is given.
@@ -634,7 +663,7 @@ func TestPrintConstraintDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 		Drift: []neo4j.ConstraintDrift{{
 			Desired: cypher.Constraint{Name: "c1"},
 			Blockers: neo4j.Blockers{
-				Constraints: []neo4j.RemoteConstraint{{Name: hostile, Type: "UNIQUENESS", LabelsOrTypes: []string{hostile}, Properties: []string{"id"}}},
+				Constraints: []neo4j.RemoteConstraint{{Name: hostile, Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{hostile}, Properties: []string{"id"}}},
 			},
 			Reason: hostile,
 		}},
@@ -662,16 +691,16 @@ func TestPrintIndexDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 		Drift: []neo4j.IndexDrift{{
 			Desired: cypher.Index{Name: "i1"},
 			Blockers: neo4j.Blockers{
-				Indexes: []neo4j.RemoteIndex{{Name: "b", Type: hostile, LabelsOrTypes: []string{hostile}, Properties: []string{hostile}}},
+				Indexes: []neo4j.RemoteIndex{{Name: "b", Type: hostile, EntityType: "NODE", LabelsOrTypes: []string{hostile}, Properties: []string{hostile}}},
 			},
 			Reason: hostile,
 		}},
-		Drop:       []neo4j.RemoteIndex{{Name: hostile, Type: hostile, LabelsOrTypes: []string{hostile}}},
+		Drop:       []neo4j.RemoteIndex{{Name: hostile, Type: hostile, EntityType: "NODE", LabelsOrTypes: []string{hostile}}},
 		Unverified: []neo4j.IndexUnverified{{Desired: cypher.Index{Name: "i2"}, Reason: hostile}},
 	}
 
 	var buf bytes.Buffer
-	printIndexDiff(&buf, diff, nil)
+	printIndexDiff(&buf, diff)
 	out := buf.String()
 	assert.NotContains(t, out, "\x1b")
 	for line := range strings.Lines(out) {

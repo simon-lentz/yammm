@@ -108,16 +108,17 @@ func (b *builder) intConstraint(c *intC, span location.Span) *Constraint {
 	minV, badMin := b.intBound(&bounds.MinTok)
 	maxV, badMax := b.intBound(&bounds.MaxTok)
 	out.IntMin, out.IntMax = minV, maxV
-	if !badMin && !badMax && minV != nil && maxV != nil && *minV > *maxV {
+	out.MinRefused, out.MaxRefused = badMin, badMax
+	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"integer bounds inverted: min %d > max %d", *minV, *maxV)
 	}
 	return out
 }
 
-// intBound parses one signed integer bound. It reports whether parsing failed
-// separately from whether a value exists, because an unparseable bound must
-// suppress the inverted-bounds check while an unbounded one must not.
+// intBound parses one signed integer bound. It reports whether it refused the
+// bound separately from whether a value exists, because a refused bound marks
+// its constraint and an unbounded one does not.
 func (b *builder) intBound(t *boundTok) (*int64, bool) {
 	if t.Text == unbounded {
 		b.warnPointlessMinus(t.Neg, t.Pos.Offset)
@@ -147,7 +148,8 @@ func (b *builder) floatConstraint(c *fltC, span location.Span) *Constraint {
 	minV, badMin := b.floatBound(&bounds.MinTok)
 	maxV, badMax := b.floatBound(&bounds.MaxTok)
 	out.FloatMin, out.FloatMax = minV, maxV
-	if !badMin && !badMax && minV != nil && maxV != nil && *minV > *maxV {
+	out.MinRefused, out.MaxRefused = badMin, badMax
+	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"float bounds inverted: min %v > max %v", *minV, *maxV)
 	}
@@ -192,7 +194,7 @@ func (b *builder) stringConstraint(c *strC, span location.Span) *Constraint {
 		return out
 	}
 	out.Bounds = b.lenBoundsOf(bounds)
-	out.LenMin, out.LenMax = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "string")
+	out.LenMin, out.LenMax, out.MinRefused, out.MaxRefused = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "string")
 	return out
 }
 
@@ -206,20 +208,21 @@ func (b *builder) listConstraint(c *lstC, span location.Span) *Constraint {
 		return out
 	}
 	out.Bounds = b.lenBoundsOf(bounds)
-	out.LenMin, out.LenMax = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "list")
+	out.LenMin, out.LenMax, out.MinRefused, out.MaxRefused = b.lengthBounds(bounds, b.spanOf(c.Pos, c.EndPos), "list")
 	return out
 }
 
-// lengthBounds parses an unsigned length pair. kind names the constraint in
-// the diagnostics, which say "string length bound" or "list length bound".
-func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64) {
+// lengthBounds parses an unsigned length pair and reports which bounds it
+// refused. kind names the constraint in the diagnostics, which say "string length
+// bound" or "list length bound".
+func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64, minRefused, maxRefused bool) {
 	minV, badMin := b.lengthBound(&bd.MinTok, kind, "minimum")
 	maxV, badMax := b.lengthBound(&bd.MaxTok, kind, "maximum")
-	if !badMin && !badMax && minV != nil && maxV != nil && *minV > *maxV {
+	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"%s length bounds inverted: min %d > max %d", kind, *minV, *maxV)
 	}
-	return minV, maxV
+	return minV, maxV, badMin, badMax
 }
 
 // lengthBound parses one length bound. The negative case cannot be written —
@@ -278,18 +281,24 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 
 func (b *builder) patternConstraint(c *patC, span location.Span) *Constraint {
 	p := &c.Pattern
+	lit := b.patternLiteral(p)
+	return &Constraint{Kind: ConstraintPattern, Span: span, PatternLit: lit}
+}
+
+// patternLiteral judges a Pattern's literal. It is Kept only when it unquotes,
+// holds no text the source rules refuse, and compiles.
+func (b *builder) patternLiteral(p *strTok) *Literal {
 	lit := &Literal{Raw: p.Raw, Span: b.spanOf(p.Pos, p.EndPos)}
-	out := &Constraint{Kind: ConstraintPattern, Span: span, PatternLit: lit}
 	written, err := unquote(p.Raw)
 	refused := errors.Is(err, errRefusedText)
 	if err != nil && !refused {
 		b.reportUnquote(lit.Span, "invalid pattern", err)
-		return out
+		return lit
 	}
 	if !utf8.ValidString(p.Raw) {
 		// The byte is reported where it stands, and the pattern has no text to
 		// compile.
-		return out
+		return lit
 	}
 	if !refused {
 		lit.Text = written
@@ -304,7 +313,7 @@ func (b *builder) patternConstraint(c *patC, span location.Span) *Constraint {
 	case !refused:
 		lit.Regex, lit.Kept = re, true
 	}
-	return out
+	return lit
 }
 
 func (b *builder) vectorConstraint(c *vecC, span location.Span) *Constraint {

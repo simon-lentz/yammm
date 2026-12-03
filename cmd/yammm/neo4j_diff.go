@@ -118,10 +118,7 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 		return cli.Exit(cli.ExitForResult(result))
 	}
 
-	// Diff scopes the plan by its own owned set; this one names an index Drop's
-	// owned label in the report, by membership rather than a guess parsed back
-	// out of the remote object's label.
-	reportPlan(w, plan, c.OwnedLabels(s))
+	reportPlan(w, plan)
 	return cli.ExitBecause(neo4jDiffExit(plan), neo4jDiffReason(plan))
 }
 
@@ -150,9 +147,9 @@ func remoteRowIssues(result diag.Result) diag.Result {
 }
 
 // reportPlan writes both halves of plan, the constraints' first.
-func reportPlan(w io.Writer, plan neo4j.Plan, owned *cypher.OwnedLabels) {
+func reportPlan(w io.Writer, plan neo4j.Plan) {
 	printConstraintDiff(w, &plan.Constraints)
-	printIndexDiff(w, &plan.Indexes, owned)
+	printIndexDiff(w, &plan.Indexes)
 }
 
 // remoteState is the database side of a diff: the constraints and the indexes
@@ -214,8 +211,8 @@ func fetchRemoteState(ctx context.Context, run cli.QueryRunner, database string)
 // projection and is therefore entitled to treat a missing column as broken.
 //
 // A count of EXCLUDED objects would be the wrong signal despite looking sharper.
-// Each half of the plan folds "not on a label this schema owns" and "of a kind
-// this configuration cannot declare" into one Excluded counter, so an all-excluded
+// Each half of the plan folds "not on a label or relationship type this schema
+// owns" and "of a kind this configuration cannot declare" into one Excluded counter, so an all-excluded
 // comparison is also what a first provision against a database shared with other
 // applications looks like — healthy, and every declaration a legitimate create.
 func untypedRemoteObjects(n int, typeAt func(int) string) int {
@@ -295,33 +292,25 @@ func printDiffSummary(w io.Writer, prefix, noun string, excluded int, buckets ..
 	fmt.Fprintln(w)
 	reportLine(w, "%ssummary: %s (total: %d)", prefix, strings.Join(parts, ", "), total)
 	if excluded > 0 {
-		reportLine(w, "%snote: %d database %s were not compared — on a label this schema does not declare, or of a kind it cannot express",
+		reportLine(w, "%snote: %d database %s were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express",
 			prefix, excluded, noun)
 	}
 }
 
-// ownedLabelOf reports which of a remote object's labels the schema owns — the
-// same label the diff scoped it by.
-//
-// Its only caller passes [neo4j.IndexDiff].Drop entries, every one of
-// which the diff admitted through ownership, so the lookup succeeds. The
-// fallback exists because IndexDiff is an exported type a consumer may
-// build or filter itself: naming every label the object carries beats printing
-// a blank where an identifier belongs.
-func ownedLabelOf(owned *cypher.OwnedLabels, labels []string) string {
-	if l, ok := owned.LabelOf(labels); ok {
-		return l
-	}
-	return labelList(labels)
-}
-
 // labelList renders a remote object's labels in Neo4j's multi-label syntax,
-// and an empty list as "no label", as the plan's own reasons do.
-func labelList(labels []string) string {
-	if len(labels) == 0 {
+// and an empty list as "no label", as the plan's own reasons do; a RELATIONSHIP
+// row's names are relationship types, and the text says so.
+func labelList(entityType string, labelsOrTypes []string) string {
+	if strings.EqualFold(entityType, "RELATIONSHIP") {
+		if len(labelsOrTypes) == 0 {
+			return "no relationship type"
+		}
+		return "relationship type " + strings.Join(labelsOrTypes, "|")
+	}
+	if len(labelsOrTypes) == 0 {
 		return "no label"
 	}
-	return strings.Join(labels, "|")
+	return strings.Join(labelsOrTypes, "|")
 }
 
 func printConstraintDiff(w io.Writer, diff *neo4j.ConstraintDiff) {
@@ -345,7 +334,7 @@ func printConstraintDiff(w io.Writer, diff *neo4j.ConstraintDiff) {
 		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"})
 }
 
-func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff, owned *cypher.OwnedLabels) {
+func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 	printMatchedLine(w, "indexes", len(diff.Match))
 
 	for _, d := range diff.Drift {
@@ -358,7 +347,7 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff, owned *cypher.OwnedLabel
 	}
 
 	for _, d := range diff.Drop {
-		reportLine(w, "index drop: %s (%s on %s)", d.Name, d.Type, ownedLabelOf(owned, d.LabelsOrTypes))
+		reportLine(w, "index drop: %s (%s on %s)", d.Name, d.Type, labelList(d.EntityType, d.LabelsOrTypes))
 	}
 
 	// Unverified indexes exist but could not be fully compared. They are listed
@@ -385,11 +374,11 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff, owned *cypher.OwnedLabel
 func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 	for _, c := range b.Constraints {
 		reportLine(w, "%s%s %q on %s(%s)", prefix, blockerKind(c.Type, "constraint"), c.Name,
-			labelList(c.LabelsOrTypes), strings.Join(c.Properties, ", "))
+			labelList(c.EntityType, c.LabelsOrTypes), strings.Join(c.Properties, ", "))
 	}
 	for _, i := range b.Indexes {
 		line := fmt.Sprintf("%s%s %q on %s(%s)", prefix, blockerKind(i.Type, "index"), i.Name,
-			labelList(i.LabelsOrTypes), strings.Join(i.Properties, ", "))
+			labelList(i.EntityType, i.LabelsOrTypes), strings.Join(i.Properties, ", "))
 		if i.OwningConstraint != "" {
 			line += fmt.Sprintf(", which backs constraint %q: drop the constraint", i.OwningConstraint)
 		}

@@ -20,13 +20,17 @@ const (
 	// ResultReceiver is a list: the receiver's type, and the empty list for a
 	// receiver that is always nil (Filter, Compact, Unique, Sort, Reverse).
 	ResultReceiver
-	// ResultElement is one element of the receiver (First, Last).
+	// ResultElement is one element of the receiver, and nil for a receiver that
+	// holds none (First, Last).
 	ResultElement
-	// ResultBodyList is a list whose element is the body's type (Map).
+	// ResultBodyList is a list whose element is the body's type, and the empty
+	// list for a receiver that holds none (Map).
 	ResultBodyList
-	// ResultBody is the body's type (With, Then). Then yields nil for an absent
-	// receiver, and the stage after it receives that nil.
+	// ResultBody is the body's type (With).
 	ResultBody
+	// ResultPresentBody is the body's type over a receiver that holds a value,
+	// and nil over an absent one, where the builtin runs no body (Then).
+	ResultPresentBody
 	// ResultFlattened is the receiver with one level of nesting removed; a
 	// list whose elements are not lists is unchanged.
 	ResultFlattened
@@ -90,9 +94,9 @@ const (
 	RecvAny ReceiverKind = iota
 	// RecvList: a list. A scalar, an instance or an association key is refused.
 	RecvList
-	// RecvSeededList: a list, and nil only when the call has an argument, the
-	// seed: with none the builtin errors on a list of no element. Reduce alone
-	// takes it.
+	// RecvSeededList: a list, and nil or a list known to be empty only when
+	// the call has an argument, the seed: with none the builtin errors on a
+	// list of no element. Reduce alone takes it.
 	RecvSeededList
 	// RecvOrdered: any value the total order ranks — a scalar, an association
 	// key, a list of such values. An instance is refused, and a list that holds
@@ -112,10 +116,11 @@ const (
 	// yields zero. A number or a boolean is refused.
 	RecvSized
 	// RecvListOrArg: a list of values the total order ranks when the call has
-	// no argument, when the builtin ranks the list's elements; a scalar when it
-	// has one, when the builtin ranks receiver against argument. An instance is
-	// refused either way, a list with an argument. What the call RESULTS in is
-	// [ResultElementOrArg]'s question, not this one's.
+	// no argument, when the builtin ranks the list's elements and errors on a
+	// list of no element, so nil and a list known to be empty are refused; a
+	// scalar when it has one, when the builtin ranks receiver against argument.
+	// An instance is refused either way, a list with an argument. What the call
+	// RESULTS in is [ResultElementOrArg]'s question, not this one's.
 	RecvListOrArg
 	// RecvStringList: a list of strings. A list of numbers or instances is
 	// refused.
@@ -125,8 +130,8 @@ const (
 	RecvNumericList
 )
 
-// ArgKind states what a builtin accepts at one argument position, and what an
-// operator accepts as an operand. As with [ReceiverKind], the evaluator refuses
+// ArgKind states what a builtin accepts at one argument position, what its
+// body yields ([BuiltinSpec.Body]), and what an operator accepts as an operand. As with [ReceiverKind], the evaluator refuses
 // every other value that is not nil where it reads the position, so the static
 // checker refuses one at load, whether or not an evaluation reads it. ArgOrdered
 // is the one kind the checker holds narrower than the evaluator, which ranks a
@@ -144,16 +149,20 @@ const (
 	// ArgInteger: an integer. A number the checker knows to be a float is
 	// refused, whole or not (Substring's indices, an index, `%`).
 	ArgInteger
-	// ArgBoolean: a boolean (`!`, `&&`, `||`, a conditional's condition).
+	// ArgBoolean: a boolean (`!`, `&&`, `||`, a conditional's condition, a
+	// predicate's body).
 	ArgBoolean
 	// ArgPattern: a pattern literal, as written (Match). The right of `=~` and
 	// `!~` takes one by the checker's own rule, with its own message.
 	ArgPattern
 	// ArgOrdered: any value the total order ranks — a scalar, an association
 	// key, a list of such values, nil. An instance is refused, and a list that
-	// holds one (Compare, Min and Max with an argument, the ordering
-	// operators).
+	// holds one (Compare, the ordering operators).
 	ArgOrdered
+	// ArgOrderedScalar: a value the total order ranks that is no list — a
+	// scalar, the key of an association to a type keyed on one property, nil
+	// (Min and Max with an argument, which rank a scalar against a scalar).
+	ArgOrderedScalar
 )
 
 // String names the kind as a diagnostic reads it.
@@ -171,6 +180,8 @@ func (k ArgKind) String() string {
 		return "a pattern literal"
 	case ArgOrdered:
 		return "a value the total order ranks"
+	case ArgOrderedScalar:
+		return "a scalar the total order ranks"
 	case ArgAny:
 	}
 	return "any value"
@@ -182,7 +193,9 @@ func (k ArgKind) String() string {
 //
 // Args states the kind at each argument position, one entry per position up
 // to MaxArgs; for an unbounded builtin the last entry repeats. It is empty
-// exactly when the builtin takes no argument.
+// exactly when the builtin takes no argument. Body states the kind each
+// evaluation of the body yields: a boolean for a predicate, any value for
+// every other builtin that takes a body.
 type BuiltinSpec struct {
 	Name       string
 	MinArgs    int
@@ -193,6 +206,7 @@ type BuiltinSpec struct {
 	Result     BuiltinResult
 	Params     ParamBinding
 	Args       []ArgKind
+	Body       ArgKind
 }
 
 // ArgAt returns the kind the builtin accepts at 0-based argument position i:
@@ -217,15 +231,24 @@ func spec(name string, minArgs, maxArgs, maxParams int, acceptBody bool, recv Re
 	}
 }
 
+// predicate registers a builtin whose body is a predicate over each element
+// of its list receiver: every evaluation of the body yields a boolean.
+func predicate(name string, result BuiltinResult) {
+	spec(name, 0, 0, 1, true, RecvList, result, BindElement)
+	s := builtinSpecs[name]
+	s.Body = ArgBoolean
+	builtinSpecs[name] = s
+}
+
 func init() {
 	// Collection
 	spec("Reduce", 0, 1, 2, true, RecvSeededList, ResultUnknown, BindAccumulatorElement, ArgAny)
 	spec("Map", 0, 0, 1, true, RecvList, ResultBodyList, BindElement)
-	spec("Filter", 0, 0, 1, true, RecvList, ResultReceiver, BindElement)
-	spec("Count", 0, 0, 1, true, RecvList, ResultNumber, BindElement)
-	spec("All", 0, 0, 1, true, RecvList, ResultBoolean, BindElement)
-	spec("Any", 0, 0, 1, true, RecvList, ResultBoolean, BindElement)
-	spec("AllOrNone", 0, 0, 1, true, RecvList, ResultBoolean, BindElement)
+	predicate("Filter", ResultReceiver)
+	predicate("Count", ResultNumber)
+	predicate("All", ResultBoolean)
+	predicate("Any", ResultBoolean)
+	predicate("AllOrNone", ResultBoolean)
 	spec("Compact", 0, 0, 0, false, RecvList, ResultReceiver, BindNone)
 	spec("Unique", 0, 0, 0, false, RecvList, ResultReceiver, BindNone)
 	spec("Len", 0, 0, 0, false, RecvSized, ResultNumber, BindNone)
@@ -238,7 +261,7 @@ func init() {
 	spec("Contains", 1, 1, 0, false, RecvList, ResultBoolean, BindNone, ArgAny)
 
 	// Control flow
-	spec("Then", 0, 0, 1, true, RecvAny, ResultBody, BindPresentReceiver)
+	spec("Then", 0, 0, 1, true, RecvAny, ResultPresentBody, BindPresentReceiver)
 	spec("Lest", 0, 0, 0, true, RecvAny, ResultReceiverOrBody, BindNone)
 	spec("With", 0, 0, 1, true, RecvAny, ResultBody, BindReceiver)
 
@@ -247,8 +270,8 @@ func init() {
 	spec("Floor", 0, 0, 0, false, RecvNumeric, ResultReceiverNumber, BindNone)
 	spec("Ceil", 0, 0, 0, false, RecvNumeric, ResultReceiverNumber, BindNone)
 	spec("Round", 0, 0, 0, false, RecvNumeric, ResultReceiverNumber, BindNone)
-	spec("Min", 0, 1, 0, false, RecvListOrArg, ResultElementOrArg, BindNone, ArgOrdered)
-	spec("Max", 0, 1, 0, false, RecvListOrArg, ResultElementOrArg, BindNone, ArgOrdered)
+	spec("Min", 0, 1, 0, false, RecvListOrArg, ResultElementOrArg, BindNone, ArgOrderedScalar)
+	spec("Max", 0, 1, 0, false, RecvListOrArg, ResultElementOrArg, BindNone, ArgOrderedScalar)
 	spec("Compare", 1, 1, 0, false, RecvOrdered, ResultNumber, BindNone, ArgOrdered)
 
 	// String

@@ -2,7 +2,7 @@
   "name": "\"bench_wide\"",
   "doc": "A broad schema: inheritance, relations, invariants and annotations\ntogether, at the size a real consumer schema reaches. It is the largest\nfile in this directory, so the largest-fixture benchmark selects it.",
   "span": {
-    "s": 0,
+    "s": 220,
     "e": 239
   },
   "datatypes": [

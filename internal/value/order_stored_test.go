@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/simon-lentz/yammm/immutable"
@@ -220,5 +222,35 @@ func TestOrder_StillRefusesAMap(t *testing.T) {
 		if _, err := value.Order([]any{p}, []any{other}); err == nil {
 			t.Errorf("Order over lists holding a map and %s did not refuse", name)
 		}
+	}
+}
+
+// A pair the order does not rank is an *UnorderedError naming the pair as
+// given, on either side, from Order and from OrderStored's map arm alike.
+func TestOrder_AnUnrankedPairIsAnUnorderedError(t *testing.T) {
+	t.Parallel()
+	props := immutable.WrapProperties(map[string]any{"a": int64(1)})
+	odd := struct{}{}
+	for _, row := range []struct {
+		name        string
+		order       func(left, right any) (int, error)
+		left, right any
+	}{
+		{"Order, an unranked left", value.Order, odd, int64(1)},
+		{"Order, an unranked right", value.Order, int64(1), odd},
+		{"OrderStored, a map then an unranked value", value.OrderStored, props, odd},
+		{"OrderStored, an unranked value then a map", value.OrderStored, odd, props},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := row.order(row.left, row.right)
+			ue, ok := errors.AsType[*value.UnorderedError](err)
+			if !ok {
+				t.Fatalf("error = %v; want an *UnorderedError", err)
+			}
+			if !reflect.DeepEqual(ue.Left, row.left) || !reflect.DeepEqual(ue.Right, row.right) {
+				t.Errorf("pair = (%v, %v); want (%v, %v)", ue.Left, ue.Right, row.left, row.right)
+			}
+		})
 	}
 }

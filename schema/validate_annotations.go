@@ -6,151 +6,30 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// AnnotationPlacement identifies where an annotation may appear. The zero
-// value names no placement.
-type AnnotationPlacement uint8
+// vectorSimilarityText names the keywords @vector accepts in a refusal's
+// message.
+var vectorSimilarityText = strings.Join(slices.Collect(annotation.VectorSimilarity()), " or ")
 
-const (
-	// PlacementProperty is a property-trailing @name annotation.
-	PlacementProperty AnnotationPlacement = iota + 1
-	// PlacementType is a type-body @@name member.
-	PlacementType
-)
-
-// String returns the annotation sigil for the placement ("@" or "@@").
-func (p AnnotationPlacement) String() string {
-	//exhaustive:enforce
-	switch p {
-	case PlacementProperty:
-		return "@"
-	case PlacementType:
-		return "@@"
-	default:
-		return "@?"
-	}
-}
-
-// placementWord returns the human word for the placement.
-func (p AnnotationPlacement) placementWord() string {
-	if p == PlacementType {
-		return "type"
-	}
-	return "property"
-}
-
-// AnnotationSpec is the read-only description of a registered annotation,
-// exposed for editor tooling (hover, completion). It is intentionally minimal —
-// no eligibility predicates, no arity ints, and no registration entry point:
-// the blessed set is curated in the core.
-type AnnotationSpec struct {
-	name    string
-	place   AnnotationPlacement
-	doc     string
-	argHint string
-}
-
-// Name returns the annotation name (without the @ / @@ sigil).
-func (s AnnotationSpec) Name() string { return s.name }
-
-// Placement returns whether the annotation is property-level or type-level.
-func (s AnnotationSpec) Placement() AnnotationPlacement { return s.place }
-
-// Documentation returns a one-line description for hover.
-func (s AnnotationSpec) Documentation() string { return s.doc }
-
-// ArgHint returns a human-readable argument description for completion
-// (e.g. "cosine | euclidean", "property, …"), or "" for a no-argument
-// annotation.
-func (s AnnotationSpec) ArgHint() string { return s.argHint }
-
-// AnnotationSpecs returns every registered annotation spec, ordered by
-// placement then name for deterministic tooling output. Both index placements
-// are included as distinct entries.
-//
-// Name and placement come from the registry KEY, which is what every lookup
-// resolves against, so the description editor tooling offers cannot drift from
-// the annotation the loader accepts.
-func AnnotationSpecs() []AnnotationSpec {
-	specs := make([]AnnotationSpec, 0, len(annotationRegistry))
-	for key, spec := range annotationRegistry {
-		specs = append(specs, AnnotationSpec{
-			name:    key.name,
-			place:   key.placement,
-			doc:     spec.doc,
-			argHint: spec.argHint,
-		})
-	}
-	slices.SortFunc(specs, func(a, b AnnotationSpec) int {
-		if a.place != b.place {
-			return int(a.place) - int(b.place)
-		}
-		return strings.Compare(a.name, b.name)
-	})
-	return specs
-}
-
-// annotationKey keys the registry by placement and name, so @index (property)
-// and @@index (type) are distinct specs with their own arity, argument shape,
-// eligibility, and documentation.
-type annotationKey struct {
-	placement AnnotationPlacement
-	name      string
-}
-
-// annotationSpec is the internal registry entry: the description plus a validate
-// closure that checks one occurrence and stamps validated argument kinds,
-// reporting through the completer's collector.
-//
-// It deliberately does NOT restate the name or placement — those are the map key
-// (see [annotationKey]), the only spelling any lookup consults, so a spec cannot
-// disagree with the annotation it is registered under.
-type annotationSpec struct {
-	doc      string
-	argHint  string
-	validate func(c *completer, t Type, prop Property, a Annotation)
-}
-
-// annotationRegistry is the curated built-in set. Adding a kind is one entry;
-// there is no external registration API.
-var annotationRegistry = map[annotationKey]annotationSpec{
-	{PlacementProperty, "index"}: {
-		doc:      "Single-property range index on a scalar property.",
-		argHint:  "",
-		validate: validateIndexProperty,
-	},
-	{PlacementType, "index"}: {
-		doc:      "Composite range index over ordered scalar properties.",
-		argHint:  "property, …",
-		validate: validateIndexType,
-	},
-	{PlacementProperty, "vector"}: {
-		doc:      "Approximate-nearest-neighbour vector index on a Vector property.",
-		argHint:  vectorArgHint,
-		validate: validateVectorProperty,
-	},
-	{PlacementProperty, "fulltext"}: {
-		doc:      "Single-property fulltext index on a text property (String, Pattern, or Enum).",
-		argHint:  "",
-		validate: validateFulltextProperty,
-	},
-	{PlacementType, "fulltext"}: {
-		doc:      "Fulltext index over one or more text properties, scored across fields.",
-		argHint:  "property, …",
-		validate: validateFulltextType,
-	},
-	{PlacementProperty, "writeOnce"}: {
-		doc:      "Marks a property immutable after node creation (set on create only).",
-		argHint:  "",
-		validate: validateWriteOnceProperty,
-	},
+// annotationValidators pairs each annotation in the built-in catalogue
+// ([annotation.All]) with the check of one occurrence, which stamps validated
+// argument kinds and reports through the completer's collector. A key absent
+// here is an unknown annotation at that placement.
+var annotationValidators = map[annotation.Key]func(c *completer, t Type, prop Property, a Annotation){
+	{Placement: annotation.Property, Name: "index"}:     validateIndexProperty,
+	{Placement: annotation.Type, Name: "index"}:         validateIndexType,
+	{Placement: annotation.Property, Name: "vector"}:    validateVectorProperty,
+	{Placement: annotation.Property, Name: "fulltext"}:  validateFulltextProperty,
+	{Placement: annotation.Type, Name: "fulltext"}:      validateFulltextType,
+	{Placement: annotation.Property, Name: "writeOnce"}: validateWriteOnceProperty,
 }
 
 // validateAnnotations validates every OWN annotation on every type: known name
-// and placement, arity and argument kinds per the registry spec, property-ref
+// and placement, arity and argument kinds per the annotation's validator, property-ref
 // resolution against the linearized property set, target eligibility, and
 // duplicate rules. Inherited annotations were validated when their declaring
 // type completed, so only own declarations are checked here (the declaring-site
@@ -220,16 +99,21 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 		// expecting the property BELOW, and nothing else in the load
 		// distinguishes the two readings: the schema is accepted and the wrong
 		// property carries the marker into the emitted store DDL. Refuse to
-		// pick between the readings instead.
-		if a.detachedFrom > 0 {
-			c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
-				"annotation @%s begins a line but attaches to property %q declared on line %d; "+
-					"write it after that property on the line where the property ends, or use @@%s for a type-level annotation",
-				a.name, prop.Name(), a.detachedFrom, a.name)
+		// pick between the readings instead. A name the property placement does
+		// not accept is reported below as unknown or misplaced, wherever it stands.
+		validate, known := annotationValidators[annotation.Key{Placement: annotation.Property, Name: a.name}]
+		if known && a.detachedFrom > 0 {
+			const advice = "annotation @%s stands on a line below property %q declared on line %d, but attaches to it; " +
+				"write it after that property on the line where the property ends"
+			// The type-level spelling is advised only where the loader accepts it.
+			if _, typeLevel := annotationValidators[annotation.Key{Placement: annotation.Type, Name: a.name}]; typeLevel {
+				c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, advice+", or use @@%s for a type-level annotation",
+					a.name, prop.Name(), a.detachedFrom, a.name)
+			} else {
+				c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, advice, a.name, prop.Name(), a.detachedFrom)
+			}
 			continue
 		}
-
-		spec, known := annotationRegistry[annotationKey{PlacementProperty, a.name}]
 
 		if first, dup := seen[a.name]; dup {
 			c.duplicateAnnotation(a, first,
@@ -239,10 +123,10 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 		seen[a.name] = a
 
 		if !known {
-			c.reportUnknownOrMisplaced(a, PlacementProperty)
+			c.reportUnknownOrMisplaced(a, annotation.Property)
 			continue
 		}
-		spec.validate(c, t, prop, a)
+		validate(c, t, prop, a)
 	}
 }
 
@@ -251,7 +135,7 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 func (c *completer) validateTypeAnnotations(t Type) {
 	seen := make(map[string]Annotation)
 	for _, a := range t.annotations {
-		spec, known := annotationRegistry[annotationKey{PlacementType, a.name}]
+		validate, known := annotationValidators[annotation.Key{Placement: annotation.Type, Name: a.name}]
 
 		// identity() is computed once and reused for the insert: it builds a
 		// string, and the probe and the insert always agree by construction.
@@ -264,10 +148,10 @@ func (c *completer) validateTypeAnnotations(t Type) {
 		seen[id] = a
 
 		if !known {
-			c.reportUnknownOrMisplaced(a, PlacementType)
+			c.reportUnknownOrMisplaced(a, annotation.Type)
 			continue
 		}
-		spec.validate(c, t, Property{}, a)
+		validate(c, t, Property{}, a)
 	}
 }
 
@@ -299,19 +183,18 @@ func (c *completer) annotationErrorWithRelated(a Annotation, span location.Span,
 	c.errorfRelated(span, code, related, format, args...)
 }
 
-// reportUnknownOrMisplaced reports a placement mismatch when the name is
-// registered at the other placement, and a genuinely unknown annotation
-// otherwise. The placement-mismatch path is a registry lookup miss on
-// (placement, name), not a special case.
-func (c *completer) reportUnknownOrMisplaced(a Annotation, place AnnotationPlacement) {
-	other := PlacementType
-	if place == PlacementType {
-		other = PlacementProperty
+// reportUnknownOrMisplaced reports a placement mismatch when the name has a
+// validator at the other placement, and an unknown annotation otherwise. Its
+// caller reaches it on a miss in annotationValidators at (placement, name).
+func (c *completer) reportUnknownOrMisplaced(a Annotation, place annotation.Placement) {
+	other := annotation.Type
+	if place == annotation.Type {
+		other = annotation.Property
 	}
-	if _, exists := annotationRegistry[annotationKey{other, a.name}]; exists {
+	if _, exists := annotationValidators[annotation.Key{Placement: other, Name: a.name}]; exists {
 		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
 			"%s%s is a %s-level annotation; write it as %s%s",
-			place, a.name, other.placementWord(), other, a.name)
+			place, a.name, other.Word(), other, a.name)
 		return
 	}
 	c.annotationErrorf(a, a.Span(), diag.E_UNKNOWN_ANNOTATION, "unknown annotation %s%s", place, a.name)
@@ -418,13 +301,9 @@ func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, e
 func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 	var first Type
 	for e := range c.concreteEmitters(t) {
-		// Defer on any emitter whose key shape is not settled: an unresolved
-		// supertype may add a co-key, a rejected primary means the intended
-		// composite currently reads as sole, and a member lost to a syntax error
-		// may be a co-key. Either way the sole-vs-composite question has no
-		// stable answer yet, and firing would stack a redundancy error on the
-		// real one (the unresolved reference, the bad key type, or the E_SYNTAX).
-		if c.hasUnresolvedSupertype(e) || e.hasRejectedPrimary() || c.lostAMember(e) {
+		// Firing on an emitter whose key shape is not settled would stack a
+		// redundancy error on the reported cause.
+		if c.keyShapeUnsettled(e) {
 			return Type{}, false
 		}
 		// A part is keyed on its composed path, so no constraint over its
@@ -437,6 +316,14 @@ func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 		}
 	}
 	return first, !first.IsZero()
+}
+
+// keyShapeUnsettled reports whether t's key is sole or composite has no
+// stable answer yet: an unresolved supertype may add a co-key, a rejected
+// primary means the intended composite reads as sole, and a member lost to a
+// syntax error may be a co-key. Each cause is already reported.
+func (c *completer) keyShapeUnsettled(t Type) bool {
+	return c.hasUnresolvedSupertype(t) || t.hasRejectedPrimary() || c.lostAMember(t)
 }
 
 // concreteEmitters yields the types that emit store-level constraints covering
@@ -465,7 +352,7 @@ func (c *completer) concreteEmitters(t Type) iter.Seq[Type] {
 func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	if len(a.args) != 1 {
 		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
-			"@vector takes exactly one similarity keyword: %s", strings.Join(vectorSimilarityFunctions, " or "))
+			"@vector takes exactly one similarity keyword: %s", vectorSimilarityText)
 		return
 	}
 	// A quoted argument is a distinct mistake from an unrecognised keyword, and
@@ -473,18 +360,18 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	// suggest un-quoting when the unquoted value is actually a valid keyword;
 	// otherwise the "write @vector(x)" advice would just produce a second error.
 	if a.args[0].isLiteral() {
-		if isVectorSimilarity(a.args[0].text) {
+		if annotation.IsVectorSimilarity(a.args[0].text) {
 			c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
 				"@vector similarity must be a bare keyword, not a quoted string; write @vector(%s)", a.args[0].text)
 		} else {
 			c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
-				"@vector similarity must be a bare keyword %s, not a literal", strings.Join(vectorSimilarityFunctions, " or "))
+				"@vector similarity must be a bare keyword %s, not a literal", vectorSimilarityText)
 		}
 		return
 	}
-	if !isVectorSimilarity(a.args[0].text) {
+	if !annotation.IsVectorSimilarity(a.args[0].text) {
 		c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
-			"unknown @vector similarity %q: must be %s", a.args[0].text, strings.Join(vectorSimilarityFunctions, " or "))
+			"unknown @vector similarity %q: must be %s", a.args[0].text, vectorSimilarityText)
 		return
 	}
 	if constraintKindUnknown(prop.Constraint()) {
@@ -694,41 +581,17 @@ func isFulltextEligible(constraint Constraint) bool {
 	}
 }
 
-// vectorSimilarityFunctions is the blessed set of @vector similarity keywords —
-// the single source of truth consumed by isVectorSimilarity, the @vector
-// diagnostic, the registry arg hint, and (via VectorSimilarityFunctions) the LSP
-// completer. Adding or renaming a function is one edit here.
-var vectorSimilarityFunctions = []string{"cosine", "euclidean"}
-
-// vectorArgHint is the @vector completion hint, derived from
-// vectorSimilarityFunctions so the displayed set cannot drift from the accepted
-// one.
-var vectorArgHint = strings.Join(vectorSimilarityFunctions, " | ")
-
-// VectorSimilarityFunctions returns the similarity keywords the @vector
-// annotation accepts, in canonical order. Editor tooling sources its completion
-// set from this so a suggested keyword cannot drift from what the loader accepts.
-func VectorSimilarityFunctions() []string {
-	return slices.Clone(vectorSimilarityFunctions)
-}
-
-// isVectorSimilarity reports whether s is a recognised @vector similarity
-// keyword.
-func isVectorSimilarity(s string) bool {
-	return slices.Contains(vectorSimilarityFunctions, s)
-}
-
 // annotationDisplay renders a type-level annotation the way it is written in
 // source: "@@name(a, b)" with arguments, "@@name" without. The grammar's
 // argument list requires at least one argument, so an unconditional "(%s)" would
 // show the user "@@name()" — a spelling that is itself a syntax error.
 func annotationDisplay(a Annotation) string {
 	if len(a.args) == 0 {
-		return PlacementType.String() + a.name
+		return annotation.Type.String() + a.name
 	}
 	texts := make([]string, 0, len(a.args))
 	for _, arg := range a.args {
 		texts = append(texts, arg.displayText())
 	}
-	return PlacementType.String() + a.name + "(" + strings.Join(texts, ", ") + ")"
+	return annotation.Type.String() + a.name + "(" + strings.Join(texts, ", ") + ")"
 }

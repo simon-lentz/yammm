@@ -432,7 +432,7 @@ type Item_a { id String primary
 	for _, c := range got {
 		if prev, dup := seen[c.Name]; dup {
 			t.Errorf("constraint name %q emitted twice: %v(%v) and %v(%v)",
-				c.Name, prev.Label, prev.Properties, c.Label, c.Properties)
+				c.Name, prev.LabelOrType, prev.Properties, c.LabelOrType, c.Properties)
 		}
 		seen[c.Name] = c
 		// The statement must carry the final name, or the server creates it under

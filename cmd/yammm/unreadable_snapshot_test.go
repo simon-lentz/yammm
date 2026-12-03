@@ -46,7 +46,8 @@ func TestRun_ACancelledSnapshotReadExitsRuntime(t *testing.T) {
 			cmd.SetOut(io.Discard)
 			cmd.SetErr(io.Discard)
 			cmd.SetArgs(args)
-			if code := cli.ExitForError(execute(cmd)); code != cli.ExitRuntime {
+			_, err := executeC(cmd)
+			if code := cli.ExitForError(err); code != cli.ExitRuntime {
 				t.Errorf("%v under a cancelled context: exit %d, want %d", args, code, cli.ExitRuntime)
 			}
 		})

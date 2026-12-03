@@ -144,6 +144,9 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 		}}
 		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
 		synctest.Wait()
+		// initialize is answered with a result, as the server's is, and the read goes on.
+		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+		synctest.Wait()
 
 		if got := wrapped.recvs.Load(); got != want {
 			t.Fatalf("the channel took %d reads before the read waited, want %d", got, want)

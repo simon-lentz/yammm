@@ -22,7 +22,7 @@ import (
 var (
 	testCodeError       = diag.E_SYNTAX
 	testCodeDuplicatePK = diag.E_DUPLICATE_PK
-	testCodeWarning     = diag.W_SNAPSHOT_PATH_EXTENSION
+	testCodeWarning     = diag.W_SNAPSHOT_UNRESOLVED_REQUIRED
 	testCodeFatal       = diag.E_INTERNAL
 )
 

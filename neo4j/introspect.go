@@ -18,8 +18,9 @@ type RemoteConstraint struct {
 	// and "RELATIONSHIP_UNIQUENESS", and CYPHER 25, the default of a new database
 	// on 2026.05, "NODE_PROPERTY_UNIQUENESS" and "RELATIONSHIP_PROPERTY_UNIQUENESS".
 	// [ShowConstraints] names no language, so the database's default
-	// decides. "NODE_PROPERTY_EXISTENCE", "NODE_PROPERTY_TYPE" and "NODE_KEY"
-	// are the same under both.
+	// decides. "NODE_PROPERTY_EXISTENCE", "NODE_PROPERTY_TYPE", "NODE_KEY",
+	// "RELATIONSHIP_PROPERTY_EXISTENCE" and "RELATIONSHIP_PROPERTY_TYPE" are the
+	// same under both.
 	//
 	// A consumer switching on this field must accept both spellings of each
 	// uniqueness kind, or it silently stops recognising every UNIQUE constraint

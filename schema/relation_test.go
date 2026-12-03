@@ -26,7 +26,7 @@ func TestRelation_SetTargetID(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -52,7 +52,7 @@ func TestRelation_Equal_WithTargetID(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	r2 := schema.TestNewRelation(
@@ -65,7 +65,7 @@ func TestRelation_Equal_WithTargetID(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -88,7 +88,7 @@ func TestRelation_Equal_ZeroTargetIDs(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	r2 := schema.TestNewRelation(
@@ -101,7 +101,7 @@ func TestRelation_Equal_ZeroTargetIDs(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -121,7 +121,7 @@ func TestRelation_Seal_PreventsSetTargetID(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -155,7 +155,7 @@ func TestRelation_SetTargetID_WorksBeforeSeal(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -193,7 +193,7 @@ func TestNewRelation(t *testing.T) {
 		// optional
 		false,
 		// reverse many
-		"Employee",
+		schema.NewTypeID(location.SourceID{}, "Employee"),
 		props,
 	)
 
@@ -207,7 +207,7 @@ func TestNewRelation(t *testing.T) {
 	assert.Equal(t, "Employment relationship", r.Documentation())
 	assert.True(t, r.IsOptional())
 	assert.False(t, r.IsMany())
-	assert.Equal(t, "Employee", r.Owner())
+	assert.Equal(t, schema.NewTypeID(location.SourceID{}, "Employee"), r.OwnerID())
 	assert.Len(t, slices.Collect(r.Properties()), 1)
 }
 
@@ -241,7 +241,7 @@ func TestRelation_Kind(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	comp := schema.TestNewRelation(
@@ -254,7 +254,7 @@ func TestRelation_Kind(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -273,7 +273,7 @@ func TestRelation_Name(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -291,7 +291,7 @@ func TestRelation_FieldName(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -311,7 +311,7 @@ func TestRelation_Target(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -337,7 +337,7 @@ func TestRelation_Span(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -358,7 +358,7 @@ func TestRelation_Documentation(t *testing.T) {
 		"Describes the relationship",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -376,7 +376,7 @@ func TestRelation_IsOptional(t *testing.T) {
 		"",
 		true,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	required := schema.TestNewRelation(
@@ -389,7 +389,7 @@ func TestRelation_IsOptional(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -408,7 +408,7 @@ func TestRelation_IsMany(t *testing.T) {
 		"",
 		false,
 		true,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	one := schema.TestNewRelation(
@@ -421,7 +421,7 @@ func TestRelation_IsMany(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -429,7 +429,7 @@ func TestRelation_IsMany(t *testing.T) {
 	assert.False(t, one.IsMany())
 }
 
-func TestRelation_Owner(t *testing.T) {
+func TestRelation_OwnerID(t *testing.T) {
 	r := schema.TestNewRelation(
 		schema.RelationAssociation,
 		"OWNS",
@@ -440,11 +440,11 @@ func TestRelation_Owner(t *testing.T) {
 		"",
 		false,
 		false,
-		"Company",
+		schema.NewTypeID(location.SourceID{}, "Company"),
 		nil,
 	)
 
-	assert.Equal(t, "Company", r.Owner())
+	assert.Equal(t, schema.NewTypeID(location.SourceID{}, "Company"), r.OwnerID())
 }
 
 func TestRelation_Properties_Iterator(t *testing.T) {
@@ -463,7 +463,7 @@ func TestRelation_Properties_Iterator(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		props,
 	)
 
@@ -486,7 +486,7 @@ func TestRelation_Properties_Empty(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -512,7 +512,7 @@ func TestRelation_Properties(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		props,
 	)
 
@@ -537,7 +537,7 @@ func TestRelation_Property_Found(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		props,
 	)
 
@@ -562,7 +562,7 @@ func TestRelation_Property_NotFound(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -582,7 +582,7 @@ func TestRelation_IsAssociation(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	comp := schema.TestNewRelation(
@@ -595,7 +595,7 @@ func TestRelation_IsAssociation(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -614,7 +614,7 @@ func TestRelation_IsComposition(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	comp := schema.TestNewRelation(
@@ -627,7 +627,7 @@ func TestRelation_IsComposition(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -646,7 +646,7 @@ func TestRelation_HasProperties(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		[]schema.Property{
 			schema.TestNewProperty("since", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil),
 		},
@@ -661,7 +661,7 @@ func TestRelation_HasProperties(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -680,7 +680,7 @@ func TestRelation_Equal_DifferentName(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	r2 := schema.TestNewRelation(
@@ -693,7 +693,7 @@ func TestRelation_Equal_DifferentName(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -711,7 +711,7 @@ func TestRelation_Equal_DifferentKind(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	r2 := schema.TestNewRelation(
@@ -724,7 +724,7 @@ func TestRelation_Equal_DifferentKind(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -742,7 +742,7 @@ func TestRelation_Equal_DifferentMultiplicity(t *testing.T) {
 		"",
 		true,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	r2 := schema.TestNewRelation(
@@ -755,7 +755,7 @@ func TestRelation_Equal_DifferentMultiplicity(t *testing.T) {
 		"",
 		false,
 		true,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -773,7 +773,7 @@ func TestRelation_Equal_DifferentPropertyCount(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		[]schema.Property{
 			schema.TestNewProperty("p1", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil),
 		},
@@ -788,7 +788,7 @@ func TestRelation_Equal_DifferentPropertyCount(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 
@@ -806,7 +806,7 @@ func TestRelation_Equal_Zero(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 	var nilRel schema.Relation
@@ -833,7 +833,7 @@ func TestRelation_IsSealed(t *testing.T) {
 		"",
 		false,
 		false,
-		"Owner",
+		schema.NewTypeID(location.SourceID{}, "Owner"),
 		nil,
 	)
 

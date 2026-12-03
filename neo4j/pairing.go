@@ -1,8 +1,8 @@
 package neo4j
 
-// scoped carries a remote object together with the schema-owned label that
-// admitted it, so identity, drift messages, and the drop list all read the same
-// label ownership was decided by. at is the object's position in the sorted
+// scoped carries a remote object together with the schema-owned label or
+// relationship type that admitted it, so identity, drift messages, and the drop
+// list all read the name ownership was decided by. at is the object's position in the sorted
 // remote rows.
 type scoped[A any] struct {
 	obj   A

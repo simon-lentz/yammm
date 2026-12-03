@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
@@ -257,7 +258,7 @@ func TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument(t *testing.T) {
 		switch iss.Code {
 		case diag.W_ANNOTATION_SHADOWED.String():
 			sawWarning = true
-		case diag.E_COMMAND_FAILED.String():
+		case clicode.CommandFailed.String():
 			sawFailure = strings.Contains(iss.Message, "--to xml") &&
 				len(iss.Details) == 1 && iss.Details[0].Key == "exit_code" && iss.Details[0].Value == "2"
 		}
@@ -321,14 +322,14 @@ func TestDiagnosticSink_CloseAccountsForTheExitCode(t *testing.T) {
 			}
 			var messages []string
 			for _, iss := range doc.Issues {
-				if iss.Code != diag.E_COMMAND_FAILED.String() {
+				if iss.Code != clicode.CommandFailed.String() {
 					continue
 				}
 				messages = append(messages, iss.Message)
 				if iss.Severity != "error" {
 					t.Errorf("E_COMMAND_FAILED severity = %q, want error", iss.Severity)
 				}
-				if len(iss.Details) != 1 || iss.Details[0].Key != diag.DetailKeyExitCode || iss.Details[0].Value != strconv.Itoa(tt.code) {
+				if len(iss.Details) != 1 || iss.Details[0].Key != clicode.DetailKeyExitCode || iss.Details[0].Value != strconv.Itoa(tt.code) {
 					t.Errorf("E_COMMAND_FAILED details = %+v, want exit_code %d alone", iss.Details, tt.code)
 				}
 			}

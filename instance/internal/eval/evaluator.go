@@ -42,7 +42,7 @@ func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression
 	}
 	b, ok := result.(bool)
 	if !ok {
-		return false, fmt.Errorf("expected boolean, got %T", result)
+		return false, fmt.Errorf("evaluates to %s, and an invariant evaluates to a boolean", described(result))
 	}
 	return b, nil
 }
@@ -169,14 +169,14 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 // --- Special forms ---
 
 func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
-	for _, child := range children {
+	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
 		if err != nil {
 			return nil, err
 		}
 		b, ok := val.(bool)
 		if !ok {
-			return nil, fmt.Errorf("expected boolean in &&, got %T", val)
+			return nil, operandError("&&", "a boolean", operandPosition(i), val)
 		}
 		if !b {
 			return false, nil // short-circuit
@@ -186,14 +186,14 @@ func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, sco
 }
 
 func (e *Evaluator) evalOr(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
-	for _, child := range children {
+	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
 		if err != nil {
 			return nil, err
 		}
 		b, ok := val.(bool)
 		if !ok {
-			return nil, fmt.Errorf("expected boolean in ||, got %T", val)
+			return nil, operandError("||", "a boolean", operandPosition(i), val)
 		}
 		if b {
 			return true, nil // short-circuit
@@ -214,7 +214,7 @@ func (e *Evaluator) evalTernary(ctx context.Context, children []expr.Expression,
 
 	b, ok := cond.(bool)
 	if !ok {
-		return nil, fmt.Errorf("expected boolean condition, got %T", cond)
+		return nil, operandError("a conditional", "a boolean", "its condition", cond)
 	}
 
 	if b {
@@ -299,7 +299,7 @@ func (e *Evaluator) accessMember(obj any, name string) (any, error) {
 	}
 	m, ok := obj.(immutable.Properties)
 	if !ok {
-		return nil, fmt.Errorf("cannot access member on %T", obj)
+		return nil, fmt.Errorf("%q is read from %s, which has no members", name, described(obj))
 	}
 	if val, exists := m.Get(name); exists {
 		return val.Any(), nil
@@ -335,7 +335,7 @@ func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
 	// Get index as int64
 	i, ok := value.GetInt64(idx)
 	if !ok {
-		return nil, fmt.Errorf("slice index must be integer, got %T", idx)
+		return nil, operandError("indexing", "an integer", "its index", idx)
 	}
 
 	// Handle []any
@@ -367,7 +367,7 @@ func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
 		return string(runes[int(i)]), nil
 	}
 
-	return nil, fmt.Errorf("cannot index %T", obj)
+	return nil, fmt.Errorf("%s cannot be indexed", described(obj))
 }
 
 func (e *Evaluator) evalList(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
@@ -535,7 +535,7 @@ func (e *Evaluator) mul(args []any) (any, error) {
 
 // div divides: the integer domain through checkedDiv, which refuses a zero
 // divisor and the one overflowing quotient; the float domain by IEEE 754,
-// where a zero divisor yields ±Inf.
+// which gives ±Inf for a zero divisor, or NaN when the dividend is zero or NaN.
 func (e *Evaluator) div(args []any) (any, error) {
 	if len(args) != 2 {
 		return nil, errors.New("/ requires 2 operands")
@@ -681,7 +681,7 @@ func (e *Evaluator) lessThan(args []any) (any, error) {
 	}
 	cmp, err := value.Order(args[0], args[1])
 	if err != nil {
-		return nil, fmt.Errorf("< comparison error: %w", err)
+		return nil, orderError("<", err)
 	}
 	return cmp < 0, nil
 }
@@ -692,7 +692,7 @@ func (e *Evaluator) lessOrEqual(args []any) (any, error) {
 	}
 	cmp, err := value.Order(args[0], args[1])
 	if err != nil {
-		return nil, fmt.Errorf("<= comparison error: %w", err)
+		return nil, orderError("<=", err)
 	}
 	return cmp <= 0, nil
 }
@@ -703,7 +703,7 @@ func (e *Evaluator) greaterThan(args []any) (any, error) {
 	}
 	cmp, err := value.Order(args[0], args[1])
 	if err != nil {
-		return nil, fmt.Errorf("> comparison error: %w", err)
+		return nil, orderError(">", err)
 	}
 	return cmp > 0, nil
 }
@@ -714,7 +714,7 @@ func (e *Evaluator) greaterOrEqual(args []any) (any, error) {
 	}
 	cmp, err := value.Order(args[0], args[1])
 	if err != nil {
-		return nil, fmt.Errorf(">= comparison error: %w", err)
+		return nil, orderError(">=", err)
 	}
 	return cmp >= 0, nil
 }
@@ -730,11 +730,11 @@ func (e *Evaluator) match(op string, args []any) (bool, error) {
 
 	pattern, ok := args[1].(*regexp.Regexp)
 	if !ok {
-		return false, fmt.Errorf("%s right operand must be a pattern, got %T", op, args[1])
+		return false, operandError(op, "a pattern literal", "its right operand", args[1])
 	}
 	s, ok := args[0].(string)
 	if !ok {
-		return false, fmt.Errorf("%s left operand must be string, got %T", op, args[0])
+		return false, operandError(op, "a string", "its left operand", args[0])
 	}
 	return pattern.MatchString(s), nil
 }
@@ -748,7 +748,7 @@ func (e *Evaluator) inOp(args []any) (any, error) {
 
 	slice, err := asSlice("in", right)
 	if err != nil {
-		return nil, err
+		return nil, operandError("in", "a list", "its right operand", right)
 	}
 
 	for _, elem := range slice {
@@ -765,7 +765,15 @@ func (e *Evaluator) not(args []any) (any, error) {
 	}
 	b, ok := args[0].(bool)
 	if !ok {
-		return nil, fmt.Errorf("! expects boolean, got %T", args[0])
+		return nil, operandError("!", "a boolean", "its operand", args[0])
 	}
 	return !b, nil
+}
+
+// operandPosition names operand i of a binary operator as a message reads it.
+func operandPosition(i int) string {
+	if i == 0 {
+		return "its left operand"
+	}
+	return "its right operand"
 }

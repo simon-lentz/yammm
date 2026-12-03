@@ -11,22 +11,6 @@
         "s": 22,
         "e": 27
       },
-      "props": [
-        {
-          "name": "id",
-          "constraint": {
-            "kind": "String",
-            "span": {
-              "s": 34,
-              "e": 40
-            }
-          },
-          "span": {
-            "s": 31,
-            "e": 40
-          }
-        }
-      ],
       "span": {
         "s": 17,
         "e": 60

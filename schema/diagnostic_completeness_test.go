@@ -741,7 +741,7 @@ type V {
 // TestLoad_AliasCycleAndMissingPrimaryKey_BothReported pins cross-phase
 // accumulation through the alias-resolution phase: a datatype cycle through List
 // elements must not suppress an unrelated type's missing-primary-key finding
-// from a later phase. The cycle is reported once at each datatype on it.
+// from a later phase. The cycle is reported once.
 func TestLoad_AliasCycleAndMissingPrimaryKey_BothReported(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -755,7 +755,7 @@ type NoKey {
 }
 `)
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_INVALID_CONSTRAINT: 2,
+		diag.E_INVALID_CONSTRAINT: 1,
 		diag.E_NO_PRIMARY_KEY:     1,
 	})
 }

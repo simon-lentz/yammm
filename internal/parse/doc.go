@@ -24,9 +24,9 @@
 // diagnostic, and the parser recovers from it as from any unexpected token: a
 // schema header holding it is a Fatal E_SYNTAX; any other import, declaration
 // or member holding it is cut where the parser can end it or lost, as
-// Recovery's paragraph on how far a failed parse propagates says; a member on
-// whose line it comes first is lost; and nothing between two declarations
-// fails, though every import after it is lost with a diagnostic of its own;
+// Recovery's paragraph on how far a failed parse propagates says; one that
+// stands between two constructs costs neither, since recovery resumes at the
+// next construct start, on its own line or after it;
 // a string literal whose escapes write bytes that are not UTF-8 is refused at
 // the literal — under E_INVALID_INVARIANT, below, when the literal stands
 // inside an invariant expression, unless that invariant's message holds an
@@ -42,7 +42,10 @@
 // constraint whose written arguments Parse refuses, among them inverted
 // bounds, an unparseable bound, an empty or duplicate enum value,
 // an enum of fewer than two values, a regex that does not compile, and a
-// vector dimension out of range. E_INVALID_INVARIANT covers a literal inside
+// vector dimension out of range. A constraint keeps its kind when the
+// parser refuses an argument, and marks which: [Constraint.MinRefused],
+// [Constraint.MaxRefused], a [Literal] not Kept, or a nil VectorDims.
+// E_INVALID_INVARIANT covers a literal inside
 // an invariant expression that will not convert, such as a number out of range
 // or an unquotable string. E_INVALID_NAME covers a schema name that is not an
 // identifier and a relation name that is not UPPER_SNAKE. Parse never reports
@@ -68,9 +71,48 @@
 // Parsing is a hand-driven loop, not a single grammar match. Declarations and
 // type-body members are parsed one at a time; a construct that fails reports
 // one E_SYNTAX at the deepest position any alternative reached, then the loop
-// skips forward to the next plausible construct start and keeps going. So a
-// file with several independent mistakes reports several diagnostics in one
-// pass, and every declaration that did parse survives into the tree.
+// skips forward to where a construct can begin and keeps going. So a file with
+// several mistakes, each followed by text where a construct begins, reports
+// each in one pass, and every declaration that did parse survives into the
+// tree. One break draws one diagnostic: two mistakes with no construct start
+// between them are one break.
+//
+// Recovery stops only at a token sequence that a construct alone begins:
+//
+//   - a member: "-->", "*->", "@@", "!" before a string, or a name before an
+//     upper-case word or before a word and ".";
+//   - a declaration: "type", after any run of "abstract" and "part", then an
+//     upper-case name that is no built-in type, then "{", "=" or "extends". It
+//     begins at the run's first modifier, so "abstract part type B {" is one
+//     declaration, which fails at "part" and still declares B. In a type body,
+//     where "type" and "extends" are property names too, "extends" counts only
+//     when a parent list and "{" follow it;
+//   - while the imports are read, "import".
+//
+// Recovery consumes at least one token of the failed construct, save at the
+// schema header, whose failing token can be the declaration that follows a
+// missing header, and never stops before the position the failed parse
+// reached. It steps over each "(" or "[" that closes and over each
+// brace-delimited body, all part of the construct that failed. Inside a "(" or
+// "[" that never closes, a member counts only where it begins a line. In a type
+// body, a "}" at the body's level ends the body and a declaration closes it.
+//
+// A construct ends only where another can begin. An invariant or a datatype
+// followed by anything else fails as a whole, though a prefix of it parsed.
+// Any other member fails when it began an optional part, such as a bound list
+// or an edge body, and dropped it; an annotation that did not parse is left out
+// alone. So no construct is built without a part its author wrote. A body that
+// ends without its "}", at the end of input or at a declaration, draws one
+// E_SYNTAX unless the failure directly before it stands for it: its recovery
+// stopped inside a "{" the failed text opened or a "(" or "[" it opened that
+// never closes, or it failed where recovery stopped or at a "}" the parser
+// refused as the end of what the construct opened.
+//
+// A block comment is no token the grammar sees. The builder attaches it to the
+// declaration it stands directly before, past white space and line comments,
+// with blank lines between them allowed. One that documents no declaration draws
+// one E_SYNTAX at the comment, unless it stands in text recovery skipped or
+// directly before a construct that failed.
 //
 // Parse always returns a file node. A source that fails entirely yields an
 // empty node plus diagnostics, never nil.
@@ -96,12 +138,13 @@
 // type body. [TestParse_DiagnosticsNameNoGrammarTypes] holds the rule, deriving
 // the banned names from the grammar itself so a node added later is covered.
 //
-// How far a failed parse propagates is participle's decision, not this
-// package's: see group.Parse, disjunction.Parse and parseContext.Stop at the
+// Inside one construct, how far a failed parse propagates is participle's
+// decision: see group.Parse, disjunction.Parse and parseContext.Stop at the
 // pinned version. A failed optional part is sometimes discarded, leaving the
 // construct around it intact, and sometimes takes that construct down with it.
-// This package does not restate the rule that picks between them; the
-// behaviour is recorded by measurement instead.
+// Whether the construct then stands is this package's decision, by the rule
+// above: one that dropped a part its author wrote fails whole. The behaviour
+// at each site is recorded by measurement.
 //
 // [TestAbandonment_GroupsReportAgainstTheEnclosingConstruct] and
 // [TestRecovery_UnterminatedGroupsAreReported] hold what the parser does at the
@@ -123,6 +166,9 @@
 // positions the lexer records for a token, save after a lone CR, which
 // spanOf's comment states, and on line 1 after a leading byte order mark,
 // which a span counts as a column and the lexer does not. Span ends are exclusive.
+//
+// A declaration's span starts at its first token, never at its doc comment, as
+// go/ast's Field.Pos and FuncDecl.Pos leave out Doc.
 //
 // No span this package builds ends before it starts: every span, for nodes and
 // for diagnostics, in the recovery paths above all, is constructed

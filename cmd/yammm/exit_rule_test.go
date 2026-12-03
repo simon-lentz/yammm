@@ -151,7 +151,7 @@ func TestExitCodes_EveryReturnedErrorIsClassified(t *testing.T) {
 // any command runs exits 2 on every command in newRootCmd's tree: an unknown
 // flag, an unknown subcommand, and an operand count the command's validator
 // refuses. A failure a command returns unclassified exits 3, so these reach 2
-// only through execute.
+// only through executeC.
 func TestExitCodes_CobraRefusalsAreUsage(t *testing.T) {
 	t.Parallel()
 	var walk func(c *cobra.Command)
@@ -185,7 +185,7 @@ func TestExitCodes_CobraRefusalsAreUsage(t *testing.T) {
 
 // TestExitCodes_AnUnclassifiedCommandFailureIsRuntime pins that a failure a
 // command returns without a code exits 3 in text and under --json:
-// withDiagnostics classifies it before execute would read it as cobra's own
+// withDiagnostics classifies it before executeC would read it as cobra's own
 // refusal.
 func TestExitCodes_AnUnclassifiedCommandFailureIsRuntime(t *testing.T) {
 	t.Parallel()
@@ -201,7 +201,8 @@ func TestExitCodes_AnUnclassifiedCommandFailureIsRuntime(t *testing.T) {
 		root.SetOut(&stdout)
 		root.SetErr(&stderr)
 		root.SetArgs(append([]string{"fail"}, flags...))
-		if code := cli.ExitForError(execute(root)); code != cli.ExitRuntime {
+		_, err := executeC(root)
+		if code := cli.ExitForError(err); code != cli.ExitRuntime {
 			t.Errorf("flags %v: exit %d, want %d", flags, code, cli.ExitRuntime)
 		}
 	}
@@ -237,7 +238,7 @@ func TestExitCodes_HelpAndCompletionRefuseWhatTheyCannotAnswer(t *testing.T) {
 			root.SetOut(&stdout)
 			root.SetErr(&stderr)
 			root.SetArgs(c.args)
-			err := execute(root)
+			_, err := executeC(root)
 			if code := cli.ExitForError(err); code != c.want {
 				t.Errorf("exit %d, want %d: %v", code, c.want, err)
 			}
@@ -272,7 +273,7 @@ func TestExitCodes_ACompletionScriptThatCannotBeWrittenExitsRuntime(t *testing.T
 			root.SetOut(refusingWriter{})
 			root.SetErr(&stderr)
 			root.SetArgs([]string{"completion", shell})
-			err := execute(root)
+			_, err := executeC(root)
 			if code := cli.ExitForError(err); code != cli.ExitRuntime {
 				t.Errorf("exit %d, want %d: %v", code, cli.ExitRuntime, err)
 			}

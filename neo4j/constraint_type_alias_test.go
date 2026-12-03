@@ -72,7 +72,7 @@ func TestConstraintDiff_UniquenessSpellingsAllMatch(t *testing.T) {
 			a := cypher.Config{}
 
 			desired := []cypher.Constraint{{
-				Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"},
+				Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"},
 			}}
 			actual := []RemoteConstraint{{
 				Name: "test__Entity_id_unique", Type: spelling, EntityType: "NODE",

@@ -15,7 +15,7 @@ import (
 // defenseModel is a schema every public entry point accepts. Its annotations
 // are borrowed below and paired with properties they do not name, a pairing no
 // schema an entry point returns holds, so only these tests reach the re-checks.
-func defenseModel(t *testing.T) schema.Type {
+func defenseModel(t *testing.T) (schema.Schema, schema.Type) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "defense"
 
@@ -35,7 +35,7 @@ type Entity {
 	if !ok {
 		t.Fatal("Entity missing from the defense model")
 	}
-	return typ
+	return s, typ
 }
 
 func annotationOn(t *testing.T, typ schema.Type, prop, name string) (schema.Property, schema.Annotation) {
@@ -66,7 +66,7 @@ func propertyOn(t *testing.T, typ schema.Type, name string) schema.Property {
 // silently emits DDL the DSL's own rule forbids.
 func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.T) {
 	t.Parallel()
-	typ := defenseModel(t)
+	s, typ := defenseModel(t)
 	_, indexAnn := annotationOn(t, typ, "title", "index")
 	_, fulltextAnn := annotationOn(t, typ, "title", "fulltext")
 	_, vectorAnn := annotationOn(t, typ, "embedding", "vector")
@@ -74,7 +74,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 	t.Run("scalar target rejects a List", func(t *testing.T) {
 		t.Parallel()
 		collector := diag.NewCollector(0)
-		ok := validScalarTarget(typ, propertyOn(t, typ, "tags"), indexAnn, collector, reportedTargets{})
+		ok := validScalarTarget(s, typ, propertyOn(t, typ, "tags"), indexAnn, collector, reportedTargets{})
 		if ok {
 			t.Error("validScalarTarget accepted a List — a range index over it is not emittable")
 		}
@@ -86,7 +86,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 	t.Run("fulltext target rejects a non-text property", func(t *testing.T) {
 		t.Parallel()
 		collector := diag.NewCollector(0)
-		ok := validFulltextTarget(typ, propertyOn(t, typ, "count"), fulltextAnn, collector, reportedTargets{})
+		ok := validFulltextTarget(s, typ, propertyOn(t, typ, "count"), fulltextAnn, collector, reportedTargets{})
 		if ok {
 			t.Error("validFulltextTarget accepted an Integer — a fulltext index over it is not emittable")
 		}
@@ -100,7 +100,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 		collector := diag.NewCollector(0)
 		// A valid dimension, so only the not-a-Vector guard can fire: a zero
 		// one is caught by the guard after it and the branch stays unpinned.
-		ok := validVectorTarget(typ, propertyOn(t, typ, "title"), vectorAnn,
+		ok := validVectorTarget(s, typ, propertyOn(t, typ, "title"), vectorAnn,
 			vectorOf(t, 3), false, collector, reportedTargets{})
 		if ok {
 			t.Error("validVectorTarget accepted a String — the declared ANN index would be dropped silently")
@@ -117,7 +117,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 		t.Parallel()
 		for d, c := range map[int]schema.VectorConstraint{0: {}, parse.MaxIndexedVectorDimensions + 1: vectorOf(t, parse.MaxIndexedVectorDimensions+1)} {
 			collector := diag.NewCollector(0)
-			ok := validVectorTarget(typ, propertyOn(t, typ, "flat"), vectorAnn,
+			ok := validVectorTarget(s, typ, propertyOn(t, typ, "flat"), vectorAnn,
 				c, true, collector, reportedTargets{})
 			if ok {
 				t.Errorf("validVectorTarget accepted dimension %d — Neo4j aborts the DDL apply on it", d)
@@ -131,17 +131,17 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 	t.Run("each accepts the target it is meant to", func(t *testing.T) {
 		t.Parallel()
 		collector := diag.NewCollector(0)
-		if !validScalarTarget(typ, propertyOn(t, typ, "title"), indexAnn, collector, reportedTargets{}) {
+		if !validScalarTarget(s, typ, propertyOn(t, typ, "title"), indexAnn, collector, reportedTargets{}) {
 			t.Error("validScalarTarget rejected a String")
 		}
-		if !validFulltextTarget(typ, propertyOn(t, typ, "title"), fulltextAnn, collector, reportedTargets{}) {
+		if !validFulltextTarget(s, typ, propertyOn(t, typ, "title"), fulltextAnn, collector, reportedTargets{}) {
 			t.Error("validFulltextTarget rejected a String")
 		}
-		if !validVectorTarget(typ, propertyOn(t, typ, "embedding"), vectorAnn,
+		if !validVectorTarget(s, typ, propertyOn(t, typ, "embedding"), vectorAnn,
 			vectorOf(t, 3), true, collector, reportedTargets{}) {
 			t.Error("validVectorTarget rejected a 3-dimensional Vector")
 		}
-		if !validVectorTarget(typ, propertyOn(t, typ, "embedding"), vectorAnn,
+		if !validVectorTarget(s, typ, propertyOn(t, typ, "embedding"), vectorAnn,
 			vectorOf(t, parse.MaxIndexedVectorDimensions), true, collector, reportedTargets{}) {
 			t.Errorf("validVectorTarget rejected a %d-dimensional Vector, the bound Neo4j accepts", parse.MaxIndexedVectorDimensions)
 		}
@@ -153,9 +153,93 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 
 func TestTargetScope_AnUnknownPropertyNamesTheAnnotatedType(t *testing.T) {
 	t.Parallel()
-	book := defenseModel(t)
-	if got := targetScope(book, schema.Property{}); got != (targetSubject{TypeName: "Entity"}) {
+	s, book := defenseModel(t)
+	if got := targetScope(s, book, schema.Property{}); got != (targetSubject{TypeName: "Entity"}) {
 		t.Errorf("targetScope = %+v", got)
+	}
+}
+
+// importedModel loads Book, which inherits every property from the imported
+// lib.Base, and returns the schema, Book and lib.Base.
+func importedModel(t *testing.T) (schema.Schema, schema.Type, schema.Type) {
+	t.Helper()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./lib.yammm" as lib
+
+type Book extends lib.Base { id String primary }
+`),
+		"lib.yammm": []byte(`schema "lib"
+
+abstract type Base {
+	title String @index @fulltext
+	tags List<String>
+	count Integer
+	embedding Vector[3] @vector(cosine)
+}
+`),
+	}, "main.yammm", schema.WithModuleRoot(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, _ := s.Type("Book")
+	base, ok := s.ResolveTypeName("lib.Base")
+	if !ok {
+		t.Fatal("lib.Base does not resolve")
+	}
+	return s, book, base
+}
+
+// A type is reported as the reading schema spells it: an imported annotated
+// type, and the imported type that declares an inherited property.
+func TestTargetScope_NamesATypeAsTheSchemaReadsIt(t *testing.T) {
+	t.Parallel()
+	s, book, base := importedModel(t)
+	if got := targetScope(s, base, schema.Property{}); got != (targetSubject{TypeName: "lib.Base"}) {
+		t.Errorf("targetScope(lib.Base, no property) = %+v, want lib.Base", got)
+	}
+	if got := targetScope(s, book, propertyOn(t, book, "title")); got != (targetSubject{TypeName: "lib.Base"}) {
+		t.Errorf("targetScope(Book, title) = %+v, want lib.Base", got)
+	}
+}
+
+// Each re-check names an inherited property's declaring type as the reading
+// schema spells it.
+func TestIndexTargetDefense_NamesTheDeclaringTypeAsTheSchemaReadsIt(t *testing.T) {
+	t.Parallel()
+	s, book, _ := importedModel(t)
+	_, indexAnn := annotationOn(t, book, "title", "index")
+	_, fulltextAnn := annotationOn(t, book, "title", "fulltext")
+	_, vectorAnn := annotationOn(t, book, "embedding", "vector")
+	checks := map[string]func(*diag.Collector) bool{
+		"scalar": func(c *diag.Collector) bool {
+			return validScalarTarget(s, book, propertyOn(t, book, "tags"), indexAnn, c, reportedTargets{})
+		},
+		"fulltext": func(c *diag.Collector) bool {
+			return validFulltextTarget(s, book, propertyOn(t, book, "count"), fulltextAnn, c, reportedTargets{})
+		},
+		"vector": func(c *diag.Collector) bool {
+			return validVectorTarget(s, book, propertyOn(t, book, "title"), vectorAnn,
+				vectorOf(t, 3), false, c, reportedTargets{})
+		},
+	}
+	for name, check := range checks {
+		collector := diag.NewCollector(0)
+		if check(collector) {
+			t.Errorf("%s: the re-check accepted a target it refuses", name)
+			continue
+		}
+		var typeNames []string
+		for issue := range collector.Result().Issues() {
+			for _, d := range issue.Details() {
+				if d.Key == diag.DetailKeyTypeName {
+					typeNames = append(typeNames, d.Value)
+				}
+			}
+		}
+		if len(typeNames) != 1 || typeNames[0] != "lib.Base" {
+			t.Errorf("%s: type names = %q, want [lib.Base]", name, typeNames)
+		}
 	}
 }
 

@@ -13,8 +13,8 @@ func TestConstraintDiff_AllMatch(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}, TypeExpr: ""},
-		{Kind: cypher.ConstraintNotNull, Label: "test__Entity", Properties: []string{"name"}, TypeExpr: ""},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}, TypeExpr: ""},
+		{Kind: cypher.ConstraintNotNull, LabelOrType: "test__Entity", Properties: []string{"name"}, TypeExpr: ""},
 	}
 
 	actual := []RemoteConstraint{
@@ -34,8 +34,8 @@ func TestConstraintDiff_CreateNew(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
-		{Kind: cypher.ConstraintType, Label: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
+		{Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
 	}
 
 	// Database only has the UNIQUENESS constraint.
@@ -54,7 +54,7 @@ func TestConstraintDiff_DropOrphaned(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 
 	// Database has an extra constraint not in schema.
@@ -74,7 +74,7 @@ func TestConstraintDiff_TypeDrift(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintType, Label: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
+		{Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
 	}
 
 	// Database has the constraint but with a different type.
@@ -95,7 +95,7 @@ func TestConstraintDiff_FiltersNonOwnedConstraints(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 
 	// Database has constraints from another schema — should be ignored.
@@ -124,7 +124,7 @@ func TestConstraintDiff_CompositeKeys(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Record", Properties: []string{"schema_id", "record_id"}},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Record", Properties: []string{"schema_id", "record_id"}},
 	}
 
 	// Properties in different order — should still match (sorted comparison).

@@ -26,88 +26,123 @@
             "s": 33,
             "e": 50
           }
+        },
+        {
+          "name": "empties",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Integer",
+              "span": {
+                "s": 65,
+                "e": 72
+              }
+            },
+            "span": {
+              "s": 60,
+              "e": 73
+            }
+          },
+          "span": {
+            "s": 52,
+            "e": 73
+          }
+        },
+        {
+          "name": "zero",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 80,
+              "e": 87
+            }
+          },
+          "span": {
+            "s": 75,
+            "e": 87
+          }
         }
       ],
       "invariants": [
         {
           "msg": "\"x_reduce_empty_no_init\"",
-          "expr": "(== (Reduce ([]) (args ) (params a x) ($ \"a\")) nil)",
+          "expr": "(== (Reduce (p \"empties\") (args ) (params a x) ($ \"a\")) nil)",
           "span": {
-            "s": 212,
-            "e": 276
+            "s": 380,
+            "e": 449
           }
         },
         {
           "msg": "\"x_min_empty\"",
-          "expr": "(== (Min ([]) (args ) (params ) \u003cnil\u003e) nil)",
+          "expr": "(== (Min (p \"empties\") (args ) (params ) \u003cnil\u003e) nil)",
           "span": {
-            "s": 278,
-            "e": 312
+            "s": 451,
+            "e": 490
           }
         },
         {
           "msg": "\"x_int_div_zero\"",
-          "expr": "(== (/ 1 0) 0)",
+          "expr": "(== (/ 1 (p \"zero\")) 0)",
           "span": {
-            "s": 314,
-            "e": 343
+            "s": 492,
+            "e": 524
           }
         },
         {
           "msg": "\"x_mod_zero\"",
-          "expr": "(== (% 1 0) 0)",
+          "expr": "(== (% 1 (p \"zero\")) 0)",
           "span": {
-            "s": 345,
-            "e": 370
+            "s": 526,
+            "e": 554
           }
         },
         {
           "msg": "\"x_nonbool_invariant_result\"",
           "expr": "(Reduce ([] 5 1) (args 0) (params a x) (+ ($ \"a\") ($ \"x\")))",
           "span": {
-            "s": 372,
-            "e": 443
+            "s": 556,
+            "e": 627
           }
         },
         {
           "msg": "\"f_nil_result_is_falsey\"",
           "expr": "(Then nil (args ) (params v) true)",
           "span": {
-            "s": 445,
-            "e": 497
+            "s": 629,
+            "e": 681
           }
         }
       ],
       "span": {
         "s": 23,
-        "e": 499
+        "e": 683
       }
     }
   ],
   "expressions": [
     {
-      "s": 239,
-      "e": 276
+      "s": 407,
+      "e": 449
     },
     {
-      "s": 294,
-      "e": 312
+      "s": 467,
+      "e": 490
     },
     {
-      "s": 333,
-      "e": 343
+      "s": 511,
+      "e": 524
     },
     {
-      "s": 360,
-      "e": 370
+      "s": 541,
+      "e": 554
     },
     {
-      "s": 403,
-      "e": 443
+      "s": 587,
+      "e": 627
     },
     {
-      "s": 472,
-      "e": 497
+      "s": 656,
+      "e": 681
     }
   ]
 }

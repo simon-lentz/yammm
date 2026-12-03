@@ -1148,6 +1148,18 @@ func TestListConstraint_NarrowsTo(t *testing.T) {
 			want:   true,
 		},
 		{
+			name:   "bounded to one that keeps the min and lowers the max",
+			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
+			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
+			want:   true,
+		},
+		{
+			name:   "bounded to one that raises the min and keeps the max",
+			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
+			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 2, 10),
+			want:   true,
+		},
+		{
 			name:   "bounded to wider bounds fails",
 			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 5, 10),
 			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),

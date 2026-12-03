@@ -23,7 +23,7 @@ func crossDeclaredIndex(name string, props ...string) cypher.Index {
 }
 
 func crossDeclaredConstraint(name string, kind cypher.ConstraintKind, props ...string) cypher.Constraint {
-	return cypher.Constraint{Name: name, Kind: kind, Label: crossLabel, Properties: props}
+	return cypher.Constraint{Name: name, Kind: kind, LabelOrType: crossLabel, Properties: props}
 }
 
 // TestDiff_AConstraintDropServingAnIndexLeavesItACreate creates a declared index
@@ -179,7 +179,7 @@ func TestDiff_AConstraintAndItsBackingIndexAreOneBlocker(t *testing.T) {
 	holder := RemoteConstraint{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}}
 	backing := RemoteIndex{Name: "k", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}, OwningConstraint: "k"}
 
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: crossLabel, Properties: []string{"id"}}}, nil,
+	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: crossLabel, Properties: []string{"id"}}}, nil,
 		[]RemoteConstraint{holder}, []RemoteIndex{backing}, ownedSet(crossLabel)).Constraints
 	if len(c.Drift) != 1 || !slices.Equal(blockerNames(c.Drift[0].Blockers), []string{"c:k"}) || c.Drift[0].Blockers.Constraints[0].Type != "UNIQUENESS" {
 		t.Errorf("Constraints.Drift = %+v; want the constraint k alone", c.Drift)

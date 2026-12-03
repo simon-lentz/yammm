@@ -33,18 +33,20 @@ The zero `cypher.Config` is the default mapping. The DDL, the write path and the
 
 **Edition differences:**
 
-- `Enterprise`: Supports UNIQUE, NOT NULL, property type, and NODE KEY constraints
-- `Community`: UNIQUE constraints only; the NOT NULL and PROPERTY_TYPE constraints it cannot hold are reported once per call as `W_NEO4J_EDITION_CONSTRAINT_OMITTED` with a count per kind, a warning `Constraints` hands to its `cypher.WithWarnings` callback
+- `Enterprise`: Supports UNIQUE, NOT NULL, property type, and NODE KEY constraints, and the relationship NOT NULL and property type constraints
+- `Community`: UNIQUE constraints only; the NOT NULL and PROPERTY_TYPE constraints it cannot hold, node and relationship alike, are reported once per call as `W_NEO4J_EDITION_CONSTRAINT_OMITTED` with a count per kind, a warning `Constraints` hands to its `cypher.WithWarnings` callback
 
 ### Constraint Generation
 
 ```go
-constraints, err := c.Constraints(s, cypher.WithWarnings(onWarning)) // the edition's warnings go to onWarning
-// Each Constraint has: Name, Kind, Label, Properties, TypeExpr, Statement
+constraints, err := c.Constraints(s, cypher.WithWarnings(onWarning)) // every warning goes to onWarning
+// Each Constraint has: Name, Kind, LabelOrType, Properties, TypeExpr, Statement
 // Statement is CREATE CONSTRAINT `<name>` IF NOT EXISTS ..., every name quoted
 ```
 
 Every constraint carries a name. Generation is **all-or-nothing**: any validation error returns `(nil, err)`, `err` a `*diag.ResultError` holding every failure, so one unemittable property withholds every constraint of the schema rather than emitting a partial script that looks complete. Beside a label that breaks the label rule (Label Management, below), the one shape a *valid* schema can hit is a list whose element resolves to a collection, a List or a Vector, the list and its element each written directly or through an alias — legal yammm, but Neo4j has no nested collection property type, so `Constraints` reports `E_NEO4J_UNSUPPORTED_TYPE` whatever the `Config`'s other settings, `NoProperties` included, once its labels keep the label rule. `Indexes` does not make that check. The write path does: `neo4j.NodeQueries` and `neo4j.CoerceParams` refuse a value of such a property with an error wrapping `neo4j.ErrUnsupportedListElem`, an empty list included, and read a value that holds none as nil, which `NodeQueries` writes as null. The property is judged on each concrete type and part type that declares or inherits it, so one declared on an abstract type that no such type extends is not reported; a label that breaks the label rule withholds every such judgment, since `Constraints` then returns the label rule's error alone. Model the inner collection as a `part type` reached by a composition. A `Vector[N]` property is fine; it maps to `LIST<FLOAT NOT NULL>`.
+
+The schema `Constraints`, `Ownership` and `neo4j.Diff` take describes the whole database: its import closure is the set of writers. The write path writes a relation's edges under its name as written, so every relation of the closure's non-abstract types that one name declares writes one relationship type, and its constraints come from all of them, after the node constraints. An edge property gets ``FOR ()-[r:`T`]-() REQUIRE r.`p` IS NOT NULL`` (named `T_p_rel_not_null`) only when every such relation declares it required; otherwise the NOT NULL is omitted, and when another relation requires it `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` names the first relation that does not; a composition holds no edge property, so one that shares an association's name keeps every NOT NULL off the type. It gets ``REQUIRE r.`p` IS :: <type>`` (named `T_p_rel_type`) as `TypeConstraints` selects: `<type>` is the property's Neo4j type, or, when its declarations map to two or more, their union, as `STRING | INTEGER`, members in the order `SHOW CONSTRAINTS` reports them; an Enum and a String are both `STRING`. `neo4j.Diff` compares a union's members as a set. A database several schemas write is diffed under one schema that imports each of them: a schema holding one writer of a shared relationship type owns its constraints and can plan to drop one another writer relies on.
 
 ### Index Generation
 
@@ -97,12 +99,12 @@ label := c.Label(t)  // "inventory__Product" for type Product of schema inventor
 err := c.CheckLabels(s)
 ```
 
-A label is `LabelPrefix` + schema name + `LabelSeparator` + type name, as written; nothing is sanitized. `CheckLabels` returns every break as one `*diag.ResultError`, each an `E_NEO4J_INVALID_IDENTIFIER`: a prefix that does not start an identifier or a separator that is not ASCII letters, digits and underscores (once per call), a schema name that holds the separator or runs into it from its end, as `"a__B"` and `"geo_"` do under `__` (once per schema that declares a non-abstract type). A label that keeps the rule decodes to one (schema, type) pair, so two types never share one. `Config.Constraints`, `Config.Indexes` and the two write calls, `neo4j.NodeQueries` and `neo4j.EdgeQueries`, run it first.
+A label is `LabelPrefix` + schema name + `LabelSeparator` + type name, as written; nothing is sanitized. `CheckLabels` returns the breaks it finds as one `*diag.ResultError`, each an `E_NEO4J_INVALID_IDENTIFIER`: a prefix that does not start an identifier or a separator that is not ASCII letters, digits and underscores, reported alone (once per call, and no schema name is then judged); otherwise a schema name that holds the separator or runs into it from its end, as `"a__B"` and `"geo_"` do under `__` (once per schema that declares a non-abstract type). A label that keeps the rule decodes to one (schema, type) pair, so two types never share one. `Config.Constraints`, `Config.Indexes` and the two write calls, `neo4j.NodeQueries` and `neo4j.EdgeQueries`, run it first.
 
 **Quoted names:** every name the generated Cypher writes is backtick-quoted
 through `cypher.QuoteIdentifier`, an inner backtick doubled and a backslash
 written as the escape that spells one, so Neo4j reads the name itself: constraint and
-index names, labels and property keys in the DDL, and labels, key properties
+index names, labels, relationship types and property keys in the DDL, and labels, key properties
 and relationship types in the write queries, and a key's row field
 (``row.`from_id` ``). A fixed row field such as `row.props` and a parameter are
 written bare. No name is refused for being a Cypher keyword, so a property named `match`, a
@@ -113,7 +115,8 @@ through `cypher.QuoteIdentifier` to match.
 ### Diffing Against a Live Database
 
 `neo4j.Diff` returns one plan over both sides. It derives the desired
-constraints, the desired indexes and the labels the schema owns from the
+constraints, the desired indexes and the labels and relationship types the
+schema owns from the
 `Config` and the schema, so the three agree by construction. Index and
 constraint names share one Neo4j namespace, every constraint and index create carries
 `IF NOT EXISTS`, and a constraint's drop also removes its backing index. A drop
@@ -122,8 +125,8 @@ one fixed point settles both sides. Pass every row `ShowConstraints` and
 `ShowIndexes` return, parsed with `ParseConstraints` and `ParseIndexes`. A plan
 pairs, blocks and drops a row by its name, so `Diff` refuses, as
 `E_NEO4J_INVALID_REMOTE_OBJECT` and with no plan, a row with no name, two rows
-of one kind under one name, and a TYPE row with no `propertyType`; one read
-returns none of them.
+of one kind under one name, a row whose entity type is not `NODE` or
+`RELATIONSHIP`, and a TYPE row with no `propertyType`; one read returns none of them.
 
 ```go
 plan, err := neo4j.Diff(c, s, actualConstraints, actualIndexes,
@@ -152,9 +155,9 @@ Drop each of `Blockers.Constraints` with `cypher.DropConstraintStatement` and
 each of `Blockers.Indexes` with `cypher.DropIndexStatement`. An index with an
 `OwningConstraint` goes with that constraint's drop. Before the drops, compare each constraint
 create with the data: UNIQUE needs no duplicate tuple, NOT NULL needs every
-node to hold the property, TYPE needs every value of the type, and NODE KEY
-needs both UNIQUE's and NOT NULL's. A refused create leaves the label without
-the dropped object's guarantee.
+node or relationship to hold the property, TYPE needs every value of the type,
+and NODE KEY needs both UNIQUE's and NOT NULL's. A refused create leaves the
+label or relationship type without the dropped object's guarantee.
 
 A declared index that a constraint's backing index serves, and that pairing
 left without a row of its own, is matched by it while it is online, `Unverified` while it
@@ -166,24 +169,31 @@ constraint stands. A `FAILED` backing
 index is dropped with its constraint; where a declaration realises that
 constraint, it drifts too, and the apply creates both again.
 
-Ownership is set membership (`c.OwnedLabels(s)`), not a prefix test on the
+Ownership is set membership (`c.Ownership(s)`), not a prefix test on the
 remote object's label: a remote object can carry a label the label rule
 refuses, such as `app__legacy__Foo` written by another tool, and a prefix test
 would claim it for schema `app`; the set holds only the labels the schema
-composes.
+composes and the relationship types its relations write.
+`Ownership.Lookup(entityType, labelsOrTypes)` reads the labels for `NODE` and
+the relationship types for `RELATIONSHIP`, so one spelling in the two
+namespaces is never mixed.
 
 `Excluded` counts the remote objects the plan leaves alone: no `Actual`, no
 `Drop`, and no object whose drop target a drift on either side names or a
-`Drop` removes. Each is on a label the
-schema does not own, or of a kind this configuration cannot declare: on the
-constraint side a relationship constraint, a node constraint kind the DSL
-cannot express, and under the `Community` edition every kind but UNIQUE; on
+`Drop` removes. Each is on a label or relationship type the
+schema does not own, or of a kind this configuration cannot declare on its
+entity type: on the constraint side a kind the DSL cannot express, such as a
+relationship UNIQUE or KEY, a node kind on a relationship row or the reverse,
+and under the `Community` edition every kind but UNIQUE; on
 the index side every row `RemoteIndex.Declarable` refuses. Every remote row is
 in one place only. The count is not drift: in a shared database a non-zero
 count is normal. It exists so "0 to drop" is not read as "the database is
 accounted for": ownership is derived from the schema in hand, so objects left
-behind by a type since deleted or renamed sit on a label no current type
-declares.
+behind by a type since deleted or renamed sit on a label nothing current
+writes, and a relation's on a relationship type nothing current writes, unless
+another relation still writes it: then a relationship NOT NULL or TYPE
+constraint no relation declares there is a `Drop` under `Enterprise`, unless a
+drift names it as a blocker.
 
 ---
 

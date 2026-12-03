@@ -31,12 +31,12 @@ func TestDeclaringScopeKind_String_Unknown(t *testing.T) {
 }
 
 func TestTypeScope(t *testing.T) {
-	typeRef := schema.TestNewTypeRef("", "Person", location.Span{})
+	id := schema.NewTypeID(sourcetest.ID("test://people"), "Person")
 
-	scope := schema.TestTypeScope(typeRef)
+	scope := schema.TestTypeScope(id)
 
 	assert.Equal(t, schema.ScopeType, scope.Kind())
-	assert.Equal(t, typeRef, scope.TypeRef())
+	assert.Equal(t, id, scope.TypeID())
 }
 
 func TestRelationScope(t *testing.T) {
@@ -47,29 +47,17 @@ func TestRelationScope(t *testing.T) {
 }
 
 func TestDeclaringScope_Kind(t *testing.T) {
-	typeScope := schema.TestTypeScope(schema.TestNewTypeRef("", "Test", location.Span{}))
+	typeScope := schema.TestTypeScope(schema.NewTypeID(location.SourceID{}, "Test"))
 	relScope := schema.TestRelationScope("REL")
 
 	assert.Equal(t, schema.ScopeType, typeScope.Kind())
 	assert.Equal(t, schema.ScopeRelation, relScope.Kind())
 }
 
-func TestDeclaringScope_TypeRef(t *testing.T) {
-	typeRef := schema.TestNewTypeRef("alias", "Person", location.Span{})
-	scope := schema.TestTypeScope(typeRef)
-
-	result := scope.TypeRef()
-
-	assert.Equal(t, "alias", result.Qualifier())
-	assert.Equal(t, "Person", result.Name())
-}
-
-func TestDeclaringScope_TypeRef_ZeroForRelation(t *testing.T) {
+func TestDeclaringScope_TypeID_ZeroForRelation(t *testing.T) {
 	scope := schema.TestRelationScope("REL")
 
-	result := scope.TypeRef()
-
-	assert.True(t, result.IsZero())
+	assert.True(t, scope.TypeID().IsZero())
 }
 
 func TestDeclaringScope_RelationName(t *testing.T) {
@@ -79,21 +67,16 @@ func TestDeclaringScope_RelationName(t *testing.T) {
 }
 
 func TestDeclaringScope_RelationName_EmptyForType(t *testing.T) {
-	scope := schema.TestTypeScope(schema.TestNewTypeRef("", "Test", location.Span{}))
+	scope := schema.TestTypeScope(schema.NewTypeID(location.SourceID{}, "Test"))
 
 	assert.Empty(t, scope.RelationName())
 }
 
-func TestDeclaringScope_String_Type(t *testing.T) {
-	scope := schema.TestTypeScope(schema.TestNewTypeRef("", "Person", location.Span{}))
+func TestDeclaringScope_String_TypeWritesItsIdentity(t *testing.T) {
+	id := schema.NewTypeID(sourcetest.ID("test://people"), "Person")
+	scope := schema.TestTypeScope(id)
 
-	assert.Equal(t, "Person", scope.String())
-}
-
-func TestDeclaringScope_String_QualifiedType(t *testing.T) {
-	scope := schema.TestTypeScope(schema.TestNewTypeRef("users", "Person", location.Span{}))
-
-	assert.Equal(t, "users.Person", scope.String())
+	assert.Equal(t, id.String(), scope.String())
 }
 
 func TestDeclaringScope_String_Relation(t *testing.T) {
@@ -116,7 +99,7 @@ func TestNewProperty(t *testing.T) {
 		End:    location.Position{Line: 5, Column: 20, Offset: 67},
 	}
 	doc := "The user's name"
-	scope := schema.TestTypeScope(schema.TestNewTypeRef("", "User", location.Span{}))
+	scope := schema.TestTypeScope(schema.NewTypeID(sourcetest.ID("test://property"), "User"))
 
 	p := schema.TestNewProperty("name", span, doc, constraint, schema.DataTypeRef{}, false, false, scope, nil)
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -149,10 +150,10 @@ func TestRun_RefusesARunItCannotOwn(t *testing.T) {
 		{name: "no worker", arrange: func(_ *fixture, args []string) []string { return append(args[:3], "0") }, stderr: `workers must be a positive integer, got "0"`},
 		{name: "a worker count with a leading zero", arrange: func(_ *fixture, args []string) []string { return append(args[:3], "08") }, stderr: `workers must be a positive integer, got "08"`},
 		{name: "a worker count that is no number", arrange: func(_ *fixture, args []string) []string { return append(args[:3], "two") }, stderr: `workers must be a positive integer, got "two"`},
-		{name: "a malformed limit", arrange: func(f *fixture, args []string) []string {
-			f.env = append(f.env, limitVar+"=5")
+		{name: "a malformed floor", arrange: func(f *fixture, args []string) []string {
+			f.env = append(f.env, floorVar+"=5")
 			return args
-		}, stderr: limitVar + ` must be a whole number of seconds, minutes or hours from 1 up to 24 hours, with no leading zero, such as 900s or 15m, got "5"`},
+		}, stderr: floorVar + ` must be a whole number of seconds, minutes or hours from 1 up to 24 hours, with no leading zero, such as 900s or 15m, got "5"`},
 		{name: "no mutant", arrange: func(f *fixture, args []string) []string {
 			if err := os.RemoveAll(filepath.Join(f.root, "mutants", "m01")); err != nil {
 				f.t.Fatal(err)
@@ -217,20 +218,31 @@ func TestRun_RefusesARunItCannotOwn(t *testing.T) {
 func TestParseLimit(t *testing.T) {
 	t.Parallel()
 	for value, want := range map[string]time.Duration{
-		"": 300 * time.Second, "1s": time.Second, "900s": 900 * time.Second, "15m": 15 * time.Minute, "86400s": 24 * time.Hour, "1440m": 24 * time.Hour, "24h": 24 * time.Hour,
+		"": limitFloor, "1s": time.Second, "900s": 900 * time.Second, "15m": 15 * time.Minute, "86400s": 24 * time.Hour, "1440m": 24 * time.Hour, "24h": 24 * time.Hour,
 	} {
-		if got, err := parseLimit(limitVar, value, 300*time.Second); err != nil || got != want {
+		if got, err := parseLimit(floorVar, value, limitFloor); err != nil || got != want {
 			t.Errorf("parseLimit(%q) = %v, %v; want %v", value, got, err, want)
 		}
 	}
 	for _, value := range []string{"5", "5x", "0s", "-1s", "+1s", "1.5m", "5ms", "1xs", "05s", "86401s", "1441m", "25h", "9999999999s", "99999999999999999999s", "s", " 5s"} {
-		if got, err := parseLimit(limitVar, value, 300*time.Second); err == nil {
+		if got, err := parseLimit(floorVar, value, limitFloor); err == nil {
 			t.Errorf("parseLimit(%q) = %v, want a refusal", value, got)
 		}
 	}
+	doc, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stated := regexp.MustCompile(`MUTATE_FLOOR \(default (\w+);`).FindSubmatch(doc)
+	if stated == nil {
+		t.Fatal("the package doc states no default for MUTATE_FLOOR")
+	}
+	if got, err := time.ParseDuration(string(stated[1])); err != nil || got != limitFloor {
+		t.Errorf("the package doc gives MUTATE_FLOOR the default %s, and limitFloor is %v", stated[1], limitFloor)
+	}
 }
 
-// TEST_BENCH_LIMIT is read by the rule of MUTATE_TIMEOUT, and a refusal names
+// TEST_BENCH_LIMIT is read by the rule of MUTATE_FLOOR, and a refusal names
 // the variable that holds the value.
 func TestNewRun_ReadsTheBenchmarkLimitScriptsTestShReads(t *testing.T) {
 	t.Parallel()
@@ -299,7 +311,7 @@ func TestCleanEnv_DropsWhatBindsARunAndKeepsBuildFailuresInTheEvents(t *testing.
 	t.Parallel()
 	env, err := cleanEnv(t.Context(), []string{
 		"PATH=" + os.Getenv("PATH"), "GODEBUG=http2debug=1,gotestjsonbuildtext=1", "GIT_DIR=/elsewhere/.git", "GIT_INDEX_FILE=/elsewhere/index",
-		limitVar + "=5s", benchLimitVar + "=5s", recordVar + "=/r", superviseLimitVar + "=1s", "KEPT=1",
+		floorVar + "=5s", benchLimitVar + "=5s", recordVar + "=/r", superviseLimitVar + "=1s", "KEPT=1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -307,7 +319,7 @@ func TestCleanEnv_DropsWhatBindsARunAndKeepsBuildFailuresInTheEvents(t *testing.
 	if got := envValue(env, "GODEBUG"); got != "http2debug=1,gotestjsonbuildtext=0" {
 		t.Errorf("GODEBUG is %q", got)
 	}
-	for _, name := range []string{"GIT_DIR", "GIT_INDEX_FILE", limitVar, benchLimitVar, recordVar, superviseLimitVar} {
+	for _, name := range []string{"GIT_DIR", "GIT_INDEX_FILE", floorVar, benchLimitVar, recordVar, superviseLimitVar} {
 		if strings.Contains(strings.Join(env, "\n"), name+"=") {
 			t.Errorf("the run's environment holds %s", name)
 		}

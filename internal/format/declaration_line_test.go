@@ -47,6 +47,11 @@ func TestSource_EachDeclarationBeginsALine(t *testing.T) {
 			"schema \"s\"\n\nimport \"./x\" as x\n\n/* a\nb */\ntype A = Integer\n",
 		},
 		{
+			"a doc comment and a line comment on an alias's line",
+			"schema \"s\"\n\ntype A = Integer /* d */ // n\ntype B = String\n",
+			"schema \"s\"\n\ntype A = Integer\n/* d */ // n\ntype B = String\n",
+		},
+		{
 			"a line comment after a declaration",
 			"schema \"s\"\n\ntype A = Integer // c\ntype B = String\n",
 			"schema \"s\"\n\ntype A = Integer // c\ntype B = String\n",

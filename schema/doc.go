@@ -24,13 +24,6 @@
 //     carrying [AnnotationArg] values whose semantic [AnnotationArgKind] is
 //     stamped during completion
 //
-// Editor tooling reads the curated annotation registry through
-// [AnnotationSpecs] and [VectorSimilarityFunctions] rather than hard-coding
-// names, so it offers only names and keywords the loader knows. It filters names by
-// placement and keywords by annotation name, so @vector's keywords are offered at
-// @@vector( too. It can still offer an annotation a property's type refuses, such as
-// @vector on a String.
-//
 // # Loading Schemas
 //
 // Schemas are loaded using the Load family of functions:
@@ -195,7 +188,7 @@
 //
 // # Dependencies
 //
-//	schema  ──imports──▶  diag, internal/expr, internal/hostpath, internal/loadopt,
+//	schema  ──imports──▶  diag, internal/annotation, internal/expr, internal/hostpath, internal/loadopt,
 //	                      location, internal/moduleroot, internal/parse, internal/source,
 //	                      internal/typekind, golang.org/x/text/cases,
 //	                      golang.org/x/text/unicode/norm

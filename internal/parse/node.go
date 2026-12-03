@@ -47,6 +47,18 @@ type File struct {
 	Imports   []*Import
 	DataTypes []*DataTypeDecl
 	Types     []*TypeDecl
+
+	// Lost holds, in source order, each type or datatype declaration that did
+	// not parse after its name. The name is declared: a reference to it is no
+	// unknown name, and another declaration of it is a duplicate.
+	Lost []LostDecl
+}
+
+// LostDecl is a type or datatype declaration that did not parse after its name.
+type LostDecl struct {
+	Name     string
+	DataType bool          // an "=" follows the name
+	Span     location.Span // its words up to and including the name
 }
 
 // Import is one import declaration. Alias holds only an alias the source wrote
@@ -90,8 +102,9 @@ type TypeDecl struct {
 	Annotations []*Annotation // the type-level '@@' members
 
 	// LostMember reports that the body may lack a member its author wrote: it
-	// ends at end of input, or text recovery skipped holds, outside parentheses
-	// that close, a token that can begin a member or an upper-case word.
+	// ends without its "}", at end of input or at a declaration, or text
+	// recovery skipped holds, outside parentheses that close, a token that can
+	// begin a member or an upper-case word.
 	LostMember bool
 
 	Doc  string
@@ -190,8 +203,8 @@ const (
 // tree, and its E_SYNTAX is its one diagnostic. DetachedFromLine records the shape
 // where what the author wrote and what the grammar binds can disagree: a
 // trailing annotation binds to the property before it even across a line
-// break, so an annotation that begins a line carries that property's line
-// number and every other annotation carries zero.
+// break, so an annotation that begins a line, and every later annotation of
+// the property, carries that property's line number; any other carries zero.
 type Annotation struct {
 	Name             string
 	NameSpan         location.Span
@@ -298,6 +311,14 @@ type Constraint struct {
 	EnumLits   []Literal
 	PatternLit *Literal // Pattern only
 	DimsLit    *IntLit
+
+	// MinRefused and MaxRefused report that the parser refused the bound the
+	// source wrote at that end: one that does not parse, overflows or is a
+	// negative length. The value at that end is then absent and not known,
+	// apart from a bound the source left unbounded. A refused enum value is a
+	// Literal not Kept, a refused pattern a PatternLit not Kept, and a refused
+	// Vector dimension a nil VectorDims. An inverted bound is kept as written.
+	MinRefused, MaxRefused bool
 
 	// Values, absent when the source omitted the bound or it did not parse.
 	IntMin, IntMax     *int64

@@ -6,8 +6,9 @@ import "sync"
 //
 // Error codes are stable identifiers that tools can match on, even when
 // message text changes. Codes are created and registered via NewCode().
-// Built-in codes are defined in this package; the Neo4j mapping and consumer
-// packages define their own domain-specific codes using the same function.
+// Built-in codes are defined in this package; the Neo4j mapping packages, the
+// yammm command and consumer packages define their own codes using the same
+// function.
 //
 // Code.String() values are globally unique across all registered codes.
 type Code struct {
@@ -72,17 +73,6 @@ var (
 	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
 )
 
-// Command-line codes.
-var (
-	// E_COMMAND_FAILED carries a command-line failure that is not itself a
-	// diagnostic — a bad flag, an unreadable path, a lost connection, an exit
-	// code the document's issues do not earn, such as neo4j diff's drift — into a
-	// --json document, so a machine consumer reads it by code rather
-	// than as prose beside the document. Its exit_code detail is the code the
-	// process exits with.
-	E_COMMAND_FAILED = NewCode("E_COMMAND_FAILED")
-)
-
 // Schema codes.
 var (
 	// E_INHERIT_CYCLE indicates an inheritance chain contains a cycle.
@@ -95,7 +85,8 @@ var (
 	// type, or an edge property more than once on one relation.
 	E_DUPLICATE_PROPERTY = NewCode("E_DUPLICATE_PROPERTY")
 
-	// E_DUPLICATE_RELATION indicates a relation is defined more than once on a type.
+	// E_DUPLICATE_RELATION indicates a type declares two relations of one field:
+	// one name twice, or two spellings that differ only by case.
 	E_DUPLICATE_RELATION = NewCode("E_DUPLICATE_RELATION")
 
 	// E_CASE_COLLISION indicates two property names of a type, or two edge property
@@ -207,9 +198,9 @@ var (
 	// and the load reports it as it reports an invalid schema.
 	E_LOAD_MODULE_ROOT_MALFORMED = NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 
-	// E_UNKNOWN_ANNOTATION indicates an annotation name the built-in registry holds
-	// at neither placement (@name on a property, @@name on a type). A name registered
-	// at the other placement draws E_INVALID_ANNOTATION.
+	// E_UNKNOWN_ANNOTATION indicates an annotation name yammm defines at neither
+	// placement (@name on a property, @@name on a type). A name defined at the
+	// other placement draws E_INVALID_ANNOTATION.
 	E_UNKNOWN_ANNOTATION = NewCode("E_UNKNOWN_ANNOTATION")
 
 	// E_UNKNOWN_ANNOTATION_TARGET indicates a property-reference argument of an
@@ -219,7 +210,7 @@ var (
 
 	// E_INVALID_ANNOTATION indicates a structural annotation violation: wrong
 	// placement, wrong arity, a bad argument kind or keyword, a duplicate, a
-	// property annotation that begins a line, or two supertypes whose
+	// property-level annotation that begins a line, or two supertypes whose
 	// annotations on one inherited property disagree.
 	E_INVALID_ANNOTATION = NewCode("E_INVALID_ANNOTATION")
 
@@ -324,17 +315,6 @@ var (
 	// .ys wire enforces. The validator refuses it first, so no validated instance
 	// is nested past that bound.
 	E_COMPOSITION_DEPTH_EXCEEDED = NewCode("E_COMPOSITION_DEPTH_EXCEEDED")
-
-	// E_INVALID_TYPE_TAG indicates a type tag that is not a type name by the
-	// grammar's rule: a JSON document's top-level key.
-	E_INVALID_TYPE_TAG = NewCode("E_INVALID_TYPE_TAG")
-
-	// E_DATA_PARSE indicates an instance document that is not well formed, is
-	// not one object, holds a type name whose value is not an array of objects,
-	// states one member name twice in one object, holds a string that is not
-	// valid UTF-8 or a \u escape that is half of no surrogate pair, or nests
-	// deeper than the decoder's 10,000-level limit.
-	E_DATA_PARSE = NewCode("E_DATA_PARSE")
 )
 
 // Graph codes.
@@ -500,16 +480,4 @@ var (
 	// record stays data (the snapshot's unresolved records) rather than a
 	// diagnostic.
 	W_SNAPSHOT_UNRESOLVED_REQUIRED = NewCode("W_SNAPSHOT_UNRESOLVED_REQUIRED")
-
-	// W_SNAPSHOT_PATH_EXTENSION indicates a snapshot was written where a scan
-	// for .ys files does not find it: neither the path nor a link it follows
-	// has a name that ends in .ys and names a regular file in a directory the
-	// process can list, or the write ended at one of the writing process's own
-	// descriptor paths, such as /dev/stdout. The document is
-	// correct and the write succeeded; the warning exists because every reader
-	// that discovers snapshots by extension — a directory scan among them — will
-	// not find this one. Warning severity: the caller named the path
-	// deliberately, and refusing it would make a documented workflow fail
-	// rather than work.
-	W_SNAPSHOT_PATH_EXTENSION = NewCode("W_SNAPSHOT_PATH_EXTENSION")
 )

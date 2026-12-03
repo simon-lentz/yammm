@@ -36,10 +36,9 @@ type ConstraintDiff struct {
 
 	// Drop contains schema-owned constraints in the database that have no
 	// corresponding definition in the schema AND that the schema could have
-	// declared. A relationship constraint (whose LabelsOrTypes holds a
-	// relationship type, not a label) and a node constraint kind the DSL has no
-	// vocabulary for are both left out even on an owned label: neither is
-	// something a schema edit could account for, so reporting them would be drift
+	// declared. A constraint kind the DSL has no vocabulary for, on a node or on
+	// a relationship type, is left out even where the schema owns its label or
+	// type: no schema edit could account for it, so reporting it would be drift
 	// that never clears. This mirrors [IndexDiff.Drop]. See
 	// [declarableRemoteConstraint]. A constraint a drift on either side names
 	// among its Blockers is not also a Drop. A caller that applies Drops drops
@@ -48,17 +47,21 @@ type ConstraintDiff struct {
 
 	// Excluded counts the remote constraints the plan leaves alone: no Match
 	// Actual, no Drop, and no row whose drop target a drift on either
-	// side names or a Drop removes. Each is on a label the schema does not own,
-	// or of a kind this configuration cannot declare.
+	// side names or a Drop removes. Each is on a label or relationship type the
+	// schema does not own, of a kind this configuration cannot declare, or of a
+	// kind its entity type does not hold.
 	//
 	// It exists because the four buckets are a statement about what WAS compared,
 	// and their being empty is not the same as the database being accounted for.
 	// A type deleted or renamed since the last apply is the case that matters: its
-	// constraints keep enforcing on a label no type declares any more, so they
-	// are never a Drop: they land here, unless one holds a declared name and a
-	// drift names it as a blocker.
+	// constraints keep enforcing on a label no type declares any more, so they are
+	// never a Drop: they land here, unless one holds a declared name and a drift
+	// names it as a blocker. A relation's are the same while no other relation
+	// writes its relationship type; while one does, the type is owned, and a
+	// relationship NOT NULL or TYPE constraint no relation declares there is a
+	// Drop under Enterprise, unless a drift names it as a blocker.
 	// Ownership is derived from the schema, so this is inherent, not a gap to be
-	// closed by guessing at labels — see [cypher.OwnedLabels].
+	// closed by guessing at labels — see [cypher.Ownership].
 	//
 	// A caller reporting "in sync" should say how many objects were left out of
 	// that claim. It is deliberately not drift: in a database shared with other
@@ -107,8 +110,9 @@ type Plan struct {
 
 // Diff plans the database objects constraints and indexes, as SHOW
 // CONSTRAINTS and SHOW INDEXES report them, against what s declares under c:
-// the desired constraints and indexes and the owned labels all derive from
-// (c, s). The plan converges in one apply; the package doc's Applying a Plan
+// the desired constraints and indexes and the ownership all derive from (c, s),
+// and s describes the whole database (the cypher package doc's One Schema
+// Describes the Database). The plan converges in one apply; the package doc's Applying a Plan
 // section says how. Beside an option it does not take, which it refuses with a
 // plain error, a refusal returns a *[diag.ResultError] holding an
 // [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows that Diff
@@ -138,7 +142,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 	if err := collector.Err(); err != nil {
 		return Plan{}, err
 	}
-	return diff(c, desired, desiredIndexes, constraints, indexes, c.OwnedLabels(s)), nil
+	return diff(c, desired, desiredIndexes, constraints, indexes, c.Ownership(s)), nil
 }
 
 // withFailures returns the failures collector holds and those err holds as one
@@ -155,14 +159,37 @@ func withFailures(collector *diag.Collector, err error) error {
 // checkRemote reports to collector each remote row a plan cannot be made from,
 // one [E_NEO4J_INVALID_REMOTE_OBJECT] per break. A plan pairs, blocks and drops
 // a row by its name, so each name must pick out one row of its kind; a
-// constraint and the index backing it share theirs.
+// constraint and the index backing it share theirs. A row's entity type names
+// the namespace its LabelsOrTypes are read in, so it must be NODE or
+// RELATIONSHIP, in any case.
 func checkRemote(collector *diag.Collector, constraints []RemoteConstraint, indexes []RemoteIndex) {
 	checkNames(collector, "constraint", "constraints", constraints, func(rc RemoteConstraint) string { return rc.Name })
 	checkNames(collector, "index", "indexes", indexes, func(ri RemoteIndex) string { return ri.Name })
 	for i, rc := range constraints {
+		if why := entityTypeBreak(rc.EntityType); why != "" {
+			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d %s", i, why)))
+		}
 		if reportsNoPropertyType(rc) {
 			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d is a property type constraint that reports no property type", i)))
 		}
+	}
+	for i, ri := range indexes {
+		if why := entityTypeBreak(ri.EntityType); why != "" {
+			collector.Collect(remoteIssue(fmt.Sprintf("remote index %d %s", i, why)))
+		}
+	}
+}
+
+// entityTypeBreak says why a row reporting entityType names no namespace, or
+// returns "" for NODE and RELATIONSHIP in any case.
+func entityTypeBreak(entityType string) string {
+	switch {
+	case entityType == "":
+		return "reports no entity type"
+	case strings.EqualFold(entityType, "NODE"), strings.EqualFold(entityType, "RELATIONSHIP"):
+		return ""
+	default:
+		return fmt.Sprintf("reports the entity type %q, which is neither NODE nor RELATIONSHIP", entityType)
 	}
 }
 
@@ -204,10 +231,10 @@ func reportsNoPropertyType(rc RemoteConstraint) bool {
 	return strings.HasSuffix(strings.ToUpper(rc.Type), "_PROPERTY_TYPE") && rc.PropertyType == ""
 }
 
-// owner resolves a remote object's labels to the one its schema owns;
-// [*cypher.OwnedLabels] is the owner a schema derives.
+// owner resolves a remote object's labels or relationship types to the one its
+// schema owns; [*cypher.Ownership] is the owner a schema derives.
 type owner interface {
-	LabelOf(labels []string) (string, bool)
+	Lookup(entityType string, labelsOrTypes []string) (string, bool)
 }
 
 // diff compares the desired constraints and indexes with the database's and
@@ -296,7 +323,7 @@ func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []Remo
 	side := constraintSide{actual: actual}
 	var ownedRemotes []scoped[RemoteConstraint]
 	for at, rc := range actual {
-		if label, isOwned := owned.LabelOf(rc.LabelsOrTypes); isOwned && declarableRemoteConstraint(c, rc) {
+		if label, isOwned := owned.Lookup(rc.EntityType, rc.LabelsOrTypes); isOwned && declarableRemoteConstraint(c, rc) {
 			ownedRemotes = append(ownedRemotes, scoped[RemoteConstraint]{obj: rc, label: label, at: at})
 		}
 	}
@@ -334,9 +361,7 @@ func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []Remo
 			cp.ownCause = fmt.Sprintf("constraint %q exists with a different definition: schema %s, database %s",
 				rc.Name, describeShape(d.Properties, d.Kind.String()), describeShape(rc.Properties, rc.Type))
 
-		// EqualFold: the column and the emitted expression are canonically
-		// upper-case, and no two Neo4j type expressions differ only by case.
-		case d.Kind == cypher.ConstraintType && !strings.EqualFold(d.TypeExpr, rc.PropertyType):
+		case isPropertyType(d.Kind) && !sameTypeExpr(d.TypeExpr, rc.PropertyType):
 			cp.state = planDrift
 			cp.ownCause = fmt.Sprintf("property type mismatch: schema %s, database %s", d.TypeExpr, rc.PropertyType)
 		}
@@ -417,7 +442,7 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 	keyLabels := make(map[string]struct{})
 	for _, d := range desired {
 		if constraintHasBackingIndex(d.Kind) {
-			keyLabels[d.Label] = struct{}{}
+			keyLabels[d.LabelOrType] = struct{}{}
 		}
 	}
 	// Names are global, so a constraint on an unowned label, or of a kind this
@@ -427,7 +452,7 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 		// The server refuses a UNIQUE beside a NODE KEY, and the reverse, over the
 		// same label and properties in the same order, whether pairing gave the
 		// holder to a declaration, left it an orphan, or excluded it.
-		if len(rc.LabelsOrTypes) != 1 || (rc.EntityType != "" && !strings.EqualFold(rc.EntityType, "NODE")) {
+		if len(rc.LabelsOrTypes) != 1 || !strings.EqualFold(rc.EntityType, "NODE") {
 			continue
 		}
 		if _, named := keyLabels[rc.LabelsOrTypes[0]]; !named {
@@ -447,14 +472,12 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 		// index an equivalent index provides. Measured on 5.26 Enterprise, 2026.05
 		// Enterprise and 2026.05 Community: TEXT, POINT, FULLTEXT, VECTOR and any
 		// relationship index are accepted beside it, and docs/SPEC.md blesses
-		// @fulltext on a sole primary key. An empty column means the record did
-		// not come from [ShowIndexes]; it is read the permissive way.
-		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 {
+		// @fulltext on a sole primary key.
+		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 || !strings.EqualFold(ri.EntityType, "NODE") {
 			continue
 		}
-		if ri.EntityType != "" && !strings.EqualFold(ri.EntityType, "NODE") {
-			continue
-		}
+		// An empty type column means the record did not come from [ShowIndexes];
+		// it is read the permissive way.
 		if ri.Type != "" && !strings.EqualFold(ri.Type, "RANGE") {
 			continue
 		}
@@ -474,19 +497,19 @@ func (f constraintBlockerFinder) blockers(d cypher.Constraint) []blocker {
 			suffix = " that realises another declaration in this schema; drop it, and that declaration is created again under its own name"
 		}
 		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: fmt.Sprintf("constraint name %q is already held by a %s constraint on %s%s",
-			rc.Name, rc.Type, describeLabels(rc.LabelsOrTypes), suffix)})
+			rc.Name, rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes), suffix)})
 	}
 	if ri, held := f.indexByName[d.Name]; held {
 		out = append(out, blocker{index: &ri, target: indexTarget(ri), why: fmt.Sprintf("name %q is already held by a %s index on %s; index and constraint names share one namespace, so drop or rename it before this constraint can be created",
-			ri.Name, ri.Type, describeLabels(ri.LabelsOrTypes))})
+			ri.Name, ri.Type, describeLabels(ri.EntityType, ri.LabelsOrTypes))})
 	}
 	if !constraintHasBackingIndex(d.Kind) {
 		return out
 	}
-	def := constraintDefinitionKey(d.Label, d.Properties)
+	def := constraintDefinitionKey(d.LabelOrType, d.Properties)
 	for _, ri := range f.rangeByDef[def] {
 		out = append(out, blocker{index: &ri, target: indexTarget(ri), why: fmt.Sprintf("a %s index %q already serves %s; the server refuses a constraint whose backing index an equivalent index provides, so drop that index before this constraint can be created",
-			ri.Type, ri.Name, describeLabels(ri.LabelsOrTypes))})
+			ri.Type, ri.Name, describeLabels(ri.EntityType, ri.LabelsOrTypes))})
 	}
 	want := d.Kind.String()
 	for _, rc := range f.keyKindByDef[def] {
@@ -494,7 +517,7 @@ func (f constraintBlockerFinder) blockers(d cypher.Constraint) []blocker {
 			continue
 		}
 		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: fmt.Sprintf("%s already holds %s(%s); the server refuses a UNIQUE and a NODE KEY constraint over the same label and properties in the same order, so drop it before this constraint can be created",
-			describeConstraint(rc), describeLabels(rc.LabelsOrTypes), strings.Join(rc.Properties, ", "))})
+			describeConstraint(rc), describeLabels(rc.EntityType, rc.LabelsOrTypes), strings.Join(rc.Properties, ", "))})
 	}
 	return out
 }
@@ -502,7 +525,7 @@ func (f constraintBlockerFinder) blockers(d cypher.Constraint) []blocker {
 // desiredDefinitionKey is a desired constraint's identity with its properties
 // in declared order, which [pairObjects]' exact phase pairs by.
 func desiredDefinitionKey(d cypher.Constraint) string {
-	return mapping.Key(append([]string{d.Label, d.Kind.String()}, d.Properties...)...)
+	return mapping.Key(append([]string{d.LabelOrType, d.Kind.String()}, d.Properties...)...)
 }
 
 // remoteDefinitionKey mirrors [desiredDefinitionKey] for a remote constraint,
@@ -517,7 +540,7 @@ func remoteDefinitionKey(o scoped[RemoteConstraint]) string {
 // that refusal then leaves the key unenforced.
 func nodeKeyExistence(d cypher.Constraint, actual RemoteConstraint) string {
 	if d.Kind != cypher.ConstraintNodeKey || canonicalRemoteConstraintType(actual.Type) != mapping.Uniqueness ||
-		!slices.Equal(actual.LabelsOrTypes, []string{d.Label}) || len(actual.Properties) == 0 {
+		!slices.Equal(actual.LabelsOrTypes, []string{d.LabelOrType}) || len(actual.Properties) == 0 {
 		return ""
 	}
 	for _, p := range actual.Properties {
@@ -537,11 +560,11 @@ func describeConstraint(rc RemoteConstraint) string {
 // desiredSemanticKey builds the semantic identity of a desired constraint. A
 // constraint's members are a set, so they are sorted.
 func desiredSemanticKey(d cypher.Constraint) string {
-	return mapping.ConstraintKey(d.Label, d.Kind.String(), d.Properties)
+	return mapping.ConstraintKey(d.LabelOrType, d.Kind.String(), d.Properties)
 }
 
 // remoteSemanticKey builds the semantic identity of a remote constraint from
-// the label that made it schema-owned, sorting members to mirror
+// the label or type that made it schema-owned, sorting members to mirror
 // [desiredSemanticKey].
 //
 // Type goes through [canonicalRemoteConstraintType] because
@@ -583,25 +606,20 @@ func canonicalRemoteConstraintType(remoteType string) string {
 // [cypher.ConstraintKind.String] emits. Keys are upper-case, since the map is
 // consulted after upper-casing.
 //
-// Only NODE constraint spellings belong here. The relationship ones
-// (RELATIONSHIP_UNIQUENESS and its siblings) are deliberately absent: folding
-// one onto a node kind would make [declarableRemoteConstraint] admit a
-// relationship constraint, whose LabelsOrTypes holds a relationship TYPE rather
-// than a label, so ownership would be decided against the wrong namespace
-// entirely.
+// A relationship spelling never folds onto a node kind: the kind decides which
+// entity type [declarableRemoteConstraint] admits it on.
 var remoteConstraintTypeAliases = map[string]string{
 	"NODE_PROPERTY_UNIQUENESS": "UNIQUENESS",
 }
 
 // declarableRemoteConstraint reports whether a remote constraint is one c
-// could have emitted, and therefore one the diff owns.
+// could have emitted, and therefore one the diff owns: a kind the edition's
+// list holds, on the entity type that kind constrains.
 //
-// SHOW CONSTRAINTS reports relationship constraints and node constraint kinds
-// the DSL has no vocabulary for (Neo4j 5.26's label-existence constraints, for
-// one). Classifying any of those as an undeclared drop reports drift no schema
-// edit could resolve. For a relationship constraint `LabelsOrTypes` holds the
-// relationship TYPE rather than a label, so ownership is being decided against
-// the wrong namespace entirely.
+// SHOW CONSTRAINTS reports kinds the DSL has no vocabulary for (Neo4j 5.26's
+// label-existence constraints, RELATIONSHIP_UNIQUENESS and RELATIONSHIP_KEY).
+// Classifying one as an undeclared drop reports drift no schema edit could
+// resolve. A row whose entity type and kind disagree is no declaration either.
 //
 // Edition is part of the answer, which is why it takes c. Under
 // [cypher.Community] the emitter produces UNIQUE alone, so a NOT NULL or TYPE
@@ -610,25 +628,45 @@ var remoteConstraintTypeAliases = map[string]string{
 // (unfiltered) disagree by construction: every one of them becomes an unmatched
 // orphan, and the plan tells an operator to drop every required-property and
 // property-type guarantee the database has.
-//
-// An unreported entityType is treated as NODE: the field reads empty where a
-// server or fixture does not report it or reports it in a shape the parser
-// cannot read, and every constraint the generator emits is a node constraint.
-// Treating an unreadable entityType as not-a-node would silently drop real
-// drift, which is the worse failure — an admitted relationship constraint is at
-// most a spurious drop line, or a false match where its type name equals an
-// owned label, while a dropped node constraint is drift nobody sees.
 func declarableRemoteConstraint(c cypher.Config, rc RemoteConstraint) bool {
-	if rc.EntityType != "" && !strings.EqualFold(rc.EntityType, "NODE") {
-		return false
-	}
 	// The fold covers case (as [RemoteIndex.Declarable] does — the column is
 	// canonically upper-case, but a case difference must not hide a declarable
 	// constraint from matching and dropping) and both Cypher languages'
 	// spellings of the uniqueness type. Both must be absorbed here and in
 	// [remoteSemanticKey] identically, or a constraint admitted by one is
 	// unpairable by the other.
-	return slices.Contains(mapping.DeclarableConstraintTypes(c.Edition == cypher.Community), canonicalRemoteConstraintType(rc.Type))
+	kind := canonicalRemoteConstraintType(rc.Type)
+	entity := "NODE"
+	if mapping.RelationshipConstraintType(kind) {
+		entity = "RELATIONSHIP"
+	}
+	return strings.EqualFold(rc.EntityType, entity) &&
+		slices.Contains(mapping.DeclarableConstraintTypes(c.Edition == cypher.Community), kind)
+}
+
+// isPropertyType reports whether k is a property type kind, node or
+// relationship, whose remote row carries the enforced type.
+func isPropertyType(k cypher.ConstraintKind) bool {
+	return k == cypher.ConstraintType || k == cypher.ConstraintRelationshipType
+}
+
+// sameTypeExpr reports whether two property type expressions admit the same
+// types. The server writes a union's members in its own order, so the members
+// are compared as a set, each case folded: no two Neo4j types differ only by case.
+func sameTypeExpr(a, b string) bool {
+	return slices.Equal(typeMembers(a), typeMembers(b))
+}
+
+// typeMembers returns expr's members split at "|", upper-cased, sorted and each
+// once. No emitted expression holds a "|" inside a LIST<...>, so a split there
+// only keeps a remote expression from matching, as it should.
+func typeMembers(expr string) []string {
+	members := strings.Split(expr, "|")
+	for i, m := range members {
+		members[i] = strings.ToUpper(strings.TrimSpace(m))
+	}
+	slices.Sort(members)
+	return slices.Compact(members)
 }
 
 // constraintDefinitionKey identifies a constraint by what it constrains rather

@@ -41,9 +41,9 @@ const (
 	Community
 )
 
-// TypeConstraints decides which properties get a property type constraint,
-// REQUIRE n.`prop` IS :: T. The package doc's Property Type Constraints
-// section states what each value emits.
+// TypeConstraints decides which properties, node and edge alike, get a property
+// type constraint, REQUIRE n.`prop` IS :: T or REQUIRE r.`p` IS :: T. The
+// package doc's Property Type Constraints section states what each value emits.
 type TypeConstraints uint8
 
 const (
@@ -99,7 +99,8 @@ func newCallConfig(opts []Option) callConfig {
 }
 
 // WithWarnings sets fn to receive every issue below failure severity that
-// [Config.Constraints] draws: [W_NEO4J_NODE_KEY_UNSUPPORTED] and
+// [Config.Constraints] draws: [W_NEO4J_NODE_KEY_UNSUPPORTED],
+// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED] and
 // [W_NEO4J_EDITION_CONSTRAINT_OMITTED]. fn is called as each is found, in that
 // order, on the goroutine that made the call and before it returns; no such
 // issue is ever in the call's error. Without the option, and with a nil fn,

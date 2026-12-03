@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/parse"
@@ -39,6 +40,7 @@ func (p *schemaParser) Parse(source []byte) *model {
 		Name:          file.Name,
 		Span:          file.Span,
 		Documentation: file.Doc,
+		Lost:          file.Lost,
 	}
 	for _, imp := range file.Imports {
 		if decl := p.importDecl(imp); decl != nil {
@@ -46,12 +48,13 @@ func (p *schemaParser) Parse(source []byte) *model {
 		}
 	}
 	for _, dt := range file.DataTypes {
-		constraint, _ := p.constraint(dt.Constraint)
+		constraint, ref := p.constraint(dt.Constraint)
 		m.DataTypes = append(m.DataTypes, &dataTypeDecl{
 			Name:          dt.Name,
 			Constraint:    constraint,
 			Documentation: dt.Doc,
 			Span:          dt.Span,
+			Reference:     ref.Span(),
 		})
 	}
 	for _, t := range file.Types {
@@ -223,9 +226,9 @@ func annotationToken(k parse.ArgKind) annotationTokenKind {
 }
 
 // constraint builds the decl layer's constraint from a parsed one, plus the
-// data-type reference an alias carries for go-to-definition. A nil result means
-// an unusable datatype — a rejected Vector dimension, or a List whose element
-// was rejected — and both already carry their own diagnostic.
+// data-type reference an alias carries for go-to-definition. A constraint whose
+// argument the parser refused is built with its kind; nil means no constraint
+// was parsed.
 func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	if c == nil {
 		return nil, DataTypeRef{}
@@ -241,7 +244,8 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 	case parse.ConstraintString:
 		return stringConstraint(c), DataTypeRef{}
 	case parse.ConstraintEnum:
-		return parsedEnumConstraint(c.EnumValues()), DataTypeRef{}
+		values := c.EnumValues()
+		return parsedEnumConstraint(values, len(c.EnumLits)-len(values)), DataTypeRef{}
 	case parse.ConstraintPattern:
 		return parsedPatternConstraint(c.PatternRegexp()), DataTypeRef{}
 	case parse.ConstraintTimestamp:
@@ -252,7 +256,9 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 		return newUUIDConstraint(), DataTypeRef{}
 	case parse.ConstraintVector:
 		if c.VectorDims == nil {
-			return nil, DataTypeRef{}
+			// The parser refused the dimension: the constraint keeps its kind,
+			// and no rule reads the dimension.
+			return VectorConstraint{refused: true}, DataTypeRef{}
 		}
 		return newVectorConstraint(*c.VectorDims), DataTypeRef{}
 	case parse.ConstraintList:
@@ -279,40 +285,84 @@ func aliasConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	return newAliasConstraint(fullName, nil), DataTypeRef{qualifier: ref.Qualifier, name: ref.Name, span: ref.Span}
 }
 
-func integerConstraint(c *parse.Constraint) Constraint {
-	switch {
-	case c.IntMin != nil && c.IntMax != nil:
-		return integerBetween(*c.IntMin, *c.IntMax)
-	case c.IntMin != nil:
-		return integerMin(*c.IntMin)
-	case c.IntMax != nil:
-		return integerMax(*c.IntMax)
+// within returns bound, or nil when it equals edge: a bound at its domain's
+// edge admits every value of the domain, so a constraint that holds it is the
+// unbounded one, and keeping it would give one set two values that print, hash
+// and narrow apart. [completer.resolveConstraint] keeps the bounds of a List
+// these functions built, so it needs no rule of its own.
+func within[T comparable](bound *T, edge T) *T {
+	if bound != nil && *bound == edge {
+		return nil
 	}
-	return newIntegerConstraint()
+	return bound
 }
 
-func floatConstraint(c *parse.Constraint) Constraint {
+func integerConstraint(c *parse.Constraint) Constraint {
+	lo, hi := within(c.IntMin, math.MinInt64), within(c.IntMax, math.MaxInt64)
+	out := newIntegerConstraint()
 	switch {
-	case c.FloatMin != nil && c.FloatMax != nil:
-		return floatBetween(*c.FloatMin, *c.FloatMax)
-	case c.FloatMin != nil:
-		return floatMin(*c.FloatMin)
-	case c.FloatMax != nil:
-		return floatMax(*c.FloatMax)
+	case lo != nil && hi != nil:
+		out = integerBetween(*lo, *hi)
+	case lo != nil:
+		out = integerMin(*lo)
+	case hi != nil:
+		out = integerMax(*hi)
 	}
-	return newFloatConstraint()
+	out.refusal = refusalOf(c)
+	return out
+}
+
+// refusalOf returns the bounds of c the parser refused. A bound the load drops
+// at its domain's edge is no bound, and not refused.
+func refusalOf(c *parse.Constraint) refusal {
+	return refusal{minRefused: c.MinRefused, maxRefused: c.MaxRefused}
+}
+
+// floatConstraint drops a bound of ±MaxFloat64: a Float value is finite, so
+// those are its domain's edges.
+func floatConstraint(c *parse.Constraint) Constraint {
+	lo, hi := unsignedZero(within(c.FloatMin, -math.MaxFloat64)), unsignedZero(within(c.FloatMax, math.MaxFloat64))
+	out := newFloatConstraint()
+	switch {
+	case lo != nil && hi != nil:
+		out = floatBetween(*lo, *hi)
+	case lo != nil:
+		out = floatMin(*lo)
+	case hi != nil:
+		out = floatMax(*hi)
+	}
+	out.refusal = refusalOf(c)
+	return out
+}
+
+// unsignedZero returns bound with -0 read as 0: the two admit one set, so a
+// constraint holds one value for it and prints it one way.
+func unsignedZero(bound *float64) *float64 {
+	if bound != nil && *bound == 0 {
+		return new(0.0)
+	}
+	return bound
 }
 
 func stringConstraint(c *parse.Constraint) Constraint {
+	lo, hi := lengthBounds(c)
+	out := newStringConstraint()
 	switch {
-	case c.LenMin != nil && c.LenMax != nil:
-		return stringLenBetween(*c.LenMin, *c.LenMax)
-	case c.LenMin != nil:
-		return stringMinLen(*c.LenMin)
-	case c.LenMax != nil:
-		return stringMaxLen(*c.LenMax)
+	case lo != nil && hi != nil:
+		out = stringLenBetween(*lo, *hi)
+	case lo != nil:
+		out = stringMinLen(*lo)
+	case hi != nil:
+		out = stringMaxLen(*hi)
 	}
-	return newStringConstraint()
+	out.refusal = refusalOf(c)
+	return out
+}
+
+// lengthBounds returns a String's or a List's length bounds, less a bound at
+// the edge of a length's domain, 0 and MaxInt64.
+func lengthBounds(c *parse.Constraint) (lo, hi *int64) {
+	return within(c.LenMin, 0), within(c.LenMax, math.MaxInt64)
 }
 
 // listConstraint returns nil when the element type is unusable, because a list
@@ -324,13 +374,16 @@ func (p *schemaParser) listConstraint(c *parse.Constraint) (Constraint, DataType
 	if elem == nil {
 		return nil, DataTypeRef{}
 	}
+	lo, hi := lengthBounds(c)
+	out := newListConstraint(elem)
 	switch {
-	case c.LenMin != nil && c.LenMax != nil:
-		return listLenBetween(elem, *c.LenMin, *c.LenMax), ref
-	case c.LenMin != nil:
-		return listMinLen(elem, *c.LenMin), ref
-	case c.LenMax != nil:
-		return listMaxLen(elem, *c.LenMax), ref
+	case lo != nil && hi != nil:
+		out = listLenBetween(elem, *lo, *hi)
+	case lo != nil:
+		out = listMinLen(elem, *lo)
+	case hi != nil:
+		out = listMaxLen(elem, *hi)
 	}
-	return newListConstraint(elem), ref
+	out.refusal = refusalOf(c)
+	return out, ref
 }

@@ -66,7 +66,7 @@ func TestOperandKinds_WhatTheCheckDoesNotKnowLoadsAndHolds(t *testing.T) {
 		`(nil -> Compact)[0] == nil`,
 		`(nil -> Sort) -> TypeOf == "list"`,
 		`([nil -> Unique, true][0] + [[1], 2][0]) -> Len == 1`,
-		`((t -> Max(nil -> Reverse)) + [[1], 2][0]) -> Len == 1`,
+		`((nil -> Reverse) + [1]) -> Len == 1`,
 		`((nil -> Filter { true }) + ints) -> Len == 2`,
 	} {
 		t.Run(inv, func(t *testing.T) {
@@ -137,9 +137,12 @@ func TestOperandKinds_AKnownKindIsRefused(t *testing.T) {
 		// a position that takes a pattern literal names it
 		{`name -> Match("a") != nil`, []string{"Match takes a pattern literal as its argument, and argument 1 is not one"}},
 		{`name =~ nonexistent`, []string{"=~ takes a pattern literal as its right operand", `unknown property "nonexistent"`}},
-		// a literal with no value keeps the kind it was written as
+		// a literal with no value is of no known kind: its own issue is the one break
 		{`tags[99999999999999999999] == nil`, []string{"invalid integer literal"}},
-		{`tags[1.5e999] == nil`, []string{"indexing takes an integer as its index, and it is not one", "invalid float literal"}},
+		{`tags[1.5e999] == nil`, []string{"invalid float literal"}},
+		{`1.0e999 % 2 == 0`, []string{"invalid float literal"}},
+		// Max ranks a scalar against a scalar, and a list function over nil is a list
+		{`(t -> Max(nil -> Reverse)) != nil`, []string{"Max takes a scalar the total order ranks as its argument, and argument 1 is not one"}},
 		// a pattern is no value, and nothing is read from it
 		{`/a/.x == 1`, []string{"a pattern literal stands only on the right of =~ or !~ and as the argument of Match"}},
 	} {

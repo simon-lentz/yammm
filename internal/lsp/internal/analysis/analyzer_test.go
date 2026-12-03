@@ -312,8 +312,9 @@ func TestSources_FailedLoadKeepsEverySourceItRead(t *testing.T) {
 	assert.True(t, hasSource(snapshot.Sources, mainSourceID), "overlay content stays available")
 	assert.True(t, hasSource(snapshot.Sources, partsSourceID), "the import the failed load read is available")
 
-	// The type's span runs from its comment, after `schema "parts" `, to the
-	// closing brace: 15 units, then 3 + 2 + 4 for the comment and 31 for the
+	// The type's span runs from "type", after `schema "parts" ` and the
+	// comment, to the closing brace: 15 units, then 3 + 2 + 3 for the comment,
+	// whose emoji is two units, 1 for the space after it, and 31 for the
 	// declaration.
 	var ranges [][2]uint32
 	for _, d := range snapshot.LSPDiagnostics {
@@ -321,7 +322,7 @@ func TestSources_FailedLoadKeepsEverySourceItRead(t *testing.T) {
 			ranges = append(ranges, [2]uint32{d.Diagnostic.Range.Start.Character, d.Diagnostic.Range.End.Character})
 		}
 	}
-	assert.Equal(t, [][2]uint32{{15, 55}}, ranges, "the missing-key diagnostic's range in the import")
+	assert.Equal(t, [][2]uint32{{24, 55}}, ranges, "the missing-key diagnostic's range in the import")
 }
 
 func TestSources_DiskFallback(t *testing.T) {

@@ -21,7 +21,7 @@ func TestIsPrimaryKeyAllowed(t *testing.T) {
 		{"Integer", newIntegerConstraint(), false},
 		{"Float", newFloatConstraint(), false},
 		{"Boolean", newBooleanConstraint(), false},
-		{"Enum", parsedEnumConstraint([]string{"a", "b"}), false},
+		{"Enum", parsedEnumConstraint([]string{"a", "b"}, 0), false},
 		{"Pattern", PatternConstraint{}, false},
 		{"Vector", newVectorConstraint(3), false},
 		{"List", newListConstraint(newStringConstraint()), false},

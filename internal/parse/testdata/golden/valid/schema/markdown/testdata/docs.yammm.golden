@@ -2,7 +2,7 @@
   "name": "\"geo\"",
   "doc": "Geo reference vocabulary for county-level records.",
   "span": {
-    "s": 0,
+    "s": 57,
     "e": 69
   },
   "datatypes": [
@@ -21,7 +21,7 @@
         }
       },
       "span": {
-        "s": 71,
+        "s": 123,
         "e": 152
       }
     }
@@ -52,7 +52,7 @@
         }
       ],
       "span": {
-        "s": 154,
+        "s": 181,
         "e": 216
       }
     },
@@ -123,7 +123,7 @@
           },
           "required": true,
           "span": {
-            "s": 331,
+            "s": 391,
             "e": 418
           }
         }
@@ -145,7 +145,7 @@
             }
           },
           "span": {
-            "s": 420,
+            "s": 464,
             "e": 488
           }
         },
@@ -167,13 +167,13 @@
           "optional": true,
           "many": true,
           "span": {
-            "s": 490,
+            "s": 537,
             "e": 569
           }
         }
       ],
       "span": {
-        "s": 259,
+        "s": 293,
         "e": 571
       }
     }

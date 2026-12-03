@@ -26,7 +26,7 @@ import (
 // Enterprise, because Enterprise is what the library targets by default:
 // NOT NULL, TYPE, and NODE KEY constraints are Enterprise-only, and so is the
 // propertyType value the constraint diff compares. On Community the library's edition gating emits UNIQUE alone, so
-// three of its four constraint kinds would never execute. The container accepts the evaluation licence below.
+// five of its six constraint kinds would never execute. The container accepts the evaluation licence below.
 const defaultImage = "neo4j:2026.05.0-enterprise"
 
 const adminPassword = "yammm-integration"

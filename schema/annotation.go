@@ -25,8 +25,8 @@ const (
 )
 
 // String returns the canonical lowercase label for the argument kind, so a
-// consumer formatting one gets a name rather than a bare integer — matching
-// AnnotationPlacement and the other exported enums in the package.
+// consumer formatting one gets a name rather than a bare integer, as the other
+// exported enums in the package do.
 func (k AnnotationArgKind) String() string {
 	//exhaustive:enforce
 	switch k {
@@ -118,11 +118,11 @@ type annotationState struct {
 	span location.Span
 
 	// detachedFrom is the line of the property this annotation binds to, set
-	// only when the annotation begins a line. Property annotations are postfix
-	// and whitespace is not significant, so an annotation that begins a line
-	// binds to the PRECEDING property rather than the following one a reader
-	// would expect; completion reports that rather than letting the two
-	// readings diverge silently.
+	// when the annotation or an earlier one of the property begins a line.
+	// Property annotations are postfix and whitespace is not significant, so an
+	// annotation that begins a line binds to the PRECEDING property rather than
+	// the following one a reader would expect; completion reports that rather
+	// than letting the two readings diverge silently.
 	detachedFrom int
 }
 
@@ -133,7 +133,8 @@ func newAnnotation(name string, args []AnnotationArg, doc string, span location.
 }
 
 // setDetachedFrom records the line of the property this annotation binds to,
-// when the annotation begins a line. Zero means attached.
+// when the annotation or an earlier one of the property begins a line. Zero
+// means attached.
 func (a Annotation) setDetachedFrom(line int) { a.detachedFrom = line }
 
 // Name returns the annotation name, without the @ / @@ sigil.

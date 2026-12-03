@@ -97,7 +97,7 @@ func TestSnapshotInfo_AReadErrorNamesThePathAsSpelled(t *testing.T) {
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&errBuf)
 		cmd.SetArgs(args)
-		err := execute(cmd)
+		_, err := executeC(cmd)
 		reported := errBuf.String()
 		if err != nil {
 			reported += err.Error()

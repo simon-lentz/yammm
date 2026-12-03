@@ -58,7 +58,7 @@ func TestNeo4jDiff_ABackingIndexThatServesADeclarationIsReportedOnce(t *testing.
 				t.Fatal(diffErr)
 			}
 			var out bytes.Buffer
-			printIndexDiff(&out, &plan.Indexes, cfg.OwnedLabels(s))
+			printIndexDiff(&out, &plan.Indexes)
 			if !strings.Contains(out.String(), c.line) {
 				t.Errorf("the report lacks %q:\n%s", c.line, out.String())
 			}

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/clicode"
 )
 
 // commandFailures returns the E_COMMAND_FAILED issues of doc, which must be
@@ -17,7 +17,7 @@ func commandFailures(t *testing.T, doc string) []documentIssue {
 	t.Helper()
 	var failures []documentIssue
 	for _, iss := range decodeDocument(t, doc).Issues {
-		if iss.Code == diag.E_COMMAND_FAILED.String() {
+		if iss.Code == clicode.CommandFailed.String() {
 			failures = append(failures, iss)
 		}
 	}
@@ -40,7 +40,7 @@ func assertStatesTheExit(t *testing.T, doc string, code, reason string) {
 	if !strings.Contains(got.Message, reason) {
 		t.Errorf("E_COMMAND_FAILED message = %q, want it to contain %q", got.Message, reason)
 	}
-	if value, ok := got.detail(diag.DetailKeyExitCode); len(got.Details) != 1 || !ok || value != code {
+	if value, ok := got.detail(clicode.DetailKeyExitCode); len(got.Details) != 1 || !ok || value != code {
 		t.Errorf("E_COMMAND_FAILED details = %+v, want exit_code %s alone", got.Details, code)
 	}
 }

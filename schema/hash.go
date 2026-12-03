@@ -27,10 +27,11 @@ import (
 // admits. Version 4 (v0.21.0) writes a relation target as
 // the pair (owning schema name, type name), so two closure members declaring
 // one type name no longer collide, and normalizes the two float zeros of a
-// Float bound. Within version 4, a composite key is hashed in key order and a
-// negative number in an invariant as a signed literal, so a v0.21 hash of a
-// schema with a composite key declared out of name order, or with such a
-// number, no longer matches.
+// Float bound. Within version 4, a composite key is hashed in key order, a
+// negative number in an invariant as a signed literal, and a bound at its
+// domain's edge, such as the 0 of String[0, 10], as no bound. A v0.21 hash of
+// a schema with a composite key declared out of name order, such a number or
+// such a bound no longer matches.
 const StructuralHashVersion = 4
 
 // StructuralHash returns a deterministic "sha256:<hex>" digest of the rules

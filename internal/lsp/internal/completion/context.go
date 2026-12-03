@@ -5,10 +5,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/typekind"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 // Context represents the context for completion.
@@ -32,7 +32,7 @@ const (
 // relation's kind and the declaring type's name and kind, each zero where the
 // text does not state it.
 type Site struct {
-	placement schema.AnnotationPlacement
+	placement annotation.Placement
 	name      string
 
 	relation      typekind.Relation
@@ -237,7 +237,7 @@ func isPropertyTypeContext(beforeCursor string) bool {
 //
 // An argument list containing spaces ("@vector( ") is still recognized, because
 // the "cursor moved past the head" test only applies once the list is closed.
-func annotationHead(beforeCursor string, startInBlockComment bool) (placement schema.AnnotationPlacement, name string, inArgs, ok bool) {
+func annotationHead(beforeCursor string, startInBlockComment bool) (placement annotation.Placement, name string, inArgs, ok bool) {
 	at := -1
 	for i := range len(beforeCursor) {
 		if beforeCursor[i] == '@' &&
@@ -249,10 +249,10 @@ func annotationHead(beforeCursor string, startInBlockComment bool) (placement sc
 	if at < 0 {
 		return 0, "", false, false
 	}
-	placement = schema.PlacementProperty
+	placement = annotation.Property
 	body := beforeCursor[at+1:]
 	if strings.HasPrefix(body, "@") {
-		placement = schema.PlacementType
+		placement = annotation.Type
 		body = body[1:]
 	}
 	// An open paren with no matching close means the cursor is inside the

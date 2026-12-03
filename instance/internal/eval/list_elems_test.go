@@ -27,7 +27,7 @@ func TestArrayIsNotAList(t *testing.T) {
 	if err == nil {
 		t.Fatal("Len answered on an array")
 	}
-	if !strings.Contains(err.Error(), "unsupported for type") {
+	if !strings.Contains(err.Error(), "Len takes a string, a list or a map, and its receiver is") {
 		t.Errorf("want the unsupported-type message; got %v", err)
 	}
 }
@@ -53,7 +53,7 @@ func TestListMessagesNameAList(t *testing.T) {
 			if strings.Contains(err.Error(), "slice or array") {
 				t.Errorf("the message still names a shape the code refuses: %v", err)
 			}
-			if !strings.Contains(err.Error(), "expects a list") {
+			if !strings.Contains(err.Error(), "takes a list, and its receiver is") {
 				t.Errorf("want a message naming a list; got %v", err)
 			}
 		})

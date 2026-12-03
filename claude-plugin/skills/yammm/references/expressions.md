@@ -29,7 +29,7 @@ The expression language is used within invariant declarations (`! "message" expr
 | `.` | Property access |
 | `?` | Ternary conditional (`cond ? { then : else }`) |
 
-The static check judges each operand at load. Arithmetic takes numbers, `%` and an index take integers, `!`, `&&`, `||` and a condition take booleans, and an ordered comparison takes values the total order ranks. An operand of another known kind draws `E_INVALID_INVARIANT`, and so does the `nil` literal where a kind is stated. A float is never an integer, whole or not: `tags[1.0]` and `n % 2.0` are refused.
+The static check judges each operand at load, save where a break the load reports first keeps the invariant from being read, such as an inheritance cycle in its schema, a redeclared type, a repeated invariant message or a supertype that did not resolve. `-`, `*`, `/` and negation take numbers, `+` two numbers, two strings or two lists, `%` and an index take integers, `!`, `&&`, `||` and a condition take booleans, an ordered comparison takes values the total order ranks, `=~` and `!~` take a string on the left, and `in` takes a list or `nil` on the right. An operand of another known kind draws `E_INVALID_INVARIANT`, and so does the `nil` literal where a kind is stated. A float is never an integer, whole or not: `tags[1.0]` and `n % 2.0` are refused. The body of `Filter`, `Count`, `All`, `Any` and `AllOrNone` takes a boolean: `tags -> All { 1 }` is refused. A modulo by the constant `0`, and a division of an integer constant (a literal, or a negation of one that `int64` holds) by it, are refused wherever they are written, a guarded operand included: `n % 0` and `1 / 0` do not load. A float division by zero follows IEEE 754: ±Inf, or NaN when the dividend is zero or NaN.
 
 The language has no exclusive-or operator. For two booleans, write `a != b`.
 
@@ -56,7 +56,7 @@ The language has no exclusive-or operator. For two booleans, write `a != b`.
 
 A match is a search: `name =~ /or/` holds for `"north"`. To match the whole string, anchor the pattern: `name =~ /^north$/`.
 
-A regex literal is no value. It stands only on the right of `=~` or `!~` and as the argument of `Match`. Anywhere else it draws `E_INVALID_INVARIANT`.
+A regex literal is no value. It stands only on the right of `=~` or `!~` and as the argument of `Match`. Anywhere else it draws `E_INVALID_INVARIANT`. A literal with no value, such as a regex Go cannot compile, draws its own issue alone wherever it stands.
 
 A datatype keyword is no operand: `value =~ Integer` is a syntax error. To test a value's kind, compare its `TypeOf`:
 
@@ -162,7 +162,7 @@ Property access on existing instances returns **nil** for properties not present
 
 A relation reads under its UPPER_SNAKE name. A `many` relation is always a list, empty when it holds nothing, so test its presence with `ITEMS -> Len > 0`, never `ITEMS != nil`; a `many` association's target keys read as `Sort` orders them. A single-valued relation with no value is **nil**.
 
-Every reference whose receiver the checker can type is checked statically at schema load: the checker types each sub-expression it reads and follows the type through member access, indexing and pipeline stages. A member or an index read from a value of unknown kind, such as `Reduce`'s result, is not judged until evaluation. A property the type does not declare draws `E_UNKNOWN_PROPERTY`, and so does a property's name in another case (`Name` for `name`): a member is read by its declared name alone. A relation read in a casing other than its declared name, its lower-case field name included, draws `E_INVALID_NAME`. Every other reference, index or call the checker refuses draws `E_INVALID_INVARIANT`, such as `$c.name` over `--> CUSTOMERS`, `age[0]`, an undefined named variable, an unknown function, `age -> Upper` and `name -> Match("nor")`. A builtin's result is typed by its subkind — `Len` a number, `Upper` a string, `StartsWith` a boolean — so `name -> Len -> Upper` is refused too. An invariant whose whole expression is of a known kind that is no boolean — a string, a number, a list or an instance — is refused the same way: `! "m" name -> Len` does not load. An expression of unknown kind loads, and so does the `nil` literal.
+Every reference whose receiver the checker can type is checked statically at schema load, save where a break the load reports first keeps the invariant from being read, such as an inheritance cycle in its schema, a redeclared type, a repeated invariant message or a supertype that did not resolve, which wait for that issue's repair: the checker types each sub-expression it reads and follows the type through member access, indexing and pipeline stages. A member or an index read from a value of unknown kind, such as `Reduce`'s result, is not judged until evaluation, save the index itself, which is an integer, and a member read through an association whose target's key is unsettled: that value is still a key, and the read is `E_INVALID_INVARIANT`. A property the type does not declare draws `E_UNKNOWN_PROPERTY`, unless a syntax error may have cost the type a member or the type has a supertype that did not resolve, and so does a property's name in another case (`Name` for `name`): a member is read by its declared name alone. A relation read in a casing other than its declared name, its lower-case field name included, draws `E_INVALID_NAME`. Every other reference, index or call the checker refuses draws `E_INVALID_INVARIANT`, such as `$c.name` over `--> CUSTOMERS`, `age[0]`, an undefined named variable, an unknown function, `age -> Upper` and `name -> Match("nor")`. A builtin's result is typed by its subkind — `Len` a number, `Upper` a string, `StartsWith` a boolean — so `name -> Len -> Upper` is refused too. An invariant whose whole expression is of a known kind that is no boolean — a string, a number, a list or an instance — is refused the same way: `! "m" name -> Len` does not load. An expression of unknown kind loads, and so does the `nil` literal.
 
 ---
 
@@ -208,7 +208,7 @@ vocabulary cannot decide; it is pinned by the tracked contract corpus at
 - `$self` -- bound to the current instance during invariant evaluation
 - `$0`, `$1`, ... -- positional variables (evaluator-local, default nil)
 - `$item`, `$acc`, etc. -- named lambda parameters
-- A named variable reads a lambda parameter first, then the instance's own member of that exact spelling (`$age` reads the property `age`). A name bound by neither is rejected at schema load: `E_INVALID_NAME` when it spells a relation's name in another casing (`$works_at` for `WORKS_AT`), else `E_INVALID_INVARIANT`
+- A named variable reads a lambda parameter first, then the instance's own member of that exact spelling (`$age` reads the property `age`). A name bound by neither, save `$self`, is rejected at schema load: `E_INVALID_NAME` when it spells a relation's name in another casing (`$works_at` for `WORKS_AT`), else `E_INVALID_INVARIANT`, unless a syntax error may have cost the type a member or the type has a supertype that did not resolve
 
 ---
 
@@ -266,7 +266,7 @@ All built-in functions are invoked via the pipeline operator. The left-hand side
 | `Reverse` | `list -> Reverse` | Reverse element order |
 | `Flatten` | `list -> Flatten` | Flatten one level of nesting |
 | `Compact` | `list -> Compact` | Remove nil entries |
-| `Unique` | `list -> Unique` | Deduplicate elements |
+| `Unique` | `list -> Unique` | Remove repeated elements by `==`, keeping each first occurrence in order: `[1, 1.0, 2] -> Unique` is `[1, 2]` |
 | `Contains` | `list -> Contains(value)` | True if element exists in list. Works on slices/arrays only (not strings). |
 
 **Empty collection behavior:**
@@ -275,30 +275,32 @@ All built-in functions are invoked via the pipeline operator. The left-hand side
 - `Any` returns `false` on empty
 - `AllOrNone` returns `true` on empty (vacuous truth)
 - Nil inputs are treated as empty collections
+- `Min` and `Max` with no argument, and `Reduce` with no initial value, are an evaluation error on empty, and are refused at load where the check knows the list is empty: `[] -> Min` and `nil -> Sort -> Min` do not load
+- `First`, `Last` and an index read from `[]` are always `nil`, and the next stage judges them as it judges the `nil` literal: `([] -> First) -> Upper` is refused
 
 ### Math Functions
 
 | Function | Signature | Description |
 | -------- | --------- | ----------- |
 | `Abs` | `n -> Abs` | Absolute value |
-| `Min` | `a -> Min(b)` or `list -> Min` | Minimum of two values or collection |
-| `Max` | `a -> Max(b)` or `list -> Max` | Maximum of two values or collection |
-| `Floor` | `f -> Floor` | Floor of float |
-| `Ceil` | `f -> Ceil` | Ceiling of float |
-| `Round` | `f -> Round` | Round to nearest integer (banker's rounding) |
+| `Min` | `a -> Min(b)` or `list -> Min` | The lesser of two values, or the least element of a list. With an argument both sides are scalars: a list receiver or a list argument is refused. `nil` ranks below every value, so `a -> Min(nil)` is `nil` |
+| `Max` | `a -> Max(b)` or `list -> Max` | The greater of two values, or the greatest element of a list. With an argument both sides are scalars: a list receiver or a list argument is refused. `a -> Max(nil)` is `a` |
+| `Floor` | `n -> Floor` | Round down to a whole number; an Integer is unchanged and a Float yields a Float (2.5 -> Floor is 2.0) |
+| `Ceil` | `n -> Ceil` | Round up to a whole number; an Integer is unchanged and a Float yields a Float (2.5 -> Ceil is 3.0) |
+| `Round` | `n -> Round` | Round to the nearest whole number, half to even; an Integer is unchanged and a Float yields a Float (2.5 -> Round is 2.0) |
 | `Compare` | `a -> Compare(b)` | Three-way comparison: -1, 0, or 1 |
 
 ### Control Flow Functions
 
 | Function | Signature | Description |
 | -------- | --------- | ----------- |
-| `Then` | `val -> Then \|$v\| { expr }` | Execute body when val is non-nil; returns nil otherwise. Typed as the body |
+| `Then` | `val -> Then \|$v\| { expr }` | Execute body when val is non-nil; returns nil otherwise. Typed as the body, and as nil over a receiver that is always nil |
 | `Lest` | `val -> Lest { expr }` | Execute body when val is nil; returns val otherwise. A lambda parameter is refused at load. Typed as the join of receiver and body |
 | `With` | `val -> With \|$v\| { expr }` | Bind value to parameter and execute body |
 | `Default` | `val -> Default(fallback)` | Return fallback if val is nil. Typed as the join of receiver and fallback |
 | `Coalesce` | `a -> Coalesce(b, c, ...)` | Return first non-nil value. Typed as the join of receiver and every argument |
 
-The nil guards are typed by one rule: each yields one of its alternatives, and the checker types the result as what every alternative agrees on. Alternatives of different kinds are refused at load (`E_INVALID_INVARIANT`) — `(name -> Coalesce(1)) -> Upper`, `(note -> Lest { 1 }) -> Upper`, and `note -> Lest { true }`, which evaluates to a string when `note` is present. The nil literal stands in for any receiver and `[]` for any list. Two instance types agree on the members both declare, so after `(A_SLOT -> Default(B_SLOT))` a member declared on one type alone is `E_UNKNOWN_PROPERTY`.
+The nil guards are typed by one rule: each yields one of its alternatives, and the checker types the result as what every alternative agrees on. Alternatives of different kinds are refused at load (`E_INVALID_INVARIANT`) — `(name -> Coalesce(1)) -> Upper`, `(note -> Lest { 1 }) -> Upper`, and `note -> Lest { true }`, which evaluates to a string when `note` is present. The nil literal stands in for any receiver and `[]` for any list. Two instance types agree on the members both declare, so after `(A_SLOT -> Default(B_SLOT))` a member declared on one type alone is `E_UNKNOWN_PROPERTY`, unless a syntax error may have cost the other type a member or the other type has a supertype that did not resolve.
 
 ### Type Functions
 

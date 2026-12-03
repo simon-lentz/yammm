@@ -5,9 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
 func annDoc(text string) *docstate.Snapshot {
@@ -68,7 +69,7 @@ func TestDetectContext_AnnotationNotInString(t *testing.T) {
 
 func TestAnnotationNameCompletions_Property(t *testing.T) {
 	t.Parallel()
-	labels := completionLabels(AnnotationNameCompletions(schema.PlacementProperty))
+	labels := completionLabels(AnnotationNameCompletions(annotation.Property))
 	for _, want := range []string{"index", "vector", "writeOnce", "fulltext"} {
 		if !slices.Contains(labels, want) {
 			t.Errorf("property annotation completions missing %q; got %v", want, labels)
@@ -78,7 +79,7 @@ func TestAnnotationNameCompletions_Property(t *testing.T) {
 
 func TestAnnotationNameCompletions_Type(t *testing.T) {
 	t.Parallel()
-	labels := completionLabels(AnnotationNameCompletions(schema.PlacementType))
+	labels := completionLabels(AnnotationNameCompletions(annotation.Type))
 	for _, want := range []string{"index", "fulltext"} {
 		if !slices.Contains(labels, want) {
 			t.Errorf("type annotation completions missing %q; got %v", want, labels)
@@ -91,14 +92,31 @@ func TestAnnotationNameCompletions_Type(t *testing.T) {
 
 func TestAnnotationArgCompletions_Vector(t *testing.T) {
 	t.Parallel()
-	labels := completionLabels(AnnotationArgCompletions("vector"))
+	labels := completionLabels(AnnotationArgCompletions(annotation.Property, "vector"))
 	for _, want := range []string{"cosine", "euclidean"} {
 		if !slices.Contains(labels, want) {
 			t.Errorf("@vector arg completions missing %q; got %v", want, labels)
 		}
 	}
-	if got := AnnotationArgCompletions("index"); len(got) != 0 {
+	if got := AnnotationArgCompletions(annotation.Property, "index"); len(got) != 0 {
 		t.Errorf("non-@vector annotation should offer no keyword completions, got %v", completionLabels(got))
+	}
+}
+
+// The loader refuses @@vector, so the parentheses of one offer no keyword:
+// completion inside a type body reaches the argument context with the type
+// placement.
+func TestComplete_TypePlacedVectorOffersNoKeyword(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		"schema \"m\"\ntype T {\n\t@@vector(",
+		"schema \"m\"\ntype T {\n\t@@vector(eu",
+	} {
+		lines := strings.Split(text, "\n")
+		line := len(lines) - 1
+		if got := Complete(nil, annDoc(text), line, len(lines[line]), testutil.DiscardLogger()); len(got) != 0 {
+			t.Errorf("Complete at %q offered %v, want nothing", lines[line], completionLabels(got))
+		}
 	}
 }
 
@@ -141,27 +159,27 @@ func TestDetectContext_AnnotationWithoutLeadingWhitespace(t *testing.T) {
 		text      string
 		want      Context
 		wantName  string
-		wantPlace schema.AnnotationPlacement
+		wantPlace annotation.Placement
 	}{
 		{
 			"property annotation flush against the datatype",
 			"schema \"m\"\ntype T {\n\tstate String@ind",
-			AnnotationName, "ind", schema.PlacementProperty,
+			AnnotationName, "ind", annotation.Property,
 		},
 		{
 			"argument list flush against the datatype",
 			"schema \"m\"\ntype T {\n\te Vector[8]@vector(cos",
-			AnnotationArgs, "vector", schema.PlacementProperty,
+			AnnotationArgs, "vector", annotation.Property,
 		},
 		{
 			"second of two adjacent annotations",
 			"schema \"m\"\ntype T {\n\tstate String @index@vector(cos",
-			AnnotationArgs, "vector", schema.PlacementProperty,
+			AnnotationArgs, "vector", annotation.Property,
 		},
 		{
 			"type annotation flush against the datatype keeps its placement",
 			"schema \"m\"\ntype T {\n\tstate String@@ind",
-			AnnotationName, "ind", schema.PlacementType,
+			AnnotationName, "ind", annotation.Type,
 		},
 	}
 	for _, tt := range tests {
@@ -210,5 +228,44 @@ func TestDetectContext_AnnotationAfterDivisionSlash(t *testing.T) {
 	char := len(lines[line])
 	if got, _ := DetectContext(annDoc(text), line, char); got != AnnotationName {
 		t.Errorf("annotation head after ordinary text should still fire, got %v", got)
+	}
+}
+
+// Each annotation-name item carries the catalogue entry's description, sorts
+// by its name, and inserts parentheses with the cursor inside only when the
+// annotation takes arguments; a placement offers its own names alone.
+func TestAnnotationNameCompletions_ItemsCarryTheEntry(t *testing.T) {
+	t.Parallel()
+	type item struct{ label, detail, sort, insert string }
+	read := func(items []protocol.CompletionItem) []item {
+		var out []item
+		for _, it := range items {
+			var insert string
+			if it.InsertText != nil {
+				insert = *it.InsertText
+				if it.InsertTextFormat == nil || *it.InsertTextFormat != protocol.InsertTextFormatSnippet {
+					t.Errorf("%s inserts %q but not as a snippet", it.Label, insert)
+				}
+			}
+			if it.Kind == nil || *it.Kind != protocol.CompletionItemKindKeyword {
+				t.Errorf("%s is not a keyword item", it.Label)
+			}
+			out = append(out, item{it.Label, *it.Detail, *it.SortText, insert})
+		}
+		return out
+	}
+	if got, want := read(AnnotationNameCompletions(annotation.Property)), []item{
+		{"fulltext", "Single-property fulltext index on a text property (String, Pattern, or Enum).", "0_fulltext", ""},
+		{"index", "Single-property range index on a scalar property.", "0_index", ""},
+		{"vector", "Approximate-nearest-neighbour vector index on a Vector property.", "0_vector", "vector($1)"},
+		{"writeOnce", "Marks a property immutable after node creation (set on create only).", "0_writeOnce", ""},
+	}; !slices.Equal(got, want) {
+		t.Errorf("property items %+v\nwant %+v", got, want)
+	}
+	if got, want := read(AnnotationNameCompletions(annotation.Type)), []item{
+		{"fulltext", "Fulltext index over one or more text properties, scored across fields.", "0_fulltext", "fulltext($1)"},
+		{"index", "Composite range index over ordered scalar properties.", "0_index", "index($1)"},
+	}; !slices.Equal(got, want) {
+		t.Errorf("type items %+v\nwant %+v", got, want)
 	}
 }

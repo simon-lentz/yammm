@@ -120,7 +120,7 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 
 	s.mux = handler.Map{
 		// Lifecycle — stay as methods (mutate Server state)
-		"initialize":      s.retryOnError(handler.New(s.initialize)),
+		"initialize":      handler.New(s.initialize),
 		"initialized":     handler.New(s.initialized),
 		"shutdown":        handler.New(s.shutdown),
 		"$/setTrace":      handler.New(s.setTrace),
@@ -284,25 +284,6 @@ func (m everyMethod) Assign(ctx context.Context, method string) jrpc2.Handler {
 
 func noSuchMethod(_ context.Context, req *jrpc2.Request) (any, error) {
 	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method())
-}
-
-// retryOnError returns the session gate to uninitialized when initialize's
-// handler fails, before jrpc2 writes the answer. The gate forwards initialize as
-// a request under an ID no other message holds, so jrpc2 fails it without its
-// handler only at the server's stop, when no message follows.
-func (s *Server) retryOnError(h jrpc2.Handler) jrpc2.Handler {
-	return func(ctx context.Context, req *jrpc2.Request) (any, error) {
-		result, err := h(ctx, req)
-		if err != nil {
-			s.inputMu.Lock()
-			input := s.input
-			s.inputMu.Unlock()
-			if input != nil {
-				input.initializeFailed()
-			}
-		}
-		return result, err
-	}
 }
 
 // initialize handles the initialize request.

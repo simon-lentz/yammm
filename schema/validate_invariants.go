@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +23,7 @@ import (
 type staticKind uint8
 
 const (
-	kindUnknown  staticKind = iota // no claim; member access is not checked
+	kindUnknown  staticKind = iota // no claim; member access is checked only through an association
 	kindInstance                   // an instance of one of typs: its members are those every one declares
 	kindList                       // a list of elem
 	kindScalar                     // a string, a number or a boolean: no members
@@ -94,20 +95,6 @@ var (
 	emptyListType = staticType{kind: kindList}
 )
 
-// noValueType is the static type of a literal with no value: the kind of
-// literal the source wrote, of no value.
-func noValueType(kind parse.LiteralKind) staticType {
-	switch kind {
-	case parse.StringLiteral:
-		return stringType
-	case parse.IntegerLiteral:
-		return numberType
-	case parse.FloatLiteral:
-		return floatType
-	}
-	return unknownType
-}
-
 func listOf(elem staticType) staticType {
 	e := elem
 	return staticType{kind: kindList, elem: &e}
@@ -120,25 +107,31 @@ func instanceOf(t Type) staticType {
 	return staticType{kind: kindInstance, typs: []Type{t}}
 }
 
-// typeRef names ty for the schema being completed, in the forms [TagForm]
+// typeRef names ty for the schema being completed, as [completer.typeIDRef]
+// names its identity.
+func (c *completer) typeRef(ty Type) string {
+	return c.typeIDRef(ty.ID())
+}
+
+// typeIDRef names id for the schema being completed, in the forms [TagForm]
 // writes: bare for its own type, "alias.Name" through the first import that
-// binds ty's schema, and "schema#Name" for a type of another schema the load
+// binds id's schema, and "schema#Name" for a type of another schema the load
 // holds. It reads what completion holds, since the schema's imports and
 // closure are wired after completion; a deferred import binds no schema.
-func (c *completer) typeRef(ty Type) string {
-	path := ty.ID().SchemaPath()
+func (c *completer) typeIDRef(id TypeID) string {
+	path := id.SchemaPath()
 	if path == c.sourceID {
-		return ty.Name()
+		return id.Name()
 	}
 	for _, imp := range c.model.Imports {
 		if c.resolvedImports[imp.Alias].sourceID == path {
-			return imp.Alias + "." + ty.Name()
+			return imp.Alias + "." + id.Name()
 		}
 	}
 	if s, ok := c.loaded[path]; ok {
-		return s.Name() + "#" + ty.Name()
+		return s.Name() + "#" + id.Name()
 	}
-	return ty.Name()
+	return id.Name()
 }
 
 // typeNames names an instance type as a diagnostic reads it: one type's
@@ -169,6 +162,12 @@ func unionTypes(a, b []Type) []Type {
 		)
 	})
 	return out
+}
+
+// alwaysEmpty reports whether t holds no element on every input: the nil
+// literal, which iterates as no element, or a list the check knows is empty.
+func (t staticType) alwaysEmpty() bool {
+	return t.kind == kindNil || (t.kind == kindList && t.elem == nil)
 }
 
 // element is the type of one element of t: a list's element, else unknown.
@@ -213,10 +212,15 @@ type staticMembers map[string]staticType
 // keyTypeOf is what an association to target evaluates to: the target's
 // single primary-key property as the scalar it is — every key kind renders
 // as a string — or a list of those for a composite key. An unresolved target
-// makes no claim.
+// makes no claim. A target whose key shape is unsettled
+// ([completer.keyShapeUnsettled]) leaves sole and composite open, and the key
+// is still no instance.
 func (c *completer) keyTypeOf(target Type) staticType {
 	if target.IsZero() {
 		return unknownType
+	}
+	if c.keyShapeUnsettled(target) {
+		return staticType{kind: kindUnknown, viaAssociation: true}
 	}
 	pks := slices.Collect(target.PrimaryKeys())
 	switch len(pks) {
@@ -357,6 +361,8 @@ func admits(kind expr.ArgKind, t staticType) bool {
 		return open || (t.kind == kindScalar && t.scalar == scalarBoolean)
 	case expr.ArgOrdered:
 		return orderable(t)
+	case expr.ArgOrderedScalar:
+		return t.kind != kindList && orderable(t)
 	case expr.ArgPattern:
 		return false
 	case expr.ArgAny:
@@ -411,11 +417,12 @@ func arithmeticType(l, r staticType) staticType {
 
 // join is the static type a value that is one of two expressions has, and
 // whether the two are disjoint: of different kinds, or scalars of different
-// known subkinds. The nil literal yields the other side, unknown yields
-// unknown, two instances yield their union, two lists a list of their joined
-// element or the other when one is the empty literal, two scalars their shared
-// subkind, two numbers of different kinds a number, or a scalar of unknown
-// subkind.
+// known subkinds, or an association's key beside an instance. The nil literal
+// yields the other side, unknown yields unknown, keeping the association mark
+// either side carries, two instances yield their union, two lists a list of
+// their joined element or the other when one is the empty literal, two scalars
+// their shared subkind, two numbers of different kinds a number, or a scalar of
+// unknown subkind.
 // It is the one join every position where two expressions meet reads —
 // a guard, a conditional, a list literal, concatenation — so no two of them
 // can disagree about what a value may be.
@@ -426,7 +433,12 @@ func join(a, b staticType) (staticType, bool) {
 	case b.kind == kindNil:
 		return a, false
 	case a.kind == kindUnknown || b.kind == kindUnknown:
-		return unknownType, false
+		// An association to a type whose key shape is unsettled is still a
+		// key, never an instance, and a member read through it is refused.
+		if a.viaAssociation && b.kind == kindInstance || b.viaAssociation && a.kind == kindInstance {
+			return unknownType, true
+		}
+		return staticType{kind: kindUnknown, viaAssociation: a.viaAssociation || b.viaAssociation}, false
 	case a.kind != b.kind:
 		return unknownType, true
 	}
@@ -472,15 +484,15 @@ func mergeType(a, b staticType) staticType {
 	return t
 }
 
-// typeBinary types a binary operator's result and refuses each operand of a
-// kind the operator refuses: by [operandKinds], and for `in` a right operand
-// that is no list.
+// typeBinary types a binary operator's result. It refuses an operand of a kind
+// the operator refuses ([operandKinds]; for `in`, a right operand that is no
+// list) and a division by the constant zero ([completer.checkConstantDivision]).
 func (c *completer) typeBinary(op string, children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	l := c.typeExpr(children[0], sc, owner, inv)
 	if op == "=~" || op == "!~" {
 		c.checkOperand(op, "its left operand", l, owner, inv)
-		if !c.isPattern(children[1]) {
-			c.typeExpr(children[1], sc, owner, inv)
+		if !c.isPattern(children[1]) && !c.hasNoValue(children[1]) {
+			c.typeAtPatternPosition(children[1], sc, owner, inv)
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 				"%s takes a pattern literal as its right operand, and it is not one in invariant %q on type %q", op, inv.Name(), owner.Name())
 		}
@@ -497,12 +509,13 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 		// scalar or an instance — which it refuses — is refused here.
 		if r.kind == kindScalar || r.kind == kindInstance {
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"in takes a list on its right in invariant %q on type %q", inv.Name(), owner.Name())
+				"in takes a list as its right operand, and it is not one in invariant %q on type %q", inv.Name(), owner.Name())
 		}
 		return boolType
 	}
 	c.checkOperand(op, "its left operand", l, owner, inv)
 	c.checkOperand(op, "its right operand", r, owner, inv)
+	c.checkConstantDivision(op, children, l, owner, inv)
 	switch op {
 	case "-", "*", "/":
 		return arithmeticType(l, r)
@@ -510,6 +523,70 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 		return numberType
 	}
 	return boolType
+}
+
+// checkConstantDivision refuses, wherever it is written, a `%` by the integer
+// constant zero, and a `/` by it whose left operand is an integer constant too,
+// since a float division by zero yields ±Inf or NaN. A left operand `%` already
+// refuses, or a literal reported on its own (a pattern, or one with no value),
+// is that break, so it draws nothing more.
+func (c *completer) checkConstantDivision(op string, children []expr.Expression, left staticType, owner Type, inv Invariant) {
+	divisor, ok := c.integerLiteral(children[1])
+	if !ok || divisor != 0 {
+		return
+	}
+	switch op {
+	case "%":
+		if !admits(operandKinds[op], left) || c.isPattern(children[0]) || c.hasNoValue(children[0]) {
+			return
+		}
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"modulo by zero in invariant %q on type %q", inv.Name(), owner.Name())
+	case "/":
+		if _, ok := c.integerLiteral(children[0]); ok {
+			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				"integer division by zero in invariant %q on type %q", inv.Name(), owner.Name())
+		}
+	}
+}
+
+// integerLiteral reports the value of e when e is an integer constant: an
+// integer literal that has a value, or unary minus of one. A minus before a
+// number token is the literal's sign, so -0 is a literal and -(0) a negation.
+func (c *completer) integerLiteral(e expr.Expression) (int64, bool) {
+	if sx, ok := e.(expr.SExpr); ok && len(sx) == 2 && sx.Op() == "-x" {
+		n, ok := c.integerLiteral(sx[1])
+		if !ok || n == math.MinInt64 {
+			return 0, false
+		}
+		return -n, true
+	}
+	lit, ok := e.(*expr.Literal)
+	if !ok {
+		return 0, false
+	}
+	// A literal with no value holds nil, so it is no integer.
+	n, ok := lit.Val.(int64)
+	return n, ok
+}
+
+// typeAtPatternPosition types e, written where a pattern literal goes: the
+// position's issue is the break, so a pattern literal inside e draws none.
+func (c *completer) typeAtPatternPosition(e expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
+	c.patternPosition++
+	defer func() { c.patternPosition-- }()
+	return c.typeExpr(e, sc, owner, inv)
+}
+
+// hasNoValue reports whether e is a literal with no value, whose own issue is
+// the one break wherever it stands.
+func (c *completer) hasNoValue(e expr.Expression) bool {
+	lit, ok := e.(*expr.Literal)
+	if !ok {
+		return false
+	}
+	_, noValue := c.noValue[lit]
+	return noValue
 }
 
 // isPattern reports whether e is a pattern literal as the source wrote it, one
@@ -573,8 +650,9 @@ func (c *completer) typePlus(l, r staticType, owner Type, inv Invariant) staticT
 // validateInvariantExpressions types every own invariant of every type and
 // reports what the evaluator would refuse: an unknown member, a member read
 // through an association key, a scalar or a list, an undefined named
-// variable, an unknown function, a call shape its builtin rejects, an operand
-// of a kind its operator refuses, and a result that is never a boolean.
+// variable, an unknown function, a call shape, a receiver known empty or a
+// predicate body its builtin rejects, an operand of a kind its operator refuses, a division or modulo by
+// the constant zero, and a result that is never a boolean.
 //
 // Own invariants only: an inherited invariant was checked when its declaring
 // type completed, and a subtype's members are a superset of its ancestor's.
@@ -630,15 +708,18 @@ func (c *completer) typeExpr(e expr.Expression, sc *staticScope, owner Type, inv
 	case nil:
 		return unknownType
 	case *expr.Literal:
-		// A literal with no value has its own diagnostic, so the checker
-		// judges it by the kind of literal the source wrote and nothing more.
 		if c.isPattern(ex) {
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"a pattern literal stands only on the right of =~ or !~ and as the argument of Match in invariant %q on type %q", inv.Name(), owner.Name())
+			// A pattern literal with no value has its own issue, the one break.
+			if _, noValue := c.noValue[ex]; !noValue && c.patternPosition == 0 {
+				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+					"a pattern literal stands only on the right of =~ or !~ and as the argument of Match in invariant %q on type %q", inv.Name(), owner.Name())
+			}
 			return unknownType
 		}
-		if kind, ok := c.noValue[ex]; ok {
-			return noValueType(kind)
+		// A literal with no value has its own diagnostic, which is the one
+		// break: the literal is of no known kind, so no position judges it.
+		if _, ok := c.noValue[ex]; ok {
+			return unknownType
 		}
 		switch ex.Val.(type) {
 		case []expr.Expression, []string:
@@ -725,9 +806,10 @@ func (c *completer) typeSExpr(sexpr expr.SExpr, sc *staticScope, owner Type, inv
 // parameters bound, as any builtin would bind them, so a well-formed lambda
 // is not also reported as undefined variables.
 func (c *completer) walkCallParts(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) {
-	child := sc
-	bound := false
-	var body expr.Expression
+	var (
+		params []string
+		body   expr.Expression
+	)
 	for i, ch := range children {
 		if args, ok := expr.ArgsLiteral(ch); ok {
 			for _, a := range args {
@@ -735,11 +817,8 @@ func (c *completer) walkCallParts(children []expr.Expression, sc *staticScope, o
 			}
 			continue
 		}
-		if params, ok := expr.ParamsLiteral(ch); ok {
-			for _, p := range params {
-				child = child.child(p, unknownType)
-			}
-			bound = len(params) > 0
+		if p, ok := expr.ParamsLiteral(ch); ok {
+			params = p
 			continue
 		}
 		if i == 0 {
@@ -750,16 +829,30 @@ func (c *completer) walkCallParts(children []expr.Expression, sc *staticScope, o
 			body = ch
 		}
 	}
-	if body != nil {
-		if !bound {
-			child = child.child("0", unknownType)
-		}
-		c.typeExpr(body, child, owner, inv)
+	c.typeStrayBody(params, body, sc, owner, inv)
+}
+
+// typeStrayBody types the body of a call no builtin binds, an unknown
+// function's or one written on a builtin that takes none: its declared
+// parameters, or $0 when it declares none, are of no known kind.
+func (c *completer) typeStrayBody(params []string, body expr.Expression, sc *staticScope, owner Type, inv Invariant) {
+	if body == nil {
+		return
 	}
+	child := sc
+	for _, p := range params {
+		child = child.child(p, unknownType)
+	}
+	if len(params) == 0 {
+		child = child.child("0", unknownType)
+	}
+	c.typeExpr(body, child, owner, inv)
 }
 
 // typeProperty resolves a bare name: a member of the owner, else a lambda
-// variable named without its sigil, as the evaluator's scope resolves it.
+// variable named without its sigil, as the evaluator's scope resolves it. A
+// name neither declares is silent on a type that lost a member to a syntax
+// error, since the lost member may be the one it names.
 func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	// A variable of exactly this name shadows a same-named member, as the
@@ -770,7 +863,7 @@ func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) {
+	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
 		return unknownType
 	}
 	c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
@@ -795,7 +888,8 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 // typeVariable resolves a lambda parameter, a member of the owner, or a
 // numeric variable, in the evaluator's order. self is an ordinary bound
 // variable, so a parameter of that name shadows it by binding order alone. Any
-// other name names nothing the author declared, so it is refused here.
+// other name names nothing the author declared, so it is refused here, save on
+// an owner that lost a member to a syntax error, as in [completer.typeProperty].
 func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	if t, found := sc.lookupVar(name); found {
@@ -804,7 +898,7 @@ func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) {
+	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
 		return unknownType
 	}
 	if isNumericVar(name) {
@@ -832,10 +926,10 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 	recv := c.typeExpr(children[0], sc, owner, inv)
 	name, _ := expr.StringLiteral(children[1])
 
-	switch recv.kind {
-	case kindInstance:
+	switch {
+	case recv.kind == kindInstance:
 		return c.typeInstanceMember(recv, name, owner, inv)
-	case kindList, kindScalar, kindNil:
+	case recv.kind != kindUnknown || recv.viaAssociation:
 		switch {
 		case recv.viaAssociation:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
@@ -850,7 +944,6 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 				"%q is read from a value that has no members in invariant %q on type %q",
 				name, inv.Name(), owner.Name())
 		}
-	case kindUnknown:
 	}
 	return unknownType
 }
@@ -858,20 +951,23 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 // typeInstanceMember resolves name on every type the receiver may be: the
 // member is the join of what each declares, and an alternative that lacks it
 // is the unknown-property error, since the evaluator reads nil there on the
-// input that selects it. A type whose supertype chain has an unresolved link
-// has an incomplete member set, so nothing is claimed; the link's root
-// cause is already reported.
+// input that selects it. A type whose member set is incomplete, since its
+// supertype chain has an unresolved link or it lost a member to a syntax error,
+// is not judged for lacking name, and the member is then unknown; the root
+// cause is already reported. Every other type is judged.
 func (c *completer) typeInstanceMember(recv staticType, name string, owner Type, inv Invariant) staticType {
-	if slices.ContainsFunc(recv.typs, c.hasUnresolvedSupertype) {
-		return unknownType
-	}
 	member := nilType
 	declared := make([]staticType, 0, len(recv.typs))
+	incomplete := false
 	for _, ty := range recv.typs {
 		t, found := c.membersOf(ty)[name]
 		if !found {
 			if c.relationMiscased(owner, ty, name, inv) {
 				return unknownType
+			}
+			if c.hasUnresolvedSupertype(ty) || c.lostAMember(ty) {
+				incomplete = true
+				continue
 			}
 			if len(recv.typs) == 1 {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
@@ -897,17 +993,24 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 			}
 		}
 	}
+	if incomplete {
+		return unknownType
+	}
 	return member
 }
 
-// typeIndexExpr resolves receiver[index]: a list yields its element, a string a
-// string; a number, a boolean, an instance or the nil literal cannot be
-// indexed, and the index is an integer.
+// typeIndexExpr resolves receiver[index]: an element of a list, or nil from a
+// list the check knows is empty, and a string from a string. A number, a
+// boolean, an instance and the nil literal cannot be indexed; the index is an
+// integer.
 func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	recv := c.typeExpr(children[0], sc, owner, inv)
 	c.checkOperand("@", "its index", c.typeExpr(children[1], sc, owner, inv), owner, inv)
 	switch recv.kind {
 	case kindList:
+		if recv.alwaysEmpty() {
+			return nilType
+		}
 		return recv.element()
 	case kindScalar:
 		switch recv.scalar {
@@ -963,7 +1066,10 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 	argTypes := make([]staticType, len(args))
 	for i, a := range args {
 		// A pattern in the position that takes one is read by checkArgs.
-		if kind, _ := spec.ArgAt(i); kind == expr.ArgPattern && c.isPattern(a) {
+		if kind, _ := spec.ArgAt(i); kind == expr.ArgPattern {
+			if !c.isPattern(a) {
+				argTypes[i] = c.typeAtPatternPosition(a, sc, owner, inv)
+			}
 			continue
 		}
 		argTypes[i] = c.typeExpr(a, sc, owner, inv)
@@ -982,12 +1088,13 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		c.checkReceiver(spec, recv, len(args), owner, inv)
 		c.checkArgs(spec, args, argTypes, owner, inv)
 	}
-	// One mistake in the lambda's shape is one diagnostic, and a body the
-	// builtin would never evaluate is not typed.
+	// One mistake in the lambda's shape is one diagnostic. A body the builtin
+	// would never evaluate is still typed, as an unknown function's is.
 	switch {
 	case body != nil && !spec.AcceptBody:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 			"%s does not accept a lambda in invariant %q on type %q", spec.Name, inv.Name(), owner.Name())
+		c.typeStrayBody(params, body, sc, owner, inv)
 		body = nil
 	case body == nil && spec.AcceptBody:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
@@ -1023,6 +1130,10 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		case expr.BindNone:
 		}
 		bodyType = c.typeExpr(body, child, owner, inv)
+		if !admits(spec.Body, bodyType) {
+			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				"%s takes %s as its body, and it is not one in invariant %q on type %q", spec.Name, spec.Body, inv.Name(), owner.Name())
+		}
 	}
 
 	switch spec.Result {
@@ -1048,12 +1159,26 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		case kindUnknown, kindInstance, kindScalar:
 		}
 	case expr.ResultElement:
+		if recv.alwaysEmpty() {
+			return nilType
+		}
 		return recv.element()
 	case expr.ResultBodyList:
+		if recv.alwaysEmpty() {
+			return emptyListType
+		}
 		return listOf(bodyType)
 	case expr.ResultBody:
 		return bodyType
+	case expr.ResultPresentBody:
+		if recv.kind == kindNil {
+			return nilType
+		}
+		return bodyType
 	case expr.ResultFlattened:
+		if recv.alwaysEmpty() {
+			return emptyListType
+		}
 		if recv.kind == kindList {
 			if inner := recv.element(); inner.kind == kindList {
 				return listOf(inner.element())
@@ -1124,10 +1249,14 @@ func scalarRank(t staticType) (int, bool) {
 
 // rankedResult types Min or Max with an argument, each of which yields its
 // receiver or its argument by the total order, which ranks nil lowest. Min
-// yields nil when either is absent, so of two scalars the order separates it
-// is the lower. Max yields the lower when the higher is absent, so it is their
-// join, as it is for a pair the order does not separate.
+// yields nil when either is absent, so it is always nil when either side is,
+// and of two scalars the order separates it is the lower. Max yields the lower
+// when the higher is absent, so it is their join, as it is for a pair the
+// order does not separate.
 func rankedResult(spec expr.BuiltinSpec, recv, arg staticType) staticType {
+	if spec.Name == "Min" && (recv.kind == kindNil || arg.kind == kindNil) {
+		return nilType
+	}
 	recvRank, recvOK := scalarRank(recv)
 	argRank, argOK := scalarRank(arg)
 	if spec.Name != "Min" || !recvOK || !argOK || recvRank == argRank {
@@ -1157,7 +1286,7 @@ func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, arg
 		if !ok {
 			return
 		}
-		if admits(kind, at) || (kind == expr.ArgPattern && c.isPattern(args[i])) {
+		if admits(kind, at) || (kind == expr.ArgPattern && (c.isPattern(args[i]) || c.hasNoValue(args[i]))) {
 			continue
 		}
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
@@ -1194,7 +1323,10 @@ func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs 
 			refuse("a list")
 		}
 	case expr.RecvSeededList:
-		if (!open && !isList) || (isNil && nargs == 0) {
+		switch {
+		case nargs == 0 && recv.alwaysEmpty():
+			refuse("a list that holds an element")
+		case !open && !isList:
 			refuse("a list")
 		}
 	case expr.RecvOrderedList:
@@ -1239,8 +1371,8 @@ func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs 
 		}
 	case expr.RecvListOrArg:
 		switch {
-		case nargs == 0 && isNil:
-			refuse("a list")
+		case nargs == 0 && recv.alwaysEmpty():
+			refuse("a list that holds an element")
 		case open:
 		case nargs == 0 && !isList:
 			refuse("a list")

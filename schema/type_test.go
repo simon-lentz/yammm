@@ -274,7 +274,7 @@ func TestType_Relation_Found(t *testing.T) {
 		"",
 		false,
 		false,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
@@ -308,7 +308,7 @@ func TestType_Associations_Iterator(t *testing.T) {
 		"",
 		false,
 		false,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
@@ -334,7 +334,7 @@ func TestType_Associations(t *testing.T) {
 		"",
 		false,
 		false,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
@@ -356,7 +356,7 @@ func TestType_AllAssociations_Iterator(t *testing.T) {
 		"",
 		false,
 		false,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAllAssociations(typ, []schema.Relation{rel})
@@ -381,7 +381,7 @@ func TestType_AllAssociations(t *testing.T) {
 		"",
 		false,
 		false,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAllAssociations(typ, []schema.Relation{rel})
@@ -403,7 +403,7 @@ func TestType_Compositions_Iterator(t *testing.T) {
 		"",
 		false,
 		true,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeCompositions(typ, []schema.Relation{comp})
@@ -429,7 +429,7 @@ func TestType_Compositions(t *testing.T) {
 		"",
 		false,
 		true,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeCompositions(typ, []schema.Relation{comp})
@@ -451,7 +451,7 @@ func TestType_AllCompositions_Iterator(t *testing.T) {
 		"",
 		false,
 		true,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAllCompositions(typ, []schema.Relation{comp})
@@ -476,7 +476,7 @@ func TestType_AllCompositions(t *testing.T) {
 		"",
 		false,
 		true,
-		"Person",
+		schema.NewTypeID(location.SourceID{}, "Person"),
 		nil,
 	)
 	schema.TestSetTypeAllCompositions(typ, []schema.Relation{comp})

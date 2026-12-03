@@ -92,7 +92,7 @@ func (s *DiagnosticSink) Flush() {
 //
 // Under [FormatJSON] Close writes the command's one document, a clean run
 // included, and the document accounts for every failing exit. A failure that
-// carries a message joins it as [diag.E_COMMAND_FAILED], and Close returns
+// carries a message joins it as [clicode.CommandFailed], and Close returns
 // that failure's bare exit signal, so nothing is printed beside the document.
 // A bare signal whose code the added results do not earn ([ExitForResult])
 // joins it as one E_COMMAND_FAILED that states the signal's reason

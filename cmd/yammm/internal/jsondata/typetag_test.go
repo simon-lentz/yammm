@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -265,7 +266,7 @@ func TestParse_RefusedTagIssueStatesTheReason(t *testing.T) {
 		issue = found
 		break
 	}
-	if issue.Code() != diag.E_INVALID_TYPE_TAG {
+	if issue.Code() != clicode.InvalidTypeTag {
 		t.Fatalf("code %v, want E_INVALID_TYPE_TAG (%s)", issue.Code(), issue.Message())
 	}
 	if want := `invalid type name "person": ` + tagFaultMustStartUpper; issue.Message() != want {

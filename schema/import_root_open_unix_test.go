@@ -143,8 +143,8 @@ func TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal(t *testing.T) 
 
 // TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped holds every refusal of
 // a module root that links to a regular file to one spelling, the caller's:
-// Load refuses it at the start, and LoadSourcesWithEntry at the import that
-// opens it, each naming the link and never its target.
+// Load and LoadSourcesWithEntry each refuse it at the start, naming the link and
+// never its target.
 func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -172,7 +172,7 @@ func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 		"LoadSourcesWithEntry": {func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{entry: []byte(main)}, entry,
 				schema.WithModuleRoot(link), schema.WithWarnings(warn))
-		}, `for import "./dep"`},
+		}, "invalid module root"},
 	}
 	for name, row := range loads {
 		t.Run(name, func(t *testing.T) {

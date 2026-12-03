@@ -146,12 +146,12 @@ func (f *fixture) mutant(id, file, search, replace, pkgs string) string {
 // environment keeps a run's go commands inside the fixture and off the
 // network, whatever the enclosing run sets.
 func (f *fixture) environment() []string {
-	dropped := []string{"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOWORK", "GODEBUG", limitVar, benchLimitVar}
+	dropped := []string{"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOWORK", "GODEBUG", floorVar, benchLimitVar}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(dropped, func(d string) bool { return strings.EqualFold(d, name) })
 	})
-	return append(append(env, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", limitVar+"=120s"), f.env...)
+	return append(append(env, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", floorVar+"=120s"), f.env...)
 }
 
 // args returns a run's arguments: the fixture's checkout and mutants, a new

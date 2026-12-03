@@ -18,7 +18,6 @@ func TestCode_String(t *testing.T) {
 		{E_IMPORT_CYCLE, "E_IMPORT_CYCLE"},
 		{E_TYPE_MISMATCH, "E_TYPE_MISMATCH"},
 		{E_DUPLICATE_PK, "E_DUPLICATE_PK"},
-		{E_DATA_PARSE, "E_DATA_PARSE"},
 	}
 
 	for _, tt := range tests {

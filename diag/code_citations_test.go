@@ -6,8 +6,11 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/doclint"
 
-	// Each Neo4j package registers its own codes with diag when it is imported.
 	"github.com/simon-lentz/yammm/internal/raceskip"
+
+	// The command's package and each Neo4j package register their own codes
+	// with diag when imported.
+	_ "github.com/simon-lentz/yammm/internal/clicode"
 	_ "github.com/simon-lentz/yammm/neo4j"
 	_ "github.com/simon-lentz/yammm/schema/cypher"
 )

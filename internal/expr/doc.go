@@ -29,13 +29,15 @@
 //
 // [BuiltinSpec] describes each pipeline builtin the language defines: its
 // receiver and argument kinds, its argument and parameter arity, whether it takes
-// a body, and how it types its result and lambda parameters. [LookupBuiltin]
-// exposes the catalogue. The evaluator enforces the arity and body fields from
-// this table and panics at start on a builtin the table lacks. The schema layer's
+// a body and the kind the body yields, and how it types its result and lambda
+// parameters. [LookupBuiltin]
+// exposes the catalogue. The evaluator enforces the arity fields and AcceptBody
+// from this table and panics at start on a builtin the table lacks. The schema layer's
 // static checker follows types through pipelines with the other fields, and
 // judges an operator's operands by the same [ArgKind]. Each
-// builtin's implementation checks its own kinds and computes its own result, so
-// nothing ties those fields to the evaluator.
+// builtin's implementation checks its own kinds, a predicate's body among them,
+// and computes its own result, so nothing ties those fields to the evaluator
+// beyond the kind a message names.
 //
 // # Helper Functions
 //

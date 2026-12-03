@@ -8,8 +8,10 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 
-	// Blank imports register the Neo4j packages' diagnostic codes so AllCodes()
-	// includes them. This is a test file, so the coupling is acceptable.
+	// Blank imports register the command's and the Neo4j packages' diagnostic
+	// codes so AllCodes() includes them. This is a test file, so the coupling is
+	// acceptable.
+	_ "github.com/simon-lentz/yammm/internal/clicode"
 	_ "github.com/simon-lentz/yammm/neo4j"
 	_ "github.com/simon-lentz/yammm/schema/cypher"
 )

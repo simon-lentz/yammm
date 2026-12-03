@@ -232,10 +232,10 @@ func TestResultError_AFatalAloneRendersAsAFailure(t *testing.T) {
 func TestResultErrorIs_ReadsAHandBuiltResultByItsFailures(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_PATH_EXTENSION, "w").Build())
+	c.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
 	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e").Build())
 	err := error(&diag.ResultError{Result: c.Result()})
-	if errors.Is(err, diag.W_SNAPSHOT_PATH_EXTENSION) {
+	if errors.Is(err, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED) {
 		t.Error("errors.Is reads a warning's code as a failure")
 	}
 	if !errors.Is(err, diag.E_SYNTAX) {

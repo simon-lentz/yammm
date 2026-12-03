@@ -50,7 +50,7 @@ func TestSeal_SecondCallPanics(t *testing.T) {
 	t.Parallel()
 
 	rel := schema.TestNewRelation(schema.RelationAssociation, "R", "r", schema.TypeRef{}, schema.TypeID{},
-		location.Span{}, "", false, false, "Owner", nil)
+		location.Span{}, "", false, false, schema.NewTypeID(location.SourceID{}, "Owner"), nil)
 	schema.TestSealRelation(rel)
 	yammmtest.AssertPanics(t, func() { schema.TestSealRelation(rel) })
 

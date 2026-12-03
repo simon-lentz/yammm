@@ -14,6 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -172,7 +173,7 @@ func BuildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc Val
 		dv = documentVerdict(s, g, base != nil, doc, added)
 		check = dv.explain(check)
 	}
-	if read.HasCode(diag.E_DATA_PARSE) {
+	if read.HasCode(clicode.DataParse) {
 		check = withoutMissingTargets(check)
 	}
 	for _, valid := range valids {

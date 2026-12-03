@@ -20,6 +20,7 @@ type model struct {
 	DataTypes     []*dataTypeDecl
 	Documentation string
 	Span          location.Span
+	Lost          []parse.LostDecl // the declarations that did not parse after their name
 }
 
 // importDecl represents an import statement in a schema file.
@@ -96,7 +97,7 @@ type typeDecl struct {
 	Annotations   []*annotationDecl // Type-level @@name(args) members
 	IsPart        bool
 	IsAbstract    bool
-	LostMember    bool // a member of the body did not parse
+	LostMember    bool // the body may lack a member its author wrote
 	Documentation string
 	Span          location.Span // Span of the entire type declaration
 }
@@ -107,6 +108,9 @@ type dataTypeDecl struct {
 	Constraint    Constraint // Typed constraint (not []string)
 	Documentation string
 	Span          location.Span
+	// Reference is the span of the datatype name the constraint reads, itself
+	// or as a List element, when it reads one.
+	Reference location.Span
 }
 
 // propertyDecl mirrors the parsed property syntax before semantic validation.
@@ -159,9 +163,10 @@ type annotationDecl struct {
 	Span          location.Span
 
 	// DetachedFromLine is the source line of the property this annotation was
-	// parsed as trailing, set only when the annotation begins a line — the
-	// shape where what the author wrote and what the grammar binds can
-	// disagree. Zero for any other annotation and for every type-level one.
+	// parsed as trailing, set when the annotation or an earlier one of the
+	// property begins a line — the shape where what the author wrote and what
+	// the grammar binds can disagree. Zero for any other annotation and for
+	// every type-level one.
 	DetachedFromLine int
 }
 

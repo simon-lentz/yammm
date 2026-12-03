@@ -86,6 +86,9 @@ func completeModel(
 		unresolvedSupertypeMemo: make(map[Type]bool),
 		diagnosedAnnotations:    make(map[Annotation]bool),
 		conflictedProperties:    make(map[Property]bool),
+		failedProperties:        make(map[propertyKey][]Property),
+		failedRelations:         make(map[relationKey][]Relation),
+		dataTypeReferences:      make(map[DataType]location.Span),
 	}
 
 	return c.complete()
@@ -139,10 +142,12 @@ type completer struct {
 	// declared holds the first declaration of each name. A schema's types and
 	// datatypes share one namespace.
 	declared map[string]declaration
-	// displaced holds each name with a declaration refused because the name's
-	// first declaration is of the other kind. A reference that reads the
-	// refused kind is silent: the duplicate is its root cause.
-	displaced map[string]bool
+	// invalidNames holds each name the source declares that names no type or
+	// datatype: one whose declaration is refused because the name's first
+	// declaration is of the other kind, and one whose declaration the parser
+	// lost after its name. A reference that finds no declaration of it is
+	// silent, since the refused declaration's issue is its root cause.
+	invalidNames map[string]bool
 
 	// unresolvedSupertypeMemo caches [completer.hasUnresolvedSupertype] per type:
 	// the inheritance graph and resolution state are fixed across the phases that
@@ -154,6 +159,10 @@ type completer struct {
 	// keyed as an invariant expression writes them.
 	staticMembers map[Type]staticMembers
 	invariantSeen map[string]bool // diagnostics already reported for the invariant being typed
+	// patternPosition counts the operands being typed where a pattern literal
+	// goes and something else stands: that position's issue is the one break,
+	// so a pattern literal inside the operand draws none of its own.
+	patternPosition int
 	// noValue maps each literal that stands in for one with no value, in any
 	// invariant this completion converts, to the kind of literal the source
 	// wrote. Only a load that is refused holds one.
@@ -174,9 +183,20 @@ type completer struct {
 	// report. The shadow warning does not advise editing such a declaration.
 	conflictedProperties map[Property]bool
 
+	// failedProperties and failedRelations hold, for each type and member the
+	// merge found a conflict on, the definitions it judged, so a descendant
+	// that reaches no other draws nothing: the conflict is reported where it
+	// forms.
+	failedProperties map[propertyKey][]Property
+	failedRelations  map[relationKey][]Relation
+
 	// dtStates holds each datatype's resolution state, for
 	// [completer.resolveDataType].
 	dtStates map[DataType]dtState
+
+	// dataTypeReferences holds the span of the datatype name each local
+	// datatype's constraint reads, for [completer.reportDataTypeCycle].
+	dataTypeReferences map[DataType]location.Span
 }
 
 func (c *completer) complete() Schema {
@@ -293,17 +313,19 @@ func (c *completer) sealOwnDeclarations() {
 // declaration is a name's first declaration in a schema.
 type declaration struct {
 	kind  string // "type" or "datatype", as a message writes it
-	index int    // its place in the model's Types or DataTypes
+	index int    // its place in the model's Types or DataTypes, or -1-i for Lost[i]
 	span  location.Span
 }
 
 // indexDeclarations records the first declaration of each type and datatype
-// name: the earliest in the source, whatever its kind. Of two declarations at
-// one span, which only a model built by hand holds, the first is the one
-// visited first: a type before a datatype, then the model's order.
+// name: the earliest in the source, whatever its kind, a declaration that did
+// not parse included. Of two declarations at one span, which only a model built
+// by hand holds, the first is the one visited first: a type before a datatype,
+// then the model's order. A declaration that did not parse and is not its
+// name's first is reported here, since no later phase visits it.
 func (c *completer) indexDeclarations() {
 	c.declared = make(map[string]declaration, len(c.model.Types)+len(c.model.DataTypes))
-	c.displaced = make(map[string]bool)
+	c.invalidNames = make(map[string]bool)
 	declare := func(kind, name string, index int, span location.Span) {
 		if first, ok := c.declared[name]; ok && first.span.Compare(span) <= 0 {
 			return
@@ -320,11 +342,29 @@ func (c *completer) indexDeclarations() {
 			declare("datatype", dd.Name, i, dd.Span)
 		}
 	}
+	for i, ld := range c.model.Lost {
+		declare(lostKind(ld), ld.Name, -1-i, ld.Span)
+	}
+	for i, ld := range c.model.Lost {
+		// A name a lost declaration declares first resolves to nothing, so a
+		// reference to it defers to the E_SYNTAX; a later one leaves the
+		// name to its first declaration.
+		if !c.redeclared(lostKind(ld), ld.Name, -1-i, ld.Span) {
+			c.invalidNames[ld.Name] = true
+		}
+	}
+}
+
+func lostKind(ld parse.LostDecl) string {
+	if ld.DataType {
+		return "datatype"
+	}
+	return "type"
 }
 
 // redeclared reports whether the declaration of name at index of its kind's
 // list is not the name's first one. It reports a later one as a duplicate, and
-// records the name as displaced when the first is of the other kind.
+// records the name as invalid when the first is of the other kind.
 func (c *completer) redeclared(kind, name string, index int, span location.Span) bool {
 	first := c.declared[name]
 	if first.kind == kind && first.index == index {
@@ -338,7 +378,7 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	}
 	c.errorfRelated(span, diag.E_DUPLICATE_TYPE, related,
 		"%s %q is defined multiple times; the name is first defined as a %s", kind, name, first.kind)
-	c.displaced[name] = true
+	c.invalidNames[name] = true
 	return true
 }
 
@@ -426,6 +466,7 @@ func (c *completer) indexDataTypes() {
 		)
 
 		c.dataIndex[dd.Name] = dt
+		c.dataTypeReferences[dt] = dd.Reference
 		dataTypes = append(dataTypes, dt)
 	}
 
@@ -520,7 +561,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 		}
 		seen[pd.Name] = pd
 
-		scope := typeScope(newTypeRef("", ownerType, pd.Span))
+		scope := typeScope(TypeID{schemaPath: c.sourceID, name: ownerType})
 		p := newProperty(
 			pd.Name,
 			pd.Span,
@@ -538,35 +579,38 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 	return props
 }
 
-// convertRelations converts relationDecl to Relation, splitting by kind.
-// Detects duplicate relation declarations within the same type.
+// convertRelations converts relationDecl to Relation, splitting by kind. A
+// type declares one relation per field, of either kind, as go/types keeps the
+// first of two declarations of one name: a later relation of a field is
+// E_DUPLICATE_RELATION and is not a member. A relation name is UPPER_SNAKE, so of
+// two spellings of a field, the one that is not also drew E_INVALID_NAME.
 func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (assocs, comps []Relation) {
-	seen := make(map[string]*relationDecl) // Track first occurrence by raw name
+	seen := make(map[string]*relationDecl) // the first relation of each field
 
 	for _, rd := range decls {
 		if rd == nil {
 			continue
 		}
 
-		// Check for duplicate relation within same type (by raw name)
-		if existing, ok := seen[rd.Name]; ok {
-			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_RELATION,
-				fmt.Sprintf("relation %q is defined multiple times in type %q", rd.Name, ownerType)).
-				WithSpan(rd.Span).
+		fieldName := strings.ToLower(rd.Name)
+		if existing, ok := seen[fieldName]; ok {
+			msg := fmt.Sprintf("relation %q is defined multiple times in type %q", rd.Name, ownerType)
+			if existing.Name != rd.Name {
+				msg += fmt.Sprintf(" (first as %q)", existing.Name)
+			}
+			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
 				WithRelated(diag.RelatedInfo{
 					Span:    existing.Span,
 					Message: "first defined here",
 				}).Build())
-			continue // Skip duplicate
+			continue
 		}
-		seen[rd.Name] = rd
+		seen[fieldName] = rd
 
 		var target TypeRef
 		if rd.Target != nil {
 			target = newTypeRef(rd.Target.Qualifier, rd.Target.Name, rd.Target.Span)
 		}
-
-		fieldName := strings.ToLower(rd.Name)
 
 		// Convert edge properties (associations only). A name declared twice
 		// is one error, as it is for a node property.
@@ -621,7 +665,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			rd.Documentation,
 			rd.Optional,
 			rd.Many,
-			ownerType,
+			TypeID{schemaPath: c.sourceID, name: ownerType},
 			props,
 		)
 
@@ -717,7 +761,7 @@ func convertAnnotations(decls []*annotationDecl) []Annotation {
 // reference graph, each once, so a datatype is complete before any reference
 // copies its constraint, whatever the declaration order. A reference cycle
 // runs through List elements alone, since no door admits a datatype declared as
-// another, and is reported at every datatype on it. A datatype or a property
+// another, and is one issue at its first-declared member. A datatype or a property
 // whose List nests past the parser's bound through the datatypes it names is
 // refused as one the source writes out is.
 func (c *completer) resolveAliasConstraints() {
@@ -753,8 +797,8 @@ const (
 
 // resolveDataType resolves dt's constraint once, after that of each datatype
 // the chain from dt names, and nests no call per link. A chain that returns to
-// one of its datatypes is a cycle: each datatype from that one on is reported
-// and fails, and a datatype that fails keeps its declared constraint.
+// one of its datatypes is a cycle: each datatype on it fails, and a datatype
+// that fails keeps its declared constraint.
 func (c *completer) resolveDataType(dt DataType) {
 	var chain []DataType
 walk:
@@ -764,11 +808,11 @@ walk:
 			c.dtStates[next] = dtResolving
 			chain = append(chain, next)
 		case dtResolving:
-			for _, member := range chain[slices.Index(chain, next):] {
-				c.errorf(member.Span(), diag.E_INVALID_CONSTRAINT,
-					"datatype %q forms a cycle", member.Name())
+			cycle := chain[slices.Index(chain, next):]
+			for _, member := range cycle {
 				c.dtStates[member] = dtFailed
 			}
+			c.reportDataTypeCycle(cycle)
 			break walk
 		case dtResolved, dtFailed, dtTooDeep:
 			break walk
@@ -789,6 +833,33 @@ walk:
 			c.dtStates[member] = dtResolved
 		}
 	}
+}
+
+// reportDataTypeCycle reports cycle, the datatypes in the order each names the
+// next, once, at its first-declared member: one cycle is one mistake, and an
+// issue per member would let a long cycle meet the issue limit. The message
+// names the cycle from that member, and each member's reference to the next is
+// related information, as each extends reference of an inheritance cycle is.
+func (c *completer) reportDataTypeCycle(cycle []DataType) {
+	first := 0
+	for i, member := range cycle {
+		if member.Span().Compare(cycle[first].Span()) < 0 {
+			first = i
+		}
+	}
+	ordered := append(slices.Clone(cycle[first:]), cycle[:first]...)
+	names := make([]string, 0, len(ordered)+1)
+	related := make([]diag.RelatedInfo, 0, len(ordered))
+	for i, member := range ordered {
+		names = append(names, member.Name())
+		related = append(related, diag.RelatedInfo{
+			Span:    c.dataTypeReferences[member],
+			Message: fmt.Sprintf("%s names %s", member.Name(), ordered[(i+1)%len(ordered)].Name()),
+		})
+	}
+	names = append(names, ordered[0].Name())
+	c.errorfRelated(ordered[0].Span(), diag.E_INVALID_CONSTRAINT, related,
+		"datatype %q forms a cycle: %s", ordered[0].Name(), strings.Join(names, " -> "))
 }
 
 // namedDataType returns the local datatype that dt's constraint names under
@@ -854,25 +925,15 @@ func (c *completer) resolveConstraint(con Constraint, span location.Span) (Const
 		if !ok {
 			return con, false
 		}
-		minLen, hasMin := x.MinLen()
-		maxLen, hasMax := x.MaxLen()
-		switch {
-		case hasMin && hasMax:
-			return listLenBetween(elem, minLen, maxLen), true
-		case hasMin:
-			return listMinLen(elem, minLen), true
-		case hasMax:
-			return listMaxLen(elem, maxLen), true
-		default:
-			return newListConstraint(elem), true
-		}
+		x.element = held(elem)
+		return x, true
 	}
 	return con, true
 }
 
 // resolveReference resolves one datatype name to an alias carrying the
 // datatype's resolved constraint. An unknown name is E_UNKNOWN_TYPE at the
-// reference, and a declared-but-failed import and a displaced name defer. A
+// reference, and a declared-but-failed import and an invalid name defer. A
 // local datatype that failed was reported by its own resolution; the reference
 // carries the constraint it declares, so a later phase still judges its shape
 // (a List datatype is refused on an edge whether or not its element resolved).
@@ -881,7 +942,7 @@ func (c *completer) resolveReference(dataTypeName string, span location.Span) (C
 	if qualifier == "" {
 		dt, found := c.dataIndex[name]
 		if !found {
-			if c.displaced[name] {
+			if c.invalidNames[name] {
 				return nil, false
 			}
 			c.errorf(span, diag.E_UNKNOWN_TYPE,
@@ -947,26 +1008,24 @@ func (c *completer) classifyQualifier(qualifier string) (aliasResolution, locati
 
 // referenceDeferred reports whether a type reference's failure to resolve stays
 // silent, its root cause being already reported: a local name that is
-// displaced, or a qualifier that names a declared-but-failed import. An
+// invalid, or a qualifier that names a declared-but-failed import. An
 // undeclared qualifier is unknown. A caller asks only once the reference has
-// failed to resolve, so a displaced name's refused declaration is the type.
+// failed to resolve, so an invalid name's refused declaration is the type.
 func (c *completer) referenceDeferred(ref TypeRef) bool {
 	if ref.Qualifier() == "" {
-		return c.displaced[ref.Name()]
+		return c.invalidNames[ref.Name()]
 	}
 	state, _ := c.classifyQualifier(ref.Qualifier())
 	return state == aliasDeferred
 }
 
-// constraintKindUnknown reports whether a constraint's kind is not known: the schema
-// parser could not build the type (a nil constraint, such as a Vector dimension
-// it refused), or the constraint bottoms out in an alias that did not resolve
-// (an undeclared name, a deferred import, a displaced name). The cause of each
-// is already reported, so a rule that judges a property by its kind, as the
-// primary-key and annotation-target rules do, defers rather than stack a second
-// issue on it. A List is known whatever its element resolves to, since no such
-// rule reads the element; one whose element the parser could not build, such as
-// List<Vector[0]>, is nil.
+// constraintKindUnknown reports whether a constraint's kind is not known: it is
+// nil, or it bottoms out in an alias that did not resolve (an undeclared name,
+// a deferred import, an invalid name). The cause of each is already reported,
+// so a rule that judges a property by its kind, as the primary-key and
+// annotation-target rules do, defers rather than stack a second issue on it. A
+// List is known whatever its element resolves to, since no such rule reads the
+// element. A constraint whose argument the parser refused keeps its kind.
 //
 // It couples to [completer.resolveAliasConstraints] leaving an unresolved
 // terminal as an [AliasConstraint]: a placeholder there would turn this false.
@@ -1167,7 +1226,7 @@ func hasDeclaredPrimary(t Type) bool {
 
 // hasUnresolvedSupertype reports whether t, or any type in its declared-inheritance
 // closure, names an `extends` supertype that does not resolve at this point in
-// completion — a deferred cross-schema reference, a displaced name, or an unknown
+// completion — a deferred cross-schema reference, an invalid name, or an unknown
 // type already reported elsewhere. The walk is transitive, not just over t's
 // direct supertypes: a primary key may be inherited through a local parent that itself
 // extends an unresolved root, so the presence check must skip the whole chain, not only

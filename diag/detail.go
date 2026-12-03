@@ -75,10 +75,6 @@ const (
 	// it. [DetailKeyImportPath] names an import path and is not this key.
 	DetailKeyFilePath = "file_path"
 
-	// DetailKeyExitCode is the process exit code a command failure carries.
-	// Used with E_COMMAND_FAILED.
-	DetailKeyExitCode = "exit_code"
-
 	// DetailKeyAlias is the alias an import declares, absent for a path that
 	// names no file and has no as clause. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
 	// E_UPSTREAM_FAIL, E_LOAD_SOURCE_TOO_LARGE and E_LOAD_IO_FAILURE raised at an

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,20 +23,29 @@ const (
 	superviseLimitVar = "YAMMM_MUTANTS_LIMIT"  // how long the test binary may run
 )
 
+// limitsName names the optional file, in the record directory, of limits by
+// the directory a binary runs in. A directory it does not name takes
+// superviseLimitVar's limit, and a fresh record directory, as scripts/test.sh
+// makes, holds none.
+const limitsName = "limits"
+
 // A record is what the runner saw of one test binary: facts no output of the
 // binary can change.
 type record struct {
-	Dir        string // the binary's working directory, its package's
-	StartError string // why the binary did not start; empty when it did
-	Exit       int    // the binary's own exit status; not 0 when a signal ended it
-	TimedOut   bool   // the runner stopped the binary at the limit
-	OutputOpen bool   // the binary's output stayed open past outputWait after it exited
+	Dir        string        // the binary's working directory, its package's
+	StartError string        // why the binary did not start; empty when it did
+	Exit       int           // the binary's own exit status; not 0 when a signal ended it
+	TimedOut   bool          // the runner stopped the binary at the limit
+	OutputOpen bool          // the binary's output stayed open past outputWait after it exited
+	Elapsed    time.Duration // from the binary's start to its exit, or to its stop at the limit
+	Limit      time.Duration // the limit the runner held the binary to
 }
 
 // supervise runs the test binary args name, as go test's -exec runner. It
 // stops a binary that reaches the limit, records what happened, and exits with
 // the binary's status, so go test reports the package as it would without it;
-// a binary it stopped fails, whatever its status.
+// a binary it stopped fails, whatever its status. The limit is the one the
+// limits file names for the binary's directory, or superviseLimitVar's.
 // Under -bench go test waits for a binary's output with no bound, so for a
 // benchmark run the runner bounds that wait itself and fails a binary whose
 // output stays open, as go test fails a test binary's.
@@ -50,6 +61,15 @@ func supervise(args, environ []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "mutants: %v\n", err)
 		return 2
 	}
+	limits, err := readLimits(filepath.Join(dir, limitsName))
+	if err != nil {
+		fmt.Fprintf(stderr, "mutants: %v\n", err)
+		return 2
+	}
+	if own, ok := limits[rec.Dir]; ok {
+		allowed = own
+	}
+	rec.Limit = allowed
 	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec,noctx // the test binary go test built; the limit below stops it
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
@@ -63,6 +83,7 @@ func supervise(args, environ []string, stderr io.Writer) int {
 			return 2
 		}
 	}
+	began := time.Now()
 	err = cmd.Start()
 	if out != nil {
 		out.started()
@@ -71,7 +92,7 @@ func supervise(args, environ []string, stderr io.Writer) int {
 		rec.StartError = err.Error()
 		fmt.Fprintf(stderr, "mutants: %v\n", err)
 	} else {
-		rec.Exit, rec.TimedOut = waitWithin(cmd, allowed)
+		rec.Exit, rec.TimedOut, rec.Elapsed = waitWithin(cmd, allowed, began)
 	}
 	if out != nil && rec.StartError == "" {
 		if wait := outputWait(allowed); !out.closedWithin(wait) {
@@ -156,15 +177,17 @@ func (r *relayed) closedWithin(wait time.Duration) bool {
 
 // waitWithin waits for cmd, and stops it when it has run for allowed: it asks
 // for the stacks, or kills it on a host with no such request, then kills what
-// has not exited stopGrace later.
-func waitWithin(cmd *exec.Cmd, allowed time.Duration) (exit int, timedOut bool) {
+// has not exited stopGrace later. elapsed runs from began to the exit, or to
+// the stop.
+func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int, timedOut bool, elapsed time.Duration) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var err error
 	select {
 	case err = <-done:
+		elapsed = time.Since(began)
 	case <-time.After(allowed):
-		timedOut = true
+		timedOut, elapsed = true, time.Since(began)
 		// A kill fails only for a process that has exited, which done then says.
 		if dumpStacks(cmd.Process) != nil {
 			_ = cmd.Process.Kill() //nolint:errcheck // see above
@@ -178,13 +201,49 @@ func waitWithin(cmd *exec.Cmd, allowed time.Duration) (exit int, timedOut bool) 
 	}
 	switch exitErr, ok := errors.AsType[*exec.ExitError](err); {
 	case err == nil:
-		return 0, timedOut
+		return 0, timedOut, elapsed
 	case ok && exitErr.ExitCode() > 0:
-		return exitErr.ExitCode(), timedOut
+		return exitErr.ExitCode(), timedOut, elapsed
 	default:
 		// A signal ended it, or its status could not be read.
-		return 1, timedOut
+		return 1, timedOut, elapsed
 	}
+}
+
+// writeLimits writes a record directory's limits file: each test binary's
+// limit by the directory it runs in.
+func writeLimits(file string, limits map[string]time.Duration) error {
+	content, err := json.Marshal(limits) //nolint:errchkjson // a map of strings to integers always encodes
+	if err != nil {
+		return fmt.Errorf("the runners' limits: %w", err)
+	}
+	if err := os.WriteFile(file, content, 0o600); err != nil {
+		return fmt.Errorf("the runners' limits: %w", err)
+	}
+	return nil
+}
+
+// readLimits reads a file writeLimits wrote, and returns no limits when there
+// is no file. A limit below a millisecond is refused: it stops every binary before
+// its first test. A refusal names the first such directory in order.
+func readLimits(file string) (map[string]time.Duration, error) {
+	content, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]time.Duration{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the runners' limits: %w", err)
+	}
+	var limits map[string]time.Duration
+	if err := json.Unmarshal(content, &limits); err != nil {
+		return nil, fmt.Errorf("the runners' limits: %s: %w", file, err)
+	}
+	for _, dir := range slices.Sorted(maps.Keys(limits)) {
+		if limits[dir] < time.Millisecond {
+			return nil, fmt.Errorf("the runners' limits: %s gives %s the limit %v", file, dir, limits[dir])
+		}
+	}
+	return limits, nil
 }
 
 // writeRecord writes rec under a name of this process's own, whole or not at all.

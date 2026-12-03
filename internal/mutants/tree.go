@@ -485,6 +485,24 @@ func (t *tree) unlike(now map[string]entry) error {
 	return nil
 }
 
+// differsFrom returns the first path, in order, that t and o do not hold
+// alike: a file or link by its mode and sum, a directory by its mode.
+func (t *tree) differsFrom(o *tree) (string, bool) {
+	names := slices.Concat(slices.Collect(maps.Keys(t.files)), slices.Collect(maps.Keys(o.files)),
+		slices.Collect(maps.Keys(t.dirs)), slices.Collect(maps.Keys(o.dirs)))
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		file, held := t.files[name]
+		otherFile, otherHeld := o.files[name]
+		dir, isDir := t.dirs[name]
+		otherDir, otherIsDir := o.dirs[name]
+		if held != otherHeld || file != otherFile || isDir != otherIsDir || dir != otherDir {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 // checkoutHolds reports whether the checkout's name is still the kind of entry
 // want is, with want's bytes, or link target, as read reads them, and a file's
 // permission bits, which copyIn copies. A link's mode is not compared: it is

@@ -22,7 +22,7 @@ func TestIndexDiff_ACompositeMatchesInItsDeclaredOrder(t *testing.T) {
 func TestConstraintDiff_TheExactPhasePairsTheDeclaredOrder(t *testing.T) {
 	t.Parallel()
 
-	desired := []cypher.Constraint{{Name: "want", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"b", "a"}}}
+	desired := []cypher.Constraint{{Name: "want", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"b", "a"}}}
 	actual := []RemoteConstraint{rc("r1", "test__Entity", "a", "b"), rc("r2", "test__Entity", "b", "a")}
 	got := diff(cypher.Config{}, desired, nil, actual, nil, testOwned()).Constraints
 	if len(got.Match) != 1 || got.Match[0].Actual.Name != "r2" {
@@ -34,7 +34,7 @@ func TestConstraintDiff_TheExactPhasePairsTheDeclaredOrder(t *testing.T) {
 func TestConstraintDiff_ANameDriftNamesBothKinds(t *testing.T) {
 	t.Parallel()
 
-	desired := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}}}
+	desired := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}}}
 	actual := []RemoteConstraint{{Name: "x", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"}}}
 	got := diff(cypher.Config{}, desired, nil, actual, nil, testOwned()).Constraints
 	if len(got.Drift) != 1 || !strings.Contains(got.Drift[0].Reason, "schema UNIQUENESS(id), database NODE_PROPERTY_EXISTENCE(id)") {
@@ -47,7 +47,7 @@ func TestConstraintDiff_ANameDriftNamesBothKinds(t *testing.T) {
 func TestDiff_ANameDriftRendersBothShapesAlike(t *testing.T) {
 	t.Parallel()
 
-	desiredC := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"a", "b"}}}
+	desiredC := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"a", "b"}}}
 	actualC := []RemoteConstraint{rc("x", "test__Entity", "c", "a")}
 	desiredI := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"a", "b"}}}
 	actualI := []RemoteIndex{{Name: "i", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"c", "a"}}}
@@ -88,7 +88,7 @@ func TestIndexDiff_ALowerCaseBackingIndexServes(t *testing.T) {
 	t.Parallel()
 
 	desired := []cypher.Index{{Name: "want_idx", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"a", "b"}}}
-	keep := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"a", "b"}}}
+	keep := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"a", "b"}}}
 	constraints := []RemoteConstraint{rc("k", "test__Entity", "a", "b")}
 	indexes := []RemoteIndex{{Name: "k", Type: "range", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"a", "b"}, OwningConstraint: "k"}}
 	wantCounts(t, diff(cypher.Config{}, keep, desired, constraints, indexes, testOwned()).Indexes, 1, 0, 0, 0, 0)

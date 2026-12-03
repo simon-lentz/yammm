@@ -107,7 +107,8 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 // would otherwise fail the load. That is what "explicit wins" means: a caller
 // can always override a marker it did not put there. [Load] refuses a root that
 // is not a directory it can open with a Fatal E_LOAD_IO_FAILURE, whether or not
-// the schema imports anything. Any other load opens its root at the first import
+// the schema imports anything, and [LoadSourcesWithEntry] refuses one that is a
+// file or lies under one before it reads a source. Any other load opens its root at the first import
 // that needs it, and a root that is on disk and cannot be opened is one Fatal
 // E_LOAD_IO_FAILURE at that import, whatever the root's origin. The yammm-lsp
 // server alone opens a configured root before it reads any source.

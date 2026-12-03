@@ -25,7 +25,7 @@ func asRemote(desired []cypher.Constraint) []RemoteConstraint {
 	for _, d := range desired {
 		out = append(out, RemoteConstraint{
 			Name: d.Name, Type: d.Kind.String(), EntityType: "NODE",
-			LabelsOrTypes: []string{d.Label}, Properties: d.Properties, PropertyType: d.TypeExpr,
+			LabelsOrTypes: []string{d.LabelOrType}, Properties: d.Properties, PropertyType: d.TypeExpr,
 		})
 	}
 	return out
@@ -96,7 +96,7 @@ func TestDiff_AGenerationFailureKeepsTheRemoteRowsFailures(t *testing.T) {
 	s := loadInline(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tnested List<List<String>>\n}\n")
 	c := cypher.Config{TypeConstraints: cypher.NoProperties}
 	plan, result := diagtest.Capture(t, func(warn func(diag.Issue)) (Plan, error) {
-		return Diff(c, s, []RemoteConstraint{{Type: "UNIQUENESS"}}, nil, WithWarnings(warn))
+		return Diff(c, s, []RemoteConstraint{{Type: "UNIQUENESS", EntityType: "NODE"}}, nil, WithWarnings(warn))
 	})
 	if !reflect.DeepEqual(plan, Plan{}) {
 		t.Errorf("plan = %+v, want the zero Plan", plan)

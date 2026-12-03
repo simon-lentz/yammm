@@ -177,10 +177,10 @@ abstract type M4 { x Integer[70,80] }
 	}
 }
 
-// TestInheritance_EachTypeAConflictReachesReportsIt pins that a type below a
-// conflicting one, which does not declare the property, reports the conflict
-// too: its own rule reads the same definitions.
-func TestInheritance_EachTypeAConflictReachesReportsIt(t *testing.T) {
+// TestInheritance_AConflictIsReportedWhereItForms pins that a type below a
+// conflicting one, which does not declare the property and reaches no other
+// definition of it, does not report the conflict again.
+func TestInheritance_AConflictIsReportedWhereItForms(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "s"
 abstract type M1 { x String }
@@ -188,7 +188,7 @@ abstract type M2 { x Integer }
 abstract type C extends M1, M2 { c String }
 type D extends C { id String primary }
 `)
-	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 2})
+	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 }
 
 // TestInheritance_AnUnknownDefinitionAnswersAlikeInEveryOrder pins that a

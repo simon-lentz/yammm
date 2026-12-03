@@ -165,9 +165,9 @@ func TestEvaluator_LogicalErrors(t *testing.T) {
 		e       expr.Expression
 		wantErr string
 	}{
-		{"and_first_eval_error", sx("&&", sx("!", lit(int64(1))), lit(true)), "! expects boolean"},
-		{"or_first_eval_error", sx("||", sx("!", lit(int64(1))), lit(false)), "! expects boolean"},
-		{"and_first_unbound", sx("&&", sx("$", lit("undefined")), lit(true)), "expected boolean in &&, got <nil>"},
+		{"and_first_eval_error", sx("&&", sx("!", lit(int64(1))), lit(true)), "! takes a boolean as its operand, and it is an integer"},
+		{"or_first_eval_error", sx("||", sx("!", lit(int64(1))), lit(false)), "! takes a boolean as its operand, and it is an integer"},
+		{"and_first_unbound", sx("&&", sx("$", lit("undefined")), lit(true)), "&& takes a boolean as its left operand, and it is nil"},
 		{"not_nil", sx("!", lit(nil)), "boolean"},
 	}
 
@@ -204,7 +204,7 @@ func TestEvaluator_TernaryErrors(t *testing.T) {
 	})
 
 	t.Run("condition_eval_error", func(t *testing.T) {
-		evalErr(t, sx("?", sx("!", lit(int64(1))), lit("yes"), lit("no")), "! expects boolean")
+		evalErr(t, sx("?", sx("!", lit(int64(1))), lit("yes"), lit("no")), "! takes a boolean as its operand, and it is an integer")
 	})
 
 	t.Run("nil_condition", func(t *testing.T) {
@@ -303,7 +303,7 @@ func TestEvaluator_In(t *testing.T) {
 	})
 
 	t.Run("non_array_errors", func(t *testing.T) {
-		evalErr(t, sx("in", lit("world"), lit("hello world")), "expects a list")
+		evalErr(t, sx("in", lit("world"), lit("hello world")), "in takes a list as its right operand, and it is a string")
 	})
 }
 
@@ -332,9 +332,9 @@ func TestEvaluator_Match(t *testing.T) {
 func TestEvaluator_MatchErrors(t *testing.T) {
 	pattern := regexp.MustCompile(`a`)
 	for _, op := range []string{"=~", "!~"} {
-		evalErrIs(t, sx(op, lit("a"), lit("a")), op+" right operand must be a pattern, got string")
-		evalErrIs(t, sx(op, lit(int64(1)), lit("a")), op+" right operand must be a pattern, got string")
-		evalErrIs(t, sx(op, lit(int64(1)), lit(pattern)), op+" left operand must be string, got int64")
+		evalErrIs(t, sx(op, lit("a"), lit("a")), op+" takes a pattern literal as its right operand, and it is a string")
+		evalErrIs(t, sx(op, lit(int64(1)), lit("a")), op+" takes a pattern literal as its right operand, and it is a string")
+		evalErrIs(t, sx(op, lit(int64(1)), lit(pattern)), op+" takes a string as its left operand, and it is an integer")
 		evalErrIs(t, sx(op, lit("a")), op+" requires 2 operands")
 		evalErrIs(t, sx(op, lit("a"), lit(pattern), lit("a")), op+" requires 2 operands")
 	}
@@ -392,7 +392,7 @@ func TestEvaluator_EvaluateBool(t *testing.T) {
 	t.Run("non_bool_error", func(t *testing.T) {
 		_, err := ev.EvaluateBool(t.Context(), lit("string"), scope)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "expected boolean")
+		assert.Contains(t, err.Error(), "evaluates to")
 	})
 }
 
@@ -420,7 +420,7 @@ func TestEvaluator_MemberAccess_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("access_non_map_errors", func(t *testing.T) {
-		evalErr(t, sx(".", lit(int64(42)), lit("field")), "cannot access member")
+		evalErr(t, sx(".", lit(int64(42)), lit("field")), "which has no members")
 	})
 }
 
@@ -457,11 +457,11 @@ func TestEvaluator_SliceAccess_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("index_non_integer_errors", func(t *testing.T) {
-		evalErr(t, sx("@", lit([]any{"a", "b"}), lit("not an index")), "slice index must be integer")
+		evalErr(t, sx("@", lit([]any{"a", "b"}), lit("not an index")), "indexing takes an integer as its index")
 	})
 
 	t.Run("index_non_indexable_errors", func(t *testing.T) {
-		evalErr(t, sx("@", lit(int64(42)), lit(int64(0))), "cannot index")
+		evalErr(t, sx("@", lit(int64(42)), lit(int64(0))), "cannot be indexed")
 	})
 }
 
@@ -563,7 +563,7 @@ func TestEvaluator_BuiltinCall(t *testing.T) {
 
 	t.Run("args_eval_error", func(t *testing.T) {
 		e := makeBuiltinCall(list(int64(1)), "Min", []expr.Expression{sx("!", lit(int64(1)))}, nil, nil)
-		evalErr(t, e, "! expects boolean")
+		evalErr(t, e, "! takes a boolean as its operand, and it is an integer")
 	})
 
 	t.Run("compare_less", func(t *testing.T) {
@@ -598,7 +598,7 @@ func TestEvaluator_MemberAccess_NameOnly(t *testing.T) {
 	})
 
 	t.Run("builtin_name_on_a_list_is_not_a_call", func(t *testing.T) {
-		evalErr(t, sx(".", list(int64(1), int64(2)), lit("len")), "cannot access member")
+		evalErr(t, sx(".", list(int64(1), int64(2)), lit("len")), "which has no members")
 	})
 
 	t.Run("sexpr_member_errors", func(t *testing.T) {
@@ -630,7 +630,7 @@ func TestEvaluator_BuiltinLenReflectPaths(t *testing.T) {
 	// An array is not a list, so Len refuses one as it refuses a number: the
 	// rule value.ListElems states, now at every reader.
 	t.Run("array_type_is_refused", func(t *testing.T) {
-		evalErr(t, makeBuiltinCall(lit([4]int{1, 2, 3, 4}), "Len", nil, nil, nil), "unsupported for type")
+		evalErr(t, makeBuiltinCall(lit([4]int{1, 2, 3, 4}), "Len", nil, nil, nil), "Len takes a string, a list or a map, and its receiver is")
 	})
 
 	t.Run("map_type", func(t *testing.T) {
@@ -643,7 +643,7 @@ func TestEvaluator_BuiltinLenReflectPaths(t *testing.T) {
 	})
 
 	t.Run("unsupported_type_errors", func(t *testing.T) {
-		evalErr(t, makeBuiltinCall(lit(struct{ X int }{X: 1}), "Len", nil, nil, nil), "unsupported")
+		evalErr(t, makeBuiltinCall(lit(struct{ X int }{X: 1}), "Len", nil, nil, nil), "Len takes a string, a list or a map, and its receiver is a value of unknown kind")
 	})
 }
 
@@ -659,6 +659,6 @@ func TestEvaluator_SliceConversion(t *testing.T) {
 	})
 
 	t.Run("non_slice_errors", func(t *testing.T) {
-		evalErr(t, makeBuiltinCall(lit(int64(42)), "Sum", nil, nil, nil), "expects a list")
+		evalErr(t, makeBuiltinCall(lit(int64(42)), "Sum", nil, nil, nil), "takes a list, and its receiver is")
 	})
 }

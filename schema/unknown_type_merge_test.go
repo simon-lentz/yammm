@@ -54,16 +54,12 @@ func TestLoad_AMemberOfUnknownTypeDrawsNoInheritanceConflict(t *testing.T) {
 			body: "type B {\n    id String primary\n}\ntype P {\n    id String primary\n    --> LINK (one) B {\n        w Nope\n    }\n}\ntype C extends P {\n    --> LINK (one) B {\n        w String\n    }\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
-		"a type the parser could not build": {
-			body: "type P {\n    id String primary\n    v Vector[0]\n}\ntype C extends P {\n    v Vector[3]\n}\n",
-			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
-		},
-		"a datatype whose own definition failed": {
-			body: "type D = List<Nope>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code String\n}\n",
+		"a datatype whose own definition failed, narrowed by its own kind": {
+			body: "type D = List<Nope>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code List<String>\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
-		"a datatype that names itself": {
-			body: "type D = List<D>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code String\n}\n",
+		"a datatype that names itself, narrowed by its own kind": {
+			body: "type D = List<D>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code List<String>\n}\n",
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
 		},
 		"a name behind an import that failed": {
@@ -83,8 +79,8 @@ func TestLoad_AMemberOfUnknownTypeDrawsNoInheritanceConflict(t *testing.T) {
 	}
 }
 
-// Two definitions whose types are known still conflict, and what is not judged
-// is one member on the types its definition of unknown type reaches.
+// Two definitions whose types are known still conflict, and so does one of
+// unknown type whose known parts no resolution could reconcile.
 func TestLoad_AMemberOfKnownTypeStillConflicts(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +113,14 @@ func TestLoad_AMemberOfKnownTypeStillConflicts(t *testing.T) {
 				"abstract type Q {\n    code Nope\n}\ntype C extends P, Q {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.W_ANNOTATION_SHADOWED: 1},
 		},
+		"a datatype whose own definition failed, against another kind": {
+			body: "type D = List<Nope>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code String\n}\n",
+			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a datatype that names itself, against another kind": {
+			body: "type D = List<D>\ntype P {\n    id String primary\n    code D\n}\ntype C extends P {\n    code String\n}\n",
+			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
 		"an edge property the subtype retypes": {
 			body: "type B {\n    id String primary\n}\ntype P {\n    id String primary\n    --> LINK (one) B {\n        w Integer\n    }\n}\ntype C extends P {\n    --> LINK (one) B {\n        w String\n    }\n}\n",
 			want: map[diag.Code]int{diag.E_RELATION_COLLISION: 1},
@@ -131,59 +135,68 @@ func TestLoad_AMemberOfKnownTypeStillConflicts(t *testing.T) {
 	}
 }
 
-// A member that reaches a type with one definition of unknown type is not
-// judged on that type, whatever the order of the extends clause: no conflict
-// is drawn from that definition, and none between the definitions it stands
-// beside.
-func TestLoad_AMemberWithADefinitionOfUnknownTypeIsNotJudgedInAnyOrder(t *testing.T) {
+// A definition of unknown type withholds only the verdicts it decides, in any
+// order of the extends clause: two known definitions beside it that differ
+// draw one conflict, and a relation whose edge properties differ from both in
+// a part every resolution leaves apart draws its own.
+func TestLoad_AKnownPairBesideADefinitionOfUnknownTypeIsJudgedInAnyOrder(t *testing.T) {
 	t.Parallel()
 
 	const target = "type B {\n    id String primary\n}\ntype B2 {\n    id String primary\n}\n"
-	tests := map[string]string{
-		"a property": "abstract type M {\n    code Nope\n}\nabstract type N {\n    code String\n}\n" +
-			"abstract type O {\n    code Integer\n}\n",
-		"an edge property": target + "abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n" +
+	tests := map[string]struct {
+		supertypes string
+		code       diag.Code
+		n          int
+	}{
+		"a property": {"abstract type M {\n    code Nope\n}\nabstract type N {\n    code String\n}\n" +
+			"abstract type O {\n    code Integer\n}\n", diag.E_PROPERTY_CONFLICT, 1},
+		"an edge property": {target + "abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n" +
 			"abstract type N {\n    --> LINK (one) B {\n        w String\n    }\n}\n" +
-			"abstract type O {\n    --> LINK (one) B {\n        w Integer\n    }\n}\n",
-		"an edge property beside two relations that differ in target": target +
+			"abstract type O {\n    --> LINK (one) B {\n        w Integer\n    }\n}\n", diag.E_RELATION_COLLISION, 1},
+		"an edge property beside two relations that differ in target": {target +
 			"abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n" +
-			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n",
-		"a relation target": target + "abstract type M {\n    --> LINK (one) Nope\n}\n" +
-			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n",
+			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n", diag.E_RELATION_COLLISION, 2},
+		"a relation target": {target + "abstract type M {\n    --> LINK (one) Nope\n}\n" +
+			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n", diag.E_RELATION_COLLISION, 1},
 	}
 	orders := []string{"M, N, O", "M, O, N", "N, M, O", "N, O, M", "O, M, N", "O, N, M"}
-	for name, supertypes := range tests {
+	for name, tc := range tests {
 		for _, order := range orders {
 			t.Run(name+"/"+order, func(t *testing.T) {
 				t.Parallel()
 				res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(
-					"schema \"main\"\n" + supertypes + "type C extends " + order + " {\n    id String primary\n}\n")})
-				wantCounts(t, res, map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1})
+					"schema \"main\"\n" + tc.supertypes + "type C extends " + order + " {\n    id String primary\n}\n")})
+				wantCounts(t, res, map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, tc.code: tc.n})
 			})
 		}
 	}
 }
 
-// The rule holds at every type the definition of unknown type reaches, and
-// for a difference no type decides.
-func TestLoad_ADefinitionOfUnknownTypeIsNotJudgedAtASubtype(t *testing.T) {
+// A known pair is judged at the type it reaches, whatever definition of
+// unknown type stands beside it: a type that re-declares the member with an
+// unknown type withholds only its own verdicts, and a subtype that does not
+// judges the pair it inherits.
+func TestLoad_AKnownPairIsJudgedBesideADefinitionOfUnknownType(t *testing.T) {
 	t.Parallel()
 
 	const supertypes = "abstract type N {\n    code String\n}\nabstract type O {\n    code Integer\n}\n"
-	tests := map[string]string{
-		"the declaration of a type between": supertypes +
-			"type C extends N, O {\n    id String primary\n    code Nope\n}\ntype G extends C {\n}\n",
-		"a supertype's supertype": "abstract type M {\n    code Nope\n}\n" + supertypes +
-			"abstract type K extends N, M {\n}\ntype G extends K, O {\n    id String primary\n}\n",
-		"another edge property of the relation": "type B {\n    id String primary\n}\n" +
+	tests := map[string]struct {
+		body string
+		code diag.Code
+	}{
+		"the declaration of a type between": {supertypes +
+			"type C extends N, O {\n    id String primary\n    code Nope\n}\ntype G extends C {\n}\n", diag.E_PROPERTY_CONFLICT},
+		"a supertype's supertype": {"abstract type M {\n    code Nope\n}\n" + supertypes +
+			"abstract type K extends N, M {\n}\ntype G extends K, O {\n    id String primary\n}\n", diag.E_PROPERTY_CONFLICT},
+		"another edge property of the relation": {"type B {\n    id String primary\n}\n" +
 			"type P {\n    id String primary\n    --> LINK (one) B {\n        a Nope\n        b String\n    }\n}\n" +
-			"type C extends P {\n    --> LINK (one) B {\n        a String\n        b Integer\n    }\n}\n",
+			"type C extends P {\n    --> LINK (one) B {\n        a String\n        b Integer\n    }\n}\n", diag.E_RELATION_COLLISION},
 	}
-	for name, body := range tests {
+	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + body)})
-			wantCounts(t, res, map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1})
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + tc.body)})
+			wantCounts(t, res, map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, tc.code: 1})
 		})
 	}
 }

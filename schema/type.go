@@ -25,7 +25,7 @@ type typeState struct {
 	doc        string
 	isAbstract bool
 	isPart     bool
-	lostMember bool // a member of the source body did not parse
+	lostMember bool // the source body may lack a member its author wrote
 
 	// Own members (declared in this type body)
 	properties   []Property

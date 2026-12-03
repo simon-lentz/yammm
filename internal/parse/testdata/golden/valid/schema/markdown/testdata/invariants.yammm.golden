@@ -75,13 +75,13 @@
           "doc": "Snapshot bound, revisit at next census.",
           "expr": "(\u0026\u0026 (\u003e= (p \"age\") 0) (\u003c= (p \"age\") 150))",
           "span": {
-            "s": 154,
+            "s": 201,
             "e": 247
           }
         }
       ],
       "span": {
-        "s": 17,
+        "s": 58,
         "e": 249
       }
     }

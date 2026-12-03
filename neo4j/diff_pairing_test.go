@@ -23,10 +23,14 @@ func ownedSet(labels ...string) labelSet {
 	return o
 }
 
-// labelSet is an [owner] over a fixed set of labels.
+// labelSet is an [owner] over a fixed set of labels, which owns no
+// relationship type.
 type labelSet map[string]struct{}
 
-func (o labelSet) LabelOf(labels []string) (string, bool) {
+func (o labelSet) Lookup(entityType string, labels []string) (string, bool) {
+	if !strings.EqualFold(entityType, "NODE") {
+		return "", false
+	}
 	for _, l := range labels {
 		if _, ok := o[l]; ok {
 			return l, true
@@ -54,7 +58,7 @@ func rc(name, label string, props ...string) RemoteConstraint {
 }
 
 func dc(name, label string, props ...string) cypher.Constraint {
-	return cypher.Constraint{Name: name, Kind: cypher.ConstraintUnique, Label: label, Properties: props}
+	return cypher.Constraint{Name: name, Kind: cypher.ConstraintUnique, LabelOrType: label, Properties: props}
 }
 
 func constraintCounts(t *testing.T, r ConstraintDiff, match, drift, create, drop int) {
@@ -247,7 +251,7 @@ func TestConstraintDiff_MultiLabelUsesOwnedLabel(t *testing.T) {
 func TestConstraintDiff_TypeExprDrift(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{{
-		Name: "c", Kind: cypher.ConstraintType, Label: "app__T",
+		Name: "c", Kind: cypher.ConstraintType, LabelOrType: "app__T",
 		Properties: []string{"amount"}, TypeExpr: "INTEGER",
 	}}, nil, []RemoteConstraint{{
 		Name: "c", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE",
@@ -449,7 +453,7 @@ func TestDeclarability_TypeComparisonIsCaseInsensitive(t *testing.T) {
 func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
-		{Name: "test__Entity_id_unique", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Name: "test__Entity_id_unique", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 	handMade := func(name string) []RemoteIndex {
 		return []RemoteIndex{{
@@ -519,7 +523,7 @@ func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 func TestConstraintDiff_LowercaseRemoteTypeStillPairs(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
-		{Name: "schema_name", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Name: "schema_name", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 	actual := []RemoteConstraint{{
 		Name: "database_name", Type: "uniqueness", EntityType: "NODE",
@@ -542,7 +546,7 @@ func TestConstraintDiff_CommunityDoesNotDropEnterpriseKinds(t *testing.T) {
 		{Name: "ty", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"name"}, PropertyType: "STRING"},
 	}
 	desired := []cypher.Constraint{
-		{Name: "u", Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Name: "u", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 
 	got := diff(cypher.Config{Edition: cypher.Community}, desired, nil, actual, nil, testOwned()).Constraints
@@ -593,7 +597,7 @@ func TestConstraintDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{
 		Name: "shared_name", Kind: cypher.ConstraintUnique,
-		Label: "app__T", Properties: []string{"id"},
+		LabelOrType: "app__T", Properties: []string{"id"},
 	}}
 	// The holder is on a label this schema does not own, so it pairs with
 	// nothing and only its NAME collides.

@@ -573,7 +573,14 @@ func (w *Workspace) FindModuleRoot(path string) (string, error) {
 
 	var nearest string
 	for _, root := range roots {
-		if (path == root || strings.HasPrefix(path, root+string(filepath.Separator))) && len(root) > len(nearest) {
+		// A folder holds the file only when the file lies below it, so a folder
+		// that names the document itself is no module root. A volume root such
+		// as / or C:\ already ends in the separator.
+		below := root
+		if !strings.HasSuffix(below, string(filepath.Separator)) {
+			below += string(filepath.Separator)
+		}
+		if strings.HasPrefix(path, below) && len(root) > len(nearest) {
 			nearest = root
 		}
 	}

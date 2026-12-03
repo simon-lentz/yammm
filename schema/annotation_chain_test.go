@@ -639,7 +639,8 @@ type Leaf extends `+order+` { id String primary }`)
 // A re-declaration the load REJECTED decides nothing about annotations. Letting
 // it record a suppression made every subtype derive a disagreement from it,
 // pointing the user at the subtype when the only real fix is at the rejected
-// declaration.
+// declaration. Mark's definition is a twin of Base's, so the conflict forms at
+// Mid alone.
 func TestAnnotation_Chain_RejectedRedeclarationSuppressesNothing(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -647,5 +648,5 @@ abstract type Base { x String @index }
 abstract type Mark { x String @index }
 abstract type Mid extends Base { x Integer }
 type Leaf extends Mid, Mark { id String primary }`)
-	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 2})
+	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 }

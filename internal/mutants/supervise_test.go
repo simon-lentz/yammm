@@ -63,7 +63,8 @@ func TestSupervise_RecordsWhatTheBinaryDid(t *testing.T) {
 			}
 			began := time.Now()
 			code, rec, found, stderr := supervised(t, row.mode, row.limit)
-			if took := time.Since(began); took < row.atLeast || took > row.atMost {
+			took := time.Since(began)
+			if took < row.atLeast || took > row.atMost {
 				t.Errorf("the runner returned after %v, want %v to %v", took, row.atLeast, row.atMost)
 			}
 			if code != row.code || !found {
@@ -77,6 +78,11 @@ func TestSupervise_RecordsWhatTheBinaryDid(t *testing.T) {
 			}
 			if rec.Exit != row.want.Exit || rec.TimedOut != row.want.TimedOut || rec.StartError != "" {
 				t.Errorf("the record is %+v, want %+v", rec, row.want)
+			}
+			// A stopped binary's time runs to the stop, not to its exit.
+			limit, _ := time.ParseDuration(row.limit)
+			if rec.Elapsed <= 0 || rec.Elapsed > took || rec.TimedOut && (rec.Elapsed < limit || rec.Elapsed > limit+time.Second) {
+				t.Errorf("the record's time is %v; the runner returned after %v under a limit of %v", rec.Elapsed, took, limit)
 			}
 		})
 	}
@@ -96,6 +102,20 @@ func TestSupervise_RefusesToRunWithoutItsVariables(t *testing.T) {
 		var stderr bytes.Buffer
 		if code := supervise([]string{self}, environ, &stderr); code != 2 || !strings.Contains(stderr.String(), "-exec runner") {
 			t.Errorf("%s: exit %d, %q; want 2 and a usage line", name, code, stderr.String())
+		}
+	}
+	for name, content := range map[string]string{"a limits file that is not JSON": `{`, "a limit of zero": `{"/a": 0}`} {
+		limited := t.TempDir()
+		if err := os.WriteFile(filepath.Join(limited, limitsName), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		environ := []string{recordVar + "=" + limited, superviseLimitVar + "=1m", childVar + "=exit3"}
+		if code := supervise([]string{self}, environ, &stderr); code != 2 || !strings.Contains(stderr.String(), "the runners' limits") {
+			t.Errorf("%s: exit %d, %q; want 2 and the limits file named", name, code, stderr.String())
+		}
+		if records, err := readRecords(limited); err != nil || len(records) != 0 {
+			t.Errorf("%s: the refused runner left %d records, %v", name, len(records), err)
 		}
 	}
 	var stderr bytes.Buffer
@@ -149,5 +169,67 @@ func TestSupervise_KeepsTheOrderOfABenchmarkBinarysOutput(t *testing.T) {
 	}
 	if out.String() != want.String() {
 		t.Errorf("the binary's output reached go test out of order:\n%s", out.String())
+	}
+}
+
+// A limits file holds a binary to the limit it names for the binary's
+// directory; a binary in a directory it does not name keeps the variable's.
+func TestSupervise_HoldsABinaryToItsDirectorysLimit(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name  string
+		file  bool
+		named bool
+		limit time.Duration
+	}{
+		{name: "a directory the file names", file: true, named: true, limit: 2 * time.Second},
+		{name: "a directory the file does not name", file: true, limit: 4 * time.Second},
+		{name: "no limits file", limit: 4 * time.Second},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(t.TempDir())
+			at, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			limits := map[string]time.Duration{filepath.Join(at, "elsewhere"): time.Second}
+			if row.named {
+				limits[at] = row.limit
+			}
+			if row.file {
+				if err := writeLimits(filepath.Join(dir, limitsName), limits); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stderr bytes.Buffer
+			supervise([]string{self}, append(os.Environ(), recordVar+"="+dir, superviseLimitVar+"=4s", childVar+"=sleep"), &stderr)
+			records, err := readRecords(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, ok := records[at]
+			if !ok || !rec.TimedOut || rec.Limit != row.limit || rec.Elapsed < row.limit || rec.Elapsed > row.limit+time.Second {
+				t.Errorf("the record is %+v (found: %t), want a stop at %v\n%s", rec, ok, row.limit, stderr.String())
+			}
+		})
+	}
+}
+
+// A limits file that refuses several directories is refused by the first in
+// order, so one file gives one message.
+func TestReadLimits_NamesTheFirstRefusedDirectory(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), limitsName)
+	if err := os.WriteFile(file, []byte(`{"/c": 0, "/b": 7, "/a": -5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if _, err := readLimits(file); err == nil || !strings.Contains(err.Error(), " gives /a the limit ") {
+			t.Fatalf("readLimits: %v, want /a refused", err)
+		}
 	}
 }

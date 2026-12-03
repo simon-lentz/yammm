@@ -202,6 +202,12 @@ type tokenTypes struct {
 	docComment                      lexer.TokenType
 }
 
+// trivia reports whether t is a token the grammar never sees: white space, a
+// line comment or a block comment, which the builder attaches by position.
+func (tok tokenTypes) trivia(t *lexer.Token) bool {
+	return t.Type == tok.ws || t.Type == tok.slComment || t.Type == tok.docComment
+}
+
 // resolveTokens reports every name the rule table does not define, rather than
 // the first, so a rename is fixed in one pass.
 func resolveTokens(syms map[string]lexer.TokenType) (tokenTypes, error) {

@@ -111,7 +111,7 @@ func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 
 	var indexes []Index
 	for t, label := range c.labels().LabeledTypes(s) {
-		indexes = append(indexes, indexesForType(t, label, collector, reported)...)
+		indexes = append(indexes, indexesForType(s, t, label, collector, reported)...)
 	}
 
 	disambiguateIndexNames(indexes)
@@ -138,7 +138,7 @@ func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 // then give two different names, so the schema would ask the database for the
 // same index twice. The dedup key carries the kind, so @index and @fulltext on
 // one property stay two distinct indexes.
-func indexesForType(t schema.Type, label string, collector *diag.Collector, reported reportedTargets) []Index {
+func indexesForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector, reported reportedTargets) []Index {
 	var indexes []Index
 	emitted := make(map[string]bool)
 	add := func(idx Index) {
@@ -156,12 +156,12 @@ func indexesForType(t schema.Type, label string, collector *diag.Collector, repo
 	var vectorIndexes, fulltextIndexes []Index
 	for prop := range t.AllProperties() {
 		if ann, ok := prop.Annotation("index"); ok {
-			if validScalarTarget(t, prop, ann, collector, reported) {
+			if validScalarTarget(s, t, prop, ann, collector, reported) {
 				add(rangeIndex(label, []string{prop.Name()}))
 			}
 		}
 		if ann, ok := prop.Annotation("fulltext"); ok {
-			if validFulltextTarget(t, prop, ann, collector, reported) {
+			if validFulltextTarget(s, t, prop, ann, collector, reported) {
 				fulltextIndexes = append(fulltextIndexes,
 					fulltextIndex(label, []string{prop.Name()}))
 			}
@@ -174,7 +174,7 @@ func indexesForType(t schema.Type, label string, collector *diag.Collector, repo
 		// so the resolved constraint is produced once and there is no branch for
 		// a failure the check has already ruled out.
 		vc, isVector := schema.ResolveAlias(prop.Constraint()).(schema.VectorConstraint)
-		if !validVectorTarget(t, prop, ann, vc, isVector, collector, reported) {
+		if !validVectorTarget(s, t, prop, ann, vc, isVector, collector, reported) {
 			continue
 		}
 		vectorIndexes = append(vectorIndexes,
@@ -203,7 +203,7 @@ func indexesForType(t schema.Type, label string, collector *diag.Collector, repo
 			if !ok {
 				reportIndexTarget(collector, reported,
 					indexTargetRef{ann: ann, name: arg.Text(), code: E_NEO4J_UNKNOWN_PROPERTY},
-					ann, E_NEO4J_UNKNOWN_PROPERTY, targetScope(t, schema.Property{}),
+					ann, E_NEO4J_UNKNOWN_PROPERTY, targetScope(s, t, schema.Property{}),
 					fmt.Sprintf("index annotation names unknown property %q", arg.Text()),
 					"property not declared on the annotated type or any resolved ancestor")
 				valid = false
@@ -211,9 +211,9 @@ func indexesForType(t schema.Type, label string, collector *diag.Collector, repo
 			}
 			var memberValid bool
 			if isFulltext {
-				memberValid = validFulltextTarget(t, prop, ann, collector, reported)
+				memberValid = validFulltextTarget(s, t, prop, ann, collector, reported)
 			} else {
-				memberValid = validScalarTarget(t, prop, ann, collector, reported)
+				memberValid = validScalarTarget(s, t, prop, ann, collector, reported)
 			}
 			if !memberValid {
 				valid = false
@@ -304,16 +304,16 @@ func reportIndexTarget(
 //
 // A relation-scoped property is declared on an EDGE, so its scope is a relation
 // name and it is reported as one. Rendering it into the type detail told a
-// consumer a relation was a type.
-func targetScope(t schema.Type, prop schema.Property) targetSubject {
+// consumer a relation was a type. A type is named as s reads it ([schema.TagForm]).
+func targetScope(s schema.Schema, t schema.Type, prop schema.Property) targetSubject {
 	if prop.IsZero() {
-		return targetSubject{TypeName: t.Name()}
+		return targetSubject{TypeName: schema.TagForm(s, t.ID())}
 	}
 	scope := prop.Origin().DeclaringScope()
 	if scope.Kind() == schema.ScopeRelation {
 		return targetSubject{Relation: scope.RelationName()}
 	}
-	return targetSubject{TypeName: scope.TypeRef().String()}
+	return targetSubject{TypeName: schema.TagForm(s, scope.TypeID())}
 }
 
 // targetSubject names the scope an index target issue is attributed to, each
@@ -331,7 +331,7 @@ type targetSubject struct {
 // unresolved alias, and a schema comes from a load alone, so only a defect in
 // that rule reaches this check. Trusting such a schema emits a range index over
 // a property the DSL's own rule forbids.
-func validScalarTarget(t schema.Type, prop schema.Property, ann schema.Annotation,
+func validScalarTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
 	if indexableScalar(prop.Constraint()) {
@@ -339,7 +339,7 @@ func validScalarTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 	}
 	reportIndexTarget(collector, reported,
 		indexTargetRef{ann: ann, name: prop.Name(), code: E_NEO4J_INVALID_INDEX_TARGET},
-		ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(t, prop),
+		ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(s, t, prop),
 		fmt.Sprintf("index annotation names property %q, which is not an indexable scalar", prop.Name()),
 		"a range index requires a scalar property")
 	return false
@@ -357,14 +357,14 @@ func validScalarTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 // too. A dimension outside 1 to [parse.MaxIndexedVectorDimensions], which the
 // load refuses too, is rejected for a related reason: Neo4j refuses the
 // statement at execution, aborting a DDL apply midway through.
-func validVectorTarget(t schema.Type, prop schema.Property, ann schema.Annotation,
+func validVectorTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	vc schema.VectorConstraint, isVector bool,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
 	report := func(msg, detail string) bool {
 		reportIndexTarget(collector, reported,
 			indexTargetRef{ann: ann, name: prop.Name(), code: E_NEO4J_INVALID_INDEX_TARGET},
-			ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(t, prop), msg, detail)
+			ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(s, t, prop), msg, detail)
 		return false
 	}
 	if !isVector {
@@ -388,7 +388,7 @@ func validVectorTarget(t schema.Type, prop schema.Property, ann schema.Annotatio
 // The type check guards the load's rule as [validScalarTarget]'s does: a load
 // refuses @fulltext on a non-text property, and trusting a schema that holds one
 // emits a fulltext index over a property the DSL's own rule forbids.
-func validFulltextTarget(t schema.Type, prop schema.Property, ann schema.Annotation,
+func validFulltextTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
 	if fulltextEligibleScalar(prop.Constraint()) {
@@ -396,7 +396,7 @@ func validFulltextTarget(t schema.Type, prop schema.Property, ann schema.Annotat
 	}
 	reportIndexTarget(collector, reported,
 		indexTargetRef{ann: ann, name: prop.Name(), code: E_NEO4J_INVALID_INDEX_TARGET},
-		ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(t, prop),
+		ann, E_NEO4J_INVALID_INDEX_TARGET, targetScope(s, t, prop),
 		fmt.Sprintf("fulltext annotation names property %q, which is not a text property", prop.Name()),
 		"a fulltext index requires a String, Pattern, or Enum property")
 	return false

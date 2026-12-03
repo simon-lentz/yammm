@@ -45,16 +45,11 @@ func (l Labels) Label(t schema.Type) string {
 // invariant every caller relies on.
 func (l Labels) LabeledTypes(s schema.Schema) iter.Seq2[schema.Type, string] {
 	return func(yield func(schema.Type, string) bool) {
-		for member := range s.Closure() {
-			for t := range member.Types() {
-				if t.IsAbstract() {
-					continue
-				}
-				// An imported type keeps the label its declaring schema gives it,
-				// which is the label its nodes are written under.
-				if !yield(t, l.Label(t)) {
-					return
-				}
+		for t := range Types(s) {
+			// An imported type keeps the label its declaring schema gives it,
+			// which is the label its nodes are written under.
+			if !yield(t, l.Label(t)) {
+				return
 			}
 		}
 	}

@@ -15,6 +15,17 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 )
 
+// UnorderedError reports a pair of values the total order does not rank:
+// Left and Right are the pair [Order] met, which inside a list is a pair of
+// its elements.
+type UnorderedError struct {
+	Left, Right any
+}
+
+func (e *UnorderedError) Error() string {
+	return fmt.Sprintf("value: unsupported type comparison between %T and %T", e.Left, e.Right)
+}
+
 // sliceAccessor returns a SliceStrata value's length and an element reader,
 // accepting both a Go slice and an [immutable.Slice], which reflect cannot
 // index. Elements unwrap one level, so a nested collection stays wrapped for
@@ -35,7 +46,7 @@ func TypeOrder(left, right any) (int, error) {
 	rightStrata := TypeStrata(right)
 
 	if leftStrata == InvalidStrata || rightStrata == InvalidStrata {
-		return 0, fmt.Errorf("value: unsupported type comparison between %T and %T", left, right)
+		return 0, &UnorderedError{Left: left, Right: right}
 	}
 
 	switch {
@@ -352,12 +363,12 @@ func orderMaps(left, right any) (int, bool, error) {
 		return 0, false, nil
 	case !rok:
 		if TypeStrata(right) == InvalidStrata {
-			return 0, true, fmt.Errorf("value: unsupported type comparison between %T and %T", left, right)
+			return 0, true, &UnorderedError{Left: left, Right: right}
 		}
 		return 1, true, nil
 	case !lok:
 		if TypeStrata(left) == InvalidStrata {
-			return 0, true, fmt.Errorf("value: unsupported type comparison between %T and %T", left, right)
+			return 0, true, &UnorderedError{Left: left, Right: right}
 		}
 		return -1, true, nil
 	}

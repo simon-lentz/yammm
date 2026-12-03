@@ -50,7 +50,7 @@ type relationState struct {
 	doc        string        // documentation comment
 	optional   bool          // forward multiplicity: optional?
 	many       bool          // forward multiplicity: many?
-	owner      string        // declaring type name
+	owner      TypeID        // declaring type
 	properties []Property    // edge properties (associations only)
 	sealed     bool          // true after completion; prevents further mutation
 }
@@ -66,7 +66,7 @@ func newRelation(
 	span location.Span,
 	doc string,
 	optional, many bool,
-	owner string,
+	owner TypeID,
 	properties []Property,
 ) Relation {
 	return Relation{&relationState{
@@ -155,10 +155,10 @@ func (r Relation) IsMany() bool {
 	return r.many
 }
 
-// Owner returns the declaring type's name as spelled in the declaring schema.
-// It is local to that schema: resolve it there, never against a reader's
-// type index, where the same spelling may name a different type.
-func (r Relation) Owner() string {
+// OwnerID returns the declaring type's identity. For an inherited relation it is
+// the ancestor that declares it. [TagForm] names it as a schema that reads it
+// does.
+func (r Relation) OwnerID() TypeID {
 	return r.owner
 }
 

@@ -28,9 +28,9 @@ func TestConstraintDiff_FoldsServerColumnCase(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{
-		{Kind: cypher.ConstraintUnique, Label: "test__Entity", Properties: []string{"id"}},
+		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 		{
-			Kind: cypher.ConstraintType, Label: "test__Entity", Properties: []string{"tags"},
+			Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"tags"},
 			TypeExpr: "LIST<STRING NOT NULL>",
 		},
 	}
@@ -70,7 +70,7 @@ func TestConstraintDiff_TypeExprFoldDoesNotHideRealDrift(t *testing.T) {
 	a := cypher.Config{}
 
 	desired := []cypher.Constraint{{
-		Kind: cypher.ConstraintType, Label: "test__Entity", Properties: []string{"n"}, TypeExpr: "INTEGER",
+		Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"n"}, TypeExpr: "INTEGER",
 	}}
 	actual := []RemoteConstraint{{
 		Name: "t", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE",

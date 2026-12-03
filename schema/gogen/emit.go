@@ -310,7 +310,7 @@ func (g *generator) emitComposition(rel schema.Relation, fields map[string]strin
 func (g *generator) emitAssociation(rel schema.Relation, fields map[string]string) error {
 	edgeName, ok := g.names.edges[rel]
 	if !ok {
-		return fmt.Errorf("gogen: association %q (owner %q) has no registered EDGE_ name", rel.Name(), rel.Owner())
+		return fmt.Errorf("gogen: association %q (owner %q) has no registered EDGE_ name", rel.Name(), schema.TagForm(g.schema, rel.OwnerID()))
 	}
 	field := fields[rel.FieldName()]
 	star := "*"

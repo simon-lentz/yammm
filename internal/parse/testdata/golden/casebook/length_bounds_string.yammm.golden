@@ -26,20 +26,6 @@
             "s": 31,
             "e": 48
           }
-        },
-        {
-          "name": "s",
-          "constraint": {
-            "kind": "String",
-            "span": {
-              "s": 52,
-              "e": 58
-            }
-          },
-          "span": {
-            "s": 50,
-            "e": 58
-          }
         }
       ],
       "span": {
@@ -52,10 +38,10 @@
     {
       "code": "E_SYNTAX",
       "severity": "error",
-      "msg": "unexpected token \"[\" in a type body",
+      "msg": "unexpected token \"-\" in a type body",
       "span": {
-        "s": 58,
-        "e": 59
+        "s": 59,
+        "e": 60
       },
       "line": 5,
       "end_line": 5
