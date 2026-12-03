@@ -18,8 +18,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// A binary this program stops at the limit reads TIMEOUT whatever it printed,
-// and the limit holds the run before the change too.
+// A binary this program stops at its limit, and again beside an unmutated copy
+// that passes, reads TIMEOUT whatever it printed.
 func TestRun_StopsABinaryAtTheLimit(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -30,33 +30,214 @@ func TestRun_StopsABinaryAtTheLimit(t *testing.T) {
 	f.write("h/h_test.go", "package h\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestQuick(t *testing.T) {}\n\n"+
 		"func TestDeadline(t *testing.T) {\n\tif d, ok := t.Deadline(); !ok || time.Until(d) < 30*time.Second {\n\t\tt.Fatal(\"go test stops this binary at the runner's limit\")\n\t}\n}\n\n"+
 		"func TestPrintsThenWaits(t *testing.T) {\n\tfmt.Println(\"    --- FAIL: TestInner (0.00s)\")\n\tfmt.Println(\"FAIL\\tfake\\t0.01s\")\n\tWait()\n}\n")
-	f.write("slow/slow.go", "package slow\n\nconst S = 1\n")
-	f.write("slow/slow_test.go", "package slow\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(time.Hour) }\n")
 	f.index()
-	f.env = []string{limitVar + "=15s"}
+	f.env = []string{floorVar + "=15s"}
 	f.mutant("hang", "m/m.go", "return a + b", "for {\n\t}", "./m/")
 	f.mutant("hang-after-printing-a-failure", "h/h.go", "func Wait() {}", "func Wait() { select {} }", "./h/")
-	f.mutant("slow-before-the-change", "slow/slow.go", "S = 1", "S = 2", "./slow/")
 
-	r := f.run(f.args("3")...)
+	r := f.run(f.args("2")...)
 
 	r.wantCode(t, 0)
-	rows := r.wantVerdicts(t, map[string]string{"hang": verdictTimeout, "hang-after-printing-a-failure": verdictTimeout, "slow-before-the-change": verdictRed})
-	for id, tests := range map[string]string{"hang": "TestAdd", "hang-after-printing-a-failure": "TestPrintsThenWaits", "slow-before-the-change": ""} {
+	rows := r.wantVerdicts(t, map[string]string{"hang": verdictTimeout, "hang-after-printing-a-failure": verdictTimeout})
+	for id, tests := range map[string]string{"hang": "TestAdd", "hang-after-printing-a-failure": "TestPrintsThenWaits"} {
 		if got := rows[id+"/asis"]["failing tests"]; got != tests {
 			t.Errorf("mutant %s names the tests %q, want %q", id, got, tests)
 		}
 	}
-	for id, want := range map[string]string{"hang": "=== example.com/fx/m was stopped at the limit\n", "slow-before-the-change": "=== example.com/fx/slow was stopped at the limit\n"} {
-		if log := r.log(t, id); !strings.Contains(log, want) {
-			t.Errorf("mutant %s: the log does not hold %q:\n%s", id, want, log)
+	log := r.log(t, "hang")
+	// The first run and the run beside the copy each report the stop.
+	for want, n := range map[string]int{
+		"=== example.com/fx/m was stopped at the limit\nits limit was 15s: 3 times its ":       2,
+		"stopped at the limit, so run again beside an unmutated copy under the same limits:\n": 1,
+		"the unmutated copy passed beside it, so the mutant hangs\n":                           1,
+	} {
+		if got := strings.Count(log, want); got != n {
+			t.Errorf("the log holds %q %d time(s), want %d:\n%s", want, got, n, log)
 		}
 	}
 	if runtime.GOOS != "windows" {
-		if log := r.log(t, "hang"); !strings.Contains(log, "SIGQUIT: quit") || !strings.Contains(log, "goroutine ") {
+		if !strings.Contains(log, "SIGQUIT: quit") || !strings.Contains(log, "goroutine ") {
 			t.Errorf("the stopped binary's stacks are not in the log:\n%s", log)
 		}
 	}
+}
+
+// counted is the test file of package pkg, whose test appends a line to the
+// file FX_RUN_LOG names, with ".pkg" added, then runs then with n, the count of
+// lines the file held before, and W, the constant the mutants change.
+func counted(pkg, then string) string {
+	return "package " + pkg + "\n\nimport (\n\t\"bytes\"\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
+		"func TestW(t *testing.T) {\n\tname := os.Getenv(\"FX_RUN_LOG\") + \"." + pkg + "\"\n" +
+		"\tb, _ := os.ReadFile(name)\n\tn := bytes.Count(b, []byte(\"\\n\"))\n" +
+		"\tf, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif _, err := f.WriteString(\"run\\n\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := f.Close(); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\t" + then + "\n\tif W != 1 && W != 2 {\n\t\tt.Fatal(\"W\")\n\t}\n}\n"
+}
+
+// A mutant stopped at its limit runs again beside an unmutated copy under the
+// same limits. Each package counts its runs: the run before the change is
+// run 0, the mutant's first run is run 1, the pair are runs 2 and 3 in either
+// order, and a run alone after the pair is run 4. One stopped again beside a
+// copy also stopped reads LOADED; one that finishes beside the copy is judged
+// again alone, and when that run is stopped reads TIMEOUT beside a copy that
+// passed and LOADED beside one that was stopped. A LOADED row makes the run
+// exit 1. Every row's log holds the copy's times.
+// both runs 2s before the change, so the mutant and its copy are each held to
+// three times that, not to the floor; each run of together's pair waits for
+// the other's, and neither fails waiting.
+func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	f := newFixture(t)
+	for pkg, then := range map[string]string{
+		"both": "if n == 0 {\n\t\ttime.Sleep(2 * time.Second)\n\t}\n\tif n >= 1 {\n\t\ttime.Sleep(time.Hour)\n\t}",
+		"together": `if n == 1 {
+		time.Sleep(time.Hour)
+	}
+	for wait := 0; n == 2 || n == 3; wait++ {
+		b, _ := os.ReadFile(name)
+		if bytes.Count(b, []byte("\n")) >= 4 {
+			break
+		}
+		if wait == 30 {
+			t.Fatal("the other run of the pair is not running")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}`,
+		"once":     "if n == 1 {\n\t\ttime.Sleep(time.Hour)\n\t}",
+		"alone":    "if n == 1 || n == 4 {\n\t\ttime.Sleep(time.Hour)\n\t}",
+		"slowcopy": "if n == 1 || n == 4 || (n == 2 || n == 3) && W == 1 {\n\t\ttime.Sleep(time.Hour)\n\t}",
+	} {
+		f.write(pkg+"/w.go", "package "+pkg+"\n\nconst W = 1\n")
+		f.write(pkg+"/w_test.go", counted(pkg, then))
+		f.mutant(pkg, pkg+"/w.go", "W = 1", "W = 2", "./"+pkg+"/")
+	}
+	f.index()
+	f.env = []string{floorVar + "=5s", "FX_RUN_LOG=" + filepath.Join(t.TempDir(), "runs")}
+
+	r := f.run(f.args("2")...)
+
+	r.wantCode(t, 1)
+	r.wantStderr(t, "2 row(s) are LOADED: ")
+	rows := r.wantVerdicts(t, map[string]string{
+		"both": verdictLoaded, "once": verdictSurvived, "alone": verdictTimeout, "slowcopy": verdictLoaded,
+		"together": verdictSurvived,
+	})
+	for row, want := range map[string]string{"both/asis": "TestW", "once/asis": "", "together/asis": "", "alone/asis": "TestW"} {
+		if got := rows[row]["failing tests"]; got != want {
+			t.Errorf("%s names the tests %q, want %q", row, got, want)
+		}
+	}
+	for id, says := range map[string][]string{
+		"both":     {"the unmutated copy was stopped at its limit beside it, so the host's load decided", "the copy's example.com/fx/both ran ", " of its limit of 6."},
+		"slowcopy": {"it finished beside the copy", "the unmutated copy was stopped at its limit beside it", "the copy's example.com/fx/slowcopy ran "},
+		"once":     {"it finished beside the copy, so the host stopped it the first time; run it again alone", "every named package passed, and nothing in them asserts what the change changed"},
+		"alone":    {"it finished beside the copy", "the unmutated copy passed beside it, so the mutant hangs", "the copy's example.com/fx/alone ran "},
+	} {
+		log := r.log(t, id)
+		for _, said := range says {
+			if !strings.Contains(log, said) {
+				t.Errorf("%s's log does not say %q:\n%s", id, said, log)
+			}
+		}
+	}
+	// The first run, the mutant's run beside the copy and the copy's own report
+	// each give both its limit.
+	if n := strings.Count(r.log(t, "both"), "its limit was 6."); n != 3 {
+		t.Errorf("both's log gives the limit of three times its run %d time(s), want 3", n)
+	}
+	if strings.Contains(r.log(t, "together"), "the other run of the pair is not running") {
+		t.Errorf("together's pair ran in turn:\n%s", r.log(t, "together"))
+	}
+}
+
+// A package with no test before the change, as when its only test file is
+// behind a build tag the mutant removes, has no time to be held to three times
+// of, and is held to the floor.
+func TestRun_HoldsAPackageWithNoTestBeforeTheChangeToTheFloor(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	f := newFixture(t)
+	f.write("n/n.go", "package n\n")
+	f.write("n/n_test.go", "//go:build never\n\npackage n\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestN(t *testing.T) { time.Sleep(time.Hour) }\n")
+	f.mutant("untagged", "n/n_test.go", "//go:build never", "//go:build !never", "./n/")
+	f.index()
+	f.env = []string{floorVar + "=5s"}
+
+	r := f.run()
+
+	r.wantCode(t, 0)
+	r.wantVerdicts(t, map[string]string{"untagged": verdictTimeout})
+	if log := r.log(t, "untagged"); !strings.Contains(log, "its limit was 5s\n") {
+		t.Errorf("the log does not hold the package to the floor:\n%s", log)
+	}
+}
+
+// The pair judges nothing, ERROR with no failing tests, when its unmutated copy
+// fails by itself, and when the copy is not the worker's tree: a worker copies
+// it at its first pair, and moved's first run writes the checkout before then.
+// Each has a checkout of its own.
+func TestRun_ErrsWhenTheUnmutatedCopyCannotJudge(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	for id, tt := range map[string]struct {
+		then string
+		says []string
+	}{
+		"moved": {
+			then: "if n == 1 {\n\t\tif err := os.WriteFile(os.Getenv(\"FX_CHECKOUT\")+\"/moved/note.txt\", []byte(\"moved\\n\"), 0o600); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}\n\t\ttime.Sleep(time.Hour)\n\t}",
+			says: []string{"the unmutated copy's moved/note.txt is not the worker's tree's, so the checkout changed during the run"},
+		},
+		"broken": {
+			then: "if n >= 1 && W == 2 {\n\t\ttime.Sleep(time.Hour)\n\t}\n\tif n >= 1 {\n\t\tt.Fatal(\"the copy fails by itself\")\n\t}",
+			says: []string{"the copy fails by itself", "the unmutated copy did not pass beside the mutant and was not stopped, so the pair judges nothing", "the copy's example.com/fx/broken ran "},
+		},
+	} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write(id+"/w.go", "package "+id+"\n\nconst W = 1\n")
+			f.write(id+"/note.txt", "copied\n")
+			f.write(id+"/w_test.go", counted(id, tt.then))
+			f.mutant(id, id+"/w.go", "W = 1", "W = 2", "./"+id+"/")
+			f.index()
+			f.env = []string{floorVar + "=5s", "FX_RUN_LOG=" + filepath.Join(t.TempDir(), "runs"), "FX_CHECKOUT=" + f.checkout}
+
+			r := f.run()
+
+			r.wantCode(t, 1)
+			r.wantStderr(t, "1 row(s) are ERROR: ")
+			if got := r.wantVerdicts(t, map[string]string{id: verdictError})[id+"/asis"]["failing tests"]; got != "" {
+				t.Errorf("the ERROR row names the tests %q, want none", got)
+			}
+			log := r.log(t, id)
+			for _, said := range tt.says {
+				if !strings.Contains(log, said) {
+					t.Errorf("the log does not say %q:\n%s", said, log)
+				}
+			}
+		})
+	}
+}
+
+// Each test binary is held to three times its package's own run before the
+// change, when that is longer than the floor, and the run before the change to
+// the gate's -timeout alone: p runs 3s before the change and 6s after it, under
+// a floor of 2s, and is stopped in neither run.
+func TestRun_HoldsEachBinaryToThreeTimesItsPackagesRunBeforeTheChange(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	f := newFixture(t)
+	f.write("p/p.go", "package p\n\nimport \"time\"\n\nconst D = 3 * time.Second\n")
+	f.write("p/p_test.go", "package p\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestD(t *testing.T) { time.Sleep(D) }\n")
+	f.index()
+	f.env = []string{floorVar + "=2s"}
+	f.mutant("slower", "p/p.go", "3 * time.Second", "6 * time.Second", "./p/")
+
+	r := f.run()
+
+	r.wantCode(t, 0)
+	r.wantVerdicts(t, map[string]string{"slower": verdictSurvived})
 }
 
 // A file behind a build tag is judged by the build that compiles it: the plain
@@ -974,8 +1155,13 @@ func TestRun_JudgesTestsAndBenchmarksAsTheGateRunsThem(t *testing.T) {
 		"hbench":      "output was still open 5s after it exited",
 		"hslow":       "a benchmark binary ran to the gate's limit of 10s",
 	} {
-		if log := r.log(t, id); !strings.Contains(log, want) {
+		log := r.log(t, id)
+		if !strings.Contains(log, want) {
 			t.Errorf("%s's log does not hold %q:\n%s", id, want, log)
+		}
+		// A benchmark binary's limit is TEST_BENCH_LIMIT's alone.
+		if id == "hslow" && strings.Contains(log, "before the change, and at least the floor") {
+			t.Errorf("%s's log holds the benchmark run's limit as relative to its package:\n%s", id, log)
 		}
 		if got := rows[id+"/asis"]["configuration"]; got != "default" {
 			t.Errorf("%s is judged under %q, want default", id, got)

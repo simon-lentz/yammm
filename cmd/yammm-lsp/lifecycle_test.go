@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +25,10 @@ func frames(bodies ...string) string {
 
 const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}`
 
+// serveBound is how long a server reading a file may run. A session that
+// outlives it fails its test then, and never holds the test binary.
+const serveBound = 30 * time.Second
+
 // serveFile runs this test binary as the server with the regular file holding
 // input as its stdin, which the server reads to its end at once.
 func serveFile(t *testing.T, input string, args ...string) (code int, stdout, stderr string) {
@@ -37,11 +42,16 @@ func serveFile(t *testing.T, input string, args ...string) (code int, stdout, st
 		t.Fatal(err)
 	}
 	defer in.Close()
-	cmd := exec.CommandContext(t.Context(), os.Args[0], args...) //nolint:gosec // runs this test binary as the server
+	ctx, cancel := context.WithTimeout(t.Context(), serveBound)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], args...) //nolint:gosec // runs this test binary as the server
 	cmd.Env = append(os.Environ(), serveEnv+"=1")
 	var out, errOut bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, &out, &errOut
 	err = cmd.Run()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		t.Fatalf("the server ran past %v on input it reads to its end at once:\nstdout:\n%s\nstderr:\n%s", serveBound, out.String(), errOut.String())
+	}
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return ee.ExitCode(), out.String(), errOut.String()
 	}

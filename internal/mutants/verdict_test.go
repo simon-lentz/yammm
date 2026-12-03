@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simon-lentz/yammm/internal/testjson"
 )
@@ -521,5 +522,64 @@ func TestWorker_RecordsNoFoldWhereTheHostHasNoFoldedSpelling(t *testing.T) {
 	w := &worker{tree: &tree{run: &run{asis: "/tmp/", folded: ""}}}
 	if j := w.judge(t.Context(), mutant{id: "m01"}, "folded"); j.verdict != verdictNoFold || j.log.Len() != 0 {
 		t.Errorf("the judgement is %q with the log %q, want NOFOLD and no log", j.verdict, j.log.String())
+	}
+}
+
+// A test run's -timeout outlasts every binary's limit, so no binary's own alarm
+// decides before the runner's limit, and is the gate job's when the limits
+// leave room.
+func TestTestTimeout_OutlastsEveryLimit(t *testing.T) {
+	t.Parallel()
+	gate := configuration{timeout: 10 * time.Minute}
+	for _, tt := range []struct {
+		name   string
+		floor  time.Duration
+		limits map[string]time.Duration
+		want   time.Duration
+	}{
+		{name: "no limits", floor: time.Minute, want: 10 * time.Minute},
+		{name: "limits inside the gate's", floor: time.Minute, limits: map[string]time.Duration{"a": time.Minute, "b": 8 * time.Minute}, want: 10 * time.Minute},
+		{name: "a limit past the gate's", floor: time.Minute, limits: map[string]time.Duration{"a": time.Minute, "b": 15 * time.Minute}, want: 16 * time.Minute},
+		{name: "a floor past the gate's", floor: 12 * time.Minute, want: 13 * time.Minute},
+	} {
+		if got := testTimeout(gate, tt.floor, tt.limits); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// The runner's limit falls between a binary's own alarm and go test's kill of
+// the runner, a minute past -timeout while go test's wait delay is under a
+// minute (cmd/go's testKillTimeout).
+func TestBackstop_FallsBetweenTheAlarmAndGoTestsKill(t *testing.T) {
+	t.Parallel()
+	for _, timeout := range []time.Duration{time.Minute, 5 * time.Minute, 10 * time.Minute, 20 * time.Minute} {
+		if got := backstop(timeout); got <= timeout || got >= timeout+time.Minute {
+			t.Errorf("backstop(%v) = %v, want past %v and before %v", timeout, got, timeout, timeout+time.Minute)
+		}
+	}
+}
+
+// A runner that held a binary to another limit than the run set, as one whose
+// limits file was lost does, leaves a run that cannot be read.
+func TestTestRun_RefusesARecordOfAnotherLimit(t *testing.T) {
+	t.Parallel()
+	events := []testjson.Event{{Action: "run", Package: "a", Test: "TestP"}, {Action: "pass", Package: "a", Test: "TestP"}, {Action: "pass", Package: "a"}}
+	for held, want := range map[time.Duration]string{6 * time.Second: verdictSurvived, 5 * time.Second: verdictError} {
+		run := &testRun{
+			packages: []listed{{ImportPath: "a", Dir: "a", TestGoFiles: []string{"a_test.go"}}},
+			state:    map[string]string{}, output: map[string][]printed{},
+			limits: map[string]time.Duration{"a": 6 * time.Second},
+		}
+		for _, e := range events {
+			run.tally.Add(e)
+		}
+		run.classify(map[string]record{"a": {Limit: held}})
+		if got := run.verdict(); got != want {
+			t.Errorf("a binary held to %v: verdict %s, want %s (fault %q)", held, got, want, run.fault)
+		}
+		if want == verdictError && !strings.Contains(run.fault, "a's runner held its binary to 5s, not to its limit of 6s") {
+			t.Errorf("the fault is %q", run.fault)
+		}
 	}
 }

@@ -57,6 +57,7 @@ const (
 	verdictKilled      = "KILLED"
 	verdictSurvived    = "SURVIVED"
 	verdictTimeout     = "TIMEOUT"
+	verdictLoaded      = "LOADED"
 	verdictNoBuild     = "NOBUILD"
 	verdictRed         = "RED"
 	verdictNoMatch     = "NOMATCH"
@@ -89,48 +90,72 @@ type testRun struct {
 	plain    []string             // what the go command printed outside any package
 	exit     int
 	fault    string // why the run cannot be read; empty when it can
+	// By import path: each started binary's run time, each package's limit,
+	// and, for a run after the change, each package's time before it.
+	elapsed, limits, before map[string]time.Duration
 }
 
 // printed is the text of one output event and the test go test gave it to.
 type printed struct{ test, text string }
 
-// test runs go test over patterns in the tree under config, with tmp as
-// TMPDIR, and classifies every named package. With bench it runs no test and
-// each benchmark once, as scripts/test.sh does, under that script's limit.
-func (w *worker) test(ctx context.Context, config configuration, tmp string, patterns []string, bench bool) (*testRun, error) {
-	env := setEnv(config.environment(w.tree.run.env), "TMPDIR", tmp)
-	named, err := goList(ctx, w.tree.dir, env, slices.Concat(config.flags, []string{"--"}, patterns)...)
+// test runs go test over patterns in at under config, with tmp as TMPDIR, and
+// classifies every named package. With bench it runs no test and each
+// benchmark once, as scripts/test.sh does, under that script's limit. Without
+// bench, before holds each package's time in the run before the change, by
+// import path, and each binary is held to [limitFactor] times its package's
+// time and at least the floor, written to the runners' limits file; with
+// before nil, as for the run before the change, the gate job's -timeout holds
+// each binary, and the runner stops one half a minute later.
+func (w *worker) test(ctx context.Context, at *tree, config configuration, tmp string, patterns []string, bench bool, before map[string]time.Duration) (*testRun, error) {
+	r := w.tree.run
+	env := setEnv(config.environment(r.env), "TMPDIR", tmp)
+	named, err := goList(ctx, at.dir, env, slices.Concat(config.flags, []string{"--"}, patterns)...)
 	if err != nil {
 		return nil, err
 	}
 	slices.SortFunc(named, func(a, b listed) int { return strings.Compare(a.ImportPath, b.ImportPath) })
-	records := filepath.Join(w.tree.run.work, fmt.Sprintf("records.w%d", w.number))
+	records := filepath.Join(r.work, "records."+filepath.Base(at.dir))
 	if err := removeAll(records); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(records, 0o750); err != nil {
 		return nil, fmt.Errorf("the runners' records: %w", err)
 	}
-	limit := w.tree.run.limit
-	args := []string{
-		"test", "-json", "-count=1", "-failfast=false", "-p=2",
-		// The runner stops a binary at the limit, before this alarm of the
-		// binary's own. go test waits a tenth of this -timeout for a test
-		// binary's output to close, and a test that asks for its deadline gets
-		// it, so it is the gate job's whenever the limit leaves room.
-		"-timeout=" + max(config.timeout, limit+time.Minute).String(),
+	run := &testRun{packages: named, state: map[string]string{}, output: map[string][]printed{}, limits: map[string]time.Duration{}, elapsed: map[string]time.Duration{}}
+	if !bench && before != nil {
+		run.before = before
+		byDir := map[string]time.Duration{}
+		for _, pkg := range named {
+			if took, ok := before[pkg.ImportPath]; ok {
+				run.limits[pkg.ImportPath] = max(r.floor, limitFactor*took)
+				byDir[pkg.Dir] = run.limits[pkg.ImportPath]
+			}
+		}
+		if err := writeLimits(filepath.Join(records, limitsName), byDir); err != nil {
+			return nil, err
+		}
 	}
-	if bench {
+	timeout := testTimeout(config, r.floor, run.limits)
+	args := []string{"test", "-json", "-count=1", "-failfast=false", "-p=2", "-timeout=" + timeout.String()}
+	limit := backstop(timeout)
+	switch {
+	case bench:
 		// Under -bench go test bounds no binary and sets no bound on its wait
 		// for a binary's output: the runner sets both.
-		limit = w.tree.run.bench
+		limit = r.bench
 		args = []string{"test", "-json", "-count=1", "-p=2", "-run=^$", "-bench=.", "-benchtime=1x", "-timeout=" + benchLimit.String()}
+	case before != nil:
+		limit = r.floor
 	}
-	args = slices.Concat(args, []string{"-exec=" + w.tree.run.exec}, config.flags, patterns)
+	for _, pkg := range named {
+		if _, ok := run.limits[pkg.ImportPath]; !ok {
+			run.limits[pkg.ImportPath] = limit
+		}
+	}
+	args = slices.Concat(args, []string{"-exec=" + r.exec}, config.flags, patterns)
 	env = setEnv(setEnv(env, recordVar, records), superviseLimitVar, limit.String())
 	var stdout, stderr bytes.Buffer
-	run := &testRun{packages: named, state: map[string]string{}, output: map[string][]printed{}}
-	if run.exit, err = goCommand(ctx, w.tree.dir, env, &stdout, &stderr, args...); err != nil {
+	if run.exit, err = goCommand(ctx, at.dir, env, &stdout, &stderr, args...); err != nil {
 		return nil, err
 	}
 	err = testjson.Read(&stdout, func(e testjson.Event) {
@@ -151,7 +176,33 @@ func (w *worker) test(ctx context.Context, config configuration, tmp string, pat
 		return nil, err
 	}
 	run.classify(seen)
+	for _, pkg := range named {
+		if rec, ok := seen[pkg.Dir]; ok && rec.StartError == "" {
+			run.elapsed[pkg.ImportPath] = rec.Elapsed
+		}
+	}
 	return run, nil
+}
+
+// testTimeout returns the -timeout of a test run: the gate job's, or a minute
+// past the floor or past the longest of limits when that is longer. go test
+// waits a tenth of it for a test binary's output to close, and a test that asks
+// for its deadline gets it, so it is the gate job's whenever the limits leave
+// room; and no binary's own alarm fires before the runner's limit.
+func testTimeout(config configuration, floor time.Duration, limits map[string]time.Duration) time.Duration {
+	timeout := max(config.timeout, floor+time.Minute)
+	for _, limit := range limits {
+		timeout = max(timeout, limit+time.Minute)
+	}
+	return timeout
+}
+
+// backstop returns the runner's limit for a binary go test holds to timeout:
+// past the binary's own alarm at timeout, and before go test kills the runner
+// itself, a minute or more past it (cmd/go's testKillTimeout), so the runner
+// stops the binary and writes its record.
+func backstop(timeout time.Duration) time.Duration {
+	return timeout + time.Minute/2
 }
 
 // classify says what each named package did, from the result the go command
@@ -210,6 +261,14 @@ func (t *testRun) classify(records map[string]record) {
 			if !started || rec.Exit != 0 {
 				failures++
 			}
+		}
+	}
+	// A runner that read another limit than the run's judged nothing the run
+	// set out to judge, as when its limits file was lost.
+	for _, pkg := range t.packages {
+		rec, ran := records[pkg.Dir]
+		if want, set := t.limits[pkg.ImportPath]; ran && set && t.fault == "" && rec.Limit != want {
+			t.fault = fmt.Sprintf("%s's runner held its binary to %v, not to its limit of %v", pkg.ImportPath, rec.Limit, want)
 		}
 	}
 	switch {
@@ -329,6 +388,13 @@ func (t *testRun) report(b *strings.Builder) {
 			continue
 		}
 		fmt.Fprintf(b, "=== %s %s\n", pkg.ImportPath, state)
+		if state == packageTimedOut {
+			fmt.Fprintf(b, "its limit was %v", t.limits[pkg.ImportPath].Round(time.Millisecond))
+			if took, ok := t.before[pkg.ImportPath]; ok {
+				fmt.Fprintf(b, ": %d times its %v before the change, and at least the floor", limitFactor, took.Round(time.Millisecond))
+			}
+			b.WriteString("\n")
+		}
 		if state == packageNoTests {
 			continue
 		}

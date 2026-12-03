@@ -24,13 +24,16 @@ func header() []string {
 
 // A worker judges its mutants one at a time in a tree of its own.
 type worker struct {
-	number    int
-	tree      *tree
-	mutants   []mutant
-	listings  map[string][]listed // a configuration and package set to its listing of the tree as copied
-	baselines map[string]bool     // a configuration, package set and spelling whose packages passed
-	out       io.Writer           // work/worker.N.out
-	rows      *csv.Writer         // work/results.wN.tsv
+	number   int
+	tree     *tree
+	control  *tree // an unmutated copy, made when a mutant is first stopped at a limit
+	mutants  []mutant
+	listings map[string][]listed // a configuration and package set to its listing of the tree as copied
+	// baselines holds, for a configuration, package set, spelling and run whose
+	// packages passed before the change, each package's time by import path.
+	baselines map[string]map[string]time.Duration
+	out       io.Writer   // work/worker.N.out
+	rows      *csv.Writer // work/results.wN.tsv
 }
 
 // judge copies the checkout for each worker, runs the workers and writes
@@ -41,7 +44,7 @@ func (r *run) judge(ctx context.Context, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "mutants: %d, workers: %d\n", len(r.mutants), count)
 	workers := make([]*worker, count)
 	for i := range workers {
-		w := &worker{number: i + 1, listings: map[string][]listed{}, baselines: map[string]bool{}}
+		w := &worker{number: i + 1, listings: map[string][]listed{}, baselines: map[string]map[string]time.Duration{}}
 		for j := i; j < len(r.mutants); j += count {
 			w.mutants = append(w.mutants, r.mutants[j])
 		}
@@ -86,11 +89,16 @@ func (r *run) judge(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  %s: %d\n", verdict, verdicts[verdict])
 	}
 	fmt.Fprintf(stdout, "  run seconds, summed: %d\n", seconds)
+	status := 0
 	if n := verdicts[verdictError]; n > 0 {
 		fmt.Fprintf(stderr, "mutants: %d row(s) are ERROR: the run could not judge them, and each log says why\n", n)
-		return 1
+		status = 1
 	}
-	return 0
+	if n := verdicts[verdictLoaded]; n > 0 {
+		fmt.Fprintf(stderr, "mutants: %d row(s) are LOADED: the host's load decided them, and each log says how; run them again when it is quiet\n", n)
+		status = 1
+	}
+	return status
 }
 
 // merge writes results.tsv from every worker's rows, sorted by id and spelling.
@@ -196,7 +204,8 @@ func (w *worker) judge(ctx context.Context, m mutant, spell string) *judgement {
 		return j
 	}
 	if err := w.judgeInto(ctx, j, m, w.tmp(spell)); err != nil {
-		j.verdict = verdictError
+		// No test judged the mutant, whatever a run before the error failed.
+		j.verdict, j.tests = verdictError, nil
 		fmt.Fprintf(&j.log, "mutants: %v\n", err)
 	}
 	return j
@@ -229,8 +238,9 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 		if bench && j.verdict != verdictSurvived && j.verdict != verdictNoTest {
 			break
 		}
-		if key := config.name + "\x00" + tmp + "\x00" + strings.Join(m.packages, " ") + runName(bench); !w.baselines[key] {
-			base, err := w.test(ctx, config, tmp, m.packages, bench)
+		key := config.name + "\x00" + tmp + "\x00" + strings.Join(m.packages, " ") + runName(bench)
+		if _, passed := w.baselines[key]; !passed {
+			base, err := w.test(ctx, w.tree, config, tmp, m.packages, bench, nil)
 			if err != nil {
 				return err
 			}
@@ -248,7 +258,7 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 			if err := w.restore(ctx, j, "after the run before the change"); err != nil {
 				return err
 			}
-			w.baselines[key] = true
+			w.baselines[key] = base.elapsed
 		}
 		undo, matches, err := w.tree.mutate(m)
 		if err != nil {
@@ -257,7 +267,7 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 		if !bench {
 			fmt.Fprintf(&j.log, "applied to %s (%d match(es))\n", m.file, matches)
 		}
-		err = w.judgeChanged(ctx, j, m, config, tmp, bench)
+		err = w.judgeChanged(ctx, j, m, config, tmp, bench, w.baselines[key])
 		if undoErr := undo(); undoErr != nil {
 			return errors.Join(err, undoErr)
 		}
@@ -267,8 +277,115 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 		if err := w.restore(ctx, j, "after the mutant"+runName(bench)); err != nil {
 			return err
 		}
+		if !bench && j.verdict == verdictTimeout {
+			if err := w.pair(ctx, j, m, config, tmp, w.baselines[key]); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// pair judges again a mutant whose test run was stopped at a limit. The
+// mutant's tree and an unmutated copy run at once, under the same limits, so
+// both meet the same load. A mutant stopped again beside a copy that passed
+// hangs: TIMEOUT. One stopped again beside a copy also stopped was judged by
+// the load: LOADED. A copy that fails by itself judges nothing, and the pair is
+// an error. A mutant that finishes beside the copy is judged again alone, since
+// a run beside the copy shares what no gate run shares; stopped again, it hangs
+// beside a copy that passed and is LOADED beside one that was stopped.
+func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, before map[string]time.Duration) error {
+	fmt.Fprintf(&j.log, "\nstopped at the limit, so run again beside an unmutated copy under the same limits:\n")
+	if w.control == nil {
+		control, err := newTree(ctx, w.tree.run, w.tree.dir+".control")
+		if err != nil {
+			return err
+		}
+		// The copy is made at the first stop, so the checkout may have moved
+		// since the worker's tree was copied.
+		if name, differs := w.tree.differsFrom(control); differs {
+			return fmt.Errorf("the unmutated copy's %s is not the worker's tree's, so the checkout changed during the run", name)
+		}
+		w.control = control
+	}
+	if err := w.restoreTree(ctx, j, w.control, "before the control"); err != nil {
+		return err
+	}
+	var changed, control *testRun
+	err := w.mutated(ctx, j, m, "after the mutant's run beside the control", func() error {
+		var changedErr, controlErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { changed, changedErr = w.test(ctx, w.tree, config, tmp, m.packages, false, before) })
+		wg.Go(func() { control, controlErr = w.test(ctx, w.control, config, tmp, m.packages, false, before) })
+		wg.Wait()
+		return errors.Join(changedErr, controlErr)
+	})
+	if err != nil {
+		return err
+	}
+	if err := w.restoreTree(ctx, j, w.control, "after the control"); err != nil {
+		return err
+	}
+	switch control.verdict() {
+	case verdictSurvived, verdictNoTest, verdictTimeout:
+	default:
+		logCopy(j, control)
+		return errors.New("the unmutated copy did not pass beside the mutant and was not stopped, so the pair judges nothing")
+	}
+	w.take(j, changed)
+	logCopy(j, control)
+	if j.verdict != verdictTimeout {
+		fmt.Fprintf(&j.log, "\nit finished beside the copy, so the host stopped it the first time; run it again alone:\n")
+		var alone *testRun
+		err := w.mutated(ctx, j, m, "after the mutant's run alone", func() error {
+			var err error
+			alone, err = w.test(ctx, w.tree, config, tmp, m.packages, false, before)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		w.take(j, alone)
+		if j.verdict != verdictTimeout {
+			return nil
+		}
+	}
+	if control.green() {
+		fmt.Fprintf(&j.log, "the unmutated copy passed beside it, so the mutant hangs\n")
+	} else {
+		j.verdict = verdictLoaded
+		fmt.Fprintf(&j.log, "the unmutated copy was stopped at its limit beside it, so the host's load decided; run the mutant again when the host is quiet\n")
+	}
+	return nil
+}
+
+// logCopy writes the unmutated copy's run beside the mutant: each package's
+// time against its limit, then its report.
+func logCopy(j *judgement, control *testRun) {
+	fmt.Fprintf(&j.log, "\nthe unmutated copy beside it:\n")
+	for _, pkg := range control.packages {
+		if took, ok := control.elapsed[pkg.ImportPath]; ok {
+			fmt.Fprintf(&j.log, "the copy's %s ran %v of its limit of %v\n", pkg.ImportPath, took.Round(time.Millisecond), control.limits[pkg.ImportPath].Round(time.Millisecond))
+		}
+	}
+	control.report(&j.log)
+}
+
+// mutated runs fn with m applied to the worker's tree, then undoes m and
+// restores the tree, noting in the log what differed after.
+func (w *worker) mutated(ctx context.Context, j *judgement, m mutant, after string, fn func() error) error {
+	undo, _, err := w.tree.mutate(m)
+	if err != nil {
+		return err
+	}
+	err = fn()
+	if undoErr := undo(); undoErr != nil {
+		return errors.Join(err, undoErr)
+	}
+	if err != nil {
+		return err
+	}
+	return w.restore(ctx, j, after)
 }
 
 // runs returns the test runs a configuration's gate makes: its tests, then,
@@ -292,7 +409,7 @@ func runName(bench bool) string {
 // run comes after a test run that left the verdict SURVIVED or NOTEST, and its
 // verdict replaces that one unless it is NOTEST, or SURVIVED where the tests
 // left SURVIVED.
-func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, bench bool) error {
+func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, bench bool, before map[string]time.Duration) error {
 	if !bench {
 		var built bytes.Buffer
 		env := setEnv(config.environment(w.tree.run.env), "TMPDIR", tmp)
@@ -306,7 +423,7 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 			return nil
 		}
 	}
-	changed, err := w.test(ctx, config, tmp, m.packages, bench)
+	changed, err := w.test(ctx, w.tree, config, tmp, m.packages, bench, before)
 	if err != nil {
 		return err
 	}
@@ -334,7 +451,14 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 		changed.report(&j.log)
 		return nil
 	}
-	j.verdict = verdict
+	w.take(j, changed)
+	return nil
+}
+
+// take gives j the verdict of a test run over the changed tree, with its
+// tests and its report, in place of any earlier run's.
+func (w *worker) take(j *judgement, changed *testRun) {
+	j.verdict, j.tests = changed.verdict(), nil
 	switch j.verdict {
 	case verdictTimeout:
 		j.tests = changed.unfinished(packageTimedOut)
@@ -346,7 +470,6 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 		j.tests = changed.failing()
 	}
 	changed.report(&j.log)
-	return nil
 }
 
 // configure chooses the configuration m is judged under: the first in which a
@@ -425,7 +548,13 @@ func (w *worker) compiledUnder(ctx context.Context, m mutant, changed bool) (con
 
 // restore holds the tree to what was copied and notes in the log what differed.
 func (w *worker) restore(ctx context.Context, j *judgement, when string) error {
-	differed, err := w.tree.restore(ctx)
+	return w.restoreTree(ctx, j, w.tree, when)
+}
+
+// restoreTree holds t, the worker's tree or its unmutated copy, to what was
+// copied and notes in the log what differed.
+func (w *worker) restoreTree(ctx context.Context, j *judgement, t *tree, when string) error {
+	differed, err := t.restore(ctx)
 	if err != nil {
 		return fmt.Errorf("%s: %w", when, err)
 	}

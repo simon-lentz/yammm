@@ -104,8 +104,11 @@ func TestRun_ASignalEndsABlockingReadAtOnce(t *testing.T) {
 	if _, err := fmt.Fprintf(inW, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := outR.Read(make([]byte, 1)); err != nil {
+	if err := outR.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := outR.Read(make([]byte, 1)); err != nil {
+		t.Fatalf("no response within 30 s: %v", err)
 	}
 
 	start := time.Now()

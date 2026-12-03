@@ -80,19 +80,37 @@
 // `go test -json -count=1 -failfast=false -p=2` with the -timeout the
 // configuration's gate job gives the go test that runs its tests
 // (scripts/test.sh's 10m, the mermaid job's 5m, the integration job's 20m), or
-// a minute past MUTATE_TIMEOUT when that is longer, so go test waits as long as
-// in that job for a binary's output to close whenever the limit leaves room.
-// Its test binaries are started by this program, as go test's -exec runner,
-// which holds each to MUTATE_TIMEOUT (default 300s; a whole number of seconds,
-// minutes or hours up to 24 hours): at the limit the binary is sent SIGQUIT, so
-// it prints its stacks, and is killed five seconds later. A host with no
-// SIGQUIT kills it at the limit.
+// a minute past MUTATE_FLOOR or past the longest binary's limit when that is
+// longer, so go test waits as long as in that job for a binary's output to
+// close whenever the limits leave room, and no binary's own alarm comes before
+// its limit. Its test binaries are started by this program, as go test's -exec
+// runner. In the run before the change the runner records each binary's time,
+// and stops none before half a minute past the -timeout, since go test kills
+// its runner a minute or more past it. After the change it holds
+// each binary to three times its package's time before the change, and at
+// least MUTATE_FLOOR (default 60s; a whole
+// number of seconds, minutes or hours up to 24 hours): at its limit the binary
+// is sent SIGQUIT, so it prints its stacks, and is killed five seconds later.
+// A host with no SIGQUIT kills it at the limit. A limit relative to the
+// package's own time holds a slow package no tighter than a quick one, and the
+// floor keeps a quick one from a stop a moment of load would cause.
+//
+// A mutant that a test run leaves TIMEOUT runs again beside a second copy of
+// the checkout, made at <out dir>/work/wN.control at the worker's first such
+// run and never mutated: the same tests, under the same limits, at the same
+// time, so both meet the host's load. One stopped again beside a copy that
+// passed hangs: TIMEOUT. One stopped again beside a copy also stopped was
+// judged by the load, not by the tests: LOADED. One that finishes beside the
+// copy runs again alone, since two runs of one package share what no gate run
+// shares, and takes that run's verdict; stopped again, it is TIMEOUT or LOADED
+// by the copy, as above. A copy that fails by itself, or that is not the
+// worker's tree because the checkout moved, judges nothing: ERROR.
 //
 // Under the plain and jsonv2 configurations a mutant the tests leave SURVIVED
 // or NOTEST is judged again by its packages' benchmarks, each run once without
 // the race detector, as scripts/test.sh runs them, by
 // `go test -json -count=1 -p=2 -run=^$ -bench=. -benchtime=1x -timeout=2m`,
-// each binary held to TEST_BENCH_LIMIT (default 2m, read as MUTATE_TIMEOUT is).
+// each binary held to TEST_BENCH_LIMIT (default 2m, read as MUTATE_FLOOR is).
 // Under -bench go test sets no bound on its wait for a binary's output to close,
 // so the runner waits a tenth of the limit, at least five seconds, and then fails
 // the binary. A benchmark that fails, a binary held to the limit and one whose
@@ -147,9 +165,14 @@
 //     fail, from a binary whose last framing line opened a test, or the go
 //     command's fail for one that left its output open; or the benchmark
 //     run, after tests that left SURVIVED or NOTEST, failed.
-//   - TIMEOUT: no package failed by itself and this program stopped one at the
-//     limit, whatever its tests reported before. Run the mutant again alone
-//     with a longer MUTATE_TIMEOUT.
+//   - TIMEOUT: no package failed by itself and this program stopped one at its
+//     limit, whatever its tests reported before, in the mutant's run and in
+//     its run beside the unmutated copy, which passed, or, when it finished
+//     beside the copy, again alone. The mutant hangs a test, which the gate's
+//     -timeout would fail.
+//   - LOADED: as TIMEOUT, but the unmutated copy was stopped at its limit
+//     beside the mutant, so the host's load decided. Run the mutant again when
+//     the host is quiet.
 //   - SURVIVED: every named package passed or has no test files, and at least
 //     one reported a test start.
 //   - NOTEST: every named package passed or has no test files, and none
@@ -165,15 +188,19 @@
 // failing tests are the tests go test reported failed in a package that
 // failed, and of one whose binary exited 0 the tests still open when it exited:
 // those that started and reported nothing after, and those whose pass or skip
-// has no result line of their own, which the go command gave them. For TIMEOUT,
-// and for a KILLED benchmark run whose every failed package was stopped at the
-// limit, they are the tests still open in the stopped packages, in the same two
-// kinds. Each is a name a test binary can also print.
+// has no result line of their own, which the go command gave them. For TIMEOUT
+// and LOADED, of the mutant's last run, and for a KILLED benchmark run whose
+// every failed package was stopped at the limit, they are the tests still open
+// in the stopped packages, in the same two kinds. Each is a name a test binary
+// can also print.
 // <out dir>/logs/<id>.<spelling>.log names, when a test run decides the
 // verdict, each package that has test files and did not pass with a test, and
 // holds what each that did not pass printed, less the output of each test that
-// passed or skipped up to that test's own result line, when it has one.
-// work/worker.N.out and work/results.wN.tsv are each worker's own record; with the logs already written they are all a
+// passed or skipped up to that test's own result line, when it has one, and the
+// limit of each package stopped at it. A mutant run again beside the unmutated
+// copy logs that run too, and the run alone after it, and each of the copy's
+// packages' time against its limit. work/worker.N.out and work/results.wN.tsv
+// are each worker's own record; with the logs already written they are all a
 // run stopped by a signal leaves, since it writes no results.tsv. The worker
 // trees, the runners' records and the build cache are removed at exit; each
 // one the run cannot remove is named, and a run that would exit 0 exits 1.
@@ -182,10 +209,10 @@
 // command's process group is sent TERM and killed five seconds later, and a
 // second signal changes nothing. On another host an interrupt stops it and
 // each running go command is killed. The exit status is 0 when no row is ERROR
-// and the run completes; 1 when a row is ERROR or the run itself fails, as when a worker's
-// copy or record cannot be written or its tree cannot be removed; 2 for a refusal, or when the program
-// cannot find its own path; and 128 plus the signal's number for a run a
-// signal stopped.
+// or LOADED and the run completes; 1 when a row is ERROR or LOADED or the run
+// itself fails, as when a worker's copy or record cannot be written or its tree
+// cannot be removed; 2 for a refusal, or when the program cannot find its own
+// path; and 128 plus the signal's number for a run a signal stopped.
 package main
 
 import (
@@ -301,7 +328,7 @@ type run struct {
 	cache    string
 	mutants  []mutant
 	workers  int
-	limit    time.Duration
+	floor    time.Duration // the least limit of one test binary
 	bench    time.Duration // the limit of one benchmark binary
 	asis     string        // TMPDIR as the host resolves it, with a trailing separator
 	folded   string        // the folded spelling, empty on a host without one
@@ -324,7 +351,7 @@ func newRun(ctx context.Context, args, environ []string, self string) (*run, err
 		r.workers = n
 	}
 	var err error
-	if r.limit, err = parseLimit(limitVar, envValue(environ, limitVar), 300*time.Second); err != nil {
+	if r.floor, err = parseLimit(floorVar, envValue(environ, floorVar), limitFloor); err != nil {
 		return nil, err
 	}
 	if r.bench, err = parseLimit(benchLimitVar, envValue(environ, benchLimitVar), benchLimit); err != nil {
@@ -375,11 +402,18 @@ func newRun(ctx context.Context, args, environ []string, self string) (*run, err
 	return r, nil
 }
 
-// The variables that hold the limit of one test binary, and of one benchmark
-// binary, which scripts/test.sh reads too.
+// The variables that hold the least limit of one test binary, and the limit of
+// one benchmark binary, which scripts/test.sh reads too.
 const (
-	limitVar      = "MUTATE_TIMEOUT"
+	floorVar      = "MUTATE_FLOOR"
 	benchLimitVar = "TEST_BENCH_LIMIT"
+)
+
+// A test binary's limit is limitFactor times its package's run before the
+// change, and at least the floor, limitFloor when floorVar is unset.
+const (
+	limitFactor = 3
+	limitFloor  = time.Minute
 )
 
 // parseLimit reads the limit variable name holds, unset when it is empty:
