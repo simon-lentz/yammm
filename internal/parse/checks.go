@@ -38,7 +38,7 @@ func (b *builder) checkRelationName(name string, span location.Span) {
 	if relationNameRE.MatchString(name) {
 		return
 	}
-	b.reportUngrammatical(diag.E_INVALID_NAME, span,
+	b.reportf(diag.E_INVALID_NAME, span,
 		"relation name %q is not UPPER_SNAKE: an uppercase letter, then uppercase letters, digits or underscores", name)
 }
 
@@ -273,7 +273,7 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 		out.EnumLits = append(out.EnumLits, lit)
 	}
 	if len(c.Values) < 2 {
-		b.reportUngrammatical(diag.E_INVALID_CONSTRAINT, b.spanOf(c.Pos, c.EndPos),
+		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(c.Pos, c.EndPos),
 			"enum must have at least two values (got %d)", len(c.Values))
 	}
 	return out

@@ -96,13 +96,16 @@ func TestFind_LegalContent(t *testing.T) {
 	yammmtest.RequireNoModuleRoot(t, Find)
 
 	for name, content := range map[string]string{
-		"empty":               "",
-		"comments":            "# one\n#two\n",
-		"blank lines":         "\n\n\n",
-		"indented comment":    "   # indented\n",
-		"trailing whitespace": "# c   \n   \n",
-		"crlf":                "# one\r\n\r\n",
-		"no trailing newline": "# one",
+		"empty":                     "",
+		"comments":                  "# one\n#two\n",
+		"blank lines":               "\n\n\n",
+		"indented comment":          "   # indented\n",
+		"trailing whitespace":       "# c   \n   \n",
+		"crlf":                      "# one\r\n\r\n",
+		"bare cr":                   "# one\r\r# two\r",
+		"a comment after a bare cr": "# one\r#two\n",
+		"tab-indented comment":      "\t # tab\n",
+		"no trailing newline":       "# one",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -128,9 +131,22 @@ func TestFind_MalformedContent(t *testing.T) {
 		wantLine   int
 		wantReason string
 	}{
-		"non-comment line":        {"module foo\n", 1, "neither empty nor a comment"},
-		"non-comment after blank": {"\n\nmodule foo\n", 3, "neither empty nor a comment"},
-		"comment then content":    {"# ok\nnot ok\n", 2, "neither empty nor a comment"},
+		"non-comment line":        {"module foo\n", 1, "neither blank nor a comment"},
+		"non-comment after blank": {"\n\nmodule foo\n", 3, "neither blank nor a comment"},
+		"comment then content":    {"# ok\nnot ok\n", 2, "neither blank nor a comment"},
+		// A bare CR ends a line, as it ends a schema's line.
+		"content after a bare cr": {"# ok\rmodule foo\n", 2, "neither blank nor a comment"},
+		"content after cr lf":     {"# ok\r\nmodule foo", 2, "neither blank nor a comment"},
+		"content after cr cr":     {"# ok\r\rmodule foo", 3, "neither blank nor a comment"},
+		"content after lf cr":     {"# ok\n\rmodule foo", 3, "neither blank nor a comment"},
+		// Spaces and tabs alone lead a comment or make a line blank; other
+		// white space is content.
+		"no-break space before #": {"\u00a0# ok\n", 1, "neither blank nor a comment"},
+		"no-break space alone":    {"# ok\n\u00a0\n", 2, "neither blank nor a comment"},
+		"ideographic space alone": {"\u3000\n", 1, "neither blank nor a comment"},
+		"next line before #":      {"\u0085# ok\n", 1, "neither blank nor a comment"},
+		"vertical tab before #":   {"\v# ok\n", 1, "neither blank nor a comment"},
+		"form feed alone":         {"\f\n", 1, "neither blank nor a comment"},
 		// The BOM sits on a line that otherwise reads as a comment, so the
 		// generic line rule would report it in terms the author cannot act on.
 		"utf-8 BOM": {"\ufeff# ok\n", 1, "byte order mark"},
@@ -197,8 +213,12 @@ func TestFind_MalformedOversize(t *testing.T) {
 	}
 
 	_, _, err := Find(dir)
-	if _, ok := errors.AsType[*MalformedError](err); !ok {
+	me, ok := errors.AsType[*MalformedError](err)
+	if !ok {
 		t.Fatalf("an over-size marker must be malformed by size; got %v", err)
+	}
+	if want := "larger than 65536 bytes; a marker holds blank lines and comment lines only"; me.Reason != want {
+		t.Errorf("Reason = %q, want %q", me.Reason, want)
 	}
 	// A marker of exactly the limit is a marker.
 	if err := os.WriteFile(filepath.Join(dir, Marker), big[:maxMarkerSize], 0o600); err != nil {
@@ -321,7 +341,7 @@ func TestIssue_Shape(t *testing.T) {
 	malformed := &MalformedError{
 		Path:   filepath.Join("/tmp", "proj", Marker),
 		Line:   2,
-		Reason: "line is neither empty nor a comment",
+		Reason: "line is neither blank nor a comment",
 	}
 	issue := Issue(malformed)
 	if issue.Severity() != diag.Error {

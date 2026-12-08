@@ -43,9 +43,7 @@ func (p *schemaParser) Parse(source []byte) *model {
 		Lost:          file.Lost,
 	}
 	for _, imp := range file.Imports {
-		if decl := p.importDecl(imp); decl != nil {
-			m.Imports = append(m.Imports, decl)
-		}
+		m.Imports = append(m.Imports, p.importDecl(imp))
 	}
 	for _, dt := range file.DataTypes {
 		constraint, ref := p.constraint(dt.Constraint)
@@ -63,12 +61,15 @@ func (p *schemaParser) Parse(source []byte) *model {
 	return m
 }
 
-// importDecl resolves an import's alias and returns nil when the path derives a
-// reserved one, dropping the declaration. The parser records only an alias the
-// source wrote, and its grammar refuses a reserved word there. Deriving one from
-// the path is a loading decision, so its refusal belongs here.
+// importDecl resolves an import's alias. A path that derives a reserved one
+// draws E_INVALID_ALIAS, and the import is kept for its path with no alias, as
+// one whose written alias the parser refused is. The parser records only an
+// alias the source wrote, so a derived alias's refusal belongs here.
 func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 	alias := imp.Alias
+	if imp.AliasRefused {
+		return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Span: imp.Span}
+	}
 	if !imp.HasAlias {
 		// A path with no value derives no alias, and nor does one that names no
 		// file: the loader refuses that path at its declaration, and an alias
@@ -84,7 +85,7 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 			p.collector.Collect(diag.NewIssue(diag.Error, diag.E_INVALID_ALIAS,
 				fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", alias)).
 				WithSpan(imp.Span).Build())
-			return nil
+			return &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
 		}
 	}
 	return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Alias: alias, Span: imp.Span}

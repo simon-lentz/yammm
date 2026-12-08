@@ -57,7 +57,13 @@
 // another module's: a directory that carries its own go.mod, and a first
 // element such as v2 that names a major version and no directory here. Both
 // are read from the tree the gate reads, so in a git work tree an untracked
-// go.mod or an untracked directory counts for nothing.
+// go.mod or an untracked directory counts for nothing. A directory named
+// testdata, one whose name begins with "." or "_", and each directory below one
+// named vendor hold no package, as the go command's ./... pattern skips each
+// ("go help packages"), so a link into one dangles even where go build compiles
+// it by path. A directory named vendor that holds code is a package. A
+// directory named node_modules holds none, though ./... matches it, and go.mod's
+// ignore directive is not read.
 //
 // A directory whose every non-test file is behind a constraint the pinned
 // context excludes still holds a package, one that exists under other builds,
@@ -138,19 +144,22 @@
 // plan that gave it meaning.
 //
 // A name is split into lowercase words at every non-alphanumeric rune and at
-// camel-case boundaries; a digit run stays on the word before it. A word is a
-// process reference when it is residue, slate, tranche, fixpass, fixdiff or
+// camel-case boundaries. A digit run stays on the word before it, and so does
+// the capital after it when the two make a listed term (E2E, K8SClient) or the
+// capital ends the part (H2C), so a listed term reads the same in capitals as
+// in lower case. A word is a process reference when it is residue, slate, tranche, fixpass, fixdiff or
 // gatefix, alone or with a plural ending; a stage word (tier, group, round,
 // unit, step, phase, wave, pass, batch, stage, sweep, clause, contract)
 // carrying a number, with one letter after it or none, as group3, group3a or
 // group_3; gate followed by fix or fixes, or fix followed by pass, passes, diff
 // or diffs; a single letter and digits with one letter after them or none, as
 // g11, g20a, p2 and a01; or a single letter followed by such a number as its
-// own word, as a_323 and A-551. Two words of the row-identifier shape are
-// legitimate and pass: a version such as v2, and o1 for constant time. A
-// numeronym such as k8s, i18n or e2e has the row-identifier shape, and a
-// standard's name such as x_509 or P-256 a letter followed by a number; no
-// shape tells either from a reference, so each is reported. An
+// own word, as a_323 and A-551. A word of the row-identifier shape passes
+// when it is a version such as v2, o1 for constant time, or a standard term on
+// a named list: the numeronyms k8s, i18n, l10n, a11y and e2e, and x509, p256,
+// p384, p521, s3, h2 and h3. A term on the list passes split as well, as x_509
+// and P-256. No shape tells such a term from a reference, so a term off the
+// list is reported. An
 // all-lowercase run such as a fuzz corpus hash is one word, and it takes the
 // row-identifier shape only when one letter is followed by digits and at most
 // one letter more.

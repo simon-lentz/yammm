@@ -229,6 +229,78 @@ func TestAssertNoDanglingLinks_AnUntrackedGoModMovesNoBoundary(t *testing.T) {
 	}
 }
 
+// A directory the go command's ./... skips holds no package of the module, so
+// a link into it dangles although go build compiles it by path: one named
+// testdata, one below a directory named vendor, at any depth, and one whose
+// name begins with "_"; and one named node_modules, which ./... matches.
+//
+// Not parallel: isolateFromEnclosingRepository sets the environment.
+func TestAssertNoDanglingLinks_ADirectoryTheGoCommandSkipsHoldsNoPackage(t *testing.T) {
+	for _, dir := range []string{"_d", "testdata/d", "vendor/d", "sub/vendor/d", "sub/vendor/d/e", "node_modules/d"} {
+		t.Run(dir, func(t *testing.T) {
+			isolateFromEnclosingRepository(t)
+			root := t.TempDir()
+			link := "[example.com/hidden/" + dir + ".D]"
+			files := map[string]string{
+				"go.mod":      "module example.com/hidden\n\ngo 1.26\n",
+				"top.go":      "package hidden\n\n// Top links " + link + ".\nfunc Top() {}\n",
+				dir + "/d.go": "package d\n\n// D is compiled by path alone.\nfunc D() {}\n",
+				"sub/sub.go":  "package sub\n",
+			}
+			for name, body := range files {
+				p := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := &recorder{}
+			doclint.AssertNoDanglingLinks(r, root)
+			if !r.reports(link) {
+				t.Errorf("a link into %s resolved; got %v", dir, r.msgs)
+			}
+		})
+	}
+}
+
+// A directory named vendor that holds code is a package, as "go list ./..."
+// lists cmd/vendor and a module's own vendor: a link into it resolves, and its
+// own doc comments are read.
+//
+// Not parallel: isolateFromEnclosingRepository sets the environment.
+func TestAssertNoDanglingLinks_AVendorDirectoryThatHoldsCodeIsAPackage(t *testing.T) {
+	for _, dir := range []string{"vendor", "cmd/vendor"} {
+		t.Run(dir, func(t *testing.T) {
+			isolateFromEnclosingRepository(t)
+			root := t.TempDir()
+			files := map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.26\n",
+				"top.go":      "package m\n\n// Top links [example.com/m/" + dir + ".V].\nfunc Top() {}\n",
+				dir + "/v.go": "package vendor\n\n// V links [example.com/m.Missing].\nfunc V() {}\n",
+			}
+			for name, body := range files {
+				p := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := &recorder{}
+			doclint.AssertNoDanglingLinks(r, root)
+			if r.reports("[example.com/m/" + dir + ".V]") {
+				t.Errorf("a link into %s dangled; got %v", dir, r.msgs)
+			}
+			if !r.reports("[example.com/m.Missing]") {
+				t.Errorf("the links in %s were not read; got %v", dir, r.msgs)
+			}
+		})
+	}
+}
+
 // A major-version element names a directory of this module only when the
 // tree holds one: an untracked v3 directory on disk leaves v3 another
 // module's, so a link under it is skipped.

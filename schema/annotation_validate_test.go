@@ -773,6 +773,16 @@ func TestAnnotation_DetachedFromProperty_RefusesTheWholeLine(t *testing.T) {
 	}
 }
 
+// An annotation after one whose arguments span lines does not begin a line, so
+// it stays attached where it is written.
+func TestAnnotation_AfterArgumentsThatSpanLinesIsAttached(t *testing.T) {
+	t.Parallel()
+	src := "schema \"main\"\ntype Doc {\n\tid String primary\n\tv Vector[3] @vector(\n\t\tcosine) @writeOnce\n}"
+	if _, res := loadNoErr(t, src); res.Len() != 0 {
+		t.Errorf("got %v, want a clean load", res)
+	}
+}
+
 // A Vector of 4096 dimensions takes @vector, and one over it loads unannotated.
 func TestAnnotation_Vector_TakesUpTo4096Dimensions(t *testing.T) {
 	t.Parallel()

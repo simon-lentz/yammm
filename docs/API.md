@@ -124,9 +124,11 @@ names the marker's directory; a marker that cannot be read fails it with a Fatal
 
 The marker's file name is `yammm.mod`.
 
-**The marker's content rule.** In this version the file must be empty or hold
-only comment lines, where a comment line's first non-space byte is `#`. Any
-other content — including a UTF-8 byte order mark, a directory of that name, a
+**The marker's content rule.** In this version the file must hold only blank
+lines and comment lines. A line ends at a newline as a schema's line does (LF,
+CR, or CR LF), or at the end of the file. A blank line holds only spaces and tabs, and a comment line's
+first byte after its spaces and tabs is `#`. Any other content — including a
+UTF-8 byte order mark, a line that begins with any other white space, a directory of that name, a
 dangling symlink of that name, or a file over 64 KiB — draws
 `E_LOAD_MODULE_ROOT_MALFORMED` at Error severity and **fails the load**. A
 marker the author wrote and the loader ignored is the failure this mechanism
@@ -272,16 +274,18 @@ closure — each exactly once:
   diagnostics appear once, and each import declaration that binds it adds one
   `E_UPSTREAM_FAIL` at that declaration.
 - **References through a failed import are deferred, not re-blamed.** A failed
-  import reports at its declaration, save one that fails on a module root that
-  cannot be opened: the load reports that root once. A later alias of one source draws
-  `E_DUPLICATE_IMPORT` when the failure keeps the source's identity, as a compile
-  failure or a cycle does. Beside it, a source that failed to compile draws that
-  alias's own `E_UPSTREAM_FAIL`, and a cycle draws no second report. A file the
-  load cannot find or read keeps no identity, so two aliases of one
-  missing file each draw `E_IMPORT_RESOLVE`, and two of one unreadable file
-  each draw its Fatal `E_LOAD_IO_FAILURE`. Every reference reached through such an alias is
-  skipped silently. A qualifier that names
-  no declared import at all remains a genuine `E_UNKNOWN_TYPE`.
+  import reports at its declaration, save the two above: a load that takes no
+  imports reports once, at the first import, and a module root that cannot be
+  opened is reported once. A later import of one source, with an alias or
+  without one, draws `E_DUPLICATE_IMPORT` when the failure keeps the source's
+  identity, as a compile failure or a cycle does. Beside it, a source that failed
+  to compile draws that import's own `E_UPSTREAM_FAIL`, and a cycle draws no
+  second report. A file the load cannot find or read keeps no identity, so two
+  imports of one missing file each draw `E_IMPORT_RESOLVE`, and two of one
+  unreadable file each draw its Fatal `E_LOAD_IO_FAILURE`, unless the later
+  declares an alias already bound, which the next rule judges. Every reference
+  through the alias of a failed import is skipped silently. A qualifier that names no
+  declared import at all remains a genuine `E_UNKNOWN_TYPE`.
 - **An alias binds once (keep-first).** The first declaration of an alias
   wins at every layer; a later declaration of the same alias is reported
   with `E_DUPLICATE_IMPORT` and stays inert — not loaded, not resolved,
@@ -311,8 +315,8 @@ closure — each exactly once:
   contract.
 
 `LoadString` rejects import
-declarations with a single `E_IMPORT_NOT_ALLOWED`, save an import whose path
-derives a reserved alias, which the parser drops with `E_INVALID_ALIAS`. The
+declarations with a single `E_IMPORT_NOT_ALLOWED`, each import counted, one
+whose alias is refused included. The
 rejection does not end the analysis: the rejected aliases are deferred as a
 failed import's is, and the source's other diagnostics are reported
 alongside it by the rule for a failed import above. Rejected imports are never probed or
@@ -347,7 +351,7 @@ carries each entry's `limitReached` and `droppedCount` in the entry's
 
 ### One Object Per Source
 
-A load holds one `Schema` per `SourceID`, so every import of one source binds one object, and a diamond holds one compile of the import it shares. A load holds one schema per name: two sources that declare one name are `E_DUPLICATE_SCHEMA`, reported at the second declaration, with `E_UPSTREAM_FAIL` on an import that reaches it. The second is judged before it is completed, so it draws the report whatever else it draws. A schema whose load reported an error takes no name. An import that closes a cycle is `E_IMPORT_CYCLE`, on the declaration that closes it.
+A load holds one `Schema` per `SourceID`, so every import of one source binds one object, and a diamond holds one compile of the import it shares. A load holds one schema per name: two sources that declare one name are `E_DUPLICATE_SCHEMA`, reported at the second declaration, with `E_UPSTREAM_FAIL` on an import that reaches it. The second is judged before it is completed, so it draws the report whatever else it draws. A schema whose load reported an error takes no name. An import that closes a cycle is `E_IMPORT_CYCLE`, on the declaration that closes it; a later declaration of the same source draws `E_DUPLICATE_IMPORT` instead.
 
 Each `Load` call compiles its own schemas and shares nothing with another, so `==` on two `Schema` or `Type` handles from two loads of one source is false. Compare `TypeID`s, or `schema.StructuralHash`, across loads.
 

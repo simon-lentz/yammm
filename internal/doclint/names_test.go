@@ -44,6 +44,9 @@ func nameFixture(t *testing.T) string {
 		"pkg/group_3a_test.go":                     "package pkg\n",
 		"pkg/testdata/contract_6/input.yammm":      "",
 		"pkg/wire_v_2_test.go":                     "package pkg\n",
+		"pkg/e2e_test.go":                          "package pkg\n",
+		"pkg/s3_upload_test.go":                    "package pkg\n",
+		"pkg/.d/x_test.go":                         "package d\n\nimport \"testing\"\n\nfunc TestGroup3(t *testing.T) {}\n",
 		"pkg/names_test.go": `package pkg
 
 import "testing"
@@ -63,6 +66,25 @@ func TestDecode_A_Record(t *testing.T)       {}
 func TestWire_V_2(t *testing.T)              {}
 func TestLookup_O_1(t *testing.T)            {}
 func TestCurveP_256(t *testing.T)            {}
+func TestParse_X_509Chain(t *testing.T)      {}
+func TestServe_H2(t *testing.T)              {}
+func TestE2E_Cluster(t *testing.T)           {}
+func TestK8SClient(t *testing.T)             {}
+func TestI18N(t *testing.T)                  {}
+func TestL10n(t *testing.T)                  {}
+func TestA11Y(t *testing.T)                  {}
+func TestCurveP384(t *testing.T)             {}
+func TestCurveP_521(t *testing.T)            {}
+func TestServe_H3(t *testing.T)              {}
+func TestServe_H2c(t *testing.T)             {}
+func TestE2EHTTP(t *testing.T)               {}
+func TestK8SV1(t *testing.T)                 {}
+func TestA11YS3(t *testing.T)                {}
+func TestI18NUTF8(t *testing.T)              {}
+func TestRun_E_2E(t *testing.T)              {}
+func TestPod_K_8S(t *testing.T)              {}
+func TestServe_H2C(t *testing.T)             {}
+func TestG11API(t *testing.T)                {}
 func helperGroup3() {}
 `,
 	}
@@ -99,7 +121,6 @@ func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
 		`"clause_2" carries the process reference "clause_2"`,
 		`TestClause34_Rows carries the process reference "clause34"`,
 		`"g20a_rows_test.go" carries the process reference "g20a"`,
-		`"k8s_client_test.go" carries the process reference "k8s"`,
 		`"group3a_test.go" carries the process reference "group3a"`,
 		`"residues_test.go" carries the process reference "residues"`,
 		`"fixpasses.yammm" carries the process reference "fixpasses"`,
@@ -114,7 +135,9 @@ func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
 		`"fix_diffs_test.go" carries the process reference "fix_diffs"`,
 		`"group_3a_test.go" carries the process reference "group_3a"`,
 		`"contract_6" carries the process reference "contract_6"`,
-		`TestCurveP_256 carries the process reference "p_256"`,
+		`TestServe_H2c carries the process reference "h2c"`,
+		`TestServe_H2C carries the process reference "h2c"`,
+		`TestG11API carries the process reference "g11"`,
 	} {
 		if !r.reports(want) {
 			t.Errorf("not reported: %s\ngot: %v", want, r.msgs)
@@ -125,13 +148,17 @@ func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
 		"TestGetFold_O1Performance", "TestWireV3_Table", "TestUTF8Int64Keys",
 		"TestRoundTrip_Identity", "helperGroup3", "TestDecode_A_Record",
 		"wire_v_2_test.go", "TestWire_V_2", "TestLookup_O_1",
+		"k8s_client_test.go", "TestCurveP_256", "TestParse_X_509Chain", "TestServe_H2 ",
+		`"e2e_test.go"`, `"s3_upload_test.go"`, "TestE2E_Cluster", "TestK8SClient", "TestI18N",
+		"TestL10n", "TestA11Y", "TestCurveP384", "TestCurveP_521", "TestServe_H3", "TestGroup3",
+		"TestE2EHTTP", "TestK8SV1", "TestA11YS3", "TestI18NUTF8", "TestRun_E_2E", "TestPod_K_8S",
 	} {
 		if r.reports(quiet) {
 			t.Errorf("a legitimate name was reported: %s\ngot: %v", quiet, r.msgs)
 		}
 	}
-	if paths != 31 || tests != 15 {
-		t.Errorf("read %d paths and %d test functions; the fixture holds 31 and 15", paths, tests)
+	if paths != 34 || tests != 34 {
+		t.Errorf("read %d paths and %d test functions; the fixture holds 34 and 34", paths, tests)
 	}
 }
 

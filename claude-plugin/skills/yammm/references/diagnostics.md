@@ -143,7 +143,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_NO_PRIMARY_KEY` | Concrete type declares or inherits no primary key |
 | `E_LOAD_IO_FAILURE` | I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code) |
 | `E_LOAD_SOURCE_TOO_LARGE` | A schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import |
-| `E_LOAD_MODULE_ROOT_MALFORMED` | A `yammm.mod` module-root marker holds content other than comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file |
+| `E_LOAD_MODULE_ROOT_MALFORMED` | A `yammm.mod` module-root marker holds content other than blank lines and comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file |
 | `E_UNKNOWN_ANNOTATION` | Annotation name yammm defines at neither placement (one defined only at the other placement is `E_INVALID_ANNOTATION`) |
 | `E_UNKNOWN_ANNOTATION_TARGET` | Annotation property-reference argument names no property of the type |
 | `E_INVALID_ANNOTATION` | Annotation placement, a property-level annotation that begins a line, arity, argument-kind, keyword, or duplicate violation, or conflicting annotations a type inherits for one property |

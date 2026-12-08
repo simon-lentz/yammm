@@ -91,6 +91,91 @@ func TestRecovery_WhereParsingResumes(t *testing.T) {
 			[]string{"E_SYNTAX@3:10"},
 			[]string{"type A 6:1-8:2", "id"},
 		},
+		"a declaration resumes after an annotation named abstract": {
+			head + typeA + "\tx String @abstract\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:20 lost a member", "id", "x", "type B 6:1-8:2", "id"},
+		},
+		"a declaration resumes after a type annotation named abstract": {
+			head + typeA + "\t@@abstract\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:12 lost a member", "id", "type B 6:1-8:2", "id"},
+		},
+		"a declaration resumes after an invariant ending in a property named abstract": {
+			head + typeA + "\tabstract Boolean\n\t! \"m\" abstract\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@7:1"},
+			[]string{"type A 3:1-6:16 lost a member", "id", "abstract", "! m", "type B 7:1-9:2", "id"},
+		},
+		"a datatype resumes after an annotation named abstract": {
+			head + typeA + "\tx String @abstract\ntype B = String\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"datatype B", "type A 3:1-5:20 lost a member", "id", "x"},
+		},
+		"a declaration resumes after a refused annotation named part": {
+			head + typeA + "\tx String @part\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@5:11", "E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:16 lost a member", "id", "x", "type B 6:1-8:2", "id"},
+		},
+		"a declaration resumes after a refused type annotation named part": {
+			head + typeA + "\t@@part\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@5:4", "E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:8 lost a member", "id", "type B 6:1-8:2", "id"},
+		},
+		"a declaration resumes after a failed member's annotation named abstract": {
+			head + typeA + "\tx 5 @abstract\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@5:4", "E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:15 lost a member", "id", "type B 6:1-8:2", "id"},
+		},
+		"a property named type after a stray modifier": {
+			head + typeA + "\tabstract\n\ttype Foo\n\ty String\n}\n",
+			[]string{"E_SYNTAX@6:2"},
+			[]string{"type A 3:1-8:2 lost a member", "id", "type", "y"},
+		},
+		"a run that begins with part is one declaration": {
+			head + "part abstract type B {\n\tid String primary\n}\n" + typeA + "}\n",
+			[]string{"E_SYNTAX@3:6"},
+			[]string{"type A 6:1-8:2", "id", "lost type B"},
+		},
+		"a run that begins with part after a failed member": {
+			head + typeA + "\tx !!!\npart abstract type B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@5:4", "E_SYNTAX@6:1", "E_SYNTAX@6:6"},
+			[]string{"type A 3:1-5:7 lost a member", "id", "lost type B"},
+		},
+		"a declaration resumes after an import aliased abstract": {
+			head + "import \"a.yammm\" as abstract\ntype B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@3:21"},
+			[]string{"import a.yammm", "type B 4:1-6:2", "id"},
+		},
+		"a modifier that begins the line after a refused alias begins the declaration": {
+			head + "import \"./b\" as\nabstract type B {\n\tname String\n}\n",
+			[]string{"E_SYNTAX@4:1"},
+			[]string{"import ./b", "type B 4:1-6:2", "name"},
+		},
+		"a run of abstract and part after a refused alias is refused whole": {
+			head + "import \"./b\" as\nabstract part type B {\n\tname String\n}\n",
+			[]string{"E_SYNTAX@4:1", "E_SYNTAX@4:10"},
+			[]string{"import ./b", "lost type B"},
+		},
+		"a modifier that begins the line after a stray as begins the declaration": {
+			head + typeA + "}\nas\nabstract type B {\n\tname String\n}\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:2", "id", "type B 7:1-9:2", "name"},
+		},
+		"a modifier that begins the line after a failed member's @ begins the declaration": {
+			head + typeA + "\tx 5 @\npart type B {\n\tid String primary\n}\n",
+			[]string{"E_SYNTAX@5:4", "E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:7 lost a member", "id", "type B 6:1-8:2", "id"},
+		},
+		"a modifier on the line of a stray as is its alias": {
+			head + typeA + "}\nas abstract type B {\n\tname String\n}\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:2", "id", "type B 6:13-8:2", "name"},
+		},
+		"a modifier on the line of a stray @ is its annotation's name": {
+			head + typeA + "}\n@ abstract type B {\n\tname String\n}\n",
+			[]string{"E_SYNTAX@6:1"},
+			[]string{"type A 3:1-5:2", "id", "type B 6:12-8:2", "name"},
+		},
 		"a datatype ends at a declaration that fails": {
 			head + "type D = Integer\ntype E extends\n",
 			[]string{"E_SYNTAX@4:8"},

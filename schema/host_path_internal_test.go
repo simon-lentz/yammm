@@ -61,7 +61,7 @@ func TestLoadImport_UnrecordedImporterIsInternal(t *testing.T) {
 	if got := issues[0]; got.Code() != diag.E_INTERNAL || got.Severity() != diag.Fatal || got.Span() != imp.Span || !strings.Contains(got.Message(), errNoHostPath.Error()) {
 		t.Errorf("got %s %s at %v: %q; want a Fatal E_INTERNAL at %v naming %q", got.Severity(), got.Code(), got.Span(), got.Message(), imp.Span, errNoHostPath)
 	}
-	if b, ok := l.imports[imp.Alias]; !ok || !b.failed || !b.sourceID.IsZero() || b.decl != imp {
+	if b, ok := l.imports.byDecl[imp]; !ok || !b.failed || !b.sourceID.IsZero() || l.imports.byAlias[imp.Alias] != imp {
 		t.Errorf("binding for %q = %+v, bound %v; want a failed binding of the declaration with no SourceID", imp.Alias, b, ok)
 	}
 }

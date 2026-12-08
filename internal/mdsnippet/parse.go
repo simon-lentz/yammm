@@ -10,22 +10,19 @@ import (
 )
 
 // ParseErrors runs the parser over source and returns, as positioned message
-// strings, the refusals under the Grammar Summary of docs/SPEC.md that the
-// parser decides: E_SYNTAX and the [parse.File.Ungrammatical] issues, such as
-// a lower-case relation name or an Enum of one value. An empty slice means the
-// parser refuses nothing the Grammar Summary refuses.
+// strings in position order, every error it reports: E_SYNTAX, and each
+// refusal the parser decides from a construct's own text, such as a lower-case
+// relation name, an Enum of one value or an inverted bound.
 //
-// The Grammar Summary's other refusals, such as a property named self or a
-// List edge property, come from later checks of a load, which [AssertLoads]
-// and [AssertInvalid] run. ParseErrors drops the parser's other findings, such
-// as an inverted bound: an AssertParses block may be semantically invalid.
+// The Grammar Summary's refusals that need names or bindings, such as a
+// property named self or a List edge property, come from a load, which
+// [AssertLoads] and [AssertInvalid] run.
 func ParseErrors(source string) []string {
-	file, issues := parse.Parse([]byte(source), location.SourceID{})
+	_, issues := parse.Parse([]byte(source), location.SourceID{})
 
-	kept := slices.Concat(file.Ungrammatical, slices.DeleteFunc(issues, func(iss diag.Issue) bool {
-		return iss.Code() != diag.E_SYNTAX
-	}))
-	slices.SortStableFunc(kept, func(a, b diag.Issue) int { return a.Span().Compare(b.Span()) })
+	kept := slices.DeleteFunc(issues, func(iss diag.Issue) bool {
+		return iss.Severity() > diag.Error
+	})
 
 	out := make([]string, 0, len(kept))
 	for _, iss := range kept {

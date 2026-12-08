@@ -71,8 +71,8 @@ type Module struct {
 }
 
 // Load parses the module's Go files under root, skipping directories that hold
-// no source a consumer reads: testdata, node_modules, and anything whose name
-// starts with "." or "_". Files that do not parse are an error rather than a
+// no source a consumer reads: testdata, node_modules, each directory below one
+// named vendor, and anything whose name starts with "." or "_". Files that do not parse are an error rather than a
 // skip — a gate that quietly drops the file it cannot read reports a clean run
 // over nothing.
 //
@@ -117,7 +117,7 @@ func Load(root string) (*Module, error) {
 		if !d.IsDir() {
 			return nil
 		}
-		if p != root && skipDir(d.Name()) {
+		if p != root && (skipDir(d.Name()) || filepath.Base(filepath.Dir(p)) == "vendor" && filepath.Dir(p) != root) {
 			return fs.SkipDir
 		}
 		if p != root {

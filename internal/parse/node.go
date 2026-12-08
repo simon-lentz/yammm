@@ -38,12 +38,6 @@ type File struct {
 	// refuses a source on Unparsed and on no other diagnostic.
 	Unparsed []diag.Issue
 
-	// Ungrammatical holds the diagnostics this package reports for text its
-	// grammar matches and the Grammar Summary of docs/SPEC.md refuses: a schema name
-	// that is no identifier, a relation name that is not UPPER_SNAKE, and an
-	// Enum of fewer than two values. They are in position order.
-	Ungrammatical []diag.Issue
-
 	// Expressions holds the extent of every invariant expression the grammar
 	// matched, in source order, which a formatter needs to leave an
 	// expression's own spacing untouched. It holds the expression of an
@@ -70,17 +64,19 @@ type LostDecl struct {
 // Import is one import declaration. Alias holds only an alias the source wrote
 // out; deriving one from the path is a loading decision and does not happen
 // here. PathRefused reports that the path literal has no value, so Path is
-// empty and names no file; the declaration is kept because its alias is still
-// declared.
+// empty and names no file; the declaration is kept, as an import still, and an
+// alias it wrote is still declared. AliasRefused reports that an "as" clause did not parse: the
+// declaration is kept for its path, and it declares no alias, written or derived.
 type Import struct {
 	Path        string
 	PathRefused bool
 	PathRaw     string
 	PathSpan    location.Span
 
-	Alias     string
-	HasAlias  bool
-	AliasSpan location.Span
+	Alias        string
+	HasAlias     bool
+	AliasRefused bool
+	AliasSpan    location.Span
 
 	Span location.Span
 }

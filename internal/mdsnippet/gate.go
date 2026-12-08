@@ -37,9 +37,6 @@ func AssertParses(t TB, blocks []Block) (checked int) {
 		if b.Tag == TagInvalid {
 			continue
 		}
-		if b.SkipReason() != "" {
-			continue
-		}
 		wrapped := b.WrapForParsing()
 		if errs := ParseErrors(wrapped); len(errs) > 0 {
 			t.Errorf("%s failed to parse:\n  source:\n%s  errors:\n    %s",
@@ -74,9 +71,7 @@ func AssertLoads(t TB, blocks []Block) (checked int) {
 // An example marked WRONG that a loosened loader has made valid still reads
 // as a warning, so the document goes on teaching a lesson that stopped being
 // true. One that fails for a reason of its own, such as a type it never
-// declares, teaches nothing the gate can see, so the code is exact. A block
-// [Block.SkipReason] would skip is refused here: a WRONG example the gate
-// cannot load is one it cannot hold to its lesson.
+// declares, teaches nothing the gate can see, so the code is exact.
 func AssertInvalid(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -84,10 +79,6 @@ func AssertInvalid(t TB, blocks []Block) (checked int) {
 			continue
 		}
 		checked++
-		if reason := b.SkipReason(); reason != "" {
-			t.Errorf("%s is tagged %s but is a %s, which the gate cannot load", b.Ref(), TagInvalid, reason)
-			continue
-		}
 		want, ok := b.DiagnosticCode()
 		if !ok {
 			t.Errorf("%s is tagged %s but names no diagnostic code: name the code that refuses it in its own comment",
@@ -121,7 +112,7 @@ func AssertInvalid(t TB, blocks []Block) (checked int) {
 func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
-		if b.Tag == TagInvalid || b.SkipReason() != "" {
+		if b.Tag == TagInvalid {
 			continue
 		}
 		want, ok := b.DiagnosticCode()

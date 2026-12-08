@@ -7,6 +7,7 @@
   "imports": [
     {
       "path": "\"a.yammm\"",
+      "alias_refused": true,
       "span": {
         "s": 16,
         "e": 32
@@ -47,13 +48,13 @@
     {
       "code": "E_SYNTAX",
       "severity": "error",
-      "msg": "unexpected token \"as\" in a declaration",
+      "msg": "unexpected token \"type\" in an import declaration",
       "span": {
-        "s": 33,
-        "e": 35
+        "s": 37,
+        "e": 41
       },
-      "line": 2,
-      "end_line": 2
+      "line": 4,
+      "end_line": 4
     }
   ]
 }

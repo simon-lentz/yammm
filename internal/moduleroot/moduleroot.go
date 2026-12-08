@@ -6,8 +6,11 @@
 //
 // # The marker rule
 //
-// A marker is a regular file, or a symbolic link to one, that is empty or holds
-// only comment lines, a comment line's first non-space byte being '#'. A UTF-8
+// A marker is a regular file, or a symbolic link to one, that holds only blank
+// lines and comment lines. A line ends at LF, CR, or CR LF, as a schema's line
+// does. A blank line holds only spaces and tabs, and a comment line's first byte
+// after its spaces and tabs is '#'; any other leading byte, other Unicode white
+// space included, is content. A UTF-8
 // byte order mark is refused rather than trimmed, which reserves the byte for a
 // later marker format. A marker larger than 64 KiB is malformed by size. A
 // malformed marker fails the load and is never read as no marker.
@@ -33,7 +36,7 @@ import (
 const Marker = "yammm.mod"
 
 // maxMarkerSize bounds the read of a marker file. The marker holds
-// comment lines only, so anything larger is malformed by size rather than
+// blank lines and comment lines only, so anything larger is malformed by size rather than
 // worth parsing — and the bound keeps a hostile or mistaken file from being
 // read into memory during a walk that runs before any sandbox exists.
 const maxMarkerSize = 64 << 10
@@ -44,8 +47,8 @@ const maxMarkerSize = 64 << 10
 const utf8BOM = "\ufeff"
 
 // MalformedError reports a module-root marker whose content violates the
-// marker rule: the file must be empty or hold only comment lines, where a
-// comment line's first non-space byte is '#'. A malformed marker fails the
+// marker rule: the file must hold only blank lines and comment lines, as the
+// package doc states. A malformed marker fails the
 // load: a marker the author wrote and the loader ignored is the failure mode
 // discovery exists to remove.
 type MalformedError struct {
@@ -172,13 +175,13 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	if int64(len(content)) > limit {
 		return nil, &MalformedError{
 			Path:   path,
-			Reason: fmt.Sprintf("larger than %d bytes; a marker holds comment lines only", limit),
+			Reason: fmt.Sprintf("larger than %d bytes; a marker holds blank lines and comment lines only", limit),
 		}
 	}
 	return content, nil
 }
 
-// checkMarkerContent applies the marker rule: every line must be empty or a
+// checkMarkerContent applies the marker rule: every line must be blank or a
 // comment. A UTF-8 BOM is refused rather than trimmed.
 func checkMarkerContent(path string, content []byte) error {
 	text := string(content)
@@ -190,22 +193,27 @@ func checkMarkerContent(path string, content []byte) error {
 		}
 	}
 
-	// SplitSeq, not Split: the first offending line ends the scan, so
-	// materializing every line to reject line one is waste up to the size bound.
-	line := 0
-	for raw := range strings.SplitSeq(text, "\n") {
-		line++
-		trimmed := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
+	for line, rest := 1, text; ; line++ {
+		end := strings.IndexAny(rest, "\r\n")
+		if end < 0 {
+			end = len(rest)
 		}
-		return &MalformedError{
-			Path:   path,
-			Line:   line,
-			Reason: "is neither empty nor a comment; a marker may hold only # comment lines",
+		if body := strings.TrimLeft(rest[:end], " \t"); body != "" && body[0] != '#' {
+			return &MalformedError{
+				Path:   path,
+				Line:   line,
+				Reason: "is neither blank nor a comment; a marker holds only blank lines and # comment lines",
+			}
 		}
+		if end == len(rest) {
+			return nil
+		}
+		// A line ends at a newline as a schema's does: LF, CR, or CR LF as one.
+		if strings.HasPrefix(rest[end:], "\r\n") {
+			end++
+		}
+		rest = rest[end+1:]
 	}
-	return nil
 }
 
 // Issue converts a [Find] error into the diagnostic a load reports for it: a

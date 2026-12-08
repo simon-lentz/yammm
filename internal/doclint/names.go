@@ -78,8 +78,9 @@ var (
 	}
 	numberedStage = regexp.MustCompile(`^(tier|group|round|unit|step|phase|wave|pass|batch|stage|sweep|clause|contract)[0-9]+[a-z]?$`)
 	rowID         = regexp.MustCompile(`^[a-z][0-9]+[a-z]?$`)
-	// A version (v2) and constant time (o1) share the row-identifier shape.
-	legitimateRowShape = regexp.MustCompile(`^(v[0-9]+|o1)$`)
+	// A version (v2), constant time (o1) and the standard terms the package
+	// doc lists share the row-identifier shape.
+	legitimateRowShape = regexp.MustCompile(`^(v[0-9]+|o1|k8s|i18n|l10n|a11y|e2e|x509|p256|p384|p521|s3|h2|h3)$`)
 	number             = regexp.MustCompile(`^[0-9]+[a-z]?$`)
 	letter             = regexp.MustCompile(`^[a-z]$`)
 )
@@ -125,7 +126,10 @@ func isProcessWord(w string) bool {
 
 // words splits name into lowercase words at every non-alphanumeric rune and at
 // camel-case boundaries. A digit run stays on the word before it, and an
-// all-lowercase run such as a hexadecimal hash is one word.
+// all-lowercase run such as a hexadecimal hash is one word. A capital after a
+// digit ends the word when the two make a listed term (E2E, K8SClient) and
+// stays on it when it ends the part (H2C), so a listed term reads the same in
+// capitals as in lower case.
 func words(name string) []string {
 	var out []string
 	parts := strings.FieldsFunc(name, func(r rune) bool {
@@ -140,12 +144,27 @@ func words(name string) []string {
 				continue
 			}
 			nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
+			if unicode.IsDigit(prev) {
+				if w := strings.ToLower(string(rs[start : i+1])); legitimateRowShape.MatchString(w) {
+					out = append(out, w)
+					start = i + 1
+					continue
+				}
+				if i == len(rs)-1 {
+					continue
+				}
+			}
+			if i == start {
+				continue
+			}
 			if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
 				out = append(out, strings.ToLower(string(rs[start:i])))
 				start = i
 			}
 		}
-		out = append(out, strings.ToLower(string(rs[start:])))
+		if start < len(rs) {
+			out = append(out, strings.ToLower(string(rs[start:])))
+		}
 	}
 	return out
 }

@@ -1,9 +1,13 @@
 package mdsnippet
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // recorder is a [TB] that captures failures instead of reporting them, so each
@@ -101,6 +105,111 @@ func TestWrap_SchemaBearingContentIsUntouched(t *testing.T) {
 	}
 }
 
+// The schema header is found as the lexer reads it: across a line break, a
+// tab or no space before its name, after a byte order mark or a comment.
+func TestWrap_EveryHeaderSpellingIsUntouched(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		"schema\n\"a\"\ntype A { id UUID primary }\n",
+		"schema\"a\"\ntype A { id UUID primary }\n",
+		"schema\t\"a\"\ntype A { id UUID primary }\n",
+		"\ufeffschema \"a\"\ntype A { id UUID primary }\n",
+		"// c\n/* d */ schema \"a\"\ntype A { id UUID primary }\n",
+	} {
+		if got := block(TagSchema, content).WrapForLoading(); got != content {
+			t.Errorf("content declaring its own schema was rewritten:\n%s", got)
+		}
+	}
+}
+
+// An import is hoisted above the type shell however white space and line
+// breaks part its words, and only an import declaration is: a property named
+// import, and an import inside a block comment, stay in the shell.
+func TestWrap_HoistsEachImportDeclarationWhole(t *testing.T) {
+	t.Parallel()
+	const member = "--> PRODUCT (one) products.Product\n"
+	for _, content := range []string{
+		"import\t\"./products\" as products\n" + member,
+		"import\n\"./products\" as products\n" + member,
+		"import \"./products\"\nas products\n" + member,
+		"import \"./products\" as\nproducts\n" + member,
+		"// import \"./other\"\nimport \"./products\"\n" + member,
+		"import \"./products\"\nimport String\n" + member,
+		"\ufeffimport \"./products\"\n" + member,
+	} {
+		wrapped := block(TagSnippet, content).WrapForParsing()
+		if errs := ParseErrors(wrapped); len(errs) > 0 {
+			t.Errorf("hoisted fragment failed to parse: %v\nwrapped:\n%s", errs, wrapped)
+		}
+	}
+}
+
+// A wrapped block whose import the parser refuses draws the parser's own
+// diagnostics, the same in number and text as the block under a schema header:
+// the hoist ends the declaration where the parser's recovery does, carries a
+// block comment before it, and leaves an import after a type in place.
+func TestWrap_ARefusedImportDrawsTheParsersDiagnostics(t *testing.T) {
+	t.Parallel()
+	const typeA = "type A {\n\tid String primary\n}\n"
+	for _, content := range []string{
+		"import \"./b\" as\n" + typeA,
+		"import \"./b\" as type\n" + typeA,
+		"import /* c */ \"./b\"\n" + typeA,
+		"import \"./b\" as abstract\n" + typeA,
+		"import \"./b\" as\nabstract " + typeA,
+		"import \"./b\" as\npart " + typeA,
+		"import \"./b\" as one\n" + typeA,
+		"/* import \"./other\" */\nimport \"./b\"\n" + typeA,
+		"/* doc */\nimport \"./b\"\n" + typeA,
+		typeA + "import \"./b\"\n",
+		"type A {\n\tid String primary\n}\nimport \"./b\"\ntype B {\n\tid String primary\n}\n",
+	} {
+		messages := func(errs []string) []string {
+			for i, e := range errs {
+				_, errs[i], _ = strings.Cut(e, " ")
+				_, errs[i], _ = strings.Cut(errs[i], " ")
+			}
+			return errs
+		}
+		wrapped := block(TagSnippet, content).WrapForParsing()
+		plain := "schema \"Test\"\n" + content
+		got := messages(ParseErrors(wrapped))
+		want := messages(ParseErrors(plain))
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%q: wrapped draws %q, the parser %q", content, got, want)
+		}
+		if got, want := typeKinds(wrapped), typeKinds(plain); !slices.Equal(got, want) {
+			t.Errorf("%q: wrapped declares %q, the parser %q", content, got, want)
+		}
+	}
+}
+
+// typeKinds lists each type source declares, with its modifiers.
+func typeKinds(source string) []string {
+	file, _ := parse.Parse([]byte(source), location.SourceID{})
+	var out []string
+	for _, typ := range file.Types {
+		out = append(out, fmt.Sprintf("%s abstract=%t part=%t", typ.Name, typ.IsAbstract, typ.IsPart))
+	}
+	return out
+}
+
+// A block is wrapped by its first token, however white space follows it, and a
+// block that holds only comments gets the whole shell.
+func TestWrap_JudgesABlockByItsFirstToken(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		"// lead\ntype\tA {\n\tid UUID primary\n}\n",
+		"type\nA {\n\tid UUID primary\n}\n",
+		"// only a comment\n",
+	} {
+		wrapped := block(TagSnippet, content).WrapForLoading()
+		if errs := ParseErrors(wrapped); len(errs) > 0 {
+			t.Errorf("wrapped block failed to parse: %v\nwrapped:\n%s", errs, wrapped)
+		}
+	}
+}
+
 func TestWrap_OnlyLoadingInjectsAPrimaryKey(t *testing.T) {
 	t.Parallel()
 	b := block(TagSnippet, "name String required\n")
@@ -177,21 +286,46 @@ func TestAssertParses_ReportsAndSkipsInvalidBlocks(t *testing.T) {
 	}
 }
 
-// A block is held to the language's grammar, not to be valid: a constraint
-// finding such as an inverted bound is no parse error, and text the parser
-// matches and SPEC's Grammar Summary refuses is one.
-func TestParseErrors_HoldsTheLanguagesGrammar(t *testing.T) {
+// Every block but a TagInvalid one is judged: one that holds two schema
+// declarations or a bare expression fails, so its author splits it into
+// fences or writes the expression where the language takes one.
+func TestAssertParses_JudgesEveryBlockOfRealCode(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"schema \"a\"\nschema \"b\"\n",
+		"$self.name\n",
+	} {
+		var r recorder
+		if n := AssertParses(&r, []Block{block(TagSnippet, content)}); n != 1 || !r.failed() {
+			t.Errorf("AssertParses(%q): checked %d, reported %v; want it checked and reported", content, n, r.msgs)
+		}
+	}
+}
+
+// A block is held to every error the parser reports, and to nothing a load
+// decides: a property named self and a List edge property are the load's, and
+// a warning is no error.
+func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 	t.Parallel()
 
 	member := func(decl string) string {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t" + decl + "\n}\n"
 	}
-	for _, src := range []string{member("n Integer[5, 1]"), member("s String[3, 2]")} {
+	for _, src := range []string{
+		member("self String"),
+		member("--> HAS (one) T {\n\t\ttags List<String>\n\t}"),
+		member("n Integer[-_, 5]"),
+	} {
 		if got := ParseErrors(src); len(got) != 0 {
 			t.Errorf("ParseErrors(%q) = %q, want none", src, got)
 		}
 	}
 	for _, src := range []string{
+		member("n Integer[5, 1]"),
+		member("s String[3, 2]"),
+		member(`e Enum["a", "a"]`),
+		member("v Vector[0]"),
 		member(`e Enum["a"]`),
 		member("--> works_at T"),
 		"schema \"Vehicle Management\"\n",
@@ -275,9 +409,9 @@ func TestAssertInvalid_ReportsABlockThatNamesNoCode(t *testing.T) {
 	}
 }
 
-// A block the parse gate skips cannot be skipped here: a WRONG example the gate
-// does not load is one whose lesson nothing holds.
-func TestAssertInvalid_RefusesABlockItWouldSkip(t *testing.T) {
+// A WRONG example of two schema declarations or a bare expression is judged
+// by its load, as every other is.
+func TestAssertInvalid_JudgesEveryBlockByItsLoad(t *testing.T) {
 	t.Parallel()
 
 	for _, content := range []string{
@@ -285,11 +419,8 @@ func TestAssertInvalid_RefusesABlockItWouldSkip(t *testing.T) {
 		"// WRONG: E_SYNTAX\nschema \"a\"\nschema \"b\"\n",
 	} {
 		var r recorder
-		if n := AssertInvalid(&r, []Block{block(TagInvalid, content)}); n != 1 {
-			t.Errorf("checked %d blocks, want 1", n)
-		}
-		if !r.failed() {
-			t.Errorf("AssertInvalid did not refuse a block SkipReason names: %q", content)
+		if n := AssertInvalid(&r, []Block{block(TagInvalid, content)}); n != 1 || r.failed() {
+			t.Errorf("AssertInvalid(%q): checked %d, reported %v; want it checked and held", content, n, r.msgs)
 		}
 	}
 }
@@ -342,24 +473,6 @@ func TestLoad_DrawsTheLoadersAnswerForEachImport(t *testing.T) {
 		src := "schema \"Test\"\n" + imports + use
 		if got := strings.Join(distinctCodes(load(src).all), " "); got != want {
 			t.Errorf("load(%q) draws [%s], want [%s]", imports, got, want)
-		}
-	}
-}
-
-// A multi-file example holds two schema declarations; the word in a comment or
-// a string declares nothing.
-func TestBlock_SkipReasonCountsSchemaDeclarations(t *testing.T) {
-	t.Parallel()
-
-	for content, want := range map[string]string{
-		"schema \"a\"\nschema \"b\"\n":                                                                     "multi-file example",
-		"schema \"a\"\n/* doc */ schema\n  // note\n  \"b\"\n":                                             "multi-file example",
-		"// WRONG -- a schema name must be an identifier: E_INVALID_NAME\nschema \"Vehicle Management\"\n": "",
-		"schema \"a\"\ntype T {\n  id String primary\n  note String = \"schema \\\"x\\\"\"\n}\n":           "",
-		"schema \"a\"\ntype T {\n  id String primary\n}\nschema /* b */ \"b\"\n":                           "",
-	} {
-		if got := block(TagInvalid, content).SkipReason(); got != want {
-			t.Errorf("SkipReason(%q) = %q, want %q", content, got, want)
 		}
 	}
 }
@@ -436,19 +549,20 @@ func TestAssertDocumentedDiagnostics_ReadsAWarningCode(t *testing.T) {
 	}
 }
 
-// AssertInvalid judges a TagInvalid block's code exactly, and a block the
-// parse gate skips is no block of any gate here.
-func TestAssertDocumentedDiagnostics_SkipsAnInvalidAndASkippedBlock(t *testing.T) {
+// AssertInvalid judges a TagInvalid block's code exactly, so this skips one,
+// and a bare expression is judged by its load as any other block is.
+func TestAssertDocumentedDiagnostics_SkipsAnInvalidBlockAlone(t *testing.T) {
 	t.Parallel()
 
-	for _, b := range []Block{
-		block(TagInvalid, "// WRONG: E_NO_PRIMARY_KEY\nid UUID primary required\n"),
-		block(TagSnippet, "// E_UNKNOWN_TYPE\n$self.name\n"),
-	} {
-		var r recorder
-		if n := AssertDocumentedDiagnostics(&r, []Block{b}); n != 0 || r.failed() {
-			t.Errorf("AssertDocumentedDiagnostics checked %q: n = %d, %v", b.Content, n, r.msgs)
-		}
+	var r recorder
+	b := block(TagInvalid, "// WRONG: E_NO_PRIMARY_KEY\nid UUID primary required\n")
+	if n := AssertDocumentedDiagnostics(&r, []Block{b}); n != 0 || r.failed() {
+		t.Errorf("AssertDocumentedDiagnostics checked %q: n = %d, %v", b.Content, n, r.msgs)
+	}
+	var r2 recorder
+	b = block(TagSnippet, "// E_UNKNOWN_TYPE\n$self.name\n")
+	if n := AssertDocumentedDiagnostics(&r2, []Block{b}); n != 1 || !r2.failed() {
+		t.Errorf("AssertDocumentedDiagnostics(%q): n = %d, %v; want it checked and reported", b.Content, n, r2.msgs)
 	}
 }
 

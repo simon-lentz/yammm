@@ -13,10 +13,10 @@ import (
 // to it; see the package documentation for what each one claims.
 const (
 	// TagYammm marks illustrative but real code that must parse as
-	// [ParseErrors] judges it, save a block [Block.SkipReason] names.
+	// [ParseErrors] judges it.
 	TagYammm = "yammm"
 	// TagSnippet marks a fragment of illustrative but real code that must
-	// parse as [ParseErrors] judges it, save a block [Block.SkipReason] names.
+	// parse as [ParseErrors] judges it.
 	TagSnippet = "yammm-snippet"
 	// TagSchema marks a complete model that must parse and load clean.
 	TagSchema = "yammm-schema"
@@ -118,39 +118,4 @@ func (b Block) DiagnosticCode() (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// schemaHeaders counts the schema declarations in source: the keyword schema
-// followed by a string, with whitespace and line comments between them
-// skipped. A block comment there breaks the declaration, as the grammar
-// allows one only before the keyword. A word inside a comment or a string is
-// no declaration.
-func schemaHeaders(source string) int {
-	n := 0
-	afterKeyword := false
-	for _, t := range parse.Lex(source) {
-		switch t.Kind {
-		case "WS", "SL_COMMENT":
-			continue
-		}
-		if afterKeyword && t.Kind == "STRING" {
-			n++
-		}
-		afterKeyword = t.Kind == "LC_WORD" && t.Value == "schema"
-	}
-	return n
-}
-
-// SkipReason returns a non-empty reason when the block cannot be meaningfully
-// gated as yammm source.
-func (b Block) SkipReason() string {
-	if schemaHeaders(b.Content) > 1 {
-		return "multi-file example"
-	}
-	// Bare expression fragments (e.g. `$self.name`) are not declarations; they
-	// illustrate expression syntax only.
-	if strings.HasPrefix(firstNonCommentToken(strings.TrimSpace(b.Content)), "$") {
-		return "expression fragment"
-	}
-	return ""
 }

@@ -37,9 +37,9 @@
 //     leaving the document teaching a false lesson with authority. The code
 //     is exact because an example that also fails for a reason of its own,
 //     such as a type it never declares, would still fail if its lesson
-//     stopped being true. One limit stands: a block that names E_SYNTAX
-//     cannot say which syntax error it teaches. A block [Block.SkipReason]
-//     names is refused, not skipped.
+//     stopped being true. One limit stands: a block names a code, not a
+//     cause, so one that names E_SYNTAX cannot say which syntax error it
+//     teaches, nor one that names E_INVALID_CONSTRAINT which constraint.
 //
 //   - Any other tag (text, go, bash) is not extracted. Grammar metasyntax —
 //     "--> REL_NAME (multiplicity) TargetType" — belongs under text, because
@@ -64,8 +64,8 @@
 //
 // A fragment is not a schema, so gating one means supplying the context the
 // document left implicit: a schema declaration, a type shell, a primary key.
-// [Block.WrapForParsing] and [Block.WrapForLoading] do that, hoisting any
-// import lines to schema level so an "import plus relation line" fragment —
+// [Block.WrapForParsing] and [Block.WrapForLoading] do that, hoisting the
+// leading import declarations to schema level so an "import plus relation line" fragment —
 // legal prose, two different scopes — still parses. Its import resolves to an
 // empty schema (see Loading), so a reference through the import's alias is
 // still E_UNKNOWN_TYPE.

@@ -52,20 +52,16 @@
 // anything that needs another declaration, another file, or a resolved name to
 // decide.
 //
-// Five consequences are worth stating because callers depend on them.
-// E_SYNTAX does not say that the source failed to parse: a caller that needs
-// the token stream and the tree's shape alone reads [File.Unparsed], which
-// holds the diagnostics for text the grammar does not match, an escape the
-// language does not have outside an invariant expression among them, and
-// leaves out the source rules' and an escape whose value is not UTF-8. A \u
-// escape naming a surrogate is one the language does not have.
+// Callers depend on the consequences that follow.
+// E_SYNTAX does not say that the source failed to parse. A caller that needs
+// only the token stream and the tree's shape reads [File.Unparsed]; its doc
+// names what it holds, what it leaves out and what the tree loses beside it.
+// A \u escape naming a surrogate is one the language does not have.
 // Callers that want syntax errors alone must keep the issues whose code is
 // E_SYNTAX, not test for the presence of any diagnostic at all. That filter
 // keeps one code of the four and drops every constraint, invariant and name
-// defect — consume the whole slice unless a narrower set is what you mean. A
-// caller that judges source against the language's grammar, which is
-// narrower than this package's, keeps the E_SYNTAX issues and
-// [File.Ungrammatical]. And callers must not assume a diagnostic-free parse
+// defect — consume the whole slice unless a narrower set is what you mean.
+// And callers must not assume a diagnostic-free parse
 // means a valid schema; it means a well-formed one.
 //
 // # Recovery
@@ -83,10 +79,13 @@
 //
 //   - a member: "-->", "*->", "@@", "!" before a string, or a name before an
 //     upper-case word or before a word and ".";
-//   - a declaration: "type", after any run of "abstract" and "part", then an
-//     upper-case name that is no built-in type, then "{", "=" or "extends". It
-//     begins at the run's first modifier, so "abstract part type B {" is one
-//     declaration, which fails at "part" and still declares B. In a type body,
+//   - a declaration: a run of "abstract" and "part", which may be empty, then
+//     "type", then an upper-case name that is no built-in type, then "{", "="
+//     or "extends". The declaration begins at the run's first modifier, so
+//     "abstract part type B {" is one declaration, which fails at "part" and
+//     still declares B. A modifier on the line of an "@", "@@" or "as" just
+//     before it names that clause and begins no run; one that begins a line
+//     begins one. In a type body,
 //     where "type" and "extends" are property names too, "extends" counts only
 //     when a parent list and "{" follow it;
 //   - while the imports are read, "import".
@@ -103,7 +102,9 @@
 // followed by anything else fails as a whole, though a prefix of it parsed.
 // Any other member fails when it began an optional part, such as a bound list
 // or an edge body, and dropped it; an annotation that did not parse is left out
-// alone. So no construct is built without a part its author wrote. A body that
+// alone. An import whose "as" clause did not parse is kept for its path and
+// marked [Import.AliasRefused], so its file is still judged. No other construct
+// is built without a part its author wrote. A body that
 // ends without its "}", at the end of input or at a declaration, draws one
 // E_SYNTAX unless the failure directly before it stands for it: its recovery
 // stopped inside a "{" the failed text opened or a "(" or "[" it opened that
@@ -145,7 +146,8 @@
 // pinned version. A failed optional part is sometimes discarded, leaving the
 // construct around it intact, and sometimes takes that construct down with it.
 // Whether the construct then stands is this package's decision, by the rule
-// above: one that dropped a part its author wrote fails whole. The behaviour
+// above: one that dropped a part its author wrote fails whole, save an import
+// kept for its path. The behaviour
 // at each site is recorded by measurement.
 //
 // [TestAbandonment_GroupsReportAgainstTheEnclosingConstruct] and
@@ -206,6 +208,13 @@
 //   - ANY_OTHER is last: one rune, unconditional. It keeps the lexer total, so
 //     every rejection happens in the parser with a position attached and no
 //     input can fail to lex.
+//
+// The lexer is [definition]: participle's first-match reading of the table,
+// with one addition. A failed scan of a block comment, a regex literal or a
+// string records how far it proved its rule cannot match, so a source full of
+// unterminated openers lexes in time linear in its length.
+// [TestDefinition_LexesRandomSourcesAsParticiple] holds it to participle's
+// tokens and [TestLex_UnterminatedOpenersLexInLinearTime] to its cost.
 //
 // The table contains no keywords. Every keyword lexes as LC_WORD or UC_WORD
 // and reserved-word behavior is a parser decision, expressed as negative

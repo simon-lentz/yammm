@@ -582,8 +582,8 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 // convertRelations converts relationDecl to Relation, splitting by kind. A
 // type declares one relation per field, of either kind, as go/types keeps the
 // first of two declarations of one name: a later relation of a field is
-// E_DUPLICATE_RELATION and is not a member. A relation name is UPPER_SNAKE, so of
-// two spellings of a field, the one that is not also drew E_INVALID_NAME.
+// E_DUPLICATE_RELATION and is not a member. A relation name is UPPER_SNAKE, so
+// each spelling of a field that is not also drew E_INVALID_NAME.
 func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (assocs, comps []Relation) {
 	seen := make(map[string]*relationDecl) // the first relation of each field
 
