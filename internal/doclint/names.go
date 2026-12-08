@@ -66,16 +66,22 @@ func isTestFunc(name string) bool {
 }
 
 var (
-	processWords = map[string]bool{"residue": true, "slate": true, "tranche": true}
-	stageWords   = map[string]bool{
+	// processWords match with an optional plural "s" or "es".
+	processWords = map[string]bool{
+		"residue": true, "slate": true, "tranche": true,
+		"fixpass": true, "fixdiff": true, "gatefix": true,
+	}
+	stageWords = map[string]bool{
 		"tier": true, "group": true, "round": true, "unit": true, "step": true, "phase": true,
 		"wave": true, "pass": true, "batch": true, "stage": true, "sweep": true, "clause": true,
+		"contract": true,
 	}
-	numberedStage = regexp.MustCompile(`^(tier|group|round|unit|step|phase|wave|pass|batch|stage|sweep|clause)[0-9]+$`)
-	rowID         = regexp.MustCompile(`^[a-z][0-9]+$`)
+	numberedStage = regexp.MustCompile(`^(tier|group|round|unit|step|phase|wave|pass|batch|stage|sweep|clause|contract)[0-9]+[a-z]?$`)
+	rowID         = regexp.MustCompile(`^[a-z][0-9]+[a-z]?$`)
 	// A version (v2) and constant time (o1) share the row-identifier shape.
 	legitimateRowShape = regexp.MustCompile(`^(v[0-9]+|o1)$`)
-	number             = regexp.MustCompile(`^[0-9]+$`)
+	number             = regexp.MustCompile(`^[0-9]+[a-z]?$`)
+	letter             = regexp.MustCompile(`^[a-z]$`)
 )
 
 // processToken returns the first word of name that is a process reference, or
@@ -88,17 +94,33 @@ func processToken(name string) string {
 			next = ws[i+1]
 		}
 		switch {
-		case processWords[w], w == "fixpass", w == "fixdiff", numberedStage.MatchString(w):
+		case isProcessWord(w), numberedStage.MatchString(w):
 			return w
 		case rowID.MatchString(w) && !legitimateRowShape.MatchString(w):
 			return w
+		case letter.MatchString(w) && number.MatchString(next) && !legitimateRowShape.MatchString(w+next):
+			return w + "_" + next
 		case w == "gate" && (next == "fix" || next == "fixes"),
-			w == "fix" && (next == "pass" || next == "diff"),
+			w == "fix" && (next == "pass" || next == "passes" || next == "diff" || next == "diffs"),
 			stageWords[w] && number.MatchString(next):
 			return w + "_" + next
 		}
 	}
 	return ""
+}
+
+// isProcessWord reports whether w is one of processWords, or one with a
+// plural ending.
+func isProcessWord(w string) bool {
+	if processWords[w] {
+		return true
+	}
+	for _, suffix := range []string{"es", "s"} {
+		if stem, ok := strings.CutSuffix(w, suffix); ok && processWords[stem] {
+			return true
+		}
+	}
+	return false
 }
 
 // words splits name into lowercase words at every non-alphanumeric rune and at

@@ -19,30 +19,36 @@
 //   - search and replace: every match of search in the file becomes replace. An
 //     empty search is refused.
 //   - spell: the TMPDIR spellings to run under, the words asis and folded
-//     separated by spaces, tabs or newlines, at least one and none twice. folded is
+//     separated by ASCII white space, at least one and none twice. folded is
 //     TMPDIR's last component "T" spelled "t", the same directory only on a
 //     volume that folds case; a host without one records NOFOLD.
-//   - pkgs, optional: the packages to judge by, as go test takes them, each
-//     word matching a package of the checkout. Without it the set holds
-//     ./docs, which holds the documentation's own tests, and the packages
-//     whose test runs compile the file. A file a tracked package's build
-//     takes, as a source or an embedded file, is compiled by that package and
-//     by every tracked package whose go test run links it, through its code,
-//     its tests or what either imports at any depth. A file only a package's
-//     tests take, as a _test.go file, and a file no build takes in a
-//     package's directory, as a fixture its tests read, is judged by that
-//     package alone. go list -test decides what each build takes and links,
-//     once under each configuration (see below), so a package that links the
-//     file only under a build tag is a member; but a mutant is judged under
-//     one configuration, and that package's tagged tests run only when it is
-//     that tag's. A caller's GOFLAGS that a configuration's go command
-//     refuses, as -covermode=set beside -race, refuses a run that computes a
-//     set. A file outside every package's directory that no build takes
-//     needs pkgs, and a package that reaches the file only through a program
-//     a test builds and runs is no member: name it in pkgs. ./diag's
-//     TestModuleCitesRegisteredCodes
-//     judges a code a comment or a Markdown file cites, so a mutant of a
-//     citation in docs/*.md names ./diag in pkgs: the set leaves it out.
+//   - pkgs, optional: the packages to judge by, as go test takes them,
+//     separated by ASCII white space, each word matching a package of the
+//     checkout, and neither absolute nor climbing out by "..". A named package
+//     whose directory lies outside the worker's copy, as a module a replace
+//     directive gives by its absolute path, reads ERROR: no run in the copy
+//     tests it. Without pkgs the set holds ./docs, which holds the
+//     documentation's own tests, and the packages whose test runs compile the
+//     file. A file a tracked package's build takes, as a source or an embedded
+//     file, is compiled by that package and by every tracked package whose go
+//     test run links it, through its code, its tests or what either imports at
+//     any depth. A Go file is also judged by every tracked package whose code
+//     or tests import go/parser, or whose tests link a tracked package whose
+//     code does, as ./diag's citation test and ./internal/wiringtest's tree
+//     tests read the module's source. Every test binary links go/parser through
+//     the testing package, so that link alone marks no reader. A file only a
+//     package's tests take, as a _test.go file, is judged by that package. A
+//     file no build takes, as Markdown or a fixture, is judged by every tracked
+//     package, since a test in any directory can read it by its path, as
+//     ./cmd/yammm reads every documented invocation. go list -test decides what
+//     each build takes and links, once under each configuration (see below), so
+//     a package that links the file only under a build tag is a member; but a
+//     mutant is judged under one configuration, and that package's tagged tests
+//     run only when it is that tag's. A caller's GOFLAGS that a configuration's
+//     go command refuses, as -covermode=set beside -race, refuses a run that
+//     computes a set. A package that reaches a Go file only through a program a
+//     test builds and runs, or that reads it as text without go/parser, is no
+//     member: name it in pkgs.
 //
 // A mutant directory that breaks a rule is refused by name before anything is
 // copied, every such mutant in one report, and the run exits 2.
@@ -58,11 +64,13 @@
 // directory holding a tracked Go file whose nearest go.mod git does not track,
 // ignored or not, or one git does not ignore in another directory go reads or
 // below such untracked go.mod files alone; a tracked one whose nearest go.mod
-// git does not track; a go.work in effect; or no tracked Go file in a directory go reads. Each worker copies the files git lists in the checkout, tracked or
-// untracked and not ignored, into <out dir>/work/wN with an index of the
-// tracked ones, and judges its mutants there one at a time. Before each test
-// run it holds the copy to what it copied, each file's bytes and mode and each
-// directory's mode, and restores what a test or a stopped binary left changed.
+// git does not track; a go.work in effect; or no tracked Go file in a directory
+// go reads. A checkout without scripts/packages.sh is not checked. Each worker
+// copies the files git lists in the checkout, tracked or untracked and not
+// ignored, into <out dir>/work/wN with an index of the tracked ones, and judges
+// its mutants there one at a time. Before each test run it holds the copy to
+// what it copied, each file's bytes and mode and each directory's mode, and
+// restores what a test or a stopped binary left changed.
 //
 // Every go command runs under the toolchain the checkout's go.mod names, with
 // the caller's environment and GOFLAGS, less the variables that bind git to one
@@ -102,7 +110,8 @@
 // passed hangs: TIMEOUT. One stopped again beside a copy also stopped was
 // judged by the load, not by the tests: LOADED. One that finishes beside the
 // copy runs again alone, since two runs of one package share what no gate run
-// shares, and takes that run's verdict; stopped again, it is TIMEOUT or LOADED
+// shares, and takes that run's verdict, unless its run beside the copy read
+// ERROR, which is its verdict; stopped again, it is TIMEOUT or LOADED
 // by the copy, as above. A copy that fails by itself, or that is not the
 // worker's tree because the checkout moved, judges nothing: ERROR.
 //
@@ -157,9 +166,9 @@
 //   - RED: the named packages' tests do not pass before the change, or, for a
 //     mutant the tests leave SURVIVED or NOTEST under a configuration that runs
 //     benchmarks, their benchmarks do not.
-//   - NOBUILD: the changed tree does not build, or a named package's test
-//     binary was not built, failed go test's vet or did not start, or a
-//     package whose binary did not run reported no result.
+//   - NOBUILD: go build names a package of the changed tree that does not
+//     build, or go test names the failed build or vet of a named package's
+//     test binary, or the runner could not start the binary.
 //   - KILLED: a named package's test binary ended in failure by itself, or
 //     exited 0 and left a result the gate's summary fails: none or a printed
 //     fail, from a binary whose last framing line opened a test, or the go
@@ -178,7 +187,11 @@
 //   - NOTEST: every named package passed or has no test files, and none
 //     reported a test start.
 //   - ERROR: the run could not judge the mutant, at whatever step it stopped;
-//     its log says why.
+//     its log says why. An outcome the program cannot account for is ERROR,
+//     never another verdict: a failed package with no runner's record and no
+//     failed build the go command names, a package that reported no result,
+//     a test binary or a go command a signal ended that no stop of the
+//     program's sent, and a failed go build that names no package.
 //
 // # What a run leaves
 //

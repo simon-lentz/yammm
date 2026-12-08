@@ -78,7 +78,6 @@ const (
 	packageOutputOpen = "left its output open after it exited"
 	packageNotBuilt   = "was not built"
 	packageNotStarted = "did not start"
-	packageNoResult   = "reported no result"
 )
 
 // A testRun is one go test run over a mutant's packages.
@@ -207,7 +206,9 @@ func backstop(timeout time.Duration) time.Duration {
 
 // classify says what each named package did, from the result the go command
 // reported for it, the runner's record of its binary, and whether it reported a
-// test start.
+// test start. What none of them accounts for is a fault: a failed package with
+// no record and no failed build, a binary a signal ended that the runner did
+// not stop, and a package with no result. The first such fault is the run's.
 func (t *testRun) classify(records map[string]record) {
 	failures, refused := 0, 0
 	for _, pkg := range t.packages {
@@ -221,6 +222,10 @@ func (t *testRun) classify(records map[string]record) {
 		// line or none.
 		case started && rec.TimedOut:
 			state = packageTimedOut
+		case started && rec.Ended != "":
+			if t.fault == "" {
+				t.fault = fmt.Sprintf("%s's test binary was ended by no exit and no stop of the runner's: %s", pkg.ImportPath, rec.Ended)
+			}
 		// Only a benchmark run's runner holds the output, and fails the binary.
 		case started && rec.OutputOpen:
 			state = packageOutputOpen
@@ -230,19 +235,16 @@ func (t *testRun) classify(records map[string]record) {
 		// gets the go command's fail. The gate's summary fails none and a fail.
 		case started && rec.Exit == 0 && (result == "" || result == "fail"):
 			state = packageExited
-		case result == "":
-			state = packageNoResult
 		case result == "skip" && !ran:
 			state = packageNoFiles
 		// Under -cover go test passes a package with no test files and with
 		// statements, with a coverage line, and starts no binary.
 		case result == "pass" && !ran && len(pkg.TestGoFiles)+len(pkg.XTestGoFiles) == 0:
 			state = packageNoFiles
-		case result == "fail" && !started:
+		case result == "fail" && !ran && t.tally.FailedBuild(pkg.ImportPath) != "":
+			state = packageNotBuilt
+		case result == "fail" && ran && rec.StartError != "":
 			state = packageNotStarted
-			if t.tally.FailedBuild(pkg.ImportPath) != "" {
-				state = packageNotBuilt
-			}
 		case result == "fail" && rec.Exit != 0:
 			state = packageFailed
 		// A skip for a binary that ran is a line it printed; the gate passes it.
@@ -251,7 +253,9 @@ func (t *testRun) classify(records map[string]record) {
 		case (result == "pass" || result == "skip") && started && rec.Exit == 0:
 			state = packageNoTests
 		default:
-			t.fault = fmt.Sprintf("%s reported %s, and its test binary's record is %+v (present: %t)", pkg.ImportPath, result, rec, ran)
+			if t.fault == "" {
+				t.fault = fmt.Sprintf("%s reported %q, and its test binary's record is %+v (present: %t)", pkg.ImportPath, result, rec, ran)
+			}
 		}
 		t.state[pkg.ImportPath] = state
 		// go test fails every package that reports no pass or skip, and can pass
@@ -303,7 +307,7 @@ func (t *testRun) verdict() string {
 	switch {
 	case t.fault != "":
 		return verdictError
-	case t.count(packageNotBuilt, packageNotStarted, packageNoResult) > 0:
+	case t.count(packageNotBuilt, packageNotStarted) > 0:
 		return verdictNoBuild
 	case t.count(packageFailed, packageExited, packageOutputOpen) > 0:
 		return verdictKilled

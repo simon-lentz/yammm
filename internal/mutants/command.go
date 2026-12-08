@@ -132,7 +132,8 @@ func checkExperiments(ctx context.Context, checkout string, env []string) error 
 	return nil
 }
 
-// goCommand runs one go command in dir and returns its exit status. On unix
+// goCommand runs one go command in dir and returns its exit status, and an
+// error when a signal ended it. On unix
 // the command leads a process group: when ctx ends the group is sent a stop
 // signal, what is left of it stopGrace later is killed, and every member still
 // in the group is killed when the command returns. Elsewhere a stop kills the
@@ -170,7 +171,11 @@ func goCommand(ctx context.Context, dir string, env []string, stdout, stderr io.
 	// A process the command left holding its output kept Wait for stopGrace;
 	// the command's own status still stands.
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay) {
-		return cmd.ProcessState.ExitCode(), nil
+		// A signal no stop of ours sent ended the command, so its status says nothing.
+		if code := cmd.ProcessState.ExitCode(); code >= 0 {
+			return code, nil
+		}
+		return 0, fmt.Errorf("go %s: %s", args[0], cmd.ProcessState)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("go %s: %w", args[0], err)

@@ -80,8 +80,9 @@ func counted(pkg, then string) string {
 // order, and a run alone after the pair is run 4. One stopped again beside a
 // copy also stopped reads LOADED; one that finishes beside the copy is judged
 // again alone, and when that run is stopped reads TIMEOUT beside a copy that
-// passed and LOADED beside one that was stopped. A LOADED row makes the run
-// exit 1. Every row's log holds the copy's times.
+// passed and LOADED beside one that was stopped. One whose run beside the copy
+// reads ERROR keeps it and is not run alone. A LOADED or ERROR row makes the
+// run exit 1. Every row's log holds the copy's times.
 // both runs 2s before the change, so the mutant and its copy are each held to
 // three times that, not to the floor; each run of together's pair waits for
 // the other's, and neither fails waiting.
@@ -107,6 +108,7 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 		"once":     "if n == 1 {\n\t\ttime.Sleep(time.Hour)\n\t}",
 		"alone":    "if n == 1 || n == 4 {\n\t\ttime.Sleep(time.Hour)\n\t}",
 		"slowcopy": "if n == 1 || n == 4 || (n == 2 || n == 3) && W == 1 {\n\t\ttime.Sleep(time.Hour)\n\t}",
+		"killed":   "if n == 1 {\n\t\ttime.Sleep(time.Hour)\n\t}\n\tif (n == 2 || n == 3) && W == 2 {\n\t\tp, _ := os.FindProcess(os.Getpid())\n\t\t_ = p.Kill()\n\t\ttime.Sleep(time.Hour)\n\t}",
 	} {
 		f.write(pkg+"/w.go", "package "+pkg+"\n\nconst W = 1\n")
 		f.write(pkg+"/w_test.go", counted(pkg, then))
@@ -119,11 +121,12 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 
 	r.wantCode(t, 1)
 	r.wantStderr(t, "2 row(s) are LOADED: ")
+	r.wantStderr(t, "1 row(s) are ERROR: ")
 	rows := r.wantVerdicts(t, map[string]string{
 		"both": verdictLoaded, "once": verdictSurvived, "alone": verdictTimeout, "slowcopy": verdictLoaded,
-		"together": verdictSurvived,
+		"together": verdictSurvived, "killed": verdictError,
 	})
-	for row, want := range map[string]string{"both/asis": "TestW", "once/asis": "", "together/asis": "", "alone/asis": "TestW"} {
+	for row, want := range map[string]string{"both/asis": "TestW", "once/asis": "", "together/asis": "", "alone/asis": "TestW", "killed/asis": ""} {
 		if got := rows[row]["failing tests"]; got != want {
 			t.Errorf("%s names the tests %q, want %q", row, got, want)
 		}
@@ -133,6 +136,7 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 		"slowcopy": {"it finished beside the copy", "the unmutated copy was stopped at its limit beside it", "the copy's example.com/fx/slowcopy ran "},
 		"once":     {"it finished beside the copy, so the host stopped it the first time; run it again alone", "every named package passed, and nothing in them asserts what the change changed"},
 		"alone":    {"it finished beside the copy", "the unmutated copy passed beside it, so the mutant hangs", "the copy's example.com/fx/alone ran "},
+		"killed":   {"ended by no exit and no stop of the runner's", "the copy's example.com/fx/killed ran "},
 	} {
 		log := r.log(t, id)
 		for _, said := range says {
@@ -145,6 +149,9 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 	// each give both its limit.
 	if n := strings.Count(r.log(t, "both"), "its limit was 6."); n != 3 {
 		t.Errorf("both's log gives the limit of three times its run %d time(s), want 3", n)
+	}
+	if strings.Contains(r.log(t, "killed"), "run it again alone") {
+		t.Errorf("killed's ERROR beside the copy was judged again alone:\n%s", r.log(t, "killed"))
 	}
 	if strings.Contains(r.log(t, "together"), "the other run of the pair is not running") {
 		t.Errorf("together's pair ran in turn:\n%s", r.log(t, "together"))
@@ -435,9 +442,9 @@ func TestRun_ReportsEveryPackageUnderACallersFailfast(t *testing.T) {
 	}
 }
 
-// A test binary go test could not start left no record, and its package's
-// failure is no kill.
-func TestRun_ReadsABinaryThatDidNotStartAsNoBuild(t *testing.T) {
+// A runner go test could not start left no record, so no run accounts for
+// the package's failure: the run before the change cannot be read.
+func TestRun_ReadsARunnerThatDidNotStartAsError(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
 	f := newFixture(t)
@@ -449,10 +456,10 @@ func TestRun_ReadsABinaryThatDidNotStartAsNoBuild(t *testing.T) {
 	code := judgeSet(t.Context(), args, f.environment(), filepath.Join(t.TempDir(), "no-such-runner"), seed(t), &stdout, &stderr)
 
 	r := result{code: code, stdout: stdout.String(), stderr: stderr.String(), out: args[2]}
-	r.wantCode(t, 0)
-	r.wantVerdicts(t, map[string]string{"m01": verdictRed, "m02": verdictRed})
-	if log := r.log(t, "m01"); !strings.Contains(log, "=== example.com/fx/m did not start\n") || !strings.Contains(log, "no-such-runner") {
-		t.Errorf("the log does not say the binary did not start:\n%s", log)
+	r.wantCode(t, 1)
+	r.wantVerdicts(t, map[string]string{"m01": verdictError, "m02": verdictError})
+	if log := r.log(t, "m01"); !strings.Contains(log, "the run cannot be read: example.com/fx/m reported \"fail\"") || !strings.Contains(log, "no-such-runner") {
+		t.Errorf("the log does not say the run cannot be read:\n%s", log)
 	}
 }
 
@@ -719,7 +726,6 @@ func TestRun_ComputesEachSetFromWhatTheTestRunsCompile(t *testing.T) {
 		"foo_test/ft.go":    "./foo_test",
 		"q/q_test.go":       "./q",
 		"q/tdata.txt":       "./q",
-		"q/loose.txt":       "./q",
 		"emb/sub/data.txt":  "./emb",
 		"te/testdata/g.txt": "./te",
 	}
@@ -738,6 +744,88 @@ func TestRun_ComputesEachSetFromWhatTheTestRunsCompile(t *testing.T) {
 		if got := rows[id+"/asis"]["packages"]; got != want[file] {
 			t.Errorf("the computed set of %s is %q, want %s", file, got, want[file])
 		}
+	}
+}
+
+// A file no build takes is judged by every tracked package, since any test can
+// read it by its path. A Go file is also judged by every package whose code or
+// tests import go/parser, or whose tests link a package whose code does: every
+// test binary links go/parser through the testing package, so nt's does not
+// count, and a link to a package whose tests alone import it, as lg's, does not
+// either.
+func TestRun_ComputesTheSetOfAFileReadByItsPath(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	f := newFixture(t)
+	f.write("gp/gp.go", "package gp\n")
+	f.write("gp/gp_test.go", "package gp\n\nimport \"go/parser\"\n\nvar _ = parser.ParseFile\n")
+	f.write("pp/pp.go", "package pp\n\nimport \"go/parser\"\n\nvar P = parser.ParseFile\n")
+	f.write("user/user.go", "package user\n")
+	f.write("user/user_test.go", "package user\n\nimport _ \"example.com/fx/pp\"\n")
+	f.write("nt/nt.go", "package nt\n")
+	f.write("nt/nt_test.go", "package nt\n\nimport \"testing\"\n\nfunc TestNt(t *testing.T) {}\n")
+	f.write("README.md", "read me\n")
+	f.write("m/testdata/fixture.txt", "f\n")
+	// lg's tests link gp's code, which imports no go/parser: lg reads no Go source.
+	f.write("lg/lg.go", "package lg\n")
+	f.write("lg/lg_test.go", "package lg\n\nimport _ \"example.com/fx/gp\"\n")
+	// A file a test embeds is taken by that test's build, and no parser reads it
+	// as Go: q's internal test and x's external test each embed one.
+	f.write("q/q.go", "package q\n")
+	f.write("q/q_test.go", "package q\n\nimport _ \"embed\"\n\n//go:embed tdata.txt\nvar tdata string\n")
+	f.write("q/tdata.txt", "t\n")
+	f.write("x/x.go", "package x\n")
+	f.write("x/x_test.go", "package x_test\n\nimport _ \"embed\"\n\n//go:embed xdata.txt\nvar xdata string\n")
+	f.write("x/xdata.txt", "x\n")
+	f.index()
+	every := "./gp ./lg ./m ./nt ./pp ./q ./user ./x"
+	want := map[string]string{
+		"README.md":              every,
+		"m/testdata/fixture.txt": every,
+		"nt/nt.go":               "./gp ./nt ./pp ./user",
+		"nt/nt_test.go":          "./gp ./nt ./pp ./user",
+		"q/tdata.txt":            "./q",
+		"x/x_test.go":            "./gp ./pp ./user ./x",
+		"x/xdata.txt":            "./x",
+	}
+	ids := map[string]string{}
+	for file := range want {
+		id := strings.NewReplacer("/", "_", ".", "_").Replace(file)
+		ids[id] = file
+		f.mutant(id, file, "not in the file", "x", "")
+	}
+
+	r := f.run()
+
+	r.wantCode(t, 0)
+	rows := r.rows(t)
+	for id, file := range ids {
+		if got := rows[id+"/asis"]["packages"]; got != want[file] {
+			t.Errorf("the computed set of %s is %q, want %s", file, got, want[file])
+		}
+	}
+}
+
+// A package pkgs names whose directory lies outside the worker's tree, as a
+// module a replace directive gives by its absolute path, reads ERROR: a run in
+// the tree would test the checkout's unmutated copy.
+func TestRun_ReadsAPackageOutsideTheWorkersTreeAsError(t *testing.T) {
+	t.Parallel()
+	skipJudgingOnWindows(t)
+	f := newFixture(t)
+	f.write("go.mod", "module example.com/fx\n\ngo "+goDirective()+"\n\nrequire example.com/other v0.0.0\n\nreplace example.com/other => "+filepath.Join(f.checkout, "other")+"\n")
+	f.write("other/go.mod", "module example.com/other\n\ngo "+goDirective()+"\n")
+	f.write("other/o.go", "package other\n\nfunc Two() int { return 2 }\n")
+	f.write("other/o_test.go", "package other\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif Two() != 2 {\n\t\tt.Fatal(\"Two is wrong\")\n\t}\n}\n")
+	f.index()
+	f.mutant("o1", "other/o.go", "return 2", "return 3", "example.com/other")
+
+	r := f.run()
+
+	r.wantCode(t, 1)
+	r.wantVerdicts(t, map[string]string{"o1": verdictError})
+	if log := r.log(t, "o1"); !strings.Contains(log, "the default listing names example.com/other outside the worker's tree") {
+		t.Errorf("the log does not name the package outside the tree:\n%s", log)
 	}
 }
 

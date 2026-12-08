@@ -27,6 +27,7 @@ Types referenced by `*->` must be declared as `part type`. Using a plain `type` 
 ```yammm-invalid
 // WRONG -- Address is not a part type: E_INVALID_COMPOSITION_TARGET
 type Address {
+    id UUID primary
     street String required
 }
 
@@ -232,10 +233,14 @@ there; omitting it is fine.
 Part types cannot have independent relationships. Only the parent type holds associations.
 
 ```yammm-invalid
-// WRONG
+// WRONG -- a part type holds no association: E_INVALID_ASSOCIATION_TARGET
 part type LineItem {
     quantity Integer[1, _] required
     --> PRODUCT (one) Product
+}
+
+type Product {
+    id UUID primary
 }
 ```
 
@@ -335,9 +340,16 @@ Relationship property blocks cannot use `Vector` or `List` types.
 
 ```yammm-invalid
 // WRONG -- List not allowed in edge properties: E_INVALID_EDGE_PROPERTY_TYPE
---> RATED (many) Product {
-    score Float[0.0, 5.0] required
-    tags List<String>
+type User {
+    id UUID primary
+    --> RATED (many) Product {
+        score Float[0.0, 5.0] required
+        tags List<String>
+    }
+}
+
+type Product {
+    id UUID primary
 }
 ```
 
@@ -362,6 +374,7 @@ abstract type Base {
 }
 
 type Permissive extends Base {
+    id UUID primary
     age Integer[0, 150]
 }
 ```
@@ -436,6 +449,8 @@ collision was accidental.
 
 ```yammm-invalid
 // WRONG -- one message twice on a type: E_DUPLICATE_INVARIANT
+name String required
+email String required
 ! "check" name -> Len > 0
 ! "check" email -> Len > 0
 ```

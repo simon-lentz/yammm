@@ -146,7 +146,7 @@ func (w *walker) walk(path string, v reflect.Value) {
 	case !v.IsValid():
 		w.emit(path, "invalid")
 	case slices.Contains(w.opts.OmitTypes, v.Type()):
-		w.emit(path, v.Type().String())
+		w.emit(path, typeName(v.Type()))
 	case isHandle(v.Type()):
 		w.handle(path, v)
 	case isIterator(v.Type()):
@@ -175,7 +175,7 @@ func (w *walker) handle(path string, v reflect.Value) {
 		w.emit(path, "zero")
 		return
 	}
-	w.emit(path, fmt.Sprintf("record #%d of %s", w.ordinal(v), v.Type().Name()))
+	w.emit(path, fmt.Sprintf("record #%d of %s", w.ordinal(v), typeName(v.Type())))
 	id := identityOf(v)
 	if w.walked[id] {
 		return
@@ -300,6 +300,38 @@ func (w *walker) handleText(v reflect.Value) string {
 	return fmt.Sprintf("record #%d", w.ordinal(v))
 }
 
+// typeName renders t with each named type's package path, so two packages
+// of one name that each declare a type of one name render apart, as
+// [reflect.Type.String] does not. A type literal other than a pointer, slice,
+// array, map or channel renders as String renders it.
+func typeName(t reflect.Type) string {
+	if t.Name() != "" {
+		if p := t.PkgPath(); p != "" {
+			return p + "." + t.Name()
+		}
+		return t.Name()
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return "*" + typeName(t.Elem())
+	case reflect.Slice:
+		return "[]" + typeName(t.Elem())
+	case reflect.Array:
+		return fmt.Sprintf("[%d]%s", t.Len(), typeName(t.Elem()))
+	case reflect.Map:
+		return "map[" + typeName(t.Key()) + "]" + typeName(t.Elem())
+	case reflect.Chan:
+		switch t.ChanDir() {
+		case reflect.RecvDir:
+			return "<-chan " + typeName(t.Elem())
+		case reflect.SendDir:
+			return "chan<- " + typeName(t.Elem())
+		}
+		return "chan " + typeName(t.Elem())
+	}
+	return t.String()
+}
+
 // dump renders a value that is not walked. It reads unexported fields, so it holds
 // no method call: a handle below this point renders as its ordinal, and [Walk]
 // requires a walked path to the same record.
@@ -309,7 +341,7 @@ func (w *walker) dump(v reflect.Value, depth int) string {
 	}
 	t := v.Type()
 	if slices.Contains(w.opts.OmitTypes, t) {
-		return t.String()
+		return typeName(t)
 	}
 	if depth > maxDepth {
 		panic(fmt.Sprintf("recordtest: a %s is nested deeper than %d levels, so a difference below it is not compared", t, maxDepth))
@@ -325,25 +357,31 @@ func (w *walker) dump(v reflect.Value, depth int) string {
 		defer delete(w.dumping, ref)
 	}
 	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface:
+	case reflect.Pointer:
 		if v.IsNil() {
 			return "nil"
 		}
-		return t.String() + "(" + w.dump(v.Elem(), depth+1) + ")"
+		return typeName(t) + "(" + w.dump(v.Elem(), depth+1) + ")"
+	case reflect.Interface:
+		if v.IsNil() {
+			return "nil"
+		}
+		// The dynamic type is rendered, since int64(1) and float64(1) dump alike.
+		return typeName(t) + "(" + typeName(v.Elem().Type()) + " " + w.dump(v.Elem(), depth+1) + ")"
 	case reflect.Struct:
 		if p := t.PkgPath(); p == "sync" || p == "sync/atomic" {
-			return t.String()
+			return typeName(t)
 		}
 		if t == reflect.TypeFor[immutable.Properties]() {
 			// Its other field caches a read's sorted names, so two equal values
 			// differ there by what was read of each.
-			return t.String() + "{entries:" + w.dump(v.FieldByName("entries"), depth+1) + "}"
+			return typeName(t) + "{entries:" + w.dump(v.FieldByName("entries"), depth+1) + "}"
 		}
 		parts := make([]string, 0, t.NumField())
 		for i := range t.NumField() {
 			parts = append(parts, t.Field(i).Name+":"+w.dump(v.Field(i), depth+1))
 		}
-		return t.String() + "{" + strings.Join(parts, " ") + "}"
+		return typeName(t) + "{" + strings.Join(parts, " ") + "}"
 	case reflect.Slice:
 		if v.IsNil() {
 			return "nil slice"

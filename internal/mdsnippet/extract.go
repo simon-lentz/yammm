@@ -5,18 +5,23 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/simon-lentz/yammm/internal/parse"
 )
 
 // Fence tags. Each names a genre of example and selects the gate that applies
 // to it; see the package documentation for what each one claims.
 const (
-	// TagYammm marks illustrative but real code that must parse.
+	// TagYammm marks illustrative but real code that must parse as
+	// [ParseErrors] judges it, save a block [Block.SkipReason] names.
 	TagYammm = "yammm"
-	// TagSnippet marks a fragment of illustrative but real code that must parse.
+	// TagSnippet marks a fragment of illustrative but real code that must
+	// parse as [ParseErrors] judges it, save a block [Block.SkipReason] names.
 	TagSnippet = "yammm-snippet"
 	// TagSchema marks a complete model that must parse and load clean.
 	TagSchema = "yammm-schema"
-	// TagInvalid marks a deliberately wrong example that must fail to load.
+	// TagInvalid marks a deliberately wrong example that must fail to load
+	// with the code its comment names and no other.
 	TagInvalid = "yammm-invalid"
 )
 
@@ -96,26 +101,50 @@ func ExtractFiles(paths ...string) ([]Block, error) {
 	return blocks, nil
 }
 
-// diagnosticCode matches a diagnostic code named in an example's own comment,
-// e.g. "// E_INVALID_ANNOTATION". Anchored to a comment so a code mentioned in
-// surrounding prose, or a property that merely starts with E_, cannot be
-// mistaken for an expectation.
-var diagnosticCode = regexp.MustCompile(`//[^\n]*\b([EW]_[A-Z0-9_]+)\b`)
+// diagnosticCode matches a diagnostic code, e.g. E_INVALID_ANNOTATION.
+var diagnosticCode = regexp.MustCompile(`\b([EW]_[A-Z0-9_]+)\b`)
 
-// DiagnosticCode returns the diagnostic code this block's own comment claims it
-// produces, and whether one was named.
+// DiagnosticCode returns the first diagnostic code a comment of this block
+// names, line or block comment, and whether one was named. A code in
+// surrounding prose, in a string, or in a property name that merely starts
+// with E_ is no expectation.
 func (b Block) DiagnosticCode() (string, bool) {
-	m := diagnosticCode.FindStringSubmatch(b.Content)
-	if m == nil {
-		return "", false
+	for _, t := range parse.Lex(b.Content) {
+		if t.Kind != "SL_COMMENT" && t.Kind != "DOC_COMMENT" {
+			continue
+		}
+		if m := diagnosticCode.FindStringSubmatch(t.Value); m != nil {
+			return m[1], true
+		}
 	}
-	return m[1], true
+	return "", false
+}
+
+// schemaHeaders counts the schema declarations in source: the keyword schema
+// followed by a string, with whitespace and line comments between them
+// skipped. A block comment there breaks the declaration, as the grammar
+// allows one only before the keyword. A word inside a comment or a string is
+// no declaration.
+func schemaHeaders(source string) int {
+	n := 0
+	afterKeyword := false
+	for _, t := range parse.Lex(source) {
+		switch t.Kind {
+		case "WS", "SL_COMMENT":
+			continue
+		}
+		if afterKeyword && t.Kind == "STRING" {
+			n++
+		}
+		afterKeyword = t.Kind == "LC_WORD" && t.Value == "schema"
+	}
+	return n
 }
 
 // SkipReason returns a non-empty reason when the block cannot be meaningfully
 // gated as yammm source.
 func (b Block) SkipReason() string {
-	if strings.Count(b.Content, "schema ") > 1 {
+	if schemaHeaders(b.Content) > 1 {
 		return "multi-file example"
 	}
 	// Bare expression fragments (e.g. `$self.name`) are not declarations; they

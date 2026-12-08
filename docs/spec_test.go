@@ -8,7 +8,8 @@ import (
 
 // SPEC.md's examples are gated three ways, weakest claim to strongest:
 //
-//   - every block of real yammm code PARSES;
+//   - every block of real yammm code PARSES, as mdsnippet.ParseErrors judges it,
+//     save a block mdsnippet.Block.SkipReason names;
 //   - every ```yammm-schema block additionally LOADS clean;
 //   - every block naming a diagnostic code in a comment PRODUCES that code.
 //

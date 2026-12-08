@@ -2,27 +2,33 @@ package mdsnippet
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// ParseErrors runs the parser over source and returns the syntax errors it
-// reported, as positioned message strings. An empty slice means source parsed
-// cleanly.
+// ParseErrors runs the parser over source and returns, as positioned message
+// strings, the refusals under the Grammar Summary of docs/SPEC.md that the
+// parser decides: E_SYNTAX and the [parse.File.Ungrammatical] issues, such as
+// a lower-case relation name or an Enum of one value. An empty slice means the
+// parser refuses nothing the Grammar Summary refuses.
 //
-// The filter keeps E_SYNTAX alone, the one syntax code. A parse also reports
-// constraint findings — an inverted bound, an enum with one value — and an
-// AssertParses block is allowed to be semantically invalid so long as it parses.
+// The Grammar Summary's other refusals, such as a property named self or a
+// List edge property, come from later checks of a load, which [AssertLoads]
+// and [AssertInvalid] run. ParseErrors drops the parser's other findings, such
+// as an inverted bound: an AssertParses block may be semantically invalid.
 func ParseErrors(source string) []string {
-	_, issues := parse.Parse([]byte(source), location.SourceID{})
+	file, issues := parse.Parse([]byte(source), location.SourceID{})
 
-	var out []string
-	for _, iss := range issues {
-		if iss.Code() != diag.E_SYNTAX {
-			continue
-		}
+	kept := slices.Concat(file.Ungrammatical, slices.DeleteFunc(issues, func(iss diag.Issue) bool {
+		return iss.Code() != diag.E_SYNTAX
+	}))
+	slices.SortStableFunc(kept, func(a, b diag.Issue) int { return a.Span().Compare(b.Span()) })
+
+	out := make([]string, 0, len(kept))
+	for _, iss := range kept {
 		span := iss.Span()
 		out = append(out, fmt.Sprintf("line %d:%d %s",
 			span.Start.Line, span.Start.Column-1, iss.Message()))

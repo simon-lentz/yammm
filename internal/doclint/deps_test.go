@@ -84,6 +84,31 @@ func TestAssertDependencyLines_ReadsAFamilyTableRowByRow(t *testing.T) {
 	}
 }
 
+// A package doc is a package doc in whichever non-test file carries it, and
+// whatever build constraint that file has: a row in a file not named doc.go,
+// or in a doc.go the pinned context excludes, is read as any other, and two
+// such files of one directory are both read. A test file, a file whose
+// constraint is the bare "ignore", and a file whose name starts with "_" hold
+// no row of the package.
+func TestAssertDependencyLines_ReadsThePackageDocOfEveryFile(t *testing.T) {
+	t.Parallel()
+	r, _ := runDepGate(t)
+	if !r.reports(filepath.FromSlash("/notdocfile/notdocfile.go: the notdocfile row names other")) {
+		t.Errorf("a row in a file not named doc.go was not read: %v", r.msgs)
+	}
+	if !r.reports(filepath.FromSlash("/excludeddoc/doc.go: the excludeddoc row names other")) {
+		t.Errorf("a row in a doc.go the pinned context excludes was not read: %v", r.msgs)
+	}
+	if !r.reports(filepath.FromSlash("/notdocfile/second.go: the notdocfile row names wrapped")) {
+		t.Errorf("a second file's row in one directory was not read: %v", r.msgs)
+	}
+	for _, unread := range []string{"_hidden.go", "notdocfile_test.go", "generator.go"} {
+		if r.reports(unread) {
+			t.Errorf("a row in %s was read: %v", unread, r.msgs)
+		}
+	}
+}
+
 // A heading the gate cannot read is an error: it is prose where the module
 // states a machine-checked claim everywhere else.
 func TestAssertDependencyLines_ReportsAHeadingWithNoRow(t *testing.T) {
@@ -124,8 +149,8 @@ func TestAssertDependencyLines_CountsOnlyDocsThatCarryARow(t *testing.T) {
 	if r.reports(filepath.FromSlash("/leaf/")) {
 		t.Errorf("a package with no dependency block was reported: %v", r.msgs)
 	}
-	// correct, extra, absent, wrapped, prose, plus the family table's rows and
-	// the arrowless heading's zero — the family rows are why this is not five.
+	// correct, extra, absent, wrapped, prose, notdocfile's two, excludeddoc and
+	// constrained, plus the family table's rows and the arrowless heading's zero.
 	if checked < 5 {
 		t.Errorf("checked %d rows, want at least the five self-rows", checked)
 	}

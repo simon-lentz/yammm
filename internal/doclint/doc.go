@@ -15,8 +15,9 @@
 // A link is what go/doc/comment makes one, a rule deliberately inherited here:
 // a bracketed name whose final component is a capitalized Go identifier (Name,
 // Type.Method, Type.Field, pkg.Name, pkg.Type.Method), or a bracketed package:
-// an import path holding a slash, a package name the file imports, the name of
-// the one in-module package that carries it, or a standard-library package
+// an import path holding a slash, a package name the file imports, the
+// referencing package's own name, the name of the one in-module package that
+// carries it, or a standard-library package
 // whose import path holds no slash, such as fmt. A package link resolves when
 // the package exists. Any other bracketed lowercase name, such as
 // someHelper, renders as literal text in published documentation, so it is not
@@ -45,14 +46,18 @@
 // imports first. This module has an instance/path package, so a bare
 // package-name match for a path-qualified link would collide with the standard
 // library's path.
-// When the file does not import the name, a unique in-module package with that
+// When the file does not import the name, the referencing package's own name
+// names that package, as go/doc reads it, whether or not another in-module
+// package shares the name. Otherwise a unique in-module package with that
 // name is the fallback, which is how a comment can reference a package that
 // would be an import cycle to depend on. Links resolving outside the module are
 // skipped: the standard library and this module's dependencies are not this
 // gate's business. A link under the module's own path is not outside it: when
 // no package holds that path, the link dangles. Two paths under it are still
 // another module's: a directory that carries its own go.mod, and a first
-// element such as v2 that names a major version and no directory here.
+// element such as v2 that names a major version and no directory here. Both
+// are read from the tree the gate reads, so in a git work tree an untracked
+// go.mod or an untracked directory counts for nothing.
 //
 // A directory whose every non-test file is behind a constraint the pinned
 // context excludes still holds a package, one that exists under other builds,
@@ -76,8 +81,8 @@
 // [AssertInvocationsExist] reads every invocation of a command-line program
 // written in a tracked Markdown file, testdata included, against the program's
 // commands and flags, which the caller passes as data. Outside a git work tree
-// the gate walks the filesystem instead, skipping node_modules and
-// dot-directories, and reads every Markdown file it reaches. A table entry the
+// the gate reads every Markdown file on disk under the root instead, in every
+// directory. A table entry the
 // gate could never read back from an invocation, such as a flag name holding
 // "=" or a space, is refused before any file is read. A renamed flag or
 // command leaves its old spelling in every example that uses it, and a flag
@@ -134,12 +139,19 @@
 //
 // A name is split into lowercase words at every non-alphanumeric rune and at
 // camel-case boundaries; a digit run stays on the word before it. A word is a
-// process reference when it is residue, slate, tranche, fixpass or fixdiff; a
-// stage word (tier, group, round, unit, step, phase, wave, pass, batch, stage,
-// sweep, clause) carrying a number, as group3 or group_3; gate followed by fix or fixes,
-// or fix followed by pass or diff; or a single letter and digits, as g11, p2
-// and a01. Two words of that last shape are legitimate and pass: a version
-// such as v2, and o1 for constant time. An all-lowercase run such as a fuzz
-// corpus hash is one word, and it takes the row-identifier shape only when one
-// letter is followed by nothing but digits.
+// process reference when it is residue, slate, tranche, fixpass, fixdiff or
+// gatefix, alone or with a plural ending; a stage word (tier, group, round,
+// unit, step, phase, wave, pass, batch, stage, sweep, clause, contract)
+// carrying a number, with one letter after it or none, as group3, group3a or
+// group_3; gate followed by fix or fixes, or fix followed by pass, passes, diff
+// or diffs; a single letter and digits with one letter after them or none, as
+// g11, g20a, p2 and a01; or a single letter followed by such a number as its
+// own word, as a_323 and A-551. Two words of the row-identifier shape are
+// legitimate and pass: a version such as v2, and o1 for constant time. A
+// numeronym such as k8s, i18n or e2e has the row-identifier shape, and a
+// standard's name such as x_509 or P-256 a letter followed by a number; no
+// shape tells either from a reference, so each is reported. An
+// all-lowercase run such as a fuzz corpus hash is one word, and it takes the
+// row-identifier shape only when one letter is followed by digits and at most
+// one letter more.
 package doclint

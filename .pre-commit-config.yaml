@@ -21,12 +21,21 @@ repos:
     hooks:
       - id: yamlfmt
   # --- GHA linting ---
-  - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
+  #
+  # actionlint is a tool directive in go.mod. It checks each run: block with
+  # the shellcheck it finds on PATH, so the hook is a python one whose only
+  # dependency is shellcheck-py at the shellcheck hook's rev: that binary
+  # comes first on the hook's PATH, and the host's own shellcheck, whatever
+  # its version, is never read.
+  - repo: local
     hooks:
       - id: actionlint
         name: actionlint (GHA)
+        language: python
+        additional_dependencies: [shellcheck-py==0.11.0.1]
         files: ^\.github/workflows/.*\.ya?ml$
+        require_serial: true
+        entry: go tool actionlint
   # --- shell scripts ---
   #
   # The gate's scripts and the Claude plugin's hooks. shellcheck-py pins the

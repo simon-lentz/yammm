@@ -10,7 +10,7 @@
 //
 // # Dependencies
 //
-//	internal/termtext  ──imports──▶  (standard library only)
+//	internal/termtext  ──imports──▶  (stdlib only)
 package termtext
 
 import (

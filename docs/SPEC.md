@@ -1362,8 +1362,8 @@ An expression's tree is at most 1,000 levels deep, and a deeper one is a syntax
 error (`E_SYNTAX`). A literal or a name is one level. Each operator, call, index,
 member read, list literal and pair of parentheses is one level above its
 deepest operand. So a
-name under 999 pipeline stages loads, as a chain of 999 `+` does, and one more
-stage or one more `+` does not.
+name under 999 pipeline stages is within the limit, as a chain of 999 `+` is,
+and one more stage or one more `+` is a syntax error.
 
 > **`_` and `nil` in expressions.** Within invariant expressions, `_` and `nil` are interchangeable — both produce a nil literal. Use whichever reads more naturally: `end_date == nil` for null-guard idioms, `end_date == _` for consistency with other DSL contexts. Note that `_` retains distinct, non-nil roles in constraint bounds (`Integer[0, _]`) and multiplicity (`(_:many)`), where `nil` cannot be used.
 

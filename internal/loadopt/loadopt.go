@@ -11,6 +11,8 @@
 //
 // # Dependencies
 //
+//	internal/loadopt  ──imports──▶  (stdlib only)
+//
 // loadopt imports nothing of this module, so schema can import it.
 package loadopt
 

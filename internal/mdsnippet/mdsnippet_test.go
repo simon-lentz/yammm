@@ -1,6 +1,7 @@
 package mdsnippet
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,6 +141,8 @@ func TestDiagnosticCode(t *testing.T) {
 		// Anchored to a comment so a property whose name merely starts with
 		// E_ is not mistaken for an expectation.
 		{"property named like a code", "E_NOT_A_CODE String required\n", "", false},
+		{"named in a block comment", "/* E_UNKNOWN_TYPE */\nx Missing\n", "E_UNKNOWN_TYPE", true},
+		{"a line comment's text inside a string", "x String = \"// E_NOT_A_CODE\"\n", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,16 +177,35 @@ func TestAssertParses_ReportsAndSkipsInvalidBlocks(t *testing.T) {
 	}
 }
 
-// A block is held to parse, not to be valid: a constraint finding the parse
-// also reports is no parse error.
-func TestParseErrors_ReportsNoConstraintFinding(t *testing.T) {
+// A block is held to the language's grammar, not to be valid: a constraint
+// finding such as an inverted bound is no parse error, and text the parser
+// matches and SPEC's Grammar Summary refuses is one.
+func TestParseErrors_HoldsTheLanguagesGrammar(t *testing.T) {
 	t.Parallel()
 
-	for _, decl := range []string{"n Integer[5, 1]", `e Enum["a"]`} {
-		src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + decl + "\n}\n"
+	member := func(decl string) string {
+		return "schema \"s\"\ntype T {\n\tid String primary\n\t" + decl + "\n}\n"
+	}
+	for _, src := range []string{member("n Integer[5, 1]"), member("s String[3, 2]")} {
 		if got := ParseErrors(src); len(got) != 0 {
-			t.Errorf("ParseErrors(%q) = %q, want none", decl, got)
+			t.Errorf("ParseErrors(%q) = %q, want none", src, got)
 		}
+	}
+	for _, src := range []string{
+		member(`e Enum["a"]`),
+		member("--> works_at T"),
+		"schema \"Vehicle Management\"\n",
+	} {
+		if got := ParseErrors(src); len(got) != 1 {
+			t.Errorf("ParseErrors(%q) = %q, want one error", src, got)
+		}
+	}
+
+	// The two kinds come back in position order: the syntax error at column 1
+	// comes before the Enum's at column 3.
+	src := "schema \"s\"\ntype T {\n\tid String primary primary\n\te Enum[\"a\"]\n}\n"
+	if got := ParseErrors(src); len(got) != 2 || !strings.HasPrefix(got[0], "line 4:1 ") || !strings.HasPrefix(got[1], "line 4:3 ") {
+		t.Errorf("ParseErrors(%q) = %q, want the error at 4:1, then the one at 4:3", src, got)
 	}
 }
 
@@ -194,17 +216,178 @@ func TestAssertInvalid_ReportsABlockThatLoadsClean(t *testing.T) {
 	// accepts. If this stops failing, the corpus can drift back to teaching
 	// mistakes that are not mistakes.
 	var r recorder
-	if n := AssertInvalid(&r, []Block{block(TagInvalid, "name String required\n")}); n != 1 {
+	if n := AssertInvalid(&r, []Block{block(TagInvalid, "// WRONG: E_SYNTAX\nname String required\n")}); n != 1 {
 		t.Errorf("checked %d blocks, want 1", n)
 	}
-	if !r.failed() {
-		t.Error("AssertInvalid did not report a block that loads clean")
+	if len(r.msgs) != 1 {
+		t.Errorf("AssertInvalid reported a block that loads clean %d times, want once: %v", len(r.msgs), r.msgs)
 	}
 
 	var r2 recorder
-	AssertInvalid(&r2, []Block{block(TagInvalid, "id UUID primary required\n")})
+	AssertInvalid(&r2, []Block{block(TagInvalid, "// WRONG: E_SYNTAX\nid UUID primary required\n")})
 	if r2.failed() {
 		t.Errorf("AssertInvalid reported a genuinely invalid block: %v", r2.msgs)
+	}
+}
+
+// A WRONG example that fails for a reason other than its lesson, such as a
+// type it never declares, holds the lesson to nothing.
+func TestAssertInvalid_ReportsAnErrorBesideTheNamedCode(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+	AssertInvalid(&r, []Block{block(TagInvalid,
+		"// WRONG: E_INVALID_COMPOSITION_TARGET\ntype Address {\n\tstreet String\n}\ntype P {\n\tid UUID primary\n\t*-> HOME (one) Address\n}\n")})
+	if !r.failed() {
+		t.Error("AssertInvalid did not report a block that also fails with E_NO_PRIMARY_KEY")
+	}
+
+	var r2 recorder
+	AssertInvalid(&r2, []Block{block(TagInvalid,
+		"// WRONG: E_INVALID_COMPOSITION_TARGET\ntype Address {\n\tid UUID primary\n}\ntype P {\n\tid UUID primary\n\t*-> HOME (one) Address\n}\n")})
+	if r2.failed() {
+		t.Errorf("AssertInvalid reported a block that fails with its named code alone: %v", r2.msgs)
+	}
+
+	// The named code is the first of the two the load draws.
+	var r3 recorder
+	AssertInvalid(&r3, []Block{block(TagInvalid,
+		"// WRONG: E_NO_PRIMARY_KEY\ntype Address {\n\tstreet String\n}\ntype P {\n\tid UUID primary\n\t*-> HOME (one) Address\n}\n")})
+	if !r3.failed() {
+		t.Error("AssertInvalid did not report a block that also fails with E_INVALID_COMPOSITION_TARGET")
+	}
+
+	// The load fails with one code, and not the one the block names.
+	var r4 recorder
+	AssertInvalid(&r4, []Block{block(TagInvalid, "// WRONG: E_NO_PRIMARY_KEY\nid UUID primary required\n")})
+	if !r4.failed() {
+		t.Error("AssertInvalid did not report a block that fails with E_SYNTAX alone")
+	}
+}
+
+func TestAssertInvalid_ReportsABlockThatNamesNoCode(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+	AssertInvalid(&r, []Block{block(TagInvalid, "// WRONG\nid UUID primary required\n")})
+	if len(r.msgs) != 1 || !strings.Contains(r.msgs[0], "names no diagnostic code") {
+		t.Errorf("AssertInvalid did not report a WRONG example as naming no code: %v", r.msgs)
+	}
+}
+
+// A block the parse gate skips cannot be skipped here: a WRONG example the gate
+// does not load is one whose lesson nothing holds.
+func TestAssertInvalid_RefusesABlockItWouldSkip(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"// WRONG: E_SYNTAX\n$self.name\n",
+		"// WRONG: E_SYNTAX\nschema \"a\"\nschema \"b\"\n",
+	} {
+		var r recorder
+		if n := AssertInvalid(&r, []Block{block(TagInvalid, content)}); n != 1 {
+			t.Errorf("checked %d blocks, want 1", n)
+		}
+		if !r.failed() {
+			t.Errorf("AssertInvalid did not refuse a block SkipReason names: %q", content)
+		}
+	}
+}
+
+// Each import's stand-in is keyed as the loader keys it and named apart from
+// every other schema of the load, the entry's own included.
+func TestAssertLoads_GivesEachImportAStandInOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"schema \"S\"\nimport \"./imported2\" as a\nimport \"./9lib\" as b\ntype T {\n  id UUID primary\n}\n",
+		"schema \"S\"\nimport \"./S\" as s\ntype T {\n  id UUID primary\n}\n",
+	} {
+		var r recorder
+		if n := AssertLoads(&r, []Block{block(TagSchema, content)}); n != 1 {
+			t.Errorf("checked %d blocks, want 1", n)
+		}
+		if r.failed() {
+			t.Errorf("a block whose imports each name a schema of their own did not load clean: %q: %v", content, r.msgs)
+		}
+	}
+
+	// NFC and NFD spell one key, so the block draws the loader's own answer.
+	nfd := "// WRONG: E_DUPLICATE_IMPORT\nschema \"S\"\nimport \"./caf\u00e9\" as a\nimport \"./cafe\u0301\" as b\ntype T {\n  id UUID primary\n}\n"
+	var r recorder
+	AssertInvalid(&r, []Block{block(TagInvalid, nfd)})
+	if r.failed() {
+		t.Errorf("two spellings of one import did not draw E_DUPLICATE_IMPORT alone: %v", r.msgs)
+	}
+}
+
+// Each import draws the loader's own answer for its path: a stand-in keyed as
+// the loader keys it, named apart from every other schema, or none where the
+// loader refuses the path.
+func TestLoad_DrawsTheLoadersAnswerForEachImport(t *testing.T) {
+	t.Parallel()
+
+	use := "type T {\n  id UUID primary\n}\n"
+	for imports, want := range map[string]string{
+		"import \"C:/shared/types\" as t\n":                                               "E_PATH_ESCAPE",
+		"import \"./shared\\\\types\" as t\n":                                             "E_IMPORT_RESOLVE",
+		"import \"/abs/users\" as u\n":                                                    "E_PATH_ESCAPE",
+		"import \"./users.yammm\" as u\n":                                                 "",
+		"import \"./users\" as u\nimport \"./users\" as v\nimport \"./imported2\" as w\n": "E_DUPLICATE_IMPORT",
+		"import \"./my-types\" as m\n":                                                    "",
+		"import \"./a/users\" as a\nimport \"./b/users\" as b\n":                          "",
+		"import \"./1x\" as a\nimport \"./2y\" as b\n":                                    "",
+		"import \"./Test\" as t\n":                                                        "",
+	} {
+		src := "schema \"Test\"\n" + imports + use
+		if got := strings.Join(distinctCodes(load(src).all), " "); got != want {
+			t.Errorf("load(%q) draws [%s], want [%s]", imports, got, want)
+		}
+	}
+}
+
+// A multi-file example holds two schema declarations; the word in a comment or
+// a string declares nothing.
+func TestBlock_SkipReasonCountsSchemaDeclarations(t *testing.T) {
+	t.Parallel()
+
+	for content, want := range map[string]string{
+		"schema \"a\"\nschema \"b\"\n":                                                                     "multi-file example",
+		"schema \"a\"\n/* doc */ schema\n  // note\n  \"b\"\n":                                             "multi-file example",
+		"// WRONG -- a schema name must be an identifier: E_INVALID_NAME\nschema \"Vehicle Management\"\n": "",
+		"schema \"a\"\ntype T {\n  id String primary\n  note String = \"schema \\\"x\\\"\"\n}\n":           "",
+		"schema \"a\"\ntype T {\n  id String primary\n}\nschema /* b */ \"b\"\n":                           "",
+	} {
+		if got := block(TagInvalid, content).SkipReason(); got != want {
+			t.Errorf("SkipReason(%q) = %q, want %q", content, got, want)
+		}
+	}
+}
+
+// An import resolves to an empty schema, so a block that imports fails with
+// the error of its own lines, not with the import's refusal.
+func TestAssertInvalid_LoadsAnImportAsAnEmptySchema(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+	AssertInvalid(&r, []Block{block(TagInvalid,
+		"// WRONG -- User is not in scope without prefix: E_UNKNOWN_TYPE\nimport \"./users\" as users\n--> CREATED_BY (one) User\n")})
+	if r.failed() {
+		t.Errorf("AssertInvalid reported a block that fails with its named code alone: %v", r.msgs)
+	}
+
+	var r2 recorder
+	AssertInvalid(&r2, []Block{block(TagInvalid,
+		"// WRONG: E_UNKNOWN_TYPE\nimport \"./users\" as users\n--> CREATED_BY (one) users.User\n")})
+	if r2.failed() {
+		t.Errorf("AssertInvalid reported a reference into an empty imported schema: %v", r2.msgs)
+	}
+
+	var r3 recorder
+	AssertInvalid(&r3, []Block{block(TagInvalid,
+		"// WRONG: E_UNKNOWN_TYPE\nimport \"./users\" as users\nname String required\n")})
+	if !slices.ContainsFunc(r3.msgs, func(m string) bool { return strings.Contains(m, "loads CLEAN") }) {
+		t.Errorf("AssertInvalid read the import's refusal as the block's error: %v", r3.msgs)
 	}
 }
 
@@ -226,6 +409,18 @@ func TestAssertLoads_ReportsAFailingSchemaBlock(t *testing.T) {
 	}
 }
 
+// A complete model is held to load clean: a warning is a defect of the example.
+func TestAssertLoads_ReportsAWarning(t *testing.T) {
+	t.Parallel()
+
+	var r recorder
+	AssertLoads(&r, []Block{block(TagSchema,
+		"schema \"main\"\nabstract type Tracked {\n\tfirst_seen Timestamp required @writeOnce\n}\ntype Shadowed extends Tracked {\n\tid String primary\n\tfirst_seen Timestamp required\n}\n")})
+	if !r.failed() {
+		t.Error("AssertLoads did not report a yammm-schema block that draws W_ANNOTATION_SHADOWED")
+	}
+}
+
 // TestAssertDocumentedDiagnostics_ReadsAWarningCode pins that a block naming a
 // warning code passes when the load raises that warning, which reaches the gate
 // through the load's warning callback, not its error.
@@ -241,12 +436,28 @@ func TestAssertDocumentedDiagnostics_ReadsAWarningCode(t *testing.T) {
 	}
 }
 
+// AssertInvalid judges a TagInvalid block's code exactly, and a block the
+// parse gate skips is no block of any gate here.
+func TestAssertDocumentedDiagnostics_SkipsAnInvalidAndASkippedBlock(t *testing.T) {
+	t.Parallel()
+
+	for _, b := range []Block{
+		block(TagInvalid, "// WRONG: E_NO_PRIMARY_KEY\nid UUID primary required\n"),
+		block(TagSnippet, "// E_UNKNOWN_TYPE\n$self.name\n"),
+	} {
+		var r recorder
+		if n := AssertDocumentedDiagnostics(&r, []Block{b}); n != 0 || r.failed() {
+			t.Errorf("AssertDocumentedDiagnostics checked %q: n = %d, %v", b.Content, n, r.msgs)
+		}
+	}
+}
+
 func TestAssertDocumentedDiagnostics_ReportsAWrongCode(t *testing.T) {
 	t.Parallel()
 
 	var r recorder
 	AssertDocumentedDiagnostics(&r, []Block{
-		block(TagInvalid, "// claims the wrong code: E_NO_PRIMARY_KEY\nid UUID primary required\n"),
+		block(TagSnippet, "// claims the wrong code: E_NO_PRIMARY_KEY\nid UUID primary required\n"),
 	})
 	if !r.failed() {
 		t.Error("AssertDocumentedDiagnostics did not report a block naming a code the loader never produced")
@@ -254,7 +465,7 @@ func TestAssertDocumentedDiagnostics_ReportsAWrongCode(t *testing.T) {
 
 	var r2 recorder
 	AssertDocumentedDiagnostics(&r2, []Block{
-		block(TagInvalid, "// parse error: E_SYNTAX\nid UUID primary required\n"),
+		block(TagSnippet, "// parse error: E_SYNTAX\nid UUID primary required\n"),
 	})
 	if r2.failed() {
 		t.Errorf("AssertDocumentedDiagnostics reported a correctly-coded block: %v", r2.msgs)

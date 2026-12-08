@@ -3,8 +3,6 @@ package doclint
 import (
 	"go/ast"
 	"go/doc/comment"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -33,7 +31,7 @@ func (m *Module) Dangling() (dangling []Link, checked int) {
 	for _, pkg := range m.Packages {
 		for _, f := range pkg.files {
 			imports := importsOf(f)
-			parser := m.parserFor(imports)
+			parser := m.parserFor(pkg, imports)
 			for _, cg := range f.Comments {
 				for _, link := range m.links(pkg, parser, cg) {
 					target, inModule := m.resolve(pkg, link)
@@ -89,7 +87,8 @@ func (m *Module) resolve(from *Package, l Link) (pkg *Package, inModule bool) {
 
 // contains reports whether importPath is the module's path or under it, and
 // in no other module: not in a directory that carries its own go.mod, and not
-// under a major-version element such as v2 that names no directory here.
+// under a major-version element such as v2 that names no directory here. The
+// go.mod files and the directories are those of the tree [gittree.Files] reads.
 func (m *Module) contains(importPath string) bool {
 	rest, ok := strings.CutPrefix(importPath, m.Path)
 	if !ok || (rest != "" && !strings.HasPrefix(rest, "/")) {
@@ -103,8 +102,7 @@ func (m *Module) contains(importPath string) bool {
 	}
 	first, _, _ := strings.Cut(rel, "/")
 	if isMajorVersion(first) {
-		info, err := os.Stat(filepath.Join(m.root, first))
-		return err == nil && info.IsDir()
+		return m.trackedDirs[first]
 	}
 	return true
 }
@@ -126,16 +124,20 @@ func isMajorVersion(elem string) bool {
 // so a package built to fail returns a clean zero. It rejects the empty name so
 // a bare "[]" in prose does not become a link to nothing.
 //
-// LookupPackage consults the file's own imports before falling back to a unique
-// in-module package of that name. Import-first is load-bearing: this module has
-// an instance/path package, so a name-only match would resolve a path-qualified
-// link in a file importing the standard library's path against the wrong package.
-func (m *Module) parserFor(imports map[string]string) *comment.Parser {
+// LookupPackage consults the file's own imports, then the package's own name,
+// as go/doc does, before falling back to a unique in-module package of that
+// name. Import-first is load-bearing: this module has an instance/path package,
+// so a name-only match would resolve a path-qualified link in a file importing
+// the standard library's path against the wrong package.
+func (m *Module) parserFor(pkg *Package, imports map[string]string) *comment.Parser {
 	return &comment.Parser{
 		LookupSym: func(_, name string) bool { return name != "" },
 		LookupPackage: func(name string) (string, bool) {
 			if p, ok := imports[name]; ok {
 				return p, true
+			}
+			if name == pkg.Name {
+				return pkg.ImportPath, true
 			}
 			if pkgs := m.byName[name]; len(pkgs) == 1 {
 				return pkgs[0].ImportPath, true

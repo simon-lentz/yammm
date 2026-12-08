@@ -27,10 +27,12 @@ const (
 
 // AssertDependencyLines reports every dependency ROW in the module that
 // disagrees with the imports of the package its subject names, and returns how
-// many rows it read and how many doc.go files carry a "# Dependencies" heading
-// or a row.
+// many rows it read and how many package docs carry a "# Dependencies" heading
+// or a row. It reads the package doc of every non-test file the go command
+// reads under some build: whatever its build constraints save "ignore", and
+// never one whose name starts with "_" or ".".
 //
-// A row's subject names a package, which need not be the one whose doc.go
+// A row's subject names a package, which need not be the one whose doc
 // carries it: a doc.go can tabulate a whole family, one row per sibling, and
 // each row is read against that sibling's own imports. A directory whose
 // only Go file is doc.go imports nothing itself, which says nothing about the
@@ -50,36 +52,43 @@ func AssertDependencyLines(t TB, root string) (checked, headings int) {
 		return 0, 0
 	}
 	for _, p := range m.Packages {
-		rows, file, hasHeading := p.dependencyRows()
-		if !hasHeading {
-			continue
-		}
-		headings++
-		if len(rows) == 0 {
-			t.Errorf("%s: a # Dependencies heading with no %s row; the gate reads rows, so this claim is unchecked", file, depArrow)
-			continue
-		}
-		for _, row := range rows {
-			checked++
-			subject, ok := m.packageForSubject(row.subject, p.Dir)
-			if !ok {
-				t.Errorf("%s: the dependency row names %q, which is no package in this module", file, row.subject)
-				continue
-			}
-			actual, err := nonStdImports(filepath.Join(root, filepath.FromSlash(subject.Dir)), subject.Dir, m.Path, m.tracked)
-			if err != nil {
-				t.Errorf("%s: %v", file, err)
-				continue
-			}
-			for _, extra := range notIn(row.paths, actual) {
-				t.Errorf("%s: the %s row names %s, which that directory does not import", file, row.subject, extra)
-			}
-			for _, absent := range notIn(actual, row.paths) {
-				t.Errorf("%s: %s imports %s, which its dependency row does not name", file, row.subject, absent)
-			}
+		for _, claim := range p.dependencyClaims() {
+			headings++
+			checked += m.checkClaim(t, root, p, claim)
 		}
 	}
 	return checked, headings
+}
+
+// checkClaim reports each row of claim that disagrees with its subject's
+// imports and returns how many rows it read.
+func (m *Module) checkClaim(t TB, root string, p *Package, claim depClaim) (checked int) {
+	t.Helper()
+	file, rows := claim.file, claim.rows
+	if len(rows) == 0 {
+		t.Errorf("%s: a # Dependencies heading with no %s row; the gate reads rows, so this claim is unchecked", file, depArrow)
+		return 0
+	}
+	for _, row := range rows {
+		checked++
+		subject, ok := m.packageForSubject(row.subject, p.Dir)
+		if !ok {
+			t.Errorf("%s: the dependency row names %q, which is no package in this module", file, row.subject)
+			continue
+		}
+		actual, err := nonStdImports(filepath.Join(root, filepath.FromSlash(subject.Dir)), subject.Dir, m.Path, m.tracked)
+		if err != nil {
+			t.Errorf("%s: %v", file, err)
+			continue
+		}
+		for _, extra := range notIn(row.paths, actual) {
+			t.Errorf("%s: the %s row names %s, which that directory does not import", file, row.subject, extra)
+		}
+		for _, absent := range notIn(actual, row.paths) {
+			t.Errorf("%s: %s imports %s, which its dependency row does not name", file, row.subject, absent)
+		}
+	}
+	return checked
 }
 
 // packageForSubject resolves a row's subject to a package: the module-relative
@@ -153,8 +162,13 @@ func nonStdImports(dir, rel, modulePath string, tracked map[string]bool) ([]stri
 // isSourceFile reports whether name is a Go file go/build would read for a
 // package's imports: not a test, and not a name it hides by its prefix.
 func isSourceFile(name string) bool {
-	return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") &&
-		!strings.HasPrefix(name, "_") && !strings.HasPrefix(name, ".")
+	return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !hiddenByPrefix(name)
+}
+
+// hiddenByPrefix reports whether the go command ignores a file named name
+// under every build: one that starts with "_" or ".".
+func hiddenByPrefix(name string) bool {
+	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
 }
 
 // isIgnored reports whether f carries the bare build constraint "ignore", the
@@ -181,32 +195,29 @@ type depRow struct {
 	paths   []string
 }
 
-// dependencyRows returns every arrow row this directory's doc.go publishes, the
-// file that publishes them, and whether the file carries a # Dependencies
-// heading at all. Only doc.go is read: a row describes a directory's non-test
-// imports, and a test file's package doc would be compared against a list that
-// excludes its own.
-func (p *Package) dependencyRows() (rows []depRow, file string, hasHeading bool) {
-	for _, f := range p.files {
-		if f.Doc == nil {
-			continue
-		}
-		name := p.fset.Position(f.Package).Filename
-		if filepath.Base(name) != "doc.go" {
-			continue
-		}
-		doc := f.Doc.Text()
-		rows := dependencyRowsIn(doc)
+// depClaim is the rows one file's package doc publishes.
+type depClaim struct {
+	file string
+	rows []depRow
+}
+
+// dependencyClaims returns the rows of each package doc in the directory that
+// carries a row or a # Dependencies heading. A test file's doc is not read: a
+// row describes a directory's non-test imports.
+func (p *Package) dependencyClaims() []depClaim {
+	var claims []depClaim
+	for _, d := range p.docs {
+		rows := dependencyRowsIn(d.text)
 		// Rows are the claim, and a heading is how a file announces it carries
 		// them. Either alone is enough to read the file: a family table under
 		// another heading owes its rows just the same, and a heading with no
-		// row is the error below.
-		if len(rows) == 0 && !strings.Contains(doc, depHeading) {
+		// row is an error of its own.
+		if len(rows) == 0 && !strings.Contains(d.text, depHeading) {
 			continue
 		}
-		return rows, name, true
+		claims = append(claims, depClaim{file: d.file, rows: rows})
 	}
-	return nil, "", false
+	return claims
 }
 
 // dependencyRowsIn returns one row per arrow line in a doc comment, in the

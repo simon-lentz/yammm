@@ -4051,7 +4051,7 @@ func TestHookFindings_RefusesEachDepartureFromTheTwoGates(t *testing.T) {
 		{"the legacy stage name", set("go-vet", "stages", []any{"commit"}), []string{"hook go-vet sets stages: [commit], want [pre-commit]"}},
 		{"a stage on the config hook", set("golangci-lint-config", "stages", []any{"pre-commit"}), []string{"hook golangci-lint-config sets stages"}},
 		{"a stage on another local hook", set("gofumpt", "stages", []any{"pre-commit"}), []string{"hook gofumpt names stages"}},
-		{"a stage on a third-party hook", set("actionlint", "stages", []any{"pre-commit"}), []string{"hook actionlint names stages"}},
+		{"a stage on a third-party hook", set("shellcheck", "stages", []any{"pre-commit"}), []string{"hook shellcheck names stages"}},
 		{"a go tool hook in parallel batches", drop("gofumpt", "require_serial"), []string{"hook gofumpt runs go tool over parallel file batches"}},
 		{"a go tool hook not serial", set("goimports", "require_serial", false), []string{"hook goimports runs go tool over parallel file batches"}},
 		{"a go tool hook given no files", func(t *testing.T, c *preCommitConfig) {
@@ -4313,6 +4313,65 @@ func TestPreCommitHooks_ShellcheckReadsEveryScript(t *testing.T) {
 	}
 	if !ran {
 		t.Error("CI's pre-commit job runs no pre-commit")
+	}
+}
+
+// actionlint checks each run: block with the shellcheck on its PATH, so its
+// hook installs shellcheck-py at the shellcheck hook's rev and runs the
+// actionlint go.mod pins: the host's shellcheck decides nothing, and CI's
+// pre-commit job runs both.
+func TestPreCommitHooks_ActionlintRunsThePinnedShellcheck(t *testing.T) {
+	t.Parallel()
+	var config struct {
+		Repos []struct {
+			Repo  string           `yaml:"repo"`
+			Rev   string           `yaml:"rev"`
+			Hooks []map[string]any `yaml:"hooks"`
+		} `yaml:"repos"`
+	}
+	decodeYAML(t, fromRoot(".pre-commit-config.yaml"), &config)
+	var shellcheckRev string
+	var actionlint map[string]any
+	for _, repo := range config.Repos {
+		for _, h := range repo.Hooks {
+			switch h["id"] {
+			case "shellcheck":
+				shellcheckRev = repo.Rev
+			case "actionlint":
+				if repo.Repo != "local" {
+					t.Errorf("actionlint comes from %s, want a local hook", repo.Repo)
+				}
+				actionlint = h
+			}
+		}
+	}
+	if actionlint == nil || shellcheckRev == "" {
+		t.Fatalf("no actionlint hook, or no shellcheck rev (%q)", shellcheckRev)
+	}
+	want := map[string]any{
+		"language":                "python",
+		"additional_dependencies": []any{"shellcheck-py==" + strings.TrimPrefix(shellcheckRev, "v")},
+		"entry":                   "go tool actionlint",
+	}
+	for k, w := range want {
+		if got := actionlint[k]; !reflect.DeepEqual(got, w) {
+			t.Errorf("actionlint sets %s: %v, want %v", k, got, w)
+		}
+	}
+	mod, err := os.ReadFile(fromRoot("go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^tool \(\n(\t.*\n)*\tgithub\.com/rhysd/actionlint/cmd/actionlint\n`).Match(mod) {
+		t.Error("go.mod has no tool directive for github.com/rhysd/actionlint/cmd/actionlint")
+	}
+
+	var ci workflow
+	decodeYAML(t, fromRoot(".github/workflows/ci.yaml"), &ci)
+	for _, s := range ci.Jobs["pre-commit"].Steps {
+		if strings.Contains(s.Run, "pre-commit run") && slices.Contains(skippedHooks(s.Env["SKIP"]), "actionlint") {
+			t.Errorf("CI's pre-commit job skips actionlint (SKIP=%s)", s.Env["SKIP"])
+		}
 	}
 }
 

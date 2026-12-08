@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,9 +58,8 @@ func TestRun_RefusesEveryMalformedMutantByName(t *testing.T) {
 	edit("pkgs-no-go-file", "pkgs", "./doc/")
 	edit("pkgs-outside", "pkgs", "fmt")
 	edit("pkgs-word-matching-nothing", "pkgs", "./m/ ./doc/...")
-	if err := os.Remove(filepath.Join(f.mutant("no-package-and-no-pkgs", "doc/notes.txt", "notes", "note", "./m/"), "pkgs")); err != nil {
-		t.Fatal(err)
-	}
+	edit("pkgs-absolute", "pkgs", filepath.Join(f.checkout, "m"))
+	edit("pkgs-climbing", "pkgs", "../co/m")
 	want := []string{
 		"mutant no-spell has no spell file\n",
 		`mutant file-with-newline names "m/m.go\n", which the checkout does not hold as a regular file` + "\n",
@@ -77,8 +77,9 @@ func TestRun_RefusesEveryMalformedMutantByName(t *testing.T) {
 		"mutant pkgs-no-directory has a pkgs file that names ",
 		"mutant pkgs-no-go-file has a pkgs file that names ./doc, a directory with no Go file\n",
 		"mutant pkgs-outside has a pkgs file that names fmt, which is no package directory of the checkout\n",
-		"mutant pkgs-word-matching-nothing has a pkgs file whose word ./doc/... matches no package\n",
-		`mutant no-package-and-no-pkgs names "doc/notes.txt", which no tracked Go package's build or tests take, in a directory that holds none`,
+		`mutant pkgs-word-matching-nothing has a pkgs file whose word "./doc/..." matches no package` + "\n",
+		fmt.Sprintf("mutant pkgs-absolute has a pkgs file that names %q, which no worker's copy can read as its own package\n", filepath.Join(f.checkout, "m")),
+		`mutant pkgs-climbing has a pkgs file that names "../co/m", which no worker's copy can read as its own package` + "\n",
 	}
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		if err := os.Chmod(filepath.Join(f.mutant("unreadable-search", "m/m.go", "a + b", "a - b", "./m/"), "search"), 0); err != nil {
@@ -280,9 +281,9 @@ func TestExecValue(t *testing.T) {
 	}
 }
 
-func TestWords_SplitsAsAShellDoes(t *testing.T) {
+func TestWords_SplitsAtASCIIWhiteSpace(t *testing.T) {
 	t.Parallel()
-	if got := strings.Join(words([]byte(" ./a\t./b\n./c d\r\n")), "|"); got != "./a|./b|./c d\r" {
+	if got := strings.Join(words([]byte(" ./a\t./b\n./c d\r\n./e\r\n./f\v./g\f./h")), "|"); got != "./a|./b|./c d|./e|./f|./g|./h" {
 		t.Errorf("words split to %q", got)
 	}
 }

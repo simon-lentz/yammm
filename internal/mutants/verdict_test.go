@@ -346,9 +346,16 @@ func TestTestRun_ClassifiesAPackageByItsResultAndItsRecord(t *testing.T) {
 		{name: "exited 0 and left its output open", events: slices.Concat(pass("a")[:2], []testjson.Event{{Action: "fail", Package: "a"}}), record: &ok, goFails: true, state: packageExited, verdict: verdictKilled},
 		{name: "stopped at the limit and then printed a skip", events: []testjson.Event{{Action: "run", Package: "a", Test: "TestH"}, {Action: "skip", Package: "a"}}, record: &record{TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
 		{name: "not built", events: []testjson.Event{{Action: "fail", Package: "a", FailedBuild: "a [a.test]"}}, state: packageNotBuilt, verdict: verdictNoBuild},
-		{name: "the build failure is not named", events: []testjson.Event{{Action: "fail", Package: "a"}}, state: packageNotStarted, verdict: verdictNoBuild},
+		// A named build failure beside a binary that ran is the binary's failure.
+		{name: "a named build failure beside a binary that failed", events: []testjson.Event{{Action: "fail", Package: "a", FailedBuild: "a [a.test]"}}, record: &record{Exit: 1}, state: packageFailed, verdict: verdictKilled},
+		// A failure no record and no named build accounts for, as a runner's that
+		// could not write its record, judges nothing.
+		{name: "the build failure is not named", events: []testjson.Event{{Action: "fail", Package: "a"}}, state: "", verdict: verdictError},
 		{name: "the binary did not start", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{StartError: "fork/exec a.test: no such file or directory"}, state: packageNotStarted, verdict: verdictNoBuild},
-		{name: "reported nothing", state: packageNoResult, verdict: verdictNoBuild},
+		{name: "reported nothing", state: "", verdict: verdictError},
+		{name: "a binary that ran and reported nothing", record: &record{Exit: 2}, state: "", verdict: verdictError},
+		{name: "ended by a signal the runner did not send", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{Exit: 1, Ended: "signal: killed"}, state: "", verdict: verdictError},
+		{name: "ended by a signal at the limit", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{Exit: 1, Ended: "signal: killed", TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
 		{name: "a pass with no binary run", events: pass("a"), state: "", verdict: verdictError},
 		// Under -cover go test passes a package with no test files and with
 		// statements, and starts no binary.
@@ -385,6 +392,36 @@ func TestTestRun_ClassifiesAPackageByItsResultAndItsRecord(t *testing.T) {
 		if green := run.green(); green != (row.verdict == verdictSurvived) {
 			t.Errorf("%s: green is %t", row.name, green)
 		}
+	}
+}
+
+func TestTestRun_FaultsAtTheFirstPackageItCannotAccountFor(t *testing.T) {
+	t.Parallel()
+	pass := []testjson.Event{{Action: "run", Package: "c", Test: "TestP"}, {Action: "pass", Package: "c", Test: "TestP"}, {Action: "pass", Package: "c"}}
+	run := classified(pass, map[string]record{"c": {}}, 0)
+	if run.verdict() != verdictError || !strings.HasPrefix(run.fault, "a reported") {
+		t.Errorf("two packages with no result read %s (fault %q), want the fault of a, the first", run.verdict(), run.fault)
+	}
+	// b's binary a signal ended comes after a's fault, and leaves it standing.
+	ended := slices.Concat([]testjson.Event{{Action: "fail", Package: "b"}}, pass)
+	run = classified(ended, map[string]record{"b": {Exit: 1, Ended: "signal: killed"}, "c": {}}, 1)
+	if run.verdict() != verdictError || !strings.HasPrefix(run.fault, "a reported") {
+		t.Errorf("a fault before an ended binary reads %s (fault %q), want the fault of a, the first", run.verdict(), run.fault)
+	}
+}
+
+// A build go names a failed package of reads as one; a failed go build that
+// names none says nothing about the change.
+func TestBuildTree_AccountsForAFailureByThePackageItNames(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("bad/bad.go", "package bad\n\nfunc F() int { return \"x\" }\n")
+	failed, text, err := buildTree(t.Context(), f.checkout, f.environment(), nil)
+	if err != nil || !slices.Equal(failed, []string{"example.com/fx/bad"}) || !strings.Contains(text, "cannot use") {
+		t.Errorf("a failed package reads %v, %v:\n%s", failed, err, text)
+	}
+	if _, _, err := buildTree(t.Context(), f.checkout, f.environment(), []string{"-no-such-flag"}); err == nil || !strings.Contains(err.Error(), "named 0 package(s)") || !strings.Contains(err.Error(), "flag provided but not defined") {
+		t.Errorf("a go build that names no failed package reads %v, want go's own message in it", err)
 	}
 }
 

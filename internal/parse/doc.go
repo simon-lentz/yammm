@@ -52,7 +52,7 @@
 // anything that needs another declaration, another file, or a resolved name to
 // decide.
 //
-// Four consequences are worth stating because callers depend on them.
+// Five consequences are worth stating because callers depend on them.
 // E_SYNTAX does not say that the source failed to parse: a caller that needs
 // the token stream and the tree's shape alone reads [File.Unparsed], which
 // holds the diagnostics for text the grammar does not match, an escape the
@@ -62,9 +62,11 @@
 // Callers that want syntax errors alone must keep the issues whose code is
 // E_SYNTAX, not test for the presence of any diagnostic at all. That filter
 // keeps one code of the four and drops every constraint, invariant and name
-// defect — consume the whole slice unless a narrower set is what you mean. And callers must not
-// assume a diagnostic-free parse means a valid schema; it means a well-formed
-// one.
+// defect — consume the whole slice unless a narrower set is what you mean. A
+// caller that judges source against the language's grammar, which is
+// narrower than this package's, keeps the E_SYNTAX issues and
+// [File.Ungrammatical]. And callers must not assume a diagnostic-free parse
+// means a valid schema; it means a well-formed one.
 //
 // # Recovery
 //

@@ -30,6 +30,20 @@ func nameFixture(t *testing.T) string {
 		"pkg/hash_v2_test.go":                      "package pkg\n",
 		"pkg/roundtrip_test.go":                    "package pkg\n",
 		"pkg/testdata/fuzz/FuzzX/7fa2d0e7b207d272": "",
+		"pkg/g20a_rows_test.go":                    "package pkg\n",
+		"pkg/k8s_client_test.go":                   "package pkg\n",
+		"pkg/group3a_test.go":                      "package pkg\n",
+		"pkg/residues_test.go":                     "package pkg\n",
+		"pkg/testdata/fixpasses.yammm":             "",
+		"pkg/gatefix_test.go":                      "package pkg\n",
+		"pkg/testdata/a_323/input.yammm":           "",
+		"pkg/testdata/A-551.yammm":                 "",
+		"pkg/fixdiffs_test.go":                     "package pkg\n",
+		"pkg/fix_passes_test.go":                   "package pkg\n",
+		"pkg/fix_diffs_test.go":                    "package pkg\n",
+		"pkg/group_3a_test.go":                     "package pkg\n",
+		"pkg/testdata/contract_6/input.yammm":      "",
+		"pkg/wire_v_2_test.go":                     "package pkg\n",
 		"pkg/names_test.go": `package pkg
 
 import "testing"
@@ -42,6 +56,13 @@ func TestGetFold_O1Performance(t *testing.T) {}
 func TestWireV3_Table(t *testing.T)          {}
 func TestUTF8Int64Keys(t *testing.T)         {}
 func TestRoundTrip_Identity(t *testing.T)    {}
+func TestA_551Rows(t *testing.T)             {}
+func TestG20bRows(t *testing.T)              {}
+func TestContract6_Form(t *testing.T)        {}
+func TestDecode_A_Record(t *testing.T)       {}
+func TestWire_V_2(t *testing.T)              {}
+func TestLookup_O_1(t *testing.T)            {}
+func TestCurveP_256(t *testing.T)            {}
 func helperGroup3() {}
 `,
 	}
@@ -77,6 +98,23 @@ func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
 		`"clause5_validator_test.go" carries the process reference "clause5"`,
 		`"clause_2" carries the process reference "clause_2"`,
 		`TestClause34_Rows carries the process reference "clause34"`,
+		`"g20a_rows_test.go" carries the process reference "g20a"`,
+		`"k8s_client_test.go" carries the process reference "k8s"`,
+		`"group3a_test.go" carries the process reference "group3a"`,
+		`"residues_test.go" carries the process reference "residues"`,
+		`"fixpasses.yammm" carries the process reference "fixpasses"`,
+		`"gatefix_test.go" carries the process reference "gatefix"`,
+		`"a_323" carries the process reference "a_323"`,
+		`"A-551.yammm" carries the process reference "a_551"`,
+		`TestA_551Rows carries the process reference "a_551"`,
+		`TestG20bRows carries the process reference "g20b"`,
+		`TestContract6_Form carries the process reference "contract6"`,
+		`"fixdiffs_test.go" carries the process reference "fixdiffs"`,
+		`"fix_passes_test.go" carries the process reference "fix_passes"`,
+		`"fix_diffs_test.go" carries the process reference "fix_diffs"`,
+		`"group_3a_test.go" carries the process reference "group_3a"`,
+		`"contract_6" carries the process reference "contract_6"`,
+		`TestCurveP_256 carries the process reference "p_256"`,
 	} {
 		if !r.reports(want) {
 			t.Errorf("not reported: %s\ngot: %v", want, r.msgs)
@@ -85,14 +123,15 @@ func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
 	for _, quiet := range []string{
 		"hash_v2_test.go", `"roundtrip_test.go"`, "7fa2d0e7b207d272",
 		"TestGetFold_O1Performance", "TestWireV3_Table", "TestUTF8Int64Keys",
-		"TestRoundTrip_Identity", "helperGroup3",
+		"TestRoundTrip_Identity", "helperGroup3", "TestDecode_A_Record",
+		"wire_v_2_test.go", "TestWire_V_2", "TestLookup_O_1",
 	} {
 		if r.reports(quiet) {
 			t.Errorf("a legitimate name was reported: %s\ngot: %v", quiet, r.msgs)
 		}
 	}
-	if paths != 17 || tests != 8 {
-		t.Errorf("read %d paths and %d test functions; the fixture holds 17 and 8", paths, tests)
+	if paths != 31 || tests != 15 {
+		t.Errorf("read %d paths and %d test functions; the fixture holds 31 and 15", paths, tests)
 	}
 }
 

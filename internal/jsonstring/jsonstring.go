@@ -12,7 +12,7 @@
 //
 // # Dependencies
 //
-//	internal/jsonstring  ──imports──▶  (standard library only)
+//	internal/jsonstring  ──imports──▶  (stdlib only)
 package jsonstring
 
 import (

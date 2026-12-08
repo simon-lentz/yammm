@@ -78,13 +78,13 @@ func TestWalk_OmitTypesHidesAPayloadAtAnyDepth(t *testing.T) {
 			t.Errorf("an omitted type shows in %q", l)
 		}
 	}
-	wantLine(t, recordtest.Walk(tree("a", 1), recordtest.Options{}), `root.Stored/0 = *recordtest_test.payload(recordtest_test.payload{hidden:["a"]})`)
+	wantLine(t, recordtest.Walk(tree("a", 1), recordtest.Options{}), `root.Stored/0 = *github.com/simon-lentz/yammm/internal/recordtest_test.payload(github.com/simon-lentz/yammm/internal/recordtest_test.payload{hidden:["a"]})`)
 }
 
 func TestWalk_ASharedRecordRendersAsItsOrdinalSoIdentityCompares(t *testing.T) {
 	shared := tree("a", 1)
 	lines := recordtest.Walk(shared, recordtest.Options{})
-	wantLine(t, lines, "root.Self/0 = record #1 of node")
+	wantLine(t, lines, "root.Self/0 = record #1 of github.com/simon-lentz/yammm/internal/recordtest_test.node")
 
 	apart := tree("a", 1)
 	copied := *apart.state

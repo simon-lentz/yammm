@@ -38,6 +38,12 @@ type File struct {
 	// refuses a source on Unparsed and on no other diagnostic.
 	Unparsed []diag.Issue
 
+	// Ungrammatical holds the diagnostics this package reports for text its
+	// grammar matches and the Grammar Summary of docs/SPEC.md refuses: a schema name
+	// that is no identifier, a relation name that is not UPPER_SNAKE, and an
+	// Enum of fewer than two values. They are in position order.
+	Ungrammatical []diag.Issue
+
 	// Expressions holds the extent of every invariant expression the grammar
 	// matched, in source order, which a formatter needs to leave an
 	// expression's own spacing untouched. It holds the expression of an

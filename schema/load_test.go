@@ -675,11 +675,11 @@ type Container { id String primary *-> WIDGETS c.Widget }`
 	assert.NotEqual(t, s.SourceID(), rel.TargetID().SchemaPath(), "targetID should point to imported schema")
 }
 
-// TestString_Contract19_SchemaNilWhenErrorsExist verifies:
+// TestString_SchemaNilWhenErrorsExist verifies:
 // the Schema is zero whenever the load returns an error.
 // This test uses a validation error (undefined type reference) rather than a parse error
 // to ensure the invariant holds through the completion phase.
-func TestString_Contract19_SchemaNilWhenErrorsExist(t *testing.T) {
+func TestString_SchemaNilWhenErrorsExist(t *testing.T) {
 	// Schema with an undefined type reference in a relation
 	source := `schema "test"
 type Person {

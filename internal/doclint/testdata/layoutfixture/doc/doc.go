@@ -8,5 +8,6 @@
 // [example.com/lp/v2/api.Absent] is in a nested module,
 // [example.com/lp/v3/api.Absent] and [example.com/lp/v5/api.Absent] in major
 // versions this module does not hold, v5 being a file, and [example.com/lp/v4/pkg.Absent] in a directory of this module
-// that only looks like one.
+// that only looks like one; [example.com/lp/v4/gone] is a package that
+// directory does not hold.
 package doc

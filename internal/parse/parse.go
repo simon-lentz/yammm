@@ -83,7 +83,9 @@ func parsed(text string, sourceID location.SourceID) *builder {
 	b.checkSourceText()
 	slices.SortStableFunc(b.issues, compareIssues)
 	slices.SortStableFunc(b.unparsed, compareIssues)
+	slices.SortStableFunc(b.ungrammatical, compareIssues)
 	b.file.Unparsed = b.unparsed
+	b.file.Ungrammatical = b.ungrammatical
 	return b
 }
 
@@ -182,6 +184,9 @@ type builder struct {
 	// unparsed holds the issues that become File.Unparsed.
 	unparsed []diag.Issue
 
+	// ungrammatical holds the issues that become File.Ungrammatical.
+	ungrammatical []diag.Issue
+
 	// docUsed holds the index in toks of each block comment a declaration
 	// attached or recovery skipped; every other one is reported.
 	docUsed map[int]bool
@@ -254,7 +259,7 @@ func (b *builder) parseHeader(plex *lexer.PeekingLexer) {
 	}
 	// The grammar admits any STRING; the language admits an identifier.
 	if !IsIdentifier(name) {
-		b.reportf(diag.E_INVALID_NAME, b.file.NameSpan,
+		b.reportUngrammatical(diag.E_INVALID_NAME, b.file.NameSpan,
 			"schema name %s is not an identifier: it must begin with an ASCII letter and hold only ASCII letters, digits and underscores",
 			diag.QuoteValue(name))
 		b.file.SchemaNameFailed = true
@@ -1285,6 +1290,14 @@ func (b *builder) reportUnparsed(sev diag.Severity, span location.Span, msg stri
 	issue := diag.NewIssue(sev, diag.E_SYNTAX, msg).WithSpan(span).Build()
 	b.issues = append(b.issues, issue)
 	b.unparsed = append(b.unparsed, issue)
+}
+
+// reportUngrammatical reports an error for text the grammar matches and the
+// language's grammar refuses, and records the issue for [File.Ungrammatical].
+func (b *builder) reportUngrammatical(code diag.Code, span location.Span, format string, args ...any) {
+	issue := diag.NewIssue(diag.Error, code, fmt.Sprintf(format, args...)).WithSpan(span).Build()
+	b.issues = append(b.issues, issue)
+	b.ungrammatical = append(b.ungrammatical, issue)
 }
 
 // reportf reports an error-severity diagnostic. Every formatted diagnostic

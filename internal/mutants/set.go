@@ -26,9 +26,11 @@ type mutant struct {
 	packages []string // as go test takes them, in the order results.tsv prints
 }
 
-// words splits text as a shell does an unquoted word list.
+// words splits text at every run of ASCII white space, so a file written with
+// CRLF line ends reads as one written with LF. A non-ASCII space is part of a
+// word, as a shell reads it.
 func words(text []byte) []string {
-	return strings.FieldsFunc(string(text), func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' })
+	return strings.FieldsFunc(string(text), func(r rune) bool { return strings.ContainsRune(" \t\n\r\v\f", r) })
 }
 
 // readMutants reads every mutant of dir, sorted by id, and refuses the run,
@@ -166,7 +168,9 @@ type listed struct {
 	// The files the host's build leaves out.
 	IgnoredGoFiles    []string
 	IgnoredOtherFiles []string
+	Imports           []string
 	Deps              []string
+	DepOnly           bool // listed only as a dependency of a named package
 	Error             *struct{ Err string }
 }
 
@@ -177,7 +181,7 @@ func (e listed) buildFiles() []string {
 }
 
 // listFields are the fields of listed, as go list's -json flag takes them.
-const listFields = "ImportPath,Dir,Name,GoFiles,CgoFiles,SFiles,CFiles,CXXFiles,HFiles,SysoFiles,MFiles,FFiles,SwigFiles,SwigCXXFiles,EmbedFiles,TestGoFiles,XTestGoFiles,TestEmbedFiles,XTestEmbedFiles,InvalidGoFiles,IgnoredGoFiles,IgnoredOtherFiles,Deps,Error"
+const listFields = "ImportPath,Dir,Name,GoFiles,CgoFiles,SFiles,CFiles,CXXFiles,HFiles,SysoFiles,MFiles,FFiles,SwigFiles,SwigCXXFiles,EmbedFiles,TestGoFiles,XTestGoFiles,TestEmbedFiles,XTestEmbedFiles,InvalidGoFiles,IgnoredGoFiles,IgnoredOtherFiles,Imports,Deps,DepOnly,Error"
 
 // goList runs go list -e in dir and returns its entries. With -e the command
 // lists a package it cannot load, with its Error, where it would otherwise
@@ -217,10 +221,15 @@ type packageSets struct {
 	links map[string]map[string]bool
 	// holders maps a file to the import paths of the packages whose build
 	// takes it under some configuration, test variants among them, and
-	// testEmbeds to the directories of the packages whose tests embed it.
-	holders, testEmbeds map[string]map[string]bool
-	loaded              bool
-	named               map[string][]string // a pkgs file's words, joined, to its packages
+	// testTaken to the directories of the packages whose tests take it, as a
+	// test file or an embedded one.
+	holders, testTaken map[string]map[string]bool
+	// parsers holds the directories of the tracked packages whose go test run
+	// reads Go source: its code or its tests import go/parser, or it links a
+	// tracked package whose code does.
+	parsers map[string]bool
+	loaded  bool
+	named   map[string][]string // a pkgs file's words, joined, to its packages
 }
 
 // load lists the checkout's packages, once when every listing succeeds. A
@@ -246,7 +255,8 @@ func (s *packageSets) load(ctx context.Context) error {
 			s.tracked = append(s.tracked, e)
 		}
 	}
-	s.links, s.holders, s.testEmbeds = map[string]map[string]bool{}, map[string]map[string]bool{}, map[string]map[string]bool{}
+	s.links, s.holders, s.testTaken, s.parsers = map[string]map[string]bool{}, map[string]map[string]bool{}, map[string]map[string]bool{}, map[string]bool{}
+	parsing := map[string]bool{} // the import paths of tracked packages whose code imports go/parser
 	// A configuration's build tags and experiments decide which files a test
 	// run compiles, so a file only a tagged build holds reaches its judges
 	// through that configuration's listing alone.
@@ -268,9 +278,22 @@ func (s *packageSets) load(ctx context.Context) error {
 			for _, name := range e.buildFiles() {
 				addTo(s.holders, filepath.Join(e.Dir, filepath.FromSlash(name)), e.ImportPath)
 			}
-			for _, name := range slices.Concat(e.TestEmbedFiles, e.XTestEmbedFiles) {
-				addTo(s.testEmbeds, filepath.Join(e.Dir, filepath.FromSlash(name)), e.Dir)
+			for _, name := range slices.Concat(e.TestGoFiles, e.XTestGoFiles, e.TestEmbedFiles, e.XTestEmbedFiles) {
+				addTo(s.testTaken, filepath.Join(e.Dir, filepath.FromSlash(name)), e.Dir)
 			}
+			// Every test binary links go/parser through the testing package, so
+			// only a package's own import of it marks a reader.
+			if slices.Contains(e.Imports, goParser) {
+				s.parsers[e.Dir] = true
+				if !strings.Contains(e.ImportPath, " [") {
+					parsing[e.ImportPath] = true
+				}
+			}
+		}
+	}
+	for dir := range s.links {
+		if s.linksAny(dir, parsing) {
+			s.parsers[dir] = true
 		}
 	}
 	s.loaded = true
@@ -311,9 +334,10 @@ func (s *packageSets) dotPath(dir string) string {
 // whose tests judge claims about packages it does not import, and the
 // packages whose test runs compile the file. A file a tracked package's build
 // takes is compiled by that package and by every tracked package whose go test
-// run links it under some configuration. A file only a package's tests take,
-// and a file no build takes in a package's directory, such as a fixture its
-// tests read, is judged by that package alone.
+// run links it under some configuration; a Go file is also judged by every
+// package of [packageSets.parsers]. A file only a package's
+// tests take is judged by that package, and a file no build takes by every
+// tracked package, since a test anywhere can read it by its path.
 func (s *packageSets) computed(ctx context.Context, file string) ([]string, error) {
 	if err := s.load(ctx); err != nil {
 		return nil, err
@@ -325,27 +349,27 @@ func (s *packageSets) computed(ctx context.Context, file string) ([]string, erro
 			holders[e.ImportPath] = true
 		}
 	}
-	tested := maps.Clone(s.testEmbeds[path])
+	tested := maps.Clone(s.testTaken[path])
 	if tested == nil {
 		tested = map[string]bool{}
 	}
-	if len(holders)+len(tested) == 0 {
-		dir := filepath.Dir(path)
-		if !slices.ContainsFunc(s.tracked, func(e listed) bool { return e.Dir == dir }) {
-			return nil, fmt.Errorf("names %q, which no tracked Go package's build or tests take, in a directory that holds none, and has no pkgs file to say which packages judge it", file)
-		}
-		tested[dir] = true
-	}
+	every := len(holders)+len(tested) == 0
+	readsGo := strings.HasSuffix(file, ".go")
 	docs := filepath.Join(s.run.checkout, "docs")
 	var set []string
 	for _, e := range s.tracked {
-		if holders[e.ImportPath] || tested[e.Dir] || e.Dir == docs || s.linksAny(e.Dir, holders) {
+		if every || holders[e.ImportPath] || tested[e.Dir] || e.Dir == docs || s.linksAny(e.Dir, holders) || (readsGo && s.parsers[e.Dir]) {
 			set = append(set, s.dotPath(e.Dir))
 		}
 	}
 	slices.Sort(set)
 	return set, nil
 }
+
+// goParser is the package a test that reads the module's Go source by its path
+// parses it with. A test that reads Go source as text is no reader this
+// program can see.
+const goParser = "go/parser"
 
 // linksAny reports whether a go test run of the package in dir links one of
 // paths.
@@ -373,6 +397,11 @@ func (s *packageSets) namedBy(ctx context.Context, patterns []string) ([]string,
 		if strings.HasPrefix(p, "-") {
 			return nil, fmt.Errorf("has a pkgs file that names %q, which go test would read as a flag", p)
 		}
+		// Each worker runs go test in its own copy, where such a word names the
+		// checkout's package, or one outside both.
+		if filepath.IsAbs(p) || slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..") {
+			return nil, fmt.Errorf("has a pkgs file that names %q, which no worker's copy can read as its own package", p)
+		}
 	}
 	var entries []listed
 	for _, p := range patterns {
@@ -381,7 +410,7 @@ func (s *packageSets) namedBy(ctx context.Context, patterns []string) ([]string,
 			return nil, fmt.Errorf("has a pkgs file go list cannot read: %w", err)
 		}
 		if len(matched) == 0 {
-			return nil, fmt.Errorf("has a pkgs file whose word %s matches no package", p)
+			return nil, fmt.Errorf("has a pkgs file whose word %q matches no package", p)
 		}
 		entries = append(entries, matched...)
 	}
