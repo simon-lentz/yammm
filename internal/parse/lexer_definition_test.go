@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/participle/v2/lexer"
+
+	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
 // lexers holds the two definitions under comparison: participle's stateful
@@ -94,6 +96,9 @@ func TestDefinition_NumbersSymbolsAsParticiple(t *testing.T) {
 // The alphabet holds every opener and closer of the unbounded rules, both
 // line breaks, an escape's backslash, and bytes that are not valid UTF-8.
 func TestDefinition_LexesRandomSourcesAsParticiple(t *testing.T) {
+	// The sources are lexed on one goroutine, and the detector multiplies each
+	// lex thirtyfold.
+	raceskip.Skip(t)
 	alphabet := []string{"/", "*", `\`, `"`, `'`, "\n", "\r", "a", " ", "0", ".", "b", "x", "\xff", "é", "-", ">", "$", "e"}
 	l := newLexers(t)
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed makes the sources repeatable
@@ -190,6 +195,9 @@ func TestDefinition_RefusesATableParticipleLexesOtherwise(t *testing.T) {
 // failed scan proved costs its length.
 func TestLex_UnterminatedOpenersLexInLinearTime(t *testing.T) {
 	t.Parallel()
+	// Each source is lexed on one goroutine, and the detector multiplies each
+	// lex past the package's timeout on CI's runners.
+	raceskip.Skip(t)
 	const size = 1 << 20
 	line := func(opener, step string) string { return opener + strings.Repeat(step, size/len(step)) }
 	sources := map[string]string{
