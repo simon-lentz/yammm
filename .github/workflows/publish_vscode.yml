@@ -113,7 +113,7 @@ jobs:
             if out=$(vsce publish --packagePath "$vsix" -p "$VSCE_PAT" 2>&1); then
               echo "published: $vsix"
               published=$((published + 1))
-            elif printf '%s' "$out" | grep -qi 'already exists'; then
+            elif grep -qi 'already exists' <<<"$out"; then
               echo "skipped, already at this version: $vsix"
               skipped=$((skipped + 1))
             else

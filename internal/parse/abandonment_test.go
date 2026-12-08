@@ -50,8 +50,8 @@ var abandonedGroups = []struct {
 	{
 		name:   "import alias",
 		src:    "schema \"s\"\nimport \"a.yammm\" as one\n",
-		want:   `unexpected token "as" in a declaration`,
-		anchor: "as",
+		want:   `unexpected token "one" in an import declaration`,
+		anchor: "one",
 		types:  0,
 		count:  1,
 	},

@@ -1,12 +1,11 @@
 package mdsnippet
 
 import (
-	"context"
-	"errors"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 // TB is the slice of [testing.TB] these gates use, which *testing.T satisfies.
@@ -28,16 +27,14 @@ type TB interface {
 // exercise a gate, the caller asserts the count, keeping that expectation
 // visible in the test body.
 
-// AssertParses checks that every block claiming to be real yammm code parses.
+// AssertParses checks that every block claiming to be real yammm code parses
+// and that [ParseErrors] finds nothing in it.
 // [TagInvalid] blocks are excluded: failing to parse is one of the ways they
 // are allowed to be wrong.
 func AssertParses(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
 		if b.Tag == TagInvalid {
-			continue
-		}
-		if b.SkipReason() != "" {
 			continue
 		}
 		wrapped := b.WrapForParsing()
@@ -50,8 +47,8 @@ func AssertParses(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-// AssertLoads checks that every [TagSchema] block compiles clean, not merely
-// parses.
+// AssertLoads checks that every [TagSchema] block loads and draws no issue
+// at any severity: a warning in a complete model is a defect of the example.
 func AssertLoads(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -59,41 +56,55 @@ func AssertLoads(t TB, blocks []Block) (checked int) {
 			continue
 		}
 		wrapped := b.WrapForLoading()
-		if _, err := schema.LoadString(context.Background(), wrapped, "snippet.yammm"); err != nil {
-			t.Errorf("%s does not load:\n%v\n  source:\n%s", b.Ref(), err, Indent(wrapped))
+		if got := load(wrapped).all; len(got) > 0 {
+			t.Errorf("%s does not load clean:\n    %s\n  source:\n%s", b.Ref(), describe(got), Indent(wrapped))
 		}
 		checked++
 	}
 	return checked
 }
 
-// AssertInvalid checks that every [TagInvalid] block genuinely fails to load —
-// by syntax error or by semantic one, either is a legitimate way to be wrong.
+// AssertInvalid checks that every [TagInvalid] block names in its own comment
+// the code that refuses it, and that loading it fails with that code and no
+// other.
 //
-// This is the direction a documentation corpus cannot self-correct. An example
-// marked WRONG that a loosened loader has quietly made valid still reads as a
-// warning, so the document goes on teaching a lesson that stopped being true,
-// and no conventional test notices because nothing was ever asserted about it.
+// An example marked WRONG that a loosened loader has made valid still reads
+// as a warning, so the document goes on teaching a lesson that stopped being
+// true. One that fails for a reason of its own, such as a type it never
+// declares, teaches nothing the gate can see, so the code is exact.
 func AssertInvalid(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
 		if b.Tag != TagInvalid {
 			continue
 		}
+		checked++
+		want, ok := b.DiagnosticCode()
+		if !ok {
+			t.Errorf("%s is tagged %s but names no diagnostic code: name the code that refuses it in its own comment",
+				b.Ref(), TagInvalid)
+			continue
+		}
 		wrapped := b.WrapForLoading()
-		if _, err := schema.LoadString(context.Background(), wrapped, "snippet.yammm"); err == nil {
+		failures := load(wrapped).failures
+		if len(failures) == 0 {
 			t.Errorf("%s is tagged %s but loads CLEAN — either the example is no "+
 				"longer wrong (retag it, and check the prose around it still holds) "+
 				"or the loader stopped rejecting it:\n  source:\n%s",
 				b.Ref(), TagInvalid, Indent(wrapped))
+			continue
 		}
-		checked++
+		if codes := distinctCodes(failures); len(codes) != 1 || codes[0] != want {
+			t.Errorf("%s documents %s but the load fails with [%s]: a WRONG example fails with its own code alone\n    %s\n  source:\n%s",
+				b.Ref(), want, strings.Join(codes, " "), describe(failures), Indent(wrapped))
+		}
 	}
 	return checked
 }
 
 // AssertDocumentedDiagnostics checks that a block naming a diagnostic code in
-// its own comment actually produces it, whatever its fence tag.
+// its own comment produces it. [AssertInvalid] judges a [TagInvalid] block's
+// code exactly, so this skips one.
 //
 // This is the direction that rots silently: prose saying "this is reported as
 // E_INVALID_ANNOTATION" stays readable and convincing long after the loader
@@ -101,7 +112,7 @@ func AssertInvalid(t TB, blocks []Block) (checked int) {
 func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
-		if b.SkipReason() != "" {
+		if b.Tag == TagInvalid {
 			continue
 		}
 		want, ok := b.DiagnosticCode()
@@ -109,29 +120,34 @@ func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 			continue
 		}
 		checked++
-
-		// Matched by STRING rather than by constructing a diag.Code: NewCode
-		// panics on a name already registered, which every real code is.
-		// The code may be a warning's, so every issue the load draws is read.
-		issues := diag.NewCollector(diag.NoLimit)
-		_, err := schema.LoadString(context.Background(), b.WrapForLoading(), "snippet.yammm",
-			schema.WithWarnings(issues.Collect))
-		if re, ok := errors.AsType[*diag.ResultError](err); ok {
-			issues.Merge(re.Result)
-		}
-		var got []string
-		found := false
-		for iss := range issues.Result().Issues() {
-			code := iss.Code().String()
-			got = append(got, code)
-			if code == want {
-				found = true
-			}
-		}
-		if !found {
+		all := load(b.WrapForLoading()).all
+		if !slices.ContainsFunc(all, func(iss diag.Issue) bool { return iss.Code().String() == want }) {
 			t.Errorf("%s documents %s but the loader reported [%s]",
-				b.Ref(), want, strings.Join(got, " "))
+				b.Ref(), want, strings.Join(distinctCodes(all), " "))
 		}
 	}
 	return checked
+}
+
+// distinctCodes returns the codes of issues, each once, in first-seen order.
+// A code is read as a string: [diag.NewCode] panics on a registered name.
+func distinctCodes(issues []diag.Issue) []string {
+	var codes []string
+	for _, iss := range issues {
+		if c := iss.Code().String(); !slices.Contains(codes, c) {
+			codes = append(codes, c)
+		}
+	}
+	return codes
+}
+
+// describe renders issues one per line for a failure message.
+func describe(issues []diag.Issue) string {
+	lines := make([]string, 0, len(issues))
+	for _, iss := range issues {
+		span := iss.Span()
+		lines = append(lines, fmt.Sprintf("%s %s at line %d: %s",
+			iss.Severity(), iss.Code(), span.Start.Line, iss.Message()))
+	}
+	return strings.Join(lines, "\n    ")
 }

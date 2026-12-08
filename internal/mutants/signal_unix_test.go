@@ -291,3 +291,59 @@ func TestProgram_StopsEveryWorkerAtASignal(t *testing.T) {
 		})
 	}
 }
+
+// A go command a signal ended, which no stop of the program's sent, gives an
+// error, never an exit status a verdict could read.
+func TestGoCommand_ReportsASignalThatEndedTheCommand(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("k/k_test.go", "package k\n\nimport (\n\t\"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nfunc TestKill(t *testing.T) {\n\t_ = syscall.Kill(os.Getppid(), syscall.SIGKILL)\n}\n")
+	var stdout, stderr bytes.Buffer
+	code, err := goCommand(t.Context(), f.checkout, f.environment(), &stdout, &stderr, "test", "-count=1", "./k")
+	if err == nil || !strings.Contains(err.Error(), "signal: killed") {
+		t.Errorf("goCommand returned %d, %v; want the signal as an error\n%s%s", code, err, stdout.String(), stderr.String())
+	}
+}
+
+// A test or benchmark binary a signal ends, and the runner did not stop, reads
+// ERROR from start to end, and an ERROR row names no tests, though a package
+// beside it failed.
+func TestRun_ReadsABinaryASignalEndedAsErrorWithNoTests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	// Each file's function runs only when m.Add is wrong, and then fails or
+	// kills its own binary. kill can return before the signal lands, so the
+	// function then waits for it rather than return and let the binary pass.
+	fails, kills := "\"testing\"", "\"os\"\n\t\"syscall\"\n\t\"testing\"\n\t\"time\""
+	for pkg, src := range map[string]string{
+		"tf": "func TestF(t *testing.T) {\n\tif m.Add(1, 2) != 3 {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
+		"tk": "func TestK(t *testing.T) {\n\tif m.Add(1, 2) != 3 {\n\t\t_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)\n\t\ttime.Sleep(time.Hour)\n\t}\n}\n",
+		"bf": "func BenchmarkF(b *testing.B) {\n\tif m.Add(1, 2) != 3 {\n\t\tb.Fatal(\"wrong\")\n\t}\n}\n",
+		"bk": "func BenchmarkK(b *testing.B) {\n\tif m.Add(1, 2) != 3 {\n\t\t_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)\n\t\ttime.Sleep(time.Hour)\n\t}\n}\n",
+	} {
+		imports := fails
+		if strings.HasSuffix(pkg, "k") {
+			imports = kills
+		}
+		f.write(pkg+"/"+pkg+".go", "package "+pkg+"\n")
+		f.write(pkg+"/"+pkg+"_test.go", "package "+pkg+"\n\nimport (\n\t"+imports+"\n\n\t\"example.com/fx/m\"\n)\n\n"+src)
+	}
+	f.index()
+	f.mutant("tests", "m/m.go", "a + b", "a - b", "./tf ./tk")
+	f.mutant("benchmarks", "m/m.go", "a + b", "a - b", "./bf ./bk")
+
+	r := f.run()
+
+	r.wantCode(t, 1)
+	rows := r.wantVerdicts(t, map[string]string{"tests": verdictError, "benchmarks": verdictError})
+	for id := range rows {
+		if got := rows[id]["failing tests"]; got != "" {
+			t.Errorf("the ERROR row %s names the tests %q, want none", id, got)
+		}
+	}
+	for _, id := range []string{"tests", "benchmarks"} {
+		if log := r.log(t, id); !strings.Contains(log, "ended by no exit and no stop of the runner's") {
+			t.Errorf("%s's log does not say a signal ended a binary:\n%s", id, log)
+		}
+	}
+}

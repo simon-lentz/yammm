@@ -45,9 +45,10 @@ type projSchema struct {
 }
 
 type projImport struct {
-	Path  string   `json:"path"`
-	Alias string   `json:"alias,omitempty"` // empty when derived; derivation is loader semantics, not syntax
-	Span  projSpan `json:"span"`
+	Path         string   `json:"path"`
+	Alias        string   `json:"alias,omitempty"` // empty when derived; derivation is loader semantics, not syntax
+	AliasRefused bool     `json:"alias_refused,omitempty"`
+	Span         projSpan `json:"span"`
 }
 
 type projDataType struct {
@@ -160,7 +161,7 @@ func project(name, src string) (*projSchema, []diag.Issue) {
 		Span: p.span(file.Span),
 	}
 	for _, imp := range file.Imports {
-		n := projImport{Path: imp.PathRaw, Span: p.span(imp.Span)}
+		n := projImport{Path: imp.PathRaw, AliasRefused: imp.AliasRefused, Span: p.span(imp.Span)}
 		if imp.HasAlias {
 			n.Alias = imp.Alias
 		}

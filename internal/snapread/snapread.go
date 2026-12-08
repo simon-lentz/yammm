@@ -11,7 +11,7 @@
 //
 // # Dependencies
 //
-//	snapread  ──imports──▶  graph, schema
+//	internal/snapread  ──imports──▶  graph, schema
 package snapread
 
 import (

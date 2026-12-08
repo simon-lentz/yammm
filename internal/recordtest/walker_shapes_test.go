@@ -1,6 +1,7 @@
 package recordtest_test
 
 import (
+	goscanner "go/scanner"
 	"iter"
 	"reflect"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	textscanner "text/scanner"
 
 	"github.com/simon-lentz/yammm/internal/recordtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -27,6 +29,7 @@ type shape struct {
 	lock     *sync.Mutex
 	fn       func()
 	calls    *int
+	dynamic  any
 }
 
 type (
@@ -57,6 +60,7 @@ func (r rec) Loop() *cycle              { return r.loop }
 func (r rec) Lock() *sync.Mutex         { return r.lock }
 func (r rec) Fn() func()                { return r.fn }
 func (r rec) Effect()                   { *r.calls++ }
+func (r rec) Dynamic() any              { return r.dynamic }
 
 func leaf() rec { return rec{&shape{calls: new(int)}} }
 
@@ -67,6 +71,7 @@ func base() rec {
 	return rec{&shape{
 		a: []rec{x, y}, b: []rec{x, y}, two: "t", m: map[string]string{"k": "v"},
 		deep: &d1{&d2{&d3{&d4{&d5{"v"}}}}}, loop: loop, lock: &sync.Mutex{}, calls: new(int),
+		dynamic: int64(1),
 	}}
 }
 
@@ -84,12 +89,24 @@ func TestWalk_EveryRenderedDifferenceShows(t *testing.T) {
 		"a bool":                                  func(r rec) { r.on = true },
 		"a value five pointers down":              func(r rec) { r.deep.n.n.n.n.v = "other" },
 		"a nil pointer":                           func(r rec) { r.deep = nil },
+		"an interface's dynamic type":             func(r rec) { r.dynamic = float64(1) },
 	} {
 		a, b := base(), base()
 		change(b)
 		if slices.Equal(recordtest.Walk(a, recordtest.Options{}), recordtest.Walk(b, recordtest.Options{})) {
 			t.Errorf("%s must show", what)
 		}
+	}
+}
+
+// go/scanner and text/scanner each declare a Scanner, and both render as
+// *scanner.Scanner without their package paths.
+func TestWalk_AnInterfaceNamesItsDynamicTypesPackage(t *testing.T) {
+	a, b := base(), base()
+	a.dynamic = (*goscanner.Scanner)(nil)
+	b.dynamic = (*textscanner.Scanner)(nil)
+	if slices.Equal(recordtest.Walk(a, recordtest.Options{}), recordtest.Walk(b, recordtest.Options{})) {
+		t.Error("two dynamic types of one name in two packages must show")
 	}
 }
 
@@ -212,7 +229,7 @@ func TestWalk_ARecordFirstMetBelowAValueIsWalkedOnItsWalkedPath(t *testing.T) {
 	lines := recordtest.Walk(holder{&holderState{first: x, second: y, walk: true}}, recordtest.Options{})
 	wantLine(t, lines, `root.DWalked/0[0].Both/1 = "x"`)
 	wantLine(t, lines, `root.DWalked/0[1].Both/1 = "y"`)
-	wantLine(t, lines, "root.CBelowZero/0 = recordtest_test.holds{h:zero}")
+	wantLine(t, lines, "root.CBelowZero/0 = github.com/simon-lentz/yammm/internal/recordtest_test.holds{h:zero}")
 
 	shared := recordtest.Walk(holder{&holderState{first: x, second: x, walk: true}}, recordtest.Options{})
 	if slices.Equal(lines, shared) {
@@ -322,7 +339,7 @@ func TestWalk_ARecordMadePerCallTakesItsOwnOrdinal(t *testing.T) {
 
 func TestWalk_OmitTypesHidesAHandleType(t *testing.T) {
 	omit := recordtest.Options{OmitTypes: []reflect.Type{reflect.TypeFor[rec]()}}
-	yammmtest.Diff(t, []string{"root = recordtest_test.rec"}, recordtest.Walk(named("secret"), omit))
+	yammmtest.Diff(t, []string{"root = github.com/simon-lentz/yammm/internal/recordtest_test.rec"}, recordtest.Walk(named("secret"), omit))
 }
 
 func TestWalk_ARawPointerCycleEnds(t *testing.T) {
@@ -353,7 +370,7 @@ func TestWalk_AnIteratorHeldBelowAValueFails(t *testing.T) {
 		recordtest.Walk(heldIterator{Each: slices.Values([]int{1})}, recordtest.Options{})
 	})
 	yammmtest.Diff(t,
-		[]string{"root = recordtest_test.heldIterator{Each:nil func}"},
+		[]string{"root = github.com/simon-lentz/yammm/internal/recordtest_test.heldIterator{Each:nil func}"},
 		recordtest.Walk(heldIterator{}, recordtest.Options{}))
 }
 
@@ -377,7 +394,7 @@ func TestWalk_AValueNestedDeeperThanItRendersFails(t *testing.T) {
 func TestWalk_ACycleRendersTheDepthItReturnsTo(t *testing.T) {
 	loop := &chain{}
 	loop.Next = &chain{Next: loop}
-	want := []string{"root = *recordtest_test.chain(recordtest_test.chain{Next:*recordtest_test.chain(recordtest_test.chain{Next:cycle to depth 0})})"}
+	want := []string{"root = *github.com/simon-lentz/yammm/internal/recordtest_test.chain(github.com/simon-lentz/yammm/internal/recordtest_test.chain{Next:*github.com/simon-lentz/yammm/internal/recordtest_test.chain(github.com/simon-lentz/yammm/internal/recordtest_test.chain{Next:cycle to depth 0})})"}
 	yammmtest.Diff(t, want, recordtest.Walk(loop, recordtest.Options{}))
 }
 
@@ -393,7 +410,7 @@ func TestWalk_AFuncOrChannelHeldBelowAValueFails(t *testing.T) {
 		recordtest.Walk(heldChan{C: make(chan int)}, recordtest.Options{})
 	})
 	yammmtest.Diff(t,
-		[]string{"root = recordtest_test.heldFunc{F:nil func}"},
+		[]string{"root = github.com/simon-lentz/yammm/internal/recordtest_test.heldFunc{F:nil func}"},
 		recordtest.Walk(heldFunc{}, recordtest.Options{}))
 }
 

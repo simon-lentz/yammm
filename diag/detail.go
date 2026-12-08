@@ -75,20 +75,23 @@ const (
 	// it. [DetailKeyImportPath] names an import path and is not this key.
 	DetailKeyFilePath = "file_path"
 
-	// DetailKeyAlias is the alias an import declares, absent for a path that
-	// names no file and has no as clause. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
+	// DetailKeyAlias is the alias an import declares, absent for one that
+	// declares none: an as clause that does not parse, or no as clause and a
+	// path that names no file or derives a reserved word. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
 	// E_UPSTREAM_FAIL, E_LOAD_SOURCE_TOO_LARGE and E_LOAD_IO_FAILURE raised at an
 	// import declaration, and with E_INTERNAL for an alias the load left
 	// unbound.
 	DetailKeyAlias = "alias"
 
-	// DetailKeyFirstAlias is the first import alias in duplicate detection.
+	// DetailKeyFirstAlias is the alias the first of two imports of one source
+	// declares, absent when it declares none.
 	DetailKeyFirstAlias = "first_alias"
 
 	// DetailKeyFirstLine is the line number of the first occurrence.
 	DetailKeyFirstLine = "first_line"
 
-	// DetailKeyDuplicateAlias is the duplicate import alias.
+	// DetailKeyDuplicateAlias is the alias the later of two imports of one
+	// source declares, absent when it declares none.
 	DetailKeyDuplicateAlias = "duplicate_alias"
 
 	// DetailKeyDuplicateLine is the line number of the duplicate occurrence.

@@ -35,6 +35,7 @@ type record struct {
 	Dir        string        // the binary's working directory, its package's
 	StartError string        // why the binary did not start; empty when it did
 	Exit       int           // the binary's own exit status; not 0 when a signal ended it
+	Ended      string        // the signal that ended the binary, or why its status could not be read; empty on an exit
 	TimedOut   bool          // the runner stopped the binary at the limit
 	OutputOpen bool          // the binary's output stayed open past outputWait after it exited
 	Elapsed    time.Duration // from the binary's start to its exit, or to its stop at the limit
@@ -92,7 +93,7 @@ func supervise(args, environ []string, stderr io.Writer) int {
 		rec.StartError = err.Error()
 		fmt.Fprintf(stderr, "mutants: %v\n", err)
 	} else {
-		rec.Exit, rec.TimedOut, rec.Elapsed = waitWithin(cmd, allowed, began)
+		rec.Exit, rec.Ended, rec.TimedOut, rec.Elapsed = waitWithin(cmd, allowed, began)
 	}
 	if out != nil && rec.StartError == "" {
 		if wait := outputWait(allowed); !out.closedWithin(wait) {
@@ -178,8 +179,8 @@ func (r *relayed) closedWithin(wait time.Duration) bool {
 // waitWithin waits for cmd, and stops it when it has run for allowed: it asks
 // for the stacks, or kills it on a host with no such request, then kills what
 // has not exited stopGrace later. elapsed runs from began to the exit, or to
-// the stop.
-func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int, timedOut bool, elapsed time.Duration) {
+// the stop. ended is set when no exit status ended cmd.
+func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int, ended string, timedOut bool, elapsed time.Duration) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var err error
@@ -201,12 +202,11 @@ func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int
 	}
 	switch exitErr, ok := errors.AsType[*exec.ExitError](err); {
 	case err == nil:
-		return 0, timedOut, elapsed
+		return 0, "", timedOut, elapsed
 	case ok && exitErr.ExitCode() > 0:
-		return exitErr.ExitCode(), timedOut, elapsed
+		return exitErr.ExitCode(), "", timedOut, elapsed
 	default:
-		// A signal ended it, or its status could not be read.
-		return 1, timedOut, elapsed
+		return 1, err.Error(), timedOut, elapsed
 	}
 }
 

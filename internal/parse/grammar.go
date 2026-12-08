@@ -306,7 +306,7 @@ type enuC struct {
 	// not a grammar rule: rejecting the shape here made the promoted check
 	// unreachable by the spellings a user is most likely to write, so they got
 	// a punctuation complaint instead of the rule.
-	Values []strTok `parser:"'[' (@@ (',' @@)*)? ','? ']'"`
+	Values []strTok `parser:"'[' (@@ (',' @@)* ','?)? ']'"`
 }
 
 // patC takes exactly one pattern. A conjunction of patterns is written as an
@@ -393,7 +393,7 @@ func (exprResult) exprCapture() {}
 // parsers bundles the one-per-construct participle parsers over a single
 // shared lexer definition.
 type parsers struct {
-	def        *lexer.StatefulDefinition
+	def        *definition
 	tok        tokenTypes
 	names      map[lexer.TokenType]string
 	elide      []lexer.TokenType
@@ -425,7 +425,7 @@ func mustParsers() *parsers {
 var elidedTokens = []string{"WS", "SL_COMMENT", "DOC_COMMENT"}
 
 func buildParsers() {
-	def, err := definition()
+	def, err := newDefinition(rules)
 	if err != nil {
 		sharedErr = err
 		return

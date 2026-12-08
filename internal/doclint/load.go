@@ -1,7 +1,6 @@
 package doclint
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -34,10 +33,19 @@ type Package struct {
 	fset  *token.FileSet
 	files []*ast.File
 	names map[string]struct{}
+	// docs holds the package doc of each non-test file that carries one,
+	// a file every build constraint but "ignore" excludes among them.
+	docs []packageDoc
 	// otherBuildNames holds the names of a directory whose every non-test
 	// file the pinned context excludes. Such a package exists only under
 	// another build, so a link into it resolves against that build's names.
 	otherBuildNames map[string]struct{}
+}
+
+// packageDoc is one file's package doc comment.
+type packageDoc struct {
+	file string
+	text string
 }
 
 // Module is a parsed module: every package under the walk root, indexed for
@@ -50,16 +58,21 @@ type Module struct {
 	byImport map[string]*Package
 	byName   map[string][]*Package
 	// nested holds the slash-separated directories under root that carry
-	// their own go.mod: each is another module, and none of it is loaded.
+	// their own go.mod in the tree [gittree.Files] reads: each is another
+	// module, and none of it is loaded.
 	nested []string
 	// tracked holds every .go file of the tree [gittree.Files] reads at
 	// root, slash-separated and relative to root.
 	tracked map[string]bool
+	// trackedDirs holds every directory that holds a file of that tree at any
+	// depth, and modDirs each one that holds a go.mod directly, root excluded.
+	trackedDirs map[string]bool
+	modDirs     map[string]bool
 }
 
 // Load parses the module's Go files under root, skipping directories that hold
-// no source a consumer reads: testdata, node_modules, and anything whose name
-// starts with "." or "_". Files that do not parse are an error rather than a
+// no source a consumer reads: testdata, node_modules, each directory below one
+// named vendor, and anything whose name starts with "." or "_". Files that do not parse are an error rather than a
 // skip — a gate that quietly drops the file it cannot read reports a clean run
 // over nothing.
 //
@@ -86,11 +99,10 @@ func Load(root string) (*Module, error) {
 		byName:   make(map[string][]*Package),
 	}
 	fset := token.NewFileSet()
-	tracked, err := trackedGoFiles(root)
-	if err != nil {
+	if err := m.readTree(root); err != nil {
 		return nil, err
 	}
-	m.tracked = tracked
+	tracked := m.tracked
 	// WalkDir does not follow a root that is a link.
 	if info, err := os.Lstat(root); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		if root, err = filepath.EvalSymlinks(root); err != nil {
@@ -105,20 +117,16 @@ func Load(root string) (*Module, error) {
 		if !d.IsDir() {
 			return nil
 		}
-		if p != root && skipDir(d.Name()) {
+		if p != root && (skipDir(d.Name()) || filepath.Base(filepath.Dir(p)) == "vendor" && filepath.Dir(p) != root) {
 			return fs.SkipDir
 		}
 		if p != root {
-			nested, err := holdsGoMod(p)
+			rel, err := filepath.Rel(root, p)
 			if err != nil {
-				return err
+				return fmt.Errorf("relativizing %s: %w", p, err)
 			}
-			if nested {
-				rel, err := filepath.Rel(root, p)
-				if err != nil {
-					return fmt.Errorf("relativizing %s: %w", p, err)
-				}
-				m.nested = append(m.nested, filepath.ToSlash(rel))
+			if rel = filepath.ToSlash(rel); m.modDirs[rel] {
+				m.nested = append(m.nested, rel)
 				return fs.SkipDir
 			}
 		}
@@ -144,19 +152,6 @@ func Load(root string) (*Module, error) {
 		m.byName[pkg.Name] = append(m.byName[pkg.Name], pkg)
 	}
 	return m, nil
-}
-
-// holdsGoMod reports whether dir carries a go.mod, which makes it the root of
-// another module.
-func holdsGoMod(dir string) (bool, error) {
-	info, err := os.Stat(filepath.Join(dir, "go.mod"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading %s: %w", dir, err)
-	}
-	return !info.IsDir(), nil
 }
 
 func skipDir(name string) bool {
@@ -199,20 +194,30 @@ func buildContext() build.Context {
 // excludes here: go doc renders none of its declarations under any tag.
 func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
 
-// trackedGoFiles returns every .go file of the tree at root, slash-separated
-// and relative to root.
-func trackedGoFiles(root string) (map[string]bool, error) {
+// readTree records the tree [gittree.Files] reads at root: its .go files, its
+// directories, and the directories below root that hold a go.mod, each the
+// root of another module. An untracked go.mod moves no module boundary.
+func (m *Module) readTree(root string) error {
 	files, err := gittree.Files(root)
 	if err != nil {
-		return nil, fmt.Errorf("listing the Go files: %w", err)
+		return fmt.Errorf("listing the Go files: %w", err)
 	}
-	tracked := make(map[string]bool)
+	m.tracked = make(map[string]bool)
+	m.trackedDirs = make(map[string]bool)
+	m.modDirs = make(map[string]bool)
 	for _, rel := range files {
 		if strings.HasSuffix(rel, ".go") {
-			tracked[rel] = true
+			m.tracked[rel] = true
+		}
+		dir := path.Dir(rel)
+		if path.Base(rel) == "go.mod" && dir != "." {
+			m.modDirs[dir] = true
+		}
+		for ; dir != "."; dir = path.Dir(dir) {
+			m.trackedDirs[dir] = true
 		}
 	}
-	return tracked, nil
+	return nil
 }
 
 // loadDir parses dir's Go files, reporting false when it holds none.
@@ -232,7 +237,7 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 	var inBuild bool
 	otherNames := make(map[string]struct{})
 	for _, e := range ents {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || hiddenByPrefix(e.Name()) {
 			continue
 		}
 		full := filepath.Join(dir, e.Name())
@@ -252,6 +257,7 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 				if !isIgnored(f) {
 					collectNames(f, otherNames)
 					otherName = f.Name.Name
+					pkg.addDoc(full, f)
 				}
 				continue
 			}
@@ -263,6 +269,9 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 		}
 		pkg.files = append(pkg.files, f)
 		collectNames(f, pkg.names)
+		if !isTestFile(e.Name()) {
+			pkg.addDoc(full, f)
+		}
 		name := f.Name.Name
 		if strings.HasSuffix(name, "_test") || strings.HasSuffix(e.Name(), "_test.go") {
 			if testName == "" {
@@ -287,6 +296,13 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 
 	pkg.Dir = rel
 	return pkg, true, nil
+}
+
+// addDoc records f's package doc, read from file.
+func (p *Package) addDoc(file string, f *ast.File) {
+	if f.Doc != nil {
+		p.docs = append(p.docs, packageDoc{file: file, text: f.Doc.Text()})
+	}
 }
 
 // collectNames adds every name f declares to names: package-level identifiers

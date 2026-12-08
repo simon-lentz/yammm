@@ -121,20 +121,20 @@ reads the list and the exit code: `out=$(yammm fmt -l schema.yammm) && test -z "
 whose exit 1 the substitution drops. With `-w`, `-l` lists
 each file it rewrites. v0.21.1's `--check` exited 1 when it listed a file; `-l`
 replaces it. Where `gofmt -l` prints a path's bytes, `-l` writes a control
-character, DEL, a bidi control or a byte that is not valid UTF-8 in a path as
-the text renderer writes it in a diagnostic, so a file's name cannot act on the
-terminal. An empty operand is a usage error before any path is read, and under
+character, DEL or a bidi control in a path as the text renderer writes it in a
+diagnostic, and a byte that is not valid UTF-8 as U+FFFD, so a file's name
+cannot act on the terminal. An empty operand is a usage error before any path is read, and under
 `-w` an operand that is a stream (see above) is refused before any path is read;
 otherwise every path is read, so one run lists every file that differs, and a
 file's diagnostics are written, in text output, before the next file is formatted; under
-`--json` every file's diagnostics are in the one document written last. A file the grammar does not match, or that holds an escape the
+`--json` every file's diagnostics are in the one document written last. A file the parser's grammar does not match, or that holds an escape the
 language does not have outside an invariant expression or an annotation
 argument, is reported as the positioned `E_SYNTAX` diagnostic `validate`
 reports, naming the file, and exits 1. A path no source identity names, such
 as one that is not valid UTF-8 once its `..` elements are taken on the text, or
 one that resolves past the host's path limit and whose links reach no
-descriptor path, is named by its quoted spelling, at the same position. Any other diagnostic `validate` reports
-does not stop `fmt`.
+descriptor path, is named by its quoted spelling, at the same position. A file `fmt` cannot read
+is reported and exits 3. No other diagnostic `validate` reports stops `fmt`.
 
 When formatting would change a schema's tokens or comments, `fmt` refuses. The
 defect is the formatter's, never the schema's: it writes nothing, leaves the
@@ -362,10 +362,11 @@ command prints, and names what some commands find and do not print.
   severity, so `neo4j diff --edition community` prints the
   `W_NEO4J_EDITION_CONSTRAINT_OMITTED` that
   `yammm gen --to cypher --edition community` prints.
-- **`yammm fmt` judges the grammar alone.** For a file the grammar does not
-  match, it reports the first place that does not match. A file the grammar
-  matches is formatted, and `fmt` prints none of the diagnostics
-  `yammm validate` reports for it, such as inverted bounds.
+- **`yammm fmt` judges the parser's grammar alone.** For a file the parser's
+  grammar does not match, it reports the first place that does not match. A
+  file the parser's grammar matches is formatted, and `fmt` prints none of the
+  diagnostics `yammm validate` reports for it, such as inverted bounds or a
+  relation name the language refuses.
 - **`yammm check` and `yammm snapshot save` leave out two consequences.** When
   the document holds a root the pipeline refused, the `E_UNRESOLVED_REQUIRED`
   that names that root as a missing target is not printed. The refusal of the

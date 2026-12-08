@@ -64,17 +64,19 @@ type LostDecl struct {
 // Import is one import declaration. Alias holds only an alias the source wrote
 // out; deriving one from the path is a loading decision and does not happen
 // here. PathRefused reports that the path literal has no value, so Path is
-// empty and names no file; the declaration is kept because its alias is still
-// declared.
+// empty and names no file; the declaration is kept, as an import still, and an
+// alias it wrote is still declared. AliasRefused reports that an "as" clause did not parse: the
+// declaration is kept for its path, and it declares no alias, written or derived.
 type Import struct {
 	Path        string
 	PathRefused bool
 	PathRaw     string
 	PathSpan    location.Span
 
-	Alias     string
-	HasAlias  bool
-	AliasSpan location.Span
+	Alias        string
+	HasAlias     bool
+	AliasRefused bool
+	AliasSpan    location.Span
 
 	Span location.Span
 }

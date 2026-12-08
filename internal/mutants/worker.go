@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/simon-lentz/yammm/internal/testjson"
 )
 
 // header names the columns of results.tsv.
@@ -291,8 +293,9 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 // both meet the same load. A mutant stopped again beside a copy that passed
 // hangs: TIMEOUT. One stopped again beside a copy also stopped was judged by
 // the load: LOADED. A copy that fails by itself judges nothing, and the pair is
-// an error. A mutant that finishes beside the copy is judged again alone, since
-// a run beside the copy shares what no gate run shares; stopped again, it hangs
+// an error. A mutant whose run beside the copy reads ERROR keeps that verdict.
+// Any other that finishes beside the copy is judged again alone, since a run
+// beside the copy shares what no gate run shares; stopped again, it hangs
 // beside a copy that passed and is LOADED beside one that was stopped.
 func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, before map[string]time.Duration) error {
 	fmt.Fprintf(&j.log, "\nstopped at the limit, so run again beside an unmutated copy under the same limits:\n")
@@ -334,6 +337,9 @@ func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config config
 	}
 	w.take(j, changed)
 	logCopy(j, control)
+	if j.verdict == verdictError {
+		return nil
+	}
 	if j.verdict != verdictTimeout {
 		fmt.Fprintf(&j.log, "\nit finished beside the copy, so the host stopped it the first time; run it again alone:\n")
 		var alone *testRun
@@ -411,15 +417,14 @@ func runName(bench bool) string {
 // left SURVIVED.
 func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, bench bool, before map[string]time.Duration) error {
 	if !bench {
-		var built bytes.Buffer
 		env := setEnv(config.environment(w.tree.run.env), "TMPDIR", tmp)
-		code, err := goCommand(ctx, w.tree.dir, env, &built, &built, slices.Concat([]string{"build"}, config.flags, []string{"./..."})...)
+		failed, text, err := buildTree(ctx, w.tree.dir, env, config.flags)
 		if err != nil {
 			return err
 		}
-		if code != 0 {
+		if len(failed) > 0 {
 			j.verdict = verdictNoBuild
-			fmt.Fprintf(&j.log, "the changed tree does not build, so no test judges it\n%s", built.String())
+			fmt.Fprintf(&j.log, "the changed tree does not build, so no test judges it\n%s", text)
 			return nil
 		}
 	}
@@ -439,6 +444,7 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 			}
 			changed.report(&j.log)
 			return nil
+		case verdictError:
 		case verdictTimeout:
 			// scripts/test.sh fails a benchmark binary stopped at its limit.
 			verdict = verdictKilled
@@ -455,11 +461,43 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 	return nil
 }
 
+// buildTree runs go build -json over every package of the tree in dir and
+// returns the packages the go command names in a build-fail event, sorted,
+// with what it printed. It fails when the exit status and the events disagree:
+// an exit that is not 0 with no package named says nothing about the change.
+func buildTree(ctx context.Context, dir string, env, flags []string) (failed []string, text string, err error) {
+	var stdout, stderr bytes.Buffer
+	code, err := goCommand(ctx, dir, env, &stdout, &stderr, slices.Concat([]string{"build", "-json"}, flags, []string{"./..."})...)
+	if err != nil {
+		return nil, "", err
+	}
+	var out strings.Builder
+	err = testjson.Read(&stdout, func(e testjson.Event) {
+		switch e.Action {
+		case "build-output":
+			out.WriteString(e.Output)
+		case "build-fail":
+			failed = append(failed, e.ImportPath)
+		}
+	}, func(line string) { out.WriteString(line + "\n") })
+	if err != nil {
+		return nil, "", fmt.Errorf("go build: %w", err)
+	}
+	out.Write(stderr.Bytes())
+	slices.Sort(failed)
+	failed = slices.Compact(failed)
+	if (code == 0) != (len(failed) == 0) {
+		return nil, "", fmt.Errorf("go build exited %d and named %d package(s) that failed to build\n%s", code, len(failed), out.String())
+	}
+	return failed, out.String(), nil
+}
+
 // take gives j the verdict of a test run over the changed tree, with its
 // tests and its report, in place of any earlier run's.
 func (w *worker) take(j *judgement, changed *testRun) {
 	j.verdict, j.tests = changed.verdict(), nil
 	switch j.verdict {
+	case verdictError:
 	case verdictTimeout:
 		j.tests = changed.unfinished(packageTimedOut)
 	case verdictSurvived:
@@ -534,6 +572,9 @@ func (w *worker) compiledUnder(ctx context.Context, m mutant, changed bool) (con
 		if err != nil {
 			return config, reachNone, false, err
 		}
+		if err := w.ownRoots(c, entries); err != nil {
+			return config, reachNone, false, err
+		}
 		got, named := w.compiled(entries, m.file)
 		if got == reachTested {
 			return c, reachTested, true, nil
@@ -544,6 +585,22 @@ func (w *worker) compiledUnder(ctx context.Context, m mutant, changed bool) (con
 		known = known || named
 	}
 	return config, r, known, nil
+}
+
+// ownRoots fails when a package the listing names, and does not list only as
+// a dependency, lies outside the worker's tree: no run in the tree judges it.
+func (w *worker) ownRoots(config configuration, entries []listed) error {
+	for _, e := range entries {
+		if e.DepOnly || e.Dir == w.tree.dir || strings.HasPrefix(e.Dir, w.tree.dir+string(filepath.Separator)) {
+			continue
+		}
+		reason := "its directory is " + strconv.Quote(e.Dir)
+		if e.Error != nil {
+			reason = e.Error.Err
+		}
+		return fmt.Errorf("the %s listing names %s outside the worker's tree: %s", config.name, e.ImportPath, reason)
+	}
+	return nil
 }
 
 // restore holds the tree to what was copied and notes in the log what differed.

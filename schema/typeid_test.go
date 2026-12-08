@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-func TestTypeID_Contract5_Equality(t *testing.T) {
+func TestTypeID_Equality(t *testing.T) {
 	// TypeID is (SourceID, name) tuple for semantic equality
 
 	path1 := sourcetest.ID("schema1.yammm")

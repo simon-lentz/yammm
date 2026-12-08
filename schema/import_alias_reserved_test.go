@@ -1,43 +1,55 @@
 package schema_test
 
 import (
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/schema"
 )
 
-// An import whose alias is derived from its path draws E_INVALID_ALIAS when the
-// derivation lands on a reserved keyword, and the import is dropped.
-//
-// This is the only path that reaches the check: a written reserved alias never
-// gets here, because the alias position refuses every reserved spelling and the
-// import arrives with no alias at all. Deleting the check would leave the whole
-// suite green while this source loaded successfully.
-func TestImport_DerivedAliasIsReservedKeyword(t *testing.T) {
+// An import with no "as" clause whose path derives a reserved word draws
+// E_INVALID_ALIAS. It is still a declaration of its path, as an import whose
+// written alias is refused is: the file is loaded and judged, but the import
+// declares no alias.
+func TestLoad_AnImportWhoseDerivedAliasIsReservedIsJudgedByItsPath(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, "schema \"main\"\nimport \"type.yammm\"\n")
-
-	counts := codeCounts(res)
-	if got := counts[diag.E_INVALID_ALIAS]; got != 1 {
-		t.Errorf("E_INVALID_ALIAS count: got %d, want 1: %v", got, res)
+	const thing = "schema \"t\"\n\ntype Thing {\n\tid String primary\n}\n"
+	tests := map[string]struct {
+		imports string
+		want    []string
+	}{
+		"the file alone": {
+			imports: "import \"./type\"\n",
+			want:    []string{"E_INVALID_ALIAS"},
+		},
+		"the file imported again": {
+			imports: "import \"./type\"\nimport \"./type\" as t\n",
+			want:    []string{"E_DUPLICATE_IMPORT", "E_INVALID_ALIAS"},
+		},
+		"a file that does not exist": {
+			imports: "import \"./schema\"\n",
+			want:    []string{"E_IMPORT_RESOLVE", "E_INVALID_ALIAS"},
+		},
 	}
-	total := 0
-	for _, n := range counts {
-		total += n
-	}
-	if total != 1 {
-		t.Errorf("diagnostic count: got %d, want exactly 1: %v", total, res)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			main := "schema \"main\"\n" + tt.imports + "\ntype T {\n\tid String primary\n}\n"
+			dir := writeFiles(t, map[string]string{"type.yammm": thing, "main.yammm": main, "yammm.mod": ""})
+			got := loadCodes(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
+			})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("codes %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
-// The dropped import never reaches the loader, so no import-handling diagnostic
-// follows the alias refusal.
-func TestImport_DerivedAliasIsReservedKeyword_ImportIsDropped(t *testing.T) {
+func TestLoadString_AnImportWhoseDerivedAliasIsReservedIsCounted(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, "schema \"main\"\nimport \"type.yammm\"\n")
-
-	if res.HasCode(diag.E_IMPORT_NOT_ALLOWED) {
-		t.Errorf("a refused alias drops its import, so it must not reach the "+
-			"disallowed-imports check: %v", res)
-	}
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ALIAS: 1, diag.E_IMPORT_NOT_ALLOWED: 1})
 }

@@ -2,6 +2,7 @@ package parse
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
@@ -68,6 +69,39 @@ func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
 				t.Errorf("Unparsed = %q, want %q; issues: %s", got, row.want, messages(issues))
 			}
 		})
+	}
+}
+
+// A constraint bracket that holds a comma before any value is one E_SYNTAX, in
+// File.Unparsed, the same for every constraint that takes a bracket: at the
+// constraint in a type body, and at the comma in a datatype.
+func TestParse_ACommaBeforeAnyConstraintValueIsUnparsed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []string{"Enum", "Pattern", "Vector"} {
+		t.Run("datatype "+c, func(t *testing.T) {
+			t.Parallel()
+			src := "schema \"s\"\ntype E = " + c + "[,]\n"
+			f, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			at := strings.Index(src, ",")
+			if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX || issues[0].Span().Start.Offset != at {
+				t.Errorf("issues = %s, want one E_SYNTAX at the comma", messages(issues))
+			}
+			if want := `unexpected token "," in a declaration`; len(f.Unparsed) != 1 || f.Unparsed[0].Message() != want {
+				t.Errorf("Unparsed = %s, want %q", messages(f.Unparsed), want)
+			}
+		})
+		for _, body := range []string{"[,]", `[,"a"]`} {
+			t.Run(c+body, func(t *testing.T) {
+				t.Parallel()
+				f, got := issuesAt(t, checkSource("e "+c+body))
+				if want := []string{"E_SYNTAX@4:4"}; !slices.Equal(got, want) {
+					t.Errorf("issues = %q, want %q", got, want)
+				}
+				if want := `unexpected token "` + c + `" in a type body`; len(f.Unparsed) != 1 || f.Unparsed[0].Message() != want {
+					t.Errorf("Unparsed = %s, want %q", messages(f.Unparsed), want)
+				}
+			})
+		}
 	}
 }
 

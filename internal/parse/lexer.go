@@ -1,9 +1,13 @@
 package parse
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/alecthomas/participle/v2/lexer"
@@ -176,15 +180,208 @@ func Lex(src string) []Token {
 	return out
 }
 
-// definition compiles the rule table. Compilation happens once; the returned
-// definition is immutable afterwards and safe for concurrent lexing.
-func definition() (*lexer.StatefulDefinition, error) {
-	def, err := lexer.New(rules)
-	if err != nil {
-		return nil, fmt.Errorf("compile lexer rules: %w", err)
-	}
-	return def, nil
+// definition is the lexer [lexer.Definition] the parsers use. It matches a
+// table of one state, whose rules carry no action and no lower-case name, as
+// participle's stateful lexer matches the same table, first listed first
+// matched, with the same token types and positions, and differs in cost alone. A failed scan of an unbounded rule records how far it proved
+// the rule cannot match, and the lexer skips that rule at every later opener
+// inside that extent. Without the record, an unterminated "/*" rescans to the
+// end of the source at every later "/*", and a quote or a slash with no closer
+// rescans to the line's end at every later one, so a lex costs time quadratic
+// in the source's length. It is immutable once built and safe for concurrent
+// lexing.
+type definition struct {
+	rules   []compiledRule
+	symbols map[string]lexer.TokenType
 }
+
+// compiledRule is one entry of the rule table, anchored at the scan position.
+type compiledRule struct {
+	name string
+	typ  lexer.TokenType
+	re   *regexp.Regexp
+	kind scanKind
+}
+
+// scanKind names the rules whose failed scan can run past one token: to the
+// end of the source for a block comment, to the line's end for a literal.
+type scanKind int
+
+const (
+	boundedScan scanKind = iota
+	blockCommentScan
+	regexpScan
+	stringScan
+)
+
+var unboundedRules = map[string]scanKind{
+	"DOC_COMMENT": blockCommentScan,
+	"REGEXP":      regexpScan,
+	"STRING":      stringScan,
+}
+
+// newDefinition compiles table's one state. Token types are numbered as
+// participle numbers them: EOF is -1 and the rules count down from -2 in
+// table order. It refuses another state and a rule's action, which it does not
+// run, and a name participle reads as lower-case, whose tokens participle drops.
+func newDefinition(table lexer.Rules) (*definition, error) {
+	root := table["Root"]
+	if len(table) != 1 || len(root) == 0 {
+		return nil, errors.New("compile lexer rules: the table must hold the one state Root")
+	}
+	d := &definition{symbols: map[string]lexer.TokenType{"EOF": lexer.EOF}}
+	for i, r := range root {
+		re, err := regexp.Compile("^(?:" + r.Pattern + ")")
+		if err != nil {
+			return nil, fmt.Errorf("compile lexer rule %s: %w", r.Name, err)
+		}
+		if _, dup := d.symbols[r.Name]; dup {
+			return nil, fmt.Errorf("compile lexer rules: %s is listed twice", r.Name)
+		}
+		if r.Action != nil {
+			return nil, fmt.Errorf("compile lexer rule %s: a rule takes no action", r.Name)
+		}
+		// participle reads the name's first byte as a rune, as this does.
+		if r.Name != "" && unicode.IsLower(rune(r.Name[0])) {
+			return nil, fmt.Errorf("compile lexer rule %s: a rule's name begins with no lower-case letter", r.Name)
+		}
+		typ := lexer.EOF - 1 - lexer.TokenType(i)
+		d.symbols[r.Name] = typ
+		d.rules = append(d.rules, compiledRule{name: r.Name, typ: typ, re: re, kind: unboundedRules[r.Name]})
+	}
+	return d, nil
+}
+
+// Symbols returns each rule's token type by name, EOF included.
+func (d *definition) Symbols() map[string]lexer.TokenType {
+	return d.symbols
+}
+
+// Lex lexes everything r holds.
+func (d *definition) Lex(filename string, r io.Reader) (lexer.Lexer, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read source: %w", err)
+	}
+	return d.LexString(filename, string(b))
+}
+
+// LexString lexes src. Positions count from line 1, column 1, offset 0.
+func (d *definition) LexString(filename, src string) (lexer.Lexer, error) {
+	return &scanner{
+		d:   d,
+		src: src,
+		pos: lexer.Position{Filename: filename, Line: 1, Column: 1},
+	}, nil
+}
+
+// scanner is one lex of one source. Each field below records an extent a
+// failed scan proved: no opener inside it can begin a match of its rule.
+type scanner struct {
+	d   *definition
+	src string
+	pos lexer.Position
+
+	// noBlockClose is set once a "/*" finds no "*/" after it: none after it can.
+	noBlockClose bool
+	// A '/', '"' or '\'' opener before its bound cannot close on its line.
+	regexpFailsBefore, doubleFailsBefore, singleFailsBefore int
+}
+
+// Next returns the next token, or EOF at the end of the source.
+func (s *scanner) Next() (lexer.Token, error) {
+	off := s.pos.Offset
+	if off >= len(s.src) {
+		return lexer.EOFToken(s.pos), nil
+	}
+	data := s.src[off:]
+	for i := range s.d.rules {
+		r := &s.d.rules[i]
+		if s.provedFailing(r.kind, off, data) {
+			continue
+		}
+		m := r.re.FindStringIndex(data)
+		if m == nil {
+			s.recordFailure(r.kind, off, data)
+			continue
+		}
+		if m[1] == 0 {
+			return lexer.Token{}, fmt.Errorf("lexer rule %s matched no input at offset %d", r.name, off)
+		}
+		span := data[:m[1]]
+		pos := s.pos
+		s.pos.Advance(span)
+		return lexer.Token{Type: r.typ, Value: span, Pos: pos}, nil
+	}
+	return lexer.Token{}, fmt.Errorf("no lexer rule matches at offset %d", off)
+}
+
+// provedFailing reports whether an earlier failed scan proved that the rule of
+// kind cannot match at off, where data begins.
+func (s *scanner) provedFailing(kind scanKind, off int, data string) bool {
+	switch kind {
+	case blockCommentScan:
+		return s.noBlockClose && strings.HasPrefix(data, "/*")
+	case regexpScan:
+		return data[0] == '/' && off < s.regexpFailsBefore
+	case stringScan:
+		return data[0] == '"' && off < s.doubleFailsBefore ||
+			data[0] == '\'' && off < s.singleFailsBefore
+	}
+	return false
+}
+
+// recordFailure records what the failed scan of the rule of kind at off
+// proved. A literal's scan from its opener stops where it fails; any opener
+// of the same kind before that stop is the second character of an escape the
+// scan stepped over, so a scan from it walks the same steps and fails at the
+// same stop.
+func (s *scanner) recordFailure(kind scanKind, off int, data string) {
+	switch kind {
+	case blockCommentScan:
+		if strings.HasPrefix(data, "/*") {
+			s.noBlockClose = true
+		}
+	case regexpScan:
+		if data[0] == '/' {
+			s.regexpFailsBefore = off + failedLiteralEnd(data, '/', regexpEscape)
+		}
+	case stringScan:
+		switch data[0] {
+		case '"':
+			s.doubleFailsBefore = off + failedLiteralEnd(data, '"', stringEscape)
+		case '\'':
+			s.singleFailsBefore = off + failedLiteralEnd(data, '\'', stringEscape)
+		}
+	}
+}
+
+// failedLiteralEnd returns where a literal opened at data[0] stops scanning
+// when it does not close: the first line break, the end of data, or a
+// backslash before a character escapes cannot take. It reads the REGEXP and
+// STRING rules' bodies: a backslash and a character escapes takes are one
+// step, and any character but a backslash, closer or line break is one step.
+func failedLiteralEnd(data string, closer byte, escapes func(byte) bool) int {
+	i := 1
+	for i < len(data) {
+		c := data[i]
+		switch {
+		case c == '\\' && i+1 < len(data) && escapes(data[i+1]):
+			i += 2
+		case c != '\\' && c != closer && c != '\r' && c != '\n':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// regexpEscape is the REGEXP rule's escape set: any character but a line break.
+func regexpEscape(c byte) bool { return c != '\r' && c != '\n' }
+
+// stringEscape is the STRING rule's escape set.
+func stringEscape(c byte) bool { return strings.IndexByte(`btnfrux0"'\`, c) >= 0 }
 
 // tokenTypes holds every rule name this package looks up, resolved once. A
 // bare map lookup yields 0 for a name that is absent, and participle numbers

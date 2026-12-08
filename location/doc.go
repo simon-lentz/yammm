@@ -150,8 +150,8 @@
 // one identity, and on Linux so do /dev/fd/3, /proc/self/fd/3 and the process's
 // /proc/<pid>/fd/3; an entry of another procfs table, as another process's or a
 // thread's, keeps its spelling, and on Linux a
-// number with a leading zero names no entry. A path whose links end at such a
-// descriptor path, open or not, keeps its typed last element, as does a path
+// number with a leading zero names no entry. A path whose links reach such a
+// descriptor path at any hop, open or not, keeps its typed last element, as does a path
 // the host spells inside a descriptor table, as darwin spells a file under a
 // directory's descriptor: the host's name for it may reach no file or another
 // file. The directory that holds that element is spelled as any directory is. A

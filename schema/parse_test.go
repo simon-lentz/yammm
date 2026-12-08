@@ -344,21 +344,22 @@ func TestParser_EveryWrittenReservedAliasIsASyntaxError(t *testing.T) {
 
 func TestParser_ReservedKeywordAlias(t *testing.T) {
 	tests := []struct {
-		name      string
-		source    string
-		wantCode  diag.Code
-		wantAlias string
+		name     string
+		source   string
+		wantCode diag.Code
+		wantPath string
 	}{
 		{
 			name:     "derived from the path",
 			source:   "schema \"test\"\n\nimport \"type.yammm\"\n",
 			wantCode: diag.E_INVALID_ALIAS,
+			wantPath: "type.yammm",
 		},
 		{
-			name:      "written out",
-			source:    "schema \"test\"\n\nimport \"foo.yammm\" as type\n",
-			wantCode:  diag.E_SYNTAX,
-			wantAlias: "foo",
+			name:     "written out",
+			source:   "schema \"test\"\n\nimport \"foo.yammm\" as type\n",
+			wantCode: diag.E_SYNTAX,
+			wantPath: "foo.yammm",
 		},
 	}
 
@@ -376,12 +377,9 @@ func TestParser_ReservedKeywordAlias(t *testing.T) {
 			assert.True(t, result.HasCode(tt.wantCode), "want %s, got: %v", tt.wantCode, result)
 
 			require.NotNil(t, model)
-			if tt.wantAlias == "" {
-				assert.Empty(t, model.Imports, "a refused alias drops its import")
-				return
-			}
-			require.Len(t, model.Imports, 1)
-			assert.Equal(t, tt.wantAlias, model.Imports[0].Alias)
+			require.Len(t, model.Imports, 1, "a refused alias keeps its import for its path")
+			assert.Equal(t, tt.wantPath, model.Imports[0].Path)
+			assert.Empty(t, model.Imports[0].Alias, "the import declares no alias, written or derived")
 		})
 	}
 }

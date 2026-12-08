@@ -210,9 +210,8 @@ func init() {
 }
 
 // withImportsAllowed selects whether import declarations are processed. With
-// false, the import declarations the parser keeps draw a single
-// E_IMPORT_NOT_ALLOWED diagnostic at the first of them; the parser drops one
-// whose path derives a reserved alias, with E_INVALID_ALIAS. The rejection
+// false, the import declarations draw a single E_IMPORT_NOT_ALLOWED diagnostic
+// at the first of them, one whose alias is refused counted. The rejection
 // does not end the analysis: it continues with the rejected aliases deferred
 // as a failed import's is, and the rejected imports are never probed or
 // resolved. [LoadString] refuses the option. With true, the default, imports

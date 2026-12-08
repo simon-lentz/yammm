@@ -194,7 +194,7 @@ var (
 	// E_LOAD_MODULE_ROOT_MALFORMED indicates a yammm.mod module-root marker
 	// that is not a regular file, is larger than the marker bound, is a link
 	// that resolves to no file, or holds content that violates the marker rule:
-	// it must be empty or hold only comment lines. Error severity: the marker is user content like a schema,
+	// it must hold only blank lines and comment lines. Error severity: the marker is user content like a schema,
 	// and the load reports it as it reports an invalid schema.
 	E_LOAD_MODULE_ROOT_MALFORMED = NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 

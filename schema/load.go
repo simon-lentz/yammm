@@ -563,7 +563,7 @@ func (l *loader) openExplicitRoot() error {
 // every exported option that bears on them: [WithModuleRoot], [WithSourcesOnly] and
 // [WithSyntheticRoot].
 // The rejection (a single E_IMPORT_NOT_ALLOWED at the first import
-// declaration the parser keeps, which drops one with a reserved alias) does not end the analysis: it
+// declaration, one whose alias is refused counted) does not end the analysis: it
 // continues with the rejected aliases deferred as a failed import's is, and
 // the rejected imports are never probed or resolved.
 //
@@ -742,18 +742,37 @@ func (l *loader) finish(s Schema, err error) (Schema, error) {
 	return s, nil
 }
 
-// importBinding records one import alias's resolution within a single schema
+// importBinding records one import declaration's resolution within a single schema
 // load: a success carries the resolved sourceID and loaded schema; a failure
-// has failed=true (unresolvable path, escape, registration failure, or a
-// nested compile failure). A compile failure keeps its sourceID — the file
-// resolved, then failed to compile — so validateResolvedImports can still
-// detect two aliases that name the same file; a path-resolution failure has a
-// zero sourceID.
+// has failed=true. A compile failure or a cycle keeps its sourceID, since the
+// file resolved, so validateResolvedImports can still detect two declarations,
+// with an alias or without one, that name the same file; every other failure
+// has a zero sourceID.
 type importBinding struct {
 	decl     *importDecl // original declaration for diagnostics
 	failed   bool
 	sourceID location.SourceID
 	schema   Schema // resolved schema; zero for failures
+}
+
+// importBindings holds one schema load's bindings: each attempted
+// declaration's, and for each alias the first declaration that binds it. A
+// declaration with no alias is attempted and judged by its file, and takes no
+// alias's slot.
+type importBindings struct {
+	byDecl  map[*importDecl]importBinding
+	byAlias map[string]*importDecl
+}
+
+func newImportBindings() importBindings {
+	return importBindings{byDecl: map[*importDecl]importBinding{}, byAlias: map[string]*importDecl{}}
+}
+
+func (ib importBindings) bind(b importBinding) {
+	ib.byDecl[b.decl] = b
+	if _, taken := ib.byAlias[b.decl.Alias]; !taken && !b.decl.unnamed() {
+		ib.byAlias[b.decl.Alias] = b.decl
+	}
 }
 
 // loader handles the schema loading process. One goroutine runs a load, so its
@@ -778,7 +797,7 @@ type loader struct {
 	loadedSchemas  map[location.SourceID]Schema
 	schemaByName   map[string]Schema              // each schema this load compiled, by declared name
 	loadingSchemas map[location.SourceID]bool     // For cycle detection
-	imports        map[string]importBinding       // alias -> binding (resolved or failed) for current schema
+	imports        importBindings                 // the current schema's bindings, resolved or failed
 	failedCompiles map[location.SourceID]struct{} // sources whose nested compile failed (memo, per Load call)
 	hostPaths      map[location.SourceID]string   // file-backed source -> the host path its relative imports resolve from
 	resolved       map[string]resolvedSource      // path -> its one resolution in this load
@@ -814,7 +833,7 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 		loadedSchemas:   make(map[location.SourceID]Schema),
 		schemaByName:    make(map[string]Schema),
 		loadingSchemas:  make(map[location.SourceID]bool),
-		imports:         make(map[string]importBinding),
+		imports:         newImportBindings(),
 		failedCompiles:  make(map[location.SourceID]struct{}),
 		hostPaths:       hostPaths,
 		resolved:        make(map[string]resolvedSource),
@@ -907,7 +926,7 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 	// calls — a nested load leaking its aliases into the parent would corrupt
 	// the parent's bindings.
 	parentImports := l.imports
-	l.imports = make(map[string]importBinding)
+	l.imports = newImportBindings()
 	defer func() {
 		l.imports = parentImports
 	}()
@@ -962,9 +981,9 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 	// references through it defer rather than re-blaming. An alias absent from
 	// the completion map was never bound — a loader bug, which the completer
 	// reports as such.
-	resolvedImports := make(resolvedImportMap, len(l.imports))
-	for alias, binding := range l.imports {
-		if binding.failed {
+	resolvedImports := make(resolvedImportMap, len(l.imports.byAlias))
+	for alias, decl := range l.imports.byAlias {
+		if binding := l.imports.byDecl[decl]; binding.failed {
 			resolvedImports[alias] = importResolution{deferred: true}
 		} else {
 			resolvedImports[alias] = importResolution{sourceID: binding.sourceID}
@@ -981,7 +1000,7 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 	// The completer builds an Import only for an alias the loader bound, and a
 	// failed binding holds a zero schema, so its Import stays schema-less.
 	for imp := range s.Imports() {
-		imp.setSchema(l.imports[imp.Alias()].schema)
+		imp.setSchema(l.imports.byDecl[l.imports.byAlias[imp.Alias()]].schema)
 	}
 
 	// Schema must be zero if this schema's load contributed any errors —
@@ -1052,7 +1071,7 @@ func (l *loader) rejectDisallowedImports(m *model) bool {
 
 // loadImports loads all imported schemas. Content failures (unresolvable
 // paths, escapes, failed compiles) are collected as diagnostics at their
-// declarations and recorded per-alias — every independent failure is
+// declarations and recorded per declaration — every independent failure is
 // reported in one pass — so the error return carries only cancellation.
 func (l *loader) loadImports(ctx context.Context, sourceID location.SourceID, m *model) error {
 	if !l.hasImportRoot() && len(m.Imports) > 0 {
@@ -1108,7 +1127,7 @@ func (l *loader) loadImports(ctx context.Context, sourceID location.SourceID, m 
 // into exactly one binding, and aliasBound gates re-attempts of an already-bound
 // alias before they reach loadImport (keep-first).
 func (l *loader) aliasBound(alias string) bool {
-	_, ok := l.imports[alias]
+	_, ok := l.imports.byAlias[alias]
 	return ok
 }
 
@@ -1118,11 +1137,7 @@ func (l *loader) aliasBound(alias string) bool {
 // inert and surfacing to the completer as a deferred entry. A compile failure,
 // which does have a resolved SourceID, uses [loader.reportFailedCompile].
 func (l *loader) markImportFailed(imp *importDecl) {
-	if imp.unnamed() {
-		// Nothing can refer to it, so it takes no alias's slot.
-		return
-	}
-	l.imports[imp.Alias] = importBinding{decl: imp, failed: true}
+	l.imports.bind(importBinding{decl: imp, failed: true})
 }
 
 // markUnboundImportsFailed marks every not-yet-bound alias failed (keep-first:
@@ -1131,33 +1146,31 @@ func (l *loader) markImportFailed(imp *importDecl) {
 // completer defers references through them instead of re-reporting per site.
 func (l *loader) markUnboundImportsFailed(imports []*importDecl) {
 	for _, imp := range imports {
-		if _, bound := l.imports[imp.Alias]; !bound {
+		if !l.aliasBound(imp.Alias) {
 			l.markImportFailed(imp)
 		}
 	}
 }
 
-// reportFailedCompile records an alias as failed-with-SourceID and collects the
+// reportFailedCompile records a declaration as failed-with-SourceID and collects the
 // importer's own E_UPSTREAM_FAIL at its declaration: each importer of a broken
 // source reports its own failure, while the broken source's own diagnostics
 // were collected once (by the first attempt — see the failedCompiles memo).
-// The retained sourceID lets validateResolvedImports still see that two aliases
-// name the same (broken) file.
+// The retained sourceID lets validateResolvedImports still see that two
+// declarations name the same (broken) file.
 func (l *loader) reportFailedCompile(imp *importDecl, sourceID location.SourceID) {
-	l.imports[imp.Alias] = importBinding{decl: imp, failed: true, sourceID: sourceID}
-	l.collector.Collect(diag.NewIssue(diag.Error, diag.E_UPSTREAM_FAIL,
-		fmt.Sprintf("import %q failed to compile", imp.Path)).
-		WithSpan(imp.Span).
-		WithDetail(diag.DetailKeyImportPath, imp.Path).
-		WithDetail(diag.DetailKeyAlias, imp.Alias).Build())
+	l.imports.bind(importBinding{decl: imp, failed: true, sourceID: sourceID})
+	l.collector.Collect(declarationDetails(diag.NewIssue(diag.Error, diag.E_UPSTREAM_FAIL,
+		fmt.Sprintf("import %q failed to compile", imp.Path)), imp).Build())
 }
 
 // validateResolvedImports checks for two declarations that resolve to the same
 // canonical file. Both successful imports and compile-failed ones participate
 // (a compile failure retains its resolved SourceID), so a file imported twice
-// is reported as a duplicate even when that file is itself broken; only a
-// path-resolution failure (no SourceID) is skipped. Declarations are visited in
-// source order — the alias-keyed binding map is consulted, never iterated — so
+// is reported as a duplicate even when that file is itself broken. A
+// declaration that is not bound, or whose failure came before its file was
+// registered (no SourceID), is skipped. Declarations are visited in
+// source order — the declaration-keyed binding map is consulted, never iterated — so
 // the blamed declaration, its span, and the first/duplicate detail pair are
 // deterministically the later declaration's, independent of map iteration
 // order. All duplicates are reported; findings are diagnostics, so there is
@@ -1165,27 +1178,16 @@ func (l *loader) reportFailedCompile(imp *importDecl, sourceID location.SourceID
 func (l *loader) validateResolvedImports(imports []*importDecl) {
 	seenSourceIDs := make(map[location.SourceID]importBinding)
 	for _, imp := range imports {
-		binding, found := l.imports[imp.Alias]
-		if !found || binding.decl != imp || binding.sourceID.IsZero() {
-			// Not bound to this declaration (a duplicate alias's later
-			// declaration maps to the kept first binding — the completer's
-			// duplicate-alias check is its report), or a path-resolution
-			// failure with no SourceID to compare.
+		binding, found := l.imports.byDecl[imp]
+		if !found || binding.sourceID.IsZero() {
+			// Not bound (a later declaration of an alias already bound
+			// takes no binding — the completer's duplicate-alias check is
+			// its report), or a failure before the file was registered,
+			// which leaves no SourceID to compare.
 			continue
 		}
 		if existing, dup := seenSourceIDs[binding.sourceID]; dup {
-			l.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_IMPORT,
-				fmt.Sprintf("schema %q imported multiple times", binding.sourceID.String())).
-				WithSpan(binding.decl.Span).
-				WithDetail(diag.DetailKeyImportPath, binding.sourceID.String()).
-				WithDetail(diag.DetailKeyFirstAlias, existing.decl.Alias).
-				WithDetail(diag.DetailKeyFirstLine, strconv.Itoa(existing.decl.Span.Start.Line)).
-				WithDetail(diag.DetailKeyDuplicateAlias, binding.decl.Alias).
-				WithDetail(diag.DetailKeyDuplicateLine, strconv.Itoa(binding.decl.Span.Start.Line)).
-				WithRelated(diag.RelatedInfo{
-					Span:    existing.decl.Span,
-					Message: fmt.Sprintf("first imported here as %q", existing.decl.Alias),
-				}).Build())
+			l.collector.Collect(duplicateImportIssue(existing.decl, binding.decl, binding.sourceID))
 			continue
 		}
 		seenSourceIDs[binding.sourceID] = binding
@@ -1215,7 +1217,7 @@ func (l *loader) bindIfKnown(imp *importDecl, sourceID location.SourceID) bool {
 	if !ok {
 		return false
 	}
-	l.imports[imp.Alias] = importBinding{sourceID: sourceID, schema: loaded, decl: imp}
+	l.imports.bind(importBinding{sourceID: sourceID, schema: loaded, decl: imp})
 	return true
 }
 
@@ -1225,13 +1227,13 @@ func (l *loader) bindIfKnown(imp *importDecl, sourceID location.SourceID) bool {
 // a second cycle.
 func (l *loader) failImportCycle(imp *importDecl, sourceID location.SourceID) {
 	repeated := false
-	for _, b := range l.imports {
+	for _, b := range l.imports.byDecl {
 		if b.sourceID == sourceID {
 			repeated = true
 			break
 		}
 	}
-	l.imports[imp.Alias] = importBinding{decl: imp, failed: true, sourceID: sourceID}
+	l.imports.bind(importBinding{decl: imp, failed: true, sourceID: sourceID})
 	if !repeated {
 		root, origin := l.loaderRoot()
 		l.collector.Collect(importCycleIssue(root, origin, imp))
@@ -1239,7 +1241,7 @@ func (l *loader) failImportCycle(imp *importDecl, sourceID location.SourceID) {
 }
 
 // loadImport loads a single imported schema. A content failure is
-// collected at the declaration and the alias recorded as failed; the
+// collected at the declaration and the declaration recorded as failed; the
 // error return carries only cancellation.
 func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp *importDecl) error {
 	// Resolve the import path to a relative path (relative to module root)
@@ -1291,11 +1293,11 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 	}
 
 	// Store the resolved import information for later wiring to the schema's Import objects
-	l.imports[imp.Alias] = importBinding{
+	l.imports.bind(importBinding{
 		sourceID: importSourceID,
 		schema:   s,
 		decl:     imp,
-	}
+	})
 
 	return nil
 }

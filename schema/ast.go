@@ -26,7 +26,7 @@ type model struct {
 // importDecl represents an import statement in a schema file.
 type importDecl struct {
 	Path  string        // Raw path string (unescaped)
-	Alias string        // Resolved alias (explicit or derived from path)
+	Alias string        // Written or derived alias; empty when unnamed
 	Span  location.Span // Source location for diagnostics
 
 	// PathRefused reports that the source's path literal has no value and is
@@ -62,10 +62,11 @@ func (d *importDecl) shownPath() string {
 	return b.String()
 }
 
-// unnamed reports that the declaration has no alias: the source wrote none and
-// its path has no value or names no file, so none is derived. It is still an
-// import declaration, which a context that takes no import refuses and counts,
-// but nothing can refer to it, so no alias rule applies to it.
+// unnamed reports that the declaration has no alias: its "as" clause did not
+// parse, or the source wrote none and its path has no value, names no file or
+// derives a reserved word. It is still an import declaration, which a context
+// that takes no import refuses and counts, and a file its path names is loaded
+// and judged. Nothing can refer to it, so no alias rule applies to it.
 func (d *importDecl) unnamed() bool {
 	return d.Alias == ""
 }

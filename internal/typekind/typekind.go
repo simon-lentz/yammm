@@ -9,6 +9,8 @@
 //
 // # Dependencies
 //
+//	internal/typekind  ──imports──▶  (stdlib only)
+//
 // typekind imports nothing of this module, so schema can import it.
 package typekind
 

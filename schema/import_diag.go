@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -17,8 +18,9 @@ import (
 // was raised at six sites in three different detail shapes, and E_PATH_ESCAPE
 // omitted the alias its declaration had in hand. A caller keying on a code
 // cannot rely on a detail that only some sites attach, so one code carries one
-// shape: the module root and its origin always, and the span, path and alias
-// whenever a declaration exists.
+// shape: the module root and its origin always, the span and path whenever the
+// issue is raised at a declaration, and the alias whenever that declaration
+// declares one.
 
 // moduleRootClause renders a load's root and its origin as one message clause.
 //
@@ -67,7 +69,9 @@ func resolutionIssue(code diag.Code, root, origin, message string, imp *importDe
 }
 
 // declarationDetails places b at imp's declaration with its path, and with its
-// alias when it declares one: a path that names no file derives none.
+// alias when it declares one. An import declares none when its as clause does
+// not parse, or when it has no as clause and its path has no value, names no
+// file or derives a reserved word.
 func declarationDetails(b *diag.IssueBuilder, imp *importDecl) *diag.IssueBuilder {
 	b = b.WithSpan(imp.Span).WithDetail(diag.DetailKeyImportPath, imp.Path)
 	if !imp.unnamed() {
@@ -109,4 +113,25 @@ func (l *loader) loaderRoot() (root, origin string) {
 		return l.syntheticRoot, l.rootOrigin
 	}
 	return l.moduleRoot, l.rootOrigin
+}
+
+// duplicateImportIssue builds E_DUPLICATE_IMPORT: second imports the file
+// sourceID that first imported. Each alias detail is present when its
+// declaration declares an alias.
+func duplicateImportIssue(first, second *importDecl, sourceID location.SourceID) diag.Issue {
+	b := diag.NewIssue(diag.Error, diag.E_DUPLICATE_IMPORT,
+		fmt.Sprintf("schema %q imported multiple times", sourceID.String())).
+		WithSpan(second.Span).
+		WithDetail(diag.DetailKeyImportPath, sourceID.String()).
+		WithDetail(diag.DetailKeyFirstLine, strconv.Itoa(first.Span.Start.Line)).
+		WithDetail(diag.DetailKeyDuplicateLine, strconv.Itoa(second.Span.Start.Line))
+	related := "first imported here"
+	if !first.unnamed() {
+		b = b.WithDetail(diag.DetailKeyFirstAlias, first.Alias)
+		related += fmt.Sprintf(" as %q", first.Alias)
+	}
+	if !second.unnamed() {
+		b = b.WithDetail(diag.DetailKeyDuplicateAlias, second.Alias)
+	}
+	return b.WithRelated(diag.RelatedInfo{Span: first.Span, Message: related}).Build()
 }

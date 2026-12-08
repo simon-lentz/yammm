@@ -5,7 +5,7 @@
 //
 // # Dependencies
 //
-//	snapparts  ──imports──▶  immutable, instance, schema
+//	internal/snapparts  ──imports──▶  immutable, instance, schema
 package snapparts
 
 import (

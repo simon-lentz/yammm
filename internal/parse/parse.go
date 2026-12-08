@@ -189,6 +189,9 @@ type builder struct {
 	// closers maps the index of each "(" and "[" that closes to the index of
 	// its closer, built at the first recovery that asks.
 	closers map[int]int
+	// runEnds maps the index of each "abstract" and "part" to [builder.afterRun]'s
+	// answer for it, built on first use.
+	runEnds map[int]int
 }
 
 // lineStarts returns the byte offset of each line's first byte, starting at 0.
@@ -269,25 +272,37 @@ func (b *builder) parseImports(plex *lexer.PeekingLexer) {
 		if t.EOF() || t.Value != "import" {
 			return
 		}
-		imp, err := tryParse(b.ps.imp, plex)
+		imp, err := tryWhole(b.ps.imp, plex,
+			func() bool {
+				i := b.tokenAt(plex.Peek().Pos.Offset)
+				t := &b.toks[i]
+				return t.EOF() || t.Value == "import" || b.declarationAt(i, false)
+			},
+			func(_ *importNode, strict error, next int) bool { return !refusedBeyond(strict, next) })
 		if err != nil {
 			b.failed(plex, err, diag.Error, "in an import declaration", func(past int, _ bool) bool {
 				return b.skip(plex, past, b.fileResume(true))
 			})
+			if imp != nil {
+				b.addImport(imp, true)
+			}
 			continue
 		}
-		b.addImport(imp)
+		b.addImport(imp, false)
 	}
 }
 
-func (b *builder) addImport(imp *importNode) {
+// addImport adds imp. aliasRefused reports that its "as" clause did not parse,
+// which leaves imp, as the lenient parse built it, with no alias.
+func (b *builder) addImport(imp *importNode, aliasRefused bool) {
 	path, err := b.unquoteAt(&imp.Path, "invalid import path")
 	n := &Import{
-		Path:        path,
-		PathRefused: err != nil,
-		PathRaw:     imp.Path.Raw,
-		PathSpan:    b.spanOf(imp.Path.Pos, imp.Path.EndPos),
-		Span:        b.spanOf(imp.Pos, imp.EndPos),
+		Path:         path,
+		PathRefused:  err != nil,
+		PathRaw:      imp.Path.Raw,
+		PathSpan:     b.spanOf(imp.Path.Pos, imp.Path.EndPos),
+		Span:         b.spanOf(imp.Pos, imp.EndPos),
+		AliasRefused: aliasRefused,
 	}
 	if imp.Alias != nil {
 		n.HasAlias = true
@@ -703,7 +718,9 @@ func tryParse[G any](p *participle.Parser[G], plex *lexer.PeekingLexer) (*G, err
 // again with no trailing token allowed, which fails with the deepest error any
 // alternative reached, and keep decides from that error and the next token's
 // offset whether the construct stands. A construct that does not stand returns
-// that error, with the lexer at the construct's first token.
+// that error, with the lexer at the construct's first token, and the value the
+// first parse built, or nil when that parse failed: a caller may keep what the
+// construct declares without the optional part it dropped.
 //
 // The second parse fails whenever ends refused the next token, because ends
 // admits the end of input and participle refuses any other trailing token.
@@ -722,7 +739,7 @@ func tryWhole[G any](p *participle.Parser[G], plex *lexer.PeekingLexer, ends fun
 		return v, nil
 	}
 	plex.LoadCheckpoint(cp)
-	return nil, strict //nolint:wrapcheck // the caller inspects participle's error type to place the diagnostic
+	return v, strict //nolint:wrapcheck // the caller inspects participle's error type to place the diagnostic
 }
 
 // refusedBeyond reports whether strict, the error of a construct parsed with no
@@ -753,19 +770,28 @@ type resume struct {
 // belongs to the construct that failed and resumes nothing. Every "(" or "["
 // that closes is stepped over whole, as part of the construct it stands in,
 // and so is every brace-delimited body. A group that never closes ends at the
-// next brace, as [builder.matchGroups] pairs them.
+// next brace, as [builder.matchGroups] pairs them. A run of "abstract" and
+// "part" that begins a declaration where r would stop, and that skip passes
+// without stopping at its first modifier, is no resume point up to the
+// declaration's name: that modifier began the declaration. A run that begins
+// none, such as one before a property named type, takes nothing from r.
 func (b *builder) skip(plex *lexer.PeekingLexer, past int, r resume) (inside bool) {
 	tok := b.ps.tok
 	i := b.tokenAt(plex.Peek().Pos.Offset)
-	depth, consumed, unclosed := 0, 0, 0
+	depth, consumed, unclosed, run := 0, 0, 0, -1
 	for ; !b.toks[i].EOF(); consumed++ {
 		t := &b.toks[i]
 		if r.closes && depth == 0 && t.Type == tok.rbrace {
 			break
 		}
-		if (consumed > 0 || !r.atLeastOne) && t.Pos.Offset >= past &&
+		if i > run && (consumed > 0 || !r.atLeastOne) && t.Pos.Offset >= past &&
 			r.at(i, depth, unclosed == 0 || b.startsLine(t.Pos.Offset)) {
 			break
+		}
+		if i > run && b.modifierAt(i) && r.at(i, depth, true) {
+			if name, ok := b.declarationHead(i); ok {
+				run = name
+			}
 		}
 		last := i
 		switch t.Type {
@@ -849,15 +875,11 @@ func (b *builder) memberAt(i int) bool {
 
 // declarationAt reports whether b.toks[i] begins a sequence only a declaration
 // begins: "type", after any run of "abstract" and "part", an upper-case name
-// that is no built-in type, then "{", "=" or "extends". The run begins at its
-// first modifier, so "abstract part type B {" is one declaration, which fails at
-// "part". In a type body, where "type" and "extends" are property names too,
-// "extends" counts only when a parent list and "{" follow it.
+// that is no built-in type, then "{", "=" or "extends". Every word of a run
+// begins one by this test; [builder.skip] keeps recovery from resuming inside a
+// run it passes. In a type body, where "type" and "extends" are property names
+// too, "extends" counts only when a parent list and "{" follow it.
 func (b *builder) declarationAt(i int, inBody bool) bool {
-	tok := b.ps.tok
-	if p := b.codeBefore(i); p >= 0 && b.toks[p].Type == tok.lcWord && isModifier(b.toks[p].Value) {
-		return false
-	}
 	name, ok := b.declarationHead(i)
 	if !ok {
 		return false
@@ -874,11 +896,17 @@ func (b *builder) declarationAt(i int, inBody bool) bool {
 
 // declarationHead returns the index of the name a declaration beginning at
 // b.toks[i] declares: the upper-case word after any run of "abstract" and
-// "part" and then "type", when it is no built-in type's name.
+// "part" and then "type", when it is no built-in type's name. A modifier on
+// the line of the "@", "@@" or "as" before it names that annotation or alias,
+// as the grammar reads it, and begins no declaration; one that begins a line
+// begins one, as a line's first token does wherever recovery stops.
 func (b *builder) declarationHead(i int) (int, bool) {
 	tok := b.ps.tok
-	for b.toks[i].Type == tok.lcWord && isModifier(b.toks[i].Value) {
-		i = b.code(i + 1)
+	if b.modifierAt(i) {
+		if b.namesTheClauseBefore(i) {
+			return 0, false
+		}
+		i = b.afterRun(i)
 	}
 	if b.toks[i].Type != tok.lcWord || b.toks[i].Value != "type" {
 		return 0, false
@@ -890,8 +918,44 @@ func (b *builder) declarationHead(i int) (int, bool) {
 	return name, true
 }
 
+func (b *builder) namesTheClauseBefore(i int) bool {
+	p := b.codeBefore(i)
+	if p < 0 || b.startsLine(b.toks[i].Pos.Offset) {
+		return false
+	}
+	switch b.toks[p].Value {
+	case "@", "@@", "as":
+		return true
+	}
+	return false
+}
+
 func isModifier(word string) bool {
 	return word == "abstract" || word == "part"
+}
+
+func (b *builder) modifierAt(i int) bool {
+	return b.toks[i].Type == b.ps.tok.lcWord && isModifier(b.toks[i].Value)
+}
+
+// afterRun returns the index of the first token the grammar sees after the run
+// of "abstract" and "part" that b.toks[i] stands in. Recovery asks at every
+// word of a run, so the ends are found once, in one pass over the source.
+func (b *builder) afterRun(i int) int {
+	if b.runEnds == nil {
+		b.runEnds = map[int]int{}
+		for k := len(b.toks) - 1; k >= 0; k-- {
+			if !b.modifierAt(k) {
+				continue
+			}
+			n := b.code(k + 1)
+			if end, ok := b.runEnds[n]; ok {
+				n = end
+			}
+			b.runEnds[k] = n
+		}
+	}
+	return b.runEnds[i]
 }
 
 // parentsThenBrace reports whether the "extends" at b.toks[k] is followed by a

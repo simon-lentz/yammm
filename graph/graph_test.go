@@ -844,7 +844,7 @@ func TestGraph_MultipleCompositions(t *testing.T) {
 //
 // These tests verify compliance with behavioral contracts.
 
-func TestContract6_InstanceTagForm(t *testing.T) {
+func TestGraph_InstanceTagForm(t *testing.T) {
 	// All public APIs use instance tag form
 	// Local types: unqualified (e.g., "Person")
 	// Imported types: alias-qualified (e.g., "c.Entity")
@@ -903,7 +903,7 @@ func TestContract6_InstanceTagForm(t *testing.T) {
 	}
 }
 
-func TestContract7_TypeIDIndexing(t *testing.T) {
+func TestGraph_TypeIDIndexing(t *testing.T) {
 	// TypeID-based indexing avoids collisions between same-named types
 	// Two imports with same type name should be kept separate
 	members := loadClosure(t, "main.yammm", map[string]string{
@@ -961,7 +961,7 @@ type Container {
 	}
 }
 
-func TestContract19_FailureSemantics(t *testing.T) {
+func TestGraph_FailureSemantics(t *testing.T) {
 	// Data issues → result with diagnostics; programmer errors → panic;
 	// context cancellation → Fatal diagnostic in result
 	s := testSchema(t)
