@@ -247,7 +247,10 @@ var (
 	// reserved keyword as its alias. A written reserved alias is E_SYNTAX.
 	E_INVALID_ALIAS = NewCode("E_INVALID_ALIAS")
 
-	// E_PATH_ESCAPE indicates an import path escapes the allowed directory.
+	// E_PATH_ESCAPE indicates an import path that leaves the module root, by its
+	// text or through a symbolic link that leads out, or that meets a symbolic
+	// link whose target is absolute, or more links than the root follows after
+	// one that leads out, which every root refuses.
 	E_PATH_ESCAPE = NewCode("E_PATH_ESCAPE")
 
 	// E_IMPORT_NOT_ALLOWED indicates imports are not allowed in this context.

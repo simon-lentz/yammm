@@ -250,7 +250,7 @@ func TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull(t *testing.T)
 	collector := diag.NewCollector(0)
 	var unfiltered []Constraint
 	for typ, label := range a.labels().LabeledTypes(s) {
-		unfiltered = append(unfiltered, a.constraintsForType(typ, label, collector)...)
+		unfiltered = append(unfiltered, a.constraintsForType(s, typ, label, collector)...)
 	}
 	if unfiltered == nil {
 		t.Fatal("no constraints emitted for basic.yammm")

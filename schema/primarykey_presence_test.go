@@ -58,7 +58,7 @@ func TestCompletion_PrimaryKeyInheritedCrossSchema(t *testing.T) {
 // keeps the presence check from firing when a concrete type's only supertype is an
 // unresolved cross-schema reference. The primary key may be inherited from the
 // parent the reference hides, so emitting E_NO_PRIMARY_KEY here would be a false
-// positive: hasUnresolvedSupertype skips the type.
+// positive: chainIncomplete skips the type.
 func TestCompletion_PrimaryKeyDeferredCrossSchemaSupertype_NotFlagged(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "main",

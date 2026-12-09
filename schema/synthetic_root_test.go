@@ -559,10 +559,6 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 		{"module-style, climbing by text", "main.yammm", "a/../../dep", "../dep.yammm"},
 		{"from an importer above the root", "../x/main.yammm", "./dep", "../x/dep.yammm"},
 		{"absolute", "main.yammm", "/dep", "dep.yammm"},
-		{"a drive", "main.yammm", "C:/dep", "dep.yammm"},
-		{"a drive once cleaned", "main.yammm", "./C:/dep", "dep.yammm"},
-		{"a drive once in NFC", "main.yammm", "\u212a:/dep", "dep.yammm"},
-		{"absolute, holding a control character", "main.yammm", "/dep\x7f", "dep.yammm"},
 		{"absolute, holding a format character", "main.yammm", "/de\u200bp", "dep.yammm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -579,6 +575,34 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 			for issue := range res.Issues() {
 				if issue.Span().Start.Line != 3 || !strings.Contains(issue.Message(), "escapes the synthetic root") {
 					t.Errorf("%q at line %d, want the synthetic root's escape at the declaration, line 3", issue.Message(), issue.Span().Start.Line)
+				}
+			}
+		})
+	}
+}
+
+// TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText holds an import
+// spelling a drive to the import-path rule: a colon is refused in an import
+// path on every host, so the path is E_IMPORT_RESOLVE on its text before any
+// root judges where it leads.
+func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, imp := range []string{"C:/dep", "./C:/dep", "\u212a:/dep"} {
+		t.Run(imp, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"dep.yammm": dep, "main.yammm": main}, "main.yammm",
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			if !s.IsZero() {
+				t.Fatal("an import spelling a drive loaded")
+			}
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			for issue := range res.Issues() {
+				if issue.Span().Start.Line != 3 || !strings.Contains(issue.Message(), "which Windows refuses in a file name") {
+					t.Errorf("%q at line %d, want the character rule at the declaration, line 3", issue.Message(), issue.Span().Start.Line)
 				}
 			}
 		})

@@ -97,9 +97,9 @@ func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 }
 
 // The cycle check reads a type's local extends references alone: an imported
-// supertype of the same name is another type, a member's imported supertype is
-// no link of its cycle, and the load stops at a cycle, so a member that lacks a
-// key draws nothing more.
+// supertype of the same name is another type, and a member's imported supertype
+// is no link of its cycle. A member that declares no key draws nothing more: its
+// partner in the cycle may hold one.
 func TestLoad_AnInheritanceCycleReadsLocalExtendsAlone(t *testing.T) {
 	t.Parallel()
 	const lib = "schema \"lib\"\nabstract type B {\n    x String\n}\nabstract type X {\n    x String\n}\n"

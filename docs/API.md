@@ -103,14 +103,18 @@ Every load takes `schema.Option` values. A load refuses an option it does not ta
 
 The module root is the directory that module-style imports (`import "lib/dep"`)
 resolve against, and the boundary the import sandbox is opened at. `Load`
-resolves it over four tiers:
+resolves it over three tiers, and each names the root's origin in an import
+diagnostic's `module_root_origin` detail:
 
-| Tier | Source of the root | Where it applies |
-| ---- | ------------------ | ---------------- |
-| 1 | Explicit — `WithModuleRoot`, the `--module-root` flag, or the LSP's `ModuleRoot` config | everywhere |
-| 2 | Discovered — the nearest ancestor directory holding a `yammm.mod` marker | everywhere |
-| 3 | The editor workspace folder containing the file | the LSP only |
-| 4 | The entry schema's own directory | everywhere |
+| Tier | Source of the root | Origin |
+| ---- | ------------------ | ------ |
+| 1 | Explicit — `WithModuleRoot`, the `--module-root` flag, or the language server's `ModuleRoot` config | `explicit` |
+| 2 | Discovered — the nearest ancestor directory holding a `yammm.mod` marker | `discovered` |
+| 3 | The entry schema's own directory | `default` |
+
+An editor's workspace folder is no tier: with no marker above it, a document's
+module-style import resolves against the document's own directory, in the editor
+as on the command line.
 
 Discovery is additive: with no marker anywhere above the entry file, behaviour
 is exactly what it was before — the entry schema's own directory.
@@ -161,7 +165,8 @@ the five origin values `explicit`, `discovered`, `synthetic`, `default` and
 `none`, and states the same provenance in its message for the text renderer.
 
 **A failed import read is classed by its cause.** An import path that names nothing —
-no file, or an element the path needs as a directory that is not one — draws
+no file, a name longer than the host allows, or an element the path needs as a
+directory that is not one — draws
 `E_IMPORT_RESOLVE`, the schema's to correct. A file the filesystem refuses to
 read, such as a directory or a file the process may not read, draws a Fatal
 `E_LOAD_IO_FAILURE` at the declaration, as the entry's failed read does, and
@@ -199,7 +204,9 @@ on every machine. The root also stands in for the module root, so module-style
 imports resolve under it. The root names every identity the load mints, so the
 given sources are every source the load reads: an import they do not hold fails
 as not among them, an import whose key is absolute once cleaned and in NFC or
-climbs above the root is `E_PATH_ESCAPE` whether or not they hold it, and the load reads no disk, whether or not `WithSourcesOnly`
+climbs above the root is `E_PATH_ESCAPE` whether or not they hold it, unless
+the import-path rule refuses its text first (`E_IMPORT_RESOLVE`, as for the `:`
+of a drive), and the load reads no disk, whether or not `WithSourcesOnly`
 is passed.
 
 The option refuses rather than degrades. Each of these is an error:
@@ -218,9 +225,11 @@ The option refuses rather than degrades. Each of these is an error:
 A relative import (`"./x"`, `"../x"`) resolves against the importing source's
 key, as text: `"../dep"` from `a/b/main.yammm` is `a/dep.yammm`. The root bounds
 an import: one whose key is absolute once cleaned
-and in NFC, such as `"/dep"`, `"./C:/dep"` or a drive spelled with U+212A KELVIN
-SIGN, or climbs above the root, such as `"../dep"` from `main.yammm`, is
-`E_PATH_ESCAPE` whatever the sources hold, while a source key may climb above it. `gogen.Marshal` keys each source
+and in NFC, such as `"/dep"`, or climbs above the root, such as `"../dep"` from
+`main.yammm`, is `E_PATH_ESCAPE` whatever the sources hold, while a source key
+may climb above it. An import path is first held to the rule SPEC's File
+Extension and Conventions states on every host, so a drive spelling such as
+`"C:/dep"` holds a colon and is `E_IMPORT_RESOLVE` on its text. `gogen.Marshal` keys each source
 it embeds through an import by the loader's own rule, so the re-load asks for
 the key it wrote; the entry and a source nothing imports key from their
 identities. One key rule serves both: it returns a key cleaned and in NFC, or
@@ -284,8 +293,10 @@ closure — each exactly once:
   imports of one missing file each draw `E_IMPORT_RESOLVE`, and two of one
   unreadable file each draw its Fatal `E_LOAD_IO_FAILURE`, unless the later
   declares an alias already bound, which the next rule judges. Every reference
-  through the alias of a failed import is skipped silently. A qualifier that names no
-  declared import at all remains a genuine `E_UNKNOWN_TYPE`.
+  through the alias of a failed import is skipped silently, and so is one through
+  the alias a path the import-path rule refuses would derive, when that path names
+  a file and no declaration holds the alias. A qualifier that names no declared import at all remains a
+  genuine `E_UNKNOWN_TYPE`.
 - **An alias binds once (keep-first).** The first declaration of an alias
   wins at every layer; a later declaration of the same alias is reported
   with `E_DUPLICATE_IMPORT` and stays inert — not loaded, not resolved,
@@ -1502,7 +1513,7 @@ One document per invocation, covering the entry schema plus its whole import clo
 
 - **Title + schema doc** — `# Schema <Name>`, then the schema's doc-comment as its author wrote it, its raw HTML escaped to text.
 - **Class diagram** — a `## Class Diagram` heading, then one Mermaid `classDiagram` fence over the entire closure. Classes carry each type's **own** members as `name KindLabel` pairs (named DataTypes show their name; constraint detail stays out of the diagram) — `WithClassMembers(false)` drops the member lines and keeps the classes, stereotypes and edges; an abstract type carries `<<Abstract>>` and a part type that is not abstract `<<Part>>`; edges are `Parent <|-- Child` for inheritance and DSL-labeled `Owner --> Target : NAME (mult)` / `Owner *-- Child : NAME (mult)` for each type's own associations and compositions — inherited structure is conveyed by the inheritance edges, not redrawn. A class id is the display sanitized to ASCII letters, digits and underscores, with every `direction` in it written `direc_tion` — Mermaid reads a line ending in `direction` before a line starting with a direction keyword as one direction statement — and two displays that sanitize to one id stay two classes, the later suffixed `_2`, `_3`, …. A class whose id differs from its display emits the form `class common_Region["common.Region"]`; Mermaid namespaces are deliberately not used (some Markdown renderers do not support them in class diagrams). **The labelled form needs Mermaid 10.1.0 or later**, the oldest release the `mermaid` test below runs; Mermaid 9 fails it with a lexical error. An imported type is always labelled, and an entry-schema type only when its id differs from its name, so an import-free schema in which no id differs renders on Mermaid 9. When the emitter has written a labelled class it says so in the document: one sentence under the `## Class Diagram` heading, before the fence — *This diagram uses Mermaid's labelled class form and needs Mermaid 10.1.0 or later.* A document with no labelled class carries no such sentence. The generator writes a diagram of any length and splits none. Mermaid's default `maxTextSize` is 50,000 characters, and Mermaid shows its size message in place of a longer diagram; `WithClassMembers(false)` shortens the text.
-- **Type sections** — a `## Types` heading, then one `### <TypeName>` per type in declaration order: a badge line (`*Abstract type*` / `*Part type*` / `Extends: [Parent](#parent)`), the doc-comment, then a **flattened property table** (Property | Type | Modifiers | Description) over the full inheritance chain — the Type column renders each constraint's DSL form (`String[1, 100]`, `List<FipsCode>`), and inherited rows carry `from <Owner>` in Modifiers. Associations and compositions follow as DSL-notation bullets with linked targets, an inherited relation carrying the same provenance as a ` — from <Owner>` marker; a relation's doc-comment nests as an indented block under its bullet, and its edge properties as a sub-table. A bullet is `-` and three spaces, so what nests under it starts at column 4, a tab stop, and a doc comment there reads as it does at column 0, a tab in it included.
+- **Type sections** — a `## Types` heading, then one `### <TypeName>` per type in declaration order: a badge line (`*Abstract type*` / `*Part type*` / `Extends: [Parent](#parent)`), the doc-comment, then a **flattened property table** (Property | Type | Modifiers | Description) over the full inheritance chain — the Type column renders each constraint's DSL form (`String[1, 100]`, `List<FipsCode>`), each string in it a literal the loader reads back as its value, with a character that does not print written as an escape, and inherited rows carry `from <Owner>` in Modifiers. Associations and compositions follow as DSL-notation bullets with linked targets, an inherited relation carrying the same provenance as a ` — from <Owner>` marker; a relation's doc-comment nests as an indented block under its bullet, and its edge properties as a sub-table. A bullet is `-` and three spaces, so what nests under it starts at column 4, a tab stop, and a doc comment there reads as it does at column 0, a tab in it included.
 - **Invariants** — the failure message as a bullet, written as a quoted Go string literal and escaped for Markdown (an inherited invariant carrying the ` — from <Owner>` marker), the doc-comment beneath, then the declaration source in a `yammm` fence extracted via the invariant's span, laid out as written: each continuation line loses as much of the white space up to the declaration's column as it starts with, and keeps the rest, and a CR LF or a lone CR is a line end. The span starts at the `!`, so the doc comment, which renders separately, is not in the fence.
 - **Data Types** — a Name | Definition | Description table for each schema that declares a data type.
 - **Imported schemas** — one `## Schema <Name> (imported as <alias>)` section per import in closure order (transitive imports, which have no entry alias, head as plain `## Schema <Name>`), the schema's doc-comment beneath the heading when it has one, then its type sections and data types.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1089,16 +1090,174 @@ func TestLoad_SymlinkEscape(t *testing.T) {
 	assert.True(t, s.IsZero())
 	require.Error(t, diagtest.Err(result))
 
-	// Should fail due to symlink escape - os.Root blocks symlink escapes
-	found := false
-	for _, issue := range slices.Collect(result.Issues()) {
-		// os.Root may report "escapes" or "not found" depending on OS behavior
-		if strings.Contains(issue.Message(), "escapes") || strings.Contains(issue.Message(), "not found") {
-			found = true
-			break
+	requireLinkRefusal(t, result, "./link")
+}
+
+// linkRefusal is the reason E_PATH_ESCAPE names for an import whose text stays
+// under the root and that a symbolic link with an absolute target refuses.
+const linkRefusal = "a symbolic link on the path is absolute"
+
+// requireLinkRefusal holds result to one E_PATH_ESCAPE for importPath naming
+// the absolute-link rule, with no wider root offered: no wider root takes the
+// link.
+func requireLinkRefusal(t *testing.T, result diag.Result, importPath string) {
+	t.Helper()
+	requireOneEscape(t, result, importPath, linkRefusal, false)
+}
+
+// requireOneEscape holds result to one E_PATH_ESCAPE for importPath naming
+// reason, offering a wider root exactly when widen holds.
+func requireOneEscape(t *testing.T, result diag.Result, importPath, reason string, widen bool) {
+	t.Helper()
+	var got []string
+	found := 0
+	for issue := range result.Issues() {
+		got = append(got, issue.Code().String()+": "+issue.Message())
+		if issue.Code() == diag.E_PATH_ESCAPE && strings.Contains(issue.Message(), strconv.Quote(importPath)+" is refused: "+reason+";") &&
+			strings.Contains(issue.Message(), "would widen") == widen {
+			found++
 		}
 	}
-	assert.True(t, found, "Expected symlink escape to be blocked, got: %v", result)
+	if found != 1 || len(got) != 1 {
+		t.Errorf("want one E_PATH_ESCAPE for %q naming %q, widening %v; got %q", importPath, reason, widen, got)
+	}
+}
+
+// TestLoad_ALinkIsRefusedByWhereItsTargetLies holds the two link refusals
+// apart. A relative link that leads out of a defaulted root is followed by a
+// root that holds its target, so its message offers one; a relative link that
+// reaches a link with an absolute target is refused under every root, so its
+// message offers none.
+func TestLoad_ALinkIsRefusedByWhereItsTargetLies(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "root")
+	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "outside"), 0o750))
+	require.NoError(t, os.MkdirAll(root, 0o750))
+	dep := filepath.Join(tmp, "outside", "dep.yammm")
+	require.NoError(t, os.WriteFile(dep, []byte(`schema "dep"`), 0o600))
+	if err := os.Symlink(filepath.Join("..", "outside", "dep.yammm"), filepath.Join(root, "out.yammm")); err != nil {
+		t.Skip("symlinks not supported: " + err.Error())
+	}
+	require.NoError(t, os.Symlink(dep, filepath.Join(root, "abs.yammm")))
+	require.NoError(t, os.Symlink("abs.yammm", filepath.Join(root, "chain.yammm")))
+
+	outward := "a symbolic link on the path leads outside the module root"
+	tests := []struct {
+		importPath, reason string
+		widen              bool
+	}{
+		{"./out", outward, true},
+		{"./chain", linkRefusal, false},
+		{"./abs", linkRefusal, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.importPath, func(t *testing.T) {
+			entry := filepath.Join(root, "main.yammm")
+			require.NoError(t, os.WriteFile(entry, []byte(`schema "main" import "`+tt.importPath+`"`), 0o600))
+			_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+			})
+			requireOneEscape(t, result, tt.importPath, tt.reason, tt.widen)
+		})
+	}
+
+	wide := filepath.Join(root, "main.yammm")
+	require.NoError(t, os.WriteFile(wide, []byte(`schema "main" import "./out"`), 0o600))
+	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), wide, schema.WithModuleRoot(tmp), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(result), "the wider root the message offers takes the outward link")
+}
+
+// TestLoad_ALinkIsJudgedOnTheWalkTheRootTakes holds the link refusal to the
+// directories os.Root reaches: a ".." in a link's target leaves the directory a
+// link on the way led to, not the one the import's text names. The walk goes on
+// past the root, so an outward link that reaches an absolute one is refused as
+// absolute, with no wider root offered, since the wider root refuses it too.
+func TestLoad_ALinkIsJudgedOnTheWalkTheRootTakes(t *testing.T) {
+	tmp := t.TempDir()
+	dep := filepath.Join(tmp, "outside", "dep.yammm")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dep), 0o750))
+	require.NoError(t, os.WriteFile(dep, []byte(`schema "dep"`), 0o600))
+	link := func(target, name string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o750))
+		if err := os.Symlink(target, name); err != nil {
+			t.Skip("symlinks not supported: " + err.Error())
+		}
+	}
+	// In each root d leads to s/t, and s/t/l.yammm to ../q.yammm, which the
+	// walk reads as s/q.yammm and the import's text as q.yammm.
+	walked := func(name string) string {
+		root := filepath.Join(tmp, name)
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "s", "t"), 0o750))
+		link(filepath.Join("s", "t"), filepath.Join(root, "d"))
+		link(filepath.Join("..", "q.yammm"), filepath.Join(root, "s", "t", "l.yammm"))
+		return root
+	}
+	absolute := walked("absolute")
+	link(dep, filepath.Join(absolute, "s", "q.yammm"))
+	link(filepath.Join("..", "outside", "dep.yammm"), filepath.Join(absolute, "q.yammm"))
+	outward := walked("outward")
+	link(filepath.Join("..", "..", "outside", "dep.yammm"), filepath.Join(outward, "s", "q.yammm"))
+	link(dep, filepath.Join(outward, "q.yammm"))
+	beyond := filepath.Join(tmp, "w", "r")
+	link(filepath.Join("..", "o", "x.yammm"), filepath.Join(beyond, "l.yammm"))
+	link(dep, filepath.Join(tmp, "w", "o", "x.yammm"))
+
+	load := func(t *testing.T, root, importPath string, opts ...schema.Option) diag.Result {
+		t.Helper()
+		entry := filepath.Join(root, "main.yammm")
+		require.NoError(t, os.WriteFile(entry, []byte(`schema "main" import "`+importPath+`"`), 0o600))
+		_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), entry, append(opts, schema.WithWarnings(warn))...)
+		})
+		return result
+	}
+	t.Run("an absolute link the walk reaches", func(t *testing.T) {
+		requireOneEscape(t, load(t, absolute, "./d/l"), "./d/l", linkRefusal, false)
+	})
+	t.Run("an outward link the walk reaches", func(t *testing.T) {
+		requireOneEscape(t, load(t, outward, "./d/l"), "./d/l", "a symbolic link on the path leads outside the module root", true)
+		require.NoError(t, diagtest.Err(load(t, outward, "./d/l", schema.WithModuleRoot(tmp))), "the wider root the message offers takes the walk")
+	})
+	t.Run("an absolute link beyond an outward one", func(t *testing.T) {
+		requireOneEscape(t, load(t, beyond, "./l"), "./l", linkRefusal, false)
+	})
+	// The root opens l/../x cleaned, as x, so the walk never meets l.
+	cleaned := filepath.Join(tmp, "cleaned")
+	link(filepath.Join("..", "elsewhere"), filepath.Join(cleaned, "l"))
+	link(dep, filepath.Join(cleaned, "x.yammm"))
+	t.Run("a path the root opens cleaned", func(t *testing.T) {
+		requireOneEscape(t, load(t, cleaned, "l/../x"), "l/../x", linkRefusal, false)
+	})
+	// A chain of n links whose first leads out of its root: l.yammm to
+	// ../cN/h1.yammm, each hK.yammm to the next, the last to a file.
+	chain := func(n int) string {
+		root := filepath.Join(tmp, "chain"+strconv.Itoa(n))
+		hops := filepath.Join(tmp, "c"+strconv.Itoa(n))
+		require.NoError(t, os.MkdirAll(hops, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(hops, "real.yammm"), []byte(`schema "dep"`), 0o600))
+		link(filepath.Join("..", "c"+strconv.Itoa(n), "h1.yammm"), filepath.Join(root, "l.yammm"))
+		for k := 1; k < n; k++ {
+			next := "h" + strconv.Itoa(k+1) + ".yammm"
+			if k == n-1 {
+				next = "real.yammm"
+			}
+			link(next, filepath.Join(hops, "h"+strconv.Itoa(k)+".yammm"))
+		}
+		return root
+	}
+	t.Run("an outward chain as long as a root follows", func(t *testing.T) {
+		root := chain(8)
+		requireOneEscape(t, load(t, root, "./l"), "./l", "a symbolic link on the path leads outside the module root", true)
+		require.NoError(t, diagtest.Err(load(t, root, "./l", schema.WithModuleRoot(tmp))), "the wider root the message offers takes the chain")
+	})
+	t.Run("an outward chain longer than a root follows", func(t *testing.T) {
+		root := chain(9)
+		requireOneEscape(t, load(t, root, "./l"), "./l", "the path meets more than 8 symbolic links, the most a module root follows", false)
+		require.Error(t, diagtest.Err(load(t, root, "./l", schema.WithModuleRoot(tmp))), "no root takes a chain past os.Root's link limit")
+	})
 }
 
 // TestLoad_BoundaryPath_AtRoot verifies that imports at the exact module root
@@ -1135,11 +1294,12 @@ func TestLoad_BoundaryPath_AtRoot(t *testing.T) {
 	assert.Len(t, allProps, 2) // id from Base + name from User
 }
 
-// TestLoad_SymlinkWithinModuleRoot_Blocked verifies that os.Root blocks symlinks
-// even when they point to files within the module root. This is a security feature:
-// os.Root does not follow symlinks to prevent potential path escape attacks.
-// An entry file given to Load is resolved before the root opens, so a symlinked
-// entry still loads (TestLoad_SymlinkCanonicalization).
+// TestLoad_SymlinkWithinModuleRoot_Blocked holds an absolute link to a file
+// under the root to the link rule: os.Root refuses a symbolic link with an
+// absolute target wherever it points, so the import draws the link message, and
+// the default root offers no wider root, which would refuse it too. An entry
+// file given to Load is resolved before the root opens, so a symlinked entry
+// still loads (TestLoad_SymlinkCanonicalization).
 func TestLoad_SymlinkWithinModuleRoot_Blocked(t *testing.T) {
 	tmpDir := t.TempDir()
 	subdir := filepath.Join(tmpDir, "subdir")
@@ -1165,19 +1325,56 @@ func TestLoad_SymlinkWithinModuleRoot_Blocked(t *testing.T) {
 		return schema.Load(ctx, mainPath, schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn))
 	})
 
-	// os.Root blocks ALL symlinks, even internal ones - this is security-correct
-	assert.True(t, s.IsZero(), "symlink imports should be blocked by os.Root")
-	require.Error(t, diagtest.Err(result))
+	assert.True(t, s.IsZero(), "an absolute link loaded")
+	requireLinkRefusal(t, result, "./linked")
 
-	// Verify the error mentions escape (os.Root treats symlinks as escapes)
-	found := false
-	for _, issue := range slices.Collect(result.Issues()) {
-		if strings.Contains(issue.Message(), "escapes") {
-			found = true
-			break
-		}
+	defaulted, defaultResult := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(ctx, mainPath, schema.WithWarnings(warn))
+	})
+	assert.True(t, defaulted.IsZero(), "an absolute link loaded under the default root")
+	requireLinkRefusal(t, defaultResult, "./linked")
+}
+
+// TestLoad_ARelativeLinkInsideTheRootLoads holds the other half of os.Root's
+// rule: a relative link whose target stays under the root is followed.
+func TestLoad_ARelativeLinkInsideTheRootLoads(t *testing.T) {
+	tmpDir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "subdir"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "subdir", "target.yammm"),
+		[]byte("schema \"target\"\n\ntype Base {\n\tid String primary\n}\n"), 0o600))
+	if err := os.Symlink(filepath.Join("subdir", "target.yammm"), filepath.Join(tmpDir, "linked.yammm")); err != nil {
+		t.Skip("symlinks not supported: " + err.Error())
 	}
-	assert.True(t, found, "os.Root should report symlink as path escape: %v", result)
+	mainPath := filepath.Join(tmpDir, "main.yammm")
+	require.NoError(t, os.WriteFile(mainPath,
+		[]byte("schema \"main\"\n\nimport \"./linked\" as t\n\ntype User extends t.Base {\n\tname String\n}\n"), 0o600))
+
+	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), mainPath, schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn))
+	})
+	require.False(t, s.IsZero(), "a relative link under the root was refused: %v", result)
+}
+
+// TestLoad_ARelativeLinkThatClimbsOutIsALinkRefusal holds a relative link
+// whose target leaves the root to the outward-link rule: the import's text
+// stays under the root, so the link is what os.Root refuses, and a root given
+// explicitly offers no other.
+func TestLoad_ARelativeLinkThatClimbsOutIsALinkRefusal(t *testing.T) {
+	tmpDir := t.TempDir()
+	root := filepath.Join(tmpDir, "project")
+	require.NoError(t, os.Mkdir(root, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "secret.yammm"), []byte("schema \"secret\"\n"), 0o600))
+	if err := os.Symlink(filepath.Join("..", "secret.yammm"), filepath.Join(root, "link.yammm")); err != nil {
+		t.Skip("symlinks not supported: " + err.Error())
+	}
+	mainPath := filepath.Join(root, "main.yammm")
+	require.NoError(t, os.WriteFile(mainPath, []byte("schema \"main\"\n\nimport \"./link\" as l\n"), 0o600))
+
+	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), mainPath, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+	})
+	assert.True(t, s.IsZero(), "a link out of the root loaded")
+	requireOneEscape(t, result, "./link", "a symbolic link on the path leads outside the module root", false)
 }
 
 // TestLoad_DotDotInMiddleOfPath verifies that ".." components in the middle

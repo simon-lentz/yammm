@@ -1,13 +1,10 @@
 package workspace
 
 import (
-	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -142,53 +139,6 @@ func TestOpenDocument_ARefusedPathsMessageIsTheResolvers(t *testing.T) {
 	}
 }
 
-// A workspace folder the resolver refuses is logged with the resolver's own error.
-func TestAddRoot_ARefusedFoldersErrorIsTheResolvers(t *testing.T) {
-	t.Parallel()
-	regular := filepath.Join(t.TempDir(), "regular")
-	if err := os.WriteFile(regular, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	folder := filepath.Join(regular, "folder")
-	_, _, want := location.ResolveSourcePath(folder)
-	if want == nil {
-		t.Fatalf("the resolver must refuse %s", folder)
-	}
-
-	logs := &recordingHandler{}
-	ws := newTestWorkspace(t, slog.New(logs), Config{})
-	ws.AddRoot(lsputil.PathToURI(folder))
-
-	got := logs.errors()
-	if len(got) != 1 || got[0] != want.Error() {
-		t.Errorf("logged the errors %q, want the resolver's %q", got, want.Error())
-	}
-}
-
-// A workspace folder the resolver refuses at its removal is logged with the
-// resolver's own error.
-func TestRemoveRoot_ARefusedFoldersErrorIsTheResolvers(t *testing.T) {
-	t.Parallel()
-	regular := filepath.Join(t.TempDir(), "regular")
-	if err := os.WriteFile(regular, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	folder := filepath.Join(regular, "folder")
-	_, _, want := location.ResolveSourcePath(folder)
-	if want == nil {
-		t.Fatalf("the resolver must refuse %s", folder)
-	}
-
-	logs := &recordingHandler{}
-	ws := newTestWorkspace(t, slog.New(logs), Config{})
-	ws.RemoveRoot(lsputil.PathToURI(folder))
-
-	got := logs.errors()
-	if len(got) != 1 || got[0] != want.Error() {
-		t.Errorf("logged the errors %q, want the resolver's %q", got, want.Error())
-	}
-}
-
 // A root the workspace discovers is opened at the first import that needs it,
 // so a document in a directory that does not exist yet, which imports nothing,
 // loads; only a configured root is opened at the start.
@@ -263,39 +213,6 @@ func TestOpenDocument_AnUnopenedImportOnAShareIsNamedByItsServer(t *testing.T) {
 	if !strings.HasPrefix(dep, "file://localhost/") {
 		t.Errorf("the import's diagnostics went out under %q, want a URI with the server as its authority; published %v", dep, collector.URIs())
 	}
-}
-
-// recordingHandler keeps the error attribute of every record logged at Warn
-// or above.
-type recordingHandler struct {
-	mu   sync.Mutex
-	errs []string
-}
-
-func (h *recordingHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-func (h *recordingHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Level < slog.LevelWarn {
-		return nil
-	}
-	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == "error" {
-			h.mu.Lock()
-			h.errs = append(h.errs, a.Value.String())
-			h.mu.Unlock()
-		}
-		return true
-	})
-	return nil
-}
-
-func (h *recordingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h *recordingHandler) WithGroup(string) slog.Handler      { return h }
-
-func (h *recordingHandler) errors() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]string(nil), h.errs...)
 }
 
 // An analysis that fails keeps the entry's dependencies, an Error or a Fatal

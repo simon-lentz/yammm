@@ -64,9 +64,6 @@ func (f *fakeDocManager) ChangeDocument(uri string, _ int, _ string) {
 
 func (f *fakeDocManager) CloseDocument(uri string)                  { f.closeCalls = append(f.closeCalls, uri) }
 func (f *fakeDocManager) FileChanged(_ string, _ protocol.UInteger) {}
-func (f *fakeDocManager) AddRoot(_ string)                          {}
-func (f *fakeDocManager) RemoveRoot(_ string)                       {}
-func (f *fakeDocManager) ReanalyzeOpenDocuments()                   {}
 
 // callHandler invokes a jrpc2.Handler with the given params and decodes the result.
 func callHandler(t *testing.T, h jrpc2.Handler, params any, result any) error {

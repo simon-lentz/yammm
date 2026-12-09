@@ -38,6 +38,10 @@ type importDecl struct {
 	// path with no value and no alias has none. It is what a message shows for
 	// a path that has no value.
 	PathRaw string
+	// RefusedAlias is the alias a path the import-path rule refuses would
+	// derive, with no alias written. It binds nothing, but a reference through
+	// it defers to the refusal, as one through a failed import does.
+	RefusedAlias string
 }
 
 // shownPath returns the path as a message shows it: the value quoted, or, for
@@ -63,8 +67,9 @@ func (d *importDecl) shownPath() string {
 }
 
 // unnamed reports that the declaration has no alias: its "as" clause did not
-// parse, or the source wrote none and its path has no value, names no file or
-// derives a reserved word. It is still an import declaration, which a context
+// parse, or the source wrote none and its path has no value, is one the
+// import-path rule refuses ([source.CheckImportPath]) or derives a reserved
+// word. It is still an import declaration, which a context
 // that takes no import refuses and counts, and a file its path names is loaded
 // and judged. Nothing can refer to it, so no alias rule applies to it.
 func (d *importDecl) unnamed() bool {

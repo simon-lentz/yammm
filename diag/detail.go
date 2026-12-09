@@ -77,7 +77,8 @@ const (
 
 	// DetailKeyAlias is the alias an import declares, absent for one that
 	// declares none: an as clause that does not parse, or no as clause and a
-	// path that names no file or derives a reserved word. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
+	// path that has no value, that the import-path rule refuses or that derives
+	// a reserved word. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
 	// E_UPSTREAM_FAIL, E_LOAD_SOURCE_TOO_LARGE and E_LOAD_IO_FAILURE raised at an
 	// import declaration, and with E_INTERNAL for an alias the load left
 	// unbound.
@@ -143,7 +144,8 @@ const (
 
 	// DetailKeyModuleRoot is the module root the load resolved module-style
 	// imports against, written as an identity — NFC and "/"-separated, the form
-	// every span source beside it takes — or a synthetic root as given, and empty
+	// every span source beside it takes — or a synthetic root in the form the
+	// load normalizes it to (scheme in lower case, NFC, cleaned), and empty
 	// when the load had none. Carried by every issue in the import-resolution
 	// family (E_IMPORT_RESOLVE, E_IMPORT_CYCLE, E_PATH_ESCAPE) and by
 	// E_LOAD_MODULE_ROOT_MALFORMED.

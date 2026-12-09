@@ -212,7 +212,9 @@ type staticMembers map[string]staticType
 // keyTypeOf is what an association to target evaluates to: the target's
 // single primary-key property as the scalar it is — every key kind renders
 // as a string — or a list of those for a composite key. An unresolved target
-// makes no claim. A target whose key shape is unsettled
+// and a target with no key make no claim: each fails the load with its own
+// issue (E_UNKNOWN_TYPE, E_NO_PRIMARY_KEY), so a member read through it draws
+// none. A target whose key shape is unsettled
 // ([completer.keyShapeUnsettled]) leaves sole and composite open, and the key
 // is still no instance.
 func (c *completer) keyTypeOf(target Type) staticType {
@@ -401,7 +403,7 @@ func (c *completer) checkOperand(op, what string, t staticType, owner Type, inv 
 		name = "indexing"
 	}
 	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-		"%s takes %s as %s, and it is not one in invariant %q on type %q", name, kind, what, inv.Name(), owner.Name())
+		"%s takes %s as %s, and it is not one in invariant %q on type %q", name, kind, what, inv.Name(), c.typeRef(owner))
 }
 
 // arithmeticType is the kind of number an arithmetic operator yields over two
@@ -494,7 +496,7 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 		if !c.isPattern(children[1]) && !c.hasNoValue(children[1]) {
 			c.typeAtPatternPosition(children[1], sc, owner, inv)
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%s takes a pattern literal as its right operand, and it is not one in invariant %q on type %q", op, inv.Name(), owner.Name())
+				"%s takes a pattern literal as its right operand, and it is not one in invariant %q on type %q", op, inv.Name(), c.typeRef(owner))
 		}
 		return boolType
 	}
@@ -509,7 +511,7 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 		// scalar or an instance — which it refuses — is refused here.
 		if r.kind == kindScalar || r.kind == kindInstance {
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"in takes a list as its right operand, and it is not one in invariant %q on type %q", inv.Name(), owner.Name())
+				"in takes a list as its right operand, and it is not one in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 		}
 		return boolType
 	}
@@ -541,11 +543,11 @@ func (c *completer) checkConstantDivision(op string, children []expr.Expression,
 			return
 		}
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"modulo by zero in invariant %q on type %q", inv.Name(), owner.Name())
+			"modulo by zero in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 	case "/":
 		if _, ok := c.integerLiteral(children[0]); ok {
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"integer division by zero in invariant %q on type %q", inv.Name(), owner.Name())
+				"integer division by zero in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 		}
 	}
 }
@@ -613,7 +615,7 @@ func (c *completer) isPattern(e expr.Expression) bool {
 func (c *completer) typePlus(l, r staticType, owner Type, inv Invariant) staticType {
 	refuse := func() staticType {
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"+ takes two numbers, two strings or two lists in invariant %q on type %q", inv.Name(), owner.Name())
+			"+ takes two numbers, two strings or two lists in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 		return unknownType
 	}
 	for _, t := range []staticType{l, r} {
@@ -657,16 +659,11 @@ func (c *completer) typePlus(l, r staticType, owner Type, inv Invariant) staticT
 // Own invariants only: an inherited invariant was checked when its declaring
 // type completed, and a subtype's members are a superset of its ancestor's.
 // This runs after completeTypes (inheritance merged) and
-// validateRelationTargets (relation targets resolved).
+// validateRelationTargets (relation targets resolved). A type whose merged view
+// is partial is checked too: only a member it lacks goes unjudged.
 func (c *completer) validateInvariantExpressions() {
 	for _, t := range c.schema.types {
 		if len(t.invariants) == 0 {
-			continue
-		}
-		// A type whose supertype chain has an unresolved link has an
-		// incomplete merged member set, so a reference to an inherited member
-		// would false-positive; the link's root cause is already reported.
-		if c.hasUnresolvedSupertype(t) {
 			continue
 		}
 		// self is a bound variable at evaluation, where PropertyScopeOf
@@ -699,7 +696,7 @@ func (c *completer) checkResult(result staticType, owner Type, inv Invariant) {
 		return
 	}
 	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-		"invariant %q on type %q evaluates to %s, and an invariant evaluates to a boolean", inv.Name(), owner.Name(), what)
+		"invariant %q on type %q evaluates to %s, and an invariant evaluates to a boolean", inv.Name(), c.typeRef(owner), what)
 }
 
 // typeExpr walks e, reports its defects, and returns what it evaluates to.
@@ -712,7 +709,7 @@ func (c *completer) typeExpr(e expr.Expression, sc *staticScope, owner Type, inv
 			// A pattern literal with no value has its own issue, the one break.
 			if _, noValue := c.noValue[ex]; !noValue && c.patternPosition == 0 {
 				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-					"a pattern literal stands only on the right of =~ or !~ and as the argument of Match in invariant %q on type %q", inv.Name(), owner.Name())
+					"a pattern literal stands only on the right of =~ or !~ and as the argument of Match in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 			}
 			return unknownType
 		}
@@ -796,7 +793,7 @@ func (c *completer) typeSExpr(sexpr expr.SExpr, sc *staticScope, owner Type, inv
 	}
 
 	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-		"unknown function %q in invariant %q on type %q", op, inv.Name(), owner.Name())
+		"unknown function %q in invariant %q on type %q", op, inv.Name(), c.typeRef(owner))
 	c.walkCallParts(children, sc, owner, inv)
 	return unknownType
 }
@@ -851,8 +848,8 @@ func (c *completer) typeStrayBody(params []string, body expr.Expression, sc *sta
 
 // typeProperty resolves a bare name: a member of the owner, else a lambda
 // variable named without its sigil, as the evaluator's scope resolves it. A
-// name neither declares is silent on a type that lost a member to a syntax
-// error, since the lost member may be the one it names.
+// name neither declares is silent on a type whose merged view may lack the
+// member ([completer.chainIncomplete]), since it may be the one it names.
 func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	// A variable of exactly this name shadows a same-named member, as the
@@ -863,11 +860,11 @@ func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
+	if c.relationMiscased(owner, owner, name, inv) || c.chainIncomplete(owner) {
 		return unknownType
 	}
 	c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
-		"unknown property %q in invariant %q on type %q", name, inv.Name(), owner.Name())
+		"unknown property %q in invariant %q on type %q", name, inv.Name(), c.typeRef(owner))
 	return unknownType
 }
 
@@ -881,7 +878,7 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 	}
 	c.invariantErrorf(inv, diag.E_INVALID_NAME,
 		"relation %s on type %q is read as %q in invariant %q on type %q: a relation is read by its declared name %s",
-		rel.Name(), c.typeRef(t), name, inv.Name(), owner.Name(), rel.Name())
+		rel.Name(), c.typeRef(t), name, inv.Name(), c.typeRef(owner), rel.Name())
 	return true
 }
 
@@ -889,7 +886,7 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 // numeric variable, in the evaluator's order. self is an ordinary bound
 // variable, so a parameter of that name shadows it by binding order alone. Any
 // other name names nothing the author declared, so it is refused here, save on
-// an owner that lost a member to a syntax error, as in [completer.typeProperty].
+// an owner whose merged view may lack the member, as in [completer.typeProperty].
 func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	name, _ := expr.StringLiteral(children[0])
 	if t, found := sc.lookupVar(name); found {
@@ -898,14 +895,14 @@ func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, ow
 	if t, found := c.membersOf(owner)[name]; found {
 		return t
 	}
-	if c.relationMiscased(owner, owner, name, inv) || c.lostAMember(owner) {
+	if c.relationMiscased(owner, owner, name, inv) || c.chainIncomplete(owner) {
 		return unknownType
 	}
 	if isNumericVar(name) {
 		return unknownType
 	}
 	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-		"undefined variable $%s in invariant %q on type %q", name, inv.Name(), owner.Name())
+		"undefined variable $%s in invariant %q on type %q", name, inv.Name(), c.typeRef(owner))
 	return unknownType
 }
 
@@ -934,15 +931,15 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 		case recv.viaAssociation:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 				"%q is read through an association in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
-				name, inv.Name(), owner.Name())
+				name, inv.Name(), c.typeRef(owner))
 		case recv.kind == kindList:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 				"%q is read from a list in invariant %q on type %q: index or pipe the list first",
-				name, inv.Name(), owner.Name())
+				name, inv.Name(), c.typeRef(owner))
 		default:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 				"%q is read from a value that has no members in invariant %q on type %q",
-				name, inv.Name(), owner.Name())
+				name, inv.Name(), c.typeRef(owner))
 		}
 	}
 	return unknownType
@@ -951,10 +948,10 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 // typeInstanceMember resolves name on every type the receiver may be: the
 // member is the join of what each declares, and an alternative that lacks it
 // is the unknown-property error, since the evaluator reads nil there on the
-// input that selects it. A type whose member set is incomplete, since its
-// supertype chain has an unresolved link or it lost a member to a syntax error,
-// is not judged for lacking name, and the member is then unknown; the root
-// cause is already reported. Every other type is judged.
+// input that selects it. A type whose member set may be incomplete
+// ([completer.chainIncomplete]) is not judged for lacking name, and the member
+// is then unknown; the root cause is already reported. Every other type is
+// judged.
 func (c *completer) typeInstanceMember(recv staticType, name string, owner Type, inv Invariant) staticType {
 	member := nilType
 	declared := make([]staticType, 0, len(recv.typs))
@@ -965,18 +962,18 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 			if c.relationMiscased(owner, ty, name, inv) {
 				return unknownType
 			}
-			if c.hasUnresolvedSupertype(ty) || c.lostAMember(ty) {
+			if c.chainIncomplete(ty) {
 				incomplete = true
 				continue
 			}
 			if len(recv.typs) == 1 {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q in invariant %q on type %q",
-					name, c.typeRef(ty), inv.Name(), owner.Name())
+					name, c.typeRef(ty), inv.Name(), c.typeRef(owner))
 			} else {
 				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q, one of the types the value may be (%s), in invariant %q on type %q",
-					name, c.typeRef(ty), c.typeNames(recv), inv.Name(), owner.Name())
+					name, c.typeRef(ty), c.typeNames(recv), inv.Name(), c.typeRef(owner))
 			}
 			return unknownType
 		}
@@ -988,7 +985,7 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 			if _, disjoint := join(a, b); disjoint {
 				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 					"the types the value may be (%s) declare %q with disjoint kinds in invariant %q on type %q",
-					c.typeNames(recv), name, inv.Name(), owner.Name())
+					c.typeNames(recv), name, inv.Name(), c.typeRef(owner))
 				return unknownType
 			}
 		}
@@ -1018,17 +1015,22 @@ func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, o
 			return stringType
 		case scalarNumber, scalarFloat, scalarBoolean:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%s cannot be indexed in invariant %q on type %q", recv.scalar, inv.Name(), owner.Name())
+				"%s cannot be indexed in invariant %q on type %q", recv.scalar, inv.Name(), c.typeRef(owner))
 			return unknownType
 		case scalarAny:
 		}
 		return scalarType
 	case kindInstance:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"type %q cannot be indexed in invariant %q on type %q", c.typeNames(recv), inv.Name(), owner.Name())
+		if len(recv.typs) == 1 {
+			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				"type %q cannot be indexed in invariant %q on type %q", c.typeRef(recv.typs[0]), inv.Name(), c.typeRef(owner))
+		} else {
+			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				"the types the value may be (%s) cannot be indexed in invariant %q on type %q", c.typeNames(recv), inv.Name(), c.typeRef(owner))
+		}
 	case kindNil:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"nil cannot be indexed in invariant %q on type %q", inv.Name(), owner.Name())
+			"nil cannot be indexed in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 	case kindUnknown:
 	}
 	return unknownType
@@ -1080,10 +1082,10 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 	switch {
 	case len(args) < spec.MinArgs:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s requires at least %d argument(s) in invariant %q on type %q", spec.Name, spec.MinArgs, inv.Name(), owner.Name())
+			"%s requires at least %d argument(s) in invariant %q on type %q", spec.Name, spec.MinArgs, inv.Name(), c.typeRef(owner))
 	case spec.MaxArgs >= 0 && len(args) > spec.MaxArgs:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s accepts at most %d argument(s) in invariant %q on type %q", spec.Name, spec.MaxArgs, inv.Name(), owner.Name())
+			"%s accepts at most %d argument(s) in invariant %q on type %q", spec.Name, spec.MaxArgs, inv.Name(), c.typeRef(owner))
 	default:
 		c.checkReceiver(spec, recv, len(args), owner, inv)
 		c.checkArgs(spec, args, argTypes, owner, inv)
@@ -1093,20 +1095,20 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 	switch {
 	case body != nil && !spec.AcceptBody:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s does not accept a lambda in invariant %q on type %q", spec.Name, inv.Name(), owner.Name())
+			"%s does not accept a lambda in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 		c.typeStrayBody(params, body, sc, owner, inv)
 		body = nil
 	case body == nil && spec.AcceptBody:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s requires a lambda in invariant %q on type %q", spec.Name, inv.Name(), owner.Name())
+			"%s requires a lambda in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 	case len(params) > spec.MaxParams:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s accepts at most %d lambda parameter(s) in invariant %q on type %q", spec.Name, spec.MaxParams, inv.Name(), owner.Name())
+			"%s accepts at most %d lambda parameter(s) in invariant %q on type %q", spec.Name, spec.MaxParams, inv.Name(), c.typeRef(owner))
 	case spec.Params == expr.BindAccumulatorElement && paramOr(params, 0, "0") == paramOr(params, 1, "1"):
 		// The evaluator binds the element over the accumulator of the same
 		// name, so the body would read the element for both.
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s binds $%s twice in invariant %q on type %q", spec.Name, paramOr(params, 0, "0"), inv.Name(), owner.Name())
+			"%s binds $%s twice in invariant %q on type %q", spec.Name, paramOr(params, 0, "0"), inv.Name(), c.typeRef(owner))
 	}
 
 	bodyType := unknownType
@@ -1132,7 +1134,7 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		bodyType = c.typeExpr(body, child, owner, inv)
 		if !admits(spec.Body, bodyType) {
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%s takes %s as its body, and it is not one in invariant %q on type %q", spec.Name, spec.Body, inv.Name(), owner.Name())
+				"%s takes %s as its body, and it is not one in invariant %q on type %q", spec.Name, spec.Body, inv.Name(), c.typeRef(owner))
 		}
 	}
 
@@ -1216,7 +1218,7 @@ func (c *completer) typeGuard(spec expr.BuiltinSpec, what string, alts []staticT
 		for _, b := range alts[i+1:] {
 			if _, disjoint := join(a, b); disjoint {
 				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-					"%s takes %s of its receiver's kind in invariant %q on type %q", spec.Name, what, inv.Name(), owner.Name())
+					"%s takes %s of its receiver's kind in invariant %q on type %q", spec.Name, what, inv.Name(), c.typeRef(owner))
 				return unknownType
 			}
 		}
@@ -1291,7 +1293,7 @@ func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, arg
 		}
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 			"%s takes %s as its argument, and argument %d is not one in invariant %q on type %q",
-			spec.Name, kind, i+1, inv.Name(), owner.Name())
+			spec.Name, kind, i+1, inv.Name(), c.typeRef(owner))
 	}
 }
 
@@ -1303,7 +1305,7 @@ func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, arg
 func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs int, owner Type, inv Invariant) {
 	refuse := func(what string) {
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-			"%s takes %s, and its receiver is not one in invariant %q on type %q", spec.Name, what, inv.Name(), owner.Name())
+			"%s takes %s, and its receiver is not one in invariant %q on type %q", spec.Name, what, inv.Name(), c.typeRef(owner))
 	}
 	isNil := recv.kind == kindNil
 	open := recv.kind == kindUnknown || isNil
@@ -1380,10 +1382,10 @@ func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs 
 			refuse("a list of values the total order ranks")
 		case nargs > 0 && recv.kind == kindInstance:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%s ranks its receiver against its argument, and an instance cannot be ordered in invariant %q on type %q", spec.Name, inv.Name(), owner.Name())
+				"%s ranks its receiver against its argument, and an instance cannot be ordered in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 		case nargs > 0 && isList:
 			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%s takes a scalar when it has an argument, and its receiver is a list in invariant %q on type %q", spec.Name, inv.Name(), owner.Name())
+				"%s takes a scalar when it has an argument, and its receiver is a list in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 		}
 	}
 }

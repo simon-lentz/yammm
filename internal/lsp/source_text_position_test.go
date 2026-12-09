@@ -72,8 +72,8 @@ type positionAnswers struct {
 	region     span // `Region`, after the two wide runes
 	city       span // `City`, on a later line
 
-	regionFault span // `id Missing primary`, line 0
-	cityFault   span // `id Absent primary`, line 1, after one wide rune
+	regionFault span // `Missing`, the unknown type's name, line 0
+	cityFault   span // `Absent`, line 1, after one wide rune
 }
 
 // answers holds the UTF-16 answers: é is one unit and 😀 is two.
@@ -82,8 +82,8 @@ var answers = positionAnswers{
 	schemaName:  span{0, 0, 12},
 	region:      span{0, 28, 34},
 	city:        span{3, 5, 9},
-	regionFault: span{0, 37, 55},
-	cityFault:   span{1, 21, 38},
+	regionFault: span{0, 40, 47},
+	cityFault:   span{1, 24, 30},
 }
 
 func symbolNamed(symbols []protocol.DocumentSymbol, name string) (protocol.DocumentSymbol, bool) {

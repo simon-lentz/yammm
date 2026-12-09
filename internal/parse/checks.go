@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -516,9 +517,11 @@ func escapeBreaksUTF8(written string, escaped []int) bool {
 }
 
 // Quote returns s as a double-quoted STRING literal that unquote reads back as
-// s. It escapes the quote, the backslash, and each byte the lexer or the source
-// rules refuse inside a literal: a line break, a NUL and a byte order mark. s
-// must be valid UTF-8, as every value unquote returns is.
+// s, holding only characters unicode.IsPrint accepts, as strconv.Quote writes
+// one. It escapes the quote and the backslash, writes a character with a named
+// escape by it, and writes any other character that does not print as \uXXXX,
+// or above U+FFFF as the \xXX bytes of its UTF-8. s must be valid UTF-8, as
+// every value unquote returns is.
 func Quote(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)
@@ -529,16 +532,29 @@ func Quote(s string) string {
 			b.WriteString(`\"`)
 		case '\\':
 			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
 		case '\n':
 			b.WriteString(`\n`)
+		case '\f':
+			b.WriteString(`\f`)
 		case '\r':
 			b.WriteString(`\r`)
 		case 0:
 			b.WriteString(`\0`)
-		case '\uFEFF':
-			b.WriteString(`\uFEFF`)
 		default:
-			b.WriteRune(r)
+			switch {
+			case unicode.IsPrint(r):
+				b.WriteRune(r)
+			case r <= 0xFFFF:
+				fmt.Fprintf(&b, `\u%04X`, r)
+			default:
+				for _, c := range []byte(string(r)) {
+					fmt.Fprintf(&b, `\x%02X`, c)
+				}
+			}
 		}
 	}
 	b.WriteByte('"')

@@ -108,7 +108,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_IMPORT_RESOLVE` | Import path could not be resolved |
 | `E_IMPORT_CYCLE` | Circular import dependency |
 | `E_INVALID_ALIAS` | An import with no `as` derives a reserved keyword from its path as its alias. An `as` alias the grammar refuses, a reserved keyword included, is `E_SYNTAX` |
-| `E_PATH_ESCAPE` | Import path escapes allowed directory |
+| `E_PATH_ESCAPE` | Import path leaves the module or synthetic root, or its walk meets a symbolic link that is absolute, or more than 8 links after one that leads out |
 | `E_IMPORT_NOT_ALLOWED` | Imports not permitted in this context |
 | `E_DUPLICATE_IMPORT` | One schema imported more than once, or two imports that share one alias |
 | `E_IMPORT_ALIAS_COLLISION` | Import alias collides with a local type or datatype name |

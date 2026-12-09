@@ -443,7 +443,7 @@ func (c EnumConstraint) Values() []string {
 func (c EnumConstraint) String() string {
 	quoted := make([]string, len(c.values))
 	for i, v := range c.values {
-		quoted[i] = fmt.Sprintf("%q", v)
+		quoted[i] = parse.Quote(v)
 	}
 	return fmt.Sprintf("Enum[%s]", strings.Join(quoted, ", "))
 }
@@ -517,7 +517,7 @@ func (c PatternConstraint) String() string {
 	if c.compiled == nil {
 		return "Pattern[]"
 	}
-	return fmt.Sprintf("Pattern[%q]", c.pattern)
+	return "Pattern[" + parse.Quote(c.pattern) + "]"
 }
 
 // equal reports whether other is a PatternConstraint with the same source

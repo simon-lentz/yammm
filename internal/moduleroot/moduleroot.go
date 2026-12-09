@@ -69,10 +69,29 @@ func (e *MalformedError) Error() string {
 	return fmt.Sprintf("malformed module root marker %s: %s", e.Path, e.Reason)
 }
 
+// Resolve returns the module root a load of the schema at entry takes and the
+// root's origin, one of diag's ModuleRoot values: configured when it is not
+// empty, [diag.ModuleRootExplicit]; else the nearest ancestor of entry's
+// directory holding a [Marker], [diag.ModuleRootDiscovered]; else that
+// directory, [diag.ModuleRootDefault]. An error is [Find]'s. The loader and the
+// language server both ask it, so one schema gets one root.
+func Resolve(configured, entry string) (root, origin string, err error) {
+	if configured != "" {
+		return configured, diag.ModuleRootExplicit, nil
+	}
+	dir := filepath.Dir(entry)
+	switch discovered, found, err := Find(dir); {
+	case err != nil:
+		return "", "", err
+	case found:
+		return discovered, diag.ModuleRootDiscovered, nil
+	}
+	return dir, diag.ModuleRootDefault, nil
+}
+
 // Find walks from dir, a directory, to the filesystem root looking for a
 // [Marker] file. It returns the canonical directory holding the nearest one and
-// true; "" and false when no ancestor holds one, so a caller can insert its own
-// tier before its default; and an error when the resolver refuses dir, when a
+// true; "" and false when no ancestor holds one; and an error when the resolver refuses dir, when a
 // marker exists but is malformed or cannot be read, and when a look for a
 // marker fails other than as absent.
 //

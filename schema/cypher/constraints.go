@@ -107,7 +107,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 
 	var constraints []Constraint
 	for t, label := range c.labels().LabeledTypes(s) {
-		constraints = append(constraints, c.constraintsForType(t, label, collector)...)
+		constraints = append(constraints, c.constraintsForType(s, t, label, collector)...)
 	}
 	for _, rel := range mapping.Relationships(s) {
 		constraints = append(constraints, c.relationshipConstraints(s, rel, collector)...)
@@ -144,7 +144,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 // primary key: sibling-scoped uniqueness is not a Neo4j constraint, so a
 // UNIQUE there would reject legal data. The declared key's NOT NULL and
 // TYPE constraints still emit through the ordinary walks below.
-func (c Config) constraintsForType(t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 
 	// 1. PRIMARY KEY constraints (UNIQUE or NODE KEY); the composed-key
@@ -169,7 +169,7 @@ func (c Config) constraintsForType(t schema.Type, label string, collector *diag.
 	//
 	// The list walk runs under either setting: it is the pass that judges a
 	// list's element, and the gate is on emission, never on that judgement.
-	constraints = append(constraints, c.listTypeConstraints(t, label, collector)...)
+	constraints = append(constraints, c.listTypeConstraints(s, t, label, collector)...)
 	if c.TypeConstraints != NoProperties {
 		constraints = append(constraints, c.scalarTypeConstraints(t, label)...)
 	}
@@ -389,8 +389,9 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 
 // listTypeConstraints generates IS :: LIST<T> constraints for List properties,
 // and refuses a list whose element Neo4j cannot hold under every setting, the
-// ones that emit no such constraint included.
-func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag.Collector) []Constraint {
+// ones that emit no such constraint included. The refusal names t as
+// [schema.TagForm] renders it for s.
+func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
@@ -411,9 +412,9 @@ func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag
 		elemType, err := mapping.ListElementType(lc.Element())
 		if err != nil {
 			issue := diag.NewIssue(diag.Error, E_NEO4J_UNSUPPORTED_TYPE,
-				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", propName, t.Name(), err)).
+				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", propName, schema.TagForm(s, t.ID()), err)).
 				WithDetail(diag.DetailKeyFormat, "neo4j").
-				WithDetail(diag.DetailKeyTypeName, t.Name()).
+				WithDetail(diag.DetailKeyTypeName, schema.TagForm(s, t.ID())).
 				WithDetail(diag.DetailKeyPropertyName, propName).
 				WithDetail(diag.DetailKeyDetail, err.Error()).
 				Build()

@@ -162,7 +162,9 @@ func TestRun_AClientThatNeverReadsCannotHoldTheProcess(t *testing.T) {
 }
 
 // A module root the loader refuses does not stop the server: it starts, and a
-// document opened under it is shown the loader's diagnostic.
+// document opened under it is shown the loader's diagnostic. A root that is not
+// on disk is refused though the document imports nothing: a root given
+// explicitly is opened before any source is read, as the command line opens it.
 func TestRun_ARefusedModuleRootIsADiagnosticOnEachDocument(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -176,7 +178,7 @@ func TestRun_ARefusedModuleRootIsADiagnosticOnEachDocument(t *testing.T) {
 		uri = "file:///" + filepath.ToSlash(schema)
 	}
 	open := fmt.Sprintf(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":%q,"languageId":"yammm","version":1,"text":"schema \"a\"\n"}}}`, uri)
-	for _, root := range []string{file, filepath.Join(dir, "\xff")} {
+	for _, root := range []string{file, filepath.Join(dir, "\xff"), filepath.Join(dir, "missing")} {
 		code, stdout, stderr := serveFile(t, frames(initializeBody, `{"jsonrpc":"2.0","method":"initialized","params":{}}`, open,
 			`{"jsonrpc":"2.0","id":2,"method":"shutdown"}`, `{"jsonrpc":"2.0","method":"exit"}`), "--module-root", root)
 		if code != 0 {

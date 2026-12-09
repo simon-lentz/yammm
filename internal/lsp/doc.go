@@ -111,8 +111,8 @@
 // a Fatal E_LOAD_IO_FAILURE on each .yammm document, and never a failed start.
 // A Markdown block loads under a synthetic root, so no module root applies to it. With
 // no configured root, the root is the nearest ancestor holding a yammm.mod
-// marker, else the workspace folder that holds the file, else the file's own
-// directory.
+// marker, else the file's own directory: the command line's rule, so one schema
+// gets one root. A workspace folder is no module root.
 //
 // # Architecture
 //
@@ -123,7 +123,7 @@
 // The server consists of:
 //   - Server: Main LSP server handling protocol lifecycle
 //   - Feature providers: definition, hover, completion, symbols, formatting
-//   - internal/workspace: Manages open documents, workspace roots and module roots, markdown lifecycle, analysis scheduling, per-entry snapshots, diagnostic publishing, and dependency tracking
+//   - internal/workspace: Manages open documents and module roots, markdown lifecycle, analysis scheduling, per-entry snapshots, diagnostic publishing, and dependency tracking
 //   - internal/docstate: Pure document types (.yammm overlays, text normalization, brace scanning) — true leaf, no internal imports
 //   - internal/analysis: Wraps schema loading for import-aware analysis
 //   - internal/completion: Completion provider (keywords, types, snippets, annotation names and their arguments)

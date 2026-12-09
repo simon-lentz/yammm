@@ -178,7 +178,7 @@ func TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt(t *testing.T) {
 // message an invariant draws about a type to the reference form for an
 // imported type: a relation read in another case, a member one union
 // alternative lacks, a member the alternatives declare with disjoint kinds,
-// and an index into a type.
+// and an index into a type or into a union of types.
 func TestLoad_EveryInvariantMessageNamesATypeAsAReferenceWritesIt(t *testing.T) {
 	t.Parallel()
 	const entry = `schema "main"
@@ -193,6 +193,7 @@ type Account {
 	! "lacking" (LOCAL -> Default(REMOTE)).extra != ""
 	! "disjoint" (LOCAL -> Default(REMOTE)).name -> Upper != ""
 	! "indexed" REMOTE[0] != nil
+	! "indexed union" (LOCAL -> Default(REMOTE))[0] != nil
 }
 
 part type Local {
@@ -212,7 +213,7 @@ part type Local {
 	}
 	messages := map[string]string{}
 	for issue := range re.Result.Issues() {
-		for _, inv := range []string{"miscased", "lacking", "disjoint", "indexed"} {
+		for _, inv := range []string{"miscased", "lacking", "disjoint", "indexed", "indexed union"} {
 			if strings.Contains(issue.Message(), `in invariant "`+inv+`"`) {
 				messages[inv] = issue.Message()
 			}
@@ -223,6 +224,9 @@ part type Local {
 		"lacking":  {`on type "x.Item", one of the types`, "x.Item or Local"},
 		"disjoint": {"(x.Item or Local)", "disjoint kinds"},
 		"indexed":  {`type "x.Item" cannot be indexed`},
+		// One type is quoted; several are listed, unquoted, as the other
+		// messages list them.
+		"indexed union": {"the types the value may be (x.Item or Local) cannot be indexed"},
 	} {
 		for _, w := range want {
 			if !strings.Contains(messages[inv], w) {

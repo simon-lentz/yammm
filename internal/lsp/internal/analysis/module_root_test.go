@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 )
 
@@ -39,4 +40,24 @@ func TestAnalyze_TheSnapshotsRootIsTheLoadersSpelling(t *testing.T) {
 	if snap.Root != want {
 		t.Errorf("Analyze under the root %q holds the root %q, want the loader's %q", typed, snap.Root, want)
 	}
+}
+
+// A load given a module root and no origin reads the root as given explicitly,
+// as Load.Origin states: the root is opened before any source is read, so a
+// root that is not on disk fails the load though the entry imports nothing.
+func TestAnalyze_AnEmptyOriginOpensTheRootAtTheStart(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	entry := filepath.Join(base, "main.yammm")
+	snap, err := analyzePaths(t.Context(), t, NewAnalyzer(nil), entry, map[string][]byte{entry: []byte("schema \"main\"\n")},
+		filepath.Join(base, "absent"), true)
+	if err == nil {
+		t.Fatalf("an absent root given with no origin loaded: %v", snap.Result)
+	}
+	for issue := range snap.Result.Issues() {
+		if issue.Severity() == diag.Fatal && issue.Code() == diag.E_LOAD_IO_FAILURE {
+			return
+		}
+	}
+	t.Errorf("an absent root given with no origin loaded: %v", snap.Result)
 }

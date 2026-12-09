@@ -40,6 +40,13 @@ func typeMismatch(format string, args ...any) *CheckError {
 	return &CheckError{Kind: KindTypeMismatch, Msg: fmt.Sprintf(format, args...)}
 }
 
+// notASlice refuses val at a position of kind, a list or a vector, that
+// [ListElems] does not read as one: a Go array is refused with every other
+// value that is no non-nil slice.
+func notASlice(kind string, val any) *CheckError {
+	return typeMismatch("expected a slice for %s, got %T", kind, val)
+}
+
 func constraintFail(format string, args ...any) *CheckError {
 	return &CheckError{Kind: KindConstraintFail, Msg: fmt.Sprintf(format, args...)}
 }
@@ -639,7 +646,7 @@ func checkVector(val any, c schema.Constraint) error {
 	if !isStored {
 		var ok bool
 		if slice, ok = toSlice(val); !ok {
-			return typeMismatch("expected array for vector, got %T", val)
+			return notASlice("vector", val)
 		}
 	}
 
@@ -692,7 +699,7 @@ func elementKindName(c schema.Constraint) string {
 func checkList(val any, c schema.Constraint) error {
 	slice, ok := toSlice(val)
 	if !ok {
-		return typeMismatch("expected array for list, got %T", val)
+		return notASlice("list", val)
 	}
 
 	lc, ok := c.(schema.ListConstraint)
@@ -736,7 +743,7 @@ func checkList(val any, c schema.Constraint) error {
 func coerceList(val any, c schema.Constraint) (any, error) {
 	slice, ok := toSlice(val)
 	if !ok {
-		return nil, fmt.Errorf("expected array for list, got %T", val)
+		return nil, notASlice("list", val)
 	}
 
 	lc, ok := c.(schema.ListConstraint)

@@ -35,7 +35,10 @@ func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing
 		}); diagtest.Err(res) == nil || !strings.Contains(firstError(res), doesNotPrint) {
 			t.Errorf("LoadString name %q: %s", bad, firstError(res))
 		}
-		if _, err := source.SyntheticImportKey("main.yammm", "./a"+bad+"b"); !errors.Is(err, location.ErrUnprintableSourceID) {
+		// A control character is refused on the import path's text, before
+		// the key it would make is judged.
+		_, err := source.SyntheticImportKey("main.yammm", "./a"+bad+"b")
+		if !errors.Is(err, location.ErrUnprintableSourceID) && (bad[0] >= 0x20 || err == nil || !strings.Contains(err.Error(), "control character")) {
 			t.Errorf("SyntheticImportKey %q = %v", bad, err)
 		}
 	}

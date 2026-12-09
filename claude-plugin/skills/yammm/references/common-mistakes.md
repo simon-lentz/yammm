@@ -310,9 +310,8 @@ age Integer
 ## 14. Unknown or Misapplied Built-in Functions
 
 The schema load checks every call in an invariant, save where a break the load
-reports first keeps the invariant from being read, such as an inheritance cycle in
-its schema, a redeclared type, a repeated invariant message or a supertype that did
-not resolve. A name no built-in holds draws
+reports first keeps the invariant from being read, such as a redeclared type or a
+repeated invariant message. A name no built-in holds draws
 `E_INVALID_INVARIANT` ("unknown function"). A receiver of a kind the built-in
 refuses on every input draws the same code: `Contains` takes a list, so a `String`
 receiver is refused. A built-in name is matched exactly, so `name -> len` is

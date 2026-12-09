@@ -144,3 +144,33 @@ func propertyNameOf(declaration string) string {
 	name, _, _ := strings.Cut(declaration, " ")
 	return name
 }
+
+// A refusal on an imported type names it as the importing schema writes it,
+// alias and all, in its message and its type_name detail.
+func TestConstraints_UnsupportedListElementNamesAnImportedTypeByItsAlias(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\n\nimport \"./grid\" as g\n\ntype A {\n\tid String primary\n\t--> HAS (one) g.A\n}\n"),
+		"grid.yammm": []byte("schema \"grid\"\n\ntype A {\n\tid String primary\n\tmatrix List<List<Integer>> required\n}\n"),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
+		return Config{}.Constraints(s, WithWarnings(warn))
+	})
+	var issues []diag.Issue
+	for iss := range result.Errors() {
+		issues = append(issues, iss)
+	}
+	if len(issues) != 1 {
+		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
+	}
+	if got, want := issues[0].Message(), `unsupported list element type for property "matrix" on type "g.A": list element kind List`; got != want {
+		t.Errorf("message = %q; want %q", got, want)
+	}
+	i := slices.IndexFunc(issues[0].Details(), func(d diag.Detail) bool { return d.Key == diag.DetailKeyTypeName })
+	if i < 0 || issues[0].Details()[i].Value != "g.A" {
+		t.Errorf("type_name detail in %v, want g.A", issues[0].Details())
+	}
+}

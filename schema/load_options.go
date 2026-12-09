@@ -26,7 +26,7 @@ const (
 	optImportsAllowed
 	optCaptureSources
 	optCaptureHostPaths
-	optOpenRootAtStart
+	optRootOrigin
 	optWarnings
 )
 
@@ -37,7 +37,7 @@ var optionNames = [...]string{
 	optImportsAllowed:   "WithImportsAllowed",
 	optCaptureSources:   "CaptureSources",
 	optCaptureHostPaths: "CaptureHostPaths",
-	optOpenRootAtStart:  "OpenRootAtStart",
+	optRootOrigin:       "ModuleRoot",
 	optWarnings:         "WithWarnings",
 }
 
@@ -51,8 +51,11 @@ type loadConfig struct {
 	sourcesOnly     bool
 	sourcesOut      *Sources
 	hostPathsOut    *map[location.SourceID]string
-	openRootAtStart bool
-	warnings        func(diag.Issue)
+	// moduleRootOrigin is the origin the module's own programs found
+	// moduleRoot by (loadopt.ModuleRoot). WithModuleRoot clears it, so the
+	// option passed last names both the root and its origin.
+	moduleRootOrigin string
+	warnings         func(diag.Issue)
 	// syntheticRootSet separates "WithSyntheticRoot not passed" from
 	// "WithSyntheticRoot passed an empty root", which is an error rather than
 	// a no-op.
@@ -100,8 +103,8 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 //
 // It is the first rung of the ladder [Load] resolves a root by: this option,
 // then the directory of the nearest ancestor holding a yammm.mod
-// marker file, then the entry schema's own directory. The editor inserts its
-// workspace folder between the second and the third.
+// marker file, then the entry schema's own directory. The language server
+// resolves its root by the same ladder.
 //
 // Under a non-empty root no marker is read at all — not even a malformed one, which
 // would otherwise fail the load. That is what "explicit wins" means: a caller
@@ -126,6 +129,7 @@ func WithModuleRoot(root string) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optModuleRoot)
 		c.moduleRoot = root
+		c.moduleRootOrigin = ""
 	}
 }
 
@@ -187,7 +191,8 @@ func WithSourcesOnly(only bool) Option {
 // distinct. A relative import ("./x", "../x") resolves against the importing
 // source's key, as text, and the root bounds it: an import whose key is
 // absolute once cleaned and in NFC or climbs above the root is E_PATH_ESCAPE,
-// whatever the sources hold. [Schema.ModuleRoot] reports the
+// whatever the sources hold, unless the import-path rule refuses its text first
+// (E_IMPORT_RESOLVE, as for the ":" of a drive). [Schema.ModuleRoot] reports the
 // synthetic root, because the root is the one this load resolved imports
 // against; a schema loaded this way is a supported input to
 // [github.com/simon-lentz/yammm/schema/gogen.Marshal], whose embedded keys
@@ -206,7 +211,7 @@ func init() {
 	loadopt.CaptureHostPathsHook = func(dst any) any {
 		return captureHostPaths(dst.(*map[location.SourceID]string)) //nolint:errcheck // loadopt.CaptureHostPaths names the map
 	}
-	loadopt.OpenRootAtStartHook = func() any { return openRootAtStart() }
+	loadopt.ModuleRootHook = func(root, origin string) any { return moduleRootFrom(root, origin) }
 }
 
 // withImportsAllowed selects whether import declarations are processed. With
@@ -248,14 +253,17 @@ func captureHostPaths(dst *map[location.SourceID]string) Option {
 	}
 }
 
-// openRootAtStart makes [LoadSourcesWithEntry] open its [WithModuleRoot] root
-// before it reads a source, as [Load] opens an explicit root, so a root that can
-// serve no import fails a load that imports nothing with Load's Fatal. The
-// module's programs reach it as loadopt.OpenRootAtStart.
-func openRootAtStart() Option {
+// moduleRootFrom is [WithModuleRoot] for a root its caller found by
+// moduleroot.Resolve, with the origin that ladder gave, so the load's import
+// diagnostics state where the root came from, and an explicit root is opened
+// before a source is read, as [Load] opens one. Load runs the ladder itself and
+// refuses it.
+// The module's programs reach it as loadopt.ModuleRoot.
+func moduleRootFrom(root, origin string) Option {
 	return func(c *loadConfig) {
-		c.given = append(c.given, optOpenRootAtStart)
-		c.openRootAtStart = true
+		WithModuleRoot(root)(c)
+		c.given = append(c.given, optRootOrigin)
+		c.moduleRootOrigin = origin
 	}
 }
 

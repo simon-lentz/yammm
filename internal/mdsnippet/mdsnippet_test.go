@@ -460,7 +460,7 @@ func TestLoad_DrawsTheLoadersAnswerForEachImport(t *testing.T) {
 
 	use := "type T {\n  id UUID primary\n}\n"
 	for imports, want := range map[string]string{
-		"import \"C:/shared/types\" as t\n":                                               "E_PATH_ESCAPE",
+		"import \"C:/shared/types\" as t\n":                                               "E_IMPORT_RESOLVE",
 		"import \"./shared\\\\types\" as t\n":                                             "E_IMPORT_RESOLVE",
 		"import \"/abs/users\" as u\n":                                                    "E_PATH_ESCAPE",
 		"import \"./users.yammm\" as u\n":                                                 "",
