@@ -459,7 +459,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	var sum int64
 	for _, elem := range slice {
 		i, _ := value.GetInt64(elem)
-		next, err := checkedAdd(sum, i)
+		next, err := expr.AddInt64(sum, i)
 		if err != nil {
 			return nil, errors.New("integer overflow in Sum")
 		}
@@ -958,11 +958,7 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	}
 
 	matches := re.FindStringSubmatch(s)
-	if matches == nil {
-		return nil, nil //nolint:nilnil // no match returns nil
-	}
-
-	// Convert to []any for consistency
+	// Match is a list on every string, the empty list when nothing matches.
 	result := make([]any, len(matches))
 	for i, m := range matches {
 		result[i] = m

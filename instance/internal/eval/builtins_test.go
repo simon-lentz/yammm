@@ -676,8 +676,7 @@ func TestBuiltin_match_NoMatch(t *testing.T) {
 
 	result, err := ev.Evaluate(t.Context(), e, scope)
 	require.NoError(t, err)
-	// No Match returns nil
-	assert.Nil(t, result)
+	assert.Equal(t, []any{}, result)
 }
 
 func TestBuiltin_match_NonStringReceiver(t *testing.T) {

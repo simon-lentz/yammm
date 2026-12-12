@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 
 	"github.com/simon-lentz/yammm/immutable"
@@ -475,7 +474,7 @@ func (e *Evaluator) add(args []any) (any, error) {
 	}
 
 	// Try numeric addition
-	result, err := e.numericOp(left, right, checkedAdd, func(a, b float64) any { return a + b })
+	result, err := e.numericOp(left, right, expr.AddInt64, func(a, b float64) any { return a + b })
 	if err != nil {
 		return nil, err
 	}
@@ -508,7 +507,7 @@ func (e *Evaluator) sub(args []any) (any, error) {
 		return nil, errors.New("- requires 2 operands")
 	}
 
-	result, err := e.numericOp(args[0], args[1], checkedSub, func(a, b float64) any { return a - b })
+	result, err := e.numericOp(args[0], args[1], expr.SubInt64, func(a, b float64) any { return a - b })
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +522,7 @@ func (e *Evaluator) mul(args []any) (any, error) {
 		return nil, errors.New("* requires 2 operands")
 	}
 
-	result, err := e.numericOp(args[0], args[1], checkedMul, func(a, b float64) any { return a * b })
+	result, err := e.numericOp(args[0], args[1], expr.MulInt64, func(a, b float64) any { return a * b })
 	if err != nil {
 		return nil, err
 	}
@@ -533,7 +532,7 @@ func (e *Evaluator) mul(args []any) (any, error) {
 	return result, nil
 }
 
-// div divides: the integer domain through checkedDiv, which refuses a zero
+// div divides: the integer domain through expr.DivInt64, which refuses a zero
 // divisor and the one overflowing quotient; the float domain by IEEE 754,
 // which gives ±Inf for a zero divisor, or NaN when the dividend is zero or NaN.
 func (e *Evaluator) div(args []any) (any, error) {
@@ -541,7 +540,7 @@ func (e *Evaluator) div(args []any) (any, error) {
 		return nil, errors.New("/ requires 2 operands")
 	}
 
-	result, err := e.numericOp(args[0], args[1], checkedDiv, func(a, b float64) any { return a / b })
+	result, err := e.numericOp(args[0], args[1], expr.DivInt64, func(a, b float64) any { return a / b })
 	if err != nil {
 		return nil, err
 	}
@@ -563,11 +562,11 @@ func (e *Evaluator) mod(args []any) (any, error) {
 		return nil, errors.New("% requires integer operands")
 	}
 
-	if right == 0 {
-		return nil, errors.New("modulo by zero")
+	r, err := expr.ModInt64(left, right)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the message names the fault
 	}
-
-	return left % right, nil
+	return r, nil
 }
 
 func (e *Evaluator) negate(args []any) (any, error) {
@@ -576,10 +575,11 @@ func (e *Evaluator) negate(args []any) (any, error) {
 	}
 
 	if i, ok := value.GetInt64(args[0]); ok {
-		if i == math.MinInt64 {
-			return nil, errors.New("integer overflow in -x")
+		n, err := expr.NegInt64(i)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the message names the fault
 		}
-		return -i, nil
+		return n, nil
 	}
 	if f, ok := value.GetFloat64(args[0]); ok {
 		return -f, nil
@@ -618,44 +618,6 @@ func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, 
 	}
 
 	return nil, nil //nolint:nilnil // neither operand is numeric; the caller names the operator
-}
-
-// checkedAdd, checkedSub, checkedMul and checkedDiv are int64 arithmetic
-// that refuses to leave the int64 domain, as the zero guards in div and mod
-// refuse a zero divisor.
-func checkedAdd(a, b int64) (int64, error) {
-	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
-		return 0, errors.New("integer overflow in +")
-	}
-	return a + b, nil
-}
-
-func checkedSub(a, b int64) (int64, error) {
-	if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) {
-		return 0, errors.New("integer overflow in -")
-	}
-	return a - b, nil
-}
-
-func checkedMul(a, b int64) (int64, error) {
-	if a == 0 || b == 0 {
-		return 0, nil
-	}
-	p := a * b
-	if p/b != a || (a == -1 && b == math.MinInt64) || (b == -1 && a == math.MinInt64) {
-		return 0, errors.New("integer overflow in *")
-	}
-	return p, nil
-}
-
-func checkedDiv(a, b int64) (int64, error) {
-	if b == 0 {
-		return 0, errors.New("division by zero")
-	}
-	if a == math.MinInt64 && b == -1 {
-		return 0, errors.New("integer overflow in /")
-	}
-	return a / b, nil
 }
 
 // equal and notEqual never error (docs/SPEC.md): [value.Equal] decides

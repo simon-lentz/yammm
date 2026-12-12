@@ -106,7 +106,7 @@ func TestContract_ErrCorpus(t *testing.T) {
 	s, data := contractFixture(t, "contract_err.yammm", "data_err.json")
 
 	want := []string{
-		`E_EVAL_ERROR: invariant "x_int_div_zero": division by zero`,
+		`E_EVAL_ERROR: invariant "x_int_div_zero": integer division by zero`,
 		`E_EVAL_ERROR: invariant "x_min_empty": min of empty sequence`,
 		`E_EVAL_ERROR: invariant "x_mod_zero": modulo by zero`,
 		`E_EVAL_ERROR: invariant "x_nonbool_invariant_result": evaluates to an integer, and an invariant evaluates to a boolean`,

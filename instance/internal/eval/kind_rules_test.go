@@ -31,10 +31,10 @@ func TestSubstring_ClampsInInt64(t *testing.T) {
 }
 
 // Division reaches the integer domain through numericOp like every other
-// operator; its zero and overflow guards live in checkedDiv alone.
+// operator; its zero and overflow guards live in [expr.DivInt64] alone.
 func TestDiv_IntegerDomainThroughNumericOp(t *testing.T) {
 	t.Parallel()
-	evalErr(t, sx("/", lit(int64(1)), lit(int64(0))), "division by zero")
+	evalErr(t, sx("/", lit(int64(1)), lit(int64(0))), "integer division by zero")
 	evalErr(t, sx("/", lit(int64(math.MinInt64)), lit(int64(-1))), "integer overflow in /")
 	evalEq(t, sx("/", lit(int64(7)), lit(int64(2))), int64(3))
 	evalEq(t, sx("/", lit(int64(1)), lit(0.0)), math.Inf(1))

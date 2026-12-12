@@ -904,7 +904,7 @@ func TestInvariantContract_OneMistakeOneDiagnostic(t *testing.T) {
 // result SUBKIND the catalogue states for every builtin that declares one.
 // Each row pipes the builtin's result into a builtin that refuses that kind
 // on every input, so the schema must be refused at load. A result reverted
-// to the open ResultUnknown is admitted instead, and its row turns red — the
+// to a kind of no claim is admitted instead, and its row turns red — the
 // whole set stays green only while every subkind in the catalogue is stated.
 func TestInvariantContract_EveryRetypedResultIsRefusedByItsConsumer(t *testing.T) {
 	t.Parallel()
