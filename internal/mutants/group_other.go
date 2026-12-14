@@ -7,15 +7,13 @@ import (
 	"os/exec"
 )
 
-// stopSignals are the signals that stop a run.
 func stopSignals() []os.Signal {
 	return []os.Signal{os.Interrupt}
 }
 
 func signalNumber(os.Signal) int { return 2 }
 
-// ownGroup does nothing: this host has no process group to signal, and a stop
-// reaches the go command alone.
+// ownGroup does nothing: this host has no process group to signal, and a stop reaches the go command alone.
 func ownGroup(*exec.Cmd) {}
 
 func stopGroup(cmd *exec.Cmd) error {

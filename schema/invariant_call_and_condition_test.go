@@ -6,13 +6,11 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// invariantSchema writes one invariant on a type with an age and a list of tags.
 func invariantSchema(expression string) string {
 	return "schema \"m\"\ntype T {\n\tid String primary\n\tage Integer\n\ttags List<String>\n\t! \"inv\" " + expression + "\n}\n"
 }
 
-// A call named p is a call whatever its receiver: it draws what any unknown name
-// draws, though a property access writes the same op with one child.
+// A property access writes the same op with one child.
 func TestInvariant_ACallNamedPIsAnUnknownFunction(t *testing.T) {
 	t.Parallel()
 	for _, expression := range []string{
@@ -39,7 +37,6 @@ func TestInvariant_ACallNamedPIsAnUnknownFunction(t *testing.T) {
 	}
 }
 
-// A conditional's condition is judged as its branches are.
 func TestInvariant_AConditionIsJudged(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, invariantSchema("nope ? { true : false }"))

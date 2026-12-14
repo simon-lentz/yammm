@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// A declaration's span starts at its first token, never at its doc comment, as
-// go/ast leaves Doc out of a node's position; the doc comment is still kept.
 func TestParse_ADeclarationSpanStartsAtItsFirstTokenNotItsDocComment(t *testing.T) {
 	t.Parallel()
 	src := "/* S. */\nschema \"s\"\n\n/* D. */\ntype D = Integer\n\n/* T. */\nabstract type T {\n" +

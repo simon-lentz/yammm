@@ -8,10 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// lineClass classifies a source line. The three text passes read this
-// classification and never re-derive it from the text: a pass that decides
-// on its own whether a line is a comment is how a doc-comment continuation
-// line came to be padded as a property.
 type lineClass int
 
 const (
@@ -20,38 +16,28 @@ const (
 	lineContent                  // declaration tokens, possibly with a trailing comment
 )
 
-// span is a half-open byte range within one line's text.
 type span struct {
 	start int
 	end   int
 }
 
-// lexical is what the lexer and the parse tree say about one line: where a
-// trailing comment begins, where the string and regex literals are, whether
-// the line holds a token of an invariant's expression, and which declaration
-// begins on it. Phases read it instead of re-deriving it from the text, which
-// is how a comma inside a literal came to be read as a value separator and an
-// expression line as a property.
+// lexical is what the lexer and the parse tree say about one line. Phases read it, since text alone cannot
+// tell a comma in a literal from a separator, or an expression line from a property.
 type lexical struct {
 	commentAt int    // byte offset of the trailing comment, or noComment
 	literals  []span // literal extents, in source order
 	expr      bool   // the line holds a token of an invariant's expression
 	member    member // the declaration that begins on the line
-	// enumAt is the offset of the "Enum" of a property's, an edge property's
-	// or a data type's Enum type on the line, or noEnum, and extendsAt that of
-	// a type's "extends", or noExtends. Neither need stand on its
-	// declaration's first line.
+	// enumAt is the offset of an Enum type's "Enum" on the line, and extendsAt of a type's "extends". Neither
+	// need stand on its declaration's first line.
 	enumAt    int
 	extendsAt int
 }
 
-// newLexical is the record of a line that holds nothing yet.
 func newLexical() lexical {
 	return lexical{commentAt: noComment, enumAt: noEnum, extendsAt: noExtends}
 }
 
-// noEnum is enumAt's value on a line that holds no Enum type, and noExtends
-// extendsAt's on a line that holds no extends clause's keyword.
 const (
 	noEnum    = -1
 	noExtends = -1
@@ -61,36 +47,29 @@ const (
 type memberKind int
 
 const (
-	memberNone      memberKind = iota // no declaration begins on the line
-	memberProperty                    // a type's property or a relation's edge property
-	memberRelation                    // an association or a composition
-	memberAlias                       // a data type declaration
-	memberInvariant                   // an invariant
-	memberTypeHead                    // a type declaration's head
+	memberNone     memberKind = iota // no declaration begins on the line
+	memberProperty                   // a type's or a relation's
+	memberRelation
+	memberAlias
+	memberInvariant
+	memberTypeHead
 )
 
-// member is the declaration that begins on a line, as the parse tree reads it,
-// with the offset on that line that phase 3 lays out around. The offset is 0
-// when the line does not hold it, which no declaration's first token leaves
-// room for.
 type member struct {
 	kind memberKind
-	// messageEnd is the offset just past an invariant's message literal.
+	// messageEnd is the offset just past an invariant's message literal, or 0.
 	messageEnd int
 }
 
-// noComment is commentAt's value on a line with no trailing comment.
 const noComment = -1
 
-// line is one source line, its class, and the lexer's view of it.
 type line struct {
 	text  string
 	class lineClass
 	lex   lexical
 }
 
-// codeEnd returns the offset at which this line's code stops: the trailing
-// comment's start, or the end of the text.
+// codeEnd returns the offset at which this line's code stops.
 func (ln line) codeEnd() int {
 	if ln.lex.commentAt >= 0 && ln.lex.commentAt <= len(ln.text) {
 		return ln.lex.commentAt
@@ -98,13 +77,10 @@ func (ln line) codeEnd() int {
 	return len(ln.text)
 }
 
-// hasComment reports whether the line carries a trailing comment.
 func (ln line) hasComment() bool { return ln.lex.commentAt >= 0 }
 
-// mask returns the line's text with every literal and any trailing comment
-// blanked out, byte for byte. A scan over the mask sees code alone and every
-// offset it finds still indexes the real text, which is what lets one lexical
-// view serve rules that were each scanning for themselves.
+// mask returns the line's text with every literal and any trailing comment blanked out, byte for byte, so an
+// offset found in it indexes the real text.
 func (ln line) mask() string {
 	if len(ln.lex.literals) == 0 && !ln.hasComment() {
 		return ln.text
@@ -128,10 +104,8 @@ func (ln line) mask() string {
 	return string(b)
 }
 
-// declaresWith reports whether the line's code is the declaration keyword kw
-// followed immediately by a string literal. It is what tells `import "./x"`
-// from a property legally named import: both start with the same word, and only
-// the declaration takes a literal there.
+// declaresWith reports whether the line's code is the keyword kw followed by a string literal, which tells
+// `import "./x"` from a property named import.
 func (ln line) declaresWith(kw string) bool {
 	m := ln.mask()
 	start := min(ln.skipSpace(0), ln.codeEnd())
@@ -147,10 +121,7 @@ func (ln line) declaresWith(kw string) bool {
 	return false
 }
 
-// skipSpace returns the offset of the first byte at or after off that is not a
-// space or a tab. Every offset a phase computes on a line indexes the line's
-// text; one derived from the lengths of trimmed substrings drifts by whatever
-// the trim removed.
+// skipSpace returns the offset of the first byte at or after off that is not a space or a tab.
 func (ln line) skipSpace(off int) int {
 	off = max(off, 0)
 	for off < len(ln.text) && (ln.text[off] == ' ' || ln.text[off] == '\t') {
@@ -159,15 +130,11 @@ func (ln line) skipSpace(off int) int {
 	return off
 }
 
-// trimmedCode returns the line's code with surrounding whitespace removed, so a
-// rule reading how a line ends is not answered by its comment.
 func (ln line) trimmedCode() string {
 	m := ln.mask()
 	return trimBlanks(m[:min(ln.codeEnd(), len(m))])
 }
 
-// maskedSub returns the mask of ln[start:end], for a rule that scans one region
-// of a line and then slices the real text at the offsets it found.
 func (ln line) maskedSub(start, end int) string {
 	m := ln.mask()
 	start = max(start, 0)
@@ -178,11 +145,8 @@ func (ln line) maskedSub(start, end int) string {
 	return m[start:end]
 }
 
-// recordLines splits text into lines and records what the lexer and the
-// parse tree say of each. It parses, because text that phase 3 changed has no
-// token stream to inherit, where phase 1 builds the same record during its
-// emission. The tokens arrive in source order, so one forward cursor finds
-// each token's first line.
+// recordLines parses text and records what the lexer and the parse tree say of each line, as phase 1 does
+// while it emits.
 func recordLines(text string) []line {
 	file, tokens, _ := parse.LexAndParse(text, location.SourceID{})
 	raw := strings.Split(text, "\n")
@@ -235,15 +199,13 @@ func recordLines(text string) []line {
 	return ls
 }
 
-// on returns the record of m, whose offsets are a text's, for the line at
-// index at of that text, whose lines start at starts. An offset on another
-// line is not the line's: phase 1 records it only while it writes the
-// declaration's first line.
+// on returns m, whose offsets are a text's, for the line at index at of that text. An offset on another line
+// is dropped, as phase 1 drops it.
 func (m member) on(starts []int, at int) member {
 	if m.messageEnd == 0 {
 		return m
 	}
-	// The message ends after its closing quote, which is the literal's last byte.
+	// The literal's last byte, its closing quote, decides the line the message ends on.
 	i, found := slices.BinarySearch(starts, m.messageEnd-1)
 	if !found {
 		i--
@@ -256,10 +218,7 @@ func (m member) on(starts []int, at int) member {
 	return m
 }
 
-// markToken records one token's extent against every line it covers, from
-// first, the line it starts on, so a block comment spanning lines marks each
-// of them. A token of an invariant's expression marks each line it writes text
-// on as expression.
+// markToken records one token against every line it covers, from first, the line it starts on.
 func markToken(lexes []lexical, starts []int, raw []string, first, start, end int, kind chunkKind, expr bool) {
 	for i := first; i < len(raw) && starts[i] < end; i++ {
 		lineStart := starts[i]
@@ -286,10 +245,7 @@ func markToken(lexes []lexical, starts []int, raw []string, first, start, end in
 	}
 }
 
-// memberStarts returns each declaration the tree holds, with the source's
-// offsets, keyed by the source offset of its first token, where its span
-// starts. A property's own annotations trail it, so none of them begins a
-// declaration.
+// memberStarts returns each declaration the tree holds, keyed by the source offset of its first token.
 func memberStarts(file *parse.File) map[int]member {
 	out := map[int]member{}
 	add := func(span location.Span, m member) {
@@ -316,8 +272,6 @@ func memberStarts(file *parse.File) map[int]member {
 	return out
 }
 
-// enumStarts returns the source offset of the "Enum" of each property's, edge
-// property's and data type's Enum type.
 func enumStarts(file *parse.File) map[int]bool {
 	out := map[int]bool{}
 	add := func(c *parse.Constraint) {
@@ -341,9 +295,8 @@ func enumStarts(file *parse.File) map[int]bool {
 	return out
 }
 
-// docStart returns the offset of the doc comment of the declaration whose
-// first token starts at off: the block comment directly before it, past white
-// space and line comments, which the parser attached to it.
+// docStart returns the offset of the doc comment the parser attached to the declaration at off: the block
+// comment directly before it, past white space and line comments.
 func docStart(tokens []parse.Token, off int) (int, bool) {
 	i, _ := slices.BinarySearchFunc(tokens, off, func(t parse.Token, off int) int { return t.Start - off })
 	for i--; i >= 0; i-- {
@@ -358,12 +311,9 @@ func docStart(tokens []parse.Token, off int) (int, bool) {
 	return 0, false
 }
 
-// trimBlanks removes the spaces and tabs around s. They are the white space a
-// line holds, as the lexer reads it; every other character, a no-break space
-// among them, is text the formatter keeps.
+// trimBlanks removes the spaces and tabs around s. Any other white space, such as a no-break space, is text.
 func trimBlanks(s string) string { return strings.Trim(s, " \t") }
 
-// joinLines is the inverse of the split over the text.
 func joinLines(ls []line) string {
 	var b strings.Builder
 	for i, ln := range ls {
@@ -375,19 +325,15 @@ func joinLines(ls []line) string {
 	return b.String()
 }
 
-// blankLine is a blank line with an empty record. The zero lexical value means
-// a comment at offset 0, so an inserted blank line must not be built bare.
+// blankLine builds its record with newLexical, since the zero lexical means a comment at offset 0.
 func blankLine() line {
 	return line{class: lineBlank, lex: newLexical()}
 }
 
-// contentLine wraps rewritten text a pass emits in place of declaration
-// lines; a pass rewrites content only, so the class is fixed.
 func contentLine(text string) line {
 	return line{text: text, class: lineContent, lex: newLexical()}
 }
 
-// textsOf returns the lines' texts, for a pass that reads a construct's text.
 func textsOf(ls []line) []string {
 	out := make([]string, len(ls))
 	for i, ln := range ls {

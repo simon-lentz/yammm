@@ -15,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// trackedTree returns the repository's files as [gittree.Files] reads them.
 func trackedTree(t *testing.T) []string {
 	t.Helper()
 	files, err := gittree.Files(".")
@@ -25,17 +24,8 @@ func trackedTree(t *testing.T) []string {
 	return files
 }
 
-// TestRepository_TracksNoModuleRootMarker keeps this repository free of a
-// committed module-root marker outside a fixture directory.
-//
-// A marker at the repository root would widen every fixture load's import
-// sandbox to the whole checkout and move the root that dozens of tests assert
-// — silently, because a wider sandbox fails nothing. None of the fixtures
-// needs one: none uses a repository-relative import.
-//
-// The tracked tree is the subject, never a filesystem walk: a walk sees
-// ignored build output and vendored directories that are not part of the
-// repository.
+// A marker at the repository root would widen every fixture load's import sandbox to the whole checkout, and
+// a wider sandbox fails nothing.
 func TestRepository_TracksNoModuleRootMarker(t *testing.T) {
 	t.Parallel()
 
@@ -50,11 +40,8 @@ func TestRepository_TracksNoModuleRootMarker(t *testing.T) {
 	}
 }
 
-// TestRepository_ModuleZipHoldsEveryTrackedFile keeps the module cache's copy
-// of a release whole. The zip leaves out a directory holding another go.mod, a
-// vendored package and any file that is not regular, and a test reading such a
-// file then fails from the module cache, or passes with nothing to read. The
-// proxy's own implementation, golang.org/x/mod/zip, judges the tracked tree.
+// A test reading a file the module zip leaves out fails from the module cache, or passes with nothing to
+// read.
 func TestRepository_ModuleZipHoldsEveryTrackedFile(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +68,6 @@ func TestRepository_ModuleZipHoldsEveryTrackedFile(t *testing.T) {
 	}
 }
 
-// trackedFile is a tracked path, relative to the repository root, as a
-// [zip.File].
 type trackedFile string
 
 func (f trackedFile) Path() string { return string(f) }

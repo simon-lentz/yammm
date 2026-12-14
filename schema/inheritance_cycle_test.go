@@ -10,10 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An inheritance cycle is one issue per group of types that extend one another,
-// at the group's first-declared type, whatever the number of back edges. The
-// message names the shortest cycle through that type, and each extends
-// reference inside the group is related information.
+// The issue stands at the group's first-declared type and names the shortest cycle through it.
 func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -96,10 +93,8 @@ func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 	}
 }
 
-// The cycle check reads a type's local extends references alone: an imported
-// supertype of the same name is another type, and a member's imported supertype
-// is no link of its cycle. A member that declares no key draws nothing more: its
-// partner in the cycle may hold one.
+// An imported supertype of the same name is another type. A member that declares no key draws nothing more,
+// since its partner in the cycle may hold one.
 func TestLoad_AnInheritanceCycleReadsLocalExtendsAlone(t *testing.T) {
 	t.Parallel()
 	const lib = "schema \"lib\"\nabstract type B {\n    x String\n}\nabstract type X {\n    x String\n}\n"
@@ -128,9 +123,8 @@ func TestLoad_AnInheritanceCycleReadsLocalExtendsAlone(t *testing.T) {
 	})
 }
 
-// A cycle of datatypes is one issue at its first-declared member, which names
-// the cycle, so a long cycle does not meet the issue limit. A datatype that
-// only reaches a cycle is not on it and draws nothing of its own.
+// The issue stands at the cycle's first-declared member. A datatype that only reaches a cycle is not on it
+// and draws nothing of its own.
 func TestLoad_ADatatypeCycleIsOneIssue(t *testing.T) {
 	t.Parallel()
 	var long strings.Builder

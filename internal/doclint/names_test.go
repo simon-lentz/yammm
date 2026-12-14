@@ -8,8 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-// nameFixture writes a module outside any git work tree, so the gate walks the
-// filesystem, and returns its root. Each file's name is the row under test.
+// nameFixture writes a module outside any git work tree, so the gate walks the filesystem. Each file's name
+// is a row under test.
 func nameFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

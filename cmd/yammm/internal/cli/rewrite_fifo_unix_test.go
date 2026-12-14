@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// A FIFO the command would write back is judged by the file it is, through a
-// link too, without blocking on it: no writer is attached, so a blocking open
-// would wait for one. A FIFO no read permission opens is still the file the
-// command names twice.
+// No writer is attached, so a blocking open would wait for one. A FIFO no read permission opens is still the
+// file the command names twice.
 func TestCheckRewrite_JudgesAFIFOByTheFileItIs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

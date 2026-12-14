@@ -6,10 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// FuzzLoadString fuzzes the full parse→compile→load path. yammm is a DSL
-// parser, so arbitrary input must never panic: malformed sources surface
-// as diagnostics, and a zero schema without error diagnostics is a contract
-// violation.
+// Arbitrary input must never panic, and a zero schema without error diagnostics is a contract violation.
 func FuzzLoadString(f *testing.F) {
 	seeds := []string{
 		`schema "test"`,
@@ -35,13 +32,11 @@ func FuzzLoadString(f *testing.F) {
 		"schema \"test\"\ntype Trade {\n\tid String primary\n\t@@index(ghost)\n}",
 		"schema \"test\"\ntype Trade {\n\tid String primary\n\tx String @index @index\n}",
 
-		// Differential-fuzz finds from the parser spike: an alias target that
-		// names its own type, and a modifier ambiguous with the next property.
+		// An alias target that names its own type, and a modifier ambiguous with the next property.
 		`schema""type A=A`,
 		"schema \"0000\"  type A000000{ a00 A00000 primary A} ",
 
-		// A pipeline arrow at end of input, all three spellings: the released
-		// loader dereferenced nil here, and nothing else in the tree pins it.
+		// A pipeline arrow at end of input, in all three spellings. Nothing else in the tree pins it.
 		"type A{!00->",
 		"type A{!0->",
 		`schema "s" type A { ! "m" x->`,

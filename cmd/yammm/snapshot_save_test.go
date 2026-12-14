@@ -19,7 +19,7 @@ func TestSnapshotSave_InvalidData(t *testing.T) {
 	dataPath := filepath.Join(tmpDir, "bad.json")
 	outPath := filepath.Join(tmpDir, "out.ys")
 
-	// Missing required field "name".
+	// The required name is missing.
 	require.NoError(t, os.WriteFile(dataPath, []byte(`{"Person": [{"id": "x"}]}`), 0o600))
 
 	code := executeCmd(t, "snapshot", "save", "testdata/valid.yammm", dataPath, "-o", outPath)
@@ -47,7 +47,6 @@ type Widget {
 	altData := filepath.Join(tmpDir, "alt.json")
 	require.NoError(t, os.WriteFile(altData, []byte(`{"Widget": [{"id": "w1", "name": "Foo"}]}`), 0o600))
 
-	// --into with a different schema must fail as a validation error.
 	code = executeCmd(t, "snapshot", "save", altSchema, altData, "--into", ysPath)
 	assert.Equal(t, cli.ExitValidation, code)
 }
@@ -58,7 +57,6 @@ func TestSnapshotSave_Into_CorruptedFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	ysPath := createYSFixture(t, tmpDir)
 
-	// Tamper with the file so the integrity hash no longer matches.
 	data, err := os.ReadFile(ysPath)
 	require.NoError(t, err)
 	tampered := bytes.Replace(data, []byte(`"alice"`), []byte(`"alicX"`), 1)
@@ -71,9 +69,7 @@ func TestSnapshotSave_Into_CorruptedFile(t *testing.T) {
 	assert.Equal(t, cli.ExitValidation, code)
 }
 
-// TestSnapshotSave_AnEmptyOutputIsRefused pins that -o "" names no file, with
-// --into too, where an omitted -o under --into writes the merged file. It is
-// refused before the schema, the data or the merged file is read.
+// An omitted -o under --into writes the merged file. The refusal comes before any read.
 func TestSnapshotSave_AnEmptyOutputIsRefused(t *testing.T) {
 	base := createYSFixture(t, t.TempDir())
 	before, err := os.ReadFile(base)
@@ -94,8 +90,6 @@ func TestSnapshotSave_AnEmptyOutputIsRefused(t *testing.T) {
 	assert.Equal(t, before, after, "a refused save leaves the merged file as it was")
 }
 
-// TestSnapshotSave_AnEmptyIntoIsRefusedAsAnEmptyPath pins that --into "" is
-// refused as the path it fails to name, not read as an absent flag.
 func TestSnapshotSave_AnEmptyIntoIsRefusedAsAnEmptyPath(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "snapshot", "save", "--into", "", "testdata/valid.yammm", "testdata/data.json")
 	assert.Equal(t, cli.ExitUsage, code, "stderr:\n%s", stderr)

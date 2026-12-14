@@ -6,13 +6,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// Grammar-level acceptance for schema annotations: these schemas must parse and
-// carry their annotations onto the model. The grammar assigns them no meaning —
-// eligibility is settled in a later completion phase ([completer.validateAnnotations],
-// exercised in annotation_validate_test.go) and the emitted DDL is a
-// generator's concern (schema/cypher) — so a case here proves only that the shape reaches
-// the model intact.
-
 func TestAnnotation_Grammar_PropertyLevelParses(t *testing.T) {
 	t.Parallel()
 	loadOK(t, `schema "main"
@@ -65,10 +58,6 @@ type Document {
 }`)
 }
 
-// Grammar-level rejection guards. annotation_args requires at least one arg
-// (parens present ⇒ non-empty), and a single '@' only attaches trailing a
-// property — a standalone '@name' as a type-body member is the '@@' role.
-
 func TestAnnotation_Grammar_EmptyParensIsSyntaxError(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -93,9 +82,7 @@ type Document {
 	}
 }
 
-// An empty argument list ("@index()") is a syntax error, and that is its one
-// issue: the annotation whose list failed is left out, so neither its arity
-// check nor a target check reads it.
+// The annotation whose list failed is left out, so neither its arity check nor a target check reads it.
 func TestAnnotation_Parse_EmptyArgList(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

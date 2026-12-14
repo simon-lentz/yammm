@@ -20,8 +20,6 @@ func allIssues(result diag.Result) []diag.Issue {
 	return slices.Collect(result.Issues())
 }
 
-// issueAt reports whether result holds an Error E_DATA_PARSE issue whose
-// message contains text and whose span starts at line:column.
 func issueAt(result diag.Result, text string, line, column int) bool {
 	for issue := range result.Issues() {
 		if issue.Severity() == diag.Error && issue.Code() == clicode.DataParse &&
@@ -33,8 +31,7 @@ func issueAt(result diag.Result, text string, line, column int) bool {
 	return false
 }
 
-// detailAt returns the parse detail of the Error E_DATA_PARSE issue whose
-// message contains text, or "" when no issue carries one.
+// detailAt returns the parse detail of the E_DATA_PARSE issue whose message contains text, or "".
 func detailAt(result diag.Result, text string) string {
 	for issue := range result.Issues() {
 		if issue.Code() != clicode.DataParse || !strings.Contains(issue.Message(), text) {
@@ -62,10 +59,7 @@ func describe(result diag.Result) string {
 	return b.String()
 }
 
-// TestParse_ARepeatedTypeKeyIsReportedAndRead pins that a second array
-// under one type name is reported at its key and still read: decoding into a
-// map keeps the last value, which drops the first array's whole batch, and
-// every instance the document states is in the entry.
+// Decoding into a map keeps the last array and drops the first one's whole batch.
 func TestParse_ARepeatedTypeKeyIsReportedAndRead(t *testing.T) {
 	id := sourcetest.ID("test://data/repeated_key.json")
 	cases := []struct {
@@ -109,7 +103,7 @@ func TestParse_ARepeatedTypeKeyIsReportedAndRead(t *testing.T) {
 		if len(parsed["Person"].Elements) != 2 {
 			t.Fatalf("Person holds %d instances, want 2 (p1 and p3)", len(parsed["Person"].Elements))
 		}
-		// The second array indexes its own elements, as the document writes it.
+		// The second array indexes its own elements.
 		if got := parsed["Person"].Elements[1].Provenance.Path().String(); got != "$.Person[1]" {
 			t.Errorf("the second array's instance has path %q, want %q", got, "$.Person[1]")
 		}
@@ -128,9 +122,7 @@ func TestParse_ARepeatedTypeKeyIsReportedAndRead(t *testing.T) {
 	})
 }
 
-// TestParse_TrailingContentIsRefused pins that anything but white space
-// after the root object is refused where it starts, whether or not it would
-// read as a JSON value, and that the root object's instances are still parsed.
+// The root object's instances are still parsed.
 func TestParse_TrailingContentIsRefused(t *testing.T) {
 	id := sourcetest.ID("test://data/trailing.json")
 	const root = `{"A": [{"id": "1"}]}`
@@ -153,7 +145,7 @@ func TestParse_TrailingContentIsRefused(t *testing.T) {
 		{"a comma before a closing bracket on the next line", ",\n]", 1, 21},
 		{"a comma after a comment", " /* c */,}", 1, 29},
 		{"a byte that is not UTF-8", " \xff", 1, 22},
-		// A carriage return ends a line comment, as jsonc reads it.
+		// A carriage return ends a line comment.
 		{"a word after a line comment a carriage return ends", " // done\rxyz", 2, 1},
 	}
 	for _, c := range refused {
@@ -207,9 +199,7 @@ func TestParse_TrailingContentIsRefused(t *testing.T) {
 	}
 }
 
-// TestParse_ARepeatedMemberIsReported pins that a member name repeated
-// inside one object, at any depth of an instance, is reported at each repeat
-// and the instance is still produced, holding the value the decoder kept.
+// The instance is still produced, holding the value the decoder kept.
 func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 	id := sourcetest.ID("test://data/repeated_member.json")
 	cases := []struct {
@@ -226,7 +216,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			// The element starts at column 2 of line 2, after one space.
+			// The element starts at column 2 of line 2.
 			doc := "{\"Person\": [{\"id\": \"before\"},\n " + c.elem + ", {\"id\": \"after\"}]}"
 			parsed, result := parseForProvenance(t, id, doc)
 			if !issueAt(result, "repeated member \""+c.member+"\"", 2, c.column) {
@@ -276,8 +266,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		}
 	})
 
-	// Past sixteen names an object's names are looked up through an index, so
-	// a repeat is checked on both sides of that threshold and across it.
+	// Past sixteen names an object's names are looked up through an index.
 	wide := func(n int, extra ...string) string {
 		var b strings.Builder
 		b.WriteString("{")
@@ -315,8 +304,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 	}
 
 	t.Run("the detail names the first occurrence past the index threshold", func(t *testing.T) {
-		// Three occurrences of one name in an object wide enough to be
-		// indexed: the third repeat names the first occurrence, not the second.
+		// In an indexed object the third repeat still names the first occurrence.
 		doc := "{\"Person\": [\n " + wide(20, "m0", "m0") + "]}"
 		_, result := parseForProvenance(t, id, doc)
 		first := strings.Index(doc, `"m0"`)
@@ -325,7 +313,6 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		if len(issues) != 2 {
 			t.Fatalf("got %d issues, want 2:%s", len(issues), describe(result))
 		}
-		// Every repeat names the FIRST occurrence, the second included.
 		for _, issue := range issues {
 			for _, d := range issue.Details() {
 				if d.Key == diag.DetailKeyDetail && !strings.HasPrefix(d.Value, want+";") {
@@ -335,8 +322,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		}
 	})
 
-	// A repeat the scan reaches only by reading a string, an array or a value
-	// whole.
+	// A repeat the scan reaches only by reading a string, an array or a value whole.
 	for _, c := range []struct{ name, elem string }{
 		{"after a value holding an escaped quote", `{"a": "x\"", "b": 1, "a": 2}`},
 		{"after a value holding a comma", `{"a": "x, y", "b": 1, "a": 2}`},
@@ -364,7 +350,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		{"a value holding an escaped quote and a colon", `{"id": "\"id\": ", "note": "x"}`},
 		{"a name repeated after a nested object closes", `{"a": {"b": 1}, "b": 2}`},
 		{"an array of strings repeating one", `{"xs": ["a", "b", "c", "b"]}`},
-		// A string value is read whole: what it spells is not a member.
+		// What a string value spells is not a member.
 		{"a value spelling a repeated member", `{"a": "x, \"z\": 1, \"z\": 2", "b": 3}`},
 	}
 	for _, c := range unique {
@@ -380,9 +366,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 	}
 }
 
-// TestParse_AnEmptyArrayKeepsItsKey pins that a key whose value is an
-// array is an entry of the result even when it yields no instance, so a caller
-// ranging over the result sees every type the document names.
+// A caller that ranges over the result must see every type the document names.
 func TestParse_AnEmptyArrayKeepsItsKey(t *testing.T) {
 	id := sourcetest.ID("test://data/empty.json")
 	cases := []struct {
@@ -414,9 +398,6 @@ func TestParse_AnEmptyArrayKeepsItsKey(t *testing.T) {
 	}
 }
 
-// TestParse_AnEmptyArrayOfAnUnknownTypeReachesTheValidator pins what the
-// kept key gives a caller that validates every entry: a type name the schema
-// does not declare is reported whatever its array holds.
 func TestParse_AnEmptyArrayOfAnUnknownTypeReachesTheValidator(t *testing.T) {
 	s, loadResult := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), `schema "s"
@@ -451,9 +432,6 @@ type Person {
 	}
 }
 
-// TestParse_AnUnreadableDocumentReportsOneFault pins that once the
-// decoder cannot read on, parsing stops at the first fault: nothing after it
-// is read, so no diagnostic names a read that never happened.
 func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
 	id := sourcetest.ID("test://data/unreadable.json")
 	cases := []struct {
@@ -501,9 +479,6 @@ func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
 	}
 }
 
-// TestParse_AValueThatIsNotAnArrayIsSkippedWhole pins that the skip reads
-// past every nested object and array, so the key after it is read from its own
-// place.
 func TestParse_AValueThatIsNotAnArrayIsSkippedWhole(t *testing.T) {
 	id := sourcetest.ID("test://data/skip.json")
 	for _, doc := range []string{

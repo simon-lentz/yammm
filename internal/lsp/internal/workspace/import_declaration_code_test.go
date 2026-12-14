@@ -6,9 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestIsImportDeclarationCode_PartitionsTheImportCodes holds each import code
-// to one of the two families: a declaration code softens to a hint in a
-// markdown block, and a resolution code keeps its severity.
+// In a markdown block a declaration code softens to a hint, and a resolution code keeps its severity.
 func TestIsImportDeclarationCode_PartitionsTheImportCodes(t *testing.T) {
 	t.Parallel()
 

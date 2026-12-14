@@ -19,9 +19,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// seedValidYS writes a well-formed .ys file at path and returns the path.
-// The payload is produced by Marshal against testSchema(t)'s fixtures so
-// it round-trips cleanly through ReadHeader.
+// seedValidYS writes a document [snapshot.Marshal] made at path and returns the path.
 func seedValidYS(t *testing.T, path string) {
 	t.Helper()
 	s := testSchema(t)
@@ -34,16 +32,12 @@ func seedValidYS(t *testing.T, path string) {
 	require.NoError(t, snapshot.WriteFile(path, data), "seed: WriteFile should not error")
 }
 
-// seedCorruptYS writes junk bytes at path so ReadHeader fails with
-// E_SNAPSHOT_MALFORMED on it.
 func seedCorruptYS(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(path, []byte("not valid json at all"), 0o600))
 }
 
-// collectScanDir drains the ScanDir iterator into a slice plus an
-// optional trailing iterator-level error. Tests that need mid-iteration
-// control construct the loop explicitly.
+// collectScanDir drains the iterator into its entries and the error that stopped it.
 func collectScanDir(ctx context.Context, dir string) (entries []snapshot.ScanEntry, trailingErr error) {
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
 		if err != nil {
@@ -55,18 +49,14 @@ func collectScanDir(ctx context.Context, dir string) (entries []snapshot.ScanEnt
 	return
 }
 
-// ---------- ScanDir (iterator form) ----------
-
-// An empty dir names no directory, so it fails as a missing one does and never
-// reads the working directory.
+// An empty dir never reads the working directory.
 func TestScanDir_EmptyDirFailsAsAMissingDirectory(t *testing.T) {
 	entries, err := collectScanDir(context.Background(), "")
 	assert.Empty(t, entries)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
-// A dir that names a regular file fails as not a directory on every host, and
-// never as a missing path, which is how Windows answers the read.
+// Windows answers the read as a missing path.
 func TestScanDir_ARegularFileFailsAsNotADirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.ys")
 	seedValidYS(t, file)
@@ -82,7 +72,6 @@ func TestScanDir_ARegularFileFailsAsNotADirectory(t *testing.T) {
 	assert.Equal(t, file, pathErr.Path)
 }
 
-// A path under a regular file names no directory either, at any depth.
 func TestScanDir_APathUnderARegularFileFailsAsNotADirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.ys")
 	seedValidYS(t, file)
@@ -134,10 +123,7 @@ func TestScanDir_NoYsFiles(t *testing.T) {
 }
 
 func TestScanDir_OnlyTmpFiles(t *testing.T) {
-	// Seed *.ys.tmp files directly (not via WriteFile, whose success
-	// would rename them away). Pins that ScanDir's TmpSuffix filter
-	// skips staging files left behind by a crashed WriteFile — the
-	// ScanDir half of PR-4's "shared-constant contract" test.
+	// Written directly, since a WriteFile that succeeds renames its staging file away.
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stale.ys.tmp"), []byte("junk"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "another.ys.tmp"), []byte("junk"), 0o600))
@@ -239,7 +225,6 @@ func TestScanDir_PerFileIOFailure(t *testing.T) {
 	denied := filepath.Join(dir, "denied.ys")
 	seedValidYS(t, denied)
 	require.NoError(t, os.Chmod(denied, 0), "strip permissions on denied.ys")
-	// Restore permissions so t.TempDir() cleanup succeeds.
 	t.Cleanup(func() { _ = os.Chmod(denied, 0o600) })
 
 	entries, err := collectScanDir(context.Background(), dir)
@@ -298,7 +283,7 @@ func TestScanDir_ContextAlreadyCancelledAtEntry(t *testing.T) {
 	seedValidYS(t, filepath.Join(dir, "b.ys"))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel before first iteration
+	cancel()
 
 	var received []snapshot.ScanEntry
 	var trailingErr error
@@ -330,7 +315,7 @@ func TestScanDir_CtxCancelBeatsPerFileIOError(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(denied, 0o600) })
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel before iteration starts
+	cancel()
 
 	var entryReceived bool
 	var trailingErr error
@@ -357,12 +342,9 @@ func TestScanDir_EarlyBreakDoesNotParseRemainingFiles(t *testing.T) {
 		t.Skip("root bypasses file-mode 0 permission check; run as non-root")
 	}
 
-	// Seed one valid readable file plus several zero-permission files.
-	// If the iterator is truly lazy, breaking after the first yield
-	// must not open the denied ones — so iteration visits aaa.ys and
-	// stops.
+	// A scan that opened the files after the first would report the denied ones.
 	dir := t.TempDir()
-	// aaa.ys sorts before others alphabetically so it yields first.
+	// aaa.ys sorts first.
 	seedValidYS(t, filepath.Join(dir, "aaa.ys"))
 	for _, name := range []string{"b.ys", "c.ys", "d.ys"} {
 		path := filepath.Join(dir, name)
@@ -383,16 +365,8 @@ func TestScanDir_EarlyBreakDoesNotParseRemainingFiles(t *testing.T) {
 	assert.Equal(t, 1, count, "early break must short-circuit iteration before remaining files are opened")
 }
 
-// ---------- Cross-primitive contract ----------
-
 func TestScanDir_SharedTmpSuffixConstantContract(t *testing.T) {
-	// The ScanDir half of the cross-primitive contract pinned on the
-	// WriteFile side in PR-4's TestWriteFile_TmpSuffixConstant: seed a
-	// directory with foo.ys AND foo.ys.tmp side-by-side and assert the
-	// iterator yields exactly one entry — the final file. Both
-	// primitives key their filter off the same exported constant
-	// (snapshot.TmpSuffix), so a future rename or value change of the
-	// constant surfaces here if either primitive drifts.
+	// WriteFile and ScanDir both key on [snapshot.TmpSuffix].
 	dir := t.TempDir()
 	seedValidYS(t, filepath.Join(dir, "foo.ys"))
 	require.NoError(t, os.WriteFile(
@@ -405,8 +379,6 @@ func TestScanDir_SharedTmpSuffixConstantContract(t *testing.T) {
 	assert.Equal(t, "foo.ys", entries[0].Name)
 }
 
-// A directory the process may not read fails with the cause the open gave,
-// named once.
 func TestScanDir_AnUnreadableDirectoryNamesItsCauseOnce(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -414,8 +386,7 @@ func TestScanDir_AnUnreadableDirectoryNamesItsCauseOnce(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "locked")
 	require.NoError(t, os.Mkdir(dir, 0o700))
-	// An empty directory is removed by its parent's permission, so the
-	// test's cleanup needs no mode restored.
+	// The parent's permission removes the empty directory, so the cleanup needs no mode restored.
 	require.NoError(t, os.Chmod(dir, 0))
 	_, err := collectScanDir(t.Context(), dir)
 	var pathErr *fs.PathError
@@ -426,8 +397,6 @@ func TestScanDir_AnUnreadableDirectoryNamesItsCauseOnce(t *testing.T) {
 	assert.NotErrorAs(t, pathErr.Err, &inner, "the cause wraps a second path: %v", err)
 }
 
-// A directory that does not open fails as os.ReadDir fails: one *fs.PathError
-// naming dir as the caller passed it, once.
 func TestScanDir_ADirectoryErrorNamesTheDirOnceAsPassed(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "a.ys")

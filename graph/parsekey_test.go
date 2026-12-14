@@ -51,9 +51,7 @@ func TestParseKey_RoundTrip(t *testing.T) {
 	}
 }
 
-// A component's Go type comes from the literal's lexical form, never from a
-// schema — the rule the .ys reader applies, so a parsed key and a loaded
-// snapshot agree on types.
+// A component's Go type comes from the literal's form, as the .ys reader reads one.
 func TestParseKey_ClassifiesNumbersByLexicalForm(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -81,8 +79,7 @@ func TestParseKey_ClassifiesNumbersByLexicalForm(t *testing.T) {
 	}
 }
 
-// The one documented carve-out in the round-trip law: FormatKey renders a whole
-// float as an int-shaped literal, which reads back as int64.
+// FormatKey renders a whole float as an integer literal.
 func TestParseKey_WholeFloatReturnsAsInt64(t *testing.T) {
 	t.Parallel()
 	s := graph.FormatKey(float64(5))
@@ -98,10 +95,7 @@ func TestParseKey_WholeFloatReturnsAsInt64(t *testing.T) {
 	}
 }
 
-// An integer literal no int64 holds is no key component: one past the int64
-// range is refused, never read as its nearest float64,
-// whether FormatKey wrote it for a uint64 or a large whole float64 or a caller
-// spelled it. The int64 bounds themselves read back, and -0 reads as the int64 0.
+// The literal is refused whether FormatKey wrote it or a caller did, never read as its nearest float64.
 func TestParseKey_RefusesAnIntegerPastInt64(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{
@@ -165,8 +159,7 @@ func TestParseKey_Errors(t *testing.T) {
 	}
 }
 
-// Whitespace around the array is ordinary JSON, so it is tolerated; content
-// after it is not.
+// Content after the array is refused.
 func TestParseKey_ToleratesSurroundingWhitespace(t *testing.T) {
 	t.Parallel()
 	got, err := graph.ParseKey("  [\"a\"] \n\t")
@@ -178,7 +171,6 @@ func TestParseKey_ToleratesSurroundingWhitespace(t *testing.T) {
 	}
 }
 
-// "[]" is a key with no components, which is distinct from a parse failure.
 func TestParseKey_EmptyArrayIsEmptyNonNil(t *testing.T) {
 	t.Parallel()
 	got, err := graph.ParseKey(`[]`)

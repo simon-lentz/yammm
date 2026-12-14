@@ -10,16 +10,16 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// SnapshotView is the subset of an analysis.Snapshot needed by DocumentSymbolsFor.
-// This avoids an import cycle between symbols and analysis.
+// SnapshotView is the part of an analysis.Snapshot that DocumentSymbolsFor needs. The analysis package
+// imports this one.
 type SnapshotView struct {
 	EntryVersion    int
 	SymbolsBySource map[location.SourceID]*SymbolIndex
 	Sources         *lsputil.Texts
 }
 
-// DocumentSymbolsFor returns document symbols for the given document within a snapshot.
-// Returns nil when no symbols are available.
+// DocumentSymbolsFor returns the document symbols of the given source, or nil when there are none. A snapshot
+// of another document version is served and logged.
 func DocumentSymbolsFor(snap SnapshotView, docURI string, docSourceID location.SourceID, docVersion int, logger *slog.Logger) []protocol.DocumentSymbol {
 	if snap.EntryVersion != docVersion {
 		logger.Debug(
@@ -38,33 +38,27 @@ func DocumentSymbolsFor(snap SnapshotView, docURI string, docSourceID location.S
 	return BuildDocumentSymbols(idx, snap.Sources)
 }
 
-// SymbolParentKey creates a unique key for parent lookup to prevent name collisions.
-// Uses kind:name format to ensure types and schemas with the same name don't collide.
+// SymbolParentKey returns the key a parent's children are grouped under. It holds the kind, since a type and
+// a schema can share a name.
 func SymbolParentKey(kind SymbolKind, name string) string {
 	return fmt.Sprintf("%d:%s", kind, name)
 }
 
-// DocSymWithKey wraps a DocumentSymbol with its parent key for hierarchical building.
+// DocSymWithKey is a document symbol and the key of its children.
 type DocSymWithKey struct {
 	Sym protocol.DocumentSymbol
-	Key string // composite key (kind:name) for looking up children
+	Key string
 }
 
-// BuildDocumentSymbols converts a SymbolIndex to hierarchical DocumentSymbols.
-// The sources parameter provides source content for UTF-16 position conversion.
+// BuildDocumentSymbols returns idx's symbols as a tree, or nil when there are none.
 func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.DocumentSymbol {
 	if idx == nil || len(idx.Symbols) == 0 {
 		return nil
 	}
 
-	// Group symbols by parent using composite key (kind:name) to prevent collisions
-	// when a schema name equals a type name.
-
-	// First pass: identify top-level symbols (schema, imports, types, datatypes)
 	var topLevel []DocSymWithKey
 	childrenByParent := make(map[string][]DocSymWithKey)
 
-	// Find the schema name and build its key - first pass for order-independent detection
 	var schemaKey string
 	var hasSchemaSymbol bool
 	for i := range idx.Symbols {
@@ -76,10 +70,8 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 		}
 	}
 
-	// Check for orphan imports (only if no schema found) - second pass.
-	// Orphan imports indicate a parse error where the schema declaration failed
-	// but imports were successfully extracted. In this case, create a synthetic
-	// root to keep the outline stable.
+	// A file whose schema declaration failed to parse can still hold imports. A synthetic root then takes
+	// every import, type and datatype, so the outline keeps its shape.
 	var hasOrphanImports bool
 	var useSyntheticSchema bool
 	if !hasSchemaSymbol {
@@ -92,10 +84,6 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 		useSyntheticSchema = hasOrphanImports
 	}
 
-	// If no schema symbol exists but there are orphan imports, create a synthetic
-	// root to maintain consistent hierarchy in the document outline. When synthetic
-	// schema is created, ALL orphan symbols (imports, types, datatypes) are nested
-	// under it to keep the outline stable and predictable during partial parses.
 	const syntheticSchemaName = "(schema)"
 	if useSyntheticSchema {
 		schemaKey = SymbolParentKey(SymbolSchema, syntheticSchemaName)
@@ -118,7 +106,6 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 		})
 	}
 
-	// Process all symbols
 	for i := range idx.Symbols {
 		sym := &idx.Symbols[i]
 		docSym := SymbolToDocumentSymbol(sym, sources)
@@ -126,11 +113,9 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 
 		switch sym.Kind {
 		case SymbolSchema:
-			// Schema is always top-level, will contain imports
 			topLevel = append(topLevel, DocSymWithKey{Sym: docSym, Key: symKey})
 
 		case SymbolImport:
-			// Imports are children of schema (real or synthetic)
 			if schemaKey != "" {
 				childrenByParent[schemaKey] = append(childrenByParent[schemaKey], DocSymWithKey{Sym: docSym, Key: symKey})
 			} else {
@@ -138,14 +123,10 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 			}
 
 		case SymbolType, SymbolDataType:
-			// Types and datatypes are children of schema (real or synthetic in error states).
-			// In synthetic mode, all types are nested under the synthetic root for stability.
 			switch {
 			case useSyntheticSchema:
-				// Synthetic mode: nest all types under synthetic schema
 				childrenByParent[schemaKey] = append(childrenByParent[schemaKey], DocSymWithKey{Sym: docSym, Key: symKey})
 			case schemaKey != "":
-				// Real schema exists: nest types that belong to it
 				parentKey := SymbolParentKey(SymbolSchema, sym.ParentName)
 				if parentKey == schemaKey {
 					childrenByParent[schemaKey] = append(childrenByParent[schemaKey], DocSymWithKey{Sym: docSym, Key: symKey})
@@ -157,29 +138,24 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 			}
 
 		case SymbolProperty, SymbolAssociation, SymbolComposition, SymbolInvariant:
-			// These are children of their parent type
 			if sym.ParentName != "" {
-				// Parent is a type, not a schema
 				parentKey := SymbolParentKey(SymbolType, sym.ParentName)
 				childrenByParent[parentKey] = append(childrenByParent[parentKey], DocSymWithKey{Sym: docSym, Key: symKey})
 			}
 		}
 	}
 
-	// Second pass: attach children to parents
 	result := AttachChildren(topLevel, childrenByParent)
 
 	return result
 }
 
-// AttachChildren recursively attaches children to parent symbols.
 func AttachChildren(syms []DocSymWithKey, childrenByParent map[string][]DocSymWithKey) []protocol.DocumentSymbol {
 	result := make([]protocol.DocumentSymbol, len(syms))
 
 	for i, dsym := range syms {
 		result[i] = dsym.Sym
 		if children, ok := childrenByParent[dsym.Key]; ok {
-			// Recursively attach children to these children
 			attachedChildren := AttachChildren(children, childrenByParent)
 			result[i].Children = attachedChildren
 		}
@@ -188,18 +164,14 @@ func AttachChildren(syms []DocSymWithKey, childrenByParent map[string][]DocSymWi
 	return result
 }
 
-// SymbolToDocumentSymbol converts a Symbol to a protocol.DocumentSymbol.
-// The sources parameter provides source content for UTF-16 position conversion.
 func SymbolToDocumentSymbol(sym *Symbol, sources *lsputil.Texts) protocol.DocumentSymbol {
 	kind := SymbolKindToLSP(sym.Kind)
 
-	// Build detail string
 	detail := sym.Detail
 	if detail == "" {
 		detail = sym.Kind.String()
 	}
 
-	// Convert spans to LSP ranges (with automatic fallback to naive conversion)
 	symRange := lsputil.SpanToProtocolRange(sources, sym.Range)
 	selRange := lsputil.SpanToProtocolRange(sources, sym.Selection)
 
@@ -212,7 +184,6 @@ func SymbolToDocumentSymbol(sym *Symbol, sources *lsputil.Texts) protocol.Docume
 	}
 }
 
-// SymbolKindToLSP converts a SymbolKind to LSP SymbolKind.
 func SymbolKindToLSP(kind SymbolKind) protocol.SymbolKind {
 	switch kind {
 	case SymbolSchema:

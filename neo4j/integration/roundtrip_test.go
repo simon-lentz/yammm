@@ -16,12 +16,6 @@ import (
 )
 
 // newConfig returns c with the edition of the server under test.
-//
-// Both editions are configurations the library ships, and the edition gating
-// exists precisely so a Community server is a supported target. Pinning
-// Enterprise here instead would make every caller Enterprise-only — including
-// the index, introspection and round-trip tests, whose claims hold on Community
-// — and take the documented Community mode out of the suite.
 func newConfig(t *testing.T, ctx context.Context, c cypher.Config) cypher.Config {
 	t.Helper()
 	c.Edition = cypher.Enterprise
@@ -41,14 +35,8 @@ func loadRoundTripSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// applySchemaDDL emits and executes every constraint and index the schema
-// declares, then waits for population to finish.
-//
-// It applies whatever the Config emits, so a Config built by [newConfig]
-// against a Community server emits UNIQUE alone and every statement executes.
-// Gating the whole helper on Enterprise instead would skip every caller,
-// including the index, introspection and round-trip tests whose claims hold on
-// both editions.
+// applySchemaDDL executes every constraint and index the schema declares, then waits for population to
+// finish.
 func applySchemaDDL(t *testing.T, ctx context.Context, a cypher.Config, s schema.Schema) {
 	t.Helper()
 	constraints, cRes := a.Constraints(s)
@@ -68,9 +56,6 @@ func applySchemaDDL(t *testing.T, ctx context.Context, a cypher.Config, s schema
 	awaitIndexes(t, ctx)
 }
 
-// Every statement the library emits must execute. This is the claim no unit
-// test can make: the fixtures pin the string, the server decides whether it is
-// Cypher.
 func TestEmittedDDLExecutes(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -81,10 +66,6 @@ func TestEmittedDDLExecutes(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// The CREATE VECTOR INDEX ... OPTIONS form is the one with a stated version
-	// floor, and the CREATE FULLTEXT INDEX ... ON EACH form is the one whose
-	// list syntax differs from the range tuple — so confirm the server really
-	// did create one of each.
 	var sawVector, sawFulltext bool
 	for _, rec := range query(t, ctx, "SHOW INDEXES YIELD name, type") {
 		switch typ, _ := rec["type"].(string); typ {
@@ -102,16 +83,8 @@ func TestEmittedDDLExecutes(t *testing.T) {
 	}
 }
 
-// everyTypeExpression is every Neo4j type expression the library emits for a
-// TYPE constraint. A TYPE constraint is compared against the server's
-// propertyType column, so each of these is a claim that the library spells a
-// type the way Neo4j does — checkable only against a server.
-//
-// It is the CHECKLIST, not a derived value: adding a mapping means adding the
-// expression here, and [assertEveryTypeExpressionExercised] then fails until
-// testdata/roundtrip.yammm grows a property that emits it. Deriving this from
-// the library's own mapping would make it agree with whatever that mapping says
-// and prove nothing about the server.
+// everyTypeExpression is every Neo4j type expression the library emits for a TYPE constraint. It is written
+// by hand, since a list derived from the library's own mapping would prove nothing about the server.
 var everyTypeExpression = []string{
 	"BOOLEAN",
 	"DATE",
@@ -127,16 +100,8 @@ var everyTypeExpression = []string{
 	"LIST<ZONED DATETIME NOT NULL>",
 }
 
-// assertEveryTypeExpressionExercised fails when the fixture stops covering the
-// full set, in either direction: a missing expression means the round-trip no
-// longer proves that spelling against a server, and an unexpected one means the
-// library emits a spelling nobody has listed.
-//
-// Enterprise only. TYPE constraints are an Enterprise capability, so under
-// Community [newConfig] configures the emitter to produce UNIQUE alone and
-// there is no propertyType to round-trip at all — the coverage claim is about
-// the Enterprise emitter, and asserting it against Community would fail a mode
-// this suite documents as supported.
+// assertEveryTypeExpressionExercised fails when the fixture and [everyTypeExpression] differ in either
+// direction. Community holds no TYPE constraint, so it checks nothing there.
 func assertEveryTypeExpressionExercised(t *testing.T, ctx context.Context, desired []cypher.Constraint) {
 	t.Helper()
 	if !isEnterprise(t, ctx) {
@@ -160,10 +125,6 @@ func assertEveryTypeExpressionExercised(t *testing.T, ctx context.Context, desir
 	}
 }
 
-// Applying the schema's own DDL and then diffing against the database must
-// report everything as matched. This exercises ownership, identity, and pairing
-// end to end against real introspection output — if any of the three disagrees
-// with what the server reports, it shows up here as a spurious create or drop.
 func TestRoundTripDiffIsClean(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -245,10 +206,8 @@ func TestRoundTripDiffIsClean(t *testing.T) {
 	}
 }
 
-// The introspection query must parse, and every column the parser reads must be
-// present with the Go type it type-asserts on. A wrong column name or an
-// unexpected type degrades silently: the field reads as its zero value and the
-// diff quietly stops comparing on it.
+// A wrong column name or type degrades silently: the field reads as its zero value and the diff stops
+// comparing it.
 func TestShowIndexes_ShapeIsAsParsed(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -274,8 +233,7 @@ func TestShowIndexes_ShapeIsAsParsed(t *testing.T) {
 		assertType[string](t, rec, "type")
 		assertType[string](t, rec, "entityType")
 		assertType[string](t, rec, "state")
-		// A LOOKUP index reports null labels and properties, which the parser
-		// reads as none.
+		// A LOOKUP index reports null labels and properties, which the parser reads as none.
 		if rec["type"] == "LOOKUP" {
 			if rec["labelsOrTypes"] != nil || rec["properties"] != nil {
 				t.Errorf("LOOKUP index %v reports labels %v and properties %v, want null", rec["name"], rec["labelsOrTypes"], rec["properties"])
@@ -289,7 +247,6 @@ func TestShowIndexes_ShapeIsAsParsed(t *testing.T) {
 		}
 	}
 
-	// The parser must survive the real records unchanged.
 	parsed, err := n4j.ParseIndexes(records)
 	if err != nil {
 		t.Fatalf("ParseIndexes on live records: %v", err)
@@ -308,11 +265,7 @@ func TestShowIndexes_ShapeIsAsParsed(t *testing.T) {
 	}
 }
 
-// The vector configuration the library reads must be present, and its values
-// must be the Go types and the CASING the code assumes. vectorDrift compares
-// the similarity function with EqualFold specifically because the server is
-// believed to echo it uppercased — if that belief is wrong in either direction
-// the comparison is either needlessly loose or silently broken.
+// The diff folds the similarity function's case because the server reports it in upper case.
 func TestVectorIndexConfig_TypesAndCasing(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -347,8 +300,6 @@ func TestVectorIndexConfig_TypesAndCasing(t *testing.T) {
 			t.Errorf("index %q: VectorSimilarity() unreadable from live options %#v", ri.Name, ri.Options)
 			continue
 		}
-		// The schema side is lowercase; the comparison must survive whatever the
-		// server returns. Record the actual casing so a future change is visible.
 		t.Logf("server reports vector.similarity_function as %q (schema declares %q)", sim, "cosine")
 		if !strings.EqualFold(sim, "cosine") {
 			t.Errorf("similarity = %q; want cosine ignoring case", sim)
@@ -363,11 +314,7 @@ func TestVectorIndexConfig_TypesAndCasing(t *testing.T) {
 	}
 }
 
-// A constraint's backing index must carry owningConstraint, which is what makes
-// RemoteIndex.Declarable able to keep it out of the index diff. The library's own
-// introspection query filters these server-side, so the assertion is made
-// against an unfiltered SHOW INDEXES — the shape a consumer using `YIELD *`
-// hands in.
+// owningConstraint is what lets RemoteIndex.Declarable keep a backing index out of the diff's drops.
 func TestConstraintBackedIndex_CarriesOwningConstraint(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -395,7 +342,6 @@ func TestConstraintBackedIndex_CarriesOwningConstraint(t *testing.T) {
 		}
 	}
 
-	// Fed in unfiltered, none of them may be reported as an orphan to drop.
 	diff := planAgainst(t, a, s, readConstraints(t, ctx), parsed).Indexes
 	if len(diff.Drop) != 0 {
 		t.Errorf("%d constraint-backing index(es) reported as drops; dropping one removes a primary key's index",
@@ -403,7 +349,6 @@ func TestConstraintBackedIndex_CarriesOwningConstraint(t *testing.T) {
 	}
 }
 
-// The state column must report the values the classification switches on.
 func TestIndexState_ReportsOnline(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -428,7 +373,6 @@ func TestIndexState_ReportsOnline(t *testing.T) {
 	}
 }
 
-// SHOW CONSTRAINTS must yield the columns ParseConstraints reads.
 func TestShowConstraints_ShapeIsAsParsed(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -449,20 +393,14 @@ func TestShowConstraints_ShapeIsAsParsed(t *testing.T) {
 				t.Errorf("column %q absent from ShowConstraints' record; ParseConstraints reads it", col)
 			}
 		}
-		// The parsers reach every field through a type assertion that yields the
-		// ZERO VALUE on a mismatch rather than an error, so a driver returning a
-		// column as another Go type empties that field on every record and the
-		// object silently drops out of the comparison. Asserted here for the same
-		// reason the index counterpart does it: presence alone does not establish
-		// that the value is readable.
+		// The parser reads a column of another Go type as its zero value, with no error.
 		assertType[string](t, rec, "name")
 		assertType[string](t, rec, "type")
 		assertType[string](t, rec, "entityType")
 		assertType[string](t, rec, "createStatement")
 		assertSliceOfString(t, rec, "labelsOrTypes")
 		assertSliceOfString(t, rec, "properties")
-		// propertyType is null for every non-TYPE constraint. Where it is not, it
-		// must be a string, since that is what the parser asserts.
+		// Null for every constraint that is no TYPE constraint.
 		if v := rec["propertyType"]; v != nil {
 			assertType[string](t, rec, "propertyType")
 		}

@@ -16,31 +16,21 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// builtinEvaluator is the interface that builtins use to evaluate sub-expressions.
-// This is passed to builtin functions so they can evaluate body expressions.
+// builtinEvaluator lets a builtin evaluate its lambda body.
 type builtinEvaluator interface {
-	// evaluate evaluates an expression in the given scope under the
-	// evaluation's context.
 	evaluate(ctx context.Context, e expr.Expression, scope Scope) (any, error)
 }
 
-// builtinFunc is the signature for builtin function implementations.
-// lhs is the left-hand side value (receiver for method-style calls).
-// args are the evaluated positional arguments.
-// params are the lambda parameter names (for functions with body).
-// body is the unevaluated body expression for lambdas.
-// scope is the evaluation scope.
-// ev allows evaluating sub-expressions, under ctx, the evaluation's context.
+// builtinFunc implements one builtin. lhs is the receiver, args are evaluated, and params and body are the
+// lambda's, its body unevaluated.
 type builtinFunc func(ctx context.Context, ev builtinEvaluator, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error)
 
-// builtinDef pairs a builtin's implementation with the spec the language
-// defines for it in [expr.BuiltinSpec]; the arity rules live only there.
+// builtinDef pairs a builtin's implementation with its catalogue spec.
 type builtinDef struct {
 	spec expr.BuiltinSpec
 	fn   builtinFunc
 }
 
-// builtinRegistry holds builtin function definitions.
 var builtinRegistry = map[string]builtinDef{}
 
 func init() {
@@ -48,7 +38,6 @@ func init() {
 }
 
 func registerBuiltins() {
-	// Collection builtins
 	register("Reduce", builtinReduce)
 	register("Map", builtinMap)
 	register("Filter", builtinFilter)
@@ -67,12 +56,10 @@ func registerBuiltins() {
 	register("Flatten", builtinFlatten)
 	register("Contains", builtinContains)
 
-	// Control flow builtins
 	register("Then", builtinThen)
 	register("Lest", builtinLest)
 	register("With", builtinWith)
 
-	// Numeric builtins
 	register("Abs", builtinAbs)
 	register("Floor", builtinFloor)
 	register("Ceil", builtinCeil)
@@ -81,7 +68,6 @@ func registerBuiltins() {
 	register("Max", builtinMax)
 	register("Compare", builtinCompare)
 
-	// String builtins
 	register("Upper", builtinUpper)
 	register("Lower", builtinLower)
 	register("Trim", builtinTrim)
@@ -94,18 +80,15 @@ func registerBuiltins() {
 	register("Replace", builtinReplace)
 	register("Substring", builtinSubstring)
 
-	// Pattern matching
 	register("Match", builtinMatch)
 
-	// Utility builtins
 	register("TypeOf", builtinTypeOf)
 	register("IsNil", builtinIsNil)
 	register("Default", builtinDefault)
 	register("Coalesce", builtinCoalesce)
 }
 
-// register binds an implementation to the catalogue entry of the same name.
-// A name the catalogue does not define is a programming error caught at init.
+// register panics on a name the catalogue does not define.
 func register(name string, fn builtinFunc) {
 	spec, ok := expr.LookupBuiltin(name)
 	if !ok {
@@ -114,13 +97,10 @@ func register(name string, fn builtinFunc) {
 	builtinRegistry[name] = builtinDef{spec: spec, fn: fn}
 }
 
-// lookupBuiltin returns the definition of the builtin of exactly this name.
 func lookupBuiltin(name string) (builtinDef, bool) {
 	def, ok := builtinRegistry[name]
 	return def, ok
 }
-
-// --- Collection Builtin implementations ---
 
 func builtinReduce(ctx context.Context, ev builtinEvaluator, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error) {
 	slice, err := asSlice("Reduce", lhs)
@@ -252,7 +232,6 @@ func builtinAll(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 		return nil, err
 	}
 
-	// Empty slice returns true (vacuous truth: all zero elements satisfy any predicate)
 	if len(slice) == 0 {
 		return true, nil
 	}
@@ -313,7 +292,6 @@ func builtinAllOrNone(ctx context.Context, ev builtinEvaluator, lhs any, _ []any
 		return nil, err
 	}
 
-	// Empty slice returns true per spec
 	if len(slice) == 0 {
 		return true, nil
 	}
@@ -366,9 +344,7 @@ func builtinUnique(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []
 		return []any{}, nil
 	}
 
-	// value.Equal is the DSL's equality: NaN equals NaN, 1 equals 1.0, and
-	// an instance equals another structurally. A Go map keyed on the element
-	// would follow IEEE 754 and could not hold an instance at all.
+	// A Go map keyed on the element would follow IEEE 754, and could not hold an instance.
 	result := make([]any, 0, len(slice))
 	for _, elem := range slice {
 		found := false
@@ -390,7 +366,7 @@ func builtinLen(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	case nil:
 		return int64(0), nil
 	case string:
-		// Use rune count per SPEC: string length is counted in runes, not bytes
+		// A string's length is in runes.
 		return int64(utf8.RuneCountInString(v)), nil
 	case []any:
 		return int64(len(v)), nil
@@ -428,11 +404,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 		return int64(0), nil
 	}
 
-	// Two passes over the slice, no slice of its own: the first classifies —
-	// every element numeric, and whether any is a float — and the second sums
-	// in the kind the result has. A list holding a float is float arithmetic,
-	// so the integer subtotal it would discard cannot overflow it; an integer
-	// carried by a json.Number is an integer.
+	// One float makes the sum float arithmetic, so the integers are summed only when every element is one.
 	hasFloat := false
 	for i, elem := range slice {
 		if _, ok := value.GetInt64(elem); ok {
@@ -502,14 +474,11 @@ func builtinSort(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 		return []any{}, nil
 	}
 
-	// Create a copy to avoid mutating the original
 	result := make([]any, len(slice))
 	copy(result, slice)
 
-	// Capture first comparison error during sort
 	var sortErr error
 
-	// Sort using value.Order
 	slices.SortFunc(result, func(a, b any) int {
 		if sortErr != nil {
 			return 0 // Already have an error, just return 0 to complete sort
@@ -538,7 +507,6 @@ func builtinReverse(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ [
 		return []any{}, nil
 	}
 
-	// Create a reversed copy
 	result := make([]any, len(slice))
 	for i, v := range slice {
 		result[len(slice)-1-i] = v
@@ -556,7 +524,6 @@ func builtinFlatten(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ [
 		return []any{}, nil
 	}
 
-	// Flatten one level of nesting; an element that is not a list is kept.
 	result := make([]any, 0, len(slice))
 	for _, elem := range slice {
 		if inner, ok := value.ListElems(elem); ok {
@@ -582,8 +549,6 @@ func builtinContains(_ context.Context, _ builtinEvaluator, lhs any, args []any,
 	}
 	return false, nil
 }
-
-// --- Control Flow Builtin implementations ---
 
 func builtinThen(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
 	if lhs == nil {
@@ -615,8 +580,6 @@ func builtinWith(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, par
 	childScope := scope.WithVar(paramName, lhs)
 	return ev.evaluate(ctx, body, childScope)
 }
-
-// --- Numeric Builtin implementations ---
 
 func builtinAbs(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	if i, ok := value.GetInt64(lhs); ok {
@@ -665,7 +628,6 @@ func builtinRound(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 }
 
 func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
-	// Two-arg form: Min(a, b)
 	if len(args) == 1 {
 		if err := refuseListOperand("Min", lhs, args[0]); err != nil {
 			return nil, err
@@ -680,7 +642,6 @@ func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 		return args[0], nil
 	}
 
-	// Slice form: [1,2,3].Min()
 	slice, err := asSlice("Min", lhs)
 	if err != nil {
 		return nil, err
@@ -703,7 +664,6 @@ func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 }
 
 func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
-	// Two-arg form: Max(a, b)
 	if len(args) == 1 {
 		if err := refuseListOperand("Max", lhs, args[0]); err != nil {
 			return nil, err
@@ -718,7 +678,6 @@ func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 		return args[0], nil
 	}
 
-	// Slice form: [1,2,3].Max()
 	slice, err := asSlice("Max", lhs)
 	if err != nil {
 		return nil, err
@@ -740,10 +699,8 @@ func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 	return result, nil
 }
 
-// refuseListOperand is the two-argument form's guard for Min and Max: they
-// rank a scalar against a scalar and promise a scalar, where value.Order would
-// rank a list above every scalar and hand the list back. nil is a scalar here,
-// since it ranks below everything.
+// refuseListOperand refuses a list in the two-argument form of Min and Max, which value.Order would rank
+// above every scalar.
 func refuseListOperand(name string, lhs, arg any) error {
 	if isList(lhs) {
 		return fmt.Errorf("%s takes a scalar when it has an argument, and its receiver is a list", name)
@@ -754,8 +711,6 @@ func refuseListOperand(name string, lhs, arg any) error {
 	return nil
 }
 
-// isList reports whether v is a list, the empty list among them. A value that
-// holds none, a nil slice included, is not one ([value.ListElems]).
 func isList(v any) bool {
 	_, ok := value.ListElems(v)
 	return ok
@@ -768,8 +723,6 @@ func builtinCompare(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 	}
 	return int64(cmp), nil
 }
-
-// --- String Builtin implementations ---
 
 func builtinUpper(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	s, ok := lhs.(string)
@@ -829,7 +782,6 @@ func builtinSplit(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 		return nil, argumentError("Split", "a string", 1, args[0])
 	}
 	parts := strings.Split(s, sep)
-	// Convert to []any for consistency
 	result := make([]any, len(parts))
 	for i, p := range parts {
 		result[i] = p
@@ -846,7 +798,6 @@ func builtinJoin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ [
 	if !ok {
 		return nil, argumentError("Join", "a string", 1, args[0])
 	}
-	// Convert elements to strings
 	parts := make([]string, len(slice))
 	for i, elem := range slice {
 		s, ok := elem.(string)
@@ -909,8 +860,7 @@ func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any
 		return nil, argumentError("Substring", "an integer", 1, args[0])
 	}
 
-	// Indexes are runes, and every clamp runs in int64: narrowing first would
-	// wrap an index no int can hold into range on a 32-bit build.
+	// Clamp in int64: narrowing first would wrap an index no int can hold into range on a 32-bit build.
 	runes := []rune(s)
 	length := int64(len(runes))
 
@@ -944,8 +894,6 @@ func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any
 	return string(runes[int(start):int(end)]), nil
 }
 
-// --- Pattern Matching Builtin ---
-
 func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	re, ok := args[0].(*regexp.Regexp)
 	if !ok {
@@ -958,7 +906,6 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	}
 
 	matches := re.FindStringSubmatch(s)
-	// Match is a list on every string, the empty list when nothing matches.
 	result := make([]any, len(matches))
 	for i, m := range matches {
 		result[i] = m
@@ -966,14 +913,11 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	return result, nil
 }
 
-// --- Utility Builtin implementations ---
-
 func builtinTypeOf(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
 	return dslTypeName(lhs), nil
 }
 
-// predicateValue reads one evaluation of the body of name, a predicate, whose
-// every evaluation yields a boolean.
+// predicateValue reads the boolean one evaluation of name's body gives.
 func predicateValue(name string, v any) (bool, error) {
 	b, ok := v.(bool)
 	if !ok {
@@ -982,38 +926,34 @@ func predicateValue(name string, v any) (bool, error) {
 	return b, nil
 }
 
-// receiverError reports that name takes what as its receiver, and v is of
-// another kind. The message is the static check's, with v's kind named.
+// receiverError reports that name takes what as its receiver, and v is of another kind.
 func receiverError(name, what string, v any) error {
 	return fmt.Errorf("%s takes %s, and its receiver is %s", name, what, described(v))
 }
 
-// argumentError reports that name takes what at argument position, counted
-// from 1, and v is of another kind.
+// argumentError reports that name takes what at argument position, counted from 1.
 func argumentError(name, what string, position int, v any) error {
 	return fmt.Errorf("%s takes %s as its argument, and argument %d is %s", name, what, position, described(v))
 }
 
-// elementError reports that name takes what as its receiver, and the element
-// at index i, counted from 0 as an index reads it, is v.
+// elementError reports that name takes a list of what as its receiver, and element i, counted from 0, is v.
 func elementError(name, what string, i int, v any) error {
 	return fmt.Errorf("%s takes %s, and element %d of its receiver is %s", name, what, i, described(v))
 }
 
-// operandError reports that op takes what at position, and v is of another
-// kind: "&& takes a boolean as its left operand, and it is a string".
+// operandError reports that op takes what at position: "&& takes a boolean as its left operand, and it is a
+// string".
 func operandError(op, what, position string, v any) error {
 	return fmt.Errorf("%s takes %s as %s, and it is %s", op, what, position, described(v))
 }
 
-// operandsError reports that op takes what, and its operands are of other
-// kinds: "- takes two numbers, and its operands are a string and an integer".
+// operandsError reports that op takes what: "- takes two numbers, and its operands are a string and an
+// integer".
 func operandsError(op, what string, left, right any) error {
 	return fmt.Errorf("%s takes %s, and its operands are %s and %s", op, what, described(left), described(right))
 }
 
-// orderError reports that name met a pair of values the total order does not
-// rank, naming both kinds; any other error from the order is wrapped as is.
+// orderError names the kinds of a pair the total order does not rank, and wraps any other error.
 func orderError(name string, err error) error {
 	if ue, ok := errors.AsType[*value.UnorderedError](err); ok {
 		return fmt.Errorf("%s cannot rank %s against %s", name, described(ue.Left), described(ue.Right))
@@ -1021,8 +961,7 @@ func orderError(name string, err error) error {
 	return fmt.Errorf("%s: %w", name, err)
 }
 
-// described names the kind of v with its article, in the vocabulary TypeOf
-// reports: "nil", "an integer", "a list".
+// described names v's kind with its article: "nil", "an integer", "a list".
 func described(v any) string {
 	switch name := dslTypeName(v); name {
 	case "nil":
@@ -1036,16 +975,8 @@ func described(v any) string {
 	}
 }
 
-// dslTypeName maps an evaluator value onto the DSL type vocabulary that TypeOf
-// reports: "nil", "boolean", "integer", "float", "string", "list", "map", or
-// "unknown" for any shape outside it. A scalar is read the way
-// [value.Classify] reads it, so a json.Number is the number it spells and a
-// named carrier is its base kind; the vocabulary is finer than
-// [value.TypeStrata]'s, which groups every numeric together.
-//
-// A Timestamp, Date or UUID reports as "string": [value.Coerce] renders all
-// three to text, and invariants evaluate on coerced values, so no time.Time or
-// uuid.UUID reaches here.
+// dslTypeName returns v's kind as TypeOf reports it. A Timestamp, Date or UUID is a "string", since
+// invariants read coerced values.
 func dslTypeName(v any) string {
 	if v == nil {
 		return "nil"
@@ -1090,11 +1021,9 @@ func builtinDefault(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 }
 
 func builtinCoalesce(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
-	// Check lhs first
 	if lhs != nil {
 		return lhs, nil
 	}
-	// Check each argument
 	for _, arg := range args {
 		if arg != nil {
 			return arg, nil
@@ -1103,8 +1032,7 @@ func builtinCoalesce(_ context.Context, _ builtinEvaluator, lhs any, args []any,
 	return nil, nil //nolint:nilnil // all values were nil
 }
 
-// asSlice converts a value to []any for iteration. A value that holds none
-// ([value.Absent]), a nil slice included, iterates as no element.
+// asSlice returns val's elements, and none for a value that holds nothing ([value.Absent]).
 func asSlice(funcName string, val any) ([]any, error) {
 	if value.Absent(val) {
 		return []any{}, nil

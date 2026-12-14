@@ -26,9 +26,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// makeSnapshotBytes builds a small populated snapshot marshaled with the
-// given options. Returned bytes are independent across calls.
-//
 //nolint:contextcheck // buildSnapshot is a shared test helper that uses context.Background() internally; threading ctx through would cascade to every snapshot test.
 func makeSnapshotBytes(ctx context.Context, t *testing.T, opts ...snapshot.Option) []byte {
 	t.Helper()
@@ -57,8 +54,6 @@ func TestUpdateMetadata_HappyPath(t *testing.T) {
 }
 
 func TestUpdateMetadata_Idempotence(t *testing.T) {
-	// When newMeta matches the existing header metadata exactly,
-	// UpdateMetadata reproduces the input byte-for-byte.
 	ctx := context.Background()
 	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v", "phase": "link"}))
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
@@ -71,9 +66,6 @@ func TestUpdateMetadata_Idempotence(t *testing.T) {
 }
 
 func TestUpdateMetadata_CrossCheckVsLoadMarshal(t *testing.T) {
-	// UpdateMetadata(data, newMeta) bytes must equal
-	// Marshal(Load(data), WithMetadata(newMeta)) bytes for every supported
-	// Option combination.
 	ctx := context.Background()
 	s := testSchema(t)
 	fixedTime := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
@@ -143,8 +135,6 @@ func TestUpdateMetadata_IndentPreservation(t *testing.T) {
 }
 
 func TestUpdateMetadata_RoundTripBodyBytesVerbatim(t *testing.T) {
-	// Verify the body suffix (everything from the ',' after the header
-	// onward) is byte-identical between input and output.
 	ctx := context.Background()
 	data := makeSnapshotBytes(ctx, t)
 
@@ -269,13 +259,10 @@ func TestUpdateMetadata_Cancellation(t *testing.T) {
 }
 
 func TestUpdateMetadata_ConcurrentAccess(t *testing.T) {
-	// N goroutines calling UpdateMetadata on the same shared input byte
-	// slice must produce valid outputs without data races.
 	ctx := context.Background()
 	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
 
-	// Use a fixed byte array for per-worker payloads (avoids gosec G115 on
-	// int→rune conversion).
+	// A byte array avoids gosec's G115 on an int-to-rune conversion.
 	workerLabels := []byte{'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'}
 	const N = 8
 	var wg sync.WaitGroup
@@ -303,8 +290,7 @@ func TestUpdateMetadata_ConcurrentAccess(t *testing.T) {
 	}
 }
 
-// A document that ends at the header states no types table, which the header
-// decode refuses before any offset is read.
+// The header decode refuses it before any offset is read.
 func TestUpdateMetadata_RefusesADocumentThatEndsAtTheHeader(t *testing.T) {
 	ctx := context.Background()
 	header := fmt.Sprintf(`{"yammm_snapshot":{"version":4,"schema_name":"x","schema_hash":"h","schema_hash_algorithm":%d,"integrity_hash":"","features":[]}`, schema.StructuralHashVersion)
@@ -315,8 +301,6 @@ func TestUpdateMetadata_RefusesADocumentThatEndsAtTheHeader(t *testing.T) {
 }
 
 func TestUpdateMetadata_GoldenCorpus(t *testing.T) {
-	// Load every golden .ys in snapshot/testdata/updatemetadata/ and
-	// verify UpdateMetadata handles each cleanly.
 	ctx := context.Background()
 	s := testSchema(t)
 
@@ -352,12 +336,8 @@ func TestUpdateMetadata_GoldenCorpus(t *testing.T) {
 }
 
 func TestUpdateMetadata_BestEffortIndent(t *testing.T) {
-	// A parseable-but-irregular-indent input should not error — it
-	// should produce a valid output under best-effort indent detection.
 	ctx := context.Background()
 	data := makeSnapshotBytes(ctx, t, snapshot.WithIndent("  "))
-	// Replace the leading "{\n  \"yammm_snapshot\": " with "{ \"yammm_snapshot\": "
-	// (valid JSON, non-standard whitespace).
 	mutated := bytes.Replace(data, []byte("{\n  \"yammm_snapshot\": "), []byte("{ \"yammm_snapshot\": "), 1)
 	require.NotEqual(t, string(data), string(mutated), "mutation must have landed")
 	mutated = rehashDocument(t, mutated)
@@ -369,10 +349,6 @@ func TestUpdateMetadata_BestEffortIndent(t *testing.T) {
 }
 
 func TestUpdateMetadata_CrossMarshalParityProperty(t *testing.T) {
-	// Property test: for a curated corpus of snapshots × Option
-	// combinations, UpdateMetadata(Marshal(snap, opts...), newMeta) must
-	// produce a document that Load accepts and whose metadata matches
-	// newMeta.
 	ctx := context.Background()
 	s := testSchema(t)
 	fixedTime := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
@@ -424,11 +400,7 @@ func TestUpdateMetadata_CrossMarshalParityProperty(t *testing.T) {
 	}
 }
 
-// -- test helpers --
-
-// bodyOffsetOf computes the byte offset of the first byte after the
-// yammm_snapshot header value's closing '}'. Uses json.Decoder.InputOffset
-// exactly as the implementation does.
+// bodyOffsetOf returns the offset of the first byte after the yammm_snapshot header value.
 func bodyOffsetOf(t *testing.T, data []byte) int64 {
 	t.Helper()
 	require.GreaterOrEqual(t, len(data), 2)
@@ -444,8 +416,6 @@ func bodyOffsetOf(t *testing.T, data []byte) int64 {
 	return dec.InputOffset()
 }
 
-// goldenDir returns the filesystem path to the UpdateMetadata golden
-// corpus directory, computed relative to the package dir.
 func goldenDir(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -453,10 +423,7 @@ func goldenDir(t *testing.T) string {
 	return filepath.Join(wd, "testdata", "updatemetadata")
 }
 
-// TestMain seeds the golden corpus before any test runs and fails loudly
-// when the committed fixtures no longer match the deterministic generator:
-// silent drift here would let TestUpdateMetadata_GoldenCorpus validate
-// against stale bytes.
+// A silent drift of the committed fixtures would let TestUpdateMetadata_GoldenCorpus validate stale bytes.
 func TestMain(m *testing.M) {
 	wd, _ := os.Getwd()
 	corpusDir := filepath.Join(wd, "testdata", "updatemetadata")
@@ -467,19 +434,16 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// seedCorpus generates the four golden fixtures, writing any that are
-// missing and returning an error if a committed fixture differs from the
-// generator's output (fixture drift).
+// seedCorpus writes each missing golden fixture and returns an error for one that differs from the
+// generator's output.
 func seedCorpus(dir string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	ctx := context.Background()
 
-	// Build a deterministic schema and snapshot (no *testing.T available).
-	// Must mirror testSchema exactly so TestUpdateMetadata_GoldenCorpus's
-	// Load call with testSchema accepts the fixtures — schema hashes must
-	// match.
+	// No *testing.T is available here. The text must match testSchema, or Load refuses the fixtures by schema
+	// hash.
 	s, loadErr := schema.LoadString(context.Background(), `schema "test"
 
 type Person {
@@ -497,7 +461,6 @@ type Company {
 		return loadErr
 	}
 
-	// A tiny validated graph for deterministic content.
 	valid, validateErr := instance.NewValidator(s).ValidateOne(ctx, "Person", instance.RawInstance{
 		Properties: map[string]any{"id": "p1", "name": "Alice"},
 	})
@@ -510,7 +473,6 @@ type Company {
 	}
 	snap := g.Snapshot()
 
-	// Four fixture shapes.
 	fixtures := []struct {
 		name string
 		opts []snapshot.Option
@@ -541,12 +503,12 @@ type Company {
 	return nil
 }
 
-// integrityHashValue matches the first integrity_hash member, compact or
-// indented, and holds its value's text.
+// integrityHashValue matches the first integrity_hash member, compact or indented, and holds its value's
+// text.
 var integrityHashValue = regexp.MustCompile(`"integrity_hash":\s*"([^"]*)"`)
 
-// rehashDocument recomputes a hand-edited document's integrity hash so every
-// read path accepts the edited bytes.
+// rehashDocument recomputes a hand-edited document's integrity hash so every read path accepts the edited
+// bytes.
 func rehashDocument(t *testing.T, data []byte) []byte {
 	t.Helper()
 	at := integrityHashValue.FindSubmatchIndex(data)

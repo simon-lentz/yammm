@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// wantCyclePanic runs call and asserts it panicked with this package's cycle
-// message. A cyclic value used to exhaust the stack, which is a fatal runtime
-// error: nothing a caller defers can run after it.
+// wantCyclePanic asserts that call panics with this package's cycle message.
 func wantCyclePanic(t *testing.T, call func()) {
 	t.Helper()
 	defer func() {
@@ -29,8 +27,6 @@ func wantCyclePanic(t *testing.T, call func()) {
 	call()
 }
 
-// TestWrap_RefusesACyclicValue holds every constructor to refusing a value that
-// refers to itself, through the door the caller used.
 func TestWrap_RefusesACyclicValue(t *testing.T) {
 	t.Parallel()
 
@@ -61,9 +57,7 @@ func TestWrap_RefusesACyclicValue(t *testing.T) {
 	}
 }
 
-// TestWrap_DeepValueIsNotACycle holds the guard to refusing cycles only: a
-// value nested past the threshold where the walk starts tracking pointers is
-// wrapped, not refused.
+// The value nests past the threshold where the walk starts to track pointers.
 func TestWrap_DeepValueIsNotACycle(t *testing.T) {
 	t.Parallel()
 
@@ -94,10 +88,8 @@ func TestWrap_DeepValueIsNotACycle(t *testing.T) {
 	}
 }
 
-// TestWrap_SharedValueIsNotACycle holds each walk that tracks its path to
-// leaving the path as it found it: one container reached twice from different
-// places is a diamond, not a cycle, and it must be copied even when the walk is
-// deep enough to be tracking.
+// One container reached twice from different places is copied, also where the walk is deep enough to track
+// pointers.
 func TestWrap_SharedValueIsNotACycle(t *testing.T) {
 	t.Parallel()
 
@@ -155,14 +147,12 @@ func TestWrap_SharedValueIsNotACycle(t *testing.T) {
 	}
 }
 
-// selfReferencingMap returns a map holding itself.
 func selfReferencingMap() map[string]any {
 	m := map[string]any{"ok": 1}
 	m["self"] = m
 	return m
 }
 
-// selfReferencingSlice returns a slice holding itself.
 func selfReferencingSlice() []any {
 	s := make([]any, 1)
 	s[0] = s

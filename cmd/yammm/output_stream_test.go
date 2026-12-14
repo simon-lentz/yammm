@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestOutput_StandardErrorIsRefusedUnderJSON holds --output to the rule that
-// standard error carries only the diagnostics document under --json: a path
-// naming fd 2, by any spelling, is refused at exit 2 before any payload is
-// written, and text output still writes there.
+// Under --json standard error carries only the diagnostics document. Text output still writes there.
 func TestOutput_StandardErrorIsRefusedUnderJSON(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no /dev/stderr")

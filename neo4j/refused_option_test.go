@@ -9,9 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Each call is held to the options it takes: any other is refused before
-// anything is generated, whatever its value, by an error that names the first
-// such option and the call and carries no diagnostic code.
 func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -89,8 +86,6 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	}
 }
 
-// Diff sends the constraint generation's warnings to WithWarnings as they are
-// found, and its error holds failures alone, whether a plan comes back or not.
 func TestDiff_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{Edition: cypher.Community, NodeKeys: true, TypeConstraints: cypher.NoProperties}

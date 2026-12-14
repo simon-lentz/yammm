@@ -8,14 +8,10 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// TestArrayIsNotAList pins the rule at the readers that decide it.
-// value.ListElems says a Go array is not a list — only a slice or an
-// immutable.Slice is — and four readers went on accepting one, so Len answered
-// on an array the rest of the evaluator refuses. Restoring a reflect.Array arm
-// turns its row red.
+// value.ListElems reads a slice or an immutable.Slice, and no Go array.
 func TestArrayIsNotAList(t *testing.T) {
 	t.Parallel()
-	// A [16]byte is the array that reaches the evaluator: a uuid.UUID IS one.
+	// A uuid.UUID is a [16]byte.
 	var arr [4]int64
 
 	if _, ok := value.ListElems(arr); ok {
@@ -32,10 +28,6 @@ func TestArrayIsNotAList(t *testing.T) {
 	}
 }
 
-// TestListMessagesNameAList pins the two messages that named a shape the code
-// refuses. asSlice said "expects slice or array input" while its own reader
-// accepts neither an array nor anything but a list, so the message described a
-// rule the package had already retired.
 func TestListMessagesNameAList(t *testing.T) {
 	t.Parallel()
 

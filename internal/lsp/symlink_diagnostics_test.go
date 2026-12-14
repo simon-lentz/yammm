@@ -11,11 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// Diagnostic columns are the same whether a document is opened at its real
-// path or through a symlinked one. The analyzer-level test pins the same
-// property against a direct Analyze call; this one pins it through the server,
-// which is the altitude a client sees and the one that test cannot reach —
-// the server canonicalises before Analyze, so the two exercise different code.
+// The document is opened at its real path and through a symlink, as a client opens it.
 func TestServer_SymlinkedOpenPositionsDiagnosticsIdentically(t *testing.T) {
 	const src = "schema \"ranges\"\n" +
 		"\n" +
@@ -70,8 +66,7 @@ func TestServer_SymlinkedOpenPositionsDiagnosticsIdentically(t *testing.T) {
 		return cols
 	}
 
-	// The correct UTF-16 columns of the regex literal's compile diagnostic.
-	// Rune columns — what a registry miss falls back to — would be [21 24].
+	// These are UTF-16 columns. The rune columns would be [21 24].
 	want := []uint32{24, 27}
 
 	if got := columnsAt(realDir, realPath); !slices.Equal(got, want) {

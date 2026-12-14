@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// decoderFaults are the messages of the diagnostics a failed decoder read
-// reports. Each stops the parse.
+// decoderFaults are the messages of the diagnostics a failed decoder read reports.
 var decoderFaults = []string{
 	"invalid JSON",
 	"error reading key",
@@ -25,8 +24,8 @@ var decoderFaults = []string{
 	"error reading closing brace",
 }
 
-// isDecoderFault reports whether issue is a failed decoder read. An element
-// that is not an object shares a message with one and names a type error.
+// isDecoderFault reports whether issue is a failed decoder read. An element that is not an object shares a
+// message with one and names a type error.
 func isDecoderFault(issue diag.Issue) bool {
 	if !slices.Contains(decoderFaults, issue.Message()) {
 		return false
@@ -39,8 +38,6 @@ func isDecoderFault(issue diag.Issue) bool {
 	return true
 }
 
-// issueWithSpan reports whether result holds an E_DATA_PARSE issue whose
-// message is msg and whose span starts at byte, line and column.
 func issueWithSpan(result diag.Result, msg string, byteOffset, line, column int) bool {
 	for issue := range result.Issues() {
 		start := issue.Span().Start
@@ -52,11 +49,7 @@ func issueWithSpan(result diag.Result, msg string, byteOffset, line, column int)
 	return false
 }
 
-// TestParse_PlacesAFaultAtTheOffendingByte pins where each read site
-// reports a fault the decoder cannot read past: at the first byte no
-// continuation of the document can repair, with jsonc's comments and blanked
-// commas, and at the end of the input when the document ends too soon. Most
-// documents put that byte away from the start of the read that failed.
+// Most documents put that byte away from the start of the read that failed.
 func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 	t.Parallel()
 	id := sourcetest.ID("test://data/fault.json")
@@ -132,7 +125,7 @@ func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 		{"a word where a name belongs in a value that is not an array", `{"A": {t"x": 1}}`, "error skipping value", 7, 1, 8},
 		{"a comma after a name", `{"A",}`, "error reading array", 4, 1, 5},
 
-		// A comma jsonc blanks leaves the parse reading on; the fault after it.
+		// A comma jsonc blanks leaves the parse reading on.
 		{"a fault after an array closed past a comma", `{"A": [,], "B": x}`, "error reading array", 16, 1, 17},
 		{"a fault after an object closed past a comma", `{"A": {,}, "B": x}`, "error reading array", 16, 1, 17},
 		{"a fault after a trailing comma in an object", `{"A": {"x": 1,}, "B": x}`, "error reading array", 22, 1, 23},
@@ -155,7 +148,7 @@ func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 			if !issueWithSpan(result, c.msg, c.byteOffset, c.line, c.column) {
 				t.Fatalf("no %q at byte %d (%d:%d); got%s", c.msg, c.byteOffset, c.line, c.column, describe(result))
 			}
-			// The parse stops at the fault: no diagnostic names a later byte.
+			// The parse stops at the fault.
 			for issue := range result.Issues() {
 				if at := issue.Span().Start.Offset; issue.HasSpan() && at > c.byteOffset {
 					t.Errorf("%q at byte %d, past the fault at %d", issue.Message(), at, c.byteOffset)
@@ -165,8 +158,6 @@ func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 	}
 }
 
-// TestParse_AFaultStillNamesWhatTheDecoderSaid pins that the placement
-// moves the span alone: the detail keeps the decoder's own words.
 func TestParse_AFaultStillNamesWhatTheDecoderSaid(t *testing.T) {
 	t.Parallel()
 	_, result := parseForProvenance(t, sourcetest.ID("test://data/detail.json"), `{"A": [{oops}]}`)
@@ -175,8 +166,6 @@ func TestParse_AFaultStillNamesWhatTheDecoderSaid(t *testing.T) {
 	}
 }
 
-// TestParse_AFaultIsReportedOnce pins that each document with one fault
-// draws one diagnostic for it, whichever read site met it.
 func TestParse_AFaultIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	id := sourcetest.ID("test://data/once.json")
@@ -200,8 +189,6 @@ func TestParse_AFaultIsReportedOnce(t *testing.T) {
 	}
 }
 
-// TestParse_ReadsWhatJsoncAccepts pins that a document jsonc turns into
-// JSON draws no decoder fault, and that faultOffset reads it whole.
 func TestParse_ReadsWhatJsoncAccepts(t *testing.T) {
 	t.Parallel()
 	id := sourcetest.ID("test://data/jsonc.json")
@@ -225,10 +212,8 @@ func TestParse_ReadsWhatJsoncAccepts(t *testing.T) {
 	}
 }
 
-// TestFaultOffset_ReadsATokenTheInputCutsShort pins that a document ending
-// inside a token draws no byte: a continuation can still complete it. The
-// grammar is asked directly, since the parse's message for such a document can
-// differ between implementations of encoding/json, as {"A": [0 does.
+// A continuation can still complete the token. The grammar is asked directly, since the parse's message for
+// such a document differs between implementations of encoding/json.
 func TestFaultOffset_ReadsATokenTheInputCutsShort(t *testing.T) {
 	t.Parallel()
 	for _, doc := range []string{
@@ -241,8 +226,6 @@ func TestFaultOffset_ReadsATokenTheInputCutsShort(t *testing.T) {
 	}
 }
 
-// TestParse_ReadStartSkipsEveryBlank pins that a span taken after a
-// comma or a colon skips a tab and a carriage return as it skips a space.
 func TestParse_ReadStartSkipsEveryBlank(t *testing.T) {
 	t.Parallel()
 	id := sourcetest.ID("test://data/blank.json")
@@ -274,9 +257,7 @@ func TestParse_ReadStartSkipsEveryBlank(t *testing.T) {
 	}
 }
 
-// BenchmarkParse_FaultPlacement measures what placing a fault costs: a
-// document whose one element holds a long string and then a fault, beside the
-// same document with the fault removed.
+// The document's one element holds a long string and then a fault, beside the same document without it.
 func BenchmarkParse_FaultPlacement(b *testing.B) {
 	id := sourcetest.ID("test://data/bench.json")
 	for _, size := range []int{1 << 10, 1 << 16, 1 << 20} {

@@ -24,8 +24,8 @@ type T {
 }
 `
 
-// storedNullDoc returns a document whose T holds s and n and an edge to U
-// carrying w, each of which a test spells null.
+// storedNullDoc returns a document whose T holds s and n and an edge to U carrying w, each of which a test
+// spells null.
 func storedNullDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), storedNullSchema, "sn.yammm")
@@ -39,10 +39,6 @@ func storedNullDoc(t *testing.T) (schema.Schema, string) {
 	return s, doc
 }
 
-// TestUnmarshal_AStoredNullIsTheMemberLeftOut holds the reader to the
-// validator's reading of absence: a property or edge property stored as null
-// is read as the member left out, as a null created_at or parent_type is, and
-// the next Marshal writes no member for it.
 func TestUnmarshal_AStoredNullIsTheMemberLeftOut(t *testing.T) {
 	t.Parallel()
 	s, doc := storedNullDoc(t)
@@ -81,9 +77,6 @@ func TestUnmarshal_AStoredNullIsTheMemberLeftOut(t *testing.T) {
 	}
 }
 
-// TestRead_AnUndeclaredNameStoredNullIsRefused holds the name rule before the
-// null rule: a name the type or association does not declare is refused
-// whatever it holds, null included.
 func TestRead_AnUndeclaredNameStoredNullIsRefused(t *testing.T) {
 	t.Parallel()
 	s, doc := storedNullDoc(t)
@@ -95,9 +88,6 @@ func TestRead_AnUndeclaredNameStoredNullIsRefused(t *testing.T) {
 	}
 }
 
-// TestRead_AnAbsentRecordWhoseEdgePropertyIsStoredNullCarriesNone holds an
-// absent record to the null rule: a property stored null is the member left
-// out, so the record carries no edge property.
 func TestRead_AnAbsentRecordWhoseEdgePropertyIsStoredNullCarriesNone(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "sa"

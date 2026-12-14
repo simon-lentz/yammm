@@ -7,12 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Every remote index row lands in one place: it is the Actual a declaration was
-// compared with (a Match or an Unverified), a row some drift names among its
-// Blockers, a Drop, or one of the rows Excluded counts.
-//
-// The oracle is the count: each case states what each bucket holds, and the
-// buckets plus the distinct rows the drifts name must add up to the rows.
+// The buckets and the distinct rows the drifts name must add up to the rows.
 func TestIndexDiff_EveryRemoteRowLandsInOneBucket(t *testing.T) {
 	t.Parallel()
 
@@ -140,9 +135,6 @@ func TestIndexDiff_EveryRemoteRowLandsInOneBucket(t *testing.T) {
 	}
 }
 
-// A definition is served by the first row that holds it in the diff's record
-// order, whatever rows stand before that one in the input, and a row realising
-// one declaration blocks another declaration of its definition.
 func TestIndexDiff_ADefinitionBelongsToItsFirstRowInRecordOrder(t *testing.T) {
 	t.Parallel()
 	const label = "app__T"
@@ -159,9 +151,7 @@ func TestIndexDiff_ADefinitionBelongsToItsFirstRowInRecordOrder(t *testing.T) {
 		t.Errorf("match = %+v, excluded = %d; want the first backing index matched and two rows excluded", served.Match, served.Excluded)
 	}
 
-	// Two declarations of one definition: pairing gives the row to the one
-	// whose name it holds, and the row then blocks the other's CREATE, so the
-	// declaration it realises is created again too.
+	// Pairing gives the row to the declaration whose name it holds, and the row blocks the other's create.
 	blocked := diff(cypher.Config{}, nil, []cypher.Index{
 		{Name: "mine", Kind: cypher.IndexRange, Label: label, Properties: []string{"x"}},
 		{Name: "again", Kind: cypher.IndexRange, Label: label, Properties: []string{"x"}},

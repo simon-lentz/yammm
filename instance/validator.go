@@ -19,22 +19,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Validator validates raw instances against a schema.
-//
-// Validator is stateless and safe for concurrent use. Multiple goroutines
-// may call Validate simultaneously with different inputs.
-//
-// All validation methods (Validate, ValidateOne) require a non-nil context and
-// will panic if passed nil. Use context.Background() for non-cancellable
-// operations.
+// Validator validates raw instances against a schema. It is safe for concurrent use.
 type Validator struct {
 	schema    schema.Schema
 	cfg       *validatorConfig
 	evaluator *eval.Evaluator
 }
 
-// NewValidator creates a new Validator for the given schema.
-// Panics if schema is zero.
+// NewValidator returns a Validator for s, and panics on the zero Schema.
 func NewValidator(s schema.Schema, opts ...Option) *Validator {
 	if s.IsZero() {
 		panic("instance.NewValidator: zero Schema")
@@ -47,11 +39,10 @@ func NewValidator(s schema.Schema, opts ...Option) *Validator {
 	}
 }
 
-// Validate validates a batch. It returns one entry for each raw, zero where it
-// was refused, beside a *[diag.ResultError] holding every refusal; each issue
-// about one element names it by [diag.DetailKeyInstanceIndex]. A batch that
-// cannot run, for its type name or a cancellation, returns a nil slice. It
-// panics if the receiver or ctx is nil.
+// Validate validates a batch. It returns one entry for each raw, zero where it was refused, beside a
+// *[diag.ResultError] holding every refusal, and each issue about one element names it by
+// [diag.DetailKeyInstanceIndex]. A batch that cannot run, for its type name or a cancellation, returns a nil
+// slice. It panics if the receiver or ctx is nil.
 func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawInstance) ([]ValidInstance, error) {
 	if v == nil {
 		panic("instance.Validate: nil validator receiver")
@@ -66,8 +57,7 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 		return nil, resultErr(cancelledResult(err, batchProvenance(raws)))
 	}
 
-	// The type is judged before the empty-batch answer: an unknown name, and a
-	// type that cannot hold a root, are failures of the name whatever the batch.
+	// The type is judged before the empty batch is answered, so a bad name fails whatever the batch holds.
 	typ, found := v.schema.ResolveTypeName(typeName)
 	if !found {
 		return nil, resultErr(typeResolutionResultForBatch(typeName, raws))
@@ -86,11 +76,8 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 	valids := make([]ValidInstance, 0, len(raws))
 
 	for i := range raws {
-		// One cancellation rule: a batch that did not complete returns nil and
-		// exactly one E_CONTEXT_CANCELLED, stamped with the row it stopped on.
-		// The check at the head means no further row is validated; the check
-		// after the row drops that row's partial diagnostics, because the
-		// caller is told the batch did not run.
+		// A cancelled batch returns nil and one E_CONTEXT_CANCELLED, stamped with the row it stopped on. That
+		// row's partial findings are dropped, since the caller is told it did not run.
 		if err := ctx.Err(); err != nil {
 			batchCollector.MergeFunc(cancelledResult(err, raws[i].Provenance), stampIndex(i))
 			return nil, batchCollector.Err()
@@ -108,9 +95,8 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 	return valids, batchCollector.Err()
 }
 
-// ValidateOne validates one instance of typeName. It returns the zero instance
-// beside a *[diag.ResultError] when it refuses raw, and panics if the receiver
-// or ctx is nil.
+// ValidateOne validates one instance of typeName. It returns the zero instance beside a *[diag.ResultError]
+// when it refuses raw, and panics if the receiver or ctx is nil.
 func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawInstance) (ValidInstance, error) {
 	if v == nil {
 		panic("instance.ValidateOne: nil validator receiver")
@@ -130,10 +116,7 @@ func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawIns
 		return ValidInstance{}, resultErr(createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
 	}
 	inst, res := v.validateComposedInstance(ctx, typeName, typ, raw, diagbuild.Base(raw.Provenance), false, 0)
-	// The batch rule holds at this entry too, which the snapshot revalidator
-	// uses: a row the caller is told did not run reports the cancellation and no
-	// partial finding, so a timeout's leftovers are never read as findings about
-	// the data.
+	// A cancelled row reports no partial finding here too.
 	if err := ctx.Err(); err != nil {
 		out := diag.NewCollector(diag.NoLimit)
 		out.Merge(keepInternalErrors(res))
@@ -143,9 +126,8 @@ func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawIns
 	return inst, resultErr(res)
 }
 
-// resultErr returns res as a *[diag.ResultError], or nil when it holds no
-// failure. The validator draws no issue below failure severity, so res holds
-// failures alone, sorted and counted by the collector that built it.
+// resultErr returns res as a *[diag.ResultError], or nil when it holds no failure. Every issue of res is a
+// failure.
 func resultErr(res diag.Result) error {
 	if counts := res.SeverityCounts(); counts.Fatal+counts.Errors == 0 {
 		return nil
@@ -153,8 +135,7 @@ func resultErr(res diag.Result) error {
 	return &diag.ResultError{Result: res}
 }
 
-// stampIndex returns the transform that marks an issue with the batch index
-// of the instance it belongs to.
+// stampIndex returns the transform that adds the instance's batch index to an issue.
 func stampIndex(i int) func(diag.Issue) diag.Issue {
 	index := strconv.Itoa(i)
 	return func(issue diag.Issue) diag.Issue {
@@ -162,8 +143,7 @@ func stampIndex(i int) func(diag.Issue) diag.Issue {
 	}
 }
 
-// cancelledResult is the Fatal E_CONTEXT_CANCELLED result, anchored on the
-// provenance in hand so a cancelled batch still names the row it stopped on.
+// cancelledResult holds the one E_CONTEXT_CANCELLED of a call stopped at prov.
 func cancelledResult(err error, prov Provenance) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(cancelledIssue(err, prov, diagbuild.Base(prov)))
@@ -174,16 +154,7 @@ func cancelledIssue(err error, prov Provenance, base path.Path) diag.Issue {
 	return diagbuild.PlaceAt(diagbuild.Cancelled(err, err.Error()), prov, base).Build()
 }
 
-// cancelled reports whether ctx is done and, when it is, records the one
-// E_CONTEXT_CANCELLED an instance carries — at base, unless a child's result
-// already put one in the collector. Every point in an instance's validation
-// that ends work on cancellation goes through here.
-//
-// [Validator.Validate] and [Validator.ValidateOne] replace what a cancelled row
-// recorded with their own cancellation, because the caller is told the row did
-// not run. Its Fatal E_INTERNAL stays ([keepInternalErrors]): a library defect
-// outranks a deadline on the same row, and reporting the defect as the deadline
-// hides it.
+// cancelled reports whether ctx is done and, when it is, records an E_CONTEXT_CANCELLED at base.
 func cancelled(ctx context.Context, collector *diag.Collector, prov Provenance, base path.Path) bool {
 	err := ctx.Err()
 	if err == nil {
@@ -193,10 +164,8 @@ func cancelled(ctx context.Context, collector *diag.Collector, prov Provenance, 
 	return true
 }
 
-// keepInternalErrors is the part of a cancelled row's diagnostics that
-// outlives the drop: its Fatal E_INTERNAL issues, and nothing else. A library
-// defect and a deadline can land on one row, and reporting the defect as the
-// deadline hides a class of bug behind a timeout.
+// keepInternalErrors keeps the E_INTERNAL issues of a cancelled row: reporting a library defect as the
+// deadline would hide it.
 func keepInternalErrors(res diag.Result) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.MergeRetag(res,
@@ -205,8 +174,7 @@ func keepInternalErrors(res diag.Result) diag.Result {
 	return c.Result()
 }
 
-// internalIssue is the Fatal E_INTERNAL an internalError becomes, carrying
-// its stack and the provenance in hand.
+// internalIssue is the Fatal E_INTERNAL an internalError becomes, with its stack.
 func internalIssue(internalErr *internalError, prov Provenance, base path.Path) diag.Issue {
 	issue := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
 		WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
@@ -221,14 +189,8 @@ func firstProvenance(raws []RawInstance) Provenance {
 	return Provenance{}
 }
 
-// validateComposedBatch validates raw children of rel's target type at the
-// given composed depth, each anchored on its base path, and hands collect each
-// child's result. The target is resolved by the relation's completion-recorded
-// absolute identity (see resolveRelationTarget), so a relation declared on an
-// imported type or inherited from a cross-schema parent — whose syntactic target
-// ref is meaningful only in its declaring schema — validates against the true
-// target. A cancellation stops the batch, and the entry above it reports that
-// cancellation and keeps only the E_INTERNAL of what was collected.
+// validateComposedBatch validates raw children of rel's target type at depth, each at its base path, and
+// hands collect each child's result. A cancellation stops the batch, and the entry above reports it.
 func (v *Validator) validateComposedBatch(
 	ctx context.Context,
 	rel schema.Relation,
@@ -238,9 +200,8 @@ func (v *Validator) validateComposedBatch(
 	collect func(res diag.Result),
 ) ([]ValidInstance, schema.Type) {
 	targetType, _ := resolveRelationTarget(v.schema, rel)
-	// A composed child is named the way graph and snapshot name it: the
-	// entry-relative form, never the declaring schema's alias. Identity is
-	// TypeID; the name is display.
+	// A child is named as graph and snapshot name it: relative to the entry schema, not by the declaring
+	// schema's alias.
 	targetTypeName := schema.TagForm(v.schema, targetType.ID())
 
 	valids := make([]ValidInstance, 0, len(raws))
@@ -255,20 +216,13 @@ func (v *Validator) validateComposedBatch(
 	return valids, targetType
 }
 
-// resolveRelationTarget resolves a relation's target type by the absolute
-// identity recorded at completion ([schema.Relation.TargetID]), searched
-// across the schema's import closure. The syntactic target ref is
-// declaring-schema-relative — its qualifier is the declaring schema's import
-// alias, and its bare form names a declaring-schema type — so re-resolving it
-// against the entry schema would misresolve relations declared on imported
-// types or inherited from cross-schema parents. Every relation a completed
-// schema holds carries its TargetID, and the schema's closure holds that type.
+// resolveRelationTarget resolves a relation's target by its [schema.Relation.TargetID]. The target's written
+// name is relative to the schema that declares the relation, so the entry schema would misread it.
 func resolveRelationTarget(s schema.Schema, rel schema.Relation) (schema.Type, bool) {
 	return s.TypeByID(rel.TargetID())
 }
 
-// relationByEitherName resolves a relation by its DSL name or its field
-// name, the two spellings every name-taking surface of this package accepts.
+// relationByEitherName resolves a relation by its DSL name or its field name.
 func relationByEitherName(t schema.Type, name string) (schema.Relation, bool) {
 	if r, ok := t.Relation(name); ok {
 		return r, true
@@ -276,29 +230,21 @@ func relationByEitherName(t schema.Type, name string) (schema.Relation, bool) {
 	return t.RelationByField(name)
 }
 
-// typeNotFound is the message for a type name [schema.Schema.ResolveTypeName]
-// does not resolve.
 func typeNotFound(typeName string) string {
 	return fmt.Sprintf("type %s not found", diag.QuoteValue(typeName))
 }
 
-// batchProvenance is the provenance of a batch-wide failure — the type or
-// relation name, not any row: the source the rows came from, at its root,
-// with no span. Blaming raws[0] pointed the operator at a row that was fine.
+// batchProvenance places a failure of the whole batch: the rows' source at its root, and no row.
 func batchProvenance(raws []RawInstance) Provenance {
 	return NewProvenance(firstProvenance(raws).SourceName(), path.Root, location.Span{})
 }
 
-// typeResolutionResultForBatch creates a diagnostic result for type resolution errors in batch contexts.
 func typeResolutionResultForBatch(typeName string, raws []RawInstance) diag.Result {
 	return createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), batchProvenance(raws))
 }
 
-// validateComposedInstance validates an instance, optionally allowing part
-// types. typeName is the entry-relative type name stored on the result and
-// carried on its diagnostics; base is the instance's location in the input
-// document, which every diagnostic's path is built from; depth is its
-// composed depth, 0 for a root.
+// validateComposedInstance validates one instance at base, its location in the input document. typeName is
+// relative to the entry schema, and depth is 0 for a root.
 func (v *Validator) validateComposedInstance(ctx context.Context, typeName string, typ schema.Type, raw RawInstance, base path.Path, allowPartType bool, depth int) (ValidInstance, diag.Result) {
 	if res, refused := instantiationRefusal(typ, typeName, allowPartType, raw.Provenance); refused {
 		return ValidInstance{}, res
@@ -306,12 +252,8 @@ func (v *Validator) validateComposedInstance(ctx context.Context, typeName strin
 	return v.validateProperties(ctx, typ, typeName, raw, base, depth)
 }
 
-// instantiationRefusal refuses an abstract type, and a part type unless
-// allowPartType holds, reporting whether it refused. It needs no key check:
-// completion refuses a concrete type with no primary key, declared or inherited
-// ([diag.E_NO_PRIMARY_KEY], unless an error about its key's type or a supertype
-// already refuses it), so with allowPartType false, a type it passes under a
-// resolved name can hold a root.
+// instantiationRefusal refuses an abstract type, and a part type unless allowPartType holds. It needs no key
+// check: completion refuses a concrete type with no primary key.
 func instantiationRefusal(typ schema.Type, typeName string, allowPartType bool, prov Provenance) (diag.Result, bool) {
 	switch {
 	case typ.IsAbstract():
@@ -322,25 +264,20 @@ func instantiationRefusal(typ schema.Type, typeName string, allowPartType bool, 
 	return diag.Result{}, false
 }
 
-// validateProperties validates all members of an instance: properties, then
-// the primary key, edges, compositions, and invariants last.
+// validateProperties validates an instance's properties, then its primary key, edges and compositions, and
+// last its invariants.
 func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typeName string, raw RawInstance, base path.Path, depth int) (ValidInstance, diag.Result) {
 	collector := diag.NewCollector(v.cfg.maxIssuesPerInstance)
 	prov := raw.Provenance
 
 	checkUnknownFields(typ, typeName, raw.Properties, collector, prov, base)
 
-	// Each pass is gated on ITS OWN errors, taken as a count before and after —
-	// the use Collector.ErrorCount's godoc names. Asking HasErrors made an
-	// unknown field stop every pass after it, so a row reported one defect per
-	// round trip.
+	// Each pass stops on its own errors alone, so an unknown field does not hide the defects after it.
 	beforeProperties := collector.ErrorCount()
 
-	// Validate each property and build the validated properties map
 	validatedProps := make(map[string]any)
 	for prop := range typ.AllProperties() {
 		rawValue := raw.Properties[prop.Name()]
-		// Check required properties
 		if value.Absent(rawValue) && prop.IsRequired() {
 			issue := diag.NewIssue(
 				diag.Error,
@@ -358,7 +295,6 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 
 		propPath := base.Key(prop.Name())
 
-		// Validate property type
 		if err := checkValueRecovering(rawValue, prop.Constraint()); err != nil {
 			issue := checkIssue(err, fmt.Sprintf("property %q", prop.Name())).
 				WithDetails(typeProp(typeName, prop.Name())...)
@@ -372,7 +308,6 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 			continue
 		}
 
-		// Coerce to canonical type (int64, float64, []float64)
 		coercedValue, err := coerceValueRecovering(rawValue, prop.Constraint())
 		if err != nil {
 			if internalErr, ok := errors.AsType[*internalError](err); ok {
@@ -380,7 +315,6 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 				cancelled(ctx, collector, prov, base)
 				return ValidInstance{}, collector.Result()
 			}
-			// This should not happen after the value check above passed
 			issue := diag.NewIssue(
 				diag.Error,
 				diag.E_TYPE_MISMATCH,
@@ -391,12 +325,9 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 			continue
 		}
 
-		// Store validated and coerced property (will be cloned when wrapping)
 		validatedProps[prop.Name()] = coercedValue
 	}
 
-	// The property pass's own errors stop the passes after it, and an unknown
-	// field does not, so the edge and composition passes report beside it.
 	if cancelled(ctx, collector, prov, base) {
 		return ValidInstance{}, collector.Result()
 	}
@@ -404,7 +335,6 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 		return ValidInstance{}, collector.Result()
 	}
 
-	// extractPrimaryKey reports nothing; it reads what the pass above validated.
 	pkComponents := v.extractPrimaryKey(typ, validatedProps)
 
 	beforeEdges := collector.ErrorCount()
@@ -425,14 +355,12 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 		return ValidInstance{}, collector.Result()
 	}
 
-	// The final gate before the instance is built stays HasErrors: a row with
-	// ANY error yields the zero instance and runs no invariants.
+	// An instance with any error runs no invariants.
 	if collector.HasErrors() {
 		return ValidInstance{}, collector.Result()
 	}
 
-	// The instance is built before its invariants run, so they read the one
-	// scope its parent will read too (scopeOf). A failed invariant discards it.
+	// The instance is built first, so its invariants read the one scope its parent reads too.
 	validInstance := newValidInstance(
 		typeName,
 		typ,
@@ -443,9 +371,6 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 		prov,
 	)
 
-	// Evaluate invariants LAST, over properties AND relations: an invariant
-	// may name a relation, and evaluating before the relations were computed
-	// left every one of them reading nil.
 	if err := v.evaluateInvariants(ctx, typ, typeName, validInstance, collector, prov, base); err != nil {
 		if internalErr, ok := errors.AsType[*internalError](err); ok {
 			collector.Collect(internalIssue(internalErr, prov, base))
@@ -461,9 +386,8 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 	return validInstance, collector.Result()
 }
 
-// checkUnknownFields reports each input key that names no property and no
-// relation field of typ, in sorted order so the set that survives a truncated
-// collector is a function of the input.
+// checkUnknownFields reports each input key that names no member of typ, in sorted order, so a limited
+// collector keeps the same issues on every run.
 func checkUnknownFields(typ schema.Type, typeName string, props map[string]any, collector *diag.Collector, prov Provenance, base path.Path) {
 	for _, inputName := range slices.Sorted(maps.Keys(props)) {
 		if _, ok := typ.Property(inputName); ok {
@@ -476,19 +400,15 @@ func checkUnknownFields(typ schema.Type, typeName string, props map[string]any, 
 	}
 }
 
-// unknownField is the E_UNKNOWN_FIELD for a key of the instance at base that
-// names no member of its type.
+// unknownField is the E_UNKNOWN_FIELD for a key of the instance at base that names no member of its type.
 func unknownField(typeName, name string, prov Provenance, base path.Path) diag.Issue {
 	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
 		WithDetails(typeField(typeName, name)...)
 	return diagbuild.PlaceAt(issue, prov, base.Key(name)).Build()
 }
 
-// scopeOf returns inst's invariant scope, built once per instance and shared:
-// the instance's own invariants read it, and every parent that holds the
-// instance as a composed child holds this same map in its own scope. One
-// scope per instance is what keeps a composed tree's evaluation linear in
-// its depth.
+// scopeOf returns inst's invariant scope, built once and shared with every parent's scope. Sharing it keeps a
+// composed tree's evaluation linear in its depth.
 func (v *Validator) scopeOf(inst ValidInstance) immutable.Properties {
 	inst.scope.once.Do(func() {
 		inst.scope.m = immutable.WrapProperties(v.invariantScope(inst))
@@ -496,36 +416,8 @@ func (v *Validator) scopeOf(inst ValidInstance) immutable.Properties {
 	return inst.scope.m
 }
 
-// invariantScope builds the name→value map an invariant is evaluated against:
-// the validated properties, plus one entry per relation keyed by its
-// UPPER_SNAKE name. A property's entry is the instance's own immutable value,
-// not a copy; a composition's holds each child's memoised scope, shared, in a
-// list built for a many composition; an association's is built from cloned
-// target keys. The evaluator reads an entry by its exact key, a property's
-// name or a relation's declared name, as docs/SPEC.md states.
-//
-// Relations belong here because the schema completer's membersOf index admits
-// them, so an invariant may reference one. The two relation
-// kinds carry different amounts of information, and the difference is not
-// incidental:
-//
-//   - A COMPOSITION's children are part of this instance, so the entry is the
-//     single child's own scope, or the list of the children's scopes for a
-//     many composition. `ITEMS -> Len`, and a lambda over a child's own
-//     properties, both read real values.
-//   - An ASSOCIATION's target is a REFERENCE. The instance holds the foreign
-//     key, never the target's row, so the entry is the single target key, or
-//     the list of target keys for a many association, ordered as Sort orders them.
-//     Presence and cardinality are answerable; the target's properties are not
-//     in this instance to answer with.
-//
-// The entries are a function of the records a graph holds, so a root a merge
-// grew and a root the snapshot reader rebuilds read as the record that wrote
-// them: a graph holds an association's targets as a set and keeps no record of
-// an optional listing written empty. So a many relation is a list, empty when
-// it names nothing, and a single-valued relation with no value is absent from
-// the map and evaluates to nil. inst's type is in v's schema, since v built
-// inst.
+// invariantScope returns the values an invariant on inst reads, by declared name, as docs/SPEC.md states
+// them. It is a function of the records a graph holds, so a merged and a reloaded root read alike.
 func (v *Validator) invariantScope(inst ValidInstance) map[string]any {
 	props := inst.Properties()
 	scope := make(map[string]any, props.Len()+len(inst.edges)+len(inst.composed))
@@ -560,10 +452,7 @@ func (v *Validator) invariantScope(inst ValidInstance) map[string]any {
 	return scope
 }
 
-// composedScopeValue renders a composition as docs/SPEC.md states: the single
-// child for a composition that is not many, a list otherwise, each child its
-// own memoised scope — an instance whose properties and relations are in
-// scope, held rather than rebuilt.
+// composedScopeValue returns the one child's scope, or the list of them for a (many) composition.
 func (v *Validator) composedScopeValue(rel schema.Relation, children []ValidInstance) any {
 	scopes := make([]any, 0, len(children))
 	for _, child := range children {
@@ -578,9 +467,7 @@ func (v *Validator) composedScopeValue(rel schema.Relation, children []ValidInst
 	return scopes[0]
 }
 
-// relationValue renders a relation's entries for the invariant scope: a
-// single-valued relation yields its one entry, so `WORKS_AT != nil` reads as a
-// presence test rather than a one-element list.
+// relationValue returns a (one) relation's only entry, or nil, so `WORKS_AT != nil` tests presence.
 func relationValue(rel schema.Relation, entries []any) any {
 	if rel.IsMany() {
 		return entries
@@ -591,9 +478,8 @@ func relationValue(rel schema.Relation, entries []any) any {
 	return entries[0]
 }
 
-// keyOrder orders two target keys as the DSL's Sort orders them. A key's
-// components are values the total order ranks, so it panics only on a defect,
-// which the invariant pass recovers as an internal error.
+// keyOrder orders two target keys as the DSL's Sort does. It panics only on a defect, which the invariant
+// pass recovers.
 func keyOrder(a, b any) int {
 	c, err := value.Order(a, b)
 	if err != nil {
@@ -602,9 +488,8 @@ func keyOrder(a, b any) int {
 	return c
 }
 
-// keyValue renders a target key for the invariant scope: a single-component key
-// as its component, so `WORKS_AT == "c1"` compares against the value the caller
-// wrote, and a composite key as the component list.
+// keyValue returns a one-component key as its component, so `WORKS_AT == "c1"` holds, and a composite key as
+// a list.
 func keyValue(k immutable.Key) any {
 	parts := k.Clone()
 	if len(parts) == 1 {
@@ -613,9 +498,8 @@ func keyValue(k immutable.Key) any {
 	return parts
 }
 
-// evaluateInvariants evaluates every invariant of typ against inst, and returns
-// each failure. The scope is built under the recover, since building it can
-// panic.
+// evaluateInvariants collects each failed invariant of typ. The scope is built under the recover, since
+// building it can panic.
 func (v *Validator) evaluateInvariants(
 	ctx context.Context,
 	typ schema.Type,
@@ -670,10 +554,7 @@ func (v *Validator) evaluateInvariants(
 	return nil
 }
 
-// extractPrimaryKey extracts primary key components from validated properties.
-// A primary key is required by definition, so an absent or nil component was
-// already reported as E_MISSING_REQUIRED by the property pass and is skipped
-// here.
+// extractPrimaryKey skips an absent component, which the property pass already reported.
 func (v *Validator) extractPrimaryKey(typ schema.Type, props map[string]any) []any {
 	var pkComponents []any
 
@@ -688,9 +569,8 @@ func (v *Validator) extractPrimaryKey(typ schema.Type, props map[string]any) []a
 	return pkComponents
 }
 
-// PrimaryKeyOf returns the type and primary key raw would have as a root
-// instance of typeName, whether or not the rest of raw is valid. It reports
-// false when there is no such key. It panics if the receiver is nil.
+// PrimaryKeyOf returns the type and primary key raw would have as a root instance of typeName, whether or not
+// the rest of raw is valid. It reports false when there is no such key, and panics if the receiver is nil.
 func (v *Validator) PrimaryKeyOf(typeName string, raw RawInstance) (schema.TypeID, immutable.Key, bool) {
 	if v == nil {
 		panic("instance.PrimaryKeyOf: nil validator receiver")
@@ -720,8 +600,7 @@ func (v *Validator) PrimaryKeyOf(typeName string, raw RawInstance) (schema.TypeI
 	return typ.ID(), immutable.WrapKey(components), true
 }
 
-// createErrorResult creates a diag.Result with a single error issue at the
-// provenance's own location.
+// createErrorResult returns a result holding one error placed at prov.
 func createErrorResult(code diag.Code, message string, prov Provenance) diag.Result {
 	collector := diag.NewCollector(diag.NoLimit)
 	collector.Collect(diagbuild.Place(diag.NewIssue(diag.Error, code, message), prov).Build())

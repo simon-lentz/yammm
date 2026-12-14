@@ -11,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// The loader's Pattern holds the regexp the parser compiled, the same object,
-// so a source's pattern is compiled once a load.
+// The Pattern holds the same regexp object, so a source's pattern is compiled once a load.
 func TestSchemaParser_KeepsTheParsersRegexp(t *testing.T) {
 	src := "schema \"s\"\n\ntype Zip = Pattern[\"^[0-9]{5}$\"]\n\ntype T {\n\tid String primary\n\tone Pattern[\"^a\"]\n\tzips List<Pattern[\"^z\"]>\n}\n"
 	id := sourcetest.ID("test://s.yammm")

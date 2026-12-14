@@ -14,8 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The reader holds a document's records to the facts graph.Add derives them
-// by: a document that loads is one Add could have built.
 const readerFactsSchema = `schema "facts"
 
 type Company {
@@ -44,10 +42,8 @@ part type Tag {
 }
 `
 
-// readerFactsDoc marshals a graph Add built: Companies c1 and o1, the second
-// sharing Order o1's key; Employee e1 with an
-// edge to c1 under WORKS_AT and AUDITS; Order o1 with one keyless Line and the
-// Tags t1 and t2.
+// readerFactsDoc marshals Companies c1 and o1, the second sharing Order o1's key, Employee e1 with an edge to
+// c1 under WORKS_AT and AUDITS, and Order o1 with one keyless Line and the Tags t1 and t2.
 func readerFactsDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -81,8 +77,7 @@ func readerFactsDoc(t *testing.T) (schema.Schema, string) {
 	return s, string(data)
 }
 
-// readerEdit is one edit of the fixture document: from and to are formats
-// over the table rows by type name, spelled {Company} and so on.
+// readerEdit is one edit of the document: from and to name a table row as {Company} and so on.
 type readerEdit struct{ from, to string }
 
 func applyReaderEdits(t *testing.T, doc string, edits []readerEdit) string {
@@ -195,8 +190,6 @@ func TestLoad_HoldsRecordsToTheFactsAddDerivesThemBy(t *testing.T) {
 	}
 }
 
-// Each record Add does make loads, so the reader refuses only what Add would
-// never record.
 func TestLoad_AcceptsEachRecordAddMakes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -229,7 +222,6 @@ func TestLoad_AcceptsEachRecordAddMakes(t *testing.T) {
 	}
 }
 
-// Three absent records in one slot are one break, reported once.
 func TestLoad_ReportsAStandingAloneBreakOncePerSlot(t *testing.T) {
 	t.Parallel()
 	s, doc := readerFactsDoc(t)
@@ -248,8 +240,8 @@ func TestLoad_ReportsAStandingAloneBreakOncePerSlot(t *testing.T) {
 	}
 }
 
-// stampsSchema keys Clerk by a Timestamp, so one key has several spellings, and
-// gives it its required association by inheritance.
+// stampsSchema keys Clerk by a Timestamp, so one key has several spellings, and gives it an inherited
+// required association.
 const stampsSchema = `schema "stamps"
 
 type Slot {
@@ -266,10 +258,6 @@ type Clerk extends Base {
 }
 `
 
-// The reader compares every record's address as written, refusing a key its
-// kind stores as other text, and reads a type's inherited associations as its
-// own. Verify reports what the reader finds alone, so each refusal is read
-// there.
 func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -358,8 +346,6 @@ func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *t
 	}
 }
 
-// A break is refused once, by the rule it breaks: a rule whose own guard
-// declines a shape another rule already refuses adds no claim of its own.
 func TestLoad_OneBreakDrawsOnlyItsOwnRefusal(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

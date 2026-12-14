@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// handleHover returns a handler for textDocument/hover requests.
 func handleHover(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
 		unit := ws.ResolveUnit(params.TextDocument.URI,

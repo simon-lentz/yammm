@@ -16,19 +16,14 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// fixtureModule is the module path each fixture declares, so the copies of
-// internal/testsummary, internal/testjson, internal/raceskip and
-// internal/mutants build unchanged.
+// fixtureModule is the module path each fixture declares, so the copies of the repository's packages build
+// unchanged.
 const fixtureModule = "github.com/simon-lentz/yammm"
 
-// repoRoot is the repository root relative to this package's directory, where
-// go test runs the package's tests.
 const repoRoot = "../.."
 
-// pinGoDirective rewrites the fixture's copied go.mod to declare the RUNNING
-// toolchain. A fixture that copies the repository's module file inherits its
-// pin, and the scripts refuse a toolchain that is not the module's, so a copy
-// would refuse every run under another release.
+// pinGoDirective rewrites the fixture's copied go.mod to declare the running toolchain. The scripts refuse a
+// toolchain that is not the module's.
 func (f *fixture) pinGoDirective() {
 	f.t.Helper()
 	b, err := os.ReadFile(filepath.Join(f.dir, "go.mod"))
@@ -45,16 +40,12 @@ func (f *fixture) pinGoDirective() {
 	f.write("go.mod", strings.Join(lines, "\n"))
 }
 
-// goDirective returns the running toolchain's version as a go.mod go directive
-// spells it: "1.26.0" or "1.27rc1", never "go1.26.0", and never a suffix.
 func goDirective() string {
 	return directiveOf(runtime.Version())
 }
 
-// directiveOf spells a toolchain version as a go.mod go directive: the version
-// less its "go" prefix and any experiment or build suffix. scripts/toolchain.sh
-// compares "go" and the directive with `go env GOVERSION`, which spells a
-// release and a prerelease the same way.
+// directiveOf spells a toolchain version as a go.mod go directive: without the "go" prefix and any experiment
+// or build suffix, as go env GOVERSION spells a release.
 func directiveOf(version string) string {
 	v := strings.TrimPrefix(version, "go")
 	if i := strings.IndexAny(v, "-+ "); i >= 0 {
@@ -63,29 +54,24 @@ func directiveOf(version string) string {
 	return v
 }
 
-// inputs are the tracked files this package's tests read: a file by its path
-// from the repository root, a directory's files by that path and a slash. go
-// test's result cache replays a pass of the package after a change to any other
-// tracked file outside the package, which keeps these slow tests out of a commit.
+// inputs are the tracked files this package's tests read: a file by its path from the repository root, a
+// directory by its path and a slash. go test's result cache replays a pass after a change to any other file.
 var inputs = []string{".golangci.yml", "go.mod", "go.sum", "internal/gittree/", "internal/mutants/", "internal/raceskip/", "internal/testjson/", "internal/testsummary/", "scripts/"}
 
-// isInput reports whether rel, a slash-separated repository path in its
-// cleaned form, is a listed file, a listed directory, or a file under one.
 func isInput(rel string) bool {
 	return path.Clean(rel) == rel && slices.ContainsFunc(inputs, func(in string) bool {
 		return rel == in || rel+"/" == in || strings.HasSuffix(in, "/") && strings.HasPrefix(rel, in)
 	})
 }
 
-// failer is the slice of testing.T that fromRoot uses, which lets a test see
-// it refuse a path.
+// failer is the slice of testing.T that fromRoot uses, which lets a test see it refuse a path.
 type failer interface {
 	Helper()
 	Fatalf(format string, args ...any)
 }
 
-// fromRoot returns the path of the input rel relative to this package, and
-// fails the test when rel is outside inputs.
+// fromRoot returns the path of the input rel relative to this package, and fails the test when rel is outside
+// inputs.
 func fromRoot(t failer, rel string) string {
 	t.Helper()
 	if !isInput(rel) {
@@ -107,15 +93,13 @@ type result struct {
 	stderr string
 }
 
-// newFixture returns a module holding seven of the scripts, the four packages
-// scripts/test.sh builds, and one package with a passing test. Nothing is
-// indexed until the caller calls index.
+// newFixture returns a module holding copies of the scripts, the packages scripts/test.sh builds, and one
+// package with a passing test. Nothing is indexed until the caller calls index.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, dir: t.TempDir()}
-	// The go directive is the RUNNING toolchain's version, not a literal: the
-	// scripts hold a run to go.mod's toolchain and refuse a mismatch, and a
-	// fixture pinned to one release would refuse every run under another.
+	// The scripts hold a run to go.mod's toolchain, so a literal version would refuse every run under another
+	// release.
 	f.write("go.mod", "module "+fixtureModule+"\n\ngo "+goDirective()+"\n")
 	for _, name := range []string{"test.sh", "committest.sh", "vet.sh", "packages.sh", "lintconfig.sh", "linter.sh", "toolchain.sh"} {
 		f.copyScript(name)
@@ -138,8 +122,7 @@ func (f *fixture) writeMode(rel string, content []byte, mode os.FileMode) {
 	gittree.WriteFile(f.t, f.dir, rel, content, mode)
 }
 
-// copyScript copies a script from scripts/, executable, because the scripts
-// call each other by path.
+// copyScript copies a script from scripts/, executable, because the scripts call each other by path.
 func (f *fixture) copyScript(name string) {
 	f.t.Helper()
 	b, err := os.ReadFile(fromRoot(f.t, "scripts/"+name))
@@ -149,7 +132,6 @@ func (f *fixture) copyScript(name string) {
 	f.writeMode("scripts/"+name, b, 0o700)
 }
 
-// copyFile copies a file from the repository root to the same path in the fixture.
 func (f *fixture) copyFile(rel string) {
 	f.t.Helper()
 	b, err := os.ReadFile(fromRoot(f.t, rel))
@@ -175,8 +157,7 @@ func (f *fixture) copyPackage(dir string) {
 	}
 }
 
-// index creates the fixture's repository and adds paths, or every file when
-// none are named. The scripts list packages through git ls-files, which reads
+// index creates the fixture's repository and adds paths, or every file when none are named. The scripts read
 // the index, so nothing is committed.
 func (f *fixture) index(paths ...string) {
 	f.t.Helper()
@@ -188,7 +169,6 @@ func (f *fixture) run(script string, args ...string) result {
 	return f.runFrom(f.dir, script, args...)
 }
 
-// runFrom runs one of the fixture's scripts with dir as the working directory.
 func (f *fixture) runFrom(dir, script string, args ...string) result {
 	f.t.Helper()
 	//nolint:gosec // runs one of the repository's scripts, copied into the fixture's own module
@@ -210,12 +190,9 @@ func (f *fixture) runFrom(dir, script string, args ...string) result {
 	return r
 }
 
-// skipOnWindows skips a test of a script mode no Windows job of CI runs: the
-// full scripts/vet.sh run or scripts/committest.sh. On Windows the full vet.sh
-// tests were this package's longest, in a binary that ran past its -timeout.
-// TestWorkflows_RunNoModeUntestedOnWindows in internal/wiringtest fails when a
-// Windows job runs such a mode, so the change that adds that job must also
-// change that check and remove the skip.
+// skipOnWindows skips a test of a script mode no Windows job of CI runs, the full scripts/vet.sh or
+// scripts/committest.sh. TestWorkflows_RunNoModeUntestedOnWindows in internal/wiringtest fails when one does,
+// and the skip then leaves.
 func skipOnWindows(t *testing.T, mode string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -223,13 +200,8 @@ func skipOnWindows(t *testing.T, mode string) {
 	}
 }
 
-// fixtureEnv keeps a fixture's go commands inside the fixture module and off
-// the network, whatever the enclosing run sets. It also drops TEST_DURATIONS,
-// which an enclosing gate run sets for itself and every fixture's test.sh would
-// write, GITHUB_ACTIONS, so a fixture's test.sh prints no annotation into a
-// failed test's output, which a CI log would read as its own, and
-// YAMMM_GOLANGCI_LINT, which a CI test step sets for every package's tests, so
-// a fixture's scripts take only the build its own env names.
+// fixtureEnv keeps a fixture's go commands inside the fixture module and off the network. It drops each
+// variable an enclosing gate or CI run sets for itself and a fixture's script would read as its own.
 func fixtureEnv() []string {
 	dropped := []string{"GITHUB_ACTIONS", "GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOWORK", "TEST_BENCH_LIMIT", "TEST_DURATIONS", "YAMMM_GOLANGCI_LINT", "YAMMM_PACKAGES_TRACKED"}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -260,7 +232,6 @@ func (r result) wantStderr(t *testing.T, want string) {
 	}
 }
 
-// refusal records a Fatalf call in place of a test.
 type refusal struct{ message string }
 
 func (r *refusal) Helper() {}

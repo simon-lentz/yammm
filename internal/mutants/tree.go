@@ -17,10 +17,8 @@ import (
 	"strings"
 )
 
-// listFiles reads the files a worker's copy holds: the checkout's tracked
-// files, and its untracked files git does not ignore. It refuses a checkout
-// whose working tree differs from its index, since a copy takes the working
-// tree's bytes and indexes them.
+// listFiles reads the files a worker's copy holds. It refuses a checkout whose working tree differs from its
+// index, since a copy takes the working tree's bytes and indexes them.
 func (r *run) listFiles(ctx context.Context) error {
 	if _, err := gitOutput(ctx, r.checkout, r.env, "diff", "--quiet"); err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
@@ -28,8 +26,7 @@ func (r *run) listFiles(ctx context.Context) error {
 		}
 		return refusef("%v", err)
 	}
-	// The out directory is empty, so git lists nothing in it, and what the run
-	// writes there later is in no worker's copy.
+	// The out directory is empty here, so what the run writes there later is in no worker's copy.
 	list := func(args ...string) ([]string, error) {
 		out, err := gitOutput(ctx, r.checkout, r.env, append([]string{"ls-files", "-z"}, args...)...)
 		if err != nil {
@@ -48,9 +45,8 @@ func (r *run) listFiles(ctx context.Context) error {
 	if len(r.tracked) == 0 {
 		return refusef("the checkout %s tracks no file", r.checkout)
 	}
-	// git lists a submodule, and an untracked repository, as one entry that is
-	// a directory, which no file copy can hold. Each file is opened as the copy
-	// will read it, before anything is copied; git lists no FIFO.
+	// git lists a submodule, and an untracked repository, as one entry that is a directory. Each file is
+	// opened before anything is copied.
 	for _, name := range slices.Concat(r.tracked, r.others) {
 		path := filepath.Join(r.checkout, filepath.FromSlash(name))
 		info, err := os.Lstat(path)
@@ -71,30 +67,27 @@ func (r *run) listFiles(ctx context.Context) error {
 	return nil
 }
 
-// An entry is one path of a worker's tree: a file or symbolic link, or a
-// directory the copy did not make.
+// An entry is one path of a worker's tree: a file or symbolic link, or a directory the copy did not make.
 type entry struct {
 	mode fs.FileMode
 	sum  [sha256.Size]byte // of a file's bytes, or of a link's target
 }
 
-// A tree is one worker's copy of the checkout.
 type tree struct {
 	run   *run
 	dir   string
 	files map[string]entry       // by slash-separated path from dir
 	dirs  map[string]fs.FileMode // each directory that holds a copied path, with its mode
-	// index is the sum of what git reads from the index as copied, its flags
-	// among them (readIndex), and objectSize the size of the copy's object names.
+	// index is the sum readIndex returns for the index as copied, and objectSize the size of the copy's
+	// object names.
 	index      [sha256.Size]byte
 	objectSize int
 	// repository holds every path under .git but the index.
 	repository map[string]entry
 }
 
-// newTree copies the checkout's listed files to dir and gives the copy an
-// index of the tracked ones. Nothing is committed: the copy has the tracked
-// set and the bytes of the checkout, and none of its history.
+// newTree copies the checkout's listed files to dir and gives the copy an index of the tracked ones. Nothing
+// is committed.
 func newTree(ctx context.Context, r *run, dir string) (*tree, error) {
 	t := &tree{run: r, dir: dir}
 	for _, name := range slices.Concat(r.tracked, r.others) {
@@ -128,7 +121,6 @@ func newTree(ctx context.Context, r *run, dir string) (*tree, error) {
 	return t, nil
 }
 
-// copyIn copies one listed file, or symbolic link, from the checkout.
 func (t *tree) copyIn(name string) error {
 	from, to := filepath.Join(t.run.checkout, filepath.FromSlash(name)), filepath.Join(t.dir, filepath.FromSlash(name))
 	info, err := os.Lstat(from)
@@ -138,8 +130,8 @@ func (t *tree) copyIn(name string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
 		return fmt.Errorf("copying the checkout: %w", err)
 	}
-	// A file the copy may not remove, as an access list can deny, is written in
-	// place; restore's last read says whether that put it back. A link cannot be.
+	// A file the copy may not remove, as an access list can deny, is written in place; restore's last read
+	// says whether that put it back.
 	removeErr := os.Remove(to)
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:
@@ -178,10 +170,8 @@ func writeFile(path string, content []byte, mode fs.FileMode) error {
 	return nil
 }
 
-// git runs git on the copy's own repository and work tree, whatever its
-// config says. Restore makes the repository again before it runs git, but a
-// process the run did not stop can remove it after that: git would then find
-// a repository above the copy, and stage would write that repository's index.
+// git runs git on the copy's own repository and work tree. A process the run did not stop can remove that
+// repository, and git would then find one above the copy and write its index.
 func (t *tree) git(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 	env := setEnv(setEnv(t.run.env, "GIT_DIR", filepath.Join(t.dir, ".git")), "GIT_WORK_TREE", t.dir)
 	return gitInput(ctx, t.dir, env, input, args...)
@@ -195,14 +185,12 @@ func (t *tree) stage(ctx context.Context) error {
 	return err
 }
 
-// staged returns the sum of what git reads from the copy's index.
 func (t *tree) staged() ([sha256.Size]byte, error) {
 	return readIndex(filepath.Join(t.dir, ".git", "index"), t.objectSize)
 }
 
-// read walks the copy and returns every file and symbolic link outside .git,
-// and every directory it enters with its mode. Once the copy is made, a
-// directory it did not make is one entry, and nothing under it is walked.
+// read returns every file and symbolic link of the copy outside .git, and every directory it enters with its
+// mode. Once the copy is made, a directory it did not make is one entry.
 func (t *tree) read() (files map[string]entry, dirs map[string]fs.FileMode, err error) {
 	files, dirs = map[string]entry{}, map[string]fs.FileMode{}
 	err = filepath.WalkDir(t.dir, func(path string, d fs.DirEntry, err error) error {
@@ -235,8 +223,7 @@ func (t *tree) read() (files map[string]entry, dirs map[string]fs.FileMode, err 
 			return err //nolint:wrapcheck // wrapped below
 		}
 		e := entry{mode: info.Mode()}
-		// A path the copy does not hold is removed whatever it holds, and a test
-		// can leave it unreadable.
+		// A path the copy does not hold is removed unread, since a test can leave it unreadable.
 		if _, held := t.files[rel]; t.files != nil && !held {
 			files[rel] = e
 			return nil
@@ -250,8 +237,8 @@ func (t *tree) read() (files map[string]entry, dirs map[string]fs.FileMode, err 
 		} else if info.Mode().IsRegular() {
 			content, err := os.ReadFile(path)
 			switch {
-			// A held file a test left unreadable without changing its mode, as
-			// through an access list, keeps the zero sum: restore copies it again.
+			// A held file a test left unreadable without changing its mode keeps the zero sum: restore copies
+			// it again.
 			case errors.Is(err, fs.ErrPermission) && t.files != nil:
 			case err != nil:
 				return err //nolint:wrapcheck // wrapped below
@@ -268,9 +255,8 @@ func (t *tree) read() (files map[string]entry, dirs map[string]fs.FileMode, err 
 	return files, dirs, nil
 }
 
-// readRepository returns every path under the copy's .git but the index: a
-// directory by its mode, a file or link by its mode and sum. It fails when a
-// path cannot be read, and returns nil when .git is not a directory.
+// readRepository returns every path under the copy's .git but the index, or nil when .git is not a directory.
+// It fails when a path cannot be read.
 func (t *tree) readRepository() (map[string]entry, error) {
 	root := filepath.Join(t.dir, ".git")
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
@@ -314,12 +300,8 @@ func (t *tree) readRepository() (map[string]entry, error) {
 	return held, err //nolint:wrapcheck // the caller wraps it
 }
 
-// restore holds the copy to what was copied. It returns the paths that
-// differed, each restored from the checkout, removed, or given back its copied
-// mode, with .git when it made the copy's repository again and .git/index
-// when it staged the index again. It fails when the copy cannot be made the
-// same again, since a later run would judge another tree, and every failure
-// reads "<dir> cannot be restored: <cause>".
+// restore holds the copy to what was copied, and returns the paths that differed. It fails when the copy
+// cannot be made the same again, since a later run would judge another tree.
 func (t *tree) restore(ctx context.Context) ([]string, error) {
 	differed, err := t.putBack(ctx)
 	if err != nil {
@@ -330,12 +312,8 @@ func (t *tree) restore(ctx context.Context) ([]string, error) {
 
 // putBack does restore's work and returns a failure without restore's prefix.
 func (t *tree) putBack(ctx context.Context) (differed []string, err error) {
-	// Modes come first, each directory before what it holds: a directory left
-	// without read or search permission cannot be walked, one without write
-	// permission refuses the removal or making of each entry it holds, and a
-	// file left unreadable cannot be compared. Nothing below a directory that
-	// is gone, or that a test made a file or a link, is touched here: a link
-	// would lead the change out of the copy.
+	// Modes come first, each directory before what it holds, so that the copy can be walked and compared.
+	// Nothing below a directory that a test made a link is touched: the link would lead out of the copy.
 	gone := map[string]bool{}
 	dirs := slices.SortedFunc(maps.Keys(t.dirs), func(a, b string) int {
 		return cmp.Or(cmp.Compare(depth(a), depth(b)), strings.Compare(a, b))
@@ -394,9 +372,8 @@ func (t *tree) putBack(ctx context.Context) (differed []string, err error) {
 			differed = append(differed, name)
 		}
 	}
-	// A repository a test changed, removed, or left unreadable is made again
-	// and staged below, since its config can change what git in the copy sees.
-	// The removal pass above has already removed a .git that is not a directory.
+	// A changed repository's config can change what git in the copy sees. The removal pass above has already
+	// removed a .git that is not a directory.
 	if repository, err := t.readRepository(); err != nil || !maps.Equal(repository, t.repository) {
 		if err := removeAll(filepath.Join(t.dir, ".git")); err != nil {
 			return nil, err
@@ -413,8 +390,7 @@ func (t *tree) putBack(ctx context.Context) (differed []string, err error) {
 		if !ok {
 			continue
 		}
-		// A path a test made another kind of entry, a directory with files in it
-		// among them, goes whole before the copy.
+		// A path a test made another kind of entry goes whole before the copy.
 		if e, found := now[name]; found && e.mode.Type() != want.mode.Type() {
 			if err := removeAll(filepath.Join(t.dir, filepath.FromSlash(name))); err != nil {
 				return nil, err
@@ -438,8 +414,8 @@ func (t *tree) putBack(ctx context.Context) (differed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	// A held path unlike what was copied names the cause, which the index,
-	// staged from the copy's files, would otherwise hide.
+	// A held path unlike what was copied names the cause, which the index, staged from the copy's files,
+	// would hide.
 	if len(now) == len(t.files) {
 		if err := t.unlike(now); err != nil {
 			return nil, err
@@ -459,12 +435,9 @@ func (t *tree) putBack(ctx context.Context) (differed []string, err error) {
 	return differed, nil
 }
 
-// unlike names why now, the copy as restore last reads it with every path
-// counted, is not what was copied, by the first path in order, or returns nil.
-// A held file read with no sum cannot be read. Restore writes only the
-// checkout's bytes, so another held path absent or other while the checkout
-// still holds what was copied was changed by a process the run did not stop;
-// otherwise the checkout changed.
+// unlike names the first held path, in order, that now does not hold as copied, or returns nil. A process the
+// run did not stop changed it when the checkout still holds what was copied, and otherwise the checkout
+// changed.
 func (t *tree) unlike(now map[string]entry) error {
 	for _, name := range slices.Sorted(maps.Keys(t.files)) {
 		want := t.files[name]
@@ -485,8 +458,8 @@ func (t *tree) unlike(now map[string]entry) error {
 	return nil
 }
 
-// differsFrom returns the first path, in order, that t and o do not hold
-// alike: a file or link by its mode and sum, a directory by its mode.
+// differsFrom returns the first path, in order, that t and o do not hold alike: a file or link by its mode
+// and sum, a directory by its mode.
 func (t *tree) differsFrom(o *tree) (string, bool) {
 	names := slices.Concat(slices.Collect(maps.Keys(t.files)), slices.Collect(maps.Keys(o.files)),
 		slices.Collect(maps.Keys(t.dirs)), slices.Collect(maps.Keys(o.dirs)))
@@ -503,10 +476,8 @@ func (t *tree) differsFrom(o *tree) (string, bool) {
 	return "", false
 }
 
-// checkoutHolds reports whether the checkout's name is still the kind of entry
-// want is, with want's bytes, or link target, as read reads them, and a file's
-// permission bits, which copyIn copies. A link's mode is not compared: it is
-// the umask's on darwin and the BSDs, and always 0777 on Linux.
+// checkoutHolds reports whether the checkout's name is still as want records it. A link's mode is not
+// compared: it is the umask's on darwin and the BSDs, and always 0777 on Linux.
 func (t *tree) checkoutHolds(name string, want entry) bool {
 	from := filepath.Join(t.run.checkout, filepath.FromSlash(name))
 	info, err := os.Lstat(from)
@@ -529,8 +500,6 @@ func (t *tree) checkoutHolds(name string, want entry) bool {
 	return sha256.Sum256(content) == want.sum
 }
 
-// depth counts the directories above name, a path from a tree's root; the root
-// itself, ".", is above every other.
 func depth(name string) int {
 	if name == "." {
 		return -1
@@ -538,11 +507,9 @@ func depth(name string) int {
 	return strings.Count(name, "/")
 }
 
-// errNoMatch says a mutant changed nothing.
 var errNoMatch = errors.New("the search is not in the file, or the replacement leaves the file as it was")
 
-// mutate rewrites m's file in the copy and returns a function that puts its
-// bytes back.
+// mutate rewrites m's file in the copy and returns a function that puts its bytes back.
 func (t *tree) mutate(m mutant) (undo func() error, matches int, err error) {
 	path := filepath.Join(t.dir, m.file)
 	info, err := os.Stat(path)

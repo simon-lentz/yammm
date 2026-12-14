@@ -33,8 +33,6 @@ part type Item {
 }
 `
 
-// unionLayoutMessages loads the union fixture with its entry file at entryPath
-// and returns the messages of the issues the load refuses it with.
 func unionLayoutMessages(t *testing.T, entryPath string) []string {
 	t.Helper()
 	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -52,10 +50,6 @@ func unionLayoutMessages(t *testing.T, entryPath string) []string {
 	return messages
 }
 
-// TestLoad_ClosureLayoutDoesNotMoveAUnionsMessage pins that a union of instance
-// types reads its alternatives by schema name, then type name, each named as
-// the entry refers to it: one closure loaded with its entry file at two places
-// refuses with one message.
 func TestLoad_ClosureLayoutDoesNotMoveAUnionsMessage(t *testing.T) {
 	t.Parallel()
 
@@ -98,10 +92,7 @@ part type T {
 }
 `
 
-// TestLoad_ASecondSchemaOfOneNameIsRefusedBeforeCompletion pins that the entry
-// is refused for the name its import already declares, and for nothing its
-// completion would find: with the two schemas in one completion, its union
-// invariants read two types of one name as one.
+// In one completion, the entry's union invariants would read two types of one name as one.
 func TestLoad_ASecondSchemaOfOneNameIsRefusedBeforeCompletion(t *testing.T) {
 	t.Parallel()
 	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -147,10 +138,6 @@ part type Local {
 }
 `
 
-// TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt pins the three forms an
-// invariant's message names a type by, those [schema.TagForm] renders: bare
-// for the schema's own type, alias.Name for an imported one, and schema#Name
-// for a type of a schema the entry does not import.
 func TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt(t *testing.T) {
 	t.Parallel()
 	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -174,11 +161,6 @@ func TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt(t *testing.T) {
 	}
 }
 
-// TestLoad_EveryInvariantMessageNamesATypeAsAReferenceWritesIt holds each
-// message an invariant draws about a type to the reference form for an
-// imported type: a relation read in another case, a member one union
-// alternative lacks, a member the alternatives declare with disjoint kinds,
-// and an index into a type or into a union of types.
 func TestLoad_EveryInvariantMessageNamesATypeAsAReferenceWritesIt(t *testing.T) {
 	t.Parallel()
 	const entry = `schema "main"
@@ -224,8 +206,7 @@ part type Local {
 		"lacking":  {`on type "x.Item", one of the types`, "x.Item or Local"},
 		"disjoint": {"(x.Item or Local)", "disjoint kinds"},
 		"indexed":  {`type "x.Item" cannot be indexed`},
-		// One type is quoted; several are listed, unquoted, as the other
-		// messages list them.
+		// One type is quoted, and several are listed unquoted.
 		"indexed union": {"the types the value may be (x.Item or Local) cannot be indexed"},
 	} {
 		for _, w := range want {

@@ -11,9 +11,7 @@ import (
 
 const absoluteStart = "it starts as a file-backed source's path does: with a slash, two backslashes, or a drive letter, a colon and a separator"
 
-// A source key shaped like an absolute path is refused under a synthetic root
-// with the starts that make it so, and is not advised to take a scheme, which
-// would only make it another relative key.
+// A scheme would only make the key another relative key.
 func TestLoadSources_AnAbsoluteKeyIsRefusedWithoutSchemeAdvice(t *testing.T) {
 	t.Parallel()
 	source := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")

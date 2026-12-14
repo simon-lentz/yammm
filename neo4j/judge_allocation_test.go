@@ -36,8 +36,6 @@ type Car {
 }
 `
 
-// Judging the constraints a loaded schema holds allocates nothing, so a caller
-// that coerces a row at a time pays no garbage for the types it passes again.
 func TestCoerceParams_JudgingALoadedSchemasTypesAllocatesNothing(t *testing.T) {
 	raceskip.Skip(t)
 	s, loadErr := schema.LoadString(t.Context(), everyKindSource, "fleet.yammm")
@@ -69,9 +67,7 @@ func TestCoerceParams_JudgingALoadedSchemasTypesAllocatesNothing(t *testing.T) {
 	}
 }
 
-// The value rule passes a Vector's []float64, the form CoerceParams reads one
-// in, at no cost beyond reading its form: only a List can nest, so a Vector is
-// never judged for it.
+// Only a List can nest, so a Vector is never judged for it.
 func TestCoerceValue_ATypedVectorCostsOnlyItsForm(t *testing.T) {
 	raceskip.Skip(t)
 	c, raw := schematest.Constraint(t, "Vector[3]"), any([]float64{1, 2, 3})
@@ -85,8 +81,6 @@ func TestCoerceValue_ATypedVectorCostsOnlyItsForm(t *testing.T) {
 	}
 }
 
-// The value rule sends a UUID's canonical text as it is held, so a stored UUID
-// costs no more than reading its form.
 func TestCoerceValue_AStoredUUIDCostsNoCopy(t *testing.T) {
 	raceskip.Skip(t)
 	c, raw := schematest.Constraint(t, "UUID"), any("12345678-1234-1234-1234-123456789abc")
@@ -100,8 +94,6 @@ func TestCoerceValue_AStoredUUIDCostsNoCopy(t *testing.T) {
 	}
 }
 
-// CoerceParams reads a Vector's []float64 at a cost its length does not move:
-// no element is allocated for.
 func TestCoerceParams_AFloat64VectorCostsNothingPerElement(t *testing.T) {
 	raceskip.Skip(t)
 	cost := func(n int) float64 {

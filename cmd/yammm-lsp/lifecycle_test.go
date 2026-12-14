@@ -25,12 +25,9 @@ func frames(bodies ...string) string {
 
 const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}`
 
-// serveBound is how long a server reading a file may run. A session that
-// outlives it fails its test then, and never holds the test binary.
+// serveBound is how long a server reading a file may run before its test fails.
 const serveBound = 30 * time.Second
 
-// serveFile runs this test binary as the server with the regular file holding
-// input as its stdin, which the server reads to its end at once.
 func serveFile(t *testing.T, input string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "stdin")
@@ -61,9 +58,7 @@ func serveFile(t *testing.T, input string, args ...string) (code int, stdout, st
 	return 0, out.String(), errOut.String()
 }
 
-// A client may send shutdown and exit in one write. exit then arrives while
-// shutdown's handler runs, and the protocol still asks for exit code 0 and the
-// reply to shutdown.
+// A client may send shutdown and exit in one write, so exit arrives while shutdown's handler runs.
 func TestRun_ShutdownAndExitInOneWriteExitZeroAfterTheReply(t *testing.T) {
 	t.Parallel()
 	input := frames(initializeBody, `{"jsonrpc":"2.0","method":"initialized","params":{}}`,
@@ -79,8 +74,6 @@ func TestRun_ShutdownAndExitInOneWriteExitZeroAfterTheReply(t *testing.T) {
 	}
 }
 
-// exit before shutdown is exit code 1, and stderr says why in the session's own
-// words.
 func TestRun_ExitWithoutShutdownExitsOne(t *testing.T) {
 	t.Parallel()
 	code, _, stderr := serveFile(t, frames(initializeBody, `{"jsonrpc":"2.0","method":"exit"}`))
@@ -92,8 +85,7 @@ func TestRun_ExitWithoutShutdownExitsOne(t *testing.T) {
 	}
 }
 
-// A Content-Length that is no int32 ends the session at exit 1 with an error
-// that names it, and allocates nothing for it.
+// The length must not be allocated.
 func TestRun_AContentLengthOutOfRangeEndsTheSessionAtExitOne(t *testing.T) {
 	t.Parallel()
 	for _, length := range []string{"9223372036854775807", "4611686018427387904", "2147483648", "-1", "12x"} {
@@ -104,8 +96,7 @@ func TestRun_AContentLengthOutOfRangeEndsTheSessionAtExitOne(t *testing.T) {
 	}
 }
 
-// A header fault exits 1 whatever text the header holds: a client's header that
-// names a broken pipe is no disconnect.
+// A client's header that names a broken pipe is no disconnect.
 func TestRun_AHeaderFaultExitsOneWhateverItsText(t *testing.T) {
 	t.Parallel()
 	for _, header := range []string{"broken pipe", "Content-Length: EPIPE", "Content-Length: broken pipe"} {
@@ -116,9 +107,7 @@ func TestRun_AHeaderFaultExitsOneWhateverItsText(t *testing.T) {
 	}
 }
 
-// A client that closes its input and never reads its output must not keep the
-// process alive: the server's writes block, and the end of input still ends it
-// within the bound.
+// The server's writes block, and the end of input must still end the process within the bound.
 func TestRun_AClientThatNeverReadsCannotHoldTheProcess(t *testing.T) {
 	t.Parallel()
 	inR, inW, err := os.Pipe()
@@ -161,10 +150,8 @@ func TestRun_AClientThatNeverReadsCannotHoldTheProcess(t *testing.T) {
 	}
 }
 
-// A module root the loader refuses does not stop the server: it starts, and a
-// document opened under it is shown the loader's diagnostic. A root that is not
-// on disk is refused though the document imports nothing: a root given
-// explicitly is opened before any source is read, as the command line opens it.
+// The server starts, and a document opened under the root is shown the loader's diagnostic. A root given
+// explicitly is opened before any source is read, so it is refused though the document imports nothing.
 func TestRun_ARefusedModuleRootIsADiagnosticOnEachDocument(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Marshal writes no schema_source: a source path does not travel between
-// machines, and the schema's name and structural hash identify the schema.
 func TestMarshal_WritesNoSchemaSource(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -19,9 +17,7 @@ func TestMarshal_WritesNoSchemaSource(t *testing.T) {
 	}
 }
 
-// A document an earlier writer wrote carries a schema_source. Every reader
-// accepts it at the same version, and UpdateMetadata writes the header as
-// Marshal does, without it.
+// A document an earlier writer wrote carries the member at the same version.
 func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

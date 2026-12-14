@@ -13,11 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestMetadataFlags_TextIsJudgedBeforeAnyRead pins that a metadata key or
-// value that is not valid UTF-8, given to -m, --set or --unset, and an empty
-// -m or --set pair, is a usage error judged before the command reads a file:
-// the exit is 2 whether the schema or the snapshot exists, and nothing is
-// written.
+// The exit is 2 whether or not the schema or the snapshot exists.
 func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 	dir := t.TempDir()
 	fixture := createYSFixtureWithMetadata(t, dir)
@@ -69,8 +65,7 @@ func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// TestMetadataFlags_StoreTheValueAsTyped pins that a metadata value reaches the
-// header byte for byte: a CR LF inside it stays a CR LF.
+// A CR LF inside the value stays a CR LF.
 func TestMetadataFlags_StoreTheValueAsTyped(t *testing.T) {
 	const value = "a\r\nb"
 	dir := t.TempDir()
@@ -87,8 +82,6 @@ func TestMetadataFlags_StoreTheValueAsTyped(t *testing.T) {
 	assertMetadataValue(t, fixture, "update-metadata --set", value)
 }
 
-// TestMetadataFlags_UnsetRemovesTheEmptyKey pins that --unset "" names the
-// empty key, which the library writes and reads, and removes it.
 func TestMetadataFlags_UnsetRemovesTheEmptyKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty_key.ys")
 	data, err := os.ReadFile(createYSFixtureWithMetadata(t, filepath.Dir(path)))
@@ -119,8 +112,7 @@ func TestMetadataFlags_UnsetRemovesTheEmptyKey(t *testing.T) {
 	}
 }
 
-// assertMetadataValue checks that the header of the .ys file at path holds want
-// under the key k.
+// assertMetadataValue checks that the header of the .ys file at path holds want under the key k.
 func assertMetadataValue(t *testing.T, path, flag, want string) {
 	t.Helper()
 	data, err := os.ReadFile(path)

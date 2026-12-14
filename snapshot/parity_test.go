@@ -15,36 +15,21 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Path parity.
-//
-// yammm reads a .ys document through four surfaces that see different amounts
-// of it: Load and Verify run the whole pipeline, Info runs the same structural
-// validation and stops before materialization, and UpdateMetadata rewrites the
-// header without decoding the body. A rule added to one of them and not to its
-// twins is the defect class this file exists to catch — most sharply when the
-// surface that misses the rule is the one that WRITES, because its output
-// carries a fresh integrity hash and a document no reader accepts then
-// verifies.
-//
-// These tests pin agreement rather than any particular verdict. A rule added
-// on one path turns them red on the paths that did not get it.
+// A rule added to one reading surface and not to its twins is the defect these tests catch. They pin
+// agreement, not a verdict.
 
 // visibility says which surfaces can see a defect from what they read.
 type visibility int
 
 const (
-	// fromShape means the defect is in the header, the types table, or the
-	// top-level key sequence — every surface holding the whole document can see
-	// it: Load, Verify, Info, ReadHeader and UpdateMetadata. ReadHeader and
-	// ScanDir are excluded by construction, not by omission: they read through a
-	// reader capped at MaxHeaderSize and never hold the body.
+	// fromShape: every surface that holds the whole document sees the defect, so ReadHeader and ScanDir are
+	// left out.
 	fromShape visibility = iota
-	// fromBody means the defect needs the instances or diagnostics section
-	// decoded, so UpdateMetadata cannot see it and is not asked to.
+	// fromBody: the defect needs the body decoded, so UpdateMetadata does not see it.
 	fromBody
 )
 
-// spliceAfter inserts text immediately before the document's final brace.
+// spliceAfter inserts text before the document's final brace.
 func spliceAfter(t *testing.T, data []byte, text string) []byte {
 	t.Helper()
 	if !bytes.HasSuffix(data, []byte("}")) {
@@ -55,7 +40,6 @@ func spliceAfter(t *testing.T, data []byte, text string) []byte {
 	return append(out, '}')
 }
 
-// swapSections exchanges the instances and diagnostics sections.
 func swapSections(t *testing.T, data []byte) []byte {
 	t.Helper()
 	is, ie := sectionRange(t, data, "instances")
@@ -66,9 +50,6 @@ func swapSections(t *testing.T, data []byte) []byte {
 	return append(out, data[de:]...)
 }
 
-// TestParity_EverySurfaceAgrees is the parity corpus. Each case is a document
-// yammm must refuse, and the assertion is that every surface able to see the
-// defect refuses it — not that any one of them does.
 func TestParity_EverySurfaceAgrees(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -119,9 +100,8 @@ func TestParity_EverySurfaceAgrees(t *testing.T) {
 		}},
 		{"truncated mid-body", fromShape, func(t *testing.T, d []byte) []byte {
 			t.Helper()
-			// json.Decoder.More reports false at the object's closing brace and
-			// at end of input alike, so a truncation is exactly what a
-			// key-sequence scan misses unless it reads the closing token.
+			// json.Decoder.More reports false at end of input too, so a scan of the keys alone misses a
+			// truncation.
 			return d[:len(d)-24]
 		}},
 		{"trailing bytes after the object", fromShape, func(t *testing.T, d []byte) []byte {
@@ -186,9 +166,7 @@ func TestParity_EverySurfaceAgrees(t *testing.T) {
 	}
 }
 
-// TestParity_EverySurfaceAcceptsAWellFormedDocument is the positive half. It
-// is what stops the corpus above from passing on a surface that refuses
-// everything.
+// Without it the corpus above would pass on a surface that refuses everything.
 func TestParity_EverySurfaceAcceptsAWellFormedDocument(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -211,14 +189,12 @@ func TestParity_EverySurfaceAcceptsAWellFormedDocument(t *testing.T) {
 	}
 }
 
-// refusedBy reports whether a surface returned an Error-severity diagnostic.
 func refusedBy(t *testing.T, run func() diag.Result) bool {
 	t.Helper()
 	return diagtest.Err(run()) != nil
 }
 
-// unresolvedSchema declares a (many) association carrying an edge property,
-// so each source can name several missing targets.
+// unresolvedSchema declares a (many) association, so each source can name several missing targets.
 const unresolvedSchema = `schema "tied"
 
 type Person {
@@ -231,9 +207,7 @@ type Company {
 }
 `
 
-// Graph.pending is a map, so each Snapshot call collects the unresolved records
-// in a fresh iteration order. Marshal writes one document whatever that order,
-// and Snapshot is called once per round to redraw it.
+// Graph.pending is a map, so each Snapshot call collects the records in a fresh order.
 func TestMarshal_IsDeterministicOverUnresolvedRecords(t *testing.T) {
 	ctx := context.Background()
 	s, err := schema.LoadString(t.Context(), unresolvedSchema, "tied.yammm")

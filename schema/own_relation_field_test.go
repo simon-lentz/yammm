@@ -9,10 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A type declares one relation per field. A later own relation of the field is
-// E_DUPLICATE_RELATION and is not a member, whether it repeats the name or
-// respells it in another case; the merge judges the first against what the
-// type inherits.
+// A later own relation of the field is not a member, whether it repeats the name or respells it in another
+// case. The merge judges the first against what the type inherits.
 func TestLoad_ATypeDeclaresOneRelationPerField(t *testing.T) {
 	t.Parallel()
 	const targets = "type B {\n    id String primary\n}\ntype U {\n    id String primary\n}\n" +
@@ -63,10 +61,8 @@ func TestLoad_ATypeDeclaresOneRelationPerField(t *testing.T) {
 	}
 }
 
-// A type whose key shape is not settled has no key type an association can
-// read, so an invariant that reads a key through it draws nothing beside the
-// reported cause: a refused key, an unresolved supertype that may add a co-key,
-// or a member lost to a syntax error that may be one.
+// The key is unsettled when it is refused, when an unresolved supertype may add a co-key, or when a member
+// lost to a syntax error may be one.
 func TestLoad_AnUnsettledKeyTypesNoAssociationKey(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -97,8 +93,7 @@ func TestLoad_AnUnsettledKeyTypesNoAssociationKey(t *testing.T) {
 	}
 }
 
-// An association to a type whose key shape is unsettled still evaluates to a
-// key, never to an instance, so a member read through it is refused whatever
+// An association evaluates to a key, never to an instance, so a member read through it is refused whatever
 // the key turns out to be.
 func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 	t.Parallel()
@@ -124,10 +119,8 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 	}
 }
 
-// A value that may be an association's key or a value the check knows no kind of
-// may be an instance, so a member reads through it, whether or not the key's
-// shape is settled. Beside a value that is no instance, the key keeps the
-// refusal.
+// A value the check knows no kind of may be an instance. Beside a value that is no instance, the key keeps
+// the refusal.
 func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
 	t.Parallel()
 	const (
@@ -167,8 +160,7 @@ func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
 	}
 }
 
-// An unsettled key is a string or a list of strings, so no position a key of
-// either shape may stand at refuses it: the key's own issue is the one break.
+// An unsettled key is a string or a list of strings, so no position that either may stand at refuses it.
 func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
 	t.Parallel()
 	for _, read := range []string{
@@ -186,9 +178,7 @@ func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
 	}
 }
 
-// A guard's fallback of another kind than an association to a type whose key
-// shape is unsettled is refused, as it is for a settled key: the key is never
-// an instance.
+// The key is never an instance, whatever its shape.
 func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
 	t.Parallel()
 	for _, read := range []string{"(R -> Default(P)) != nil", "(P -> Default(R)) != nil"} {
@@ -200,9 +190,7 @@ func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
 	}
 }
 
-// What no key could answer is refused beside the key's own issue: Min over a
-// collection that keeps nothing, and a numeric variable no lambda binds, on a
-// type whose own chain is incomplete.
+// No key could answer Min over a collection that keeps nothing, or a numeric variable no lambda binds.
 func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -227,8 +215,7 @@ func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
 	}
 }
 
-// A member of two instance types is the join of both declarations, whichever
-// type is named first: a Float beside an Integer is a number, which % takes.
+// A Float beside an Integer is a number, which % takes, whichever type is named first.
 func TestLoad_AUnionMemberJoinsEveryDeclaration(t *testing.T) {
 	t.Parallel()
 	for _, kinds := range [][2]string{{"Float", "Integer"}, {"Integer", "Float"}} {

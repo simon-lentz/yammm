@@ -5,11 +5,7 @@ import (
 	"testing"
 )
 
-// TestMarshal_SchemaTextIsNeverALink pins that text a schema supplies — an
-// invariant message and a constraint in a <code> cell — reads as no link: GitHub autolinks a www
-// host, a URL and an email address even through backslash escapes and entity
-// codes, so an empty HTML comment, which a browser does not show, splits each
-// before its colon, its at sign or the dot after www.
+// GitHub autolinks a www host, a URL and an email address even through backslash escapes and entity codes.
 func TestMarshal_SchemaTextIsNeverALink(t *testing.T) {
 	t.Parallel()
 
@@ -56,9 +52,6 @@ abstract type Base {
 	}
 }
 
-// TestSelfCheck_SchemaTextReadAsALinkFails pins that the self-check refuses a
-// link outside doc comments that the generator did not write: an autolink, an
-// external link and an image.
 func TestSelfCheck_SchemaTextReadAsALinkFails(t *testing.T) {
 	t.Parallel()
 

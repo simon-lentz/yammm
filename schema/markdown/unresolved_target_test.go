@@ -7,16 +7,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Both renderers fall back when the type they name is absent from the
-// document's type map. Every public entry point now rejects the dangling
-// references that once produced that state, and the generator emits the whole
-// import closure — so a schema-level fixture cannot reach either branch, and
-// they are driven directly instead. Without this, deleting either fallback
-// leaves the suite green while a miss panics on a nil entry.
+// No loaded schema reaches either fallback, since every entry point rejects a dangling reference, so the test
+// drives them directly. A miss without them panics on a nil entry.
 func TestRenderFallbacks_DegradeToTheReferenceSpelling(t *testing.T) {
 	t.Parallel()
 
-	// The model that owns the relation and the extends clause.
 	owner, err := schema.LoadString(t.Context(), `schema "owner"
 
 type Root {
@@ -36,8 +31,7 @@ type Other {
 		t.Fatalf("owner fixture must load: %v", err)
 	}
 
-	// A document over an unrelated schema: its type map contains neither
-	// Other nor Root, so both lookups miss.
+	// A document over an unrelated schema holds neither Other nor Root, so both lookups miss.
 	other, err := schema.LoadString(t.Context(), `schema "elsewhere"
 
 type Unrelated {
@@ -86,8 +80,8 @@ type Unrelated {
 		t.Errorf("superLink = %q, want the escaped reference spelling %q", got, want)
 	}
 
-	// The control: over its own document both resolve to links, so the
-	// assertions above pin the fallback and not a renderer that never links.
+	// Over its own document both resolve to links, so the assertions above pin the fallback and not a
+	// renderer that never links.
 	gOwn := newTestGenerator(t, owner)
 	if got := gOwn.relationTarget(rel); got == "Other" {
 		t.Error("relationTarget did not link a target its own document contains")
@@ -97,7 +91,6 @@ type Unrelated {
 	}
 }
 
-// onlyInherited returns the one extends reference typ declares.
 func onlyInherited(tb testing.TB, typ schema.Type) schema.TypeRef {
 	tb.Helper()
 	refs := slices.Collect(typ.Inherits())

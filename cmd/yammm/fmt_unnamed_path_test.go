@@ -11,12 +11,10 @@ import (
 	"testing"
 )
 
-// fmtSyntaxError is a schema the grammar does not match at line 2.
+// fmtSyntaxError does not match the grammar at line 2.
 const fmtSyntaxError = "schema \"test\"\ntype {\n"
 
-// A file whose path resolves to no identity still draws the positioned
-// E_SYNTAX that any other file draws, named by its quoted spelling, as gofmt
-// names a file by its path as typed.
+// A path that resolves to no identity is named by its quoted spelling.
 func TestFmt_PositionsASyntaxErrorInAFileNoIdentityNames(t *testing.T) {
 	t.Parallel()
 	paths := map[string]string{}
@@ -58,10 +56,8 @@ func TestFmt_PositionsASyntaxErrorInAFileNoIdentityNames(t *testing.T) {
 	}
 }
 
-// pastPathMax returns base/hop/hop/bad.yammm, which the kernel reads and whose
-// resolved form exceeds darwin's PATH_MAX: base/hop and chain/hop each name the
-// relative chain below them. darwin refuses a mkdir by a path that resolves that
-// far, so the tree is built through a directory descriptor.
+// pastPathMax returns base/hop/hop/bad.yammm, which the kernel reads and whose resolved form exceeds darwin's
+// PATH_MAX. darwin refuses a mkdir by a path that long, so the tree is built through a directory descriptor.
 func pastPathMax(t *testing.T) string {
 	t.Helper()
 	base := t.TempDir()

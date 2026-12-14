@@ -5,16 +5,6 @@ import (
 	"testing"
 )
 
-// TestDescriptionCell pins how a doc comment is written as a table cell, which
-// is inline Markdown on one line: a line break folds to <br>, with a space
-// beside it where an emphasis delimiter or a www link needs one, or to a space
-// inside a code span or an autolink; the "<" of raw HTML is escaped; a www
-// link or URL is written as it is; an unescaped backslash that ends a line
-// before a line of text is the hard break and gives way to the <br>, and one
-// that ends a line before a blank line is doubled before the <br>; a pipe
-// after an even backslash run gains one backslash, and a code span that holds
-// a pipe is a <code> element; the "(" after a link text whose tail does not
-// form is escaped. No block of the comment is read as a block.
 func TestDescriptionCell(t *testing.T) {
 	t.Parallel()
 
@@ -210,10 +200,7 @@ func TestDescriptionCell(t *testing.T) {
 	}
 }
 
-// TestExtendedAutolinkLength pins the www links and URLs the fold writes as
-// they are, each length the one cmark-gfm 0.29.0.gfm's autolink extension
-// reads at s[i]: the text before a www link, the domain's underscores and
-// dots, the trailing characters it drops, and the URL's scheme and host.
+// Each length is the one cmark-gfm 0.29.0.gfm's autolink extension reads at s[i].
 func TestExtendedAutolinkLength(t *testing.T) {
 	t.Parallel()
 
@@ -291,9 +278,6 @@ func TestExtendedAutolinkLength(t *testing.T) {
 	}
 }
 
-// TestAutolinkLength pins the two autolink forms the fold reads past: a
-// scheme of 2 to 32 characters, a colon and no white space or "<", and an
-// email address with a name and a host of labels.
 func TestAutolinkLength(t *testing.T) {
 	t.Parallel()
 
@@ -328,9 +312,6 @@ func TestAutolinkLength(t *testing.T) {
 	}
 }
 
-// TestMarshal_WritesALinkTailAcrossLinesInItsCell pins that a property's doc
-// comment whose link tail crosses a line is written as one link in its cell,
-// and that the self-check reads the cell.
 func TestMarshal_WritesALinkTailAcrossLinesInItsCell(t *testing.T) {
 	t.Parallel()
 

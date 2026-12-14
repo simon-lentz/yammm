@@ -24,8 +24,6 @@ func linkedTwins(t *testing.T) (target, link string) {
 	return lsputil.PathToURI(targetPath), lsputil.PathToURI(linkPath)
 }
 
-// Of a link and its target, both open, the first opened is the text every
-// analysis reads, whichever of them is analysed.
 func TestAnalyze_TheFirstOpenedOfALinkAndItsTargetIsTheText(t *testing.T) {
 	t.Parallel()
 	target, link := linkedTwins(t)
@@ -43,8 +41,7 @@ func TestAnalyze_TheFirstOpenedOfALinkAndItsTargetIsTheText(t *testing.T) {
 	}
 }
 
-// Closing the first opened of a link and its target analyses the other from its
-// own text: the closed URI keeps no diagnostic, and the open one shows its own.
+// The closed URI keeps no diagnostic.
 func TestCloseDocument_TheNextTwinIsAnalysedFromItsOwnText(t *testing.T) {
 	t.Parallel()
 	bad := "schema \"bad\"\n\ntype A {\n\tx Missing\n}\n"

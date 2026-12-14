@@ -30,8 +30,7 @@ type T {
 }
 `
 
-// A nil slice at a required List or Vector is a missing property, whatever
-// its element type, and draws E_MISSING_REQUIRED alone.
+// It draws E_MISSING_REQUIRED alone.
 func TestValidate_ANilSliceAtARequiredListIsMissing(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilContainerSchema))
@@ -49,9 +48,7 @@ func TestValidate_ANilSliceAtARequiredListIsMissing(t *testing.T) {
 	}
 }
 
-// The validator reads a nil slice or map as encoding/json writes it, null: an
-// instance and its JSON form draw the same issues, word for word, and store the
-// same properties, so a value no validator judged round-trips to the same verdict.
+// A value no validator judged must reach the same verdict once encoding/json has written and read it.
 func TestValidate_ANilContainerAgreesWithItsJSONForm(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilContainerSchema))
@@ -104,8 +101,7 @@ func TestValidate_ANilContainerAgreesWithItsJSONForm(t *testing.T) {
 	}
 }
 
-// value.Check accepts a nil slice under a List as a value that holds none, and
-// the validator stores no value for it, never an empty list.
+// The validator stores no value for it, never an empty list.
 func TestCheck_ANilSliceAtAListHoldsNoValue(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, nilContainerSchema)
@@ -153,10 +149,7 @@ type T {
 }
 `
 
-// A nil slice or map at a relation's value, at an element of a (many)
-// association or a composition, at an edge property and at a foreign-key field
-// is the null its JSON form holds there: both draw the same issues, word for
-// word.
+// Both draw the same issues, word for word.
 func TestValidate_ANilContainerAtARelationAgreesWithItsJSONForm(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilRelationSchema))
@@ -200,8 +193,7 @@ func TestValidate_ANilContainerAtARelationAgreesWithItsJSONForm(t *testing.T) {
 	}
 }
 
-// A nil immutable container holds no value, as immutable.IsNilContainer reads it:
-// at a property it is the absent case, and value.Absent reports it.
+// A nil immutable container is the absent case at a property.
 func TestValidate_ANilImmutableContainerIsNull(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilContainerSchema))
@@ -232,8 +224,7 @@ func TestValidate_ANilImmutableContainerIsNull(t *testing.T) {
 	}
 }
 
-// A struct that embeds a nil immutable container is a struct, not the container:
-// it holds a value, and draws the issues any other struct draws there.
+// The struct holds a value, and draws the issues any other struct draws.
 func TestValidate_AStructEmbeddingANilContainerIsAStruct(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilContainerSchema))
@@ -263,10 +254,7 @@ func TestValidate_AStructEmbeddingANilContainerIsAStruct(t *testing.T) {
 	}
 }
 
-// An immutable map or slice at a relation reads as the Go map or slice it
-// wraps, each entry as the container holds it, as at a property: the two draw
-// the same issues and store the same targets and children, and a field no
-// reader reads is never walked.
+// Both draw the same issues and store the same targets and children.
 func TestValidate_AnImmutableContainerAtARelationReadsAsWhatItHolds(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nilRelationSchema))

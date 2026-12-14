@@ -35,12 +35,10 @@ type Holder {
 }
 `
 
-// namedText is the named type [instance.Validator] reads a string through
-// beside the plain Go string.
+// namedText is a named string type, which the validator reads as a string.
 type namedText string
 
-// invalidText is a string whose middle byte is no UTF-8 sequence. Go's regexp
-// reads that byte as U+FFFD, so it matches the schema's "^a.b$".
+// invalidText matches the schema's "^a.b$", because Go's regexp reads its invalid byte as U+FFFD.
 const invalidText = "a\xffb"
 
 func utf8Raw(over map[string]any) instance.RawInstance {
@@ -55,9 +53,7 @@ func utf8Link(over map[string]any) map[string]any {
 	return map[string]any{"link": []any{target}}
 }
 
-// A string value is valid UTF-8, at every position that holds text: the
-// validator refuses one that is not as a type mismatch, and the diagnostic is
-// itself valid UTF-8.
+// The diagnostic is itself valid UTF-8.
 func TestValidateOne_RefusesAStringThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), utf8Schema, "utf8.yammm")
@@ -114,8 +110,7 @@ func TestValidateOne_RefusesAStringThatIsNotValidUTF8(t *testing.T) {
 		})
 	}
 
-	// The same positions hold valid text, U+FFFD itself included: the rule
-	// refuses the bytes, never the character a decoder writes for them.
+	// U+FFFD itself is valid text.
 	t.Run("valid text at every position is accepted", func(t *testing.T) {
 		t.Parallel()
 		const valid = "a�b"
@@ -137,8 +132,6 @@ func TestValidateOne_RefusesAStringThatIsNotValidUTF8(t *testing.T) {
 	})
 }
 
-// The exported check and coercion, and the key read, apply the rule the
-// validator applies: none of them passes a string that is not valid UTF-8.
 func TestCheck_RefusesAStringThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), utf8Schema, "utf8.yammm")

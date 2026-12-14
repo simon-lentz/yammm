@@ -98,13 +98,11 @@ func TestMapper_computePublicationPlan_tracksStaleURIs(t *testing.T) {
 
 	entryURI := "file:///entry.yammm"
 
-	// First publication includes a.yammm and b.yammm
 	m.publishedByEntry[entryURI] = map[string]struct{}{
 		"file:///a.yammm": {},
 		"file:///b.yammm": {},
 	}
 
-	// Second publication only includes a.yammm
 	snapshot := &analysis.Snapshot{
 		LSPDiagnostics: []analysis.URIDiagnostic{
 			{URI: "file:///a.yammm", Diagnostic: protocol.Diagnostic{Message: "err1"}},

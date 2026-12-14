@@ -8,15 +8,12 @@ import (
 	"github.com/simon-lentz/yammm/internal/parse"
 )
 
-// ErrNotPreserved reports that formatting would have changed the source's
-// tokens or comments. It is a defect in the formatter, never in the input, and
-// [Source] returns no output with it.
+// ErrNotPreserved reports that formatting would have changed the source's tokens or comments. It is a defect
+// in the formatter, never in the input.
 var ErrNotPreserved = errors.New("format: output does not preserve the source")
 
-// preservesTokens is the formatter's postcondition over a source already lexed:
-// out carries in's non-trivia tokens and comment texts, whitespace and a trailing
-// comma before "]" or "{" set aside. Those are the only things a formatter may
-// change.
+// preservesTokens is the formatter's postcondition: out carries in's tokens and comment texts, whitespace and
+// a trailing comma before "]" or "{" set aside.
 func preservesTokens(in []parse.Token, out string) error {
 	a := significant(in)
 	b := significant(parse.Lex(out))
@@ -32,7 +29,6 @@ func preservesTokens(in []parse.Token, out string) error {
 	return nil
 }
 
-// significant drops whitespace and every comma the formatter may add or remove.
 func significant(toks []parse.Token) []parse.Token {
 	out := make([]parse.Token, 0, len(toks))
 	for i, tok := range toks {
@@ -76,15 +72,12 @@ func sameToken(a, b parse.Token) bool {
 	}
 }
 
-// docText returns the documentation a block comment carries, which is what
-// the parser hands every reader of the schema.
 func docText(comment string) string {
 	return parse.DocText(comment[len("/*") : len(comment)-len("*/")])
 }
 
-// commentLines returns a comment's lines with the blanks around each set
-// aside. It holds what [docText] does not read: the lines before and after
-// the text.
+// commentLines returns a comment's lines without the blanks around each. It holds what [docText] does not:
+// the lines before and after the text.
 func commentLines(text string) string {
 	ls := strings.Split(text, "\n")
 	for i, l := range ls {

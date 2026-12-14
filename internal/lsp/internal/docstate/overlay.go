@@ -6,22 +6,16 @@ import (
 	"slices"
 )
 
-// Overlay stores open .yammm document state.
-//
-// All fields are protected by Workspace.mu (external lock).
-// Callers must hold Workspace.mu before calling any method.
+// Overlay stores the open .yammm documents. Callers must hold Workspace.mu around every method, and the read
+// lock is enough for GetSnapshot, InOpenOrder and AllOpenURIs.
 type Overlay struct {
-	// Open .yammm documents keyed by URI
 	Open map[string]*Document
 
-	// Counter for deterministic document ordering (symlink disambiguation)
+	// OpenCounter numbers documents in the order they open.
 	OpenCounter int
 }
 
-// OpenDocument creates or replaces a document in the overlay.
-// Normalizes line endings and eagerly computes LineState for completion context.
-//
-// Must be called with Workspace.mu held.
+// OpenDocument creates or replaces a document, with its line endings normalized.
 func (d *Overlay) OpenDocument(uri string, version int, text string) {
 	if d.Open == nil {
 		d.Open = make(map[string]*Document)
@@ -43,18 +37,14 @@ func (d *Overlay) OpenDocument(uri string, version int, text string) {
 	}
 }
 
-// ChangeDocument updates an existing document's text and version.
-// Ignores stale updates where version <= current version (unless version is 0/unknown).
-//
-// Must be called with Workspace.mu held.
+// ChangeDocument replaces an open document's text and version, and ignores a URI that is not open. It also
+// ignores a version no later than the current one, unless either is 0, which means unknown.
 func (d *Overlay) ChangeDocument(uri string, version int, text string, logger *slog.Logger) {
 	doc, ok := d.Open[uri]
 	if !ok {
 		return
 	}
 
-	// Ignore stale updates (version <= current) unless version is 0 (unknown).
-	// This prevents out-of-order updates from overwriting newer content.
 	if version != 0 && doc.Version != 0 && version <= doc.Version {
 		logger.Debug(
 			"ignoring stale document change",
@@ -65,11 +55,7 @@ func (d *Overlay) ChangeDocument(uri string, version int, text string, logger *s
 		return
 	}
 	doc.Version = version
-	// Normalize line endings (CRLF/CR -> LF) for consistent offset calculations.
 	doc.Text = NormalizeLineEndings(text)
-	// Eagerly recompute LineState on every change. For typical yammm files
-	// (<1000 lines) this is sub-millisecond and eliminates lock juggling
-	// in GetSnapshot.
 	depths, inComment := ComputeBraceDepths(doc.Text)
 	doc.LineState = &LineState{
 		Version:        doc.Version,
@@ -78,28 +64,18 @@ func (d *Overlay) ChangeDocument(uri string, version int, text string, logger *s
 	}
 }
 
-// RemoveDocument removes a document from the overlay.
-//
-// Must be called with Workspace.mu held.
 func (d *Overlay) RemoveDocument(uri string) {
 	delete(d.Open, uri)
 }
 
-// GetSnapshot returns an immutable snapshot of the document for a URI.
-// The snapshot contains a copy of the document state at the time of the call,
-// allowing safe access outside of locks without racing with ChangeDocument.
-// LineState slices are copied to prevent callers from accidentally mutating
-// the live document's state through the shared backing array.
-// Returns nil if the document is not open.
-//
-// Must be called with Workspace.mu held (at least RLock).
+// GetSnapshot returns a copy of the document's state, or nil if it is not open. The copy is safe to read
+// after the lock is released.
 func (d *Overlay) GetSnapshot(uri string) *Snapshot {
 	doc := d.Open[uri]
 	if doc == nil {
 		return nil
 	}
 
-	// Copy LineState to prevent shared-backing-array mutation.
 	var ls *LineState
 	if doc.LineState != nil {
 		ls = &LineState{
@@ -117,16 +93,13 @@ func (d *Overlay) GetSnapshot(uri string) *Snapshot {
 	}
 }
 
-// Opened is one open document's URI and text.
 type Opened struct {
 	URI  string
 	Text string
 }
 
-// InOpenOrder returns every open document, first opened first. Of the documents
-// that name one source, an analysis reads the first's text.
-//
-// Must be called with Workspace.mu held (at least RLock).
+// InOpenOrder returns every open document, first opened first. Of the documents that name one source, an
+// analysis reads the first's text.
 func (d *Overlay) InOpenOrder() []Opened {
 	docs := slices.SortedFunc(func(yield func(*Document) bool) {
 		for _, doc := range d.Open {
@@ -142,9 +115,6 @@ func (d *Overlay) InOpenOrder() []Opened {
 	return opened
 }
 
-// AllOpenURIs returns a list of all open .yammm document URIs.
-//
-// Must be called with Workspace.mu held (at least RLock).
 func (d *Overlay) AllOpenURIs() []string {
 	uris := make([]string, 0, len(d.Open))
 	for uri := range d.Open {

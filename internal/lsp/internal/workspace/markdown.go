@@ -17,8 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
 )
 
-// markdownDocumentOpened creates a markdownDocument with normalized text and version.
-// Block extraction is deferred to AnalyzeMarkdownAndPublish.
 func (w *Workspace) markdownDocumentOpened(uri string, version int, text string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -29,9 +27,8 @@ func (w *Workspace) markdownDocumentOpened(uri string, version int, text string)
 	}
 }
 
-// markdownDocumentChanged updates text and version for a markdown document.
-// Ignores stale updates (version <= current unless either is 0).
-// Does NOT re-extract blocks — that is done atomically by AnalyzeMarkdownAndPublish.
+// markdownDocumentChanged replaces an open document's text and version, and ignores a version no later than
+// the current one unless either is 0. The blocks stay those of the last analysis.
 func (w *Workspace) markdownDocumentChanged(uri string, version int, text string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -54,7 +51,6 @@ func (w *Workspace) markdownDocumentChanged(uri string, version int, text string
 	md.Text = docstate.NormalizeLineEndings(text)
 }
 
-// markdownDocumentClosed removes a markdown document and clears its diagnostics.
 func (w *Workspace) markdownDocumentClosed(uri string) {
 	w.mu.Lock()
 	delete(w.markdownDocs, uri)
@@ -71,7 +67,7 @@ func (w *Workspace) markdownDocumentClosed(uri string) {
 	w.cancelPendingAnalysis(uri)
 }
 
-// GetMarkdownDocumentSnapshot returns an immutable snapshot of a markdown document.
+// GetMarkdownDocumentSnapshot returns a copy of the document's state, or nil if it is not open.
 func (w *Workspace) GetMarkdownDocumentSnapshot(uri string) *MarkdownDocumentSnapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -95,20 +91,20 @@ func (w *Workspace) GetMarkdownDocumentSnapshot(uri string) *MarkdownDocumentSna
 	}
 }
 
-// scheduleMarkdownAnalysis schedules a debounced analysis for a markdown document.
 func (w *Workspace) scheduleMarkdownAnalysis(uri string) {
 	w.sched.schedule(uri, w.AnalyzeMarkdownAndPublish)
 }
 
-// AnalyzeMarkdownAndPublish analyzes a markdown document's code blocks and publishes diagnostics.
+// AnalyzeMarkdownAndPublish analyzes a markdown document's code blocks and publishes the diagnostics. It
+// publishes nothing when analyzeCtx is cancelled or the document moved to another version meanwhile.
 func (w *Workspace) AnalyzeMarkdownAndPublish(analyzeCtx context.Context, uri string) {
 	if run, ok := w.analyzeMarkdown(analyzeCtx, uri); ok {
 		w.publishMarkdownAnalysis(uri, run)
 	}
 }
 
-// markdownAnalysis is one analysis of a markdown document at the version it
-// read. A document at a path the resolver refuses has no blocks and a refusal.
+// markdownAnalysis is one analysis of a markdown document at the version it read. A document at a path the
+// resolver refuses has no blocks and a refusal.
 type markdownAnalysis struct {
 	entryVersion int
 	blocks       []markdown.CodeBlock
@@ -116,10 +112,9 @@ type markdownAnalysis struct {
 	refusal      *analysis.Snapshot
 }
 
-// analyzeMarkdown analyzes the document's current code blocks. It reports false
-// when the document is not open or analyzeCtx was cancelled.
+// analyzeMarkdown analyzes the document's current code blocks. It reports false when the document is not open
+// or analyzeCtx was cancelled.
 func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (markdownAnalysis, bool) {
-	// Read text and version under lock
 	w.mu.RLock()
 	md := w.markdownDocs[uri]
 	if md == nil {
@@ -130,12 +125,10 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	entryVersion := md.Version
 	w.mu.RUnlock()
 
-	// Extract blocks
 	blocks := markdown.ExtractCodeBlocks(text)
 
-	// A block's identity is synthetic and asks nothing of the disk, but a
-	// document at a path the resolver refuses is shown the refusal, as a
-	// schema document there is.
+	// A block's identity asks nothing of the disk, but a document at a path the resolver refuses is shown the
+	// refusal.
 	path, err := lsputil.URIToPath(uri)
 	if err == nil {
 		_, _, err = location.ResolveSourcePath(path)
@@ -155,7 +148,6 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 		validBlocks = append(validBlocks, block)
 	}
 
-	// Prepend synthetic schema declaration for snippet blocks that lack one.
 	const snippetPrefix = "schema \"snippet\"\n"
 	for i := range validBlocks {
 		if !markdown.HasSchemaDeclaration(validBlocks[i].Content) {
@@ -164,7 +156,6 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 		}
 	}
 
-	// Analyze each block
 	snapshots := make([]*analysis.Snapshot, len(validBlocks))
 	for i, block := range validBlocks {
 		doc := analysis.Document{URI: uri, ID: block.SourceID, Key: block.SourceKey, Text: []byte(block.Content)}
@@ -177,7 +168,6 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 		snapshots[i] = snapshot
 	}
 
-	// Post-analysis cancellation check
 	if analyzeCtx.Err() != nil {
 		w.logger.Debug(
 			"markdown analysis cancelled",
@@ -189,12 +179,10 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	return markdownAnalysis{entryVersion: entryVersion, blocks: validBlocks, snapshots: snapshots}, true
 }
 
-// publishMarkdownAnalysis stores and publishes run unless the document moved
-// past the version run read.
+// publishMarkdownAnalysis stores and publishes run unless the document moved past the version run read.
 func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) {
 	validBlocks, snapshots := run.blocks, run.snapshots
 
-	// Version-gate and store results atomically
 	w.mu.Lock()
 	md := w.markdownDocs[uri]
 	if md == nil || md.Version != run.entryVersion {
@@ -215,7 +203,6 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) {
 	copy(snap.Snapshots, snapshots)
 	w.mu.Unlock()
 
-	// Publish diagnostics (no lock held)
 	if run.refusal != nil {
 		w.publishRefusedMarkdown(snap, run.refusal)
 		return
@@ -223,8 +210,8 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) {
 	w.publishMarkdownDiagnostics(snap)
 }
 
-// publishRefusedMarkdown publishes the refusal of a markdown document's path
-// alone, in place of every diagnostic published for the document before.
+// publishRefusedMarkdown publishes the refusal of a markdown document's path alone, in place of every
+// diagnostic published for the document before.
 func (w *Workspace) publishRefusedMarkdown(snap *MarkdownDocumentSnapshot, refusal *analysis.Snapshot) {
 	diagnostics := make([]protocol.Diagnostic, 0, len(refusal.LSPDiagnostics))
 	for _, d := range refusal.LSPDiagnostics {
@@ -237,8 +224,8 @@ func (w *Workspace) publishRefusedMarkdown(snap *MarkdownDocumentSnapshot, refus
 	w.publishDiagnostics(snap.URI, &v, diagnostics)
 }
 
-// publishMarkdownDiagnostics collects diagnostics from all block snapshots,
-// remaps positions from block-local to markdown coordinates, and publishes.
+// publishMarkdownDiagnostics publishes the diagnostics of every block at their positions in the markdown
+// document.
 func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 	var allDiagnostics []protocol.Diagnostic
 
@@ -250,16 +237,12 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 		for _, uriDiag := range snapshot.LSPDiagnostics {
 			d := uriDiag.Diagnostic
 
-			// Skip diagnostics that reference synthetic prefix content
+			// The reader sees no synthetic prefix.
 			if int(d.Range.Start.Line) < snap.Blocks[i].PrefixLines {
 				continue
 			}
 
-			// Import-declaration diagnostics are soft hints in markdown blocks:
-			// a snippet's imports are categorically not processed, so a
-			// rejected, duplicated, or colliding import alias is informational
-			// here, not an error in the example. The block's own semantic
-			// diagnostics keep their severity.
+			// A block's imports are never processed, so a fault in declaring one is no error in the example.
 			if d.Code != nil {
 				if codeVal, ok := d.Code.Value.(string); ok && isImportDeclarationCode(codeVal) {
 					hint := protocol.DiagnosticSeverityHint
@@ -267,7 +250,6 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 				}
 			}
 
-			// Convert primary range from block-local to markdown coordinates
 			startLine, startChar := snap.BlockPositionToMarkdown(i,
 				int(d.Range.Start.Line), int(d.Range.Start.Character))
 			endLine, endChar := snap.BlockPositionToMarkdown(i,
@@ -284,8 +266,7 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 				},
 			}
 
-			// A block's analysis reads no other source, so each related location
-			// is in the block, under the markdown document's URI.
+			// A block's analysis reads no other source.
 			if len(d.RelatedInformation) > 0 {
 				var remapped []protocol.DiagnosticRelatedInformation
 				for _, rel := range d.RelatedInformation {
@@ -325,7 +306,6 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 		}
 	}
 
-	// Update publishedByEntry tracking
 	w.mu.Lock()
 	w.mapper.publishedByEntry[snap.URI] = map[string]struct{}{snap.URI: {}}
 	w.mu.Unlock()
@@ -334,10 +314,8 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 	w.publishDiagnostics(snap.URI, &v, allDiagnostics)
 }
 
-// isImportDeclarationCode reports whether code (a diagnostic code's String())
-// names an import-declaration diagnostic: a rejected, duplicated, colliding or
-// invalid import alias. The resolution codes E_IMPORT_RESOLVE, E_IMPORT_CYCLE
-// and E_PATH_ESCAPE keep their severity in a markdown block.
+// isImportDeclarationCode reports whether code names a diagnostic about an import's declaration. The
+// resolution codes E_IMPORT_RESOLVE, E_IMPORT_CYCLE and E_PATH_ESCAPE are not among them.
 func isImportDeclarationCode(code string) bool {
 	switch code {
 	case diag.E_IMPORT_NOT_ALLOWED.String(), diag.E_DUPLICATE_IMPORT.String(),

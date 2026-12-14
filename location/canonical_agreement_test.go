@@ -10,10 +10,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// TestConstructors_AgreeOnARealFile holds the two file-backed constructors to
-// one identity for one existing file. ResolveSourcePath promises the identity
-// SourceIDFromPath mints; every file sits under a symlink-resolved directory, so no
-// symlink separates them.
 func TestConstructors_AgreeOnARealFile(t *testing.T) {
 	t.Parallel()
 
@@ -25,13 +21,10 @@ func TestConstructors_AgreeOnARealFile(t *testing.T) {
 
 	rows := []struct {
 		name string
-		// rel is the entry created under root, spelled with the host separator.
-		rel string
-		// dir creates rel as a directory rather than a file.
-		dir bool
+		rel  string
+		dir  bool
 		// input derives the path handed to the constructors from the created one.
-		input func(created string) string
-		// unixOnly marks a row whose spelling names nothing distinct on Windows.
+		input    func(created string) string
 		unixOnly bool
 	}{
 		{name: "plain file", rel: "plain.yammm"},
@@ -75,9 +68,8 @@ func TestConstructors_AgreeOnARealFile(t *testing.T) {
 	}
 }
 
-// constructorAgreement runs the two file-backed constructors over one path
-// and reports whether they produced one identity, and whether it is NFC: the
-// two share one canonicalizer, so agreement alone cannot see a dropped step.
+// constructorAgreement reports whether the two file-backed constructors give p one identity, and whether it
+// is NFC. The two share one canonicalizer, so agreement alone cannot see a dropped step.
 func constructorAgreement(p string) (string, bool) {
 	fromPath, errPath := SourceIDFromPath(p)
 	fromResolve, _, errResolve := ResolveSourcePath(p)

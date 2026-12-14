@@ -12,11 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoadString_AnImportWithNoPathValueIsStillADeclaration pins that an
-// import whose path literal has no value is counted as an import where a
-// context takes none, with or without an alias, for each of the three ways a
-// path has no value. The refusal counts these declarations, and the path's own
-// diagnostic stands beside it.
+// The refusal of imports counts the declaration, and the path's own diagnostic stands beside it.
 func TestLoadString_AnImportWithNoPathValueIsStillADeclaration(t *testing.T) {
 	t.Parallel()
 	const (
@@ -80,10 +76,7 @@ func TestLoadString_AnImportWithNoPathValueIsStillADeclaration(t *testing.T) {
 	}
 }
 
-// TestLoad_ImportsWithNoPathValueAndNoAliasDrawTheirOwnDiagnosticsAlone pins
-// that two imports with no path value and no alias, which name nothing a
-// reference could use, draw the two path diagnostics and no report about an
-// alias.
+// The two imports name nothing a reference could use.
 func TestLoad_ImportsWithNoPathValueAndNoAliasDrawTheirOwnDiagnosticsAlone(t *testing.T) {
 	t.Parallel()
 	source := "schema \"s\"\nimport \"./\xff\"\nimport \"./\xfe\"\ntype T {\n\tid String primary\n}\n"
@@ -93,9 +86,6 @@ func TestLoad_ImportsWithNoPathValueAndNoAliasDrawTheirOwnDiagnosticsAlone(t *te
 	}
 }
 
-// TestLoad_ARefusedImportsAliasIsStillDeclared pins that an alias written on
-// an import with no path value is held to the alias rules: a second import
-// under the same alias is a duplicate.
 func TestLoad_ARefusedImportsAliasIsStillDeclared(t *testing.T) {
 	t.Parallel()
 	source := "schema \"s\"\nimport \"./\xff\" as b\nimport \"./\xfe\" as b\ntype T {\n\tid String primary\n}\n"

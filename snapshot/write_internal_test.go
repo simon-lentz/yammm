@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
-// TestCreateStaging_NameKeepsTheExtensionBeforeTmpSuffix pins the staging
-// name's shape: beside path, the stem, a token, then the extension and
-// TmpSuffix. A sweep keyed on ".ys"+TmpSuffix still recognizes a crashed
-// write's residue, and no two writers share a name.
+// A sweep keyed on ".ys"+TmpSuffix recognizes a crashed write's file, and no two writers share a name.
 func TestCreateStaging_NameKeepsTheExtensionBeforeTmpSuffix(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -52,8 +49,6 @@ func TestCreateStaging_NameKeepsTheExtensionBeforeTmpSuffix(t *testing.T) {
 	}
 }
 
-// TestCreateStaging_ModeMatchesOSCreate pins that the staging file, and so the
-// committed file, gets the mode os.Create gives under the process umask.
 func TestCreateStaging_ModeMatchesOSCreate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -82,7 +77,6 @@ func TestCreateStaging_ModeMatchesOSCreate(t *testing.T) {
 	}
 }
 
-// stagingFor is createStaging for the element a walk from path reaches.
 func stagingFor(t *testing.T, path string) (*hostpath.Staging, error) {
 	t.Helper()
 	walk, err := hostpath.WalkLinks(path)

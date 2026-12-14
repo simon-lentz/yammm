@@ -35,10 +35,8 @@ func newFmtCmd() *cobra.Command {
 	return cmd
 }
 
-// runFmt formats every path in argument order. A failure on one path does not
-// stop the list, so one invocation reports every offender — what a pre-commit
-// hook over a file list needs — and the exit code is the most severe any path
-// produced rather than the last or the numerically largest.
+// runFmt formats every path in argument order. A failure on one path does not stop the list, and the exit
+// code is the most severe any path drew.
 func runFmt(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	list, _ := cmd.Flags().GetBool("list")
 	write, _ := cmd.Flags().GetBool("write")
@@ -48,8 +46,7 @@ func runFmt(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		sink.SetSource(nil, wd)
 	}
 
-	// Every operand is judged before any file is formatted, so a refused one
-	// leaves every file as it was; each refusal is named.
+	// Every operand is judged before any file is formatted, so a refused one leaves every file as it was.
 	refusals := make([]error, 0, len(args))
 	for _, path := range args {
 		err := cli.CheckOperand("schema file", path)
@@ -73,8 +70,7 @@ func runFmt(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	return cli.JoinExitErrors(errs...)
 }
 
-// fmtPath formats one path and reports what went wrong with it, or nil. A
-// syntax error is a diagnostic, added to sink, as validate reports it.
+// fmtPath formats one path. A syntax error is also a diagnostic, added to sink.
 func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, write bool) error {
 	content, err := cli.ReadFile(path)
 	if err != nil {
@@ -108,10 +104,8 @@ func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, wr
 	return nil
 }
 
-// syntaxResult places the formatter's syntax diagnostic in the file at path,
-// whose bytes are content, named by [cli.SourceOf]: the formatter parses text,
-// so its issue names no source. It reports false when the issue has no
-// position.
+// syntaxResult places the formatter's issue, which names no source, in the file at path, whose bytes are
+// content. It reports false when the issue has no position.
 func syntaxResult(path string, content []byte, iss diag.Issue) (diag.Result, bool) {
 	if !iss.HasSpan() {
 		return diag.Result{}, false
@@ -126,9 +120,8 @@ func syntaxResult(path string, content []byte, iss diag.Issue) (diag.Result, boo
 	return c.Result(), true
 }
 
-// fileOffset returns the offset in content of the byte at offset in the text
-// the formatter parsed, in which each CR LF of content is one LF; a lone CR
-// keeps its one byte.
+// fileOffset returns the offset in content of the byte at offset in the text the formatter parsed, in which
+// each CR LF is one LF. A lone CR keeps its one byte.
 func fileOffset(content []byte, offset int) int {
 	at := 0
 	for range offset {
@@ -140,9 +133,8 @@ func fileOffset(content []byte, offset int) int {
 	return at
 }
 
-// formatFailure maps a formatter error to the exit code it earns. A refusal is
-// the formatter's defect, not the input's, so a hook blocks the commit on exit 3
-// rather than reporting the schema as bad.
+// formatFailure maps a formatter error to an exit code. A refusal is the formatter's defect, not the input's,
+// so it exits 3.
 func formatFailure(path string, err error) error {
 	if errors.Is(err, format.ErrNotPreserved) {
 		return cli.Runtimef("%s: %v; the file is left unchanged", path, err)

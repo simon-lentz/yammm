@@ -9,11 +9,9 @@ import (
 	"syscall"
 )
 
-// ErrNotDirectory refuses a path whose last element must be a directory and is
-// not. errors.Is matches it to syscall.ENOTDIR, and it reads "not a directory"
-// on every host. syscall.ENOTDIR itself is ERROR_PATH_NOT_FOUND on Windows,
-// which reads as a missing path and matches fs.ErrNotExist for a file that
-// exists.
+// ErrNotDirectory refuses a path whose last element must be a directory and is not. errors.Is matches it to
+// syscall.ENOTDIR and never to fs.ErrNotExist. Windows' own ENOTDIR is ERROR_PATH_NOT_FOUND, which matches
+// fs.ErrNotExist for a file that exists.
 var ErrNotDirectory error = notDirectory{}
 
 type notDirectory struct{}
@@ -22,24 +20,16 @@ func (notDirectory) Error() string { return "not a directory" }
 
 func (notDirectory) Is(target error) bool { return target == syscall.ENOTDIR }
 
-// RefusedWrite returns [ErrNotDirectory] when p, a path about to be written,
-// names a directory ([NamesDirectory]) and the element it names, or the first
-// element above it that exists, is not a directory, and when that element does
-// not exist in an existing directory, where the write would create a file. It
-// refuses with syscall.ELOOP an element the kernel refuses as a chain of links,
-// or, on Windows, one it answers missing with such a refusal on the way to it
-// ([loopUnder]). It refuses with the host's own error an element under a
-// directory that does not exist, or one its stat fails for otherwise, and
-// returns nil for any other p. A dangling link is judged at the path the
-// kernel reaches through it. Windows renames onto "f\" as onto "f", so a
-// writer cannot leave this to the rename.
+// RefusedWrite judges a write to p when p names a directory ([NamesDirectory]), and returns nil for any other
+// p. It returns [ErrNotDirectory] when p's element is a file, lies under one, or would be created as one in
+// an existing directory. It returns syscall.ELOOP for a chain of links the kernel refuses, and otherwise the
+// host's own error. Windows renames onto "f\" as onto "f", so a writer cannot leave this to the rename.
 func RefusedWrite(p string) error {
 	return refusedWriteIn(hostLookups{}, p)
 }
 
-// refusedWriteIn is [RefusedWrite] over l. It follows maxLinkHops dangling
-// links and refuses the next, which a static tree never reaches, since the
-// kernel answers ELOOP to a stat of a longer chain.
+// refusedWriteIn is [RefusedWrite] over l. The kernel answers ELOOP to a stat of a chain longer than
+// maxLinkHops, so only a tree rewritten meanwhile reaches that bound.
 func refusedWriteIn(l Lookups, p string) error {
 	if !NamesDirectory(p) {
 		return nil
@@ -71,13 +61,8 @@ func refusedWriteIn(l Lookups, p string) error {
 	}
 }
 
-// absentElement judges an element that does not exist, and is no link, by the
-// first element above it that exists: a non-directory there is refused, as is
-// the element in an existing directory, and above a missing one the write is
-// refused with err, the element's own stat failure. A stat that answered
-// missing for the element reached every element above it that exists, and
-// [RefusedWrite] has refused a chain of links on the way to it, so the climb
-// meets no other stat failure.
+// absentElement judges an element that does not exist, and is no link, by the first element above it that
+// exists. err is the element's own stat failure, which refuses a write under a missing directory.
 func absentElement(l Lookups, element string, err error) error {
 	parent := Parent(element)
 	for dir := parent; ; {
@@ -96,8 +81,8 @@ func absentElement(l Lookups, element string, err error) error {
 	}
 }
 
-// directoryElement returns p without the trailing separators and "." elements
-// that put it in directory form. A root is kept whole.
+// directoryElement returns p without the trailing separators and dot elements that put it in directory form.
+// A root is kept whole.
 func directoryElement(p string) string {
 	vol := filepath.VolumeName(p)
 	rest := p[len(vol):]
@@ -119,15 +104,13 @@ func directoryElement(p string) string {
 
 func isSeparator(r rune) bool { return r == '/' || r == filepath.Separator }
 
-// unixNotDirectory reports whether a stat failed with Unix's ENOTDIR: an element
-// of the path exists and is not a directory. Windows' ENOTDIR also matches
+// unixNotDirectory reports whether a stat failed with Unix's ENOTDIR. Windows' ENOTDIR also matches
 // fs.ErrNotExist, so it says only that the path is missing.
 func unixNotDirectory(err error) bool {
 	return errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, fs.ErrNotExist)
 }
 
-// bareErr returns the error a path error wraps, so a caller names the path as
-// it was given.
+// bareErr returns the error a path error wraps, so a caller names the path as it was given.
 func bareErr(err error) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return pe.Err

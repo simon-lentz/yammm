@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A value that holds none reaches the driver as nil, which it writes as null, as
-// every other writer of this module writes it. The driver packs a nil slice as
-// an empty list, so a nil slice or map must not reach it as itself.
+// The driver packs a nil slice as an empty list, so a nil slice or map must not reach it as itself.
 func TestWrite_AValueThatHoldsNoneReachesTheDriverAsNil(t *testing.T) {
 	t.Parallel()
 	typ := nilValueType(t)
@@ -66,8 +64,6 @@ func TestWrite_AValueThatHoldsNoneReachesTheDriverAsNil(t *testing.T) {
 	}
 }
 
-// A nil slice or map holds no value, so it is nil at a declared position or
-// not, and CoerceParams returns nil at a declared key and at an undeclared one.
 func TestHeldForm_ANilSliceOrMapHasTheFormNil(t *testing.T) {
 	t.Parallel()
 	list := schematest.Constraint(t, "List<String>")
@@ -92,9 +88,6 @@ func TestHeldForm_ANilSliceOrMapHasTheFormNil(t *testing.T) {
 	}
 }
 
-// A value that holds none at a List whose element is a collection is nil too,
-// on the write path and through CoerceParams: the nested-collection refusal is
-// of a value the property holds.
 func TestWrite_AValueThatHoldsNoneAtANestedCollectionIsNil(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "nested_collection.yammm")
@@ -127,8 +120,8 @@ func TestWrite_AValueThatHoldsNoneAtANestedCollectionIsNil(t *testing.T) {
 	}
 }
 
-// nilValueType loads a type with a property of each shape a nil slice or map
-// can stand at, and an association that declares an edge property.
+// nilValueType loads a type with a property of each shape a nil slice or map can stand at, and an association
+// that declares an edge property.
 func nilValueType(t *testing.T) schema.Type {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "p"
@@ -158,8 +151,6 @@ type T {
 	return typ
 }
 
-// coerceRelProps returns a value that holds none as nil where the relation
-// declares no property, and under no relation.
 func TestCoerceRelProps_AnUndeclaredValueThatHoldsNoneIsNil(t *testing.T) {
 	t.Parallel()
 	for name, rel := range map[string]schema.Relation{"no relation": {}, "a relation": slices.Collect(nilValueType(t).Associations())[0]} {
@@ -170,8 +161,6 @@ func TestCoerceRelProps_AnUndeclaredValueThatHoldsNoneIsNil(t *testing.T) {
 	}
 }
 
-// A pointer at a key is a value of no form, a nil one too, and the key's
-// constraint refuses it.
 func TestExtractKeyProps_APointerAtAKeyIsRefusedByItsConstraint(t *testing.T) {
 	t.Parallel()
 	shape := &nodeShape{label: "T", primaryKeys: []string{"id"}, keyConstraints: map[string]schema.Constraint{"id": schematest.Constraint(t, "String")}}
@@ -185,9 +174,6 @@ func TestExtractKeyProps_APointerAtAKeyIsRefusedByItsConstraint(t *testing.T) {
 	}
 }
 
-// A []any is a list whatever it holds: under a List its nil element is refused
-// and an empty one is an empty typed slice, and under no key of types it is
-// kept as given.
 func TestCoerceParams_ReadsAListAsAList(t *testing.T) {
 	t.Parallel()
 	list := ParamTypes{"xs": schematest.Constraint(t, "List<String>")}

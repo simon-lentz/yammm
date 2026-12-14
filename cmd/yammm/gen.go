@@ -66,11 +66,8 @@ source keys are relative to that root.`,
 	return cmd
 }
 
-// rejectInapplicableFlags fails with a usage error when a per-target flag was
-// explicitly set for a different target, so a flag that would be silently
-// ignored is surfaced instead. Shared flags (--output, --module-root) are not
-// listed. Checked on Changed, not value, so an explicit empty value is
-// rejected too.
+// rejectInapplicableFlags refuses a flag given for a target it does not apply to. It reads Changed and not
+// the value, so an explicit empty value is refused too.
 func rejectInapplicableFlags(cmd *cobra.Command, target string) error {
 	perTarget := []struct{ flag, target string }{
 		{"package", "go"},
@@ -91,16 +88,13 @@ func rejectInapplicableFlags(cmd *cobra.Command, target string) error {
 	return nil
 }
 
-// acronymsValue is --initialisms' value, a [cobra.SliceValue] as StringSlice
-// is, so completion offers the flag again. It reads an occurrence as
-// StringSlice does, save that an empty one is one empty acronym for runGen to
-// refuse, where StringSlice drops it.
+// acronymsValue is --initialisms' value, a [cobra.SliceValue] so that completion offers the flag again.
+// Unlike StringSlice it keeps an empty occurrence as one empty acronym, for runGen to refuse.
 type acronymsValue struct{ vals []string }
 
 var _ cobra.SliceValue = (*acronymsValue)(nil)
 
-// String renders no acronyms as "", the default pflag's help prints no
-// "(default ...)" for.
+// String renders no acronyms as "", so pflag's help prints no "(default ...)".
 func (a *acronymsValue) String() string {
 	if len(a.vals) == 0 {
 		return ""
@@ -135,8 +129,7 @@ func runGen(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	if err := rejectInapplicableFlags(cmd, target); err != nil {
 		return err
 	}
-	// Given empty, -o names no file, so it is refused rather than read as
-	// stdout.
+	// An empty -o names no file and is not stdout.
 	if cmd.Flags().Changed("output") {
 		if err := cli.CheckOperand("output file", outputPath); err != nil {
 			return err
@@ -153,9 +146,7 @@ func runGen(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		}
 		cypherConfig = c
 	}
-	// A flag refused before any lookup is a usage error whatever the schema
-	// holds, so --package and --initialisms are judged before the load, and
-	// when given empty too.
+	// These are usage errors whatever the schema holds, so they are judged before the load.
 	if pkgName, _ := cmd.Flags().GetString("package"); cmd.Flags().Changed("package") {
 		if err := gogen.CheckPackageName(pkgName); err != nil {
 			return cli.Usagef("invalid --package %q: a Go package name is an identifier that is not a keyword and not \"_\"", pkgName)
@@ -190,8 +181,7 @@ func runGen(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 			return cli.Exit(cli.ExitForResult(sink.Result()))
 		}
 	}
-	// The load's residual warnings, and the cypher generators', precede the
-	// generated artifact.
+	// Warnings precede the generated artifact.
 	sink.Flush()
 
 	switch target {
@@ -222,11 +212,8 @@ func runGen(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	return nil
 }
 
-// generateCypher runs both generators for s under c and returns their issues,
-// warnings and failures, as one result. A constraint failure stops it before
-// the index generation, so a break both generators judge is reported once.
-// [neo4j.Diff] draws these issues for the same c and s, beside its issues for
-// the remote rows it cannot plan from.
+// generateCypher runs both generators for s under c and returns their issues as one result. A constraint
+// failure stops it before the indexes, so a break both generators judge is reported once.
 func generateCypher(c cypher.Config, s schema.Schema) ([]cypher.Constraint, []cypher.Index, diag.Result) {
 	collector := diag.NewCollector(diag.NoLimit)
 	constraints, err := c.Constraints(s, cypher.WithWarnings(collector.Collect))
@@ -239,9 +226,8 @@ func generateCypher(c cypher.Config, s schema.Schema) ([]cypher.Constraint, []cy
 	return constraints, indexes, collector.Result()
 }
 
-// cypherScript renders the provisioning script for s under c: every
-// constraint, then every index, each statement on its own line and ended by
-// ";". The result is [generateCypher]'s; on an error the script is nil.
+// cypherScript renders every constraint, then every index, each statement on its own line and ended by ";".
+// The script is nil on an error.
 func cypherScript(c cypher.Config, s schema.Schema) ([]byte, diag.Result) {
 	constraints, indexes, result := generateCypher(c, s)
 	if cli.Failed(result) {

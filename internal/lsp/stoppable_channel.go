@@ -14,12 +14,12 @@ import (
 	"github.com/creachadair/jrpc2/channel"
 )
 
-// drainWait bounds the wait from the end of the input for the answers the session
-// still owes. A client that stopped reading holds the server's write past it.
+// drainWait bounds the wait from the end of the input for the answers the session still owes. A client that
+// stopped reading holds the server's write past it.
 const drainWait = 5 * time.Second
 
-// readAhead and maxReplies bound what the gate holds for jrpc2 and for its own
-// writer; past either, the read waits.
+// readAhead and maxReplies bound what the gate holds for jrpc2 and for its own writer. Past either, the read
+// waits.
 const (
 	readAhead  = 64 << 20
 	maxReplies = 1024
@@ -28,15 +28,13 @@ const (
 // serverNotInitialized is the protocol's code for a request before initialize.
 const serverNotInitialized jrpc2.Code = -32002
 
-// ErrExitWithoutShutdown is what [Server.RunStdio] returns when the client sent
-// exit before shutdown, which the protocol answers with exit code 1.
+// ErrExitWithoutShutdown is what [Server.RunStdio] returns when the client sent exit before shutdown, which
+// the protocol answers with exit code 1.
 var ErrExitWithoutShutdown = errors.New("the client sent exit before shutdown")
 
-// sessionState is the protocol's lifecycle as the messages' arrival order and
-// initialize's answer set it. The session is initializing from initialize's
-// arrival until its answer is written, and the gate reads no message meanwhile,
-// so the next is judged against initialize's outcome, finds initialize's ID free,
-// and no other handler runs before initialize succeeds.
+// sessionState is the protocol's lifecycle. The session is initializing from initialize's arrival until its
+// answer is written, and the gate reads no message meanwhile, so the next is judged against initialize's
+// outcome.
 type sessionState int
 
 const (
@@ -46,18 +44,15 @@ const (
 	shutDown
 )
 
-// stoppableChannel is the session gate between the framing and jrpc2, with the
-// rules the package documentation's "# Lifecycle" states. It judges each message
-// at its arrival, since jrpc2 runs handlers concurrently and drops queued requests
-// at the input's end.
+// stoppableChannel is the session gate between the framing and jrpc2, with the package doc's Lifecycle rules.
+// It judges each message at its arrival, since jrpc2 runs handlers concurrently and drops queued requests at
+// the input's end.
 type stoppableChannel struct {
 	ch     channel.Channel
 	logger *slog.Logger
 
-	// writer orders the writes, a lock of one slot: an answer's ID leaves the
-	// open set and the answer is written while it is held, so a later answer
-	// under that ID is written after it. A channel, unlike a sync.Mutex, is a
-	// durable block for testing/synctest.
+	// writer is a lock of one slot that orders the writes, so answers under one ID are written in order. A
+	// sync.Mutex is no durable block for testing/synctest.
 	writer chan struct{}
 
 	mu      sync.Mutex
@@ -86,17 +81,16 @@ type stoppableChannel struct {
 	stopOnce sync.Once
 }
 
-// refusal is one of the gate's own responses, and the ID it holds open until it
-// is written; "" when it holds none.
+// refusal is one of the gate's own responses, and the ID it holds open until it is written, or "".
 type refusal struct {
 	bits []byte
 	hold string
 }
 
-// frame is one message for jrpc2, or the input's final error.
+// frame is one message for jrpc2.
 type frame struct {
 	bits []byte
-	id   string // the ID jrpc2 answers the message under; "" for none
+	id   string // the ID jrpc2 answers the message under, or ""
 }
 
 func newStoppableChannel(ch channel.Channel, logger *slog.Logger) *stoppableChannel {
@@ -127,8 +121,7 @@ func wake(ch chan struct{}) {
 	}
 }
 
-// read admits messages until the input ends. A read that returns after stop is
-// dropped.
+// read admits messages until the input ends. A message whose read returns after stop is dropped.
 func (c *stoppableChannel) read() {
 	for c.awaitRoom() {
 		bits, err := c.ch.Recv()
@@ -154,8 +147,8 @@ func (c *stoppableChannel) read() {
 	}
 }
 
-// awaitRoom waits until the gate may read another message, never while the
-// session is initializing, and reports false once the input ended.
+// awaitRoom waits until the gate may read another message, never while the session is initializing, and
+// reports false once the input ended.
 func (c *stoppableChannel) awaitRoom() bool {
 	for {
 		c.mu.Lock()
@@ -181,9 +174,8 @@ type envelope struct {
 	Error  json.RawMessage `json:"error"`
 }
 
-// parseOne reads bits with [jrpc2.ParseRequests], the parse jrpc2's server runs on
-// each message, and returns the one message they hold. A batch, or a body that is
-// no JSON value, holds none.
+// parseOne reads bits with the parse jrpc2's server runs on each message, and returns the one message they
+// hold. A batch, or a body that is no JSON value, holds none.
 func parseOne(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	msgs, err := jrpc2.ParseRequests(bits)
 	if err != nil || len(msgs) != 1 || msgs[0].Batch {
@@ -192,14 +184,13 @@ func parseOne(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	return msgs[0], true
 }
 
-// isBatch reports whether bits are a JSON-RPC batch: a JSON array. jrpc2 answers
-// a body that is no JSON with ParseError, whatever its first byte.
+// isBatch reports whether bits are a JSON-RPC batch. jrpc2 answers a body that is no JSON with ParseError,
+// whatever its first byte.
 func isBatch(bits []byte) bool {
 	return firstByte(bits) == '[' && json.Valid(bits)
 }
 
-// isCall reports whether jrpc2 runs a handler for m: a valid message that names a
-// method. Its ID is "" for a notification.
+// isCall reports whether jrpc2 runs a handler for m. Its ID is "" for a notification.
 func isCall(m *jrpc2.ParsedRequest) bool {
 	return m.Error == nil && m.Method != ""
 }
@@ -213,12 +204,10 @@ func (c *stoppableChannel) admit(bits []byte) bool {
 	m, ok := parseOne(bits)
 	switch {
 	case !ok || !isCall(m) && m.ID == "":
-		// jrpc2 answers a body it cannot read, or refuses, under a null ID, if
-		// at all; it moves no state.
+		// jrpc2 answers a body it cannot read under a null ID, if at all, and the body moves no state.
 		c.forward(frame{bits: bits})
 	case !isCall(m):
-		// jrpc2 answers a message it refuses, and a response, under its ID; neither
-		// moves the session's state.
+		// jrpc2 answers a message it refuses, and a response, under its ID. Neither moves the state.
 		c.refused(m.ID, bits)
 	case m.ID == "":
 		return c.notification(m.Method, bits)
@@ -228,8 +217,8 @@ func (c *stoppableChannel) admit(bits []byte) bool {
 	return true
 }
 
-// refused forwards a message jrpc2 answers with an error under id, and holds id
-// open until that answer, unless a message under id is open.
+// refused forwards a message jrpc2 answers with an error under id, and holds id open until that answer,
+// unless a message under id is open.
 func (c *stoppableChannel) refused(id string, bits []byte) {
 	c.mu.Lock()
 	_, dup := c.open[id]
@@ -253,20 +242,19 @@ func (c *stoppableChannel) notification(method string, bits []byte) bool {
 		c.endInput(io.EOF, state != shutDown, false)
 		return false
 	case method == "initialize" || method == "shutdown":
-		// The protocol sends both as requests only; as a notification each would
-		// run its handler outside the lifecycle.
+		// The protocol sends both as requests only, and as a notification each would run its handler outside
+		// the lifecycle.
 		c.logger.Debug("notification dropped", slog.String("method", method), slog.Int("state", int(state)))
 	case state == initialized:
 		c.forward(frame{bits: bits})
 	default:
-		// The protocol drops a notification before initialize; after shutdown
-		// nothing a handler does reaches a client that will exit.
+		// The protocol drops a notification before initialize, and a client that sent shutdown will exit.
 		c.logger.Debug("notification dropped", slog.String("method", method), slog.Int("state", int(state)))
 	}
 	return true
 }
 
-// request judges a call with an ID: it draws the gate's refusal, or goes to jrpc2.
+// request draws the gate's refusal, or goes to jrpc2.
 func (c *stoppableChannel) request(method, id string, bits []byte) {
 	if code, msg := c.judge(method, id); msg != "" {
 		c.reply(id, code, msg)
@@ -275,15 +263,11 @@ func (c *stoppableChannel) request(method, id string, bits []byte) {
 	c.forward(frame{bits: bits, id: id})
 }
 
-// idInUse is the gate's answer to a message under an ID that is open.
 const idInUse = "the request ID is in use by a message not yet answered"
 
-// judge moves the session's state for a request and returns the refusal it
-// draws, or an empty msg when it goes to jrpc2. An ID still open is refused: jrpc2
-// refuses an ID it holds without running a handler, and an answer under an ID
-// cannot say which of two messages it answers, so the state must not move for it.
-// The open set holds every ID jrpc2 holds, since jrpc2 frees each before it
-// writes its answer ([everyMethod]).
+// judge moves the session's state for a request and returns the refusal it draws, or an empty msg when it
+// goes to jrpc2. An ID still open is refused and moves no state, since jrpc2 would refuse it too without
+// running a handler.
 func (c *stoppableChannel) judge(method, id string) (code jrpc2.Code, msg string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -306,11 +290,8 @@ func (c *stoppableChannel) judge(method, id string) (code jrpc2.Code, msg string
 	return 0, ""
 }
 
-// refuse answers a message the framing read whole and the session refuses: a
-// batch draws an error as it does in UTF-8, a message with an ID jrpc2 reads
-// draws one under that ID, as jrpc2 answers each such message, and anything else
-// is dropped. The server calls the client never, so no
-// message with an ID is the answer to one.
+// refuse answers a message the framing read whole and the session refuses: a batch, or a message with an ID.
+// It drops anything else.
 func (c *stoppableChannel) refuse(bits []byte, code jrpc2.Code, msg string) {
 	if isBatch(bits) {
 		c.reply("", code, msg)
@@ -340,10 +321,8 @@ type errorResponse struct {
 	Error   *jrpc2.Error    `json:"error"`
 }
 
-// reply queues the gate's refusal under id, "" for a null ID. The refusal holds
-// id open until it is written, as jrpc2's answer does, unless a message under id
-// holds it already: so a later message under id draws InvalidRequest and moves no
-// state.
+// reply queues the gate's refusal under id, "" for a null ID. The refusal holds id open until it is written,
+// unless a message under id holds it already.
 func (c *stoppableChannel) reply(id string, code jrpc2.Code, msg string) {
 	raw := json.RawMessage("null")
 	if id != "" {
@@ -409,9 +388,8 @@ func (c *stoppableChannel) writeReplies() {
 	}
 }
 
-// endInput records the input's end: err is what Recv returns once the session
-// drained, noShut reports an exit before shutdown, and drop discards what jrpc2
-// has not taken. Only the first call sets err and noShut; drop counts at any call.
+// endInput records the input's end: err is what Recv returns once the session drained, noShut reports an exit
+// before shutdown, and drop discards what jrpc2 has not taken. Only the first call sets err and noShut.
 func (c *stoppableChannel) endInput(err error, noShut, drop bool) {
 	c.mu.Lock()
 	if drop {
@@ -435,8 +413,7 @@ func (c *stoppableChannel) endInput(err error, noShut, drop bool) {
 	c.checkDrained()
 }
 
-// checkDrained finishes the session once the input ended and every message it
-// took is answered.
+// checkDrained finishes the session once the input ended and every message it took is answered.
 func (c *stoppableChannel) checkDrained() {
 	c.mu.Lock()
 	drained := c.isEnded && len(c.queue) == 0 && len(c.pending) == 0 && len(c.replies) == 0 && !c.writing
@@ -455,8 +432,8 @@ func (c *stoppableChannel) finish() {
 	}
 }
 
-// stop ends the input with [io.EOF] and forwards nothing more; the requests jrpc2
-// already holds keep the drain.
+// stop ends the input with [io.EOF] and forwards nothing more. The session still waits for the requests jrpc2
+// holds.
 func (c *stoppableChannel) stop() {
 	c.stopOnce.Do(func() {
 		close(c.stopped)
@@ -464,9 +441,8 @@ func (c *stoppableChannel) stop() {
 	})
 }
 
-// Recv returns the next message for jrpc2. Once the input ended and the session
-// drained, or drainWait passed, it returns the input's final error: [io.EOF] at
-// its end, at exit and after stop.
+// Recv returns the next message for jrpc2. Once the session drained or drainWait passed, it returns the
+// input's final error: [io.EOF] at its end, at exit and after stop.
 func (c *stoppableChannel) Recv() ([]byte, error) {
 	for {
 		c.mu.Lock()
@@ -503,9 +479,8 @@ func (c *stoppableChannel) Recv() ([]byte, error) {
 	}
 }
 
-// Send writes jrpc2's message and counts each response it carries as an answer.
-// A response's ID leaves the open set before the write, so a client that reuses
-// it once answered is not refused.
+// Send writes jrpc2's message and counts each response it carries as an answer. A response's ID leaves the
+// open set before the write, so a client that reuses it once answered is not refused.
 func (c *stoppableChannel) Send(msg []byte) error {
 	resps := responses(msg)
 	ids := make([]string, len(resps))
@@ -523,13 +498,9 @@ func (c *stoppableChannel) Send(msg []byte) error {
 	return err //nolint:wrapcheck // the framing's own write error
 }
 
-// endInitializing ends initializing once initialize's answer is written: the
-// session is initialized when it succeeded, and uninitialized when it failed, so
-// the client may send initialize again, as the protocol's InitializeError.retry
-// allows. The read resumes only then, so no later answer precedes initialize's.
-// Initialize's answer is found by its ID: a message jrpc2 refuses, forwarded
-// before initialize, can be answered first. initID is empty outside
-// initializing, and no response carries an empty ID.
+// endInitializing ends initializing once initialize's answer is written, and an error returns the session to
+// uninitialized. The answer is found by its ID, since a message jrpc2 refused before initialize can be
+// answered first.
 func (c *stoppableChannel) endInitializing(resps []response) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -546,14 +517,12 @@ func (c *stoppableChannel) endInitializing(resps []response) {
 	}
 }
 
-// response is one response jrpc2's message carries: its ID, compacted, and
-// whether it is an error.
+// response is one response jrpc2's message carries: its ID, compacted, and whether it is an error.
 type response struct {
 	id     string
 	failed bool
 }
 
-// responses returns each response jrpc2's message carries.
 func responses(msg []byte) []response {
 	var one envelope
 	var many []envelope
@@ -588,8 +557,6 @@ func (c *stoppableChannel) Close() error {
 	return c.ch.Close() //nolint:wrapcheck // the framing's own close error
 }
 
-// exitedWithoutShutdown reports whether the session ended at an exit that came
-// before shutdown.
 func (c *stoppableChannel) exitedWithoutShutdown() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -618,8 +585,7 @@ func firstByte(data []byte) byte {
 	return 0
 }
 
-// compactID spells an ID as jrpc2 writes it back, so a request and its response
-// meet under one key.
+// compactID spells an ID as jrpc2 writes it back, so a request and its response meet under one key.
 func compactID(id json.RawMessage) string {
 	var b bytes.Buffer
 	if json.Compact(&b, id) != nil {

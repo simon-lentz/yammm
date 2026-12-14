@@ -44,14 +44,13 @@ part type P {
 }
 `
 
-// The markers are long runs of one byte, so a message that repeats more than
-// a value's head holds a longer run than the cut allows.
+// Long runs of one byte, so a message that repeats more than a value's head holds a longer run than the cut
+// allows.
 var (
 	longText   = strings.Repeat("Z", 4096)
 	longDigits = strings.Repeat("9", 4096)
 )
 
-// longestRun returns the longest run of b in s.
 func longestRun(s string, b byte) int {
 	longest, run := 0, 0
 	for i := range len(s) {
@@ -65,9 +64,8 @@ func longestRun(s string, b byte) int {
 	return longest
 }
 
-// echoChecker judges a message by what it shows, not by how it was built: it
-// is valid UTF-8, and it repeats no marker past the 32 bytes a value's head
-// holds.
+// echoChecker refuses a message that is not valid UTF-8 or that repeats a marker past the 32 bytes of a
+// value's head.
 type echoChecker struct {
 	t      *testing.T
 	judged map[string]int
@@ -107,9 +105,6 @@ func (c *echoChecker) err(where string, err error) {
 	c.text(where, err.Error())
 }
 
-// Every message the data paths write about a long value repeats its head
-// alone, and every message and detail is valid UTF-8, whichever path the
-// value came through.
 func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

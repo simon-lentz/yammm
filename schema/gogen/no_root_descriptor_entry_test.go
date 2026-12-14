@@ -12,11 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// TestMarshal_ANoRootEntryBehindADescriptorLinkKeysItsSiblings holds the keys of
-// a load with no root to the entry's directory as its siblings are spelled:
-// an entry that is a link to a descriptor path, in a directory typed through a
-// link, keys itself and the file beside it by their base names, and the store
-// re-loads.
+// The entry is a link to a descriptor path, in a directory typed through a link. It and the file beside it
+// key by their base names.
 func TestMarshal_ANoRootEntryBehindADescriptorLinkKeysItsSiblings(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

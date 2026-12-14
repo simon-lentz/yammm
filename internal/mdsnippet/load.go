@@ -15,24 +15,17 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// syntheticRoot is the root every block loads under. It names no host
-// directory, so a load reads nothing from disk.
+// syntheticRoot names no host directory, so a load reads nothing from disk.
 const syntheticRoot = "snippet://docs"
 
-// entryKey is the source key of the block itself under [syntheticRoot].
 const entryKey = "snippet.yammm"
 
-// loadResult is what one load of a block drew.
 type loadResult struct {
-	// failures holds the issues that failed the load, at Error or Fatal.
 	failures []diag.Issue
-	// all holds every issue the load drew, at any severity.
-	all []diag.Issue
+	all      []diag.Issue
 }
 
-// load loads text as an in-memory entry and collects every issue the load
-// draws. Each file text imports is an empty schema, so the block draws the
-// errors of its own lines alone.
+// load loads text as an in-memory entry and collects every issue the load draws.
 func load(text string) loadResult {
 	sources := siblings(text)
 	sources[entryKey] = []byte(text)
@@ -45,8 +38,7 @@ func load(text string) loadResult {
 	if err != nil {
 		re, ok := errors.AsType[*diag.ResultError](err)
 		if !ok {
-			// A load that fails without a result names no code: the block
-			// draws one synthetic failure that matches no documented code.
+			// The synthetic failure matches no documented code.
 			iss := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, err.Error()).Build()
 			return loadResult{failures: []diag.Issue{iss}, all: []diag.Issue{iss}}
 		}
@@ -57,14 +49,9 @@ func load(text string) loadResult {
 	return res
 }
 
-// siblings returns an empty schema for each file text imports under
-// [syntheticRoot], keyed as the loader resolves it from [entryKey]
-// ([source.SyntheticImportKey]). An import the loader refuses, such as one
-// that climbs out of the root, gets none and draws the loader's refusal. Each
-// stand-in's schema name is the file's base name when that is an identifier
-// no other schema of the load holds, the entry's own included, and otherwise
-// imported<N> for the first N, counting up from one more than the stand-ins
-// already named, whose name is free.
+// siblings returns an empty schema for each file text imports, keyed as the loader resolves it
+// ([source.SyntheticImportKey]). Each is named for its file, or imported<N> when that name is taken or is no
+// identifier.
 func siblings(text string) map[string][]byte {
 	file, _ := parse.Parse([]byte(text), location.SourceID{})
 	out := make(map[string][]byte, len(file.Imports)+1)

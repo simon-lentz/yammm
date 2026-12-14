@@ -12,19 +12,16 @@ import (
 	"github.com/simon-lentz/yammm/internal/testjson"
 )
 
-// verdictFixture adds to the fixture a package q that imports m and reads
-// data.txt, packages nt and ntm with no test files (ntm imports m), a package
-// red whose test fails, and a package pm whose TestMain can end the binary
-// before any test; and, with no test files, a command and a package in a
-// directory named tool.test that import m, and a package that embeds a file.
+// verdictFixture adds packages that import m, that have no test files, whose test fails, and whose TestMain
+// can end the binary before any test. tool.test is a directory named like a test binary.
 func verdictFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
 	f.write("m/m.go", "package m\n\nimport (\n\t\"fmt\"\n\t\"regexp\"\n)\n\nvar word = regexp.MustCompile(`vow+el`)\n\n"+
 		"func Add(a, b int) int { return a + b }\n\nfunc Twice(a int) int { return a * 2 }\n\nfunc Double(a int) int { return a + a }\n\n"+
 		"func Name(s string) string { return fmt.Sprintf(\"n=%s\", s) }\n\nfunc Matches(s string) bool { return word.MatchString(s) }\n")
-	// The failing test prints two lines shaped as go test's own result lines and
-	// one that is not valid UTF-8: none of them is a result.
+	// The failing test prints two lines shaped as go test's own result lines and one that is not valid UTF-8:
+	// none of them is a result.
 	f.write("m/m_test.go", "package m\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n"+
 		"\t\tfmt.Println(\"--- FAIL: TestGhost (0.00s)\")\n\t\tfmt.Println(\"ok  \\tnested/pkg\\t0.01s\")\n\t\tfmt.Println(\"raw \\xff byte\")\n"+
 		"\t\tt.Fatal(\"Add(1, 2) is wrong\")\n\t}\n}\n\n"+
@@ -159,7 +156,6 @@ func TestRun_GivesEachMutantItsVerdict(t *testing.T) {
 				t.Errorf("mutant %s: the log does not hold %q:\n%s", id, want, log)
 			}
 		}
-		// What the go command printed about a build, as an event or on stderr.
 		for id, want := range map[string]string{
 			"test-build":     "undefined: three",
 			"missing-import": "finding module for package example.org/missing",
@@ -194,10 +190,7 @@ func TestRun_GivesEachMutantItsVerdict(t *testing.T) {
 	})
 }
 
-// go test builds a named package with no test files and the packages it
-// imports, so a file such a package builds is judged under the first
-// configuration that builds it: a break reads NOBUILD, and a change that builds
-// reads by what the named packages' tests did.
+// go test builds a named package with no test files and the packages it imports.
 func TestRun_JudgesAFileANamedPackageWithNoTestFilesBuilds(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -246,9 +239,7 @@ func TestRun_JudgesAFileANamedPackageWithNoTestFilesBuilds(t *testing.T) {
 	}
 }
 
-// A package whose tests a build tag holds is judged under that tag, though
-// the plain build compiles its file with no test binary: a configuration whose
-// test binary links the file comes before one whose run only builds it.
+// The plain build compiles the file with no test binary.
 func TestRun_JudgesAFileUnderTheConfigurationWhoseTestBinaryLinksIt(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -259,8 +250,8 @@ func TestRun_JudgesAFileUnderTheConfigurationWhoseTestBinaryLinksIt(t *testing.T
 	f.write("xt/xt.go", "package xt\n\nfunc V() int { return 1 }\n")
 	f.write("xt/xt_test.go", "//go:build mermaid\n\npackage xt_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/fx/xt\"\n)\n\n"+
 		"func TestXV(t *testing.T) {\n\tif xt.V() != 1 {\n\t\tt.Fatal(\"V\")\n\t}\n}\n")
-	// em embeds a test file no build takes; the mutant makes it the mermaid
-	// build's test, so only the changed tree has a test binary linking it.
+	// em embeds a test file no build takes; the mutant makes it the mermaid build's test, so only the changed
+	// tree has a test binary linking it.
 	f.write("em/em.go", "package em\n\nimport _ \"embed\"\n\n//go:embed s_test.go\nvar S string\n")
 	f.write("em/s_test.go", "//go:build never\n\npackage em\n\nimport \"testing\"\n\nfunc TestS(t *testing.T) { t.Fatal(\"S\") }\n")
 	f.index()
@@ -290,10 +281,8 @@ func TestRun_JudgesAFileUnderTheConfigurationWhoseTestBinaryLinksIt(t *testing.T
 	}
 }
 
-// classified returns a run over packages a, b and c after events and the
-// runners' records, which are keyed by package name.
-// classified classifies packages a, b and c, each with a test file but those
-// noTests names.
+// classified classifies packages a, b and c after events and the runners' records, which are keyed by package
+// name. Each package has a test file but those noTests names.
 func classified(events []testjson.Event, records map[string]record, exit int, noTests ...string) *testRun {
 	run := &testRun{state: map[string]string{}, output: map[string][]printed{}, exit: exit}
 	for _, name := range []string{"a", "b", "c"} {
@@ -338,18 +327,15 @@ func TestTestRun_ClassifiesAPackageByItsResultAndItsRecord(t *testing.T) {
 		{name: "stopped at the limit and then exited 0", events: pass("a"), record: &record{TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
 		// A test that exits 0 from its SIGQUIT handler leaves no package result.
 		{name: "stopped at the limit and then exited 0 in the test", events: []testjson.Event{{Action: "run", Package: "a", Test: "TestH"}, {Action: "pass", Package: "a", Test: "TestH"}}, record: &record{TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
-		// A test that exits 0 leaves no package result: go test passes it, and the
-		// gate's summary fails it.
+		// go test passes such a package, and the gate's summary fails it.
 		{name: "exited 0 inside a test", events: []testjson.Event{{Action: "run", Package: "a", Test: "TestX"}, {Action: "pass", Package: "a", Test: "TestX"}}, record: &ok, state: packageExited, verdict: verdictKilled},
-		// go test fails a binary that exits 0 with a process still holding its
-		// output: "Test I/O incomplete".
+		// go test fails a binary that exits 0 with a process still holding its output: "Test I/O incomplete".
 		{name: "exited 0 and left its output open", events: slices.Concat(pass("a")[:2], []testjson.Event{{Action: "fail", Package: "a"}}), record: &ok, goFails: true, state: packageExited, verdict: verdictKilled},
 		{name: "stopped at the limit and then printed a skip", events: []testjson.Event{{Action: "run", Package: "a", Test: "TestH"}, {Action: "skip", Package: "a"}}, record: &record{TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
 		{name: "not built", events: []testjson.Event{{Action: "fail", Package: "a", FailedBuild: "a [a.test]"}}, state: packageNotBuilt, verdict: verdictNoBuild},
 		// A named build failure beside a binary that ran is the binary's failure.
 		{name: "a named build failure beside a binary that failed", events: []testjson.Event{{Action: "fail", Package: "a", FailedBuild: "a [a.test]"}}, record: &record{Exit: 1}, state: packageFailed, verdict: verdictKilled},
-		// A failure no record and no named build accounts for, as a runner's that
-		// could not write its record, judges nothing.
+		// A runner that could not write its record leaves such a failure.
 		{name: "the build failure is not named", events: []testjson.Event{{Action: "fail", Package: "a"}}, state: "", verdict: verdictError},
 		{name: "the binary did not start", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{StartError: "fork/exec a.test: no such file or directory"}, state: packageNotStarted, verdict: verdictNoBuild},
 		{name: "reported nothing", state: "", verdict: verdictError},
@@ -357,8 +343,7 @@ func TestTestRun_ClassifiesAPackageByItsResultAndItsRecord(t *testing.T) {
 		{name: "ended by a signal the runner did not send", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{Exit: 1, Ended: "signal: killed"}, state: "", verdict: verdictError},
 		{name: "ended by a signal at the limit", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &record{Exit: 1, Ended: "signal: killed", TimedOut: true}, state: packageTimedOut, verdict: verdictTimeout},
 		{name: "a pass with no binary run", events: pass("a"), state: "", verdict: verdictError},
-		// Under -cover go test passes a package with no test files and with
-		// statements, and starts no binary.
+		// Under -cover go test passes a package with no test files and with statements, and starts no binary.
 		{name: "a pass with no binary run and no test files", events: []testjson.Event{{Action: "pass", Package: "a"}}, noTests: true, state: packageNoFiles, verdict: verdictSurvived},
 		{name: "a pass from a binary that failed", events: pass("a"), record: &record{Exit: 1}, state: "", verdict: verdictError},
 		{name: "a printed failure left by a binary that exited 0 inside a test", events: []testjson.Event{{Action: "fail", Package: "a"}}, record: &ok, state: packageExited, verdict: verdictKilled},
@@ -369,8 +354,8 @@ func TestTestRun_ClassifiesAPackageByItsResultAndItsRecord(t *testing.T) {
 		if row.record != nil {
 			records["a"] = *row.record
 		}
-		// go test exits 1 when a package failed or reported nothing, and passes a
-		// binary that ran and exited 0.
+		// go test exits 1 when a package failed or reported nothing, and passes a binary that ran and exited
+		// 0.
 		exit := 0
 		if row.events == nil || slices.ContainsFunc(row.events, func(e testjson.Event) bool { return e.Test == "" && e.Action == "fail" }) {
 			exit = 1
@@ -402,7 +387,7 @@ func TestTestRun_FaultsAtTheFirstPackageItCannotAccountFor(t *testing.T) {
 	if run.verdict() != verdictError || !strings.HasPrefix(run.fault, "a reported") {
 		t.Errorf("two packages with no result read %s (fault %q), want the fault of a, the first", run.verdict(), run.fault)
 	}
-	// b's binary a signal ended comes after a's fault, and leaves it standing.
+	// b's fault comes after a's, and leaves it standing.
 	ended := slices.Concat([]testjson.Event{{Action: "fail", Package: "b"}}, pass)
 	run = classified(ended, map[string]record{"b": {Exit: 1, Ended: "signal: killed"}, "c": {}}, 1)
 	if run.verdict() != verdictError || !strings.HasPrefix(run.fault, "a reported") {
@@ -410,8 +395,6 @@ func TestTestRun_FaultsAtTheFirstPackageItCannotAccountFor(t *testing.T) {
 	}
 }
 
-// A build go names a failed package of reads as one; a failed go build that
-// names none says nothing about the change.
 func TestBuildTree_AccountsForAFailureByThePackageItNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -488,8 +471,7 @@ func TestTestRun_GivesOneVerdictToARunOfSeveralPackages(t *testing.T) {
 	}
 }
 
-// A test a stopped binary exited inside keeps all its output in the log: its
-// pass is the binary's, and no result line of its own ends what it printed.
+// Such a test's pass is the binary's, and no result line of its own ends what it printed.
 func TestTestRun_ReportKeepsTheOutputOfATestTheBinaryExitedInside(t *testing.T) {
 	t.Parallel()
 	events := []testjson.Event{{Action: "run", Package: "a", Test: "TestT"}, {Action: "pass", Package: "a", Test: "TestT"}}
@@ -504,9 +486,7 @@ func TestTestRun_ReportKeepsTheOutputOfATestTheBinaryExitedInside(t *testing.T) 
 	}
 }
 
-// A failed package's log keeps a passed or skipped test's output only past its
-// own result line, where a stopped binary's stacks arrive, keeps a failed
-// test's output whole, and puts a fault first.
+// A stopped binary's stacks arrive under whichever test reported last.
 func TestTestRun_ReportKeepsWhatFollowsAFinishedTestsResultLine(t *testing.T) {
 	t.Parallel()
 	pass := func(pkg string) []testjson.Event {
@@ -552,8 +532,6 @@ func TestTestRun_ReportKeepsWhatFollowsAFinishedTestsResultLine(t *testing.T) {
 	}
 }
 
-// On a host with no folded spelling a mutant asked for under it gets a row and
-// no run.
 func TestWorker_RecordsNoFoldWhereTheHostHasNoFoldedSpelling(t *testing.T) {
 	t.Parallel()
 	w := &worker{tree: &tree{run: &run{asis: "/tmp/", folded: ""}}}
@@ -562,9 +540,7 @@ func TestWorker_RecordsNoFoldWhereTheHostHasNoFoldedSpelling(t *testing.T) {
 	}
 }
 
-// A test run's -timeout outlasts every binary's limit, so no binary's own alarm
-// decides before the runner's limit, and is the gate job's when the limits
-// leave room.
+// A binary's own alarm would decide before the runner's limit.
 func TestTestTimeout_OutlastsEveryLimit(t *testing.T) {
 	t.Parallel()
 	gate := configuration{timeout: 10 * time.Minute}
@@ -585,9 +561,8 @@ func TestTestTimeout_OutlastsEveryLimit(t *testing.T) {
 	}
 }
 
-// The runner's limit falls between a binary's own alarm and go test's kill of
-// the runner, a minute past -timeout while go test's wait delay is under a
-// minute (cmd/go's testKillTimeout).
+// go test kills the runner a minute past -timeout, while its wait delay is under a minute (cmd/go's
+// testKillTimeout).
 func TestBackstop_FallsBetweenTheAlarmAndGoTestsKill(t *testing.T) {
 	t.Parallel()
 	for _, timeout := range []time.Duration{time.Minute, 5 * time.Minute, 10 * time.Minute, 20 * time.Minute} {
@@ -597,8 +572,7 @@ func TestBackstop_FallsBetweenTheAlarmAndGoTestsKill(t *testing.T) {
 	}
 }
 
-// A runner that held a binary to another limit than the run set, as one whose
-// limits file was lost does, leaves a run that cannot be read.
+// A runner whose limits file was lost holds a binary to another limit.
 func TestTestRun_RefusesARecordOfAnotherLimit(t *testing.T) {
 	t.Parallel()
 	events := []testjson.Event{{Action: "run", Package: "a", Test: "TestP"}, {Action: "pass", Package: "a", Test: "TestP"}, {Action: "pass", Package: "a"}}

@@ -9,29 +9,25 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
 )
 
-// Unit is a normalized view of an analysis context for a single
-// document or code block. Abstracts the difference between standalone
-// .yammm files and yammm code blocks embedded in markdown.
+// Unit is one analysed text: a .yammm document, or one code block of a markdown document.
 type Unit struct {
-	Snapshot  *analysis.Snapshot // May be nil (completion gracefully degrades)
+	Snapshot  *analysis.Snapshot // may be nil
 	Doc       *docstate.Snapshot
-	LocalLine int // Position in document/block-local coordinates
+	LocalLine int // the position in Doc's text
 	LocalChar int
-	Remap     *BlockRemap // nil for standalone .yammm files
+	Remap     *BlockRemap // nil for a .yammm document
 }
 
-// BlockRemap translates block-local coordinates back to markdown-file coordinates.
+// BlockRemap converts positions in a code block to the markdown document's.
 type BlockRemap struct {
 	mdSnap     *MarkdownDocumentSnapshot
 	blockIndex int
 }
 
-// DocumentURI returns the URI of the markdown document.
 func (r *BlockRemap) DocumentURI() string {
 	return r.mdSnap.URI
 }
 
-// RemapRange remaps a block-local range to markdown-file coordinates.
 func (r *BlockRemap) RemapRange(rng protocol.Range) protocol.Range {
 	startLine, startChar := r.mdSnap.BlockPositionToMarkdown(r.blockIndex,
 		int(rng.Start.Line), int(rng.Start.Character))
@@ -43,7 +39,6 @@ func (r *BlockRemap) RemapRange(rng protocol.Range) protocol.Range {
 	}
 }
 
-// RemapRangePtr remaps a range pointer. Returns nil for nil input.
 func (r *BlockRemap) RemapRangePtr(rng *protocol.Range) *protocol.Range {
 	if rng == nil {
 		return nil
@@ -52,9 +47,8 @@ func (r *BlockRemap) RemapRangePtr(rng *protocol.Range) *protocol.Range {
 	return &remapped
 }
 
-// RemapDocumentSymbolRanges remaps Range and SelectionRange of document symbols
-// from block-local coordinates to markdown coordinates. Recursively processes Children.
-// Returns nil for empty input. Creates copies to avoid mutating the originals.
+// RemapDocumentSymbolRanges returns docSymbols with every range at any depth in the markdown document's
+// positions. It copies the symbols, and returns nil when there are none.
 func RemapDocumentSymbolRanges(docSymbols []protocol.DocumentSymbol, remap *BlockRemap) []protocol.DocumentSymbol {
 	if len(docSymbols) == 0 {
 		return nil
@@ -74,13 +68,10 @@ func RemapDocumentSymbolRanges(docSymbols []protocol.DocumentSymbol, remap *Bloc
 	return result
 }
 
-// ResolveUnit resolves the analysis unit for a cursor position.
-// For .yammm: returns file snapshot + docSnapshot at the given position.
-// For markdown: maps cursor to a code block, returns block snapshot + block docSnapshot at block-local position.
-// snapshotRequired=true returns nil when snapshot is nil (hover, definition).
-// snapshotRequired=false allows nil snapshot (completion degrades to keywords).
+// ResolveUnit returns the unit at a cursor position, or nil when the document is not open or the cursor is in
+// no code block. With snapshotRequired it also returns nil for a text not analysed yet, and otherwise the
+// unit's Snapshot is nil.
 func (w *Workspace) ResolveUnit(uri string, line, char int, snapshotRequired bool) *Unit {
-	// Try markdown first
 	if mdSnap := w.GetMarkdownDocumentSnapshot(uri); mdSnap != nil {
 		blockPos := mdSnap.MarkdownPositionToBlock(line, char)
 		if blockPos == nil {
@@ -114,7 +105,6 @@ func (w *Workspace) ResolveUnit(uri string, line, char int, snapshotRequired boo
 		}
 	}
 
-	// Standalone .yammm file
 	snapshot := w.LatestSnapshot(uri)
 	if snapshotRequired && snapshot == nil {
 		return nil
@@ -134,11 +124,9 @@ func (w *Workspace) ResolveUnit(uri string, line, char int, snapshotRequired boo
 	}
 }
 
-// ResolveAllUnits returns one Unit per analysis region in the document.
-// For .yammm: single unit. For markdown: one per code block with non-nil snapshot.
-// Used by symbols (document-wide, not cursor-centric).
+// ResolveAllUnits returns the document's analysed texts: the .yammm document, or each code block with a
+// snapshot.
 func (w *Workspace) ResolveAllUnits(uri string) []Unit {
-	// Try markdown first
 	if mdSnap := w.GetMarkdownDocumentSnapshot(uri); mdSnap != nil {
 		var units []Unit
 		for i, snapshot := range mdSnap.Snapshots {
@@ -158,7 +146,6 @@ func (w *Workspace) ResolveAllUnits(uri string) []Unit {
 		return units
 	}
 
-	// Standalone .yammm file
 	snapshot := w.LatestSnapshot(uri)
 	if snapshot == nil {
 		return nil
@@ -176,10 +163,8 @@ func (w *Workspace) ResolveAllUnits(uri string) []Unit {
 	}}
 }
 
-// BuildBlockDocumentSnapshot creates a docstate.Snapshot for a single code block
-// within a markdown document. This is the shared utility used by all feature
-// providers (hover, completion, definition, symbols) to bridge between
-// markdown-level state and block-level analysis.
+// BuildBlockDocumentSnapshot returns a code block as a document of its own, under the markdown document's URI
+// and version.
 func BuildBlockDocumentSnapshot(mdSnap *MarkdownDocumentSnapshot, block markdown.CodeBlock) *docstate.Snapshot {
 	depths, inComment := docstate.ComputeBraceDepths(block.Content)
 	return &docstate.Snapshot{

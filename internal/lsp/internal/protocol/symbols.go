@@ -1,11 +1,9 @@
 package protocol
 
-// DocumentSymbolParams are the parameters of a textDocument/documentSymbol request.
 type DocumentSymbolParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 }
 
-// DocumentSymbol represents programming constructs like variables, classes, etc.
 type DocumentSymbol struct {
 	Name           string           `json:"name"`
 	Detail         *string          `json:"detail,omitempty"`
@@ -16,14 +14,13 @@ type DocumentSymbol struct {
 	Children       []DocumentSymbol `json:"children,omitempty"`
 }
 
-// SymbolInformation represents information about programming constructs (flat format).
+// SymbolInformation is the flat form of a document symbol.
 type SymbolInformation struct {
 	Name     string     `json:"name"`
 	Kind     SymbolKind `json:"kind"`
 	Location Location   `json:"location"`
 }
 
-// SymbolKind describes the kind of a symbol.
 type SymbolKind = Integer
 
 const (
@@ -52,5 +49,4 @@ const (
 	SymbolKindTypeParameter SymbolKind = 26
 )
 
-// SymbolTag are extra annotations for a document symbol.
 type SymbolTag = Integer

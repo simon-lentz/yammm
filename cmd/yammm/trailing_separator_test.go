@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestCommands_ATrailingSeparatorNamesADirectory holds every command to the
-// kernel's reading of a path that ends in a separator or a "." element: it
-// names a directory, so a regular file spelled that way is refused, never
-// read or written under its bare name.
+// A regular file spelled with a trailing separator or a "." element is refused, never read or written under
+// its bare name.
 func TestCommands_ATrailingSeparatorNamesADirectory(t *testing.T) {
 	t.Parallel()
 
@@ -59,10 +57,8 @@ func TestCommands_ATrailingSeparatorNamesADirectory(t *testing.T) {
 	}
 }
 
-// TestCommands_ADirectoryFormIsRefusedAsNotADirectory holds the refusal the
-// tool states for a path in directory form whose last element is a file, or,
-// for a write, nothing yet: exit 3, the words "not a directory" on every host,
-// and no file read or written under the bare name.
+// The last element is a file, or, for a write, nothing yet. The words "not a directory" must read the same on
+// every host.
 func TestCommands_ADirectoryFormIsRefusedAsNotADirectory(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -171,8 +167,7 @@ func TestCommands_ADirectoryFormIsRefusedAsNotADirectory(t *testing.T) {
 	}
 }
 
-// refusal runs the command and returns its exit code and the text of the error
-// run() prints for it.
+// refusal runs the command and returns its exit code and the text of the error run prints for it.
 func refusal(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer

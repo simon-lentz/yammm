@@ -15,17 +15,15 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// maxQuadraticRatio separates eight times the depth at quadratic cost, measured
-// at 58 to 82, from cubic cost, measured at 219 from a depth of 150.
+// maxQuadraticRatio separates eight times the depth at quadratic cost, measured at 58 to 82, from cubic cost,
+// measured at 219 from a depth of 150.
 const maxQuadraticRatio = 160
 
-// maxLinearMixinRatio separates eight times the mixins at linear cost,
-// measured at 6.4 to 7.1, from quadratic cost, measured at 16.5 to 16.8.
+// maxLinearMixinRatio separates eight times the mixins at linear cost, measured at 6.4 to 7.1, from quadratic
+// cost, measured at 16.5 to 16.8.
 const maxLinearMixinRatio = 12
 
-// A type that extends n mixins, each defining one property, costs about n
-// comparisons for it in every order, also when no definition narrows the rest:
-// here each mixin narrows the one before it and the last narrows none.
+// Each mixin narrows the one before it and the last narrows none, so no definition narrows the rest.
 func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 	raceskip.Skip(t)
 	ratio := costratio.Ratio(t, 2000, func(n int) time.Duration {
@@ -53,9 +51,8 @@ func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 	}
 }
 
-// A chain whose every type declares a property holds about n²/2 merged
-// properties, and a load costs about that: each type reads each ancestor's
-// own declarations once, never each ancestor's merged view.
+// The chain holds about n²/2 merged properties, and each type reads each ancestor's own declarations once,
+// never its merged view.
 func TestInheritance_AChainThatDeclaresAPropertyAtEachLevelCostsItsSquare(t *testing.T) {
 	raceskip.Skip(t)
 	ratio := costratio.Ratio(t, 150, func(n int) time.Duration {

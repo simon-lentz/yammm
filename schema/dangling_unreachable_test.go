@@ -11,9 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// danglingSources are the reference positions a qualified name can occupy.
-// Each names alias "nope", which no import declares, so completion has nothing
-// to resolve and no link step can ever supply it.
+// danglingSources are the reference positions a qualified name can occupy. No import declares the alias
+// "nope", so no link step can ever supply it.
 var danglingSources = map[string]string{
 	"extends": `schema "d"
 
@@ -44,13 +43,8 @@ type Base {
 `,
 }
 
-// No public entry point seals a schema carrying a dangling qualified
-// reference. The release enumeration states this as contract and the adapter
-// and instance layers document their target re-checks as defense in depth on
-// the strength of it, so it is proved here rather than assumed.
-//
-// The proof is by exhaustion over the loader's public entry points, crossed with
-// every reference position a qualifier can occupy.
+// No public entry point seals a schema carrying a dangling qualified reference, which the adapter and
+// instance layers rely on.
 func TestDanglingQualifiedReference_UnreachableThroughEveryEntryPoint(t *testing.T) {
 	t.Parallel()
 

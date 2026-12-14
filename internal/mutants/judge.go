@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/testjson"
 )
 
-// A configuration is one way a gate builds the module: flags of the go
-// command and variables of its environment.
+// A configuration is one way a gate builds the module.
 type configuration struct {
 	name    string
 	flags   []string      // build flags, for go list, go build and go test
@@ -23,17 +22,11 @@ type configuration struct {
 	bench   bool          // the gate also runs each benchmark of this build once
 }
 
-// benchLimit is how long scripts/test.sh lets a benchmark binary run when
-// TEST_BENCH_LIMIT is unset, and the -timeout it gives that go test, which
-// bounds no benchmark.
+// benchLimit is how long scripts/test.sh lets a benchmark binary run when TEST_BENCH_LIMIT is unset.
 const benchLimit = 2 * time.Minute
 
-// configurations are the test builds a gate makes on one host, one for each
-// setting a gate job adds, in the order a file is tried under them: the plain
-// build, the full gate's, the jsonv2 job's, the mermaid job's and the
-// integration job's. None combines two, as the jsonv2 job's -race run does.
-// scripts/test.sh runs each benchmark once without the race detector, in the
-// full gate and in the jsonv2 job, so the plain and jsonv2 builds run them too.
+// configurations are the test builds a gate makes on one host, in the order a file is tried under them.
+// scripts/test.sh runs the benchmarks of the plain and jsonv2 builds.
 func configurations() []configuration {
 	return []configuration{
 		{name: "default", timeout: 10 * time.Minute, bench: true},
@@ -52,7 +45,6 @@ func (c configuration) environment(env []string) []string {
 	return env
 }
 
-// The verdict words of results.tsv.
 const (
 	verdictKilled      = "KILLED"
 	verdictSurvived    = "SURVIVED"
@@ -80,7 +72,6 @@ const (
 	packageNotStarted = "did not start"
 )
 
-// A testRun is one go test run over a mutant's packages.
 type testRun struct {
 	tally    testjson.Tally
 	packages []listed             // the named packages, in import-path order
@@ -89,22 +80,16 @@ type testRun struct {
 	plain    []string             // what the go command printed outside any package
 	exit     int
 	fault    string // why the run cannot be read; empty when it can
-	// By import path: each started binary's run time, each package's limit,
-	// and, for a run after the change, each package's time before it.
+	// By import path: each started binary's run time, each package's limit, and each package's time before
+	// the change.
 	elapsed, limits, before map[string]time.Duration
 }
 
 // printed is the text of one output event and the test go test gave it to.
 type printed struct{ test, text string }
 
-// test runs go test over patterns in at under config, with tmp as TMPDIR, and
-// classifies every named package. With bench it runs no test and each
-// benchmark once, as scripts/test.sh does, under that script's limit. Without
-// bench, before holds each package's time in the run before the change, by
-// import path, and each binary is held to [limitFactor] times its package's
-// time and at least the floor, written to the runners' limits file; with
-// before nil, as for the run before the change, the gate job's -timeout holds
-// each binary, and the runner stops one half a minute later.
+// test runs go test over patterns in at under config, with tmp as TMPDIR, and classifies every named package.
+// before holds each package's time in the run before the change, and is nil for that run itself.
 func (w *worker) test(ctx context.Context, at *tree, config configuration, tmp string, patterns []string, bench bool, before map[string]time.Duration) (*testRun, error) {
 	r := w.tree.run
 	env := setEnv(config.environment(r.env), "TMPDIR", tmp)
@@ -139,8 +124,8 @@ func (w *worker) test(ctx context.Context, at *tree, config configuration, tmp s
 	limit := backstop(timeout)
 	switch {
 	case bench:
-		// Under -bench go test bounds no binary and sets no bound on its wait
-		// for a binary's output: the runner sets both.
+		// Under -bench go test bounds neither a binary nor its wait for the binary's output: the runner sets
+		// both.
 		limit = r.bench
 		args = []string{"test", "-json", "-count=1", "-p=2", "-run=^$", "-bench=.", "-benchtime=1x", "-timeout=" + benchLimit.String()}
 	case before != nil:
@@ -183,11 +168,8 @@ func (w *worker) test(ctx context.Context, at *tree, config configuration, tmp s
 	return run, nil
 }
 
-// testTimeout returns the -timeout of a test run: the gate job's, or a minute
-// past the floor or past the longest of limits when that is longer. go test
-// waits a tenth of it for a test binary's output to close, and a test that asks
-// for its deadline gets it, so it is the gate job's whenever the limits leave
-// room; and no binary's own alarm fires before the runner's limit.
+// testTimeout returns the gate job's -timeout, or a minute past the floor or the longest of limits when that
+// is longer. So no binary's own alarm fires before the runner's limit.
 func testTimeout(config configuration, floor time.Duration, limits map[string]time.Duration) time.Duration {
 	timeout := max(config.timeout, floor+time.Minute)
 	for _, limit := range limits {
@@ -196,19 +178,14 @@ func testTimeout(config configuration, floor time.Duration, limits map[string]ti
 	return timeout
 }
 
-// backstop returns the runner's limit for a binary go test holds to timeout:
-// past the binary's own alarm at timeout, and before go test kills the runner
-// itself, a minute or more past it (cmd/go's testKillTimeout), so the runner
-// stops the binary and writes its record.
+// backstop returns the runner's limit for a binary go test holds to timeout. It falls after the binary's own
+// alarm and before go test kills the runner, so the runner writes its record.
 func backstop(timeout time.Duration) time.Duration {
 	return timeout + time.Minute/2
 }
 
-// classify says what each named package did, from the result the go command
-// reported for it, the runner's record of its binary, and whether it reported a
-// test start. What none of them accounts for is a fault: a failed package with
-// no record and no failed build, a binary a signal ended that the runner did
-// not stop, and a package with no result. The first such fault is the run's.
+// classify says what each named package did, from the go command's result, the runner's record and the test
+// starts. The first package that none of them accounts for is the run's fault.
 func (t *testRun) classify(records map[string]record) {
 	failures, refused := 0, 0
 	for _, pkg := range t.packages {
@@ -217,9 +194,8 @@ func (t *testRun) classify(records map[string]record) {
 		result := t.tally.Result(pkg.ImportPath)
 		state := ""
 		switch {
-		// A binary stopped at the limit can still exit 0, as one whose test
-		// catches SIGQUIT and returns or exits does, and then print any result
-		// line or none.
+		// A binary stopped at the limit can still exit 0, as one whose test catches SIGQUIT does, and then
+		// print any result line.
 		case started && rec.TimedOut:
 			state = packageTimedOut
 		case started && rec.Ended != "":
@@ -229,16 +205,13 @@ func (t *testRun) classify(records map[string]record) {
 		// Only a benchmark run's runner holds the output, and fails the binary.
 		case started && rec.OutputOpen:
 			state = packageOutputOpen
-		// A binary that exited 0 with a test open, inside it or after a framing
-		// line, gets no package result of the go command's, so whatever package
-		// event it printed last, or none, stands; one that left its output open
-		// gets the go command's fail. The gate's summary fails none and a fail.
+		// A binary that exited 0 with a test open gets no package result of the go command's, and one that
+		// left its output open gets its fail. The gate's summary fails both.
 		case started && rec.Exit == 0 && (result == "" || result == "fail"):
 			state = packageExited
 		case result == "skip" && !ran:
 			state = packageNoFiles
-		// Under -cover go test passes a package with no test files and with
-		// statements, with a coverage line, and starts no binary.
+		// Under -cover go test passes a package with no test files and with statements, and starts no binary.
 		case result == "pass" && !ran && len(pkg.TestGoFiles)+len(pkg.XTestGoFiles) == 0:
 			state = packageNoFiles
 		case result == "fail" && !ran && t.tally.FailedBuild(pkg.ImportPath) != "":
@@ -258,8 +231,8 @@ func (t *testRun) classify(records map[string]record) {
 			}
 		}
 		t.state[pkg.ImportPath] = state
-		// go test fails every package that reports no pass or skip, and can pass
-		// one whose binary ran and exited 0.
+		// go test fails every package that reports no pass or skip, and can pass one whose binary ran and
+		// exited 0.
 		if result != "pass" && result != "skip" {
 			refused++
 			if !started || rec.Exit != 0 {
@@ -267,8 +240,7 @@ func (t *testRun) classify(records map[string]record) {
 			}
 		}
 	}
-	// A runner that read another limit than the run's judged nothing the run
-	// set out to judge, as when its limits file was lost.
+	// The runner's limits file can be lost, and the runner then held the binary to another limit.
 	for _, pkg := range t.packages {
 		rec, ran := records[pkg.Dir]
 		if want, set := t.limits[pkg.ImportPath]; ran && set && t.fault == "" && rec.Limit != want {
@@ -285,7 +257,6 @@ func (t *testRun) classify(records map[string]record) {
 	}
 }
 
-// count returns how many named packages are in one of states.
 func (t *testRun) count(states ...string) int {
 	n := 0
 	for _, pkg := range t.packages {
@@ -296,13 +267,10 @@ func (t *testRun) count(states ...string) int {
 	return n
 }
 
-// green reports whether the run can be read and every named package passed or
-// has no test files.
 func (t *testRun) green() bool {
 	return t.fault == "" && t.count(packagePassed, packageNoTests, packageNoFiles) == len(t.packages)
 }
 
-// verdict judges a mutant by the run over its changed tree.
 func (t *testRun) verdict() string {
 	switch {
 	case t.fault != "":
@@ -320,9 +288,8 @@ func (t *testRun) verdict() string {
 	}
 }
 
-// tests returns, sorted and once each, the tests go test reported with result
-// in the packages that are in state. A test binary can print such a report
-// for any name, so the names are for a reader and no verdict rests on them.
+// tests returns, sorted and once each, the tests reported with result in the packages in state. A test binary
+// can print such a report for any name, so no verdict rests on them.
 func (t *testRun) tests(state, result string) []string {
 	var names []string
 	for _, pkg := range t.packages {
@@ -334,9 +301,8 @@ func (t *testRun) tests(state, result string) []string {
 	return slices.Compact(names)
 }
 
-// failing returns, sorted and once each, the tests a failed package reported
-// failed and, of a package whose binary exited 0, those it reported failed and
-// those it exited inside.
+// failing returns, sorted and once each, the tests of a failed package that failed, and those of a package
+// whose binary exited 0 that failed or were still open.
 func (t *testRun) failing() []string {
 	names := slices.Concat(t.tests(packageFailed, "fail"), t.tests(packageExited, "fail"), t.unfinished(packageExited), t.tests(packageOutputOpen, "fail"))
 	slices.Sort(names)
@@ -352,10 +318,8 @@ func (t *testRun) own(pkg string) map[string][]string {
 	return own
 }
 
-// unfinished returns, sorted and once each, the tests in the packages that are
-// in state whose last event is a start, or a pass or skip with no result line
-// in the test's output. go test gives the pass of a binary that exits 0 inside
-// a test to that test, so such a pass is not the test's own.
+// unfinished returns the tests of the packages in state that started and did not end. go test gives the pass
+// of a binary that exits 0 inside a test to that test, so a pass or skip with no result line counts as open.
 func (t *testRun) unfinished(state string) []string {
 	var names []string
 	for _, pkg := range t.packages {
@@ -376,12 +340,8 @@ func (t *testRun) unfinished(state string) []string {
 	return slices.Compact(names)
 }
 
-// report writes the run's fault, if any, then the state of each package that
-// has test files and did not pass with a test, with what it printed unless it
-// passed with no test, then what the go command printed outside any package.
-// Of a test that passed or skipped it keeps only what followed the test's own
-// result line, all of it when there is none: a stopped binary's stacks arrive
-// under whichever test reported last.
+// report writes the run's fault, the state and output of each package that did not pass with a test, and what
+// the go command printed outside any package. It drops a passed test's output up to its result line.
 func (t *testRun) report(b *strings.Builder) {
 	if t.fault != "" {
 		fmt.Fprintf(b, "the run cannot be read: %s\n", t.fault)
@@ -403,8 +363,7 @@ func (t *testRun) report(b *strings.Builder) {
 			continue
 		}
 		lines, own := t.output[pkg.ImportPath], t.own(pkg.ImportPath)
-		// dropped counts, for each test that passed or skipped, its output up to its
-		// result line.
+		// dropped counts, for each test that passed or skipped, its output up to its result line.
 		dropped := map[string]int{}
 		for _, result := range []string{"pass", "skip"} {
 			for _, test := range t.tally.Tests(pkg.ImportPath, result) {
@@ -424,9 +383,8 @@ func (t *testRun) report(b *strings.Builder) {
 	b.WriteString(strings.Join(t.plain, ""))
 }
 
-// listing returns go list's entries for the named packages, their tests and
-// everything those link, under config. A listing of the tree as it was copied
-// is kept; one of a changed tree is made each time.
+// listing returns go list's entries for the named packages, their tests and everything those link, under
+// config. Only a listing of the tree as it was copied is kept.
 func (w *worker) listing(ctx context.Context, config configuration, patterns []string, changed bool) ([]listed, error) {
 	key := config.name + "\x00" + strings.Join(patterns, " ")
 	if entries, ok := w.listings[key]; ok && !changed {
@@ -449,12 +407,8 @@ const (
 	reachTested              // a test binary of a named package links a package that holds it
 )
 
-// compiled returns how far the go test run of entries' patterns takes file, a
-// path from the tree's root, and whether go list names the file in an entry's
-// files. A package holds the file when it is among the files go list reports
-// the package builds from, an embedded file below its directory and a test
-// package's test files among them. go list -deps -test lists only packages go
-// test builds, so a holder is built.
+// compiled returns how far the go test run of entries' patterns takes file, a path from the tree's root, and
+// whether go list names the file in an entry's files.
 func (w *worker) compiled(entries []listed, file string) (r reach, known bool) {
 	path := filepath.Join(w.tree.dir, file)
 	// go list names each file from its package's directory.
@@ -468,8 +422,7 @@ func (w *worker) compiled(entries []listed, file string) (r reach, known bool) {
 		if e.Dir == "" || !strings.HasPrefix(path, e.Dir+string(filepath.Separator)) {
 			continue
 		}
-		// A package that fails to load still holds the file: a mutant that
-		// brings a broken file into the build is then judged, and reads NOBUILD.
+		// A package that fails to load still holds the file, so a mutant that breaks the build reads NOBUILD.
 		if names(e, e.buildFiles()) {
 			holders = append(holders, e.ImportPath)
 		}
@@ -480,8 +433,7 @@ func (w *worker) compiled(entries []listed, file string) (r reach, known bool) {
 	if len(holders) == 0 {
 		return reachNone, known
 	}
-	// A test binary that fails to load still links the file, as one whose test
-	// file names no package does: the mutant is judged.
+	// A test binary that fails to load still links the file, so the mutant is judged.
 	for _, e := range entries {
 		if testBinary(entries, e) && slices.ContainsFunc(holders, func(holder string) bool { return slices.Contains(e.Deps, holder) }) {
 			return reachTested, true
@@ -490,11 +442,8 @@ func (w *worker) compiled(entries []listed, file string) (r reach, known bool) {
 	return reachBuilt, true
 }
 
-// testBinary reports whether e is the test binary of a package among entries:
-// a main package whose import path is that package's with ".test" added, in
-// that package's directory, where that package has test files. go list gives a
-// test binary its package's directory, and a command in a directory named like
-// a test binary its own.
+// testBinary reports whether e is the test binary of a package among entries. A command in a directory named
+// like a test binary has a directory of its own, and is none.
 func testBinary(entries []listed, e listed) bool {
 	tested, ok := strings.CutSuffix(e.ImportPath, ".test")
 	return ok && e.Name == "main" && slices.ContainsFunc(entries, func(p listed) bool {

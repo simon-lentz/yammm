@@ -22,21 +22,17 @@ func assertEqual[T comparable](t *testing.T, expected, got T) {
 }
 
 func TestTypeStrata(t *testing.T) {
-	// Nil
 	assertEqual(t, value.NilStrata, value.TypeStrata(nil))
 
-	// Bool
 	assertEqual(t, value.BoolStrata, value.TypeStrata(true))
 	assertEqual(t, value.BoolStrata, value.TypeStrata(false))
 
-	// Signed integers
 	assertEqual(t, value.NumericStrata, value.TypeStrata(int(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(int8(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(int16(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(int32(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(int64(1)))
 
-	// Unsigned integers (NEW in v2)
 	assertEqual(t, value.NumericStrata, value.TypeStrata(uint(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(uint8(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(uint16(1)))
@@ -44,25 +40,20 @@ func TestTypeStrata(t *testing.T) {
 	assertEqual(t, value.NumericStrata, value.TypeStrata(uint64(1)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(uintptr(1)))
 
-	// Floats
 	assertEqual(t, value.NumericStrata, value.TypeStrata(float32(3.14)))
 	assertEqual(t, value.NumericStrata, value.TypeStrata(float64(3.14)))
 
-	// Strings
 	assertEqual(t, value.StringStrata, value.TypeStrata("hello"))
 
-	// Slices
 	assertEqual(t, value.SliceStrata, value.TypeStrata([]string{"a"}))
 	assertEqual(t, value.SliceStrata, value.TypeStrata([]int{1, 2}))
 	assertEqual(t, value.SliceStrata, value.TypeStrata([]any{1, "a"}))
 
-	// Invalid types
 	assertEqual(t, value.InvalidStrata, value.TypeStrata(struct{}{}))
 	assertEqual(t, value.InvalidStrata, value.TypeStrata(map[string]int{}))
 	assertEqual(t, value.InvalidStrata, value.TypeStrata(make(chan int)))
 }
 
-// Named types over a predeclared base.
 type (
 	namedBool    bool
 	namedInt     int
@@ -74,13 +65,7 @@ type (
 	namedString  string
 )
 
-// A named type takes the strata of its underlying kind. schema/gogen emits
-// `type <Name> <base>` for every DataType and inline enum, so rejecting them
-// meant the generator produced values this package could not order.
-//
-// Mutation: deleting strataOfKind's call site in TypeStrata turns this red;
-// widening it to accept reflect.Struct turns TestTypeStrata_Basic red on the
-// struct{}{} case.
+// schema/gogen emits `type <Name> <base>` for every DataType and inline enum.
 func TestTypeStrata_NamedTypesTakeTheirUnderlyingKind(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -106,13 +91,7 @@ func TestTypeStrata_NamedTypesTakeTheirUnderlyingKind(t *testing.T) {
 	}
 }
 
-// An immutable.Slice is what Value.Any returns for a List- or Vector-typed
-// property, and it is a struct, so no reflect kind names it. Without the
-// explicit case every invariant comparing a list was an evaluation error.
-//
-// Mutation: making TypeStrata's immutable.Slice case return InvalidStrata
-// turns this red, and turns the elementwise test below red with the evaluation
-// error this whole change removes.
+// An immutable.Slice is a struct, so no reflect kind names it.
 func TestTypeStrata_ImmutableSliceIsASlice(t *testing.T) {
 	wrapped := immutable.Wrap([]any{"a", "b"})
 	slice, ok := wrapped.AsSlice()
@@ -124,13 +103,8 @@ func TestTypeStrata_ImmutableSliceIsASlice(t *testing.T) {
 	}
 }
 
-// A json.Number is numeric everywhere in this package. Classify has always
-// called it Int/Float; before TypeStrata agreed, a lexical number
-// took the String strata and compared against int64 by strata RANK — answering
-// "greater" with no error rather than comparing the two numbers.
-//
-// Mutation: deleting TypeStrata's json.Number case makes the Order case below
-// return 1 instead of 0, silently; deleting the GetInt64 case makes it error.
+// By strata rank alone, a json.Number read as a string would answer "greater" than every int64, with no
+// error.
 func TestOrder_JSONNumberIsNumeric(t *testing.T) {
 	if got := value.TypeStrata(json.Number("5")); got != value.NumericStrata {
 		t.Errorf("TypeStrata(json.Number) = %d, want NumericStrata (%d)", got, value.NumericStrata)
@@ -148,9 +122,7 @@ func TestOrder_JSONNumberIsNumeric(t *testing.T) {
 		{"max uint64 lexical against uint64", json.Number("18446744073709551615"), uint64(math.MaxUint64), 0},
 		{"uint64 above int64 against its lexical", uint64(1 << 63), json.Number("9223372036854775808"), 0},
 		{"lexical one below max against max", json.Number("18446744073709551614"), uint64(math.MaxUint64), -1},
-		// A json.Number holding an integer compares as an integer whatever
-		// the other side is: through float64 the lexical 2^64-1 rounds up to
-		// 2^64 and the order lies at 2^64, 2^63 and 2^53 alike.
+		// Through float64 the lexical 2^64-1 rounds up to 2^64.
 		{"lexical max uint64 against float 2^64", json.Number("18446744073709551615"), float64(1 << 64), -1},
 		{"lexical 2^63+1 against float 2^63", json.Number("9223372036854775809"), float64(1 << 63), 1},
 		{"lexical 2^53+1 against float 2^53", json.Number("9007199254740993"), float64(1 << 53), 1},
@@ -170,8 +142,6 @@ func TestOrder_JSONNumberIsNumeric(t *testing.T) {
 	}
 }
 
-// Order compares a named type by its base value on either side, and Equal
-// follows it.
 func TestOrder_NamedTypesCompareAsTheirBase(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -206,12 +176,6 @@ func TestOrder_NamedTypesCompareAsTheirBase(t *testing.T) {
 	}
 }
 
-// Order compares an immutable.Slice against a plain slice element by element,
-// and against a Go slice on the other side.
-//
-// Mutation: reverting Order's SliceStrata arm to reflect.ValueOf(left).Len()
-// makes this PANIC rather than fail, which is why the arm and the TypeStrata
-// case must land together.
 func TestOrder_ImmutableSliceComparesElementwise(t *testing.T) {
 	sliceOf := func(elems ...any) any {
 		s, ok := immutable.Wrap(elems).AsSlice()
@@ -245,9 +209,6 @@ func TestOrder_ImmutableSliceComparesElementwise(t *testing.T) {
 	}
 }
 
-// TestOrder_LargeUnsigned verifies that uint64/uintptr values > math.MaxInt64
-// can be compared correctly. This was a bug where GetInt64 rejected overflow,
-// causing Order to fail.
 func TestOrder_LargeUnsigned(t *testing.T) {
 	const (
 		maxInt64      = int64(1<<63 - 1)  // 9223372036854775807
@@ -261,16 +222,13 @@ func TestOrder_LargeUnsigned(t *testing.T) {
 		right any
 		want  int
 	}{
-		// Both large unsigned (> MaxInt64)
 		{"large uint64 vs small uint64", maxInt64Plus1 + 1000, uint64(0), 1},
 		{"small uint64 vs large uint64", uint64(0), maxInt64Plus1 + 1000, -1},
 		{"max uint64 vs 0", maxUint64, uint64(0), 1},
 		{"0 vs max uint64", uint64(0), maxUint64, -1},
 		{"large uint64 vs large uint64 equal", maxInt64Plus1, maxInt64Plus1, 0},
-		// NOTE: "large uintptr" test removed - uintptr(maxInt64Plus1) won't compile on 32-bit.
-		// uintptr behavior is covered by uint64 tests (both use GetUint64 internally).
+		// uintptr(maxInt64Plus1) does not compile on a 32-bit host, so no row holds a large uintptr.
 
-		// Mixed signed/unsigned with large unsigned values
 		{"positive int64 vs large uint64", int64(42), maxInt64Plus1 + 1000, -1},
 		{"large uint64 vs positive int64", maxInt64Plus1 + 1000, int64(42), 1},
 		{"negative int64 vs large uint64", int64(-10), maxInt64Plus1, -1},
@@ -278,12 +236,10 @@ func TestOrder_LargeUnsigned(t *testing.T) {
 		{"max int64 vs large uint64", maxInt64, maxInt64Plus1, -1},
 		{"large uint64 vs max int64", maxInt64Plus1, maxInt64, 1},
 
-		// Mixed signed/unsigned with small values (should still work)
 		{"small int64 vs small uint64 equal", int64(42), uint64(42), 0},
 		{"negative int64 vs small uint64", int64(-10), uint64(42), -1},
 		{"small uint64 vs negative int64", uint64(42), int64(-10), 1},
 
-		// Large unsigned vs float (precision caveat documented)
 		{"large uint64 vs small float", maxInt64Plus1, float64(1.5), 1},
 		{"small float vs large uint64", float64(1.5), maxInt64Plus1, -1},
 		{"large uint64 vs large float", maxInt64Plus1, float64(1e19), -1},
@@ -302,7 +258,6 @@ func TestOrder_LargeUnsigned(t *testing.T) {
 	}
 }
 
-// TestGetUint64 verifies the new GetUint64 function.
 func TestGetUint64(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -310,7 +265,6 @@ func TestGetUint64(t *testing.T) {
 		want   uint64
 		wantOK bool
 	}{
-		// Unsigned types
 		{"uint", uint(42), 42, true},
 		{"uint8", uint8(255), 255, true},
 		{"uint16", uint16(65535), 65535, true},
@@ -322,7 +276,6 @@ func TestGetUint64(t *testing.T) {
 		{"json.Number max uint64", json.Number("18446744073709551615"), 1<<64 - 1, true},
 		{"json.Number small", json.Number("42"), 42, true},
 
-		// Non-unsigned types return false
 		{"json.Number negative", json.Number("-1"), 0, false},
 		{"json.Number fractional", json.Number("1.5"), 0, false},
 		{"int", int(42), 0, false},
@@ -344,7 +297,6 @@ func TestGetUint64(t *testing.T) {
 	}
 }
 
-// TestUint64Compare verifies the new Uint64Compare function.
 func TestUint64Compare(t *testing.T) {
 	tests := []struct {
 		left, right uint64
@@ -356,7 +308,7 @@ func TestUint64Compare(t *testing.T) {
 		{42, 42, 0},
 		{1<<63 + 1000, 1 << 63, 1},
 		{1 << 63, 1<<63 + 1000, -1},
-		{1<<64 - 1, 0, 1}, // max uint64 vs 0
+		{1<<64 - 1, 0, 1},
 	}
 
 	for _, tt := range tests {
@@ -377,18 +329,15 @@ func TestTypeOrder(t *testing.T) {
 		assertEqual(t, expected, got)
 	}
 
-	// Nil comparisons
 	assertTypeOrder(t, 0, nil, nil)
 	assertTypeOrder(t, 1, false, nil)
 	assertTypeOrder(t, -1, nil, true)
 
-	// Bool comparisons (same strata)
 	assertTypeOrder(t, 0, false, false)
 	assertTypeOrder(t, 0, true, true)
 	assertTypeOrder(t, 0, false, true)
 	assertTypeOrder(t, 0, true, false)
 
-	// Numeric comparisons (same strata across all numeric types)
 	assertTypeOrder(t, 0, 1, 1)
 	assertTypeOrder(t, 0, 1, 3.14)
 	assertTypeOrder(t, 0, 3.14, 1)
@@ -396,18 +345,15 @@ func TestTypeOrder(t *testing.T) {
 	assertTypeOrder(t, 0, uint(42), int(42))
 	assertTypeOrder(t, 0, uint64(1), float64(1.5))
 
-	// Cross-strata comparisons
 	assertTypeOrder(t, -1, false, 1)
 	assertTypeOrder(t, -1, true, 1.2)
 	assertTypeOrder(t, 1, 1, false)
 	assertTypeOrder(t, 1, 1, true)
 
-	// String comparisons
 	assertTypeOrder(t, 0, "a", "b")
 	assertTypeOrder(t, 1, "a", 1)
 	assertTypeOrder(t, -1, 1, "a")
 
-	// Slice comparisons
 	assertTypeOrder(t, 0, []string{"a"}, []int{1})
 	assertTypeOrder(t, 1, []int{1}, 1)
 	assertTypeOrder(t, -1, 1, []int{1})
@@ -487,51 +433,42 @@ func TestOrder(t *testing.T) {
 		assertEqual(t, expected, got)
 	}
 
-	// Nil
 	assertOrder(t, 0, nil, nil)
 	assertOrder(t, 1, false, nil)
 	assertOrder(t, -1, nil, true)
 
-	// Bool
 	assertOrder(t, 0, false, false)
 	assertOrder(t, 0, true, true)
 	assertOrder(t, -1, false, true)
 	assertOrder(t, 1, true, false)
 
-	// Signed integers
 	assertOrder(t, 0, 1, 1)
 	assertOrder(t, -1, 1, 2)
 	assertOrder(t, 1, 2, 1)
 	assertOrder(t, -1, int64(-5), int64(5))
 
-	// Unsigned integers
 	assertOrder(t, 0, uint(42), uint(42))
 	assertOrder(t, -1, uint(1), uint(2))
 	assertOrder(t, 1, uint(10), uint(5))
 	assertOrder(t, 0, uint64(1000), uint64(1000))
 
-	// Mixed signed/unsigned comparison
 	assertOrder(t, 0, int(42), uint(42))
 	assertOrder(t, -1, int(1), uint(2))
 	assertOrder(t, 1, uint(10), int(5))
 
-	// Float comparisons
 	assertOrder(t, -1, 1, 3.14)
 	assertOrder(t, 1, 3.14, 1)
 	assertOrder(t, -1, 1.12, 3.14)
 
-	// Cross-strata
 	assertOrder(t, -1, false, 1)
 	assertOrder(t, -1, true, 1.2)
 	assertOrder(t, 1, 1, false)
 	assertOrder(t, 1, 1, true)
 
-	// String
 	assertOrder(t, -1, "a", "b")
 	assertOrder(t, 1, "a", 1)
 	assertOrder(t, -1, 1, "a")
 
-	// Slice
 	assertOrder(t, 1, []string{"a"}, []int{1})
 	assertOrder(t, 1, []int{1}, 1)
 	assertOrder(t, -1, 1, []int{1})
@@ -539,7 +476,6 @@ func TestOrder(t *testing.T) {
 	assertOrder(t, 1, []any{"a", "b", 1}, []any{"a", "b"})
 	assertOrder(t, -1, []any{"a", "b", 1}, []any{"a", "b", "c"})
 
-	// Special float values
 	nan := math.NaN()
 	posInf := math.Inf(1)
 	negInf := math.Inf(-1)
@@ -576,7 +512,6 @@ func TestOrder(t *testing.T) {
 }
 
 func TestOrder_Invariants(t *testing.T) {
-	// Symmetry on equality
 	nan := math.NaN()
 	equalVals := []any{
 		nil,
@@ -604,7 +539,6 @@ func TestOrder_Invariants(t *testing.T) {
 		assertEqual(t, 0, rl)
 	}
 
-	// Antisymmetry
 	pairs := []struct {
 		a any
 		b any
@@ -632,7 +566,6 @@ func TestOrder_Invariants(t *testing.T) {
 		assertEqual(t, sign(lr), -sign(rl))
 	}
 
-	// Transitivity on simple chains
 	chain := func(vals ...any) {
 		for i := range vals[:len(vals)-1] {
 			res, err := value.Order(vals[i], vals[i+1])
@@ -888,13 +821,7 @@ func TestOrder_RandomSupportedPairs(t *testing.T) {
 	}
 }
 
-// TestOrder_FloatIntTransitivity verifies that Order maintains transitivity
-// when comparing floats with large integers (> 2^53). This is a regression test for
-// the precision loss bug where float64(large_int) loses precision.
 func TestOrder_FloatIntTransitivity(t *testing.T) {
-	// The exact values from the review document that demonstrated the transitivity violation.
-	// Prior to the fix: a==b (wrong), b==c, a>c → not transitive
-	// After the fix: a>b, b==c, a>c → transitive
 	t.Run("uint64 transitivity around 2^53", func(t *testing.T) {
 		a := uint64(9007199254740993)  // 2^53 + 1
 		b := float64(9007199254740992) // 2^53
@@ -913,15 +840,12 @@ func TestOrder_FloatIntTransitivity(t *testing.T) {
 			t.Fatalf("Order(a, c) error: %v", err)
 		}
 
-		// a should be greater than b (not equal!)
 		if ab != 1 {
 			t.Errorf("Order(uint64(2^53+1), float64(2^53)) = %d, want 1 (greater)", ab)
 		}
-		// b should equal c
 		if bc != 0 {
 			t.Errorf("Order(float64(2^53), uint64(2^53)) = %d, want 0 (equal)", bc)
 		}
-		// a should be greater than c (transitivity: a>b, b==c → a>c)
 		if ac != 1 {
 			t.Errorf("Order(uint64(2^53+1), uint64(2^53)) = %d, want 1 (greater)", ac)
 		}
@@ -957,8 +881,7 @@ func TestOrder_FloatIntTransitivity(t *testing.T) {
 	})
 
 	t.Run("negative int64 transitivity", func(t *testing.T) {
-		// Test negative values around -2^53
-		// Note: float64(-9007199254740993) rounds to -9007199254740992.0
+		// float64(-9007199254740993) rounds to -2^53.
 		a := int64(-9007199254740992)   // -2^53
 		b := float64(-9007199254740992) // -2^53 (exact)
 		c := int64(-9007199254740993)   // -(2^53 + 1)
@@ -976,22 +899,18 @@ func TestOrder_FloatIntTransitivity(t *testing.T) {
 			t.Fatalf("Order(a, c) error: %v", err)
 		}
 
-		// a == b (both are -2^53)
 		if ab != 0 {
 			t.Errorf("Order(-2^53, float64(-2^53)) = %d, want 0", ab)
 		}
-		// b > c (b is -2^53, c is -(2^53+1), so b > c)
 		if bc != 1 {
 			t.Errorf("Order(float64(-2^53), -(2^53+1)) = %d, want 1", bc)
 		}
-		// a > c (transitivity: a==b, b>c → a>c)
 		if ac != 1 {
 			t.Errorf("Order(-2^53, -(2^53+1)) = %d, want 1", ac)
 		}
 	})
 }
 
-// TestCompareInt64Float64 tests the exact int64 vs float64 comparison function.
 func TestCompareInt64Float64(t *testing.T) {
 	tests := []struct {
 		name string
@@ -999,34 +918,29 @@ func TestCompareInt64Float64(t *testing.T) {
 		f    float64
 		want int
 	}{
-		// Basic cases
 		{"equal zero", 0, 0.0, 0},
 		{"equal positive", 42, 42.0, 0},
 		{"equal negative", -42, -42.0, 0},
 		{"int less than float", 41, 42.0, -1},
 		{"int greater than float", 43, 42.0, 1},
 
-		// Fractional floats
 		{"int less than float with fraction", 42, 42.5, -1},
 		{"int greater than float with fraction", 43, 42.5, 1},
-		{"int equal to truncated negative fraction", -42, -42.5, 1}, // -42 > -42.5
+		{"int equal to truncated negative fraction", -42, -42.5, 1},
 
-		// Large integers (> 2^53)
 		{"2^53 equal", 9007199254740992, 9007199254740992.0, 0},
-		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1},       // Critical case!
+		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1},
 		{"2^53 vs 2^53+1 float", 9007199254740992, 9007199254740993.0, 0}, // 2^53+1 rounds to 2^53
 
-		// Special float values
 		{"int vs +Inf", 0, math.Inf(1), -1},
 		{"int vs -Inf", 0, math.Inf(-1), 1},
 		{"int vs NaN", 0, math.NaN(), -1},
 		{"MaxInt64 vs +Inf", math.MaxInt64, math.Inf(1), -1},
 		{"MinInt64 vs -Inf", math.MinInt64, math.Inf(-1), 1},
 
-		// Boundary values
-		{"MaxInt64 vs float just above", math.MaxInt64, float64(1 << 63), -1}, // 2^63 > MaxInt64
-		{"MinInt64 vs float below", math.MinInt64, -float64(1<<63) * 1.5, 1},  // -1.5*2^63 < MinInt64
-		{"MinInt64 vs float equal", math.MinInt64, -float64(1 << 63), 0},      // -2^63 == MinInt64
+		{"MaxInt64 vs float just above", math.MaxInt64, float64(1 << 63), -1},
+		{"MinInt64 vs float below", math.MinInt64, -float64(1<<63) * 1.5, 1},
+		{"MinInt64 vs float equal", math.MinInt64, -float64(1 << 63), 0},
 	}
 
 	for _, tt := range tests {
@@ -1039,7 +953,6 @@ func TestCompareInt64Float64(t *testing.T) {
 	}
 }
 
-// TestCompareUint64Float64 tests the exact uint64 vs float64 comparison function.
 func TestCompareUint64Float64(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1047,32 +960,26 @@ func TestCompareUint64Float64(t *testing.T) {
 		f    float64
 		want int
 	}{
-		// Basic cases
 		{"equal zero", 0, 0.0, 0},
 		{"equal positive", 42, 42.0, 0},
 		{"uint less than float", 41, 42.0, -1},
 		{"uint greater than float", 43, 42.0, 1},
 
-		// Negative floats (uint is always >= 0)
 		{"uint vs negative float", 0, -1.0, 1},
 		{"uint vs negative float 2", 100, -100.0, 1},
 
-		// Fractional floats
 		{"uint less than float with fraction", 42, 42.5, -1},
 		{"uint greater than float with fraction", 43, 42.5, 1},
 
-		// Large integers (> 2^53)
 		{"2^53 equal", 9007199254740992, 9007199254740992.0, 0},
-		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1}, // Critical case!
+		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1},
 
-		// Special float values
 		{"uint vs +Inf", 0, math.Inf(1), -1},
 		{"uint vs -Inf", 0, math.Inf(-1), 1},
 		{"uint vs NaN", 0, math.NaN(), -1},
 		{"MaxUint64 vs +Inf", math.MaxUint64, math.Inf(1), -1},
 
-		// Boundary values
-		{"MaxUint64 vs 2^64", math.MaxUint64, float64(1<<63) * 2, -1}, // 2^64 > MaxUint64
+		{"MaxUint64 vs 2^64", math.MaxUint64, float64(1<<63) * 2, -1},
 	}
 
 	for _, tt := range tests {
@@ -1085,8 +992,7 @@ func TestCompareUint64Float64(t *testing.T) {
 	}
 }
 
-// A compiled pattern is a pointer like any other, nil or not: it has no
-// stratum, it orders against nothing and it equals nothing, itself included.
+// A compiled pattern is a pointer like any other, nil or not.
 func TestOrder_PatternIsNotAValue(t *testing.T) {
 	var none *regexp.Regexp
 	for name, pattern := range map[string]*regexp.Regexp{"nil": none, "compiled": regexp.MustCompile("abc")} {
@@ -1109,13 +1015,9 @@ func TestOrder_PatternIsNotAValue(t *testing.T) {
 	}
 }
 
-// TestGetInt64_UintptrOverflow tests uintptr overflow handling in GetInt64.
 func TestGetInt64_UintptrOverflow(t *testing.T) {
-	// On 64-bit systems, uintptr can hold values > MaxInt64
-	// We can't directly test this with a literal since it would overflow on 32-bit
-	// But we can test with a uint64 value that's converted to uintptr
+	// A uintptr holds such a value on a 64-bit host alone.
 	if uint64(^uintptr(0)) > uint64(math.MaxInt64) {
-		// 64-bit system - test uintptr overflow
 		largeUintptr := uintptr(uint64(math.MaxInt64) + 1)
 		got, ok := value.GetInt64(largeUintptr)
 		if ok {
@@ -1129,11 +1031,9 @@ func TestGetInt64_UintptrOverflow(t *testing.T) {
 	}
 }
 
-// TestGetInt64_UintOverflow tests uint overflow handling in GetInt64.
 func TestGetInt64_UintOverflow(t *testing.T) {
-	// On 64-bit systems, uint can hold values > MaxInt64
+	// A uint holds such a value on a 64-bit host alone.
 	if uint64(^uint(0)) > uint64(math.MaxInt64) {
-		// 64-bit system - test uint overflow
 		largeUint := uint(uint64(math.MaxInt64) + 1)
 		got, ok := value.GetInt64(largeUint)
 		if ok {
@@ -1147,7 +1047,6 @@ func TestGetInt64_UintOverflow(t *testing.T) {
 	}
 }
 
-// TestCompareInt64Float64_AdditionalEdgeCases tests more edge cases for int64/float64 comparison.
 func TestCompareInt64Float64_AdditionalEdgeCases(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1155,19 +1054,15 @@ func TestCompareInt64Float64_AdditionalEdgeCases(t *testing.T) {
 		f    float64
 		want int
 	}{
-		// Float is exactly a whole number at the boundary
 		{"MaxInt64 exact", math.MaxInt64, float64(math.MaxInt64), -1}, // float64(MaxInt64) rounds up to 2^63
-		{"MinInt64 exact", math.MinInt64, -float64(1 << 63), 0},       // -2^63 == MinInt64
+		{"MinInt64 exact", math.MinInt64, -float64(1 << 63), 0},
 
-		// Negative fractional floats
-		{"negative int vs negative fractional float", -43, -42.5, -1}, // -43 < -42.5
+		{"negative int vs negative fractional float", -43, -42.5, -1},
 		{"negative int equal truncated", -42, -42.0, 0},
 
-		// Float that truncates to int64 boundary
 		{"int less than float trunc", 42, 43.9, -1},
 		{"int greater than float trunc", 44, 43.9, 1},
 
-		// Very large negative float
 		{"MinInt64 vs very negative float", math.MinInt64, -float64(1<<63) * 2, 1},
 	}
 
@@ -1181,7 +1076,6 @@ func TestCompareInt64Float64_AdditionalEdgeCases(t *testing.T) {
 	}
 }
 
-// TestCompareUint64Float64_AdditionalEdgeCases tests more edge cases for uint64/float64 comparison.
 func TestCompareUint64Float64_AdditionalEdgeCases(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1189,19 +1083,15 @@ func TestCompareUint64Float64_AdditionalEdgeCases(t *testing.T) {
 		f    float64
 		want int
 	}{
-		// Float is exactly a whole number at the boundary
-		// Note: float64(MaxUint64) rounds UP past MaxUint64, so MaxUint64 < float64(MaxUint64)
+		// float64(MaxUint64) rounds up to 2^64.
 		{"MaxUint64 vs float representation", math.MaxUint64, float64(math.MaxUint64), -1},
 
-		// Float that truncates to boundary
-		{"uint equal to truncated fractional", 42, 42.9, -1}, // 42 < 42.9
+		{"uint equal to truncated fractional", 42, 42.9, -1},
 		{"uint greater than truncated fractional", 43, 42.9, 1},
 
-		// Very small fractional positive float
 		{"uint vs tiny positive float", 0, 0.1, -1},
 		{"uint vs zero", 0, 0.0, 0},
 
-		// Large fractional float
 		{"uint vs large fractional", 1000000, 1000000.5, -1},
 	}
 
@@ -1215,7 +1105,6 @@ func TestCompareUint64Float64_AdditionalEdgeCases(t *testing.T) {
 	}
 }
 
-// TestOrder_MixedFloatInt tests Order with mixed float/int comparisons.
 func TestOrder_MixedFloatInt(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -1223,33 +1112,27 @@ func TestOrder_MixedFloatInt(t *testing.T) {
 		right any
 		want  int
 	}{
-		// float64 vs int64
 		{"float vs int equal", float64(42.0), int64(42), 0},
 		{"float vs int greater", float64(43.0), int64(42), 1},
 		{"float vs int less", float64(41.0), int64(42), -1},
 		{"float with frac vs int", float64(42.5), int64(42), 1},
 
-		// int64 vs float64
 		{"int vs float equal", int64(42), float64(42.0), 0},
 		{"int vs float greater", int64(43), float64(42.0), 1},
 		{"int vs float less", int64(41), float64(42.0), -1},
 
-		// float64 vs uint64
 		{"float vs uint equal", float64(42.0), uint64(42), 0},
 		{"float vs uint greater", float64(43.0), uint64(42), 1},
 		{"float vs uint less", float64(41.0), uint64(42), -1},
 
-		// uint64 vs float64
 		{"uint vs float equal", uint64(42), float64(42.0), 0},
 		{"uint vs float greater", uint64(43), float64(42.0), 1},
 		{"uint vs float less", uint64(41), float64(42.0), -1},
 
-		// Large values around 2^53 (the critical precision boundary)
 		{"large uint vs float equal", uint64(9007199254740992), float64(9007199254740992), 0},
 		{"large uint > float (2^53+1 vs 2^53)", uint64(9007199254740993), float64(9007199254740992), 1},
 		{"large int > float (2^53+1 vs 2^53)", int64(9007199254740993), float64(9007199254740992), 1},
 
-		// Special float values
 		{"int vs +Inf", int64(0), math.Inf(1), -1},
 		{"int vs -Inf", int64(0), math.Inf(-1), 1},
 		{"int vs NaN", int64(0), math.NaN(), -1},
@@ -1271,12 +1154,6 @@ func TestOrder_MixedFloatInt(t *testing.T) {
 	}
 }
 
-// Property-based tests using testing/quick for numeric coercion
-// These verify that Order maintains the required properties across
-// randomly generated inputs.
-
-// TestOrder_Antisymmetry_Int64_Quick verifies that for all int64 pairs,
-// Order(a, b) == -Order(b, a).
 func TestOrder_Antisymmetry_Int64_Quick(t *testing.T) {
 	f := func(a, b int64) bool {
 		cmpAB, errAB := value.Order(a, b)
@@ -1291,8 +1168,6 @@ func TestOrder_Antisymmetry_Int64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Antisymmetry_Uint64_Quick verifies that for all uint64 pairs,
-// Order(a, b) == -Order(b, a).
 func TestOrder_Antisymmetry_Uint64_Quick(t *testing.T) {
 	f := func(a, b uint64) bool {
 		cmpAB, errAB := value.Order(a, b)
@@ -1307,8 +1182,6 @@ func TestOrder_Antisymmetry_Uint64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Antisymmetry_Float64_Quick verifies that for all float64 pairs,
-// Order(a, b) == -Order(b, a), including NaN handling.
 func TestOrder_Antisymmetry_Float64_Quick(t *testing.T) {
 	f := func(a, b float64) bool {
 		cmpAB, errAB := value.Order(a, b)
@@ -1323,8 +1196,6 @@ func TestOrder_Antisymmetry_Float64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Antisymmetry_MixedInt64Float64_Quick verifies antisymmetry
-// when comparing int64 and float64 values.
 func TestOrder_Antisymmetry_MixedInt64Float64_Quick(t *testing.T) {
 	f := func(i int64, f float64) bool {
 		cmpIF, errIF := value.Order(i, f)
@@ -1339,8 +1210,6 @@ func TestOrder_Antisymmetry_MixedInt64Float64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Antisymmetry_MixedUint64Float64_Quick verifies antisymmetry
-// when comparing uint64 and float64 values.
 func TestOrder_Antisymmetry_MixedUint64Float64_Quick(t *testing.T) {
 	f := func(u uint64, f float64) bool {
 		cmpUF, errUF := value.Order(u, f)
@@ -1355,8 +1224,6 @@ func TestOrder_Antisymmetry_MixedUint64Float64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Antisymmetry_MixedInt64Uint64_Quick verifies antisymmetry
-// when comparing int64 and uint64 values.
 func TestOrder_Antisymmetry_MixedInt64Uint64_Quick(t *testing.T) {
 	f := func(i int64, u uint64) bool {
 		cmpIU, errIU := value.Order(i, u)
@@ -1371,7 +1238,6 @@ func TestOrder_Antisymmetry_MixedInt64Uint64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Transitivity_Int64_Quick verifies transitivity: if a < b and b < c, then a < c.
 func TestOrder_Transitivity_Int64_Quick(t *testing.T) {
 	f := func(a, b, c int64) bool {
 		cmpAB, errAB := value.Order(a, b)
@@ -1380,19 +1246,15 @@ func TestOrder_Transitivity_Int64_Quick(t *testing.T) {
 		if errAB != nil || errBC != nil || errAC != nil {
 			return false
 		}
-		// If a < b and b < c, then a < c
 		if cmpAB < 0 && cmpBC < 0 {
 			return cmpAC < 0
 		}
-		// If a > b and b > c, then a > c
 		if cmpAB > 0 && cmpBC > 0 {
 			return cmpAC > 0
 		}
-		// If a == b, then cmp(a, c) == cmp(b, c)
 		if cmpAB == 0 {
 			return cmpAC == cmpBC
 		}
-		// If b == c, then cmp(a, b) == cmp(a, c)
 		if cmpBC == 0 {
 			return cmpAB == cmpAC
 		}
@@ -1403,8 +1265,6 @@ func TestOrder_Transitivity_Int64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Transitivity_Float64_Quick verifies transitivity for float64,
-// including special handling for NaN.
 func TestOrder_Transitivity_Float64_Quick(t *testing.T) {
 	f := func(a, b, c float64) bool {
 		cmpAB, errAB := value.Order(a, b)
@@ -1413,19 +1273,15 @@ func TestOrder_Transitivity_Float64_Quick(t *testing.T) {
 		if errAB != nil || errBC != nil || errAC != nil {
 			return false
 		}
-		// If a < b and b < c, then a < c
 		if cmpAB < 0 && cmpBC < 0 {
 			return cmpAC < 0
 		}
-		// If a > b and b > c, then a > c
 		if cmpAB > 0 && cmpBC > 0 {
 			return cmpAC > 0
 		}
-		// If a == b, then cmp(a, c) == cmp(b, c)
 		if cmpAB == 0 {
 			return cmpAC == cmpBC
 		}
-		// If b == c, then cmp(a, b) == cmp(a, c)
 		if cmpBC == 0 {
 			return cmpAB == cmpAC
 		}
@@ -1436,11 +1292,7 @@ func TestOrder_Transitivity_Float64_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Transitivity_MixedNumeric_Quick verifies transitivity across
-// mixed numeric types (int64, uint64, float64).
-// Order is transitive with a json.Number in the unsigned role: the lexical
-// 2^64-1 ranks below uint64(2^64-1)'s float neighbour exactly as the uint64
-// does, so A == B and B < C implies A < C. Through the float arm A == C.
+// The lexical 2^64-1 ranks below 2^64 exactly as the uint64 does.
 func TestOrder_JSONNumberIsTransitiveAgainstFloat(t *testing.T) {
 	a := json.Number("18446744073709551615")
 	b := uint64(math.MaxUint64)
@@ -1457,8 +1309,6 @@ func TestOrder_JSONNumberIsTransitiveAgainstFloat(t *testing.T) {
 }
 
 func TestOrder_Transitivity_MixedNumeric_Quick(t *testing.T) {
-	// A json.Number holding u takes the unsigned role too: it must order
-	// exactly as u does against every i and flt.
 	t.Run("json.Number in the unsigned role", func(t *testing.T) {
 		f := func(i int64, u uint64, flt float64) bool {
 			n := json.Number(strconv.FormatUint(u, 10))
@@ -1477,8 +1327,6 @@ func TestOrder_Transitivity_MixedNumeric_Quick(t *testing.T) {
 		}
 	})
 	f := func(i int64, u uint64, flt float64) bool {
-		// Test transitivity with i, u, flt in different roles
-		// If i < u and u < flt, then i < flt
 		cmpIU, errIU := value.Order(i, u)
 		cmpUF, errUF := value.Order(u, flt)
 		cmpIF, errIF := value.Order(i, flt)
@@ -1513,7 +1361,6 @@ func TestOrder_Transitivity_MixedNumeric_Quick(t *testing.T) {
 	}
 }
 
-// TestOrder_Reflexivity_Quick verifies that Order(x, x) == 0 for all values.
 func TestOrder_Reflexivity_Quick(t *testing.T) {
 	t.Run("int64", func(t *testing.T) {
 		f := func(x int64) bool {
@@ -1538,7 +1385,6 @@ func TestOrder_Reflexivity_Quick(t *testing.T) {
 	t.Run("float64", func(t *testing.T) {
 		f := func(x float64) bool {
 			cmp, err := value.Order(x, x)
-			// NaN == NaN in our ordering
 			return err == nil && cmp == 0
 		}
 		if err := quick.Check(f, nil); err != nil {
@@ -1557,13 +1403,9 @@ func TestOrder_Reflexivity_Quick(t *testing.T) {
 	})
 }
 
-// TestCompareInt64Float64_Quick tests CompareInt64Float64 properties.
 func TestCompareInt64Float64_Quick(t *testing.T) {
-	// Antisymmetry: CompareInt64Float64(i, f) == -CompareFloat64Int64(f, i)
-	// Note: We don't have CompareFloat64Int64, but we can verify through Order
 	f := func(i int64, flt float64) bool {
 		cmp1 := value.CompareInt64Float64(i, flt)
-		// Compare through Order which should be consistent
 		vo, err := value.Order(i, flt)
 		if err != nil {
 			return false
@@ -1575,11 +1417,9 @@ func TestCompareInt64Float64_Quick(t *testing.T) {
 	}
 }
 
-// TestCompareUint64Float64_Quick tests CompareUint64Float64 properties.
 func TestCompareUint64Float64_Quick(t *testing.T) {
 	f := func(u uint64, flt float64) bool {
 		cmp1 := value.CompareUint64Float64(u, flt)
-		// Compare through Order which should be consistent
 		vo, err := value.Order(u, flt)
 		if err != nil {
 			return false
@@ -1591,9 +1431,6 @@ func TestCompareUint64Float64_Quick(t *testing.T) {
 	}
 }
 
-// A time.Time is a struct, so it lands in no strata and every comparison over
-// it errors. A caller can hand the evaluator one directly; a validated
-// Timestamp property holds the canonical string instead.
 func TestTypeStrata_TimeIsInvalid(t *testing.T) {
 	ts := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	if got := value.TypeStrata(ts); got != value.InvalidStrata {
@@ -1624,9 +1461,7 @@ func TestOrder_TimeErrorsWhileItsStringFormDoesNot(t *testing.T) {
 	}
 }
 
-// GetString refuses a json.Number: it is a named type over string, so the
-// reflect fallback would read a number's digits as a string, and every
-// string-kinded check would accept a value Classify calls numeric.
+// A json.Number is a named type over string, which the reflect fallback would read as text.
 func TestGetString_RefusesAJSONNumber(t *testing.T) {
 	if s, ok := value.GetString(json.Number("4200")); ok {
 		t.Errorf("GetString(json.Number) = %q, true; want refused", s)
@@ -1637,9 +1472,6 @@ func TestGetString_RefusesAJSONNumber(t *testing.T) {
 	}
 }
 
-// An integer json.Number outside int64 and uint64 is compared exactly, so it
-// equals a float64 only when that float64 is the same integer, and a literal
-// spelled with an exponent is a float however long its digit run.
 func TestOrder_IntegerOutsideInt64ComparesExactly(t *testing.T) {
 	below := json.Number("-9223372036854775809")
 	cases := []struct {
@@ -1676,10 +1508,7 @@ func TestOrder_IntegerOutsideInt64ComparesExactly(t *testing.T) {
 	}
 }
 
-// A text whose digit run overflows before a byte that is no digit is no JSON
-// number literal, so it orders as no number does, though strconv reports
-// ErrRange for it before it reads that byte. A JSON integer literal is an
-// optional '-' and digits, so a leading '+' makes no number either.
+// strconv reports ErrRange for a long digit run before it reads a byte that is no digit.
 func TestOrder_AnOverflowingRunBeforeTextIsNoInteger(t *testing.T) {
 	t.Parallel()
 	for _, lit := range []string{"99999999999999999999x", "99999999999999999999 ", "-99999999999999999999e", "+99999999999999999999"} {

@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// handleDidOpen returns a handler for textDocument/didOpen notifications.
 func handleDidOpen(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DidOpenTextDocumentParams) error {
 		uri := params.TextDocument.URI
@@ -24,9 +23,6 @@ func handleDidOpen(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	})
 }
 
-// handleDidChange returns a handler for textDocument/didChange notifications.
-// Full-sync text extraction happens here at the protocol boundary — the workspace
-// receives plain text, not protocol types.
 func handleDidChange(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DidChangeTextDocumentParams) error {
 		uri := params.TextDocument.URI
@@ -45,7 +41,6 @@ func handleDidChange(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	})
 }
 
-// handleDidClose returns a handler for textDocument/didClose notifications.
 func handleDidClose(ws DocumentManager, _ *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DidCloseTextDocumentParams) error {
 		ws.CloseDocument(params.TextDocument.URI)
@@ -53,7 +48,6 @@ func handleDidClose(ws DocumentManager, _ *slog.Logger) jrpc2.Handler {
 	})
 }
 
-// handleDidChangeWatchedFiles returns a handler for workspace/didChangeWatchedFiles notifications.
 func handleDidChangeWatchedFiles(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DidChangeWatchedFilesParams) error {
 		for _, change := range params.Changes {

@@ -6,13 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 )
 
-// FuzzParseKey drives the parser with arbitrary input, asserting the two
-// properties that hold whatever comes in: a parse never panics, and whatever it
-// accepts re-renders to a string it accepts identically. The second is the
-// round-trip law from the side that matters — a key read out of a document and
-// written back must be the same key.
+// A parse never panics, and whatever it accepts renders to a string it accepts identically.
 func FuzzParseKey(f *testing.F) {
-	// Keys FormatKey produces, so the seeds start on the law's own domain.
 	for _, values := range [][]any{
 		{"ABC123"},
 		{"us", int64(12345)},
@@ -26,7 +21,7 @@ func FuzzParseKey(f *testing.F) {
 	} {
 		f.Add(graph.FormatKey(values...))
 	}
-	// Shapes the parser must reject rather than crash on.
+	// Shapes the parser must reject.
 	for _, s := range []string{
 		"", "[", "]", "null", "{}", `"x"`, "5",
 		`["a"] trailing`, `[["nested"]]`, `[{"o":1}]`,

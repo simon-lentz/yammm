@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// SymbolKind represents the kind of a symbol.
 type SymbolKind int
 
 const (
@@ -23,7 +22,6 @@ const (
 	SymbolInvariant
 )
 
-// String returns a string representation of the symbol kind.
 func (k SymbolKind) String() string {
 	switch k {
 	case SymbolSchema:
@@ -47,28 +45,25 @@ func (k SymbolKind) String() string {
 	}
 }
 
-// Symbol represents a declaration symbol in a schema.
 type Symbol struct {
 	Name       string
 	Kind       SymbolKind
 	SourceID   location.SourceID
-	Range      location.Span // Full declaration span
-	Selection  location.Span // Name-only span
-	ParentName string        // Owning schema/type name
-	Detail     string        // Signature-ish detail
-	Data       any           // The schema record: a handle such as schema.Type, or schema.Property
+	Range      location.Span // the whole declaration
+	Selection  location.Span // the name alone
+	ParentName string        // the owning schema or type
+	Detail     string
+	Data       any // the schema record: a handle such as schema.Type, or schema.Property
 }
 
-// ReferenceKind represents the kind of a reference.
 type ReferenceKind int
 
 const (
-	RefExtends  ReferenceKind = iota // "extends Foo"
-	RefTarget                        // relation target
-	RefDataType                      // property datatype
+	RefExtends  ReferenceKind = iota // extends Foo
+	RefTarget                        // a relation's target
+	RefDataType                      // a property's datatype
 )
 
-// String returns a human-readable name for the ReferenceKind.
 func (k ReferenceKind) String() string {
 	switch k {
 	case RefExtends:
@@ -82,26 +77,22 @@ func (k ReferenceKind) String() string {
 	}
 }
 
-// ReferenceSymbol represents a reference to a type or import.
 type ReferenceSymbol struct {
 	Kind       ReferenceKind
-	Span       location.Span // The reference location
-	TargetName string        // Type name being referenced
-	Qualifier  string        // Import alias (empty for local)
+	Span       location.Span
+	TargetName string
+	Qualifier  string // the import alias, "" for a local type
 }
 
-// SymbolIndex holds extracted symbols and references for a schema.
+// SymbolIndex holds the symbols and references of one schema.
 type SymbolIndex struct {
-	// Symbols sorted by span start position for binary search
-	Symbols []Symbol
-	// References sorted by span start position
+	// Symbols and References are sorted by start position.
+	Symbols    []Symbol
 	References []ReferenceSymbol
-	// nameIndex maps symbol name to matching symbols for O(1) lookup.
-	// Populated by BuildSymbolIndex; nil for manually constructed indices.
+	// nameIndex maps a name to its symbols. It is nil for an index built by hand.
 	nameIndex map[string][]*Symbol
 }
 
-// ExtractSymbols extracts all declaration symbols from a schema.
 func ExtractSymbols(s schema.Schema) []Symbol {
 	if s.IsZero() {
 		return nil
@@ -111,17 +102,15 @@ func ExtractSymbols(s schema.Schema) []Symbol {
 	schemaName := s.Name()
 	sourceID := s.SourceID()
 
-	// Add schema symbol
 	symbols = append(symbols, Symbol{
 		Name:      schemaName,
 		Kind:      SymbolSchema,
 		SourceID:  sourceID,
 		Range:     s.Span(),
-		Selection: s.Span(), // Use full span as selection for schema
+		Selection: s.Span(), // the schema has no span for its name alone
 		Detail:    fmt.Sprintf("schema %q", schemaName),
 	})
 
-	// Add imports
 	for imp := range s.Imports() {
 		symbols = append(symbols, Symbol{
 			Name:       imp.Alias(),
@@ -135,7 +124,6 @@ func ExtractSymbols(s schema.Schema) []Symbol {
 		})
 	}
 
-	// Add data types
 	for dt := range s.DataTypes() {
 		name := dt.Name()
 		symbols = append(symbols, Symbol{
@@ -150,22 +138,18 @@ func ExtractSymbols(s schema.Schema) []Symbol {
 		})
 	}
 
-	// Add types and their members
 	for t := range s.Types() {
 		symbols = append(symbols, extractTypeSymbols(t, schemaName, sourceID)...)
 	}
 
-	// Sort by span start for binary search
 	sortSymbolsByPosition(symbols)
 
 	return symbols
 }
 
-// extractTypeSymbols extracts symbols from a single type.
 func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.SourceID) []Symbol {
 	var symbols []Symbol
 
-	// Type symbol
 	detail := "type " + t.Name()
 	if t.IsAbstract() {
 		detail = "abstract " + detail
@@ -187,7 +171,6 @@ func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.Sour
 
 	typeName := t.Name()
 
-	// Properties (own only, not inherited)
 	for prop := range t.Properties() {
 		symbols = append(symbols, Symbol{
 			Name:       prop.Name(),
@@ -201,7 +184,6 @@ func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.Sour
 		})
 	}
 
-	// Associations
 	for rel := range t.Associations() {
 		symbols = append(symbols, Symbol{
 			Name:       rel.Name(),
@@ -215,7 +197,6 @@ func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.Sour
 		})
 	}
 
-	// Compositions
 	for rel := range t.Compositions() {
 		symbols = append(symbols, Symbol{
 			Name:       rel.Name(),
@@ -229,7 +210,6 @@ func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.Sour
 		})
 	}
 
-	// Invariants
 	for inv := range t.Invariants() {
 		symbols = append(symbols, Symbol{
 			Name:       inv.Name(),
@@ -246,7 +226,6 @@ func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.Sour
 	return symbols
 }
 
-// ExtractReferences extracts all type references from a schema.
 func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 	if s.IsZero() {
 		return nil
@@ -254,9 +233,8 @@ func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 
 	var refs []ReferenceSymbol
 
-	// Extract references from types
 	for t := range s.Types() {
-		// Extends references, one per spelling so each answers at its own position.
+		// One per spelling, so each answers at its own position.
 		for ref := range t.ExtendsClause() {
 			refs = append(refs, ReferenceSymbol{
 				Kind:       RefExtends,
@@ -266,7 +244,6 @@ func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 			})
 		}
 
-		// Property datatype references
 		for prop := range t.Properties() {
 			dtRef := prop.DataTypeRef()
 			if !dtRef.IsZero() {
@@ -279,7 +256,6 @@ func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 			}
 		}
 
-		// Relation target references
 		for rel := range t.Associations() {
 			target := rel.Target()
 			refs = append(refs, ReferenceSymbol{
@@ -288,7 +264,6 @@ func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 				TargetName: target.Name(),
 				Qualifier:  target.Qualifier(),
 			})
-			// Edge property datatype references
 			for prop := range rel.Properties() {
 				dtRef := prop.DataTypeRef()
 				if !dtRef.IsZero() {
@@ -312,17 +287,14 @@ func ExtractReferences(s schema.Schema) []ReferenceSymbol {
 		}
 	}
 
-	// Sort by span start for binary search
 	sortReferencesByPosition(refs)
 
 	return refs
 }
 
-// BuildSymbolIndex builds a complete symbol index for a schema.
 func BuildSymbolIndex(s schema.Schema) *SymbolIndex {
 	syms := ExtractSymbols(s)
 
-	// Build name index for O(1) lookup by name
 	nameIdx := make(map[string][]*Symbol, len(syms))
 	for i := range syms {
 		sym := &syms[i]
@@ -336,16 +308,12 @@ func BuildSymbolIndex(s schema.Schema) *SymbolIndex {
 	}
 }
 
-// FindByName finds a symbol by name and kind.
-// If the name index is populated (via BuildSymbolIndex), this is an O(1) map
-// lookup followed by a short linear scan over same-name symbols.
-// Falls back to a full linear scan for manually constructed indices.
+// FindByName returns the symbol of the given name and kind, or nil.
 func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
 	if idx == nil || len(idx.Symbols) == 0 {
 		return nil
 	}
 
-	// Fast path: use the name index when available
 	if idx.nameIndex != nil {
 		for _, sym := range idx.nameIndex[name] {
 			if sym.Kind == kind {
@@ -355,7 +323,6 @@ func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
 		return nil
 	}
 
-	// Fallback: linear scan for manually constructed indices
 	for i := range idx.Symbols {
 		sym := &idx.Symbols[i]
 		if sym.Name == name && sym.Kind == kind {
@@ -365,16 +332,7 @@ func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
 	return nil
 }
 
-// SymbolAtPosition finds the smallest symbol whose Range contains the given position.
-// It returns the most specific (innermost) symbol at that position--for example,
-// a property symbol rather than its containing type symbol.
-//
-// The algorithm uses linear search over all symbols, comparing by span containment.
-// This is acceptable for typical schema sizes (<1000 symbols). The symbols slice
-// is sorted by start position, but containment queries don't benefit from binary
-// search since we need the smallest containing span, not an exact match.
-//
-// Returns nil if no symbol contains the position or if idx is nil.
+// SymbolAtPosition returns the smallest symbol whose Range contains pos, or nil when none does.
 func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
 	if idx == nil || len(idx.Symbols) == 0 {
 		return nil
@@ -392,7 +350,6 @@ func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
 	return best
 }
 
-// ReferenceAtPosition finds the reference at the given position.
 func (idx *SymbolIndex) ReferenceAtPosition(pos location.Position) *ReferenceSymbol {
 	if idx == nil || len(idx.References) == 0 {
 		return nil
@@ -407,7 +364,6 @@ func (idx *SymbolIndex) ReferenceAtPosition(pos location.Position) *ReferenceSym
 	return nil
 }
 
-// FormatPropertyDetail formats a property for display.
 func FormatPropertyDetail(p schema.Property) string {
 	var detail string
 	if c := p.Constraint(); c != nil {
@@ -424,7 +380,6 @@ func FormatPropertyDetail(p schema.Property) string {
 	return detail
 }
 
-// formatRelationDetail formats a relation for display.
 func formatRelationDetail(r schema.Relation, arrow string) string {
 	mult := "one"
 	if r.IsMany() {
@@ -433,21 +388,18 @@ func formatRelationDetail(r schema.Relation, arrow string) string {
 	return fmt.Sprintf("%s %s (%s) %s", arrow, r.Name(), mult, r.Target().String())
 }
 
-// sortSymbolsByPosition sorts symbols by their start position.
 func sortSymbolsByPosition(symbols []Symbol) {
 	slices.SortFunc(symbols, func(a, b Symbol) int {
 		return positionCompare(a.Range.Start, b.Range.Start)
 	})
 }
 
-// sortReferencesByPosition sorts references by their start position.
 func sortReferencesByPosition(refs []ReferenceSymbol) {
 	slices.SortFunc(refs, func(a, b ReferenceSymbol) int {
 		return positionCompare(a.Span.Start, b.Span.Start)
 	})
 }
 
-// positionCompare compares two positions, returning -1, 0, or +1.
 func positionCompare(a, b location.Position) int {
 	return cmp.Or(
 		cmp.Compare(a.Line, b.Line),
@@ -455,15 +407,13 @@ func positionCompare(a, b location.Position) int {
 	)
 }
 
-// IsSmaller returns true if a is smaller (more specific) than b.
+// IsSmaller reports whether a covers fewer lines than b, or fewer columns when each is on one line.
 func IsSmaller(a, b location.Span) bool {
-	// Compare by line count first
 	aLines := a.End.Line - a.Start.Line
 	bLines := b.End.Line - b.Start.Line
 	if aLines != bLines {
 		return aLines < bLines
 	}
-	// Same line count, compare by column span
 	if a.Start.Line == a.End.Line && b.Start.Line == b.End.Line {
 		return (a.End.Column - a.Start.Column) < (b.End.Column - b.Start.Column)
 	}

@@ -10,10 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// TestCodeEmission_AllCodes verifies that every defined code can be used to
-// create a valid issue that survives a Collector round-trip — the one
-// property the registry guards in code_test.go cannot check. (Uniqueness and
-// specific-code existence are pinned there.)
+// Every registered code builds an issue that survives a Collector round trip.
 func TestCodeEmission_AllCodes(t *testing.T) {
 	t.Parallel()
 
@@ -39,8 +36,6 @@ func TestCodeEmission_AllCodes(t *testing.T) {
 	}
 }
 
-// TestCodeEmission_ResultFilterByCode pins that same-code issues accumulate
-// independently and remain distinguishable by code in the result.
 func TestCodeEmission_ResultFilterByCode(t *testing.T) {
 	t.Parallel()
 

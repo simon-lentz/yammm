@@ -21,75 +21,54 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 )
 
-// Config holds workspace configuration.
 type Config struct {
-	// ModuleRoot overrides the computed module root for import resolution.
-	// What it overrides, in order: the directory of the nearest ancestor
-	// holding a yammm.mod marker, then the file's own directory.
+	// ModuleRoot is the module root imports resolve against. When it is empty, the root is the directory of
+	// the nearest ancestor holding a yammm.mod marker, then the file's own directory.
 	ModuleRoot string
 
-	// DebounceDelay is the delay between a document change and the analysis
-	// it triggers. Zero or negative means DefaultDebounceDelay. Tests use a
-	// small value (e.g., 1ms) to make temporal behavior deterministic.
+	// DebounceDelay is the delay between a document change and its analysis. Zero or negative means
+	// [DefaultDebounceDelay].
 	DebounceDelay time.Duration
 }
 
-// NotifyFunc is a function that sends LSP notifications.
-// This type decouples notification sending from transport details.
+// NotifyFunc sends an LSP notification to the client.
 type NotifyFunc func(method string, params any)
 
-// Workspace manages the state of open documents and analysis results.
-//
-// Lock ordering: debounceMu must never be acquired while holding mu.
-// Methods that need both must release mu before acquiring debounceMu.
+// Workspace holds the open documents and their analyses. It is safe for concurrent use.
 type Workspace struct {
-	// mu protects: docs, snapshots, deps, mapper.
+	// mu guards docs, markdownDocs, snapshots, deps and mapper.
 	mu sync.RWMutex
 
 	logger *slog.Logger
 	config Config
 
-	// notifyFn sends LSP notifications. Set once via SetNotifier after the
-	// transport is available (RunStdio or test harness setup). Nil-safe:
-	// workspace operations tolerate a nil notifier (diagnostics are silently
-	// dropped). Protected by notifyMu for safe concurrent read access.
+	// notifyFn is nil until SetNotifier, and diagnostics are dropped while it is.
 	notifyMu sync.RWMutex
 	notifyFn NotifyFunc
 
-	// docs stores open .yammm document state (overlays, snapshots, line state).
 	docs docstate.Overlay
 
-	// markdownDocs stores open markdown document state keyed by URI.
 	markdownDocs map[string]*markdownDocument
 
-	// Latest analysis snapshots keyed by entry URI
+	// snapshots holds the latest analysis of each entry URI.
 	snapshots map[string]*analysis.Snapshot
 
-	// deps tracks forward and reverse import dependencies between entry files.
 	deps depGraph
 
-	// sched manages debounced analysis scheduling and background context.
-	// Has its own debounceMu lock (must never be acquired while holding mu).
 	sched *analysisScheduler
 
-	// mapper tracks the URIs each entry's analysis published under.
 	mapper uriMapper
 
-	// diagHash holds hash-based diagnostic deduplication state.
-	// Separate from mu because publishDiagnostics is called outside the
-	// workspace lock (to avoid deadlock on I/O).
 	diagHash diagHashState
 }
 
-// NewWorkspace creates a new workspace.
-// If logger is nil, slog.Default() is used.
+// NewWorkspace creates a workspace. A nil logger means [slog.Default].
 func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	// The server's Config.ApplyDefaults makes ModuleRoot absolute and resolves
-	// nothing; each analysis judges it. Clean it for direct construction in tests.
+	// Each analysis judges the root.
 	if cfg.ModuleRoot != "" {
 		cfg.ModuleRoot = filepath.Clean(cfg.ModuleRoot)
 	}
@@ -115,18 +94,15 @@ func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 	}
 }
 
-// SetNotifier sets the notification function used to push diagnostics
-// to the client. Called once after the transport is available. Nil-safe:
-// passing nil disables notifications (useful in tests).
+// SetNotifier sets the function that sends diagnostics to the client. nil drops them.
 func (w *Workspace) SetNotifier(fn NotifyFunc) {
 	w.notifyMu.Lock()
 	w.notifyFn = fn
 	w.notifyMu.Unlock()
 }
 
-// OpenDocument stores document state and triggers immediate analysis.
-// Routes to yammm or markdown handling based on URI extension.
-// Unsupported file types are silently ignored (debug logged).
+// OpenDocument opens a document and analyses it before it returns. It ignores a URI that names neither a
+// .yammm nor a markdown file.
 func (w *Workspace) OpenDocument(uri string, version int, text string) {
 	switch {
 	case lsputil.IsYammmURI(uri):
@@ -140,9 +116,7 @@ func (w *Workspace) OpenDocument(uri string, version int, text string) {
 	}
 }
 
-// ChangeDocument updates document text and schedules debounced analysis.
-// The text parameter is the full document content (full-sync mode).
-// Protocol-level content change extraction is handled at the server boundary.
+// ChangeDocument replaces a document's text and schedules its analysis. text is the whole document.
 func (w *Workspace) ChangeDocument(uri string, version int, text string) {
 	switch {
 	case lsputil.IsYammmURI(uri):
@@ -156,7 +130,7 @@ func (w *Workspace) ChangeDocument(uri string, version int, text string) {
 	}
 }
 
-// CloseDocument cleans up document state and clears diagnostics.
+// CloseDocument forgets a document and clears the diagnostics no other document's analysis published.
 func (w *Workspace) CloseDocument(uri string) {
 	switch {
 	case lsputil.IsYammmURI(uri):
@@ -168,9 +142,8 @@ func (w *Workspace) CloseDocument(uri string) {
 	}
 }
 
-// documentOpened opens a document under the URI the client sent. Each analysis
-// resolves it: a path the resolver refuses is still opened, so its analysis
-// reports the refusal.
+// documentOpened opens a document under the URI the client sent. A path the resolver refuses is still opened,
+// so its analysis reports the refusal.
 func (w *Workspace) documentOpened(uri string, version int, text string) {
 	if _, err := lsputil.URIToPath(uri); err != nil {
 		w.logger.Warn(
@@ -186,7 +159,6 @@ func (w *Workspace) documentOpened(uri string, version int, text string) {
 	w.docs.OpenDocument(uri, version, text)
 }
 
-// documentChanged handles a document content change.
 func (w *Workspace) documentChanged(uri string, version int, text string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -194,10 +166,8 @@ func (w *Workspace) documentChanged(uri string, version int, text string) {
 	w.docs.ChangeDocument(uri, version, text, w.logger)
 }
 
-// documentClosed handles a document being closed. Every open entry whose last
-// analysis may have read the document's text, or published under its URI, is
-// analysed again: the document no longer names its file, and the next open
-// document of that file, or the disk, is its text.
+// documentClosed closes a document and schedules every open entry whose last analysis may have read its text
+// or published under its URI. The file's text is now the next open document's of that file, or the disk's.
 func (w *Workspace) documentClosed(uri string) {
 	w.mu.Lock()
 	w.docs.RemoveDocument(uri)
@@ -232,7 +202,6 @@ func (w *Workspace) documentClosed(uri string) {
 	}
 }
 
-// reanalyzeOpenDocuments triggers re-analysis of all open documents.
 func (w *Workspace) reanalyzeOpenDocuments() {
 	w.mu.RLock()
 	uris := w.docs.AllOpenURIs()
@@ -243,12 +212,10 @@ func (w *Workspace) reanalyzeOpenDocuments() {
 	}
 }
 
-// scheduleAnalysis schedules a debounced analysis for the given document.
 func (w *Workspace) scheduleAnalysis(uri string) {
 	w.sched.schedule(uri, w.analyzeAndPublish)
 }
 
-// analyzeAndPublish analyzes a document and publishes diagnostics.
 func (w *Workspace) analyzeAndPublish(analyzeCtx context.Context, uri string) {
 	if run, ok := w.analyzeDocument(analyzeCtx, uri); ok {
 		w.publishDocumentAnalysis(uri, run)
@@ -262,8 +229,8 @@ type documentAnalysis struct {
 	err          error
 }
 
-// analyzeDocument analyzes the document's current text. It reports false when
-// the document is not open, its URI is invalid or analyzeCtx was cancelled.
+// analyzeDocument analyzes the document's current text. It reports false when the document is not open, its
+// URI is invalid or analyzeCtx was cancelled.
 func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (documentAnalysis, bool) {
 	w.mu.RLock()
 	doc, ok := w.docs.Open[uri]
@@ -275,18 +242,14 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	opened := w.docs.InOpenOrder()
 	w.mu.RUnlock()
 
-	// Every open document is resolved once, outside the lock, so a link
-	// retargeted since the document opened is analysed as the file it names now.
+	// Resolved outside the lock, since this reads the disk.
 	open, entry, resolveErr, ok := w.resolveOpen(opened, uri)
 	if !ok {
 		return documentAnalysis{}, false
 	}
 
-	// The root is found before the analyzer is called: the analyzer takes a
-	// root as an argument and never discovers one. A path that cannot be
-	// resolved, like a discovery failure, is a document diagnostic rather than a
-	// dropped analysis — the editor says what the CLI says, because
-	// moduleroot.Issue builds it for both.
+	// The analyzer never discovers a root. A path that does not resolve and a failed discovery are document
+	// diagnostics, as the command line reports them.
 	var snapshot *analysis.Snapshot
 	var err error
 	var moduleRoot, origin string
@@ -314,10 +277,9 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	return documentAnalysis{entryVersion: entryVersion, snapshot: snapshot, err: err}, true
 }
 
-// resolveOpen resolves each open document's URI by [location.ResolveSourcePath]
-// and returns them in open order, with the document at entryURI and its own
-// refusal. A document the resolver refuses has the zero identity. It reports
-// false when entryURI is no open document or no file URI.
+// resolveOpen resolves each open document's URI and returns them in open order, with the document at entryURI
+// and its own refusal. A refused document has the zero identity, and false means entryURI is no open document
+// or no file URI.
 func (w *Workspace) resolveOpen(opened []docstate.Opened, entryURI string) (open []analysis.Document, entry analysis.Document, entryErr error, ok bool) {
 	open = make([]analysis.Document, 0, len(opened))
 	for _, o := range opened {
@@ -342,8 +304,7 @@ func (w *Workspace) resolveOpen(opened []docstate.Opened, entryURI string) (open
 	return open, entry, entryErr, ok
 }
 
-// publishDocumentAnalysis stores and publishes run unless the document moved
-// past the version run read.
+// publishDocumentAnalysis stores and publishes run unless the document moved past the version run read.
 func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) {
 	snapshot, entryVersion := run.snapshot, run.entryVersion
 
@@ -389,13 +350,11 @@ func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) {
 	w.publishSnapshotDiagnostics(uri, snapshot)
 }
 
-// FileChanged handles a watched file change notification.
+// FileChanged schedules the analyses a change of the file at uri may affect: every open document for a
+// module-root marker, and otherwise the file's importers. A .yammm file's change also schedules each entry
+// whose last analysis produced no schema.
 func (w *Workspace) FileChanged(uri string, changeType protocol.UInteger) {
-	// A marker event moves the root for every document beneath it, and no
-	// document declares a dependency on it, so the reverse-dependency map
-	// below would find nothing. Handled before the source-identity conversion
-	// because a marker is not a source. Nothing is stored: this is a refresh,
-	// not a cache.
+	// A marker moves the root of every document beneath it, and no document imports one.
 	if path, err := lsputil.URIToPath(uri); err == nil && filepath.Base(path) == moduleroot.Marker {
 		w.reanalyzeOpenDocuments()
 		return
@@ -425,11 +384,8 @@ func (w *Workspace) FileChanged(uri string, changeType protocol.UInteger) {
 	}
 }
 
-// recordDeps records the imports of snapshot's schema as uri's dependencies.
-// An analysis that produced no schema knows no imports, so it keeps the
-// dependencies of the last one that did. [Workspace.FileChanged] analyses such
-// an entry again at any schema file's change, since it may depend on a file it
-// could not read or that did not exist.
+// recordDeps records the imports of snapshot's schema as uri's dependencies. An analysis that produced no
+// schema knows no imports, so it keeps those of the last one that did.
 func (w *Workspace) recordDeps(uri string, snapshot *analysis.Snapshot) {
 	if snapshot.Schema.IsZero() {
 		return
@@ -437,58 +393,41 @@ func (w *Workspace) recordDeps(uri string, snapshot *analysis.Snapshot) {
 	w.updateDeps(uri, snapshot.Imports)
 }
 
-// updateDeps updates the dependency tracking for an entry file.
 func (w *Workspace) updateDeps(entryURI string, imports []location.SourceID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.deps.updateDependencies(entryURI, imports, w.logger)
 }
 
-// cancelPendingAnalysis cancels any pending analysis for a URI.
 func (w *Workspace) cancelPendingAnalysis(uri string) {
 	w.sched.cancelPending(uri)
 }
 
-// Shutdown cancels all pending analysis operations.
-// Exported because Server.Close() calls this from the lsp package, and tests
-// that construct Workspace directly (without Server) need cleanup access.
-// Production code outside the workspace package should prefer Server.Close(),
-// which calls Shutdown() as step 1 of its ordered shutdown sequence.
+// Shutdown cancels every pending and running analysis, and waits at most three seconds for those that run. No
+// scheduled analysis starts after it.
 func (w *Workspace) Shutdown() {
 	w.sched.shutdown()
 }
 
-// FindModuleRoot finds the module root for a file path and its origin by the
-// loader's own ladder, moduleroot.Resolve: the configured root, then the
-// directory of the nearest ancestor holding a module-root marker, then the
-// file's own directory. The command line resolves the same root for the same
-// file, so one schema gets one root.
-//
-// An error means a marker exists and cannot be honoured. It is returned rather
-// than swallowed: falling through to the file's directory would be the silently
-// ignored marker that discovery exists to remove.
-//
-// No cache: the editor cannot see a marker being created or deleted, and a
-// cached miss would be the ignored marker again. A marker event re-analyzes
-// instead (see FileChanged). The marker walk is filesystem I/O and runs outside
-// the lock; callers must NOT hold w.mu.
+// FindModuleRoot returns the module root for a file path and the root's origin, as the loader finds them. An
+// error is moduleroot.Resolve's: a marker that cannot be honoured, or a path that cannot be searched. The
+// caller must not hold w.mu, since the search reads the disk.
 func (w *Workspace) FindModuleRoot(path string) (root, origin string, err error) {
 	w.mu.RLock()
 	configured := w.config.ModuleRoot
 	w.mu.RUnlock()
-	// Resolve's error is returned as the loader receives it, so moduleroot.Issue
-	// gives the editor the message the command line prints.
+	// moduleroot.Issue gives the editor the command line's message, from the loader's own error.
 	return moduleroot.Resolve(configured, path) //nolint:wrapcheck // the error is the loader's, unwrapped
 }
 
-// LatestSnapshot returns the latest snapshot for a URI.
+// LatestSnapshot returns the latest analysis of uri, or nil when there is none.
 func (w *Workspace) LatestSnapshot(uri string) *analysis.Snapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.snapshots[uri]
 }
 
-// GetDocumentSnapshot returns an immutable snapshot of the document for a URI.
+// GetDocumentSnapshot returns a copy of the .yammm document at uri, or nil if it is not open.
 func (w *Workspace) GetDocumentSnapshot(uri string) *docstate.Snapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()

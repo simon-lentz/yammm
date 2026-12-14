@@ -8,10 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// TestParse_ARunOfModifiersCostsItsLengthOnce holds recovery over a long run
-// of "abstract" or "part" to one diagnostic. Recovery asks at every word of the
-// run where the run ends, so a scan per question costs the square of the run's
-// length, which at this size outlasts the test's timeout.
+// Recovery asks at every word of the run where the run ends, so a scan per question costs the square of the
+// run's length, which at this size outlasts the test's timeout.
 func TestParse_ARunOfModifiersCostsItsLengthOnce(t *testing.T) {
 	t.Parallel()
 	const n = 100_000

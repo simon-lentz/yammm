@@ -17,11 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// modulePath is this module's path.
 const modulePath = "github.com/simon-lentz/yammm"
 
-// repoRoot is the repository root relative to this package's directory, where
-// go test runs the package's tests.
 const repoRoot = "../.."
 
 // fromRoot returns a slash-separated repository path relative to this package.
@@ -29,8 +26,7 @@ func fromRoot(rel string) string {
 	return filepath.Join(repoRoot, filepath.FromSlash(rel))
 }
 
-// trackedFiles returns the files of the tree at root that keep accepts,
-// slash-separated, relative to root and sorted, as [gittree.Files] reads them.
+// trackedFiles returns the files of the tree at root that keep accepts, as [gittree.Files] reads them.
 func trackedFiles(t *testing.T, root string, keep func(rel string) bool) []string {
 	t.Helper()
 	all, err := gittree.Files(root)
@@ -40,7 +36,6 @@ func trackedFiles(t *testing.T, root string, keep func(rel string) bool) []strin
 	return slices.DeleteFunc(all, func(rel string) bool { return !keep(rel) })
 }
 
-// tree is a throwaway directory a test fills and gives a git index of its own.
 type tree struct {
 	t   *testing.T
 	dir string
@@ -56,16 +51,13 @@ func (tr *tree) write(rel, content string) {
 	gittree.WriteFile(tr.t, tr.dir, rel, []byte(content), 0o600)
 }
 
-// index creates the tree's repository and adds every file to its index.
 func (tr *tree) index() {
 	tr.t.Helper()
 	gittree.Index(tr.t, tr.dir)
 }
 
-// git gives a commit hook GIT_INDEX_FILE, so the commit gate runs this package
-// under it, and a run from a terminal does not. A child run of this test binary
-// repeats every other test with the variable naming the index git reads at the
-// repository root.
+// git gives a commit hook GIT_INDEX_FILE, so the commit gate runs this package under it and a run from a
+// terminal does not.
 func TestPackage_PassesUnderACommitHooksIndexVariable(t *testing.T) {
 	t.Parallel()
 	if _, err := os.Lstat(fromRoot(".git")); errors.Is(err, fs.ErrNotExist) {
@@ -85,9 +77,8 @@ func TestPackage_PassesUnderACommitHooksIndexVariable(t *testing.T) {
 	}
 }
 
-// throwawayListers are the files that run git ls-files on a tree of their own,
-// or on one a caller names, and never on the repository as a test's input, each
-// with what it lists there.
+// throwawayListers are the files that run git ls-files on a tree of their own or of a caller's, and never on
+// the repository as a test's input, each with what it lists there.
 var throwawayListers = map[string]string{
 	"internal/gittree/gittree_test.go":    "a temporary directory's index",
 	"internal/mutants/tree.go":            "the checkout a run is given, and a worker's copy of it",
@@ -95,17 +86,15 @@ var throwawayListers = map[string]string{
 	"internal/scripttest/test_sh_test.go": "a fixture's untracked files",
 }
 
-// treeReader is the one file that lists a tree's tracked files, and
-// listerChecker is this file, which names the command it looks for.
+// treeReader is the one file that lists a tree's tracked files, and listerChecker is this file, which names
+// the command it looks for.
 const (
 	treeReader    = "internal/gittree/gittree.go"
 	listerChecker = "internal/wiringtest/tracked_tree_test.go"
 )
 
-// Only gittree.Files lists the repository's tracked set, and it calls
-// MarkTrackedFiles: go test's result cache cannot see git read the index, and
-// without the call the commit gate replays a pass after a file is added. A
-// second reader would judge "no tracked set" by a rule of its own.
+// go test's result cache cannot see git read the index, so a reader that does not call MarkTrackedFiles lets
+// the commit gate replay a pass after a file is added.
 func TestTrackedFileListers_ReadThroughGittree(t *testing.T) {
 	t.Parallel()
 	fset := token.NewFileSet()

@@ -64,9 +64,7 @@ func TestShapeFor_SkipsAbstract(t *testing.T) {
 	}
 }
 
-// TestShapeFor_ImportedPartThroughClosure pins the closure walk: a part
-// type declared by an imported schema gets a shape under the DECLARING
-// schema's label, so the composition phases can render it.
+// The part's label is under the declaring schema's name.
 func TestShapeFor_ImportedPartThroughClosure(t *testing.T) {
 	t.Parallel()
 	const entry = `schema "entry"
@@ -137,7 +135,6 @@ func TestShapeFor_Inheritance(t *testing.T) {
 		t.Fatalf("shapeFor: %v", err)
 	}
 
-	// Tracked is abstract — should not appear.
 	if _, ok := shape.types[typeID(t, s, "Tracked")]; ok {
 		t.Error("abstract type Tracked should not be in Types")
 	}

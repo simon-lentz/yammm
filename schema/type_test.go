@@ -13,8 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestType_Seal_PreventsMutation drives every post-seal mutation through one panic table:
-// a sealed Type must reject each setter.
 func TestType_Seal_PreventsMutation(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -48,7 +46,6 @@ func TestType_Seal_PreventsMutation(t *testing.T) {
 func TestType_SettersWorkBeforeSeal(t *testing.T) {
 	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
 
-	// These should not panic before sealing
 	schema.TestSetTypeProperties(typ, []schema.Property{})
 	schema.TestSetTypeAssociations(typ, []schema.Relation{})
 	schema.TestSetTypeCompositions(typ, []schema.Relation{})
@@ -60,8 +57,6 @@ func TestType_SettersWorkBeforeSeal(t *testing.T) {
 	schema.TestSetTypeAllCompositions(typ, []schema.Relation{})
 	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{})
 	schema.TestSetTypeSubTypes(typ, []schema.TypeID{})
-
-	// Verify no panic occurred by reaching this point
 }
 
 func TestNewType(t *testing.T) {
@@ -92,7 +87,7 @@ func TestType_SourceID(t *testing.T) {
 
 func TestType_SchemaName(t *testing.T) {
 	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-	assert.Empty(t, typ.SchemaName()) // Initially empty
+	assert.Empty(t, typ.SchemaName())
 
 	schema.TestSetTypeSchemaName(typ, "myschema")
 	assert.Equal(t, "myschema", typ.SchemaName())
@@ -586,10 +581,8 @@ func TestType_SubTypes(t *testing.T) {
 func TestType_IsSealed(t *testing.T) {
 	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
 
-	// New type should not be sealed
 	assert.False(t, schema.TestIsSealedType(typ), "new type should not be sealed")
 
-	// After sealing, IsSealed should return true
 	schema.TestSealType(typ)
 	assert.True(t, schema.TestIsSealedType(typ), "sealed type should report IsSealed() == true")
 }

@@ -2,71 +2,53 @@ package expr
 
 import "slices"
 
-// BuiltinResult states how a pipeline builtin types its result, relative to
-// its receiver. The static checker in the schema layer uses it to follow a
-// type through a pipeline; the evaluator does not consult it.
+// BuiltinResult states how a pipeline builtin types its result, relative to its receiver. The schema layer's
+// static checker reads it; the evaluator does not.
 type BuiltinResult uint8
 
 const (
-	// ResultNumber is a number the static checker does not know to be a float
-	// (Len, Count and Compare, which yield an integer, and Sum, which yields an
-	// integer or a float). The checker types each result by its subkind, as it
-	// types a receiver and an argument by theirs, so the stage after the call
-	// is judged: a number into a string builtin is refused at load.
+	// ResultNumber is a number the static checker does not know to be a float (Len, Count, Compare, Sum).
 	ResultNumber BuiltinResult = iota
-	// ResultReceiverNumber is a number, a float when the receiver is one (Abs,
-	// Floor, Ceil, Round).
+	// ResultReceiverNumber is a number, a float when the receiver is one (Abs, Floor, Ceil, Round).
 	ResultReceiverNumber
-	// ResultReceiver is a list of the receiver's elements: the receiver's type,
-	// and the empty list for a receiver that is always nil (Unique, Sort,
-	// Reverse).
+	// ResultReceiver is the receiver's type, and the empty list for a receiver that is always nil (Unique,
+	// Sort, Reverse).
 	ResultReceiver
-	// ResultFiltered is a list of the receiver's elements the body answers true
-	// for, so it is empty under a body that is always false (Filter).
+	// ResultFiltered is a list of the receiver's elements, empty under a body that is always false (Filter).
 	ResultFiltered
-	// ResultCompacted is a list of the receiver's elements that are not nil, so
-	// it is empty over elements that are always nil (Compact).
+	// ResultCompacted is a list of the receiver's elements, empty when they are always nil (Compact).
 	ResultCompacted
-	// ResultElement is one element of the receiver, and nil for a receiver that
-	// holds none (First, Last).
+	// ResultElement is one element of the receiver, and nil for a receiver that holds none (First, Last).
 	ResultElement
-	// ResultBodyList is a list whose element is the body's type, and the empty
-	// list for a receiver that holds none (Map).
+	// ResultBodyList is a list of the body's type, empty for a receiver that holds no element (Map).
 	ResultBodyList
 	// ResultBody is the body's type (With).
 	ResultBody
-	// ResultPresentBody is the body's type over a receiver that holds a value,
-	// and nil over an absent one, where the builtin runs no body (Then).
+	// ResultPresentBody is the body's type over a receiver that holds a value, and nil over an absent one
+	// (Then).
 	ResultPresentBody
-	// ResultFlattened is the receiver with one level of nesting removed; a
-	// list whose elements are not lists is unchanged, and one whose elements
-	// are always the empty list is empty (Flatten).
+	// ResultFlattened is the receiver with one level of nesting removed (Flatten). A list whose elements are
+	// not lists is unchanged.
 	ResultFlattened
 	// ResultList is a list of scalars (Split, Match).
 	ResultList
-	// ResultElementOrArg is one element of a list receiver when the call has no
-	// argument, and the receiver or the argument when it has one (Min, Max).
-	// The order ranks nil lowest, so Min with an argument is the lower-ranked
-	// of the two, and Max is either: the lower when the higher is absent.
+	// ResultElementOrArg is one element of a list receiver when the call has no argument, and the receiver or
+	// the argument when it has one (Min, Max). The order ranks nil lowest, so Min with an argument is the
+	// lower-ranked of the two, and Max is either.
 	ResultElementOrArg
-	// ResultReceiverOrArg is the receiver's type when the receiver holds a
-	// value and the first non-nil argument's when it is nil (Default,
-	// Coalesce). The static checker refuses two alternatives of disjoint kinds
-	// and types the result as the join of those the call can yield, so the
-	// stage after the call is typed by a value it predicted.
+	// ResultReceiverOrArg is the receiver's type when the receiver holds a value, and the first non-nil
+	// argument's when it is nil (Default, Coalesce). The static checker refuses alternatives of disjoint
+	// kinds and joins the rest.
 	ResultReceiverOrArg
-	// ResultReduced is the seed over a receiver that holds no element, and no
-	// claim otherwise (Reduce).
+	// ResultReduced is the seed over a receiver that holds no element, and no claim otherwise (Reduce).
 	ResultReduced
-	// ResultReceiverOrBody is the receiver's type when the receiver holds a
-	// value and the body's when it is nil (Lest), typed by the rule
-	// [ResultReceiverOrArg] states.
+	// ResultReceiverOrBody is the receiver's type when the receiver holds a value and the body's when it is
+	// nil (Lest). The static checker refuses and joins the two as it does for [ResultReceiverOrArg].
 	ResultReceiverOrBody
-	// ResultString is a string (Upper, Lower, Trim, TrimPrefix, TrimSuffix,
-	// Join, Replace, Substring, TypeOf).
+	// ResultString is a string (Upper, Lower, Trim, TrimPrefix, TrimSuffix, Join, Replace, Substring,
+	// TypeOf).
 	ResultString
-	// ResultBoolean is a boolean (All, Any, AllOrNone, Contains, StartsWith,
-	// EndsWith, IsNil).
+	// ResultBoolean is a boolean (All, Any, AllOrNone, Contains, StartsWith, EndsWith, IsNil).
 	ResultBoolean
 )
 
@@ -74,103 +56,78 @@ const (
 type ParamBinding uint8
 
 const (
-	// BindNone: the builtin binds no parameter. Lest evaluates its body in
-	// the caller's scope and so binds none although it takes a body.
+	// BindNone binds no parameter. Lest takes a body under it, and evaluates that body in the caller's scope.
 	BindNone ParamBinding = iota
-	// BindElement: the single parameter (or $0) is one element of the receiver.
+	// BindElement binds the single parameter (or $0) to one element of the receiver.
 	BindElement
-	// BindReceiver: the single parameter (or $0) is the receiver itself, nil
-	// when the receiver is nil (With).
+	// BindReceiver binds the single parameter (or $0) to the receiver, nil included (With).
 	BindReceiver
-	// BindPresentReceiver: the single parameter (or $0) is the receiver, which
-	// is never nil: the builtin runs no body on a nil receiver (Then).
+	// BindPresentReceiver binds the single parameter (or $0) to the receiver, which is never nil: the builtin
+	// runs no body on a nil receiver (Then).
 	BindPresentReceiver
-	// BindAccumulatorElement: the first parameter (or $0) is the accumulator,
-	// the second (or $1) is one element of the receiver.
+	// BindAccumulatorElement binds the first parameter (or $0) to the accumulator and the second (or $1) to
+	// one element of the receiver.
 	BindAccumulatorElement
 )
 
-// ReceiverKind states what a builtin accepts as its receiver. The evaluator
-// refuses the rest, so the static checker refuses it at load. A kind is as
-// narrow as the implementation: a string builtin takes a string, not any
-// scalar, because a number reaching it is an error. The three kinds that name
-// the total order are narrower than the evaluator, which ranks a list above
-// every scalar whatever the list holds.
+// ReceiverKind states what a builtin accepts as its receiver. The static checker refuses the rest at load.
+// The kinds that name the total order are narrower than the evaluator, which ranks a list above every scalar
+// whatever the list holds.
 type ReceiverKind uint8
 
 const (
-	// RecvAny: any value, nil included.
+	// RecvAny is any value, nil included.
 	RecvAny ReceiverKind = iota
-	// RecvList: a list. A scalar, an instance or an association key is refused.
+	// RecvList is a list.
 	RecvList
-	// RecvSeededList: a list, and nil or a list known to be empty only when
-	// the call has an argument, the seed: with none the builtin errors on a
-	// list of no element. Reduce alone takes it.
+	// RecvSeededList is a list. Nil and a list known to be empty need an argument, the seed: without one the
+	// builtin errors on them (Reduce).
 	RecvSeededList
-	// RecvOrdered: any value the total order ranks — a scalar, an association
-	// key, a list of such values. An instance is refused, and a list that holds
-	// one. Compare alone takes it.
+	// RecvOrdered is any value the total order ranks: a scalar, an association key, or a list of such values
+	// (Compare). An instance is refused at any depth.
 	RecvOrdered
-	// RecvOrderedList: a list of values the total order ranks. A scalar is
-	// refused, and a list that holds an instance at any depth, because the
-	// elements are ordered. Sort alone takes it.
+	// RecvOrderedList is a list of values the total order ranks (Sort). An instance is refused at any depth.
 	RecvOrderedList
-	// RecvString: a string. A number, a boolean, a list or an instance is
-	// refused.
+	// RecvString is a string.
 	RecvString
-	// RecvNumeric: a number. A string, a boolean, a list or an instance is
-	// refused.
+	// RecvNumeric is a number.
 	RecvNumeric
-	// RecvSized: a string, a list or a map (an instance among them); nil
-	// yields zero. A number or a boolean is refused.
+	// RecvSized is a string, a list or a map, an instance among them; nil yields zero.
 	RecvSized
-	// RecvListOrArg: a list of values the total order ranks when the call has
-	// no argument, when the builtin ranks the list's elements and errors on a
-	// list of no element, so nil and a list known to be empty are refused; a
-	// scalar when it has one, when the builtin ranks receiver against argument.
-	// An instance is refused either way, a list with an argument. What the call
-	// RESULTS in is [ResultElementOrArg]'s question, not this one's.
+	// RecvListOrArg is a list of values the total order ranks when the call has no argument, and a scalar
+	// when it has one (Min, Max). Without an argument, nil and a list known to be empty are refused.
 	RecvListOrArg
-	// RecvStringList: a list of strings. A list of numbers or instances is
-	// refused.
+	// RecvStringList is a list of strings.
 	RecvStringList
-	// RecvNumericList: a list of numbers. A list of strings or instances is
-	// refused.
+	// RecvNumericList is a list of numbers.
 	RecvNumericList
 )
 
-// ArgKind states what a builtin accepts at one argument position, what its
-// body yields ([BuiltinSpec.Body]), and what an operator accepts as an operand. As with [ReceiverKind], the evaluator refuses
-// every other value that is not nil where it reads the position, so the static
-// checker refuses one at load, whether or not an evaluation reads it. ArgOrdered
-// is the one kind the checker holds narrower than the evaluator, which ranks a
-// list above every scalar whatever the list holds.
+// ArgKind states what a builtin accepts at one argument position, what its body yields ([BuiltinSpec.Body]),
+// and what an operator accepts as an operand. The static checker refuses every other value that is not nil at
+// load. ArgOrdered is narrower than the evaluator, which ranks a list above every scalar whatever the list
+// holds.
 type ArgKind uint8
 
 const (
-	// ArgAny: any value, nil included (Contains, Default, Reduce's seed).
+	// ArgAny is any value, nil included (Contains, Default, Reduce's seed).
 	ArgAny ArgKind = iota
-	// ArgString: a string. A number, a boolean, a list or an instance is
-	// refused (TrimPrefix, Split, Join's separator, Replace's two).
+	// ArgString is a string (TrimPrefix, Split, Join's separator, Replace's two).
 	ArgString
-	// ArgNumber: an integer or a float (the arithmetic operators but `%`).
+	// ArgNumber is an integer or a float (the arithmetic operators but `%`).
 	ArgNumber
-	// ArgInteger: an integer. A number the checker knows to be a float is
-	// refused, whole or not (Substring's indices, an index, `%`).
+	// ArgInteger is an integer (Substring's indices, an index, `%`). A number the checker knows to be a float
+	// is refused, whole or not.
 	ArgInteger
-	// ArgBoolean: a boolean (`!`, `&&`, `||`, a conditional's condition, a
-	// predicate's body).
+	// ArgBoolean is a boolean (`!`, `&&`, `||`, a conditional's condition, a predicate's body).
 	ArgBoolean
-	// ArgPattern: a pattern literal, as written (Match). The right of `=~` and
-	// `!~` takes one by the checker's own rule, with its own message.
+	// ArgPattern is a pattern literal, as written (Match).
 	ArgPattern
-	// ArgOrdered: any value the total order ranks — a scalar, an association
-	// key, a list of such values, nil. An instance is refused, and a list that
-	// holds one (Compare, the ordering operators).
+	// ArgOrdered is any value the total order ranks: a scalar, an association key, nil, or a list of such
+	// values (Compare, the ordering operators). An instance is refused at any depth.
 	ArgOrdered
-	// ArgOrderedScalar: a value the total order ranks that is no list — a
-	// scalar, the key of an association to a type keyed on one property, nil
-	// (Min and Max with an argument, which rank a scalar against a scalar).
+	// ArgOrderedScalar is a value the total order ranks that is no list: a scalar, nil, or the key of an
+	// association to a type keyed on one property (Min and Max with an argument).
 	ArgOrderedScalar
 )
 
@@ -196,15 +153,9 @@ func (k ArgKind) String() string {
 	return "any value"
 }
 
-// BuiltinSpec describes one pipeline builtin as the language defines it. The
-// evaluator enforces the arity fields; the static checker uses all of them.
-// Both read this one table, so neither can drift from the other.
-//
-// Args states the kind at each argument position, one entry per position up
-// to MaxArgs; for an unbounded builtin the last entry repeats. It is empty
-// exactly when the builtin takes no argument. Body states the kind each
-// evaluation of the body yields: a boolean for a predicate, any value for
-// every other builtin that takes a body.
+// BuiltinSpec describes one pipeline builtin as the language defines it. Args has one entry per position up
+// to MaxArgs; for an unbounded builtin the last entry repeats. Body is the kind each evaluation of the body
+// yields.
 type BuiltinSpec struct {
 	Name       string
 	MinArgs    int
@@ -218,9 +169,8 @@ type BuiltinSpec struct {
 	Body       ArgKind
 }
 
-// ArgAt returns the kind the builtin accepts at 0-based argument position i:
-// the entry at i, or the last entry when the builtin's arguments repeat. It
-// reports false for a builtin that takes no argument.
+// ArgAt returns the kind the builtin accepts at 0-based argument position i, where the last entry repeats
+// past the end. It reports false for a negative i and for a builtin that takes no argument.
 func (s BuiltinSpec) ArgAt(i int) (ArgKind, bool) {
 	if len(s.Args) == 0 || i < 0 {
 		return ArgAny, false
@@ -240,8 +190,7 @@ func spec(name string, minArgs, maxArgs, maxParams int, acceptBody bool, recv Re
 	}
 }
 
-// predicate registers a builtin whose body is a predicate over each element
-// of its list receiver: every evaluation of the body yields a boolean.
+// predicate registers a builtin whose body yields a boolean for each element of its list receiver.
 func predicate(name string, result BuiltinResult) {
 	spec(name, 0, 0, 1, true, RecvList, result, BindElement)
 	s := builtinSpecs[name]
@@ -306,11 +255,9 @@ func init() {
 	spec("Coalesce", 1, -1, 0, false, RecvAny, ResultReceiverOrArg, BindNone, ArgAny)
 }
 
-// LookupBuiltin returns the spec for the builtin of exactly this name.
+// LookupBuiltin returns the spec for the builtin of exactly this name. The spec is the caller's own copy.
 func LookupBuiltin(name string) (BuiltinSpec, bool) {
 	s, ok := builtinSpecs[name]
-	// Args is the value type's only reference-typed field; unaliased, a caller
-	// writing through it cannot corrupt the catalogue.
 	s.Args = slices.Clone(s.Args)
 	return s, ok
 }

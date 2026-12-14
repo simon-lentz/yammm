@@ -8,14 +8,8 @@ import (
 
 const lineWidthThreshold = 100
 
-// displayWidth counts the display width of a line in terminal cells: a tab
-// counts as 4, an East Asian Wide or Fullwidth rune as 2, every other rune as 1.
-//
-// It is the single width function. The wrap threshold and the alignment columns
-// both measure through it, because they are measuring one quantity: how wide the
-// line is on screen. Identifiers are ASCII, but enum values and comments are not,
-// and a value counted in runes or bytes puts the columns somewhere the reader
-// does not see them.
+// displayWidth counts the display width of a line in terminal cells: a tab counts as 4, an East Asian Wide or
+// Fullwidth rune as 2, every other rune as 1.
 func displayWidth(line string) int {
 	w := 0
 	for _, r := range line {
@@ -31,9 +25,7 @@ func displayWidth(line string) int {
 	return w
 }
 
-// isWideRune reports whether r occupies two terminal cells. East Asian
-// Ambiguous is deliberately not wide: it is one cell in the locales this
-// formatter's output is read in.
+// isWideRune reports whether r occupies two terminal cells. East Asian Ambiguous counts as one.
 func isWideRune(r rune) bool {
 	switch width.LookupRune(r).Kind() {
 	case width.EastAsianWide, width.EastAsianFullwidth:
@@ -43,11 +35,8 @@ func isWideRune(r rune) bool {
 	}
 }
 
-// wrapLongLines lays out each Enum type and extends clause by its joined width
-// and wraps each long invariant at its top-level logical operators. It reads
-// which declaration a line begins from the line's record, never from its text,
-// so an expression line that spells a declaration is not one. A blank or
-// comment line passes through untouched, whatever its text looks like.
+// wrapLongLines lays out each Enum type and extends clause by its joined width and wraps each long invariant
+// at its top-level logical operators.
 func wrapLongLines(ls []line) []line {
 	result := make([]line, 0, len(ls))
 	for i := 0; i < len(ls); {
@@ -76,8 +65,8 @@ func wrapLongLines(ls []line) []line {
 	return result
 }
 
-// collapseDeclaration lays out the multiline Enum type or extends clause that
-// starts at ls[i] again, and returns the index after it.
+// collapseDeclaration lays out again the multiline Enum type or extends clause that starts at ls[i], and
+// returns the index after it.
 func collapseDeclaration(ls []line, i int) ([]line, int, bool) {
 	ln := ls[i]
 	switch {
@@ -91,9 +80,8 @@ func collapseDeclaration(ls []line, i int) ([]line, int, bool) {
 	return nil, i, false
 }
 
-// wrapLongLine lays out the line ls[i], past the threshold, by the rule of the
-// declaration it begins. An invariant whose expression goes on past its line
-// is laid out by its author and passes through.
+// wrapLongLine lays out the line ls[i], which is past the width. An invariant whose expression goes on past
+// its line is laid out by its author.
 func wrapLongLine(ls []line, i int) ([]line, bool) {
 	ln := ls[i]
 	m := ln.lex.member
@@ -109,10 +97,9 @@ func wrapLongLine(ls []line, i int) ([]line, bool) {
 	return nil, false
 }
 
-// continues reports whether the invariant that begins on ls[i] has tokens of
-// its expression on a later line: the next content line holds expression and
-// begins no declaration. Phase 1 writes each declaration on a line of its
-// own, so an expression line that begins none is this invariant's.
+// continues reports whether the invariant that begins on ls[i] has tokens of its expression on a later line.
+// Phase 1 writes each declaration on its own line, so an expression line that begins none is this
+// invariant's.
 func continues(ls []line, i int) bool {
 	for _, ln := range ls[i+1:] {
 		if ln.class == lineContent {
@@ -122,8 +109,7 @@ func continues(ls []line, i int) bool {
 	return false
 }
 
-// listLayout is a list phase 3 lays out: an Enum type's values or an extends
-// clause's parents.
+// listLayout is a list phase 3 lays out: an Enum type's values or an extends clause's parents.
 type listLayout struct {
 	indent string   // the declaration's indentation
 	open   string   // the first line: the declaration through "Enum[" or "extends"
@@ -132,10 +118,8 @@ type listLayout struct {
 	pad    string   // the white space after open and before close on one line
 }
 
-// lines returns the list on one line when that line fits the width, and
-// otherwise open, one item a line with a trailing comma, and close. The choice
-// reads the joined form alone, which every layout of the list gives again, so
-// laying out the output gives the output.
+// lines returns the list on one line when that line fits the width, and otherwise one item a line. Every
+// layout of a list has the same joined form, so laying out the output gives the output.
 func (l listLayout) lines() []line {
 	single := l.open + l.pad + strings.Join(l.items, ", ") + l.pad + l.close
 	if displayWidth(single) <= lineWidthThreshold {
@@ -149,20 +133,18 @@ func (l listLayout) lines() []line {
 	return append(out, contentLine(l.indent+l.close))
 }
 
-// enumList is the layout of an Enum type whose line starts with prefix, through
-// "Enum[", and whose closing "]" is followed by suffix: modifiers, annotations
-// and a comment.
+// enumList is the layout of an Enum type: prefix runs through "Enum[", and suffix is what follows the closing
+// "]".
 func enumList(indent, prefix string, values []string, suffix string) listLayout {
 	return listLayout{indent: indent, open: prefix, items: values, close: joinWords("]", suffix)}
 }
 
-// extendsList is the layout of a type head, header being its words through
-// "extends", whose body's "{" is followed by comment.
+// extendsList is the layout of a type head: header runs through "extends", and comment follows the body's
+// "{".
 func extendsList(indent, header string, types []string, comment string) listLayout {
 	return listLayout{indent: indent, open: indent + header, items: types, close: joinWords("{", comment), pad: " "}
 }
 
-// joinWords joins a and b with one space, or returns a when b is empty.
 func joinWords(a, b string) string {
 	if b == "" {
 		return a
@@ -170,8 +152,6 @@ func joinWords(a, b string) string {
 	return a + " " + b
 }
 
-// contentLines classifies the lines a wrapper emitted in place of one
-// declaration line.
 func contentLines(texts []string) []line {
 	out := make([]line, len(texts))
 	for i, t := range texts {
@@ -180,10 +160,8 @@ func contentLines(texts []string) []line {
 	return out
 }
 
-// extractEnumBracketContent splits the line of the Enum type its record places
-// into beforeBracket (through "Enum["), content (inside the brackets) and
-// afterBracket (after "]"). It reports false when the line does not hold the
-// whole type.
+// extractEnumBracketContent splits the line of an Enum type into beforeBracket (through "Enum["), content and
+// afterBracket (after "]"). It reports false when the line does not hold the whole type.
 func extractEnumBracketContent(ln line) (beforeBracket, content, afterBracket string, closeAt int, ok bool) {
 	bracketStart, ok := enumOpenEnd(ln)
 	if !ok {
@@ -203,12 +181,11 @@ func extractEnumBracketContent(ln line) (beforeBracket, content, afterBracket st
 			}
 		}
 	}
-	return "", "", "", 0, false // unbalanced — multiline
+	return "", "", "", 0, false
 }
 
-// splitEnumValues splits bracket content at the commas that are code. masked is
-// content with its literals blanked, so a comma inside a value is not a
-// separator; the values themselves are sliced from content.
+// splitEnumValues splits bracket content at the commas that are code. masked is content with its literals
+// blanked.
 func splitEnumValues(content, masked string) []string {
 	var values []string
 	start := 0
@@ -227,8 +204,7 @@ func splitEnumValues(content, masked string) []string {
 	return values
 }
 
-// enumOpenEnd returns the offset just past the "Enum[" of the Enum type the
-// line's record places, and whether the line holds it.
+// enumOpenEnd returns the offset just past the line's "Enum[", and whether the line holds it.
 func enumOpenEnd(ln line) (int, bool) {
 	at := ln.lex.enumAt
 	if at == noEnum || !strings.HasPrefix(ln.text[at:], "Enum[") {
@@ -237,8 +213,6 @@ func enumOpenEnd(ln line) (int, bool) {
 	return at + len("Enum["), true
 }
 
-// wrapEnum lays out a single-line Enum type, of a property, an edge property
-// or a data type, by its joined width: the values without a trailing comma.
 func wrapEnum(ln line) ([]line, bool) {
 	beforeBracket, content, afterBracket, closeAt, ok := extractEnumBracketContent(ln)
 	if !ok {
@@ -251,9 +225,8 @@ func wrapEnum(ln line) ([]line, bool) {
 	return enumList(extractIndent(ln.text), beforeBracket, values, trimBlanks(afterBracket)).lines(), true
 }
 
-// tryCollapseEnum lays out a multiline Enum type again by its joined width. A
-// construct holding a comment line is not a list of values: it keeps the lines
-// phase 1 wrote.
+// tryCollapseEnum lays out a multiline Enum type again by its joined width. One that holds a comment or a
+// blank line keeps its lines.
 func tryCollapseEnum(collectedLines []line) []line {
 	if len(collectedLines) < 2 {
 		return collectedLines
@@ -272,8 +245,7 @@ func tryCollapseEnum(collectedLines []line) []line {
 	}
 	prefix := firstLine[:openEnd]
 
-	// The values start on the opening line, after "Enum[", when one shares it,
-	// then run through the value lines; the closing line carries the suffix.
+	// A value can share the opening line.
 	var values []string
 	first := collectedLines[0]
 	if trimBlanks(first.text[openEnd:first.codeEnd()]) != "" {
@@ -286,8 +258,6 @@ func tryCollapseEnum(collectedLines []line) []line {
 		values = append(values, splitEnumValues(vln.text[:vln.codeEnd()], vln.maskedSub(0, vln.codeEnd()))...)
 	}
 
-	// Parse closing line: may have "]" followed by modifier/comment. The
-	// bracket is the one in the code — a "]" inside a value is data.
 	lastLn := collectedLines[len(collectedLines)-1]
 	trimmedLast := trimBlanks(lastLine)
 	closeAt := closingBracketIndex(lastLn)
@@ -304,10 +274,8 @@ func tryCollapseEnum(collectedLines []line) []line {
 	return enumList(indent, prefix, values, suffix).lines()
 }
 
-// foldsLosslessly reports whether a multiline construct can be joined onto one
-// line without moving a comment: every line is code, and only the closing line
-// carries a trailing comment, which the joined line keeps at its end. Folding a
-// comment from any earlier line would put it in front of everything after it.
+// foldsLosslessly reports whether a multiline construct can be joined onto one line without moving a comment:
+// every line is code, and only the closing line carries a trailing comment.
 func foldsLosslessly(ls []line) bool {
 	for i, ln := range ls {
 		if ln.class != lineContent {
@@ -320,12 +288,10 @@ func foldsLosslessly(ls []line) bool {
 	return true
 }
 
-// closingBracketIndex returns the offset of the first "]" in the line's code.
 func closingBracketIndex(ln line) int {
 	return strings.IndexByte(ln.mask(), ']')
 }
 
-// cutAt splits text at i, reporting whether i is a position in it.
 func cutAt(text string, i int) (before, after string, ok bool) {
 	if i < 0 || i >= len(text) {
 		return "", "", false
@@ -333,10 +299,8 @@ func cutAt(text string, i int) (before, after string, ok bool) {
 	return text[:i], text[i+1:], true
 }
 
-// extractExtendsInfo parses a single-line extends declaration into components.
-// Returns indent, header ("type Name extends"), types list, the trailing
-// comment (empty when there is none), and ok. It reads the line's code: a
-// comment that ends in "{" is not the body's brace.
+// extractExtendsInfo splits the line of an extends clause into its indentation, header ("type Name extends"),
+// parents and trailing comment.
 func extractExtendsInfo(ln line) (indent, header string, types []string, comment string, ok bool) {
 	indent = extractIndent(ln.text)
 	if ln.hasComment() {
@@ -355,7 +319,6 @@ func extractExtendsInfo(ln line) (indent, header string, types []string, comment
 	return indent, header, types, comment, true
 }
 
-// splitParents appends the parent names of an extends list's text to types.
 func splitParents(list string, types []string) []string {
 	for t := range strings.SplitSeq(list, ",") {
 		if t = trimBlanks(t); t != "" {
@@ -365,7 +328,6 @@ func splitParents(list string, types []string) []string {
 	return types
 }
 
-// wrapExtends lays out a single-line extends clause by its joined width.
 func wrapExtends(ln line) ([]line, bool) {
 	indent, header, types, comment, ok := extractExtendsInfo(ln)
 	if !ok {
@@ -374,23 +336,16 @@ func wrapExtends(ln line) ([]line, bool) {
 	return extendsList(indent, header, types, comment).lines(), true
 }
 
-// collapseMultilineExtends collects a multiline extends clause and lays it out
-// again by its joined width.
 func collapseMultilineExtends(ls []line, startIdx int) ([]line, int) {
 	first := ls[startIdx]
 	indent := extractIndent(first.text)
-	// Read the header from the code: a trailing comment on an extends line is
-	// not part of the parent list, and treating it as one folds both away.
 	code := first.mask()[:first.codeEnd()]
 	after := first.lex.extendsAt + len("extends")
 	header := trimBlanks(code[:after])
-	// A parent's name spans lines only at its dot, so the list is the lines'
-	// code joined with nothing between, split at its commas.
+	// A parent's name spans lines only at its dot, so the lines' code is joined with nothing between.
 	var list strings.Builder
 	list.WriteString(trimBlanks(code[after:]))
 
-	// Collect lines until one's code ends in "{". A comment or blank line in
-	// the list is not a type name, and neither is a trailing comment.
 	i := startIdx + 1
 	braceFound := false
 	for i < len(ls) {
@@ -411,7 +366,6 @@ func collapseMultilineExtends(ls []line, startIdx int) ([]line, int) {
 	construct := ls[startIdx:i]
 	types := splitParents(list.String(), nil)
 	if !braceFound || len(types) == 0 {
-		// Can't parse, pass through
 		return construct, i
 	}
 	if !foldsLosslessly(construct) {
@@ -424,8 +378,6 @@ func collapseMultilineExtends(ls []line, startIdx int) ([]line, int) {
 	return extendsList(indent, header, types, comment).lines(), i
 }
 
-// tryWrapInvariant wraps a long single-line invariant at its top-level
-// logical operators. Its record says where the message ends.
 func tryWrapInvariant(ln line) ([]string, bool) {
 	msgEnd := ln.lex.member.messageEnd
 	if msgEnd == 0 {
@@ -435,30 +387,25 @@ func tryWrapInvariant(ln line) ([]string, bool) {
 	exprStart := ln.skipSpace(msgEnd)
 	expr := strings.TrimRight(ln.text[exprStart:], " \t")
 	if expr == "" {
-		return nil, false // no expression — not wrappable
+		return nil, false
 	}
 
-	// The operators must be found in the expression's CODE: a && inside a
-	// trailing comment is prose, and breaking there destroys the comment.
 	ops := findTopLevelLogicalOps(expr, ln.maskedSub(exprStart, exprStart+len(expr)))
 	if len(ops) == 0 {
-		return nil, false // no operators -> leave as-is
+		return nil, false
 	}
 
 	return wrapInvariantAtOps(indent, ln.text[:msgEnd], expr, ops), true
 }
 
-// logicalOp records a top-level logical operator's position in an expression.
 type logicalOp struct {
-	offset int    // byte offset in expression
+	offset int
 	length int    // length of operator ("&&" = 2, "||" = 2)
 	op     string // "&&" or "||"
 }
 
-// findTopLevelLogicalOps finds the offsets of top-level && and || in expr.
-// masked is expr with its literals and any comment blanked, so an operator
-// inside either is not an operator; depth is counted on the mask for the same
-// reason.
+// findTopLevelLogicalOps finds the offsets of top-level && and || in expr. masked is expr with its literals
+// and any comment blanked.
 func findTopLevelLogicalOps(expr, masked string) []logicalOp {
 	var ops []logicalOp
 	parenDepth, braceDepth, bracketDepth := 0, 0, 0
@@ -495,11 +442,9 @@ func findTopLevelLogicalOps(expr, masked string) []logicalOp {
 	return ops
 }
 
-// wrapInvariantAtOps splits an invariant expression at operator positions.
-// The operator stays at the END of the line (break AFTER operator).
+// wrapInvariantAtOps splits an invariant expression after each operator.
 func wrapInvariantAtOps(indent, prefix, expr string, ops []logicalOp) []string {
 	var out []string
-	// First line: just the prefix (! "message")
 	out = append(out, prefix)
 
 	deeperIndent := indent + "\t"
@@ -512,7 +457,6 @@ func wrapInvariantAtOps(indent, prefix, expr string, ops []logicalOp) []string {
 		prevEnd = segEnd
 	}
 
-	// Emit the remainder after the last operator
 	if prevEnd < len(expr) {
 		remainder := trimBlanks(expr[prevEnd:])
 		if remainder != "" {
@@ -523,15 +467,13 @@ func wrapInvariantAtOps(indent, prefix, expr string, ops []logicalOp) []string {
 	return out
 }
 
-// extractIndent returns the leading whitespace of a line.
 func extractIndent(line string) string {
 	trimmed := strings.TrimLeft(line, "\t ")
 	return line[:len(line)-len(trimmed)]
 }
 
-// collectMultilineConstruct gathers lines starting at startIdx until bracket depth
-// returns to 0. Only content lines move the depth. Returns the collected lines
-// and the next index to process.
+// collectMultilineConstruct gathers the lines from startIdx until bracket depth returns to zero, and returns
+// the index after them. Only content lines move the depth.
 func collectMultilineConstruct(ls []line, startIdx int) ([]line, int) {
 	depth := 0
 	i := startIdx

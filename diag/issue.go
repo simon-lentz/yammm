@@ -6,120 +6,73 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Issue represents a single diagnostic issue.
-//
-// Issue is immutable after construction. All fields are unexported to preserve
-// immutability; use accessor methods to read values. Construct Issues using
-// [NewIssue] and [IssueBuilder].
-//
-// Direct struct literal construction bypasses validity checks and will cause
-// panics when the issue is collected via [Collector.Collect].
+// Issue is one diagnostic. It is immutable, and [NewIssue] and [FromIssue] are the ways to build one: a
+// [Collector] panics on a zero Issue.
 type Issue struct {
-	span       location.Span // source location; check HasSpan() or span.IsZero()
-	sourceName string        // instance provenance label (e.g., "data.json")
-	path       string        // instance path (e.g., "$.Car[0].regNbr")
-	severity   Severity      // issue severity level
-	code       Code          // stable programmatic identifier
-	message    string        // human-readable description
-	hint       string        // optional resolution suggestion
-	related    []RelatedInfo // additional locations (e.g., "previous definition here")
-	details    []Detail      // additional key-value context
+	span       location.Span
+	sourceName string
+	path       string
+	severity   Severity
+	code       Code
+	message    string
+	hint       string
+	related    []RelatedInfo
+	details    []Detail
 
-	// cause is the Go error behind a cancellation, which [ResultError.Unwrap]
-	// yields.
+	// The Go error behind a cancellation, or nil.
 	cause error
 }
 
-// Severity returns the issue's severity level.
 func (i Issue) Severity() Severity {
 	return i.severity
 }
 
-// Code returns the issue's stable programmatic identifier.
 func (i Issue) Code() Code {
 	return i.code
 }
 
-// Message returns the human-readable description.
-//
-// A message can name a path or a line, but [Issue.Span], [Issue.SourceName]
-// and [Issue.Path] carry the issue's own location as data.
 func (i Issue) Message() string {
 	return i.message
 }
 
-// Span returns the source location span.
-//
-// Use [Issue.HasSpan] to check if the span is present, or check span.IsZero().
+// Span returns the issue's place in a schema source, which is zero when it has none ([Issue.HasSpan]).
 func (i Issue) Span() location.Span {
 	return i.span
 }
 
-// SourceName returns the instance provenance label.
-//
-// This is typically the filename or identifier of the instance data source
-// (e.g., "data.json", "inline:test").
+// SourceName returns the label of the instance data source, such as "data.json", empty when there is none.
 func (i Issue) SourceName() string {
 	return i.sourceName
 }
 
-// Path returns the instance path, as the validator was given or built it.
-//
-// This is a JSONPath-like path identifying the location within instance data
-// (e.g., "$.Car[0].regNbr").
+// Path returns the issue's place in instance data, such as "$.Car[0].regNbr", empty when there is none.
 func (i Issue) Path() string {
 	return i.path
 }
 
-// Hint returns the optional resolution suggestion.
 func (i Issue) Hint() string {
 	return i.hint
 }
 
-// HasSpan reports whether the issue has a non-zero span.
-//
-// Use this instead of manually checking Span().IsZero() for clarity.
 func (i Issue) HasSpan() bool {
 	return !i.span.IsZero()
 }
 
-// IsZero reports whether the issue is a zero value.
-//
-// A zero-value issue has no code, no message, and no provenance.
+// IsZero reports whether the issue has no code, message, span, source name and path.
 func (i Issue) IsZero() bool {
 	return i.code.IsZero() && i.message == "" && i.span.IsZero() &&
 		i.sourceName == "" && i.path == ""
 }
 
-// IsValid reports whether the issue has the minimum required fields set.
-//
-// An issue is valid if it has:
-//   - A valid code (not zero)
-//   - A non-empty message
-//   - A valid severity, Fatal through Hint (not the zero Severity or an
-//     undefined value like Severity(255))
-//
-// [IssueBuilder.Build], [FromIssue] and every [Collector] method that takes an
-// issue directly — [Collector.Collect], [Collector.CollectAll],
-// [Collector.MergeFunc], [Collector.MergeRetag] — call it, so an issue from the
-// builder is valid and a caller need not check. [Collector.Merge] does not: a
-// [Result] holds only issues already validated. The severity check catches an
-// issue constructed directly rather than through the builder.
+// IsValid reports whether the issue has a code, a message and a severity from Fatal to Hint, as every issue
+// an [IssueBuilder] builds has.
 func (i Issue) IsValid() bool {
 	return !i.code.IsZero() &&
 		i.message != "" &&
 		i.severity >= Fatal && i.severity <= Hint
 }
 
-// Related returns a copy of the related location information.
-//
-// Returns nil if no related info is present. The returned slice is a defensive
-// copy; modifications do not affect the original issue.
-//
-// Ordering contract: When related locations represent an ordered sequence
-// (e.g., import cycles, call chains), slice order is significant: index 0
-// is the first step, index N-1 is the last. For unordered collections,
-// order is arbitrary but stable.
+// Related returns a copy of the related locations, or nil when there are none.
 func (i Issue) Related() []RelatedInfo {
 	if len(i.related) == 0 {
 		return nil
@@ -129,10 +82,7 @@ func (i Issue) Related() []RelatedInfo {
 	return cp
 }
 
-// Details returns a copy of the detail key-value pairs.
-//
-// Returns nil if no details are present. The returned slice is a defensive
-// copy; modifications do not affect the original issue.
+// Details returns a copy of the details, or nil when there are none.
 func (i Issue) Details() []Detail {
 	if len(i.details) == 0 {
 		return nil
@@ -142,35 +92,9 @@ func (i Issue) Details() []Detail {
 	return cp
 }
 
-// LogValue implements [slog.LogValuer] for structured logging.
-//
-// Returns a GroupValue with the following attributes:
-//
-//   - "severity" (string): one of "fatal", "error", "warning", "info",
-//     "hint" — matches [Severity.String] and is part of the wire-format
-//     stability guarantee; the zero Issue's is "unknown". Always emitted.
-//   - "message" (string): the human-readable description. Always emitted.
-//   - "code" (string): the stable [Code] identifier. Omitted when
-//     [Code.IsZero] is true.
-//   - "source_name" (string): the document the issue came from. Omitted when
-//     empty.
-//   - "path" (string): the instance path. Omitted when empty.
-//   - "location" (group): {source, line, column} derived from the issue's
-//     span. Omitted when [Issue.HasSpan] is false.
-//   - "hint" (string): the optional remediation hint. Omitted when empty.
-//   - "details" (group): the issue's [Detail] key-value pairs emitted as
-//     sub-attributes. Omitted when no details are present.
-//
-// Issue is passed through slog infrastructure as-is:
-//
-//	logger.LogAttrs(ctx, slog.LevelError, "validation failed",
-//	    slog.Any("issue", issue))
-//
-// For the issues-slice shape surfaced by [ResultError.LogValue],
-// each entry is materialized via [issueLogMap] (not [Issue.LogValue]) so that
-// [slog.JSONHandler] and other encoding/json-based handlers render a
-// JSON array of objects; slog does not recurse through [slog.LogValuer]
-// within slice elements.
+// LogValue implements [slog.LogValuer]. The group always holds the strings "severity" and "message". It holds
+// "code", "source_name", "path", "hint", "location" (a group of source, line and column) and "details" (a
+// group of the [Detail] pairs) when the issue has them.
 func (i Issue) LogValue() slog.Value {
 	attrs := make([]slog.Attr, 0, 7)
 	attrs = append(
@@ -208,16 +132,8 @@ func (i Issue) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
-// issueLogMap is the map-shaped sibling of [Issue.LogValue].
-//
-// The two produce the same structural shape; the map form is used by
-// [ResultError.LogValue] to populate the "issues" slice because
-// slog handlers do not recurse through [slog.LogValuer] within slice
-// elements — passing []slog.Value would make handlers that route
-// through encoding/json (notably [slog.JSONHandler]) emit empty objects
-// since slog.Value has no json.Marshaler. A []map[string]any renders
-// correctly under those handlers while preserving the per-issue shape
-// the LogValue Godoc documents.
+// issueLogMap returns [Issue.LogValue]'s shape as a map. A slog handler does not resolve a [slog.LogValuer]
+// inside a slice, and [slog.JSONHandler] writes a slog.Value there as an empty object.
 func issueLogMap(i Issue) map[string]any {
 	m := map[string]any{
 		"severity": i.severity.String(),

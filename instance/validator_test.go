@@ -17,13 +17,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// mustLoad loads a schema from YAMMM DSL source, failing the test on error.
 func mustLoad(t *testing.T, source string) schema.Schema {
 	t.Helper()
 	return mustLoadString(t, source, "test.yammm")
 }
 
-// mustLoadString loads a schema from YAMMM DSL source, failing the test on error.
 func mustLoadString(t *testing.T, source, name string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), source, name)
@@ -58,7 +56,6 @@ type Person {
 	assert.Equal(t, "Person", valid.TypeName())
 	assert.Equal(t, `["1"]`, valid.PrimaryKey().String())
 
-	// Check property access
 	nameVal, ok := valid.Property("name")
 	require.True(t, ok)
 	name, ok := nameVal.AsString()
@@ -155,7 +152,6 @@ type Person {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// Missing "name"
 		},
 	}
 
@@ -182,7 +178,6 @@ type Person {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// Missing "nickname" is OK
 		},
 	}
 
@@ -206,7 +201,7 @@ type Person {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":  "1",
-			"age": "not an integer", // Wrong type
+			"age": "not an integer",
 		},
 	}
 
@@ -227,12 +222,12 @@ type Person {
 }
 `)
 
-	validator := instance.NewValidator(s) // Default: don't allow unknown fields
+	validator := instance.NewValidator(s)
 
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":      "1",
-			"unknown": "value", // Unknown field
+			"unknown": "value",
 		},
 	}
 
@@ -281,14 +276,12 @@ type Person {
 
 	raws := []instance.RawInstance{
 		{Properties: map[string]any{"id": "1", "name": "Alice"}},
-		{Properties: map[string]any{"id": "2"}}, // Missing name
+		{Properties: map[string]any{"id": "2"}},
 		{Properties: map[string]any{"id": "3", "name": "Charlie"}},
 	}
 
 	valid, err := validator.Validate(t.Context(), "Person", raws)
 
-	// The partial: one entry per raw beside the error, the zero instance where
-	// the row was refused, and the error holds that row's refusal alone.
 	require.Len(t, valid, 3)
 	assert.False(t, valid[0].IsZero())
 	assert.True(t, valid[1].IsZero())
@@ -312,7 +305,7 @@ type Person {
 	validator := instance.NewValidator(s)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel() // Cancel immediately
+	cancel()
 
 	raw := instance.RawInstance{
 		Properties: map[string]any{"id": "1"},
@@ -323,7 +316,6 @@ type Person {
 	})
 
 	require.True(t, result.HasFatal())
-	// Verify context cancellation diagnostic code
 	issues := slices.Collect(result.Issues())
 	require.Len(t, issues, 1)
 	assert.Equal(t, diag.E_CONTEXT_CANCELLED, issues[0].Code())
@@ -351,15 +343,12 @@ type Person {
 	require.NoError(t, err)
 	require.False(t, valid.IsZero())
 
-	// Get the name before mutation
 	nameVal, ok := valid.Property("name")
 	require.True(t, ok)
 	nameBefore, _ := nameVal.AsString()
 
-	// Mutate the original raw instance
 	raw.Properties["name"] = "Bob"
 
-	// The ValidInstance should not be affected
 	nameVal, ok = valid.Property("name")
 	require.True(t, ok)
 	nameAfter, _ := nameVal.AsString()
@@ -459,7 +448,6 @@ type Person {
 }
 
 func TestValidator_ValidateOne_InvariantPass(t *testing.T) {
-	// Invariant: age >= 0
 	s := mustLoad(t, `schema "test"
 
 type Person {
@@ -499,7 +487,7 @@ type Person {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":  "1",
-			"age": int64(-5), // Violates invariant
+			"age": int64(-5),
 		},
 	}
 
@@ -512,9 +500,6 @@ type Person {
 	assert.Contains(t, result.String(), "age must be non-negative")
 }
 
-// TestValidator_NilUnderscoreEquivalence verifies that _ and nil are
-// interchangeable nil literals in invariant expressions. Both syntactic forms
-// must produce identical validation behavior.
 func TestValidator_NilUnderscoreEquivalence(t *testing.T) {
 	t.Parallel()
 
@@ -580,10 +565,6 @@ type Record {
 	}
 }
 
-// TestValidator_InvariantLenPipeline verifies that the Len builtin works
-// correctly via the pipe operator in parsed invariants. This is a regression
-// test for VisitFcall body normalization (Issue 9, Bug 1), where the
-// expression `description -> Len > 0` was incorrectly compiled.
 func TestValidator_InvariantLenPipeline(t *testing.T) {
 	t.Parallel()
 
@@ -649,7 +630,6 @@ type Record {
 }
 
 func TestValidator_Validate_NilInput_ReturnsNil(t *testing.T) {
-	// Validate(ctx, typeName, nil) should return (nil, OK result)
 	s := mustLoad(t, `schema "test"
 
 type Person {
@@ -666,7 +646,6 @@ type Person {
 }
 
 func TestValidator_Validate_EmptyInput_ReturnsEmptySlice(t *testing.T) {
-	// Validate(ctx, typeName, []RawInstance{}) should return ([]ValidInstance{}, OK result)
 	s := mustLoad(t, `schema "test"
 
 type Person {
@@ -711,26 +690,14 @@ func TestNewValidator_ZeroSchemaPanics(t *testing.T) {
 	})
 }
 
-// Ownership Isolation Tests
-//
-// These tests verify that ValidInstance outputs are isolated from mutations
-// to the original RawInstance data:
-//
-// "After Validate() returns, callers MAY mutate their original RawInstance
-// values without affecting any ValidInstance outputs."
-
-// TestOwnership_Isolation drives every mutate-after-validate scenario
-// through one skeleton: build the schema, validate, mutate every retained
-// alias into the raw input, then verify the ValidInstance kept the
-// original values. Each row owns its schema, its tampering, and its
-// scenario-specific assertions.
+// A caller may mutate its RawInstance once Validate returns. Each row validates, mutates every alias it kept,
+// and checks that the ValidInstance holds the original values.
 func TestOwnership_Isolation(t *testing.T) {
 	type scenario struct {
 		name     string
 		schema   func(t *testing.T) schema.Schema
 		typeName string
-		// raw returns the input plus a mutate func that tampers with every
-		// alias the test retained into the raw data.
+		// raw returns the input and a func that mutates every alias the test kept into it.
 		raw    func() (instance.RawInstance, func())
 		verify func(t *testing.T, valid instance.ValidInstance)
 	}

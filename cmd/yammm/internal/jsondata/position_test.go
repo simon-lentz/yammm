@@ -9,12 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/source"
 )
 
-// positionCorpus holds every shape the two converters must agree on: an empty
-// document, both line breaks, multibyte runes before a position, a line that
-// ends the content without a break, a lone "\r", and malformed UTF-8 — a
-// truncated sequence, a stray continuation byte, a surrogate, one of each
-// straight after a line break, and one inside a document the parser reads. A
-// decoder offset reaches a malformed sequence, so the two must agree there too.
+// positionCorpus holds every shape the two converters must agree on. A decoder offset can land inside
+// malformed UTF-8, so a truncated sequence, a stray continuation byte and a surrogate are here.
 var positionCorpus = map[string]string{
 	"empty":                   "",
 	"one line no break":       `{"Person": [{"name": "ada"}]}`,
@@ -33,9 +29,7 @@ var positionCorpus = map[string]string{
 	"malformed in a document": "{\"A\": [\x80\x80]}",
 }
 
-// TestPositionTable_AgreesWithSourceRegistry holds the adapter's converter to
-// the one the schema loader reads positions through, offset by offset over
-// every document in the corpus, the out-of-range offsets included.
+// The adapter's converter must agree with the one the schema loader uses, at every offset and past both ends.
 func TestPositionTable_AgreesWithSourceRegistry(t *testing.T) {
 	for name, text := range positionCorpus {
 		t.Run(name, func(t *testing.T) {
@@ -58,9 +52,7 @@ func TestPositionTable_AgreesWithSourceRegistry(t *testing.T) {
 	}
 }
 
-// TestPositionTable_CountsRunesNotBytes pins the column rule the agreement test
-// cannot state on its own: the two converters would agree while both counted
-// bytes.
+// The two converters could agree while both counted bytes.
 func TestPositionTable_CountsRunesNotBytes(t *testing.T) {
 	table := newPositionTable([]byte("élan x\nsecond"))
 
@@ -72,8 +64,7 @@ func TestPositionTable_CountsRunesNotBytes(t *testing.T) {
 	}
 }
 
-// TestPositionTable_OffsetInsideARuneReportsThatRune pins the floor rule, which
-// no offset the decoder reports can reach but the registry's contract states.
+// No offset the decoder reports lands inside a rune, but the registry's contract states the rule.
 func TestPositionTable_OffsetInsideARuneReportsThatRune(t *testing.T) {
 	table := newPositionTable([]byte("aé"))
 
@@ -82,9 +73,6 @@ func TestPositionTable_OffsetInsideARuneReportsThatRune(t *testing.T) {
 	}
 }
 
-// TestPositionTable_CountsEveryByteItDecodes holds the cost measure to its
-// definition: a line's checkpoints decode the line once, and each position
-// adds the bytes it decodes past its checkpoint.
 func TestPositionTable_CountsEveryByteItDecodes(t *testing.T) {
 	table := newPositionTable([]byte(strings.Repeat("a", 1000)))
 
@@ -104,18 +92,12 @@ func TestPositionTable_CountsEveryByteItDecodes(t *testing.T) {
 	}
 }
 
-// TestParse_PositionsOnOneLineCostTheDocumentLinearly pins that locating
-// a diagnostic does not rescan its line from the start. A minified document is
-// one line holding a repeated member per eight bytes, so each issue's position
-// is asked for at a growing offset. The bytes the parse's own table decodes are
-// bounded per byte of the document at both sizes; counting from the line start
-// decodes the line's length per position. The table decodes the line at least
-// once to place its checkpoints, so a parse that reads positions from another
-// table, or a table that counts nothing, falls below the lower bound.
+// A minified document is one line, so counting each position from the line start would cost the line's length
+// per issue. The lower bound fails a parse that reads positions from another table.
 func TestParse_PositionsOnOneLineCostTheDocumentLinearly(t *testing.T) {
 	t.Parallel()
-	// A position decodes at most markStride bytes past its checkpoint, and a
-	// line's checkpoints are found once: 17 bytes a byte here.
+	// A position decodes at most markStride bytes past its checkpoint, so this document costs 17 bytes a
+	// byte.
 	const perByte = 64
 	for _, repeats := range []int{2_000, 16_000} {
 		var b strings.Builder

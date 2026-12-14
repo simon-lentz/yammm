@@ -27,7 +27,6 @@ func TestHandleFormatting_NilDoc(t *testing.T) {
 func TestHandleFormatting_WithDoc(t *testing.T) {
 	t.Parallel()
 
-	// Use text with incorrect indentation that the formatter will fix.
 	unformatted := "schema \"test\"\n\ntype Person {\n  name String\n}\n"
 
 	h := handleFormatting(&fakeResolver{
@@ -49,7 +48,6 @@ func TestHandleFormatting_WithDoc(t *testing.T) {
 	assert.Contains(t, result[0].NewText, "\tname String", "formatted text should use tab indentation")
 }
 
-// TestHandleFormatting_MarkdownURI verifies that formatting returns empty edits for markdown URIs.
 func TestHandleFormatting_MarkdownURI(t *testing.T) {
 	t.Parallel()
 

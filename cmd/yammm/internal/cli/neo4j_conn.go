@@ -11,12 +11,9 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
-// NewNeo4jDriver creates a Neo4j driver with basic authentication and dials
-// nothing. A URI that names no server on its text is a usage error: one the
-// driver refuses, such as an unsupported scheme, and one whose address no dial
-// can use ([checkNeo4jAddress]). So is a URI that holds an "@", the mark of a
-// user name or a password, refused before any message quotes it. A command calls it where it
-// judges its flags, before any read, and [VerifyNeo4j] dials.
+// NewNeo4jDriver creates a Neo4j driver with basic authentication and dials nothing; [VerifyNeo4j] dials. A
+// URI the driver refuses, one whose address no dial can use, and one that holds an "@" are usage errors. The
+// last is refused before any message quotes it, since it can hold a password.
 func NewNeo4jDriver(ctx context.Context, uri, username, password string) (neo4j.Driver, error) {
 	if carriesUserinfo(uri) {
 		return nil, Usagef("connect to neo4j: the URI holds an \"@\", which marks a user name or password; pass them with --username and --password")
@@ -32,18 +29,12 @@ func NewNeo4jDriver(ctx context.Context, uri, username, password string) (neo4j.
 	return driver, nil
 }
 
-// carriesUserinfo reports whether uri holds an "@" anywhere. RFC 3986 reads
-// userinfo only in the authority, but a password that holds "/", "?" or "#"
-// ends the authority early, a stray "/" empties it, and the driver's error and
-// every message here quote the URI, so any "@" is judged on the text before
-// anything parses it. A socket path or a query value that holds an "@" is
-// refused with them.
+// carriesUserinfo reports whether uri holds an "@" anywhere, since a password that holds a slash, a question
+// mark or a "#" ends the authority early and a parse would miss it.
 func carriesUserinfo(uri string) bool { return strings.Contains(uri, "@") }
 
-// checkNeo4jAddress refuses a target the driver accepted and no dial can use:
-// an empty socket path, an empty network address, one net cannot split into a
-// host and a port, and a port net cannot look up. The driver writes its default
-// port onto a host that names none, so "bolt://h:" reaches here as "h::7687".
+// checkNeo4jAddress refuses a target the driver accepted and no dial can use. The driver writes its default
+// port onto a host that names none, so "bolt://h:" arrives as "h::7687".
 func checkNeo4jAddress(ctx context.Context, target url.URL) error {
 	if target.Scheme == "bolt+unix" {
 		if target.Path == "" {
@@ -64,9 +55,8 @@ func checkNeo4jAddress(ctx context.Context, target url.URL) error {
 	return nil
 }
 
-// VerifyNeo4j reports a server that cannot be reached at uri as a runtime
-// failure. The driver connects lazily, so without it a command holds a driver
-// for a server that is not there and fails inside its first query.
+// VerifyNeo4j reports a server that cannot be reached at uri as a runtime failure. The driver connects
+// lazily, so without it the first query fails.
 func VerifyNeo4j(ctx context.Context, driver neo4j.Driver, uri string) error {
 	if err := driver.VerifyConnectivity(ctx); err != nil {
 		return Runtimef("verify neo4j connectivity at %q: %w", uri, err)
@@ -74,12 +64,8 @@ func VerifyNeo4j(ctx context.Context, driver neo4j.Driver, uri string) error {
 	return nil
 }
 
-// QueryRunner executes one read query and returns its records.
-//
-// It is the seam `neo4j diff` reads the database through. Everything after the
-// queries is pure — the parsers and the diff — so a runner returning recorded
-// records exercises the command's whole read of the database without a server.
-// [DriverQueries] is the production implementation.
+// QueryRunner executes one read query and returns its records. Recorded records can stand in for a server;
+// [DriverQueries] reads one.
 type QueryRunner func(ctx context.Context, database, query string) ([]map[string]any, error)
 
 // DriverQueries returns the [QueryRunner] that reads from driver.
@@ -89,12 +75,10 @@ func DriverQueries(driver neo4j.Driver) QueryRunner {
 	}
 }
 
-// readSession configures a session that reads database and can write nothing.
 func readSession(database string) neo4j.SessionConfig {
 	return neo4j.SessionConfig{DatabaseName: database, AccessMode: neo4j.AccessModeRead}
 }
 
-// runQuery executes a read transaction and returns all records as maps.
 func runQuery(ctx context.Context, driver neo4j.Driver, database, query string) ([]map[string]any, error) {
 	session := driver.NewSession(ctx, readSession(database))
 	defer session.Close(ctx)

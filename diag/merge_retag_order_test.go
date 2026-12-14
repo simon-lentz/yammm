@@ -2,7 +2,6 @@ package diag
 
 import "testing"
 
-// mixedCodesResult holds one issue of each of several codes, at two severities.
 func mixedCodesResult() Result {
 	c := NewCollector(NoLimit)
 	for _, code := range []Code{E_SYNTAX, E_INTERNAL, E_UNKNOWN_PROPERTY, E_CASE_COLLISION, E_INHERIT_CYCLE, E_DUPLICATE_PROPERTY} {
@@ -26,8 +25,6 @@ func TestCollector_MergeRetag_PanicsOnTheFirstInvalidDeclarationInSeverityAndCod
 	}
 }
 
-// Severities are walked from Fatal to Hint: an error's code is judged before a
-// warning's whatever the codes' own order.
 func TestCollector_MergeRetag_JudgesTheMoreSevereIssueFirst(t *testing.T) {
 	t.Parallel()
 
@@ -49,8 +46,6 @@ func TestCollector_MergeRetag_JudgesTheMoreSevereIssueFirst(t *testing.T) {
 	}
 }
 
-// A code the merge drops is never stored, so its declared severity is not
-// judged.
 func TestCollector_MergeRetag_JudgesNoSeverityForADroppedCode(t *testing.T) {
 	t.Parallel()
 

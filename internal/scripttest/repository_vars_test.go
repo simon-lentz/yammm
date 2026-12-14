@@ -10,19 +10,12 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// A commit with -a runs the pre-commit hook with GIT_INDEX_FILE naming the
-// commit's temporary index, and a hook can inherit GIT_DIR. A fixture's git
-// must build and read the fixture's own index, and leave the other
-// repository's untouched.
-//
-// Each variable is set for a child run of this test binary, not for this
-// process: a variable the process reads is an input of go test's result cache,
-// and git gives GIT_INDEX_FILE another value for each kind of commit, with its
-// process ID in the name for a commit of named paths.
+// A commit with -a runs its hook with GIT_INDEX_FILE naming a temporary index. The variables are set for a
+// child run, since one this process reads is an input of go test's result cache.
 func TestFixture_IgnoresTheEnclosingRepositorysIndex(t *testing.T) {
 	t.Parallel()
-	// The child runs a test that builds a fixture, indexes it and compares the
-	// packages packages.sh lists from that index.
+	// The child runs a test that builds a fixture, indexes it and compares the packages packages.sh lists
+	// from that index.
 	const target = "TestPackagesScript_ListsThePackagesHoldingATrackedGoFile"
 	for _, name := range []string{"GIT_INDEX_FILE", "GIT_DIR"} {
 		t.Run(name, func(t *testing.T) {

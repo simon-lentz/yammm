@@ -18,7 +18,6 @@ func loadInline(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// An empty Separator stands for the default, and a configured one replaces it.
 func TestLabels_Label(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, "schema \"book_catalog\"\n\ntype Publisher {\n\tid String primary\n}\n")
@@ -41,8 +40,7 @@ func TestLabels_Label(t *testing.T) {
 	}
 }
 
-// labelBreak is the label rule over raw parts, as Check applies it: the
-// setting, then the schema name. The type name takes no part in it.
+// labelBreak applies the label rule to raw parts, as Check does: the setting, then the schema name.
 func labelBreak(prefix, separator, schemaName string) string {
 	l := Labels{Prefix: prefix, Separator: separator}
 	sep := l.separator()
@@ -52,9 +50,6 @@ func labelBreak(prefix, separator, schemaName string) string {
 	return schemaNameProblem(schemaName, sep)
 }
 
-// Each row is one part of the label rule. The decoding part looks at the schema
-// name and the separator alone, since a label decodes at the separator's first
-// occurrence after the prefix.
 func TestLabels_Rule(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -83,10 +78,8 @@ func TestLabels_Rule(t *testing.T) {
 	}
 }
 
-// Check reports each break once at its grain: a label setting once for the
-// call, and a schema name once per schema whatever its type count. A schema with
-// no labelled type composes no label, so its name is not judged. A label that
-// spells a Cypher keyword keeps the rule.
+// Check reports a label setting once for the call and a schema name once per schema. It does not judge the
+// name of a schema with no labelled type.
 func TestLabels_Check(t *testing.T) {
 	t.Parallel()
 	twoTypes := "type A {\n\tid String primary\n}\n\ntype B {\n\tid String primary\n}\n"
@@ -125,8 +118,6 @@ func TestLabels_Check(t *testing.T) {
 	}
 }
 
-// An imported schema's labels are judged with the entry's: each schema of the
-// closure whose name breaks the rule draws its own issue.
 func TestLabels_CheckJudgesTheClosure(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{

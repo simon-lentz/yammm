@@ -11,57 +11,32 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Instance represents an instance node in the graph. [Instance.Validated]
-// reports whether it came through the validator.
-//
-// Instance provides read access to instance data. It is safe for
-// concurrent read access from multiple goroutines.
-//
-// Instances are created internally, by [Graph.Add] and [Graph.AddOrMerge], the
-// snapshot package's reader, and the snapshot copies [Graph.Snapshot] and
-// [NewFromSnapshot] take.
-// A root is accessed via [Snapshot.Instances], [Snapshot.InstancesOf], or
-// [Snapshot.InstanceByKey]; a composed child via [Instance.Composed]; and the
-// instances an edge, a duplicate or an unresolved record names via that
-// record's methods.
+// Instance is a node of the graph: a root, or a composed child ([Instance.Composed]).
 type Instance struct{ *instanceState }
 
 // IsZero reports whether the handle names no record.
 func (i Instance) IsZero() bool { return i.instanceState == nil }
 
-// instanceState is the record a [Instance] names.
+// instanceState is the record an [Instance] names.
 type instanceState struct {
-	// typeName is the identity rendered by schema.TagForm under the bound schema.
 	typeName string
 
-	// typeID is the semantic type identity for internal indexing.
 	typeID schema.TypeID
 
-	// primaryKey is the instance's primary key components.
 	primaryKey immutable.Key
 
-	// properties contains the validated property values.
 	properties immutable.Properties
 
-	// composed holds composed children indexed by relation name.
-	// Only populated for instances that have compositions.
-	// nil if the instance has no compositions.
 	composed map[string][]Instance
 
-	// provenance holds source location metadata for the instance.
-	// Zero if the validated instance carried none.
 	provenance instance.Provenance
 
-	// validated records whether this instance entered through a
-	// validator-built ValidInstance. Rebuilt instances are always false:
-	// the wire carries a claim, not a proof.
+	// False for an instance read from a document, which carries a claim and not a proof.
 	validated bool
 }
 
-// TypeName returns this instance's type rendered under the bound schema by
-// [github.com/simon-lentz/yammm/schema.TagForm]: "Person" for a local type,
-// "c.Entity" for a directly imported one, and "deep#Beacon" for one the schema
-// reaches only through an intermediate import. Use [Instance.TypeID] to compare.
+// TypeName returns the instance's type as [schema.TagForm] renders it under the bound schema. It is for
+// display: use [Instance.TypeID] to compare.
 func (i Instance) TypeName() string {
 	if i.IsZero() {
 		return ""
@@ -69,10 +44,7 @@ func (i Instance) TypeName() string {
 	return i.typeName
 }
 
-// TypeID returns the semantic type identity.
-//
-// Use TypeID for equality comparisons, inheritance checks, and cross-schema
-// type resolution. Use [Instance.TypeName] for display alone.
+// TypeID returns the identity of the instance's type.
 func (i Instance) TypeID() schema.TypeID {
 	if i.IsZero() {
 		return schema.TypeID{}
@@ -80,10 +52,7 @@ func (i Instance) TypeID() schema.TypeID {
 	return i.typeID
 }
 
-// PrimaryKey returns the instance's primary key components.
-//
-// The returned Key is immutable. Use [immutable.Key.String] for map key
-// lookups or [immutable.Key.Clone] to get a mutable copy.
+// PrimaryKey returns the instance's primary key, whose [immutable.Key.String] is its address.
 func (i Instance) PrimaryKey() immutable.Key {
 	if i.IsZero() {
 		return immutable.Key{}
@@ -91,11 +60,8 @@ func (i Instance) PrimaryKey() immutable.Key {
 	return i.primaryKey
 }
 
-// Property returns the value for the given property name and true if it exists.
-// Returns (zero Value, false) if the property does not exist.
-//
-// Property names are matched case-sensitively. Use the schema's canonical
-// property names for reliable lookups.
+// Property returns the value of the named property, and false when the instance holds none. The name is the
+// declared one, case included.
 func (i Instance) Property(name string) (immutable.Value, bool) {
 	if i.IsZero() {
 		return immutable.Value{}, false
@@ -103,14 +69,8 @@ func (i Instance) Property(name string) (immutable.Value, bool) {
 	return i.properties.Get(name)
 }
 
-// Properties returns the instance's property values. For an instance
-// [Graph.Add] took, they are as the validator stored them. A snapshot load puts
-// a value it reads in the validator's form where its kind has one and the value
-// renders in it, and keeps any other value as read; an import keeps the values
-// it copies.
-//
-// The returned Properties is immutable: [immutable.Properties.All] visits it in
-// name order, and [immutable.Properties.Clone] returns a mutable copy.
+// Properties returns the instance's property values in the form the validator stores. A value a document
+// holds that its kind cannot render in that form is as read.
 func (i Instance) Properties() immutable.Properties {
 	if i.IsZero() {
 		return immutable.Properties{}
@@ -118,12 +78,7 @@ func (i Instance) Properties() immutable.Properties {
 	return i.properties
 }
 
-// Provenance returns the source location metadata for this instance.
-//
-// Returns the zero Provenance when the instance's source carried none: the
-// validated instance [Graph.Add] or [Graph.AddOrMerge] took, or the document
-// snapshot.Unmarshal read.
-// Provenance includes SourceName, Path, and Span for diagnostic reporting.
+// Provenance returns where the instance came from. It is zero when its source carried none.
 func (i Instance) Provenance() instance.Provenance {
 	if i.IsZero() {
 		return instance.Provenance{}
@@ -131,10 +86,8 @@ func (i Instance) Provenance() instance.Provenance {
 	return i.provenance
 }
 
-// Validated reports whether this instance entered the graph through a
-// validator-built ValidInstance (see [Graph.Add]). Instances rebuilt from
-// a loaded snapshot report false; [Snapshot.Attestation] carries the
-// writing library's claim for those.
+// Validated reports whether the instance came through a validator in this process. One read from a document
+// reports false, and [Snapshot.Attestation] carries the writer's claim for it.
 func (i Instance) Validated() bool {
 	if i.IsZero() {
 		return false
@@ -142,10 +95,11 @@ func (i Instance) Validated() bool {
 	return i.validated
 }
 
-// Composed returns an iterator over the composed children of the given relation
-// name. It yields nothing if the relation does not exist or has no children.
+// Composed returns an iterator over the children composed under the named relation, in the order they were
+// added.
 func (i Instance) Composed(relationName string) iter.Seq[Instance] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
+	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables
+	// off the heap.
 	var children []Instance
 	if !i.IsZero() {
 		children = i.composed[relationName]
@@ -153,7 +107,7 @@ func (i Instance) Composed(relationName string) iter.Seq[Instance] {
 	return slices.Values(children)
 }
 
-// ComposedCount returns the number of composed children for the given relation.
+// ComposedCount returns the number of children composed under the named relation.
 func (i Instance) ComposedCount(relationName string) int {
 	if i.IsZero() || i.composed == nil {
 		return 0
@@ -161,21 +115,17 @@ func (i Instance) ComposedCount(relationName string) int {
 	return len(i.composed[relationName])
 }
 
-// ComposedRelations returns the names of all relations that have composed children.
-// The returned slice is sorted lexicographically for deterministic iteration.
+// ComposedRelations returns the sorted names of the relations that hold composed children.
 func (i Instance) ComposedRelations() []string {
 	if i.IsZero() || len(i.composed) == 0 {
 		return nil
 	}
-	// Sized first: slices.Sorted grows its slice from empty, which costs Marshal
-	// and the Neo4j writer several allocations per instance.
+	// Sized first: slices.Sorted grows its slice from empty, several allocations per instance.
 	names := slices.AppendSeq(make([]string, 0, len(i.composed)), maps.Keys(i.composed))
 	slices.Sort(names)
 	return names
 }
 
-// newInstance creates an Instance from graph-internal data. [Graph.Add] and
-// [rebuildSnapshot] build through it; a snapshot copy is taken by cloneInstance.
 func newInstance(
 	typeName string,
 	typeID schema.TypeID,
@@ -194,8 +144,6 @@ func newInstance(
 	}}
 }
 
-// addComposed attaches a composed child to the instance.
-// This is an internal method called during graph construction.
 func (i Instance) addComposed(relationName string, child Instance) {
 	if i.composed == nil {
 		i.composed = make(map[string][]Instance)
@@ -203,36 +151,20 @@ func (i Instance) addComposed(relationName string, child Instance) {
 	i.composed[relationName] = append(i.composed[relationName], child)
 }
 
-// cloneInstance creates a deep copy of an Instance including its composed children.
-// cloneMap receives the original-to-clone mapping of every instance in the tree,
-// which is how a caller resolves a record naming one of them. orig names a record,
-// and no record is cloned twice: a composition tree shares no child.
-//
-// dependency: This function shares primaryKey (immutable.Key),
-// properties (immutable.Properties), and provenance (instance.Provenance)
-// by direct assignment rather than deep-copying.
-// This is safe because these types guarantee structural immutability:
-// all internal maps and slices are unexported and never modified after construction.
-// If these types ever expose mutation methods, this function must be updated to
-// deep-copy them.
-//
-// Fields shared directly: typeName, typeID, primaryKey, properties,
-// provenance, validated
-// Fields deep-copied: composed map and its child instance trees
+// cloneInstance copies orig and its composed children, and records each original and its clone in cloneMap.
+// The clone shares the key, properties and provenance, which are immutable.
 func cloneInstance(orig Instance, cloneMap map[Instance]Instance) Instance {
-	// Create the clone - immutable fields can be shared directly
 	clone := &instanceState{
 		typeName:   orig.typeName,
 		typeID:     orig.typeID,
 		primaryKey: orig.primaryKey,
 		properties: orig.properties,
-		provenance: orig.provenance, // Safe to share: Provenance is immutable
+		provenance: orig.provenance,
 		validated:  orig.validated,
 	}
 
 	cloneMap[orig] = Instance{clone}
 
-	// Deep clone composed children
 	if orig.composed != nil {
 		clone.composed = make(map[string][]Instance, len(orig.composed))
 		for relationName, children := range orig.composed {

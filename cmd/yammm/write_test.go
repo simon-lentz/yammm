@@ -9,18 +9,13 @@ import (
 	"testing"
 )
 
-// Every way the CLI writes a file the operator named.
-//
-// One flag, one answer: the durability and the mode policy must not depend on
-// which command produced the bytes or which target it was asked for.
+// writePath is one way the CLI writes a file the operator named. Durability and mode must not depend on which
+// command wrote it.
 type writePath struct {
 	name string
-	// build prepares fixtures and returns the file the command writes plus the
-	// argv that writes it. It is called once per case per assertion, so each
-	// gets a directory of its own.
+	// build prepares fixtures and returns the file the command writes and the argv that writes it.
 	build func(t *testing.T, dir string) (out string, args []string)
-	// creates is false for a command that rewrites a file in place and cannot
-	// bring one into existence.
+	// creates is false for a command that rewrites a file in place.
 	creates bool
 }
 
@@ -35,8 +30,7 @@ func snapshotFixture(t *testing.T, dir, name string) string {
 	return out
 }
 
-// mergeDataFixture writes instances distinct from testdata/data.json, so a
-// --into merge adds rows rather than colliding on the primary key.
+// mergeDataFixture writes instances distinct from testdata/data.json, so a merge has no duplicate key.
 func mergeDataFixture(t *testing.T, dir string) string {
 	t.Helper()
 	out := filepath.Join(dir, "more.json")
@@ -47,7 +41,6 @@ func mergeDataFixture(t *testing.T, dir string) string {
 	return out
 }
 
-// unformattedFixture writes a .yammm file the formatter will rewrite.
 func unformattedFixture(t *testing.T, dir, name string) string {
 	t.Helper()
 	out := filepath.Join(dir, name)
@@ -91,8 +84,7 @@ func writePaths() []writePath {
 			},
 		},
 		{
-			// The same file spelled differently takes the same write path. A guard
-			// on string equality sends it down a different one.
+			// A guard on string equality would send this spelling down another write path.
 			name:    "snapshot save --into, same file spelled differently",
 			creates: false,
 			build: func(t *testing.T, dir string) (string, []string) {
@@ -126,9 +118,7 @@ func writePaths() []writePath {
 	}
 }
 
-// A file the CLI brings into existence is readable by its owner and nobody
-// else. An export can carry every value in the graph; 0644 publishes it to
-// every account on the host.
+// An export can carry every value in the graph.
 func TestWrite_NewFileIsOwnerOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip(noModeBitsOnWindows)
@@ -149,8 +139,6 @@ func TestWrite_NewFileIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// A file the operator already made is theirs. Whatever mode it carries is the
-// mode it keeps: the CLI is rewriting content, not taking ownership of policy.
 func TestWrite_ExistingFileKeepsItsMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip(noModeBitsOnWindows)
@@ -161,8 +149,7 @@ func TestWrite_ExistingFileKeepsItsMode(t *testing.T) {
 				dir := t.TempDir()
 				out, args := tc.build(t, dir)
 
-				// The target exists before the command runs, whether or not the
-				// case's own fixture made it.
+				// The target exists before the command runs, whether or not the case's own fixture made it.
 				if _, err := os.Stat(out); err != nil {
 					if err := os.WriteFile(out, []byte("placeholder\n"), 0o600); err != nil {
 						t.Fatalf("seed target: %v", err)
@@ -181,9 +168,8 @@ func TestWrite_ExistingFileKeepsItsMode(t *testing.T) {
 	}
 }
 
-// The file is REPLACED, not truncated and refilled. That is what makes a crash
-// mid-write leave the previous content rather than a half-written file, and the
-// identity of the inode is the only way to tell the two apart from outside.
+// A crash mid-write must leave the previous content. Only the file's identity tells a replacement from a
+// truncation.
 func TestWrite_ReplacesRatherThanTruncates(t *testing.T) {
 	for _, tc := range writePaths() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,9 +194,8 @@ func TestWrite_ReplacesRatherThanTruncates(t *testing.T) {
 	}
 }
 
-// statFileID stats path and fails the test unless the file ID is loaded. Windows
-// loads the ID on the first SameFile call and reports false when it cannot, which
-// a check for a replaced file would read as a pass.
+// statFileID stats path and fails the test unless the file ID is loaded. Windows loads it on the first
+// SameFile call and reports false when it cannot, which would read as a replaced file.
 func statFileID(t *testing.T, path string) fs.FileInfo {
 	t.Helper()
 	info, err := os.Stat(path)
@@ -223,9 +208,6 @@ func statFileID(t *testing.T, path string) fs.FileInfo {
 	return info
 }
 
-// A symlink the operator named survives every write path, and the file it
-// names receives the bytes: the CLI replaces what the path resolves to, not
-// the link.
 func TestWrite_ASymlinkSurvivesAndItsFileIsWritten(t *testing.T) {
 	for _, tc := range writePaths() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -260,9 +242,7 @@ func TestWrite_ASymlinkSurvivesAndItsFileIsWritten(t *testing.T) {
 	}
 }
 
-// TestWrite_LeavesNoDebrisADirectoryScanReports pins that whatever a crash
-// leaves behind is invisible to a directory scan. ScanDir skips a .tmp file but
-// reports a name like .yammm-save-*.ys as a malformed snapshot.
+// ScanDir skips a .tmp file and reports a name like .yammm-save-*.ys as a malformed snapshot.
 func TestWrite_LeavesNoDebrisADirectoryScanReports(t *testing.T) {
 	for _, tc := range writePaths() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -274,9 +254,6 @@ func TestWrite_LeavesNoDebrisADirectoryScanReports(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, errOut)
 			}
 
-			// Only the file the operator asked for may be new. ScanDir counts a
-			// staging file left behind as a malformed snapshot when it ends in .ys
-			// rather than .tmp.
 			for name := range dirEntryNames(t, dir) {
 				if _, existed := before[name]; existed {
 					continue

@@ -59,8 +59,6 @@ func placedRoot(t *testing.T, s schema.Schema, i int, props map[string]any) inst
 
 func to(id string) map[string]any { return map[string]any{"_target_id": id} }
 
-// Every issue a graph call draws about an instance stands at that instance's
-// provenance: its source name, its path and its span.
 func TestGraph_PlacesEachIssueAtTheInstancesProvenance(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
@@ -118,8 +116,6 @@ func TestGraph_PlacesEachIssueAtTheInstancesProvenance(t *testing.T) {
 	}
 }
 
-// A missing required association's message names the root and, when the record
-// names a target, that target.
 func TestCheck_NamesTheRootAndTheTargetOfAnUnresolvedAssociation(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
@@ -140,9 +136,7 @@ func TestCheck_NamesTheRootAndTheTargetOfAnUnresolvedAssociation(t *testing.T) {
 	}
 }
 
-// Check and the snapshot reader's revalidation report one fault on one held
-// root alike: the same code and details, and a message that differs in the
-// words that lead it and in how each call renders the type.
+// The two differ in the words that lead the message and in how each renders the type.
 func TestCheck_ReportsAMergedRootAsARevalidationDoes(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
@@ -178,7 +172,6 @@ func TestCheck_ReportsAMergedRootAsARevalidationDoes(t *testing.T) {
 	}
 }
 
-// A holder that states no place gives a refused merge no related entry.
 func TestAddOrMerge_RelatesNoHolderThatStatesNoPlace(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
@@ -195,8 +188,7 @@ func TestAddOrMerge_RelatesNoHolderThatStatesNoPlace(t *testing.T) {
 	}
 }
 
-// An unresolved association's message cuts a long key, the root's or the
-// target's, and its details hold both whole.
+// The message cuts a long key, and the details hold it whole.
 func TestCheck_CutsALongKeyInAnUnresolvedAssociation(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
@@ -230,7 +222,7 @@ func (c *panicsOnce) Err() error {
 	return nil
 }
 
-// A defect the validator recovers on a merged root stays Fatal in Check's error.
+// The validator recovers the defect.
 func TestCheck_KeepsARecoveredDefectFatal(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)

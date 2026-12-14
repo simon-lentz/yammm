@@ -36,7 +36,6 @@ type Site {
 
 var patternLoadValues = []string{"", "a", "ab", "aab", "b", "NY-12", "ny-12", "HeLLo", "αβγ9", "😀.*", "12345", "123456", "xab", "n"}
 
-// patternOf returns the Pattern a constraint holds under references and Lists.
 func patternOf(t *testing.T, c schema.Constraint) schema.PatternConstraint {
 	t.Helper()
 	for {
@@ -51,9 +50,7 @@ func patternOf(t *testing.T, c schema.Constraint) schema.PatternConstraint {
 	}
 }
 
-// A Pattern a load holds is the one the exported constructor builds from the
-// same source: by Equal, by String, in the structural hash, and in what its
-// compiled regexp matches and finds.
+// The exported constructor builds the same Pattern from the same source.
 func TestLoad_HoldsThePatternItsSourceStates(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), patternLoadSource, "patterns.yammm")
 	if err != nil {
@@ -97,8 +94,7 @@ func TestLoad_HoldsThePatternItsSourceStates(t *testing.T) {
 	yammmtest.Golden(t, "pattern_load", []byte(b.String()))
 }
 
-// A pattern's source is held byte for byte: the spaces round it are part of
-// what it matches.
+// The spaces round a pattern are part of what it matches.
 func TestLoad_APatternKeepsItsSpaces(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), "schema \"p\"\ntype T {\n\tid String primary\n\tp Pattern[\" a \"]\n}\n", "p.yammm")
 	if err != nil {

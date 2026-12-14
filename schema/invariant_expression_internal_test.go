@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestInvariant_ExpressionIsTheTextAsWritten holds Expression to the author's
-// text with comments removed, each gap between two tokens written as one line
-// break when it holds one and as one space otherwise, and no gap where the
-// source has none.
+// Comments are removed. A gap between two tokens is one line break when it holds one and one space otherwise,
+// and there is none where the source has none.
 func TestInvariant_ExpressionIsTheTextAsWritten(t *testing.T) {
 	t.Parallel()
 
@@ -47,9 +45,8 @@ func TestInvariant_ExpressionIsTheTextAsWritten(t *testing.T) {
 	}
 }
 
-// TestInvariant_ExpressionParsesToTheSameExpression parses the text of every
-// invariant in the repository's tracked .yammm files again and holds it to the
-// expression the source parsed to, by the structural hash's encoding.
+// The invariants are those of the repository's tracked .yammm files, and two expressions are one when the
+// structural hash encodes them alike.
 func TestInvariant_ExpressionParsesToTheSameExpression(t *testing.T) {
 	t.Parallel()
 	files, err := gittree.Files("..")
@@ -84,7 +81,6 @@ func TestInvariant_ExpressionParsesToTheSameExpression(t *testing.T) {
 	}
 }
 
-// reparseExpression parses text as the expression of a one-invariant type.
 func reparseExpression(text string) *parse.Invariant {
 	file, _ := parse.Parse([]byte("schema \"s\"\ntype T {\n\t! \"m\" "+text+"\n}\n"), location.SourceID{})
 	if file == nil || len(file.Types) != 1 || len(file.Types[0].Invariants) != 1 {

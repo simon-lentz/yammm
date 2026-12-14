@@ -13,16 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Marshal never writes an object that repeats a member name, and the reader
-// already refuses a repeated top-level section. A repeat anywhere below is
-// refused the same way, with the integrity hash re-signed over the edit, so
-// the hash check passes under the default options: encoding/json would keep
-// the last of two members, or merge two objects under one field.
-// Every surface that holds the whole document refuses it, UpdateMetadata among
-// them, whose fresh hash would otherwise bless the document. A member of an
-// object the reader decodes into a struct, spelled in another case than the
-// format declares it, is refused too: encoding/json matches it to the declared
-// member.
+// encoding/json would keep the last of two members, or match a recased name to the declared one. Each edit is
+// signed again, so the hash check passes.
 func TestReader_RefusesAnObjectThatRepeatsAMember(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -88,8 +80,7 @@ func TestReader_RefusesAnObjectThatRepeatsAMember(t *testing.T) {
 	}
 }
 
-// A map's keys compare exactly, as encoding/json decodes them: metadata keys
-// that differ only in case are three keys, written and read back as such.
+// Metadata keys that differ only in case are three keys.
 func TestReader_KeepsMapKeysThatDifferOnlyInCase(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

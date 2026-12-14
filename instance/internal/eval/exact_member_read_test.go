@@ -12,8 +12,6 @@ func exactMembers() map[string]any {
 	return map[string]any{"name": "Alice", "WORKS_AT": "k"}
 }
 
-// A bare name reads a member by its declared name alone: another casing of a
-// property or of a relation reads nothing.
 func TestEvaluate_ABareNameInAnotherCaseReadsNothing(t *testing.T) {
 	t.Parallel()
 	scope := eval.PropertyScopeFromMap(exactMembers())
@@ -28,8 +26,6 @@ func TestEvaluate_ABareNameInAnotherCaseReadsNothing(t *testing.T) {
 	}
 }
 
-// A member after a dot is read by its declared name alone, and only from the
-// wrapped map every production value is.
 func TestEvaluate_AMemberInAnotherCaseReadsNothing(t *testing.T) {
 	t.Parallel()
 	m := immutable.WrapProperties(exactMembers())

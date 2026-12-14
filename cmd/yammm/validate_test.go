@@ -16,20 +16,14 @@ func executeCmd(t *testing.T, args ...string) int {
 	return code
 }
 
-// executeCmdStderr runs the CLI in-process and returns the exit code plus
-// captured stderr, for assertions on rendered diagnostics.
 func executeCmdStderr(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	code, _, errOut := executeCmdOutput(t, args...)
 	return code, errOut
 }
 
-// executeCmdOutput is executeCmdStderr plus the captured stdout, for commands
-// whose contract is what they print rather than what they diagnose.
-//
-// Both buffers see only writes routed through the command's own writers, and
-// the error a command returns is not printed here — run() is what prints it.
-// Use runCLI when the assertion is on the message an operator sees.
+// executeCmdOutput runs the CLI in-process and captures what the command writes, without the error run
+// prints. Use runCLI to assert on that message.
 func executeCmdOutput(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 
@@ -50,21 +44,16 @@ func executeCmdOutput(t *testing.T, args ...string) (int, string, string) {
 		}
 	})
 
-	// The same mapping run() uses, called rather than repeated: a second copy
-	// is a place for the harness and the binary to disagree about an exit code.
+	// The mapping run uses, so the harness and the binary cannot disagree.
 	_, err := executeC(cmd)
 	return cli.ExitForError(err), outBuf.String(), errBuf.String()
 }
 
-// TestExitCodes pins the exact exit-code contract — usage(2) vs
-// validation(1) vs runtime(3) — for every argument-only failure class.
-// testscript can only distinguish success from failure, so this table is
-// the in-process complement to testdata/script/*.txtar: the scripts own
-// output and side-effect behavior, this table owns WHICH code.
+// testscript can tell only success from failure, so this table owns the exact code.
 func TestExitCodes(t *testing.T) {
 	t.Parallel()
 
-	// update-metadata rewrites its operand in place, so it is given a copy.
+	// update-metadata rewrites its operand in place.
 	snap := filepath.Join(t.TempDir(), "valid_snapshot.ys")
 	copyFile(t, "testdata/valid_snapshot.ys", snap)
 
@@ -74,9 +63,7 @@ func TestExitCodes(t *testing.T) {
 		want int
 	}{
 		{"validate invalid schema", []string{"validate", "testdata/invalid.yammm"}, cli.ExitValidation},
-		// schema.Load reports file-not-found as a diagnostic rather than an
-		// error return; ExitForResult keys on the I/O code so it does not
-		// become a validation failure on the way out.
+		// schema.Load reports a missing file as a diagnostic, and ExitForResult keys on its I/O code.
 		{"validate missing file", []string{"validate", "testdata/nonexistent.yammm"}, cli.ExitRuntime},
 		{"check missing data file", []string{"check", "testdata/valid.yammm", "testdata/nonexistent.json"}, cli.ExitRuntime},
 		{"gen unsupported target", []string{"gen", "--to", "rust", "testdata/county.yammm"}, cli.ExitUsage},

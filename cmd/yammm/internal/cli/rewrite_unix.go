@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// descriptorInfo returns the info of the file descriptor n holds, through a
-// duplicate, so closing it leaves n open.
+// descriptorInfo returns the info of the file descriptor n holds, through a duplicate, so closing it leaves n
+// open.
 func descriptorInfo(n int) (fs.FileInfo, bool) {
 	d, err := syscall.Dup(n)
 	if err != nil {
@@ -22,8 +22,7 @@ func descriptorInfo(n int) (fs.FileInfo, bool) {
 	return info, err == nil
 }
 
-// dupDescriptor returns a duplicate of descriptor n, which shares n's file
-// description and so its offset.
+// dupDescriptor returns a duplicate of descriptor n, which shares n's file description and so its offset.
 func dupDescriptor(n int) (*os.File, error) {
 	d, err := syscall.Dup(n)
 	if err != nil {

@@ -10,9 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestValidate_AnEmptyProvenancePathStartsAtTheRoot holds every diagnostic path
-// to the grammar's "$" when the provenance records no path, at both entries. A
-// recorded path is the base as given.
+// A recorded path is the base as given.
 func TestValidate_AnEmptyProvenancePathStartsAtTheRoot(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, personCompany))

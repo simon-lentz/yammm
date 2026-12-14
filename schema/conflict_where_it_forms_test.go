@@ -8,10 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// An inherited conflict is reported once, at the type where it forms. A
-// descendant that does not re-declare the member, and inherits no definition
-// its direct supertype did not already fail on, draws nothing; one that adds a
-// rival definition judges the member again, in any order of its extends clause.
+// A descendant that adds a rival definition judges the member again. One that inherits no definition its
+// direct supertype did not already fail on draws nothing.
 func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 	t.Parallel()
 	const mixins = "abstract type A {\n    p Integer[0, 5]\n    --> R (one) T\n}\n" +
@@ -245,9 +243,8 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 	}
 }
 
-// A definition a type reaches below a conflict forms no new one when it is
-// undecided against every other, or a twin of one the supertype already failed
-// on; one that could not equal a definition it meets judges the field again.
+// A definition undecided against every other, or a twin of one the supertype already failed on, forms no new
+// conflict.
 func TestLoad_ADefinitionReachedBelowAConflictFormsOnlyANewOne(t *testing.T) {
 	t.Parallel()
 	const targets = target + "type U {\n    id String primary\n}\ntype V {\n    id String primary\n}\n" +
@@ -258,8 +255,8 @@ func TestLoad_ADefinitionReachedBelowAConflictFormsOnlyANewOne(t *testing.T) {
 		f    string
 		want map[diag.Code]int
 		at   []string
-		// atD is the pair D's property conflict names, in either order: the
-		// pair that first meets at D, never the one C already reported.
+		// atD is the pair D's property conflict names, in either order: the pair that first meets at D, never
+		// the one C already reported.
 		atD [2]string
 	}{
 		"an undecided property": {
@@ -314,8 +311,6 @@ func TestLoad_ADefinitionReachedBelowAConflictFormsOnlyANewOne(t *testing.T) {
 	}
 }
 
-// typeNamed returns the type a merge message names first: the text between
-// its first pair of double quotes.
 func typeNamed(message string) string {
 	var name []rune
 	open := false
@@ -332,7 +327,6 @@ func typeNamed(message string) string {
 	return ""
 }
 
-// A relation a type reaches through several ancestors is one member of it.
 func TestLoad_ARelationReachedThroughSeveralAncestorsIsOneMember(t *testing.T) {
 	t.Parallel()
 	s := mustLoad(t, "schema \"main\"\n"+target+"abstract type A {\n    --> R (one) T\n    *-> P (one) Q\n}\n"+

@@ -14,9 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// headerDoc builds a minimal well-formed, signed document whose header carries
-// the given version and features literal, so the test isolates the header
-// validation it is written for.
+// headerDoc returns a signed document whose header carries the given version and features literal.
 func headerDoc(t *testing.T, s schema.Schema, version int, featuresJSON string) []byte {
 	t.Helper()
 	return rehashDocument(t, fmt.Appendf(nil,
@@ -24,7 +22,6 @@ func headerDoc(t *testing.T, s schema.Schema, version int, featuresJSON string) 
 		version, schema.StructuralHash(s), schema.StructuralHashVersion, featuresJSON))
 }
 
-// headerVersion reads the version field back out of a document.
 func headerVersion(t *testing.T, data []byte) int {
 	t.Helper()
 	var doc struct {
@@ -38,10 +35,7 @@ func headerVersion(t *testing.T, data []byte) int {
 	return doc.Header.Version
 }
 
-// TestUpdateMetadata_PreservesInputVersion pins that the metadata fast path
-// writes the version it read through its parameterized header builder, so a
-// future version bump cannot silently relabel a body written under the
-// older format.
+// A body written under another version must not be relabelled.
 func TestUpdateMetadata_PreservesInputVersion(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
@@ -57,11 +51,7 @@ func TestUpdateMetadata_PreservesInputVersion(t *testing.T) {
 	}
 }
 
-// TestUpdateMetadata_RefusesUnsupportedVersion pins that the fast path honours
-// the version rejection decodeHeader collects, on both sides of the accept
-// range: v2 documents are no longer readable, and decodeHeader returns a nil
-// error for an out-of-range version, so a caller that tests only the error
-// accepts a document no read path would.
+// decodeHeader returns a nil error for an out-of-range version and puts the refusal in its collector.
 func TestUpdateMetadata_RefusesUnsupportedVersion(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
@@ -80,9 +70,6 @@ func TestUpdateMetadata_RefusesUnsupportedVersion(t *testing.T) {
 	}
 }
 
-// TestUpdateMetadata_RefusesNullFeatures pins the second shape the collector
-// check newly refuses. Marshal always emits a non-nil array, so a null features
-// field is a document no read path accepts.
 func TestUpdateMetadata_RefusesNullFeatures(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
@@ -99,8 +86,6 @@ func TestUpdateMetadata_RefusesNullFeatures(t *testing.T) {
 	}
 }
 
-// TestUpdateMetadata_RefusesUnrecognizedFeature pins the third shape the
-// collector check newly refuses.
 func TestUpdateMetadata_RefusesUnrecognizedFeature(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
@@ -117,13 +102,9 @@ func TestUpdateMetadata_RefusesUnrecognizedFeature(t *testing.T) {
 	}
 }
 
-// TestUpdateMetadata_HashAlgorithmWarningStillPasses guards the boundary of the
-// collector check: the hash-algorithm mismatch is a Warning and must keep
-// passing, or the check would refuse documents every read path accepts.
 func TestUpdateMetadata_RefusesUnknownHashAlgorithm(t *testing.T) {
-	// Inverted at v0.15.0: UpdateMetadata re-signs a body it does not read,
-	// so a document whose schema identity cannot be checked is refused
-	// rather than relabelled. Header-only reads stay non-fatal instead.
+	// UpdateMetadata signs a body it does not read, so it refuses a schema hash it cannot check. A
+	// header-only read stays classifiable.
 	ctx := context.Background()
 	s := testSchema(t)
 	data := fmt.Appendf(nil,

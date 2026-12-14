@@ -11,9 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// makeBuiltinCall builds the five-element pipeline call the parser emits for
-// "receiver -> name(args) |params| { body }": absent args and params are empty
-// lists and an absent body is nil, exactly as the parser leaves them.
+// makeBuiltinCall builds the call the parser emits: absent args and params are empty lists, and an absent
+// body is nil.
 func makeBuiltinCall(receiver expr.Expression, name string, args []expr.Expression, params []string, body expr.Expression) expr.SExpr {
 	if args == nil {
 		args = []expr.Expression{}
@@ -109,7 +108,7 @@ func TestBuiltin_Round(t *testing.T) {
 	}{
 		{"down", 3.4, 3.0},
 		{"up", 3.6, 4.0},
-		{"even_half", 3.5, 4.0}, // RoundToEven
+		{"even_half", 3.5, 4.0},
 		{"integer", int64(5), int64(5)},
 	}
 
@@ -122,7 +121,6 @@ func TestBuiltin_Round(t *testing.T) {
 }
 
 func TestBuiltin_Compact(t *testing.T) {
-	// [1, nil, 2, nil, 3].Compact() => [1, 2, 3]
 	list := expr.SExpr{
 		expr.Op("[]"),
 		expr.NewLiteral(int64(1)),
@@ -154,7 +152,6 @@ func TestBuiltin_Then(t *testing.T) {
 	ev := eval.NewEvaluator()
 	scope := eval.EmptyScope()
 
-	// "hello".Then {|x| x + " world"}
 	body := expr.SExpr{
 		expr.Op("+"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -189,7 +186,6 @@ func TestBuiltin_Lest(t *testing.T) {
 }
 
 func TestBuiltin_With(t *testing.T) {
-	// 5.With {|x| x * 2}
 	body := expr.SExpr{
 		expr.Op("*"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -206,8 +202,6 @@ func TestBuiltin_match(t *testing.T) {
 
 	pattern := regexp.MustCompile(`hello (\w+)`)
 
-	// Build: "hello world".Match(pattern)
-	// This uses the args literal for the regexp argument
 	receiver := expr.NewLiteral("hello world")
 	e := makeBuiltinCall(receiver, "Match", []expr.Expression{expr.NewLiteral(pattern)}, nil, nil)
 
@@ -281,8 +275,6 @@ func TestBuiltin_Max(t *testing.T) {
 }
 
 func TestBuiltin_Reduce(t *testing.T) {
-	// [1, 2, 3, 4].Reduce {|acc, x| acc + x}
-	// Starting With 0, adds: 0+1=1, 1+2=3, 3+3=6, 6+4=10
 	list := expr.SExpr{
 		expr.Op("[]"),
 		expr.NewLiteral(int64(1)),
@@ -291,7 +283,6 @@ func TestBuiltin_Reduce(t *testing.T) {
 		expr.NewLiteral(int64(4)),
 	}
 
-	// Body: acc + x
 	body := expr.SExpr{
 		expr.Op("+"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("acc")},
@@ -317,7 +308,6 @@ func TestBuiltin_Reduce(t *testing.T) {
 }
 
 func TestBuiltin_Map(t *testing.T) {
-	// [1, 2, 3].Map {|x| x * 2}
 	list := expr.SExpr{
 		expr.Op("[]"),
 		expr.NewLiteral(int64(1)),
@@ -325,7 +315,6 @@ func TestBuiltin_Map(t *testing.T) {
 		expr.NewLiteral(int64(3)),
 	}
 
-	// Body: x * 2
 	body := expr.SExpr{
 		expr.Op("*"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -345,12 +334,11 @@ func TestBuiltin_Map(t *testing.T) {
 
 	t.Run("nil_receiver", func(t *testing.T) {
 		e := makeBuiltinCall(expr.NewLiteral(nil), "Map", nil, []string{"x"}, body)
-		evalEq(t, e, []any{}) // Map on nil returns empty slice
+		evalEq(t, e, []any{})
 	})
 }
 
 func TestBuiltin_Filter(t *testing.T) {
-	// [1, 2, 3, 4, 5].Filter {|x| x > 2}
 	list := expr.SExpr{
 		expr.Op("[]"),
 		expr.NewLiteral(int64(1)),
@@ -360,7 +348,6 @@ func TestBuiltin_Filter(t *testing.T) {
 		expr.NewLiteral(int64(5)),
 	}
 
-	// Body: x > 2
 	body := expr.SExpr{
 		expr.Op(">"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -379,7 +366,6 @@ func TestBuiltin_Filter(t *testing.T) {
 	})
 
 	t.Run("Filter_none", func(t *testing.T) {
-		// All elements <= 2
 		smAllList := expr.SExpr{
 			expr.Op("[]"),
 			expr.NewLiteral(int64(1)),
@@ -391,7 +377,6 @@ func TestBuiltin_Filter(t *testing.T) {
 }
 
 func TestBuiltin_Count(t *testing.T) {
-	// [1, 2, 3, 4, 5].Count {|x| x > 2}
 	list := expr.SExpr{
 		expr.Op("[]"),
 		expr.NewLiteral(int64(1)),
@@ -401,7 +386,6 @@ func TestBuiltin_Count(t *testing.T) {
 		expr.NewLiteral(int64(5)),
 	}
 
-	// Body: x > 2
 	body := expr.SExpr{
 		expr.Op(">"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -426,7 +410,6 @@ func TestBuiltin_Count(t *testing.T) {
 }
 
 func TestBuiltin_All(t *testing.T) {
-	// Body: x > 0
 	body := expr.SExpr{
 		expr.Op(">"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -456,21 +439,18 @@ func TestBuiltin_All(t *testing.T) {
 	})
 
 	t.Run("empty_list_returns_true_vacuous", func(t *testing.T) {
-		// Vacuous truth: All zero elements satisfy Any predicate
 		emptyList := expr.SExpr{expr.Op("[]")}
 		e := makeBuiltinCall(emptyList, "All", nil, []string{"x"}, body)
 		evalEq(t, e, true)
 	})
 
 	t.Run("nil_receiver_returns_true_vacuous", func(t *testing.T) {
-		// nil is treated as empty slice; vacuous truth applies
 		e := makeBuiltinCall(expr.NewLiteral(nil), "All", nil, []string{"x"}, body)
 		evalEq(t, e, true)
 	})
 }
 
 func TestBuiltin_Any(t *testing.T) {
-	// Body: x > 5
 	body := expr.SExpr{
 		expr.Op(">"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -512,7 +492,6 @@ func TestBuiltin_Any(t *testing.T) {
 }
 
 func TestBuiltin_AllOrNone(t *testing.T) {
-	// Body: x > 0
 	body := expr.SExpr{
 		expr.Op(">"),
 		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
@@ -572,7 +551,6 @@ func TestBuiltin_Len_WithSlice(t *testing.T) {
 }
 
 func TestBuiltin_Len_Unsupported(t *testing.T) {
-	// Len on int should error
 	e := makeBuiltinCall(expr.NewLiteral(int64(42)), "Len", nil, nil, nil)
 	evalErr(t, e, "Len takes a string, a list or a map, and its receiver is an integer")
 }
@@ -581,7 +559,6 @@ func TestBuiltin_Floor_Error(t *testing.T) {
 	ev := eval.NewEvaluator()
 	scope := eval.EmptyScope()
 
-	// Floor on string should error
 	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Floor", nil, nil, nil)
 	_, err := ev.Evaluate(t.Context(), e, scope)
 	assert.Error(t, err)
@@ -591,7 +568,6 @@ func TestBuiltin_Ceil_Error(t *testing.T) {
 	ev := eval.NewEvaluator()
 	scope := eval.EmptyScope()
 
-	// Ceil on string should error
 	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Ceil", nil, nil, nil)
 	_, err := ev.Evaluate(t.Context(), e, scope)
 	assert.Error(t, err)
@@ -601,7 +577,6 @@ func TestBuiltin_Round_Error(t *testing.T) {
 	ev := eval.NewEvaluator()
 	scope := eval.EmptyScope()
 
-	// Round on string should error
 	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Round", nil, nil, nil)
 	_, err := ev.Evaluate(t.Context(), e, scope)
 	assert.Error(t, err)
@@ -632,7 +607,6 @@ func TestBuiltin_Max_Floats(t *testing.T) {
 }
 
 func TestBuiltin_Compare_Strings(t *testing.T) {
-	// makeBuiltinCallWithArgs creates a cAll With explicit args
 	makeBuiltinCallWithArgs := func(receiver expr.Expression, method string, args []expr.Expression) expr.SExpr {
 		return makeBuiltinCall(receiver, method, args, nil, nil)
 	}
@@ -709,7 +683,6 @@ func TestBuiltin_Count_WithPredicate(t *testing.T) {
 		expr.NewLiteral(int64(5)),
 	}
 
-	// Count even numbers
 	body := expr.SExpr{
 		expr.Op("=="),
 		expr.SExpr{
@@ -845,7 +818,6 @@ func TestBuiltin_Sort(t *testing.T) {
 	})
 
 	t.Run("mixed_types_sorted_by_strata", func(t *testing.T) {
-		// Mixed int and string - sorted by type strata (numbers < strings)
 		list := expr.SExpr{
 			expr.Op("[]"),
 			expr.NewLiteral("two"),
@@ -855,12 +827,10 @@ func TestBuiltin_Sort(t *testing.T) {
 		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
 		result, err := ev.Evaluate(t.Context(), e, scope)
 		require.NoError(t, err)
-		// Numbers come before strings in type strata order
 		assert.Equal(t, []any{int64(1), int64(3), "two"}, result)
 	})
 
 	t.Run("unsupported_map_type_error", func(t *testing.T) {
-		// Maps are not comparable - should produce error
 		list := expr.SExpr{
 			expr.Op("[]"),
 			expr.NewLiteral(map[string]any{"a": 1}),
@@ -894,9 +864,7 @@ func TestBuiltin_Flatten(t *testing.T) {
 	ev := eval.NewEvaluator()
 	scope := eval.EmptyScope()
 
-	// Flatten works on []any containing []any
 	t.Run("nested", func(t *testing.T) {
-		// Construct [[1, 2], [3, 4]]
 		inner1 := []any{int64(1), int64(2)}
 		inner2 := []any{int64(3), int64(4)}
 		list := expr.SExpr{
@@ -915,8 +883,7 @@ func TestBuiltin_Flatten(t *testing.T) {
 	})
 
 	t.Run("typed_nested_slice", func(t *testing.T) {
-		// A typed nested slice ([][]int, not []any) exercises the reflect
-		// flattening path.
+		// A typed nested slice takes the reflect path.
 		e := makeBuiltinCall(expr.NewLiteral([][]int{{1, 2}, {3, 4}}), "Flatten", nil, nil, nil)
 		result, err := ev.Evaluate(t.Context(), e, scope)
 		require.NoError(t, err)
@@ -924,7 +891,6 @@ func TestBuiltin_Flatten(t *testing.T) {
 	})
 
 	t.Run("non_nested_passthrough", func(t *testing.T) {
-		// [1, 2, 3] stays [1, 2, 3].
 		list := expr.SExpr{
 			expr.Op("[]"),
 			expr.NewLiteral(int64(1)),
@@ -1038,15 +1004,13 @@ func TestBuiltin_Substring(t *testing.T) {
 	})
 
 	t.Run("unicode", func(t *testing.T) {
-		// Rune-based substring
 		e := makeBuiltinCall(expr.NewLiteral("日本語"), "Substring", []expr.Expression{expr.NewLiteral(int64(0)), expr.NewLiteral(int64(2))}, nil, nil)
 		evalEq(t, e, "日本")
 	})
 }
 
 func TestBuiltin_TypeOf(t *testing.T) {
-	// TypeOf reports the DSL type vocabulary, never Go type names; the table
-	// spans the evaluator's whole value domain so nothing falls through to %T.
+	// The table spans the evaluator's whole value domain.
 	tests := []struct {
 		name     string
 		val      any
@@ -1065,8 +1029,7 @@ func TestBuiltin_TypeOf(t *testing.T) {
 		{"regexp", regexp.MustCompile("a"), "unknown"},
 		{"slice", []any{1, 2, 3}, "list"},
 		{"typed_slice", []string{"a"}, "list"},
-		// An array is not a list, so TypeOf names its Go type rather than
-		// claiming a shape every other reader refuses.
+		// An array is not a list.
 		{"array", [2]int{1, 2}, "unknown"},
 		{"immutable_slice", immutable.WrapSlice([]any{int64(1)}), "list"},
 		{"map", map[string]any{"a": 1}, "map"},
@@ -1095,9 +1058,7 @@ func TestBuiltin_IsNil(t *testing.T) {
 		evalEq(t, e, false)
 	})
 
-	// IsNil is the value layer's absence rule: a nil slice, map or immutable
-	// container holds none, and a pointer, a channel or a function is a value
-	// of no form, a nil one too.
+	// A pointer, a channel or a function is a value of no form, a nil one too.
 	for name, tc := range map[string]struct {
 		val  any
 		want bool

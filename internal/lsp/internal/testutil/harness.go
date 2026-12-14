@@ -1,4 +1,4 @@
-// Package testutil provides integration testing utilities for the Yammm LSP.
+// Package testutil provides integration testing utilities for the yammm language server.
 package testutil
 
 import (
@@ -14,28 +14,22 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 )
 
-// PathToURI converts a filesystem path to a file:// URI.
 func PathToURI(path string) string {
 	return lsputil.PathToURI(path)
 }
 
-// Harness provides an in-process LSP server for integration testing.
-// It uses jrpc2's NewLocal to create a real client/server pair connected
-// by an in-memory pipe, exercising full JSON-RPC serialization.
+// Harness is a JSON-RPC client connected to an in-process server by an in-memory pipe.
 type Harness struct {
 	t      *testing.T
 	local  jrpc2server.Local
 	client *jrpc2.Client
 
-	// Root path for the test workspace
+	// Root is the test workspace's directory.
 	Root string
 
-	// notifications records server pushes decoded off the wire, in the
-	// same typed shape NotificationCollector records in-process.
 	notifications NotificationCollector
 }
 
-// NewHarness creates a new test harness with the given handler map.
 func NewHarness(t *testing.T, mux handler.Map, root string) *Harness {
 	t.Helper()
 
@@ -64,8 +58,7 @@ func NewHarness(t *testing.T, mux handler.Map, root string) *Harness {
 	return h
 }
 
-// Initialize performs the LSP initialization handshake, naming h.Root as the
-// client's one workspace folder.
+// Initialize performs the initialization handshake, naming h.Root as the client's one workspace folder.
 func (h *Harness) Initialize() error {
 	h.t.Helper()
 
@@ -96,7 +89,6 @@ func (h *Harness) Initialize() error {
 	return h.client.Notify(ctx, "initialized", &protocol.InitializedParams{}) //nolint:wrapcheck // test utility
 }
 
-// OpenDocument opens a document with the given content.
 func (h *Harness) OpenDocument(path, content string) error {
 	h.t.Helper()
 
@@ -117,9 +109,8 @@ func (h *Harness) OpenDocument(path, content string) error {
 	})
 }
 
-// OpenMarkdownDocument opens a markdown document with the given content.
-// Sends languageID "markdown" for protocol fidelity. The server dispatches
-// by URI extension (.md/.markdown), not languageID.
+// OpenMarkdownDocument is [Harness.OpenDocument] with the language ID "markdown". The server reads the URI's
+// extension, not the language ID.
 func (h *Harness) OpenMarkdownDocument(path, content string) error {
 	h.t.Helper()
 
@@ -140,7 +131,6 @@ func (h *Harness) OpenMarkdownDocument(path, content string) error {
 	})
 }
 
-// ChangeDocument sends a document change notification.
 func (h *Harness) ChangeDocument(path, content string, version int) error {
 	h.t.Helper()
 
@@ -164,7 +154,6 @@ func (h *Harness) ChangeDocument(path, content string, version int) error {
 	})
 }
 
-// CloseDocument closes a document.
 func (h *Harness) CloseDocument(path string) error {
 	h.t.Helper()
 
@@ -182,10 +171,7 @@ func (h *Harness) CloseDocument(path string) error {
 	})
 }
 
-// Hover requests hover information at the given position. A nil Hover with
-// nil error means the server returned null (no hover): jrpc2 unmarshals a
-// null result into a nil pointer without error, so a non-nil error is a
-// genuine server or transport failure.
+// Hover returns the hover at the given position, or nil when the server answers null.
 func (h *Harness) Hover(path string, line, char int) (*protocol.Hover, error) {
 	h.t.Helper()
 
@@ -214,9 +200,7 @@ func (h *Harness) Hover(path string, line, char int) (*protocol.Hover, error) {
 	return result, nil
 }
 
-// Definition requests go-to-definition at the given position. A nil
-// Location with nil error means the server returned null (no definition);
-// a non-nil error is a genuine server or transport failure.
+// Definition returns the definition at the given position, or nil when the server answers null.
 func (h *Harness) Definition(path string, line, char int) (*protocol.Location, error) {
 	h.t.Helper()
 
@@ -245,9 +229,7 @@ func (h *Harness) Definition(path string, line, char int) (*protocol.Location, e
 	return result, nil
 }
 
-// Completion requests completion items at the given position. A nil slice
-// with nil error means the server returned null (no completions); a non-nil
-// error is a genuine server or transport failure.
+// Completion returns the completion items at the given position, or nil when the server answers null.
 func (h *Harness) Completion(path string, line, char int) ([]protocol.CompletionItem, error) {
 	h.t.Helper()
 
@@ -276,9 +258,7 @@ func (h *Harness) Completion(path string, line, char int) ([]protocol.Completion
 	return result, nil
 }
 
-// DocumentSymbols requests document symbols. A nil slice with nil error
-// means the server returned null (no symbols); a non-nil error is a genuine
-// server or transport failure.
+// DocumentSymbols returns the document's symbols, or nil when the server answers null.
 func (h *Harness) DocumentSymbols(path string) ([]protocol.DocumentSymbol, error) {
 	h.t.Helper()
 
@@ -301,7 +281,6 @@ func (h *Harness) DocumentSymbols(path string) ([]protocol.DocumentSymbol, error
 	return result, nil
 }
 
-// Formatting requests document formatting.
 func (h *Harness) Formatting(path string) ([]protocol.TextEdit, error) {
 	h.t.Helper()
 
@@ -328,14 +307,11 @@ func (h *Harness) Formatting(path string) ([]protocol.TextEdit, error) {
 	return result, nil
 }
 
-// Sync ensures all previously sent notifications have been processed by the
-// server. It does this by sending a request (which is processed in order after
-// any pending notifications) and waiting for the response.
+// Sync waits until the server has processed every notification sent before it.
 func (h *Harness) Sync() {
 	h.t.Helper()
 	ctx := h.t.Context()
-	// Send a hover request on a non-existent URI. The server will process it
-	// after all queued notifications, ensuring they've completed.
+	// A request is processed after the notifications sent before it.
 	var result *protocol.Hover
 	_ = h.client.CallResult(ctx, "textDocument/hover", &protocol.HoverParams{ //nolint:errcheck // sync barrier; result is intentionally discarded
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
@@ -345,14 +321,12 @@ func (h *Harness) Sync() {
 	}, &result)
 }
 
-// Diagnostics returns the most recently published diagnostics for the
-// given URI, or nil if none were published.
+// Diagnostics returns the diagnostics last published for uri, or nil if none were.
 func (h *Harness) Diagnostics(uri string) []protocol.Diagnostic {
 	return h.notifications.DiagnosticsFor(uri)
 }
 
-// OpenDocumentRaw opens a document with a custom languageID. This is useful
-// for testing that non-yammm/markdown files are handled correctly.
+// OpenDocumentRaw opens a document under the given URI and language ID.
 func (h *Harness) OpenDocumentRaw(uri, languageID, content string) error {
 	h.t.Helper()
 	ctx := h.t.Context()
@@ -366,12 +340,10 @@ func (h *Harness) OpenDocumentRaw(uri, languageID, content string) error {
 	})
 }
 
-// JRPCServer returns the underlying jrpc2 server for notification wiring.
 func (h *Harness) JRPCServer() *jrpc2.Server {
 	return h.local.Server
 }
 
-// Close shuts down the harness.
 func (h *Harness) Close() {
 	_ = h.local.Close()
 }

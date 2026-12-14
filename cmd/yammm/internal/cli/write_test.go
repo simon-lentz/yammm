@@ -13,9 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Staging and renaming needs write permission on the DIRECTORY and none on the
-// file, so a read-only target would silently become writable the moment these
-// paths stopped calling os.WriteFile. It does not.
+// A rename needs write permission on the directory and none on the file, so a read-only target could become
+// writable.
 func TestWriteFile_RefusesATargetItMayNotWrite(t *testing.T) {
 	t.Parallel()
 
@@ -46,9 +45,6 @@ func TestWriteFile_RefusesATargetItMayNotWrite(t *testing.T) {
 	assertNoDebris(t, dir, path)
 }
 
-// TestStagingName_IsInvisibleToADirectoryScan pins that the staging file an
-// interrupted write leaves behind is invisible to a directory scan. The shared
-// .tmp suffix hides it, and a name that ends in .ys is the contrast.
 func TestStagingName_IsInvisibleToADirectoryScan(t *testing.T) {
 	t.Parallel()
 
@@ -102,8 +98,7 @@ func TestWriteFile_ModePolicy(t *testing.T) {
 		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 			t.Fatalf("write fixture: %v", err)
 		}
-		// 0o640 on purpose: the property under test is that a mode WIDER
-		// than the default survives the write untouched.
+		// A mode wider than the default must survive the write.
 		if err := os.Chmod(path, 0o640); err != nil { //nolint:gosec // see above
 			t.Fatalf("chmod fixture: %v", err)
 		}
@@ -133,12 +128,7 @@ func TestWriteFile_ModePolicy(t *testing.T) {
 	})
 }
 
-// A write that cannot succeed puts nothing in the operator's directory — no
-// output and no staging file.
-//
-// A directory standing where the file belongs is refused by the permission
-// check before anything is staged. [TestWriteFile_AFailedWriteLeavesNoStagingFile]
-// holds the cleanup after staging.
+// The permission check refuses the directory before anything is staged.
 func TestWriteFile_ADirectoryTargetIsRefusedAndNothingIsWritten(t *testing.T) {
 	t.Parallel()
 
@@ -154,9 +144,7 @@ func TestWriteFile_ADirectoryTargetIsRefusedAndNothingIsWritten(t *testing.T) {
 	assertNoDebris(t, dir, path)
 }
 
-// A refused rename names neither the staging file nor the target's resolved path,
-// and removes the staging file. A directory at the target refuses the rename on
-// every host and leaves the directory holding the staging file writable.
+// A directory at the target refuses the rename on every host and leaves the staging directory writable.
 func TestReplace_ARefusedRenameLeavesNoStagingFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -189,7 +177,6 @@ func assertPerm(t *testing.T, path string, want fs.FileMode) {
 	}
 }
 
-// assertNoDebris reports any entry in dir that is not one of the expected paths.
 func assertNoDebris(t *testing.T, dir string, expected ...string) {
 	t.Helper()
 	keep := make(map[string]struct{}, len(expected))
@@ -207,7 +194,6 @@ func assertNoDebris(t *testing.T, dir string, expected ...string) {
 	}
 }
 
-// scanEntries collects every entry snapshot.ScanDir yields for dir.
 func scanEntries(t *testing.T, dir string) []snapshot.ScanEntry {
 	t.Helper()
 	var entries []snapshot.ScanEntry
@@ -220,9 +206,7 @@ func scanEntries(t *testing.T, dir string) []snapshot.ScanEntry {
 	return entries
 }
 
-// TestWriteFile_ReplacesAFileReachedThroughALongLink holds a replacement to
-// the files the kernel writes for the path: darwin counts a link's body and the
-// rest of the path against MAXPATHLEN, so through a link of 1,014 bytes
+// darwin counts a link's body and the rest of the path against MAXPATHLEN, so through a link of 1,014 bytes
 // "/x.dat" fits and a staging name spelled through the link does not.
 func TestWriteFile_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	t.Parallel()
@@ -249,9 +233,7 @@ func TestWriteFile_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	assertNoDebris(t, dir, "L", "x.dat")
 }
 
-// TestReplace_StagesAtTheModeTheWriteEndsWith holds the staging file to the
-// target's mode from its creation, before any byte is written: a new file's
-// staging copy is owner-only, as the file it becomes.
+// The staging file has the target's mode before any byte is written.
 func TestReplace_StagesAtTheModeTheWriteEndsWith(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

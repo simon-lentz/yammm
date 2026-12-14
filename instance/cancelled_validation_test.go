@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// A validation cancelled at any check it makes, on a valid row, a refused one
-// and inside a composed batch, returns an error that reads as the context's.
+// A validation cancelled at any check it makes returns an error that reads as the context's.
 func TestValidator_ACancelledValidationReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	s := loadSrc(t, `schema "p"

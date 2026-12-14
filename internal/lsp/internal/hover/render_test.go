@@ -13,11 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// TestRenderSymbol_Golden renders one symbol of every kind — schema,
-// import, concrete/abstract/part type, property, association, composition,
-// datatype, and the root-relative source-path variants — and pins the
-// complete markdown output in a single sectioned golden. The golden owns
-// the exact layout; no substring re-checks needed.
 func TestRenderSymbol_Golden(t *testing.T) {
 	t.Parallel()
 
@@ -217,8 +212,8 @@ type TestType {
 		out.WriteString(RenderSymbol(sym, source))
 		out.WriteString("\n")
 	}
-	// The golden spells each fixture identity the Unix way. Only the exact host
-	// identity is rewritten, so an identity that lost its volume stays and fails.
+	// The golden spells each identity the Unix way. Only the exact host identity is rewritten, so one that
+	// lost its volume fails.
 	rendered := out.String()
 	for _, fixture := range []string{"/test/parts.yammm", "/project/person.yammm"} {
 		host := "`" + filepath.ToSlash(yammmtest.HostAbs(fixture)) + "`"

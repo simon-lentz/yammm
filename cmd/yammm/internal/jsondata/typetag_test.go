@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// grammarVocabulary reads the parser's vocabulary from the names file its own
-// test holds equal to the maps its lookahead groups are checked against.
+// grammarVocabulary reads the names file that the parser's own test holds equal to its vocabulary.
 func grammarVocabulary(t *testing.T) map[string]bool {
 	t.Helper()
 	data, err := os.ReadFile("../../../../internal/parse/testdata/reserved_words.txt")
@@ -28,10 +27,7 @@ func grammarVocabulary(t *testing.T) map[string]bool {
 	return words
 }
 
-// TestReservedVocabularyMatchesTheGrammar holds the two reserved
-// maps of [typeTagFault] equal to the parser's vocabulary, and holds the two maps to the split the
-// grammar's LC_WORD and UC_WORD branches make. Both lists are hand-written, in
-// different packages, and only this test couples them.
+// The two lists are hand-written in different packages, and only this test couples them.
 func TestReservedVocabularyMatchesTheGrammar(t *testing.T) {
 	grammar := grammarVocabulary(t)
 
@@ -51,9 +47,8 @@ func TestReservedVocabularyMatchesTheGrammar(t *testing.T) {
 		}
 	}
 
-	// The maps partition the vocabulary by case, and no behaviour can prove
-	// it: the alias half looks a name up in the union, and the type half
-	// refuses a lower-case name before it consults a vocabulary at all.
+	// No behaviour can prove the split: the alias half reads the union, and the type half refuses a
+	// lower-case name before it reads a vocabulary.
 	for kw := range datatypeKeywords {
 		if first, _ := utf8.DecodeRuneInString(kw); !isUpperASCII(first) {
 			t.Errorf("datatypeKeywords holds %q, which is not a UC_WORD", kw)
@@ -69,11 +64,8 @@ func TestReservedVocabularyMatchesTheGrammar(t *testing.T) {
 	}
 }
 
-// TestTypeTagFault_RefusesEveryReservedSpelling drives both halves of a qualified
-// tag against the grammar's whole vocabulary. A datatype name moved into the
-// lowercase map fails here; the reverse cannot, because a lower-case name is
-// refused before any vocabulary is read. The maps' own split is pinned by
-// [TestReservedVocabularyMatchesTheGrammar].
+// A lower-case name is refused before any vocabulary is read, so this cannot see one in the datatype map.
+// [TestReservedVocabularyMatchesTheGrammar] pins the split.
 func TestTypeTagFault_RefusesEveryReservedSpelling(t *testing.T) {
 	for kw := range grammarVocabulary(t) {
 		t.Run(kw, func(t *testing.T) {
@@ -85,9 +77,6 @@ func TestTypeTagFault_RefusesEveryReservedSpelling(t *testing.T) {
 				assertTagFault(t, "mod."+kw, tagFaultReservedDatatype)
 				return
 			}
-			// A lowercase keyword never reaches the type half's reserved
-			// check: that half refuses a name not starting with an uppercase
-			// ASCII letter before it looks the name up.
 			assertTagFault(t, kw, tagFaultMustStartUpper)
 			assertTagFault(t, "mod."+kw, tagFaultMustStartUpper)
 		})
@@ -107,7 +96,6 @@ func TestTypeTagFault_Unqualified(t *testing.T) {
 		typeName  string
 		wantFault string // empty means valid
 	}{
-		// Valid cases
 		{"simple", "Person", ""},
 		{"with_underscore", "My_Type", ""},
 		{"with_numbers", "Type123", ""},
@@ -116,7 +104,6 @@ func TestTypeTagFault_Unqualified(t *testing.T) {
 		{"boundary_chars", "Zz09_Aa", ""},
 		{"boundary_first_upper", "Az", ""},
 
-		// Invalid syntax cases
 		{"empty", "", tagFaultEmptyTag},
 		{"lowercase_start", "person", tagFaultMustStartUpper},
 		{"starts_with_number", "123Type", tagFaultMustStartUpper},
@@ -144,7 +131,6 @@ func TestTypeTagFault_Unqualified(t *testing.T) {
 		{"bad_second_rune", "A-", tagFaultInvalidChars},
 		{"bad_last_rune", "Ty-", tagFaultInvalidChars},
 
-		// Datatype keywords are reserved
 		{"datatype_integer", "Integer", tagFaultReservedDatatype},
 		{"datatype_float", "Float", tagFaultReservedDatatype},
 		{"datatype_boolean", "Boolean", tagFaultReservedDatatype},
@@ -171,7 +157,6 @@ func TestTypeTagFault_Qualified(t *testing.T) {
 		typeName  string
 		wantFault string // empty means valid
 	}{
-		// Valid cases
 		{"lowercase_alias", "common.Entity", ""},
 		{"uppercase_alias", "Common.Entity", ""},
 		{"complex_alias", "my_module.MyType", ""},
@@ -181,7 +166,6 @@ func TestTypeTagFault_Qualified(t *testing.T) {
 		{"digit_in_alias", "mod2.Person", ""},
 		{"digit_in_qualified_type", "common.Entity2", ""},
 
-		// Structural errors
 		{"empty_alias_leading_dot", ".Entity", tagFaultLeadingDot},
 		{"empty_type_trailing_dot", "common.", tagFaultTrailingDot},
 		{"multiple_dots", "a.b.c", tagFaultMultipleDots},
@@ -190,7 +174,6 @@ func TestTypeTagFault_Qualified(t *testing.T) {
 		{"dot_after_type", "a.b.", tagFaultMultipleDots},
 		{"dot_only", ".", tagFaultLeadingDot},
 
-		// Alias errors
 		{"number_start_alias", "123.Type", tagFaultAliasStartLetter},
 		{"underscore_start_alias", "_mod.Type", tagFaultAliasStartLetter},
 		{"hyphen_in_alias", "my-mod.Type", tagFaultAliasInvalidChars},
@@ -198,24 +181,21 @@ func TestTypeTagFault_Qualified(t *testing.T) {
 		{"bad_alias_last_rune", "ab-.T", tagFaultAliasInvalidChars},
 		{"invalid_utf8_alias", "\xff.Type", tagFaultAliasStartLetter},
 
-		// A reserved spelling is refused in the alias half, which admits
-		// either case, where the type half refuses the datatype names alone.
+		// The alias half admits either case, so it refuses the whole vocabulary.
 		{"reserved_lc_alias", "type.Person", tagFaultAliasReserved},
 		{"reserved_literal_alias", "true.Person", tagFaultAliasReserved},
 		{"datatype_alias", "Integer.Person", tagFaultAliasReserved},
 		{"list_alias", "List.Person", tagFaultAliasReserved},
-		// Both halves are defective: the alias is the one reported.
+		// Both halves are defective, and the alias is the one reported.
 		{"reserved_alias_and_bad_type", "type.entity", tagFaultAliasReserved},
 		{"bad_alias_start_and_bad_type", "_mod.type", tagFaultAliasStartLetter},
 		{"bad_alias_rune_and_bad_type", "my-mod.type", tagFaultAliasInvalidChars},
 
-		// Type name errors
 		{"lowercase_type", "common.entity", tagFaultMustStartUpper},
 		{"number_start_type", "common.123Type", tagFaultMustStartUpper},
 		{"hyphen_in_type", "common.My-Type", tagFaultInvalidChars},
 		{"invalid_utf8_type", "common.\xffType", tagFaultMustStartUpper},
 
-		// Datatype keywords in qualified form
 		{"datatype_integer_qualified", "alias.Integer", tagFaultReservedDatatype},
 		{"datatype_string_qualified", "alias.String", tagFaultReservedDatatype},
 		{"datatype_uuid_qualified", "common.UUID", tagFaultReservedDatatype},
@@ -243,7 +223,6 @@ func TestIsDatatypeKeyword(t *testing.T) {
 		})
 	}
 
-	// Not datatype keywords
 	notDatatypes := []string{
 		"Person", "Entity", "foo", "integer", "string", // case sensitive
 		"schema", "type", "import", "true", "false", // the lowercase vocabulary
@@ -257,8 +236,6 @@ func TestIsDatatypeKeyword(t *testing.T) {
 	}
 }
 
-// A refused tag's issue states the reason in its message and its detail, and the
-// tag as what the parser got.
 func TestParse_RefusedTagIssueStatesTheReason(t *testing.T) {
 	_, result := Parse(t.Context(), sourcetest.ID("test://tag.json"), []byte(`{"person": []}`))
 	var issue diag.Issue
@@ -278,10 +255,7 @@ func TestParse_RefusedTagIssueStatesTheReason(t *testing.T) {
 	}
 }
 
-// TestTagFaultStrings pins the text of every reason. The parser puts it in an
-// operator-facing message and in the issue's structured detail, so the text is
-// shipped behaviour; every other assertion here compares a returned reason
-// against the same constant and so cannot see a reword.
+// Every other assertion compares a reason against the same constant, so it cannot see a reword.
 func TestTagFaultStrings(t *testing.T) {
 	for _, tt := range []struct {
 		got  string

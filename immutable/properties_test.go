@@ -31,8 +31,6 @@ func TestProperties_WrapProperties(t *testing.T) {
 	}
 }
 
-// A nil map gives the zero Properties, which is a nil container; an empty map
-// gives an empty one, which is not.
 func TestProperties_NilAndEmpty(t *testing.T) {
 	for name, tt := range map[string]struct {
 		p       Properties
@@ -65,7 +63,6 @@ func TestProperties_NilAndEmpty(t *testing.T) {
 	}
 }
 
-// Keys and All visit the names in sorted order, every time.
 func TestProperties_IterateInSortedOrder(t *testing.T) {
 	p := WrapProperties(map[string]any{"z": int64(26), "a": int64(1), "m": int64(13), "b": int64(2)})
 
@@ -178,8 +175,7 @@ func TestProperties_CloneOfAnEmptyMapIsMutable(t *testing.T) {
 	cloned["x"] = 1
 }
 
-// The first computation may race between goroutines; every caller must see
-// one complete view. Run under -race.
+// The race detector is the check.
 func TestProperties_FirstUseIsSafeConcurrently(t *testing.T) {
 	p := WrapProperties(map[string]any{"Alpha": int64(1), "beta": int64(2), "GAMMA": int64(3)})
 	var wg sync.WaitGroup

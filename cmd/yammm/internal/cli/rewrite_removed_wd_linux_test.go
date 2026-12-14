@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// On Linux a removed working directory with PWD unset has no name, so a path
-// that climbs out of it does not resolve: the check leaves it to the read,
-// which reports it, and refuses no stream.
+// On Linux a removed working directory with PWD unset has no name, so a path that climbs out of it does not
+// resolve.
 func TestCheckRewrite_LeavesAPathThatDoesNotResolveToTheRead(t *testing.T) {
 	wd := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(wd, 0o700); err != nil {

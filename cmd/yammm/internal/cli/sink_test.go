@@ -17,31 +17,24 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// warningResult returns a result carrying one Warning with the given message.
 func warningResult(message string) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, message).Build())
 	return c.Result()
 }
 
-// fatalIOResult returns a result carrying one Fatal E_SNAPSHOT_IO, which earns
-// [ExitRuntime].
 func fatalIOResult() diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO, "read failed").Build())
 	return c.Result()
 }
 
-// errorResult returns a result carrying one Error with the given message.
 func errorResult(message string) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.NewIssue(diag.Error, diag.E_CONSTRAINT_FAIL, message).Build())
 	return c.Result()
 }
 
-// TestDiagnosticSink_RendersEveryAddedResult is the pin the CLI's rendering of
-// a warnings-only result never had: deleting any Add drops the result it
-// carried, and this is what turns that red.
 func TestDiagnosticSink_RendersEveryAddedResult(t *testing.T) {
 	t.Parallel()
 
@@ -58,8 +51,6 @@ func TestDiagnosticSink_RendersEveryAddedResult(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_CloseIsIdempotent pins that a second Close adds nothing
-// to the stream, so no path can write a second document.
 func TestDiagnosticSink_CloseIsIdempotent(t *testing.T) {
 	t.Parallel()
 
@@ -78,10 +69,7 @@ func TestDiagnosticSink_CloseIsIdempotent(t *testing.T) {
 	assertOneJSONDocument(t, first)
 }
 
-// TestDiagnosticSink_RendersOneJSONDocument pins why the sink exists: several
-// results added across an invocation's phases render as one document, where
-// separate renders wrote one document per phase and a JSON reader accepts none
-// of them.
+// One document per phase would be several, and a JSON reader accepts none of them.
 func TestDiagnosticSink_RendersOneJSONDocument(t *testing.T) {
 	t.Parallel()
 
@@ -99,9 +87,6 @@ func TestDiagnosticSink_RendersOneJSONDocument(t *testing.T) {
 	}
 }
 
-// An empty sink writes nothing as text, and exactly one JSON document holding
-// no issue under --json, so a JSON consumer parses stderr whatever the
-// run found.
 func TestDiagnosticSink_EmptyRendersNothingAsTextAndOneDocumentAsJSON(t *testing.T) {
 	t.Parallel()
 
@@ -125,8 +110,6 @@ func TestDiagnosticSink_EmptyRendersNothingAsTextAndOneDocumentAsJSON(t *testing
 	}
 }
 
-// TestDiagnosticSink_ResultMergesEveryPhase pins what a command's exit code is
-// derived from: the merge of every phase, not the last one added.
 func TestDiagnosticSink_ResultMergesEveryPhase(t *testing.T) {
 	t.Parallel()
 
@@ -150,9 +133,6 @@ func TestDiagnosticSink_ResultMergesEveryPhase(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_TextFlushWritesEachResultOnce pins the incremental text
-// write: a flush writes what has arrived, and Close writes only what arrived
-// after it, in the order added.
 func TestDiagnosticSink_TextFlushWritesEachResultOnce(t *testing.T) {
 	t.Parallel()
 
@@ -178,10 +158,7 @@ func TestDiagnosticSink_TextFlushWritesEachResultOnce(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_LateResultReachesTheStream pins the invariant a
-// write-once render broke: a result added after a flush reaches the stream,
-// and under JSON the one document holds every result however the command
-// flushed.
+// Under JSON the one document holds every result, however the command flushed.
 func TestDiagnosticSink_LateResultReachesTheStream(t *testing.T) {
 	t.Parallel()
 
@@ -206,8 +183,6 @@ func TestDiagnosticSink_LateResultReachesTheStream(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_JSONFlushWritesNothing keeps the document whole: under
-// JSON a flush before a payload must not write a document of its own.
 func TestDiagnosticSink_JSONFlushWritesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -220,10 +195,8 @@ func TestDiagnosticSink_JSONFlushWritesNothing(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument pins what a JSON
-// consumer receives from a failed command: the failure as an E_COMMAND_FAILED
-// issue in the one document, beside every result the command added, and a
-// bare exit signal so nothing is printed beside the document.
+// The failure is an E_COMMAND_FAILED issue beside every added result, and the bare exit signal prints
+// nothing.
 func TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument(t *testing.T) {
 	t.Parallel()
 
@@ -268,11 +241,8 @@ func TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_CloseAccountsForTheExitCode pins that a JSON document
-// accounts for every failing exit: a bare signal whose code the added issues
-// do not earn joins it as one E_COMMAND_FAILED Error, stating the reason
-// [ExitBecause] gave or the code's own text, and a signal they earn adds
-// nothing.
+// A bare signal whose code the added issues do not earn joins the document as one E_COMMAND_FAILED Error. A
+// signal they earn adds nothing.
 func TestDiagnosticSink_CloseAccountsForTheExitCode(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -343,9 +313,6 @@ func TestDiagnosticSink_CloseAccountsForTheExitCode(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_TextCloseLeavesAReasonUnprinted pins the text half of
-// [ExitBecause]: its reason reaches no stream, so text output is what a bare
-// signal writes, nothing.
 func TestDiagnosticSink_TextCloseLeavesAReasonUnprinted(t *testing.T) {
 	t.Parallel()
 
@@ -361,8 +328,7 @@ func TestDiagnosticSink_TextCloseLeavesAReasonUnprinted(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_TextCloseLeavesTheFailureToRun pins the text half: the
-// failure is returned unchanged for run() to print, and not rendered twice.
+// run prints the returned failure, so Close must not render it too.
 func TestDiagnosticSink_TextCloseLeavesTheFailureToRun(t *testing.T) {
 	t.Parallel()
 
@@ -377,8 +343,6 @@ func TestDiagnosticSink_TextCloseLeavesTheFailureToRun(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_AddAfterCloseIsAProgrammerError pins the guard: a result
-// added after Close could reach no stream, so the sink refuses it loudly.
 func TestDiagnosticSink_AddAfterCloseIsAProgrammerError(t *testing.T) {
 	t.Parallel()
 
@@ -397,9 +361,8 @@ type fixedSource struct{ content []byte }
 
 func (f fixedSource) Content(location.Span) ([]byte, bool) { return f.content, true }
 
-// TestDiagnosticSink_SourceReachesTheRenderer pins the provider half of
-// SetSource. It is the only place the provider changes output: excerpts render
-// on a terminal and a text format, which no captured stream is.
+// Excerpts render only as text on a terminal, which no captured stream is, so no other test sees the
+// provider.
 func TestDiagnosticSink_SourceReachesTheRenderer(t *testing.T) {
 	t.Parallel()
 
@@ -423,9 +386,7 @@ func TestDiagnosticSink_SourceReachesTheRenderer(t *testing.T) {
 	}
 }
 
-// TestDiagnosticSink_NoColorReachesTheRenderer pins the flag's one effect.
-// Colour is emitted only on a terminal, so a captured stream shows nothing
-// either way and the flag is unasserted unless the sink is told it has one.
+// Colour is emitted only on a terminal, so the sink is told it has one.
 func TestDiagnosticSink_NoColorReachesTheRenderer(t *testing.T) {
 	t.Parallel()
 
@@ -451,8 +412,6 @@ func TestDiagnosticSink_NoColorReachesTheRenderer(t *testing.T) {
 	}
 }
 
-// assertOneJSONDocument reports output that is not exactly one JSON document,
-// and returns it.
 func assertOneJSONDocument(t *testing.T, out string) string {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(out))
@@ -466,9 +425,6 @@ func assertOneJSONDocument(t *testing.T, out string) string {
 	return out
 }
 
-// TestClosePanic_PrintsTheStackEscapedOnce holds text output's stack to the
-// terminal rule every message follows: each line escaped, and no empty line
-// after the last.
 func TestClosePanic_PrintsTheStackEscapedOnce(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -486,8 +442,6 @@ func TestClosePanic_PrintsTheStackEscapedOnce(t *testing.T) {
 	}
 }
 
-// TestClosePanic_AClosedSinkWritesNothingMore holds a panic after the sink
-// closed to exit 3 alone: the sink's output ended at its Close.
 func TestClosePanic_AClosedSinkWritesNothingMore(t *testing.T) {
 	t.Parallel()
 	for _, format := range []OutputFormat{FormatText, FormatJSON} {

@@ -8,8 +8,6 @@ import (
 
 var errOther = errors.New("another class")
 
-// The message is the site's text and nothing else, because the package ships
-// message texts that documents quote.
 func TestUnrepresentable_MessageIsTheFormattedTextAlone(t *testing.T) {
 	t.Parallel()
 	err := unrepresentable("column %q: holds %d", "tags", 2)
@@ -18,8 +16,6 @@ func TestUnrepresentable_MessageIsTheFormattedTextAlone(t *testing.T) {
 	}
 }
 
-// The class is found directly and through a caller's own wrap, and no other
-// class is.
 func TestUnrepresentable_ClassIsMatchedThroughWraps(t *testing.T) {
 	t.Parallel()
 	err := unrepresentable("refused")
@@ -70,8 +66,6 @@ func TestMarkUnrepresentable_NilAndAMarkedErrorAreReturnedAsTheyAre(t *testing.T
 	}
 }
 
-// A marked refusal wraps the error it marks and its class, in that order, and a
-// walk of its chain allocates nothing, errors.AsType's included.
 func TestMarkUnrepresentable_WrapsTheMarkedErrorAndItsClassWithoutAllocating(t *testing.T) {
 	inner := fmt.Errorf("property %q: %w", "m", errOther)
 	err := markUnrepresentable(inner)

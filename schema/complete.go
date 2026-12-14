@@ -11,55 +11,18 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// importResolution is one import alias's resolution outcome, handed from the
-// loader to completion. A deferred entry — the import was
-// declared but its load failed or was structurally rejected — carries no
-// SourceID; references through the alias defer to the root-cause diagnostic. A
-// resolved entry carries the imported schema's SourceID. The explicit deferred
-// flag replaces an earlier in-band convention (a zero SourceID meaning
-// "deferred"), so the state is read, not inferred.
-//
-// "Deferred" has one source, not parallel representations that must be kept
-// in agreement by hand: the loader folds each importBinding into this map (a
-// failed binding becomes a deferred entry; see loadSource),
-// [completer.indexImports] marks deferred in it the alias of each declaration
-// it rejects as invalid or colliding (a repeated alias keeps its first
-// declaration's state) and then builds each schema Import from the map (a
-// deferred entry yields a zero-ResolvedSourceID Import that the loader's wiring
-// loop leaves schema-less), and completion reads an alias's state from the map
-// alone, never from an Import — via [completer.classifyQualifier], through
-// which every qualifier-resolving site routes.
+// importResolution is one import alias's resolution outcome. An import that failed to load or was rejected is
+// deferred and has no sourceID, and its cause is already reported.
 type importResolution struct {
 	deferred bool
 	sourceID location.SourceID
 }
 
-// resolvedImportMap maps an import alias to its resolution. An alias is present
-// iff its declaration was seen; an absent alias was never resolved, which is a
-// loader bug. [completer.classifyQualifier] interprets it for every qualifier-resolving
-// site; [completer.indexImports] reads it to build each Import.
+// resolvedImportMap maps an import alias to its resolution. A declared alias that is absent is a loader bug.
 type resolvedImportMap map[string]importResolution
 
-// completeModel transforms a parsed AST model into a completed Schema.
-//
-// Completion runs a fixed sequence of phases: it indexes the declared types and
-// datatypes, validates and indexes imports, resolves datatype-alias constraints,
-// and linearizes inheritance to merge inherited members; it then validates
-// primary keys, relation edge properties, name collisions, relation targets, and
-// invariant expressions. Every phase collects its diagnostics and continues, so
-// one schema reports every independent error in a single pass. An inheritance
-// cycle is reported and its inner references are not followed, so linearization
-// walks an acyclic graph; a type whose merged view is partial for it, or for a
-// supertype that did not resolve or a member lost to a syntax error, is judged
-// on what it holds ([completer.chainIncomplete]).
-//
-// Errors are collected in the provided collector. completeModel returns the
-// completed Schema, or the zero Schema if this completion contributed any Fatal or Error
-// issue — a per-completion error gate, so when the collector is shared across a
-// multi-schema load each schema is judged by its own error delta. A qualified
-// reference resolves or is reported — only a declared-but-failed import defers.
-// The resolvedImports map carries each import alias's resolution (or deferral)
-// from the loader, and loaded holds the schema of each resolved one.
+// completeModel completes a parsed model, collecting every independent issue into collector. It returns the
+// zero Schema when this completion contributed a Fatal or Error issue.
 func completeModel(
 	m *model,
 	sourceID location.SourceID,
@@ -73,17 +36,13 @@ func completeModel(
 	}
 
 	c := &completer{
-		model:           m,
-		sourceID:        sourceID,
-		collector:       collector,
-		loaded:          loaded,
-		resolvedImports: resolvedImports,
-		typeIndex:       make(map[string]Type),
-		dataIndex:       make(map[string]DataType),
-		// The collector may be shared across a whole multi-schema load, so
-		// this completion is judged on the errors IT contributes, not on
-		// errors collected before it began (a sibling import's failure must
-		// not zero an unrelated clean schema).
+		model:                m,
+		sourceID:             sourceID,
+		collector:            collector,
+		loaded:               loaded,
+		resolvedImports:      resolvedImports,
+		typeIndex:            make(map[string]Type),
+		dataIndex:            make(map[string]DataType),
 		gate:                 newErrorGate(collector),
 		incompleteMemo:       make(map[Type]bool),
 		diagnosedAnnotations: make(map[Annotation]bool),
@@ -98,24 +57,8 @@ func completeModel(
 	return c.complete()
 }
 
-// errorGate snapshots a collector's Fatal+Error count so a later check reports
-// whether the guarded operation contributed any error. When a collector is
-// shared across nested schema loads, "any error" ([diag.Collector.HasErrors])
-// conflates a schema's own failures with a sibling's; the gate judges each
-// schema by the errors IT contributed. tripped is the single load-bearing
-// comparison, so a nested caller cannot reintroduce the conflation by forgetting
-// to snapshot.
-//
-// INVARIANT: the gate is an entry/exit delta on one shared collector, so it is
-// correct only while accumulation into that collector is serial — the guarded
-// operation and the nested loads it triggers are the sole writers between
-// newErrorGate and tripped. A sibling writing errors to the same collector
-// concurrently within that window would be miscounted against this gate. The
-// loader is serial today (loadImports walks imports in sequence, one collector
-// per Load); parallelizing import loading would break this assumption, and the
-// fix would then be per-schema sub-collectors merged upward
-// ([diag.Collector.Merge] already folds counts and truncation losslessly for
-// exactly that), not a delta on a shared collector.
+// errorGate reports whether an operation added an error to a collector that a whole load shares. It is
+// correct only while the operation and the loads it starts are the collector's sole writers.
 type errorGate struct {
 	collector *diag.Collector
 	entry     int
@@ -125,13 +68,10 @@ func newErrorGate(c *diag.Collector) errorGate {
 	return errorGate{collector: c, entry: c.ErrorCount()}
 }
 
-// tripped reports whether any Fatal+Error issue was collected since the gate was
-// taken.
 func (g errorGate) tripped() bool {
 	return g.collector.ErrorCount() > g.entry
 }
 
-// completer holds state during schema completion.
 type completer struct {
 	model           *model
 	sourceID        location.SourceID
@@ -141,83 +81,61 @@ type completer struct {
 	schema          Schema
 	typeIndex       map[string]Type
 	dataIndex       map[string]DataType
-	gate            errorGate // judges this completion by the errors it contributes
+	gate            errorGate
 
-	// declared holds the first declaration of each name. A schema's types and
-	// datatypes share one namespace.
+	// declared holds the first declaration of each name. Types and datatypes share one namespace.
 	declared map[string]declaration
-	// invalidNames holds each name the source declares that names no type or
-	// datatype: one whose declaration is refused because the name's first
-	// declaration is of the other kind, and one whose declaration the parser
-	// lost after its name. A reference that finds no declaration of it is
-	// silent, since the refused declaration's issue is its root cause.
+	// invalidNames holds each declared name that names no type or datatype, since its declaration was refused
+	// or did not parse. A reference to one is silent, because the declaration's issue is its cause.
 	invalidNames map[string]bool
 
-	// cycleGroup numbers, from 1, the inheritance cycle group of each local type
-	// in one ([completer.markCycles]); a type in none is absent.
+	// cycleGroup numbers, from 1, the inheritance cycle group of each local type in one.
 	cycleGroup map[Type]int
-	// cycleMembers lists each cycle group's members, indexed by group number.
+	// cycleMembers is indexed by group number.
 	cycleMembers [][]Type
 
-	// incompleteMemo caches [completer.chainIncomplete] per type: the
-	// inheritance graph and resolution state are fixed once completeTypes has
-	// run, so a type's answer cannot change between calls.
+	// incompleteMemo caches [completer.chainIncomplete] per type.
 	incompleteMemo map[Type]bool
 
-	// staticMembers caches [completer.membersOf] per type: the merged members
-	// keyed as an invariant expression writes them.
+	// staticMembers caches [completer.membersOf] per type.
 	staticMembers map[Type]staticMembers
-	invariantSeen map[string]bool // diagnostics already reported for the invariant being typed
-	// patternPosition counts the operands being typed where a pattern literal
-	// goes and something else stands: that position's issue is the one break,
-	// so a pattern literal inside the operand draws none of its own.
+	invariantSeen map[string]bool // names already reported for the invariant being typed
+	// patternPosition counts the operands being typed where a pattern literal goes and something else stands.
+	// A pattern literal inside one draws no issue of its own.
 	patternPosition int
-	// noValue maps each literal that stands in for one with no value, in any
-	// invariant this completion converts, to the kind of literal the source
-	// wrote. Only a load that is refused holds one.
+	// noValue maps each literal that stands in for one with no value to the kind the source wrote.
 	noValue map[*expr.Literal]parse.LiteralKind
 
-	// pendingShadowed holds the annotations own re-declarations dropped, queued
-	// during linearization and emitted by [completer.flushShadowedAnnotations]
-	// once validation has established which of them are usable.
+	// pendingShadowed holds the annotations own re-declarations dropped, for
+	// [completer.flushShadowedAnnotations].
 	pendingShadowed []shadowedAnnotation
 
-	// diagnosedAnnotations marks the annotations that drew a diagnostic of their
-	// own during validation, so the shadow warning does not advise re-stating an
-	// annotation this same load rejects.
+	// diagnosedAnnotations marks the annotations that drew a diagnostic, so the shadow warning does not
+	// advise re-stating one.
 	diagnosedAnnotations map[Annotation]bool
 
-	// conflictedProperties marks own declarations the merge refused, whether
-	// E_PROPERTY_CONFLICT reports the refusal or an unknown type withholds the
-	// report. The shadow warning does not advise editing such a declaration.
+	// conflictedProperties marks own declarations the merge refused, whether reported or withheld for an
+	// unknown type. The shadow warning does not advise editing one.
 	conflictedProperties map[Property]bool
 
-	// failedProperties, failedRelations and failedInvariants hold, for each
-	// type and member the merge found a conflict on, the definitions it judged,
-	// so a descendant that reaches no other draws nothing: the conflict is
-	// reported where it forms. failedInvariants also holds, for a type that
-	// inherits such a member and does not re-declare it, the records of its
-	// direct supertypes.
+	// failedProperties, failedRelations and failedInvariants hold the definitions each reported conflict
+	// judged, so a descendant that reaches no other draws nothing. A type that inherits a failed invariant
+	// holds its record too.
 	failedProperties map[propertyKey][]Property
 	failedRelations  map[relationKey][]Relation
 	failedInvariants map[invariantKey][]Invariant
-	// failedInvariantNames lists, per type, the names failedInvariants holds a
-	// record for, so a subtype carries the records without probing every name.
+	// failedInvariantNames lists, per type, the names failedInvariants holds a record for.
 	failedInvariantNames map[Type][]string
 	// expressionForms caches [completer.expressionForm] per definition.
 	expressionForms map[Invariant]string
 
-	// dtStates holds each datatype's resolution state, for
-	// [completer.resolveDataType].
 	dtStates map[DataType]dtState
 
-	// dataTypeReferences holds the span of the datatype name each local
-	// datatype's constraint reads, for [completer.reportDataTypeCycle].
+	// dataTypeReferences holds the span of the datatype name each local datatype's constraint reads.
 	dataTypeReferences map[DataType]location.Span
 }
 
 func (c *completer) complete() Schema {
-	// Create the schema shell
 	c.schema = newSchema(
 		c.model.Name,
 		c.sourceID,
@@ -225,90 +143,53 @@ func (c *completer) complete() Schema {
 		c.model.Documentation,
 	)
 
-	// Phases run in dependency order. Each phase collects every independent
-	// finding it can and skips the entities it has already reported
-	// (keep-first indexing, deferred references, poisoned-chain skips), so
-	// one phase's failures do not hide another phase's findings. The final
-	// error gate — not per-phase aborts — decides whether a schema is
-	// produced. A type whose merged view is partial — in or below an
-	// inheritance cycle of two or more types, below a supertype that did not
-	// resolve, or holding a member lost to a syntax error — is judged on what
-	// it holds, and every verdict that a missing member would decide reads
-	// chainIncomplete.
+	// Each phase collects what it can, and the final gate decides whether a schema is produced.
 
-	// Phase 1: Index types and datatypes
 	c.indexDeclarations()
 	c.indexTypes()
 	c.indexDataTypes()
 
-	// Phase 2: Validate and index imports
 	c.indexImports()
 
-	// Phase 3: Resolve alias constraints
 	c.resolveAliasConstraints()
 
-	// Phase 3b: Validate relation edge properties (must be after alias resolution)
+	// It reads resolved alias constraints.
 	c.validateRelationProperties()
 
-	// Phase 3c: Bind every own relation to its target's identity. This runs
-	// before inheritance merges so Relation.equal compares identities, and a
-	// relation that shadows an inherited one under the same name collides
-	// when the targets differ.
+	// It precedes the merges, since Relation.equal compares target identities.
 	c.resolveRelationTargets()
 
-	// Phase 4: Report inheritance cycles. Linearization does not follow an
-	// extends reference inside a cycle, so it walks an acyclic graph.
+	// Linearization does not follow an extends reference inside a cycle.
 	c.markCycles()
 
-	// Phase 5: Complete each type (linearize, merge, validate)
 	c.completeTypes()
 
-	// Phase 5b: Concrete types must declare or inherit a primary key. Collected
-	// (not aborted here) so collision/relation/invariant diagnostics still surface
-	// in the same pass; the final error gate below ends completion.
 	c.validatePrimaryKeys()
 
-	// Phase 5c: A property may not carry the name the evaluator binds.
 	c.validatePropertyNames()
 
-	// Phase 6: Detect collisions
 	c.detectCollisions()
 
-	// Phase 7: Validate relation targets against the rules that need the
-	// merged view — a composition reaches a concrete part, an association a
-	// concrete non-part, and a part type carries no association.
 	c.validateRelationTargets()
 
-	// Phase 7b: Validate invariant expressions (static property checking)
 	c.validateInvariantExpressions()
 
-	// Phase 7c: Validate annotations (name, placement, args, target eligibility).
-	// Runs after linearization so property-reference arguments can resolve
-	// against inherited properties.
 	c.validateAnnotations()
 
-	// Phase 7d: Emit the shadowed-annotation warnings linearization queued. It
-	// must follow 7c: the warning tells the user to re-state the annotation, which
-	// is wrong advice for one this same load rejects, and only 7c knows which
-	// those are.
+	// It follows validateAnnotations, since re-stating an annotation the load rejects is wrong advice.
 	c.flushShadowedAnnotations()
 
-	// Final check for any errors THIS completion collected — its own error
-	// delta, not the shared collector's total: errors collected before this
-	// completion began belong to other schemas in the same load.
 	if c.gate.tripped() {
 		return Schema{}
 	}
 
-	// Phase 8: Seal this schema's own declarations.
 	c.sealOwnDeclarations()
 
 	return c.schema
 }
 
-// sealOwnDeclarations closes this schema's own declarations to mutation.
-// Relations come from the own sets: a merged set carries an ancestor's
-// [Relation] records, already sealed by their owning schema.
+// sealOwnDeclarations closes this schema's own declarations to mutation. A merged set also holds an
+// ancestor's [Relation] records, which their own schema sealed.
 func (c *completer) sealOwnDeclarations() {
 	for _, t := range c.schema.types {
 		t.seal()
@@ -325,19 +206,14 @@ func (c *completer) sealOwnDeclarations() {
 	}
 }
 
-// declaration is a name's first declaration in a schema.
 type declaration struct {
 	kind  string // "type" or "datatype", as a message writes it
 	index int    // its place in the model's Types or DataTypes, or -1-i for Lost[i]
 	span  location.Span
 }
 
-// indexDeclarations records the first declaration of each type and datatype
-// name: the earliest in the source, whatever its kind, a declaration that did
-// not parse included. Of two declarations at one span, which only a model built
-// by hand holds, the first is the one visited first: a type before a datatype,
-// then the model's order. A declaration that did not parse and is not its
-// name's first is reported here, since no later phase visits it.
+// indexDeclarations records the first declaration of each type and datatype name in source order, one that
+// did not parse included.
 func (c *completer) indexDeclarations() {
 	c.declared = make(map[string]declaration, len(c.model.Types)+len(c.model.DataTypes))
 	c.invalidNames = make(map[string]bool)
@@ -361,9 +237,7 @@ func (c *completer) indexDeclarations() {
 		declare(lostKind(ld), ld.Name, -1-i, ld.Span)
 	}
 	for i, ld := range c.model.Lost {
-		// A name a lost declaration declares first resolves to nothing, so a
-		// reference to it defers to the E_SYNTAX; a later one leaves the
-		// name to its first declaration.
+		// A reference to a name a lost declaration declares first defers to the E_SYNTAX.
 		if !c.redeclared(lostKind(ld), ld.Name, -1-i, ld.Span) {
 			c.invalidNames[ld.Name] = true
 		}
@@ -377,9 +251,8 @@ func lostKind(ld parse.LostDecl) string {
 	return "type"
 }
 
-// redeclared reports whether the declaration of name at index of its kind's
-// list is not the name's first one. It reports a later one as a duplicate, and
-// records the name as invalid when the first is of the other kind.
+// redeclared reports whether the declaration is not its name's first one, and reports it as a duplicate. The
+// name is invalid when the first is of the other kind.
 func (c *completer) redeclared(kind, name string, index int, span location.Span) bool {
 	first := c.declared[name]
 	if first.kind == kind && first.index == index {
@@ -397,10 +270,6 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	return true
 }
 
-// indexTypes creates Type objects and indexes them by name. A declaration
-// that is not its name's first is reported and skipped, so every duplicate
-// is diagnosed in one pass and downstream phases see one declaration per
-// name.
 func (c *completer) indexTypes() {
 	types := make([]Type, 0, len(c.model.Types))
 
@@ -422,7 +291,6 @@ func (c *completer) indexTypes() {
 			td.IsPart,
 		)
 
-		// Set precise name span for go-to-definition accuracy
 		if !td.NameSpan.IsZero() {
 			t.setNameSpan(td.NameSpan)
 		}
@@ -436,20 +304,16 @@ func (c *completer) indexTypes() {
 		}
 		t.setInherits(clause)
 
-		// Convert and set declared properties
 		props := c.convertProperties(td.Properties, td.Name)
 		t.setProperties(props)
 
-		// Convert and set declared relations (split into associations/compositions)
 		assocs, comps := c.convertRelations(td.Relations, td.Name)
 		t.setAssociations(assocs)
 		t.setCompositions(comps)
 
-		// Convert and set invariants
 		invariants := c.convertInvariants(td.Name, td.Invariants)
 		t.setInvariants(invariants)
 
-		// Convert and set type-level annotations (@@name members)
 		t.setAnnotations(convertAnnotations(td.Annotations))
 
 		c.typeIndex[td.Name] = t
@@ -459,8 +323,6 @@ func (c *completer) indexTypes() {
 	c.schema.setTypes(types)
 }
 
-// indexDataTypes creates DataType objects and indexes them by name. It skips
-// a later declaration as indexTypes does.
 func (c *completer) indexDataTypes() {
 	dataTypes := make([]DataType, 0, len(c.model.DataTypes))
 
@@ -488,15 +350,9 @@ func (c *completer) indexDataTypes() {
 	c.schema.setDataTypes(dataTypes)
 }
 
-// indexImports validates and indexes import declarations. Every declaration is
-// validated and one bad declaration does not hide another. A later declaration
-// of a duplicated alias is dropped keep-first (no Import), so references resolve
-// against the kept first binding. A declaration rejected for colliding with a
-// local type/datatype name is marked deferred instead, so references through its
-// alias defer to the rejection's single root-cause diagnostic rather than
-// silently resolving against the import the loader did resolve, or re-blaming
-// E_UNKNOWN_TYPE at each reference site. A reference through the alias a
-// refused path would derive defers the same way ([importDecl.RefusedAlias]).
+// indexImports validates and indexes import declarations, keeping the first of each alias. A refused alias is
+// deferred, so a reference through it draws no second issue and cannot resolve to the import the loader
+// found.
 func (c *completer) indexImports() {
 	imports := make([]Import, 0, len(c.model.Imports))
 	aliasIndex := make(map[string]*importDecl)
@@ -506,12 +362,8 @@ func (c *completer) indexImports() {
 			continue
 		}
 
-		// Duplicate alias (keep-first): the first declaration of an alias owns
-		// the slot — even one later rejected as colliding — so a repeat is
-		// reported once here as E_DUPLICATE_IMPORT and stays inert. The slot is
-		// claimed before the collision check below; otherwise two imports whose
-		// alias collides with a local name would each draw
-		// E_IMPORT_ALIAS_COLLISION and never the duplicate report.
+		// The slot is claimed before the collision check, so a repeat of a colliding alias is reported as a
+		// duplicate.
 		if existing, dup := aliasIndex[id.Alias]; dup {
 			c.errorf(id.Span, diag.E_DUPLICATE_IMPORT,
 				"alias %q already used for import %s; use explicit 'as' to disambiguate\n    existing: import %s\n    new:      import %s",
@@ -520,10 +372,6 @@ func (c *completer) indexImports() {
 		}
 		aliasIndex[id.Alias] = id
 
-		// An alias may not be a local type's or datatype's name: a qualified
-		// reference's qualifier would be ambiguous against it. The deferred entry
-		// overwrites any resolution the loader made, so a reference through the
-		// alias cannot silently resolve against the rejected import.
 		if local, collides := c.declared[id.Alias]; collides {
 			c.errorf(id.Span, diag.E_IMPORT_ALIAS_COLLISION,
 				"import alias %q collides with local %s name", id.Alias, local.kind)
@@ -531,10 +379,7 @@ func (c *completer) indexImports() {
 			continue
 		}
 
-		// Key-absent: the resolution map reached completion without an entry for
-		// this alias — a loader bug, not a user error, which is why it is
-		// E_INTERNAL rather than a member of the import-resolution family. The
-		// loader binds or fails every alias before completion. Reported and skipped.
+		// The loader binds or fails every alias before completion.
 		resolved, present := c.resolvedImports[id.Alias]
 		if !present {
 			c.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
@@ -544,14 +389,12 @@ func (c *completer) indexImports() {
 				WithDetail(diag.DetailKeyImportPath, id.Path).Build())
 			continue
 		}
-		// A deferred entry holds no SourceID and yields a zero-ResolvedSourceID
-		// Import, with no further diagnostic: the loader already reported why the
-		// alias has no resolution.
+		// A deferred entry yields an Import with no resolved SourceID, whose cause the loader already
+		// reported.
 		imports = append(imports, newImport(id.Path, id.Alias, resolved.sourceID, id.Span))
 	}
 
-	// A refused path's alias claims no slot, so one a declaration holds keeps
-	// its binding; any other defers its references to the refusal.
+	// A refused path's alias claims no slot, so a declaration that holds the alias keeps its binding.
 	for _, id := range c.model.Imports {
 		if id.RefusedAlias == "" {
 			continue
@@ -564,18 +407,15 @@ func (c *completer) indexImports() {
 	c.schema.setImports(imports)
 }
 
-// convertProperties converts propertyDecl to Property.
-// Detects duplicate property declarations within the same type.
 func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) []Property {
 	props := make([]Property, 0, len(decls))
-	seen := make(map[string]*propertyDecl) // Track first occurrence for related info
+	seen := make(map[string]*propertyDecl)
 
 	for _, pd := range decls {
 		if pd == nil {
 			continue
 		}
 
-		// Check for duplicate property within same type
 		if existing, ok := seen[pd.Name]; ok {
 			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PROPERTY,
 				fmt.Sprintf("property %q is defined multiple times in type %q", pd.Name, ownerType)).
@@ -584,7 +424,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 					Span:    existing.Span,
 					Message: "first defined here",
 				}).Build())
-			continue // Skip duplicate
+			continue
 		}
 		seen[pd.Name] = pd
 
@@ -606,13 +446,10 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 	return props
 }
 
-// convertRelations converts relationDecl to Relation, splitting by kind. A
-// type declares one relation per field, of either kind, as go/types keeps the
-// first of two declarations of one name: a later relation of a field is
-// E_DUPLICATE_RELATION and is not a member. A relation name is UPPER_SNAKE, so
-// each spelling of a field that is not also drew E_INVALID_NAME.
+// convertRelations splits relations by kind. A type declares one relation per field, of either kind, and the
+// first is kept.
 func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (assocs, comps []Relation) {
-	seen := make(map[string]*relationDecl) // the first relation of each field
+	seen := make(map[string]*relationDecl)
 
 	for _, rd := range decls {
 		if rd == nil {
@@ -639,8 +476,6 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			target = newTypeRef(rd.Target.Qualifier, rd.Target.Name, rd.Target.Span)
 		}
 
-		// Convert edge properties (associations only). A name declared twice
-		// is one error, as it is for a node property.
 		var props []Property
 		if rd.Kind == RelationAssociation && len(rd.Properties) > 0 {
 			props = make([]Property, 0, len(rd.Properties))
@@ -673,7 +508,6 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			}
 		}
 
-		// Map relationDecl kind to RelationKind
 		var kind RelationKind
 		switch rd.Kind {
 		case RelationAssociation:
@@ -687,7 +521,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			rd.Name,
 			fieldName,
 			target,
-			TypeID{}, // Resolved during completion
+			TypeID{},
 			rd.Span,
 			rd.Documentation,
 			rd.Optional,
@@ -706,10 +540,6 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 	return assocs, comps
 }
 
-// convertInvariants converts invariantDecl to Invariant. An invariant's
-// message is its identity, so a message declared twice on one type is a
-// duplicate: the first declaration with a message and an expression is kept,
-// and each later one reported.
 func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) []Invariant {
 	invs := make([]Invariant, 0, len(decls))
 	first := make(map[string]*invariantDecl, len(decls))
@@ -718,9 +548,6 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 		if id == nil {
 			continue
 		}
-		// An invariant's message is its identity and the text a failure
-		// reports; its expression is what it checks. Either absent is refused
-		// here, once, and nothing downstream tolerates the state.
 		if id.Name == "" {
 			c.errorf(id.Span, diag.E_INVALID_INVARIANT,
 				"invariant message must not be empty in type %q", typeName)
@@ -750,11 +577,6 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 	return invs
 }
 
-// convertAnnotations turns parsed annotationDecls into model Annotations,
-// mirroring convertInvariants. Argument semantic kinds start at the zero kind;
-// validateAnnotations stamps them after linearization, before sealing. Used for
-// both type-level annotations (in indexTypes) and property-trailing ones (in
-// convertProperties), so property and type annotations share one conversion.
 func convertAnnotations(decls []*annotationDecl) []Annotation {
 	if len(decls) == 0 {
 		return nil
@@ -783,14 +605,8 @@ func convertAnnotations(decls []*annotationDecl) []Annotation {
 	return anns
 }
 
-// resolveAliasConstraints resolves every datatype reference in datatypes,
-// properties and edge properties. Datatypes resolve depth-first over the
-// reference graph, each once, so a datatype is complete before any reference
-// copies its constraint, whatever the declaration order. A reference cycle
-// runs through List elements alone, since no door admits a datatype declared as
-// another, and is one issue at its first-declared member. A datatype or a property
-// whose List nests past the parser's bound through the datatypes it names is
-// refused as one the source writes out is.
+// resolveAliasConstraints resolves every datatype reference in datatypes, properties and edge properties. A
+// datatype is complete before any reference copies its constraint.
 func (c *completer) resolveAliasConstraints() {
 	c.dtStates = make(map[DataType]dtState, len(c.schema.dataTypes))
 	for _, dt := range c.schema.dataTypes {
@@ -822,10 +638,8 @@ const (
 	dtTooDeep // failed: its List nests past the bound, which one issue reports
 )
 
-// resolveDataType resolves dt's constraint once, after that of each datatype
-// the chain from dt names, and nests no call per link. A chain that returns to
-// one of its datatypes is a cycle: each datatype on it fails, and a datatype
-// that fails keeps its declared constraint.
+// resolveDataType resolves dt's constraint after that of each datatype the chain from dt names, without
+// recursion. A datatype that fails keeps its declared constraint.
 func (c *completer) resolveDataType(dt DataType) {
 	var chain []DataType
 walk:
@@ -862,11 +676,8 @@ walk:
 	}
 }
 
-// reportDataTypeCycle reports cycle, the datatypes in the order each names the
-// next, once, at its first-declared member: one cycle is one mistake, and an
-// issue per member would let a long cycle meet the issue limit. The message
-// names the cycle from that member, and each member's reference to the next is
-// related information, as each extends reference of an inheritance cycle is.
+// reportDataTypeCycle reports a cycle once, at its first-declared member. An issue per member would let a
+// long cycle meet the issue limit.
 func (c *completer) reportDataTypeCycle(cycle []DataType) {
 	first := 0
 	for i, member := range cycle {
@@ -889,8 +700,7 @@ func (c *completer) reportDataTypeCycle(cycle []DataType) {
 		"datatype %q forms a cycle: %s", ordered[0].Name(), strings.Join(names, " -> "))
 }
 
-// namedDataType returns the local datatype that dt's constraint names under
-// its List levels, as [completer.resolveReference] finds it.
+// namedDataType returns the local datatype that dt's constraint names under its List levels.
 func (c *completer) namedDataType(dt DataType) (DataType, bool) {
 	con := dt.Constraint()
 	for {
@@ -912,11 +722,8 @@ func (c *completer) namedDataType(dt DataType) (DataType, bool) {
 	return named, found
 }
 
-// listWithinBound reports whether the List levels of con, a resolved
-// constraint, stay within [parse.MaxNesting] through the datatypes it names,
-// and reports one past it at span. A datatype con names passed here or was
-// reported too deep where it is declared: con is then refused with no issue of
-// its own, and the count ends within twice the bound.
+// listWithinBound reports whether con nests within [parse.MaxNesting] through the datatypes it names, and
+// reports one past it at span. One that names a datatype already reported as too deep draws no issue.
 func (c *completer) listWithinBound(con Constraint, span location.Span) bool {
 	levels := 0
 	for {
@@ -941,8 +748,6 @@ func (c *completer) listWithinBound(con Constraint, span location.Span) bool {
 	return false
 }
 
-// resolveConstraint resolves every datatype reference in con, at any List
-// depth, and reports an unknown name at span, the reference's.
 func (c *completer) resolveConstraint(con Constraint, span location.Span) (Constraint, bool) {
 	switch x := con.(type) {
 	case AliasConstraint:
@@ -958,12 +763,8 @@ func (c *completer) resolveConstraint(con Constraint, span location.Span) (Const
 	return con, true
 }
 
-// resolveReference resolves one datatype name to an alias carrying the
-// datatype's resolved constraint. An unknown name is E_UNKNOWN_TYPE at the
-// reference, and a declared-but-failed import and an invalid name defer. A
-// local datatype that failed was reported by its own resolution; the reference
-// carries the constraint it declares, so a later phase still judges its shape
-// (a List datatype is refused on an edge whether or not its element resolved).
+// resolveReference resolves one datatype name to an alias of its constraint. The alias of a local datatype
+// that failed carries the declared constraint, so a later phase still judges its shape.
 func (c *completer) resolveReference(dataTypeName string, span location.Span) (Constraint, bool) {
 	qualifier, name, _ := referenceParts(dataTypeName)
 	if qualifier == "" {
@@ -1000,27 +801,16 @@ func (c *completer) resolveReference(dataTypeName string, span location.Span) (C
 	return newAliasConstraint(dataTypeName, dt.Constraint()), true
 }
 
-// aliasResolution classifies an import qualifier against the resolution map —
-// the single source of truth for alias state during completion. It is the one
-// interpreter of that map's three-state sentinel for a reference, so the
-// deferral and resolution sites cannot disagree about an alias the way a Schema.ImportByAlias
-// reader and a resolvedImports reader once could (the divergence that let a
-// completion-rejected alias resolve silently on one path while re-blaming
-// E_UNKNOWN_TYPE on another).
 type aliasResolution int
 
 const (
-	// aliasAbsent: the qualifier names no declared import — a genuine unknown
-	// reference (a user typo).
+	// aliasAbsent: the qualifier names no declared import.
 	aliasAbsent aliasResolution = iota
-	// aliasDeferred: the import is declared but unresolved (failed load or
-	// rejected declaration); its root cause already carries a diagnostic.
+	// aliasDeferred: the import failed or was rejected, which is already reported.
 	aliasDeferred
-	// aliasResolved: the import is declared and resolved to a SourceID.
 	aliasResolved
 )
 
-// classifyQualifier interprets the resolution map for one qualifier.
 func (c *completer) classifyQualifier(qualifier string) (aliasResolution, location.SourceID) {
 	res, declared := c.resolvedImports[qualifier]
 	switch {
@@ -1033,11 +823,8 @@ func (c *completer) classifyQualifier(qualifier string) (aliasResolution, locati
 	}
 }
 
-// referenceDeferred reports whether a type reference's failure to resolve stays
-// silent, its root cause being already reported: a local name that is
-// invalid, or a qualifier that names a declared-but-failed import. An
-// undeclared qualifier is unknown. A caller asks only once the reference has
-// failed to resolve, so an invalid name's refused declaration is the type.
+// referenceDeferred reports whether the cause of a reference's failure to resolve is already reported. It is
+// asked only once the reference has failed.
 func (c *completer) referenceDeferred(ref TypeRef) bool {
 	if ref.Qualifier() == "" {
 		return c.invalidNames[ref.Name()]
@@ -1046,16 +833,8 @@ func (c *completer) referenceDeferred(ref TypeRef) bool {
 	return state == aliasDeferred
 }
 
-// constraintKindUnknown reports whether a constraint's kind is not known: it is
-// nil, or it bottoms out in an alias that did not resolve (an undeclared name,
-// a deferred import, an invalid name). The cause of each is already reported,
-// so a rule that judges a property by its kind, as the primary-key and
-// annotation-target rules do, defers rather than stack a second issue on it. A
-// List is known whatever its element resolves to, since no such rule reads the
-// element. A constraint whose argument the parser refused keeps its kind.
-//
-// It couples to [completer.resolveAliasConstraints] leaving an unresolved
-// terminal as an [AliasConstraint]: a placeholder there would turn this false.
+// constraintKindUnknown reports whether a constraint is nil or ends in an alias that did not resolve, which
+// is already reported. A rule that judges a property by its kind defers on one.
 func constraintKindUnknown(constraint Constraint) bool {
 	if constraint == nil {
 		return true
@@ -1064,9 +843,8 @@ func constraintKindUnknown(constraint Constraint) bool {
 	return isAlias && !terminal.isResolved()
 }
 
-// referenceParts splits a datatype reference as the DSL writes one, Name or
-// alias.Name, into its import qualifier and its datatype name. ok is false for
-// any other text, which is returned whole as the name, so it names no datatype.
+// referenceParts splits a reference written Name or alias.Name into its qualifier and its datatype name. ok
+// is false for any other text, which is returned whole as the name.
 func referenceParts(ref string) (qualifier, name string, ok bool) {
 	before, after, qualified := strings.Cut(ref, ".")
 	if !qualified {
@@ -1078,17 +856,11 @@ func referenceParts(ref string) (qualifier, name string, ok bool) {
 	return "", ref, false
 }
 
-// isDataTypeName reports whether s is a name the DSL declares a datatype by:
-// an uppercase letter, then letters, digits and underscores, and no built-in
-// type name.
+// isDataTypeName reports whether s is a name the DSL declares a datatype by.
 func isDataTypeName(s string) bool {
 	return parse.IsIdentifier(s) && s[0] <= 'Z' && !parse.IsDatatypeKeyword(s)
 }
 
-// validateRelationProperties validates edge properties on all relations.
-// Specifically checks that relation properties do not use Vector or List
-// types (per spec). Findings are per-property diagnostics; the constraint
-// objects themselves are unchanged by the check.
 func (c *completer) validateRelationProperties() {
 	for _, t := range c.schema.types {
 		for rel := range t.Associations() {
@@ -1109,8 +881,6 @@ func (c *completer) validateRelationProperties() {
 	}
 }
 
-// isVectorConstraint checks if a constraint is or resolves to a Vector type.
-// Unwraps alias constraints to check the underlying type.
 func isVectorConstraint(constraint Constraint) bool {
 	if constraint == nil {
 		return false
@@ -1127,8 +897,6 @@ func isVectorConstraint(constraint Constraint) bool {
 	}
 }
 
-// isListConstraint checks if a constraint is or resolves to a List type.
-// Unwraps alias constraints to check the underlying type.
 func isListConstraint(constraint Constraint) bool {
 	if constraint == nil {
 		return false
@@ -1145,9 +913,6 @@ func isListConstraint(constraint Constraint) bool {
 	}
 }
 
-// isPrimaryKeyAllowed returns true if the constraint's underlying type is
-// permitted as a primary key. Only String, UUID, Date, and Timestamp are
-// allowed. Aliases are unwrapped to check the resolved type.
 func isPrimaryKeyAllowed(constraint Constraint) bool {
 	//exhaustive:enforce
 	switch ResolveAlias(constraint).Kind() {
@@ -1161,12 +926,8 @@ func isPrimaryKeyAllowed(constraint Constraint) bool {
 	}
 }
 
-// validatePropertyNames refuses an own property named self, at its declaration:
-// self is bound to the instance in every invariant, at load and at evaluation
-// alike, so neither the bare name nor $self reaches the property. Own properties only — an
-// inherited one was refused where it was declared. The grammar admits the
-// spelling; this is a binding rule, not a lexical one. A relation is read by its
-// UPPER_SNAKE name, which is never self.
+// validatePropertyNames refuses an own property named self, which an invariant binds to the instance. An
+// inherited one was refused where it was declared.
 func (c *completer) validatePropertyNames() {
 	const why = "the bare name and $self resolve to the instance first, so the member is unreachable by its own name and readable only as self.self"
 	for _, t := range c.schema.types {
@@ -1181,28 +942,15 @@ func (c *completer) validatePropertyNames() {
 	}
 }
 
-// validatePrimaryKeys enforces that every concrete (non-abstract, non-part) type
-// declares or inherits at least one primary key. A node needs identity to be added to
-// a graph (see Graph.Add / E_GRAPH_MISSING_PK) or referenced by an association;
-// enforcing it at load fails fast for every consumer (gogen, schema/cypher, neo4j, the
-// LSP), not only graph construction. Abstract types (not instantiable) and part types
-// (embedded, no independent identity — PK-less parts are a supported composition
-// feature) are exempt. Errors are collected; the caller's final error gate aborts.
 func (c *completer) validatePrimaryKeys() {
 	for _, t := range c.schema.types {
 		if t.IsAbstract() || t.IsPart() || t.HasPrimaryKey() {
 			continue
 		}
-		// A type whose merged property set carries a declared `primary` flag
-		// never draws absence-blame: an empty extracted key slice despite a
-		// declared primary means key extraction rejected the declaration for
-		// its type (E_INVALID_PRIMARY_KEY_TYPE), and stacking
-		// E_NO_PRIMARY_KEY on top would re-report the same root cause.
+		// A declared primary that key extraction rejected already drew E_INVALID_PRIMARY_KEY_TYPE.
 		if hasDeclaredPrimary(t) {
 			continue
 		}
-		// A type whose merged view is partial may hold its key in what it
-		// cannot see; the cause is already reported.
 		if c.chainIncomplete(t) {
 			continue
 		}
@@ -1212,16 +960,8 @@ func (c *completer) validatePrimaryKeys() {
 	}
 }
 
-// hasDeclaredPrimary reports whether any merged property carries the
-// primary flag, independent of whether key extraction accepted it into
-// the type's primary keys.
-//
-// It short-circuits on the first primary rather than counting: the answer is a
-// bool, and a type with a hundred merged properties should not walk them all to
-// learn that its first one is a key. The @index redundancy rule, which once
-// shared a counting helper with this, now reads the EXTRACTED keys
-// ([Type.PrimaryKeys]) instead — a stricter question that this gate deliberately
-// does not ask, since a primary rejected for its type is still a declared one.
+// hasDeclaredPrimary reports whether any merged property is declared primary, one that key extraction
+// rejected included.
 func hasDeclaredPrimary(t Type) bool {
 	for p := range t.AllProperties() {
 		if p.IsPrimaryKey() {
@@ -1231,20 +971,9 @@ func hasDeclaredPrimary(t Type) bool {
 	return false
 }
 
-// chainIncomplete reports whether t's merged view may lack a member it has:
-// t or a type in its declared-inheritance closure is in an inheritance cycle
-// with another type (whose inner references linearization does not follow; a
-// type that extends only itself loses nothing by it), names an extends
-// supertype that does not resolve here, or lost a member of its body to a
-// syntax error. Each cause is already reported, so a verdict a missing member
-// would decide — an absent key, an unknown member, an unsettled key shape —
-// defers on it, as go/types defers on an operand of type Invalid.
-//
-// The walk follows local supertypes only: a resolved cross-schema supertype
-// completed in its own schema, where it lost nothing, so it is a leaf. Every
-// type reached is memoized, so a chain is walked once across all queries. Like
-// linearization, the walk does not follow a reference inside a cycle group
-// ([completer.cycleEdge]), so it terminates.
+// chainIncomplete reports whether t's merged view may lack a member, for a cause already reported: a lost
+// member, an unresolved supertype, or a cycle with another type. A verdict a missing member decides defers on
+// it.
 func (c *completer) chainIncomplete(t Type) bool {
 	if cached, ok := c.incompleteMemo[t]; ok {
 		return cached
@@ -1264,16 +993,12 @@ func (c *completer) chainIncomplete(t Type) bool {
 	return result
 }
 
-// errorf reports an error at the given span. A message names a type as
-// [completer.typeRef] does, so a type of another schema reads as the source
-// writes it; TestCompleterMessages_NameATypeByTypeRef refuses a call that
-// passes a Type's Name directly.
+// errorf reports an error at span. A message names a type by [completer.typeRef], which
+// TestCompleterMessages_NameATypeByTypeRef enforces.
 func (c *completer) errorf(span location.Span, code diag.Code, format string, args ...any) {
 	c.collector.Collect(diag.NewIssue(diag.Error, code, fmt.Sprintf(format, args...)).WithSpan(span).Build())
 }
 
-// errorfRelated is [completer.errorf] for a diagnostic that points at other
-// declarations as well as its own.
 func (c *completer) errorfRelated(
 	span location.Span, code diag.Code, related []diag.RelatedInfo, format string, args ...any,
 ) {

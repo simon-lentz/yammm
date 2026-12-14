@@ -11,8 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// nullEdgePropSchema declares one required and one optional edge property so a
-// single fixture covers both halves of the null rule.
 func nullEdgePropSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "test"
@@ -32,7 +30,6 @@ type Person {
 	return s
 }
 
-// validateEmployer validates one Person carrying the given edge object.
 func validateEmployer(t *testing.T, s schema.Schema, employer map[string]any) (instance.ValidInstance, string) {
 	t.Helper()
 	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -43,13 +40,8 @@ func validateEmployer(t *testing.T, s schema.Schema, employer map[string]any) (i
 	return valid, result.String()
 }
 
-// An explicit null does not satisfy a required edge property. The required
-// check tested key presence while value.Check and value.Coerce both accept nil,
-// so writing the key with a nil value was enough to pass it — the one slot of
-// the four where null was ACCEPTED rather than rejected or dropped.
-//
-// Mutation: removing the `fieldVal == nil` skip in validateEdgeTarget's
-// property loop turns this red; the instance validates with a nil role.
+// value.Check and value.Coerce accept nil, so the required check must judge the value and not the key's
+// presence.
 func TestEdgeNullProperty_ExplicitNullDoesNotSatisfyRequired(t *testing.T) {
 	valid, detail := validateEmployer(t, nullEdgePropSchema(t),
 		map[string]any{"_target_id": "42", "role": nil})
@@ -62,8 +54,6 @@ func TestEdgeNullProperty_ExplicitNullDoesNotSatisfyRequired(t *testing.T) {
 	}
 }
 
-// A required edge property the object leaves out is E_MISSING_REQUIRED, the
-// code a missing required property of the instance itself draws.
 func TestEdgeNullProperty_AMissingRequiredPropertyIsMissingRequired(t *testing.T) {
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return instance.NewValidator(nullEdgePropSchema(t)).ValidateOne(t.Context(), "Person", instance.RawInstance{
@@ -75,8 +65,6 @@ func TestEdgeNullProperty_AMissingRequiredPropertyIsMissingRequired(t *testing.T
 	}
 }
 
-// An explicit null and an absent key report identically, which is what "one
-// rule for the slot" means.
 func TestEdgeNullProperty_NullAndAbsentAgree(t *testing.T) {
 	s := nullEdgePropSchema(t)
 
@@ -88,9 +76,7 @@ func TestEdgeNullProperty_NullAndAbsentAgree(t *testing.T) {
 	}
 }
 
-// An optional edge property set to null is dropped, not stored. Storing it
-// would put a nil into the validated instance's properties, where every reader
-// expects a value it can use.
+// A stored null would be a nil where every reader expects a value.
 func TestEdgeNullProperty_OptionalNullIsDropped(t *testing.T) {
 	valid, detail := validateEmployer(t, nullEdgePropSchema(t),
 		map[string]any{"_target_id": "42", "role": "engineer", "note": nil})
@@ -110,9 +96,7 @@ func TestEdgeNullProperty_OptionalNullIsDropped(t *testing.T) {
 	}
 }
 
-// The FK slot keeps its own rule. A null FK component is a type mismatch, not a
-// missing property: it is a structural key position, and the distinction is
-// pinned by this package's goldens.
+// A null key component is a type mismatch and not a missing property.
 func TestEdgeNullProperty_FKSlotRuleIsUnchanged(t *testing.T) {
 	valid, detail := validateEmployer(t, nullEdgePropSchema(t),
 		map[string]any{"_target_id": nil, "role": "engineer"})

@@ -7,15 +7,12 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// propertyLegalKeywords are the eleven reserved spellings that are still legal
-// as a property name. They are keywords by position, not by token.
+// propertyLegalKeywords are the reserved spellings that are still legal as a property name.
 var propertyLegalKeywords = []string{
 	"schema", "type", "datatype", "required", "primary",
 	"extends", "includes", "abstract", "one", "many", "import",
 }
 
-// TestReserved_PropertyNamesAcceptContextualKeywords pins that a keyword the
-// grammar needs only in one position stays usable as a name everywhere else.
 func TestReserved_PropertyNamesAcceptContextualKeywords(t *testing.T) {
 	for _, name := range propertyLegalKeywords {
 		t.Run(name, func(t *testing.T) {
@@ -32,9 +29,6 @@ func TestReserved_PropertyNamesAcceptContextualKeywords(t *testing.T) {
 	}
 }
 
-// TestReserved_PropertyNamesRejectTheSix pins the six spellings that are not
-// names anywhere: three the grammar claims outright, and three the lexer's own
-// literal rules outrank an identifier with.
 func TestReserved_PropertyNamesRejectTheSix(t *testing.T) {
 	for name := range propertyNameExclusions {
 		t.Run(name, func(t *testing.T) {
@@ -47,8 +41,6 @@ func TestReserved_PropertyNamesRejectTheSix(t *testing.T) {
 	}
 }
 
-// TestReserved_TypeNamesRejectDatatypeKeywords pins that a built-in datatype
-// name cannot be redeclared as a type.
 func TestReserved_TypeNamesRejectDatatypeKeywords(t *testing.T) {
 	for name := range datatypeKeywords {
 		t.Run(name, func(t *testing.T) {
@@ -64,9 +56,6 @@ func TestReserved_TypeNamesRejectDatatypeKeywords(t *testing.T) {
 	}
 }
 
-// TestReserved_ImportAliasRejectsEveryReservedSpelling pins the widest
-// exclusion set: an alias may not be any reserved lowercase spelling, nor a
-// datatype name.
 func TestReserved_ImportAliasRejectsEveryReservedSpelling(t *testing.T) {
 	for name := range reservedLC {
 		t.Run("lc_"+name, func(t *testing.T) {
@@ -88,10 +77,7 @@ func TestReserved_ImportAliasRejectsEveryReservedSpelling(t *testing.T) {
 	}
 }
 
-// TestReserved_ModifierLookaheadResolvesTheNextPropertyAmbiguity pins the
-// two-token lookahead on the modifier position. Without it a trailing
-// 'primary' or 'required' is read as the next property's name, and the
-// committed-choice parser cannot back out.
+// Without the two-token lookahead a trailing 'primary' or 'required' is read as the next property's name.
 func TestReserved_ModifierLookaheadResolvesTheNextPropertyAmbiguity(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -156,9 +142,7 @@ func TestReserved_ModifierLookaheadResolvesTheNextPropertyAmbiguity(t *testing.T
 	}
 }
 
-// TestReserved_DatatypeAliasTargetsAreBuiltInOnly pins that an alias may not
-// alias another alias, which the grammar enforces by admitting only a built-in
-// on the right of '='.
+// An alias may not alias another alias.
 func TestReserved_DatatypeAliasTargetsAreBuiltInOnly(t *testing.T) {
 	src := "schema \"s\"\ntype Code = String[1, 8]\ntype Other = Code\ntype T {\n\tid String primary\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -170,10 +154,7 @@ func TestReserved_DatatypeAliasTargetsAreBuiltInOnly(t *testing.T) {
 	}
 }
 
-// TestReserved_SelfIsAGrammaticalPropertyName pins that self is NOT among the
-// grammar's exclusions: it parses as a property name, and the schema layer
-// refuses it where self is bound. The six above are grammar facts; this one
-// is a binding rule, and it lives beside the binding.
+// The schema layer refuses the name, where self is bound.
 func TestReserved_SelfIsAGrammaticalPropertyName(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tself String\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))

@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// handleCompletion returns a handler for textDocument/completion requests.
 func handleCompletion(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.CompletionParams) ([]protocol.CompletionItem, error) {
 		unit := ws.ResolveUnit(params.TextDocument.URI,

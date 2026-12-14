@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// instantKeySchema declares one Run type whose key takes the named constraint, so
-// a snapshot written under one spelling of the schema can be imported under
-// another — the key migration replayed over a persisted snapshot.
+// instantKeySchema declares one Run type whose key takes the named constraint.
 func instantKeySchema(t *testing.T, keyKind string) schema.Schema {
 	t.Helper()
 	src := `schema "instant_key"
@@ -30,14 +28,12 @@ type Run {
 	return s
 }
 
-// instantKeyInstance validates one Run over s. Over the String spelling of the
-// schema its raw text reaches the graph as it stands.
+// instantKeyInstance validates one Run over s.
 func instantKeyInstance(t *testing.T, s schema.Schema, at string) instance.ValidInstance {
 	t.Helper()
 	return instancetest.Valid(t, s, "Run", map[string]any{"at": at})
 }
 
-// An import keeps the address Add stored, in the form the key's kind stores.
 func TestNewFromSnapshot_KeepsTheAddressAddStored(t *testing.T) {
 	t.Parallel()
 	s := instantKeySchema(t, "Timestamp")
@@ -58,9 +54,7 @@ func TestNewFromSnapshot_KeepsTheAddressAddStored(t *testing.T) {
 	}
 }
 
-// TestAdd_EdgePropertiesAreCanonicalized pins that the Add path stores an
-// association edge's own properties in the form the rebuild path stores them,
-// so one value reaches the wire one way whichever path built the graph.
+// One value reaches the wire one way whichever path built the graph.
 func TestAdd_EdgePropertiesAreCanonicalized(t *testing.T) {
 	t.Parallel()
 	const src = `schema "edge_properties"
@@ -140,8 +134,6 @@ func composedOneSlotPart(t *testing.T, s schema.Schema, typeName, prop, key stri
 	}
 }
 
-// A rebuild holds the children each slot states: one occupant of a (one) slot, and
-// as many as a (many) slot carries.
 func TestRebuild_HoldsTheChildrenEachSlotStates(t *testing.T) {
 	t.Parallel()
 	s := composedOneSlotSchema(t)

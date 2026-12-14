@@ -7,10 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestSource_SyntaxErrorCarriesTheDiagnostic pins what a caller receives
-// for a source that does not parse: a *SyntaxError holding the parser's
-// positioned E_SYNTAX issue, whose message keeps the "parse failed: " form the
-// language server logs.
+// The message keeps the "parse failed: " form the language server logs.
 func TestSource_SyntaxErrorCarriesTheDiagnostic(t *testing.T) {
 	t.Parallel()
 

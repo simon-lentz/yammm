@@ -13,11 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal holds a defaulted root the
-// process may search and not read to the answer an explicit one draws: the
-// load reads the entry, and the first import that needs the root draws one
-// Fatal E_LOAD_IO_FAILURE. The second import meets the same failure and draws
-// nothing more.
+// The process may search the root and not read it. The second import meets the same failure and draws nothing
+// more.
 func TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -39,8 +36,7 @@ func TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal(t *testing.T) {
 		t.Fatal("the load succeeded")
 	}
 	wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
-	// The root's last two elements name it, whichever spelling of its parents
-	// the message uses: its own base, such as 001, can recur in its parent's.
+	// The root's last two elements name it, since its own base, such as 001, can recur in its parent's.
 	tail := filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
 	for issue := range res.Issues() {
 		if n := strings.Count(issue.Message(), tail); n != 1 {
@@ -54,12 +50,7 @@ func TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal(t *testing.T) {
 	}
 }
 
-// TestLoadSourcesWithEntry_AnImportInADirectoryItCannotListIsFatal holds a
-// load with no module root to one Fatal E_LOAD_IO_FAILURE at the declaration
-// when a directory holding an element the import spells may not be listed,
-// searched or not, the in-memory source that would bind it included: no
-// listing gives the element's spelling, and an unjudged one keys one file under
-// two names.
+// No listing gives the element's spelling, and an unjudged one keys one file under two names.
 func TestLoadSourcesWithEntry_AnImportInADirectoryItCannotListIsFatal(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -112,10 +103,7 @@ func TestLoadSourcesWithEntry_AnImportInADirectoryItCannotListIsFatal(t *testing
 	}
 }
 
-// TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal holds an import
-// whose link inside the root resolves to a file whose name is not valid UTF-8
-// to one Fatal E_LOAD_IO_FAILURE at its declaration: the file is there and the
-// load cannot name it. A filesystem that refuses such a name skips it.
+// The file is there and the load cannot name it. A filesystem that refuses such a name skips the test.
 func TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -141,10 +129,6 @@ func TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal(t *testing.T) 
 	}
 }
 
-// TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped holds every refusal of
-// a module root that links to a regular file to one spelling, the caller's:
-// Load and LoadSourcesWithEntry each refuse it at the start, naming the link and
-// never its target.
 func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

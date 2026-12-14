@@ -15,8 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// nestingSchema is a schema with one property of the given type and one
-// invariant over the given expression.
 func nestingSchema(typ, expression string) string {
 	return "schema \"s\"\n\ntype T {\n\tid String primary\n\tv " + typ + "\n\t! \"m\" " + expression + "\n}\n"
 }
@@ -82,8 +80,6 @@ func TestParse_ExpressionNestsAtMostMaxNestingLevels(t *testing.T) {
 	}
 }
 
-// An expression far over the bound draws the one refusal that an expression
-// two levels over it draws.
 func TestParse_AnExpressionFarOverTheBoundIsRefusedOnce(t *testing.T) {
 	t.Parallel()
 	// The text is read on one goroutine, and the detector multiplies each lex.
@@ -100,10 +96,9 @@ func TestParse_AnExpressionFarOverTheBoundIsRefusedOnce(t *testing.T) {
 	}
 }
 
-// refusalAnchor gives, per shape whose height is exact, the offset in an
-// expression one level past the bound of the token its refusal stands at. A
-// chain is refused at the operator that adds the level. A nest is refused
-// before any operand is read, at the first token nested past the bound.
+// refusalAnchor gives, per shape whose height is exact, the offset of the token the refusal stands at in an
+// expression one level past the bound. A nest is refused before any operand is read, at the first token
+// nested past the bound.
 var refusalAnchor = map[string]func(e string) int{
 	"pipeline":      func(e string) int { return strings.LastIndex(e, "->") },
 	"member":        func(e string) int { return strings.LastIndex(e, ".") },
@@ -138,9 +133,8 @@ func TestParse_ExpressionHeightCountsEachLevelOnce(t *testing.T) {
 	}
 }
 
-// Each wrapper adds the stated levels to its highest operand, whichever
-// operand that is: a chain one level under the bound is refused in it, and the
-// chain a level shorter is not.
+// Each wrapper adds the stated levels to its highest operand, whichever operand that is: a chain one level
+// under the bound is refused in it, and the chain a level shorter is not.
 func TestParse_ExpressionHeightReadsEveryOperand(t *testing.T) {
 	t.Parallel()
 	const refusal = "expression nests deeper than 1000 levels"
@@ -182,7 +176,6 @@ func TestParse_ExpressionHeightReadsEveryOperand(t *testing.T) {
 	}
 }
 
-// A signed literal is one level, as a literal with no sign is.
 func TestParse_ASignedLiteralIsOneLevel(t *testing.T) {
 	t.Parallel()
 	if got := syntaxIssues(t, nestingSchema("String", "-5"+strings.Repeat(" + v", MaxNesting-1))); len(got) != 0 {
@@ -190,9 +183,7 @@ func TestParse_ASignedLiteralIsOneLevel(t *testing.T) {
 	}
 }
 
-// An expression refused for its depth is one issue however it is laid out, and
-// the member after it is read: no token of the expression is taken for a
-// member, and no token of the next member for the expression.
+// No token of the expression is taken for a member, and no token of the next member for the expression.
 func TestParse_ATooDeepExpressionIsOneIssueAndTheNextMemberIsRead(t *testing.T) {
 	t.Parallel()
 	const refusal = "expression nests deeper than 1000 levels"
@@ -251,8 +242,6 @@ func TestParse_ATooDeepExpressionIsOneIssueAndTheNextMemberIsRead(t *testing.T) 
 	}
 }
 
-// A member that starts on the line a too-deep expression ends on is read: the
-// refusal owns the expression and no token after it.
 func TestParse_AMemberOnTheLineOfATooDeepExpressionIsRead(t *testing.T) {
 	t.Parallel()
 	const refusal = "expression nests deeper than 1000 levels"
@@ -283,9 +272,8 @@ func TestParse_AMemberOnTheLineOfATooDeepExpressionIsRead(t *testing.T) {
 	}
 }
 
-// What follows a whole too-deep expression is read as it stands: the file
-// draws the depth issue and then the issues it draws with true in the
-// expression's place, and it keeps the same members.
+// The file draws the depth issue and then the issues it draws with true in the expression's place, and it
+// keeps the same members.
 func TestParse_WhatFollowsAWholeTooDeepExpressionIsReadAsItStands(t *testing.T) {
 	t.Parallel()
 	const refusal = "expression nests deeper than 1000 levels"
@@ -334,10 +322,8 @@ func TestParse_WhatFollowsAWholeTooDeepExpressionIsReadAsItStands(t *testing.T) 
 	}
 }
 
-// A too-deep expression that leaves a bracket open is one issue for its depth,
-// and recovery resumes where it does after the same break in a shallow
-// expression: at the token the expression parser refuses. A name on the
-// expression's line is then no member start, as it is none in the shallow one.
+// Recovery resumes at the token the expression parser refuses, so a name on the expression's line is no
+// member start, as it is none in the shallow one.
 func TestParse_ATooDeepExpressionWithAnOpenBracketRecoversAsAShallowOne(t *testing.T) {
 	t.Parallel()
 	const refusal = "expression nests deeper than 1000 levels"
@@ -412,7 +398,6 @@ func TestParse_ListNestsAtMostMaxNestingLevels(t *testing.T) {
 	listRefusedAtTheBound(t, MaxNesting+1)
 }
 
-// A List far over the bound is refused where a List one level over it is.
 func TestParse_AListFarOverTheBoundIsRefusedAtTheBound(t *testing.T) {
 	t.Parallel()
 	// The text is read on one goroutine, and the detector multiplies each lex.
@@ -420,8 +405,8 @@ func TestParse_AListFarOverTheBoundIsRefusedAtTheBound(t *testing.T) {
 	listRefusedAtTheBound(t, 100_000)
 }
 
-// listRefusedAtTheBound requires that a List nested n levels draws the one
-// refusal, on the first List past the bound.
+// listRefusedAtTheBound requires that a List nested n levels draws the one refusal, on the first List past
+// the bound.
 func listRefusedAtTheBound(t *testing.T, n int) {
 	t.Helper()
 	const refusal = "List nests deeper than 1000 levels"
@@ -438,16 +423,13 @@ func listRefusedAtTheBound(t *testing.T, n int) {
 
 func TestParse_ListLevelIsCountedPerProperty(t *testing.T) {
 	t.Parallel()
-	// Two properties of 600 levels each are 1,200 List keywords and no nesting
-	// past the bound, with a comment and a line break inside one of them.
+	// Two properties of 600 levels each are 1,200 List keywords and no nesting past the bound.
 	text := "schema \"s\"\n\ntype T {\n\ta " + nestedList(600) + "\n\tb List<\n\t// the element\n\t" + nestedList(599) + ">\n}\n"
 	if got := syntaxIssues(t, text); len(got) != 0 {
 		t.Errorf("got %v, want no syntax error", got)
 	}
 }
 
-// skipExpression ends at the first token the expression parser does not read,
-// and reports whether a whole expression ends there.
 func TestSkipExpression_EndsWhereAnExpressionCannotContinue(t *testing.T) {
 	t.Parallel()
 	ps := mustParsers()
@@ -540,9 +522,8 @@ func expressionLexer(t *testing.T, ps *parsers, src string) *lexer.PeekingLexer 
 	return plex
 }
 
-// skipExpression reads the tokens the expression parser reads: over token
-// sequences drawn at random, it ends at the token the parser stops at when the
-// expression parses, and at the token the parser refuses when it does not.
+// Over random token sequences, skipExpression ends at the token the parser stops at when the expression
+// parses, and at the token the parser refuses when it does not.
 func TestSkipExpression_StopsWhereTheParserStops(t *testing.T) {
 	t.Parallel()
 	// The draw is read on one goroutine, and the detector multiplies each lex.
@@ -583,8 +564,6 @@ func TestSkipExpression_StopsWhereTheParserStops(t *testing.T) {
 	}
 }
 
-// White space and a line comment between a List's tokens do not hide a level
-// from the bound.
 func TestParse_ListLevelReadsThroughSpaceAndComments(t *testing.T) {
 	t.Parallel()
 	const refusal = "List nests deeper than 1000 levels"
@@ -615,8 +594,8 @@ func TestParse_ListLevelReadsThroughSpaceAndComments(t *testing.T) {
 	}
 }
 
-// The bound's message is given to a construct that fails to parse and holds a
-// List nested past the bound, and to no other.
+// The bound's message is given to a construct that fails to parse and holds a List nested past the bound, and
+// to no other.
 func TestParse_ListLevelMessageNamesANestPastTheBoundAlone(t *testing.T) {
 	t.Parallel()
 	const refusal = "List nests deeper than 1000 levels"
@@ -683,8 +662,7 @@ func TestParse_ListLevelMessageNamesANestPastTheBoundAlone(t *testing.T) {
 	}
 }
 
-// An expression's error is reported once when its member begins before the
-// invariant's marker.
+// The member begins at its doc comment, before the invariant's marker.
 func TestParse_AnExpressionErrorAfterADocCommentIsOneIssue(t *testing.T) {
 	t.Parallel()
 	text := "schema \"s\"\n\ntype T {\n\tid String primary\n\t/* d */ ! \"m\" String\n}\n"

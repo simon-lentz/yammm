@@ -63,10 +63,7 @@ func TestAdd_ManyCompositionKeepsEveryKeylessChild(t *testing.T) {
 	assertComposedCount(t, containers[0], "ITEMS", 3)
 }
 
-// TestAdd_InheritingPartTypeChild_PassesTheKeyRule pins the composed-child key
-// rule against inheritance, the one shape this package's corpus never declared:
-// the rule reads the type's primary keys, and an inherited key has to be in
-// that set or every validated child of an extending part type is refused.
+// The key rule reads a type's inherited primary keys too.
 func TestAdd_InheritingPartTypeChild_PassesTheKeyRule(t *testing.T) {
 	ctx := t.Context()
 	const src = `schema "fleet"

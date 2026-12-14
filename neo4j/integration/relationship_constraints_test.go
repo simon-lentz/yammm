@@ -28,17 +28,11 @@ func loadRelationshipSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// isRelationshipKind reports whether k constrains a relationship type.
 func isRelationshipKind(k cypher.ConstraintKind) bool {
 	return k == cypher.ConstraintRelationshipNotNull || k == cypher.ConstraintRelationshipType
 }
 
-// Every relationship constraint the adapter emits executes, SHOW CONSTRAINTS
-// reports it as a RELATIONSHIP row of its kind with the type expression the
-// adapter wrote, a union's members in the order written, and the diff then
-// reads the database as in sync. The statement and the propertyType spelling
-// are claims only a server can check, under CYPHER 5 on 5.26 and CYPHER 25 on
-// 2026.05.
+// Only a server can check the statement and the propertyType spelling, a union's member order included.
 func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -94,11 +88,8 @@ func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
-// An edge the write path writes holds every relationship constraint: each
-// coerced edge property is stored as the type its constraint names, and the
-// FUNDS edges of Company and Bank hold one union over INTEGER and STRING. A NOT NULL
-// whose property an edge lacks is refused, the precondition the neo4j package
-// doc's Applying a Plan section states.
+// The FUNDS edges of Company and Bank hold one union over INTEGER and STRING. A NOT NULL whose property an
+// edge lacks is refused.
 func TestRelationshipConstraints_HoldTheWritePathsEdges(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

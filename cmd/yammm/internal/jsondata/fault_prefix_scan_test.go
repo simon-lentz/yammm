@@ -15,8 +15,8 @@ import (
 	"github.com/tidwall/jsonc"
 )
 
-// prefixVerdict is what a fresh decoder makes of a prefix of a document when
-// it performs Parse's reads over it.
+// prefixVerdict is what a fresh decoder makes of a prefix of a document when it performs Parse's reads over
+// it.
 type prefixVerdict int
 
 const (
@@ -25,8 +25,8 @@ const (
 	prefixFailed                        // a read meets a byte no continuation repairs
 )
 
-// readPrefix performs Parse's sequence of reads over b with a fresh
-// decoder; it shares no placement code with the parser.
+// readPrefix performs Parse's sequence of reads over b with a fresh decoder. It shares no placement code with
+// the parser.
 func readPrefix(b []byte) prefixVerdict {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	verdict := func(err error) prefixVerdict {
@@ -35,11 +35,8 @@ func readPrefix(b []byte) prefixVerdict {
 		}
 		return prefixFailed
 	}
-	// more stands in for Decoder.More, as encoding/json's own implementation
-	// decides it: the next byte past white space is neither a closing delimiter
-	// nor the end of b. Where encoding/json runs on its v2 implementation, the
-	// default from Go 1.27, a read after More at the end of the input fails as
-	// a syntax error and not as running out of input.
+	// more stands in for Decoder.More: on encoding/json's version 2, a read after More at the end of the
+	// input fails as a syntax error and not as running out of input.
 	more := func() (bool, bool) {
 		rest := bytes.TrimLeft(b[dec.InputOffset():], " \t\r\n")
 		if len(rest) == 0 {
@@ -123,8 +120,7 @@ func readPrefix(b []byte) prefixVerdict {
 	return prefixComplete
 }
 
-// decodePrefix judges b by decoding it whole as one value, as either
-// implementation of encoding/json refuses a byte no continuation repairs.
+// decodePrefix judges b by decoding it whole as one value.
 func decodePrefix(b []byte) prefixVerdict {
 	var v json.RawMessage
 	err := json.NewDecoder(bytes.NewReader(b)).Decode(&v)
@@ -137,16 +133,15 @@ func decodePrefix(b []byte) prefixVerdict {
 	return prefixFailed
 }
 
-// prefixFault returns the last byte of the shortest prefix of jsonc's rewrite
-// of data that judge fails, trying each length from from on, or len(data)
-// when every prefix only ends. It reports false when the whole rewrite reads.
+// prefixFault returns the last byte of the shortest prefix of jsonc's rewrite of data, from length from on,
+// that judge fails, or len(data) when every prefix only ends. It reports false when the whole rewrite reads.
 func prefixFault(t *testing.T, data []byte, from int, judge func([]byte) prefixVerdict) (int, bool) {
 	t.Helper()
 	trimmed := bytes.TrimPrefix(data, byteOrderMark)
 	bom := len(data) - len(trimmed)
 	buf := jsonc.ToJSON(trimmed)
-	// A failed prefix stays failed however it is extended, so a scan may
-	// start at any length that does not fail.
+	// A failed prefix stays failed however it is extended, so a scan may start at any length that does not
+	// fail.
 	if judge(buf[:from]) == prefixFailed {
 		t.Fatalf("the scan's first prefix, %d bytes, already fails", from)
 	}
@@ -161,14 +156,8 @@ func prefixFault(t *testing.T, data []byte, from int, judge func([]byte) prefixV
 	return 0, false
 }
 
-// rewriteIsExact reports whether judging prefixes of jsonc's rewrite of data
-// surely judges the document itself. It refuses a rewrite holding a "/", a
-// blanked comma, or a comma after "[" or "{", each even inside a string: past
-// an open comment, a stray "/" or a comma jsonc may blank, what a prefix can
-// still become depends on bytes after it, which the rewrite has already read.
-// A root whose first byte begins any value but an object is left out too: the
-// parse refuses it by its shape unless its first token is malformed, a case
-// the exact-byte table's root rows pin.
+// rewriteIsExact reports whether a prefix of jsonc's rewrite of data judges the document itself. A "/" or a
+// comma jsonc may blank depends on bytes after it, and a root that is no object is refused by its shape.
 func rewriteIsExact(data []byte) bool {
 	buf := jsonc.ToJSON(bytes.TrimPrefix(data, byteOrderMark))
 	src := bytes.TrimPrefix(data, byteOrderMark)
@@ -190,9 +179,8 @@ func rewriteIsExact(data []byte) bool {
 	return true
 }
 
-// assertPlacementAgrees checks one document: the parse reports a decoder fault
-// exactly where the prefix scan finds one, and none after it, or no decoder
-// fault at all when the scan finds none.
+// assertPlacementAgrees checks that the parse reports a decoder fault exactly where the prefix scan finds
+// one, and none after it.
 func assertPlacementAgrees(t *testing.T, doc []byte, from int, judge func([]byte) prefixVerdict) {
 	t.Helper()
 	want, faulty := prefixFault(t, doc, from, judge)
@@ -214,14 +202,8 @@ func assertPlacementAgrees(t *testing.T, doc []byte, from int, judge func([]byte
 	}
 }
 
-// TestParse_FaultPlacementAgreesWithAPrefixScan holds the placement to a
-// second implementation of the same contract. The parser reads the document's
-// own bytes by a grammar of its own; the scan here decodes every prefix of
-// jsonc's rewrite from its start with encoding/json, one after another. The
-// documents are a set of valid ones, each single-byte deletion of them, and
-// each insertion and replacement of a byte from a fixed alphabet, less those
-// whose rewrite is not exact, which TestParse_PlacesAFaultAtTheOffendingByte
-// covers by class.
+// The scan decodes every prefix of jsonc's rewrite with encoding/json. The documents are valid ones and every
+// single-byte edit of them, less those whose rewrite is not exact.
 func TestParse_FaultPlacementAgreesWithAPrefixScan(t *testing.T) {
 	t.Parallel()
 	seeds := []struct {
@@ -268,13 +250,8 @@ func TestParse_FaultPlacementAgreesWithAPrefixScan(t *testing.T) {
 	}
 }
 
-// TestParse_FaultPlacementAgreesAtTheDepthLimit holds the placement to
-// the prefix scan where the decoder refuses nesting past its limit. The limit
-// counts from a different point in different implementations of
-// encoding/json, so the scan judges each prefix by Parse's own sequence
-// of reads, which counts as the parse does. Each document ends after its run of
-// brackets: one the decoder does not refuse ends too soon, and is placed at
-// its end.
+// The limit counts from a different point in each implementation of encoding/json, so the scan judges each
+// prefix by Parse's own sequence of reads. A document the decoder does not refuse ends too soon.
 func TestParse_FaultPlacementAgreesAtTheDepthLimit(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{9997, 9998, 9999, 10000, 10001, 10002} {
@@ -289,9 +266,7 @@ func TestParse_FaultPlacementAgreesAtTheDepthLimit(t *testing.T) {
 			t.Run(fmt.Sprintf("%s nested %d deep", shape.name, n), func(t *testing.T) {
 				t.Parallel()
 				doc := shape.open + strings.Repeat("[", n)
-				// Every prefix shorter than the run of brackets reads, so the scan
-				// starts at bracket 9,970, short of every shape's limit; the lowest
-				// is 9,998 brackets, inside an element under the v2 implementation.
+				// The scan starts short of every shape's limit, the lowest of which is 9,998 brackets.
 				assertPlacementAgrees(t, []byte(doc), len(shape.open)+9970, readPrefix)
 			})
 		}

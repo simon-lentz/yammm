@@ -20,8 +20,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// Variables that make the test binary stand in for another program: the
-// harness itself, or a test binary the runner supervises.
+// Variables that make the test binary stand in for another program.
 const (
 	asProgramVar = "MUTANTS_TEST_AS_PROGRAM" // run the harness over os.Args
 	seedVar      = "MUTANTS_TEST_SEED"       // with this directory as its cache seed
@@ -41,7 +40,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// child behaves as a test binary under the runner.
 func child(mode string) {
 	if os.Getenv(recordVar) != "" || os.Getenv(superviseLimitVar) != "" {
 		fmt.Println("the runner's variables reached its child")
@@ -69,7 +67,6 @@ const (
 	addTest   = "package m\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add(1, 2) is wrong\")\n\t}\n}\n"
 )
 
-// fixture is a throwaway checkout beside a mutants directory.
 type fixture struct {
 	t        *testing.T
 	root     string
@@ -83,8 +80,7 @@ type result struct {
 	out            string // the run's out directory
 }
 
-// goDirective spells the running toolchain as a go.mod go directive, so the
-// program's pin accepts the toolchain that runs the test.
+// goDirective spells the running toolchain as a go.mod go directive, so the program's pin accepts it.
 func goDirective() string {
 	v := strings.TrimPrefix(runtime.Version(), "go")
 	if i := strings.IndexAny(v, "-+ "); i >= 0 {
@@ -93,13 +89,9 @@ func goDirective() string {
 	return v
 }
 
-// skipJudgingOnWindows skips a test of the program's judging run, which no
-// Windows job of CI makes: there CI runs the program only as scripts/test.sh's
-// benchmark runner (-supervise), whose tests run on Windows. On Windows the
-// judging tests were nearly all of this package's time, in a binary near its
-// -timeout. TestWorkflows_RunNoModeUntestedOnWindows in internal/wiringtest
-// fails when a Windows job runs the program otherwise, so the change that adds
-// that job must also change that check and remove the skip.
+// skipJudgingOnWindows skips a test of the judging run, which no Windows job of CI makes.
+// TestWorkflows_RunNoModeUntestedOnWindows in internal/wiringtest fails when one does, and the skip then
+// leaves.
 func skipJudgingOnWindows(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -143,8 +135,7 @@ func (f *fixture) mutant(id, file, search, replace, pkgs string) string {
 	return dir
 }
 
-// environment keeps a run's go commands inside the fixture and off the
-// network, whatever the enclosing run sets.
+// environment keeps a run's go commands inside the fixture and off the network.
 func (f *fixture) environment() []string {
 	dropped := []string{"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOWORK", "GODEBUG", floorVar, benchLimitVar}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -154,15 +145,13 @@ func (f *fixture) environment() []string {
 	return append(append(env, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", floorVar+"=120s"), f.env...)
 }
 
-// args returns a run's arguments: the fixture's checkout and mutants, a new
-// out directory, and workers.
 func (f *fixture) args(workers string) []string {
 	f.t.Helper()
 	return []string{f.checkout, filepath.Join(f.root, "mutants"), filepath.Join(f.t.TempDir(), "out"), workers}
 }
 
-// run judges the fixture's mutants in this process with one worker, or as
-// args say, with the test binary as go test's -exec runner.
+// run judges the fixture's mutants in this process with one worker, or as args say, with the test binary as
+// go test's -exec runner.
 func (f *fixture) run(args ...string) result {
 	f.t.Helper()
 	if len(args) == 0 {
@@ -182,10 +171,9 @@ func (f *fixture) run(args ...string) result {
 	return r
 }
 
-// seed returns the build cache that building and testing the fixture's module
-// fills. A run keeps a cache of its own, so each would otherwise compile the
-// standard library packages a test binary links. It is held in memory: nothing
-// removes a directory when a test binary is killed.
+// seed returns the build cache that building and testing the fixture's module fills, so no run compiles the
+// standard library again. It is held in memory, since nothing removes a directory when a test binary is
+// killed.
 func seed(t *testing.T) fs.FS {
 	t.Helper()
 	files, err := seedFiles()
@@ -215,8 +203,7 @@ var seedFiles = sync.OnceValues(func() (fstest.MapFS, error) {
 	for _, args := range [][]string{{"build", "./..."}, {"test", "-count=1", "./..."}} {
 		cmd := exec.CommandContext(context.Background(), "go", args...)
 		cmd.Dir = filepath.Join(dir, "co")
-		// cleanEnv drops the caller's GOEXPERIMENT and only the jsonv2 build sets
-		// one, so a seed built under the caller's would match none of the others.
+		// cleanEnv drops the caller's GOEXPERIMENT, so a seed built under it would match no build.
 		env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GOEXPERIMENT=") })
 		cmd.Env = append(env, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOCACHE="+cache)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -249,8 +236,7 @@ func (r result) wantStderr(t *testing.T, want string) {
 	}
 }
 
-// rows returns results.tsv's rows by id and spelling, each a map from the
-// header's names.
+// rows returns results.tsv's rows by id and spelling, each a map from the header's names.
 func (r result) rows(t *testing.T) map[string]map[string]string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(r.out, "results.tsv"))
@@ -280,8 +266,8 @@ func (r result) rows(t *testing.T) map[string]map[string]string {
 	return rows
 }
 
-// wantVerdicts fails unless results.tsv holds exactly want, a map from each
-// mutant's id to its verdict under the asis spelling.
+// wantVerdicts fails unless results.tsv holds exactly want, a map from each mutant's id to its verdict under
+// the asis spelling.
 func (r result) wantVerdicts(t *testing.T, want map[string]string) map[string]map[string]string {
 	t.Helper()
 	rows := r.rows(t)

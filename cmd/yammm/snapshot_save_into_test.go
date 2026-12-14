@@ -19,12 +19,11 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// moreData is a second data file disjoint from testdata/data.json, so a merge
-// adds instances rather than replacing them.
+// moreData is disjoint from testdata/data.json, so a merge adds instances.
 const moreData = `{"Person": [{"id": "carol", "name": "Carol", "age": 41}]}`
 
-// saveInto writes a base snapshot carrying metadata and a created_at, and
-// returns its path beside a data file holding one further instance.
+// saveInto writes a base snapshot carrying metadata and a created_at, and returns its path beside a data file
+// holding one further instance.
 func saveInto(t *testing.T) (base, more string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -43,8 +42,7 @@ func saveInto(t *testing.T) (base, more string) {
 	return base, more
 }
 
-// readHeader reads a .ys header without verifying the body, so a test can
-// assert on what a merge wrote.
+// readHeader reads a .ys header without verifying the body.
 func readHeader(t *testing.T, path string) *snapshot.Header {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -58,8 +56,7 @@ func readHeader(t *testing.T, path string) *snapshot.Header {
 	return header
 }
 
-// The merged file's header is the one the load accepted, so a header past
-// snapshot.MaxHeaderSize, which a header read refuses, still carries forward.
+// A header read refuses a header past snapshot.MaxHeaderSize, and the load accepts it.
 func TestSnapshotSave_IntoCarriesAHeaderPastTheHeaderCap(t *testing.T) {
 	t.Parallel()
 	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
@@ -94,8 +91,6 @@ func TestSnapshotSave_IntoCarriesAHeaderPastTheHeaderCap(t *testing.T) {
 	}
 }
 
-// A document the load refuses comes back with no header, so a merge carries
-// nothing forward from bytes it did not accept.
 func TestLoadSnapshotFile_ARefusedDocumentHasNoHeader(t *testing.T) {
 	t.Parallel()
 
@@ -125,8 +120,7 @@ func TestLoadSnapshotFile_ARefusedDocumentHasNoHeader(t *testing.T) {
 	}
 }
 
-// statHeader reads a .ys header with [snapshot.Stat], which reads a header of
-// any size.
+// statHeader reads a .ys header with [snapshot.Stat], which reads a header of any size.
 func statHeader(t *testing.T, path string) snapshot.Header {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -140,9 +134,7 @@ func statHeader(t *testing.T, path string) snapshot.Header {
 	return info.Header
 }
 
-// TestSnapshotSave_IntoCarriesTheHeaderForward pins that a merge keeps the
-// imported header's metadata and created_at, so `--into` with -o defaulted —
-// an in-place edit — erases neither.
+// `--into` with -o defaulted is an in-place edit, and must erase neither the metadata nor created_at.
 func TestSnapshotSave_IntoCarriesTheHeaderForward(t *testing.T) {
 	t.Parallel()
 
@@ -169,17 +161,12 @@ func TestSnapshotSave_IntoCarriesTheHeaderForward(t *testing.T) {
 	}
 }
 
-// TestSnapshotSave_IntoLetsFlagsOverride keeps the carry-forward from becoming
-// a rule an operator cannot escape: --metadata overlays the header's pairs and
-// --timestamp replaces its created_at.
 func TestSnapshotSave_IntoLetsFlagsOverride(t *testing.T) {
 	t.Parallel()
 
 	base, more := saveInto(t)
-	// The base is seeded with a timestamp --timestamp would never write, so a
-	// --timestamp that failed to override is visible. Comparing two
-	// time.Now() values would not: both render at second precision, and two
-	// saves inside one second are equal without the flag doing anything.
+	// --timestamp never writes this value, so a --timestamp that failed to override shows. Two time.Now()
+	// values inside one second are equal.
 	seeded := writeForeignSnapshot(t, base, "2020-02-02T02:02:02.020202+02:00")
 
 	code, _, errOut := executeCmdOutput(t, "snapshot", "save",
@@ -204,9 +191,7 @@ func TestSnapshotSave_IntoLetsFlagsOverride(t *testing.T) {
 	}
 }
 
-// A merge carries the merged file's created_at as the time it states, written
-// as Marshal writes a time: its fraction and its offset survive, where
-// --timestamp writes whole seconds in UTC.
+// The fraction and the offset survive, where --timestamp writes whole seconds in UTC.
 func TestSnapshotSave_IntoKeepsAForeignTimestamp(t *testing.T) {
 	t.Parallel()
 
@@ -230,10 +215,8 @@ func TestSnapshotSave_IntoKeepsAForeignTimestamp(t *testing.T) {
 	}
 }
 
-// writeForeignSnapshot rewrites the snapshot at path so its created_at is
-// createdAt, a form --timestamp does not write, changing nothing else, and
-// returns that time. Marshal computes the integrity hash over the header it is
-// given, so the document loads; patching the bytes would not.
+// writeForeignSnapshot rewrites the snapshot at path with createdAt, a form --timestamp does not write, and
+// returns that time. It marshals again, since patched bytes would fail the integrity hash.
 func writeForeignSnapshot(t *testing.T, path, createdAt string) time.Time {
 	t.Helper()
 	ctx := context.Background()
@@ -251,8 +234,7 @@ func writeForeignSnapshot(t *testing.T, path, createdAt string) time.Time {
 		t.Fatalf("load snapshot: %v", err)
 	}
 
-	// The metadata is carried too: a fixture that quietly dropped it would
-	// make the overlay assertions pass or fail for the wrong reason.
+	// A fixture that dropped the metadata would make the overlay assertions fail for the wrong reason.
 	opts := []snapshot.Option{snapshot.WithCreatedAt(stamp)}
 	if len(header.Metadata) > 0 {
 		opts = append(opts, snapshot.WithMetadata(header.Metadata))
@@ -277,9 +259,6 @@ func mustAbs(t *testing.T, path string) string {
 	return abs
 }
 
-// TestSnapshotSave_IntoMergesEveryType pins that a merge writes the merged
-// file's instances and the new file's, of every type, and prints nothing: the
-// reader of the file reports both counts.
 func TestSnapshotSave_IntoMergesEveryType(t *testing.T) {
 	t.Parallel()
 
@@ -317,9 +296,7 @@ func TestSnapshotSave_IntoMergesEveryType(t *testing.T) {
 	}
 }
 
-// TestSnapshotSave_IntoRendersHeaderDiagnosticsOnce guards the mechanism this
-// repair adds: reading the header a second time must not report the same
-// document's diagnostics twice.
+// A merge reads the header a second time.
 func TestSnapshotSave_IntoRendersHeaderDiagnosticsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -340,9 +317,7 @@ func TestSnapshotSave_IntoRendersHeaderDiagnosticsOnce(t *testing.T) {
 	_, _, errOut := executeCmdOutput(t, "snapshot", "save",
 		"testdata/valid.yammm", more, "--into", base)
 
-	// The two reads disagree on severity for this document by design: Load
-	// calls the unreadable algorithm an error, the header-only surface a
-	// warning. Merging both puts one fact on two lines.
+	// Load calls the unreadable algorithm an error and a header-only read calls it a warning.
 	const code = "E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM"
 	n := strings.Count(errOut, code)
 	if n == 0 {

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// The script passes a working tree that is the index, ignored files beside it,
-// and refuses each change the index does not hold, naming the path.
 func TestStagedTreeScript_RefusesAWorkingTreeThatIsNotTheIndex(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -73,8 +71,6 @@ func TestStagedTreeScript_RefusesAWorkingTreeThatIsNotTheIndex(t *testing.T) {
 	}
 }
 
-// The script counts every file it names, and judges the whole repository from
-// any directory in it.
 func TestStagedTreeScript_CountsEveryFileFromAnyDirectory(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

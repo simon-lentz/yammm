@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// A composite index declared out of name order matches a remote index over the
-// same order.
 func TestIndexDiff_ACompositeMatchesInItsDeclaredOrder(t *testing.T) {
 	t.Parallel()
 
@@ -17,8 +15,6 @@ func TestIndexDiff_ACompositeMatchesInItsDeclaredOrder(t *testing.T) {
 	wantCounts(t, diff(cypher.Config{}, nil, desired, nil, actual, testOwned()).Indexes, 1, 0, 0, 0, 0)
 }
 
-// The exact pairing phase pairs the remote row in the declared order, where a
-// row over the same properties in another order also exists.
 func TestConstraintDiff_TheExactPhasePairsTheDeclaredOrder(t *testing.T) {
 	t.Parallel()
 
@@ -30,7 +26,6 @@ func TestConstraintDiff_TheExactPhasePairsTheDeclaredOrder(t *testing.T) {
 	}
 }
 
-// A drift over a name alone names the schema's kind and the database's.
 func TestConstraintDiff_ANameDriftNamesBothKinds(t *testing.T) {
 	t.Parallel()
 
@@ -42,8 +37,6 @@ func TestConstraintDiff_ANameDriftNamesBothKinds(t *testing.T) {
 	}
 }
 
-// A name drift of either kind renders both shapes alike, KIND(a, b), in each
-// side's property order.
 func TestDiff_ANameDriftRendersBothShapesAlike(t *testing.T) {
 	t.Parallel()
 
@@ -82,8 +75,6 @@ func indexDriftReasons(drift []IndexDrift) []string {
 	return out
 }
 
-// A kept constraint's backing index serves a declared index over its
-// definition whatever case the server spells its type in.
 func TestIndexDiff_ALowerCaseBackingIndexServes(t *testing.T) {
 	t.Parallel()
 

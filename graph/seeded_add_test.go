@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// employerSchema has a Person naming its Company through an EMPLOYER
-// association, (one) when required is set and (_:one) otherwise.
+// employerSchema has a Person naming its Company, (one) when required is set and (_:one) otherwise.
 func employerSchema(t *testing.T, required bool) schema.Schema {
 	t.Helper()
 	multiplicity := "_:one"
@@ -40,7 +39,6 @@ type Person {
 	return s
 }
 
-// employerRecord is one raw record of employerSchema: a type name and its properties.
 type employerRecord struct {
 	typeName string
 	props    map[string]any
@@ -58,8 +56,8 @@ func personAt(id, employer string) employerRecord {
 	return employerRecord{"Person", map[string]any{"id": id, "name": id, "employer": map[string]any{"_target_id": employer}}}
 }
 
-// addRecords validates each record and adds it to g, returning the result of
-// the last add; it fails the test on a validation error or an earlier refusal.
+// addRecords validates each record, adds it to g and returns the last add's result. It fails on an earlier
+// refusal.
 func addRecords(t *testing.T, g *graph.Graph, s schema.Schema, records ...employerRecord) diag.Result {
 	t.Helper()
 	v := instance.NewValidator(s)
@@ -77,8 +75,7 @@ func addRecords(t *testing.T, g *graph.Graph, s schema.Schema, records ...employ
 	return res
 }
 
-// seedOf adds each record to a new graph and returns its snapshot with no
-// Check, the shape of a mid-batch checkpoint.
+// seedOf returns the snapshot of a new graph that holds each record, with no Check.
 func seedOf(t *testing.T, s schema.Schema, records ...employerRecord) graph.Snapshot {
 	t.Helper()
 	g := graph.New(s)
@@ -94,8 +91,7 @@ func count[T any](seq func(func(T) bool)) int {
 	return len(slices.Collect(seq))
 }
 
-// An add to a seeded graph resolves against the seeded roots, and the seed's
-// snapshot does not change.
+// The seed's snapshot does not change.
 func TestNewFromSnapshot_AnAddResolvesAgainstTheSeed(t *testing.T) {
 	t.Parallel()
 	s := employerSchema(t, false)
@@ -125,8 +121,6 @@ func TestNewFromSnapshot_AnAddResolvesAgainstTheSeed(t *testing.T) {
 	}
 }
 
-// An add supplies the target of a required record the seed left unresolved, so
-// the record becomes an edge and Check passes.
 func TestNewFromSnapshot_AnAddResolvesASeededRecord(t *testing.T) {
 	t.Parallel()
 	s := employerSchema(t, true)
@@ -148,8 +142,6 @@ func TestNewFromSnapshot_AnAddResolvesASeededRecord(t *testing.T) {
 	}
 }
 
-// A required record the seed left unresolved fails Check when no add supplies
-// its target: Check judges seeded and added state alike.
 func TestNewFromSnapshot_ASeededRecordFailsCheck(t *testing.T) {
 	t.Parallel()
 	s := employerSchema(t, true)
@@ -162,9 +154,7 @@ func TestNewFromSnapshot_ASeededRecordFailsCheck(t *testing.T) {
 	}
 }
 
-// An add at a seeded root's key is a duplicate: the call's result holds
-// E_DUPLICATE_PK, the snapshot records the duplicate, and Check does not judge
-// it.
+// Check does not judge the duplicate.
 func TestNewFromSnapshot_AnAddAtASeededKeyIsADuplicate(t *testing.T) {
 	t.Parallel()
 	s := employerSchema(t, false)
@@ -184,8 +174,7 @@ func TestNewFromSnapshot_AnAddAtASeededKeyIsADuplicate(t *testing.T) {
 	}
 }
 
-// A batch written to the wire and loaded seeds a graph that completes the
-// batch, and that graph's snapshot writes in turn.
+// The resumed graph's snapshot writes in turn.
 func TestNewFromSnapshot_ALoadedSnapshotSeedsAResume(t *testing.T) {
 	t.Parallel()
 	s := employerSchema(t, false)

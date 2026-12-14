@@ -14,18 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// This file pins the diagnostic-completeness contract for schema loading:
-// one analysis pass reports every independent error in a schema and its
-// import closure — each exactly once — while the public all-or-nothing
-// contract (any error ⇒ nil Schema) is unchanged. The suppression tests
-// double as cascade guards: a failed import produces one diagnostic at its
-// declaration, and references through its alias stay silent rather than
-// piling on E_UNKNOWN_TYPE / E_INVALID_PRIMARY_KEY_TYPE / E_NO_PRIMARY_KEY
-// noise with the same root cause.
-
-// codeCounts tallies a result's issues by diagnostic code, enabling
-// exact-count assertions ("exactly two E_IMPORT_RESOLVE, zero
-// E_UNKNOWN_TYPE") rather than presence-only checks.
 func codeCounts(res diag.Result) map[diag.Code]int {
 	counts := make(map[diag.Code]int)
 	for issue := range res.Issues() {
@@ -34,8 +22,7 @@ func codeCounts(res diag.Result) map[diag.Code]int {
 	return counts
 }
 
-// wantCounts asserts an exact per-code issue count for every code in want,
-// and that the result holds exactly the sum — no unexpected extras.
+// wantCounts asserts an exact issue count for every code in want, and that the result holds no other issue.
 func wantCounts(t *testing.T, res diag.Result, want map[diag.Code]int) {
 	t.Helper()
 	counts := codeCounts(res)
@@ -51,9 +38,6 @@ func wantCounts(t *testing.T, res diag.Result, want map[diag.Code]int) {
 	}
 }
 
-// loadSourcesErr loads in-memory sources with main.yammm as the entry and
-// requires failure: a zero schema with error diagnostics. Returns the result
-// for code-count assertions.
 func loadSourcesErr(t *testing.T, sources map[string][]byte) diag.Result {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -68,14 +52,7 @@ func loadSourcesErr(t *testing.T, sources map[string][]byte) diag.Result {
 	return res
 }
 
-// loadStringErr loads source from a string and requires failure: a nil
-// schema with error diagnostics.
-//
-// This intentionally mirrors load_test.go's loadErr rather than reusing it:
-// loadErr is testify-based, and the depguard testify-freeze ratchet keeps this
-// file (and every new test file) testify-free, so the two must-fail helpers
-// stay separate by design — the apparent duplication is the cost of that
-// boundary, not an oversight.
+// loadStringErr does not reuse loadErr, which is testify-based: depguard keeps this file testify-free.
 func loadStringErr(t *testing.T, source string) diag.Result {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -90,9 +67,6 @@ func loadStringErr(t *testing.T, source string) diag.Result {
 	return res
 }
 
-// TestLoad_TwoUnresolvableImports_BothReported pins that every unresolvable
-// import is reported, not just the first: two missing import files produce
-// two E_IMPORT_RESOLVE diagnostics, one at each declaration.
 func TestLoad_TwoUnresolvableImports_BothReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -107,12 +81,7 @@ type Thing { id String primary }`),
 	})
 }
 
-// TestLoad_UnresolvableImportAndLocalSemanticError_BothReported pins that an
-// import failure does not suppress the entry schema's own semantic
-// diagnostics: a missing import and a primary-key-less local type are
-// independent errors and both must surface. The local type deliberately has
-// no extends clause (so the primary-key check is not deferred) and no
-// alias-typed primary (suppression of those is pinned separately).
+// The local type has no extends clause, which would defer the primary-key check, and no alias-typed primary.
 func TestLoad_UnresolvableImportAndLocalSemanticError_BothReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -127,12 +96,8 @@ type NoKey { name String }`),
 	})
 }
 
-// TestLoad_BrokenAndCleanImports_NoFalseUpstreamFail pins per-schema error
-// attribution under a shared collector: a clean import loaded after a
-// broken sibling must still compile — it draws no E_UPSTREAM_FAIL and its
-// types stay referenceable. A load judged on "any errors collected so far"
-// rather than on the errors it contributed would nil the clean import and
-// misattribute the sibling's failure to it.
+// A load judged on any error collected so far, and not on those it contributed, would blame the clean import
+// for its sibling's failure.
 func TestLoad_BrokenAndCleanImports_NoFalseUpstreamFail(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -154,10 +119,6 @@ type Ok { id String primary }`),
 	})
 }
 
-// TestLoad_FailingImportCompile_LocalErrorsStillReported pins the
-// compile-failure flavor: an import that exists but fails to compile yields
-// the imported file's own diagnostic (at its source), E_UPSTREAM_FAIL at the
-// entry's import declaration, and the entry's own independent semantic error.
 func TestLoad_FailingImportCompile_LocalErrorsStillReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -173,8 +134,7 @@ type RemoteNoKey { name String }`),
 		diag.E_UPSTREAM_FAIL:  1,
 	})
 
-	// The two primary-key errors must live in different sources: one in the
-	// imported file, one in the entry.
+	// The two primary-key errors must live in different sources: one in the imported file, one in the entry.
 	var pkSources []string
 	for issue := range res.Issues() {
 		if issue.Code() == diag.E_NO_PRIMARY_KEY {
@@ -186,11 +146,7 @@ type RemoteNoKey { name String }`),
 	}
 }
 
-// TestLoad_FailedImport_ReferenceCascadeSuppressed pins cascade suppression:
-// a failed import produces exactly one E_IMPORT_RESOLVE at its declaration,
-// and qualified references through its alias — an extends clause and an
-// association target — produce zero E_UNKNOWN_TYPE. Both local types carry
-// their own primary keys so the import error is the only legitimate issue.
+// Both local types carry their own primary keys, so the import error is the only legitimate issue.
 func TestLoad_FailedImport_ReferenceCascadeSuppressed(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -209,11 +165,7 @@ type Holder {
 	})
 }
 
-// TestLoad_DuplicateAliasAndDatatypeCollision_BothReported pins intra-phase
-// accumulation for import-declaration validation: a duplicate alias across
-// two resolvable imports and a third import whose alias collides with a
-// local datatype name are independent declaration errors and both must
-// surface — including the datatype flavor of the collision check.
+// The third import's alias collides with a local datatype name.
 func TestLoad_DuplicateAliasAndDatatypeCollision_BothReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -234,15 +186,6 @@ type Thing { id String primary }`),
 	})
 }
 
-// TestLoad_CollisionRejectedAlias_ReferencesDeferred pins that references
-// through an import alias rejected for colliding with a local name defer to
-// the collision — the single root cause — exactly as references through a
-// failed import do. Before the fix the two reference kinds diverged: a
-// datatype reference (resolved via the loader's residual resolution map)
-// silently resolved against the rejected import, while an extends/relation
-// reference (resolved via the schema's Import index, which has no entry for a
-// rejected declaration) re-blamed E_UNKNOWN_TYPE. Both must now be silent: the
-// collision is reported once, and nothing through the alias adds noise.
 func TestLoad_CollisionRejectedAlias_ReferencesDeferred(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -265,18 +208,8 @@ type Item { id String primary }`),
 	})
 }
 
-// TestLoad_CollisionRejectedAlias_NotResolvedAgainstLoaderImport pins the
-// deferRejectedAlias overwrite on the Load path: the loader resolves the import
-// before the completer rejects its alias (here colliding with a local datatype),
-// so the rejection must overwrite that resolution in the resolution map — else a
-// reference through the alias would silently resolve against the still-loaded
-// import. The reference names a datatype ABSENT from the imported schema, so a
-// silent resolution would surface as E_UNKNOWN_TYPE ("datatype ... does not exist
-// in the schema imported as ..."); its absence proves the alias deferred to the
-// collision's root cause instead. Distinct from
-// TestLoad_CollisionRejectedAlias_ReferencesDeferred, whose reference names a
-// member that DOES exist in the import and so cannot tell deferral from silent
-// resolution apart.
+// The loader resolves the import before the completer rejects its alias. The referenced datatype is absent
+// from the imported schema, so a reference resolved against that import would surface as E_UNKNOWN_TYPE.
 func TestLoad_CollisionRejectedAlias_NotResolvedAgainstLoaderImport(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -298,12 +231,7 @@ type Item { id String primary }`),
 	})
 }
 
-// TestLoad_DiamondBrokenImport_DiagnosticsExactlyOnce pins failure
-// memoization on a diamond import graph: the entry imports B and C, which
-// both import broken D (a single pure semantic defect). D's own diagnostic
-// must appear exactly once — not once per importer — while each importer
-// still gets its own E_UPSTREAM_FAIL at its own declaration: B at its D
-// import, C at its D import, and the entry at its B and C imports.
+// D's own diagnostic appears once, while each importer gets its own E_UPSTREAM_FAIL at its own declaration.
 func TestLoad_DiamondBrokenImport_DiagnosticsExactlyOnce(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -326,8 +254,8 @@ type Broken { name String }`),
 		diag.E_UPSTREAM_FAIL:  4,
 	})
 
-	// Two of the upstream failures belong to the entry (its B and C
-	// declarations); the other two belong to B and C (their D declarations).
+	// Two of the upstream failures belong to the entry (its B and C declarations), and two to B and C (their
+	// D declarations).
 	entryUpstream := 0
 	for issue := range res.Issues() {
 		if issue.Code() == diag.E_UPSTREAM_FAIL && strings.HasSuffix(issue.Span().Source.String(), "main.yammm") {
@@ -339,12 +267,7 @@ type Broken { name String }`),
 	}
 }
 
-// TestLoad_SameFileTwoSpellings_SingleDuplicateReport pins that importing
-// the same file under two path spellings is reported exactly once — a
-// tripwire against the duplicate-resolved-SourceID check being reported by
-// more than one validation layer — and deterministically: declarations are
-// checked in source order, so the LATER declaration is always the one
-// blamed, with the first/duplicate detail pair oriented accordingly.
+// Declarations are checked in source order, so the later one is always the one blamed.
 func TestLoad_SameFileTwoSpellings_SingleDuplicateReport(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -379,15 +302,7 @@ type Thing { id String primary }`),
 	}
 }
 
-// TestLoad_SameBrokenFileTwoSpellings_DuplicateStillReported pins that the
-// duplicate-import error surfaces even when the doubly-imported file is itself
-// broken. Two spellings of the same file that fails to compile each draw their
-// own E_UPSTREAM_FAIL (per-importer, as the diamond case documents), and the
-// duplication is reported once as E_DUPLICATE_IMPORT — it is an independent
-// error that previously stayed hidden until the broken file was fixed, because
-// the duplicate check only saw successfully-resolved imports. A compile failure
-// now retains its resolved SourceID, so the check sees the collision in one
-// pass.
+// A compile failure keeps its resolved SourceID, so the duplicate check sees the collision in the same pass.
 func TestLoad_SameBrokenFileTwoSpellings_DuplicateStillReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -406,13 +321,8 @@ type Broken { name String }`),
 	})
 }
 
-// TestLoad_DeclaredButFailingImport_ExtendsDeferredNotUnknown pins the
-// deferral side of the suppression contract: an extends clause through an
-// alias that IS declared but whose import failed must not produce
-// E_UNKNOWN_TYPE — the import failure already carries the root cause. The
-// contrasting control (a qualifier that names no import at all stays a
-// genuine E_UNKNOWN_TYPE) is pinned by
-// [TestLoad_QualifiedExtends_UndefinedAlias_Errors].
+// The control is [TestLoad_QualifiedExtends_UndefinedAlias_Errors], where the qualifier names no import at
+// all.
 func TestLoad_DeclaredButFailingImport_ExtendsDeferredNotUnknown(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -427,10 +337,7 @@ type Doc extends other.Base { id String primary }`),
 	})
 }
 
-// TestLoad_DeclErrorAndSemanticError_CrossPhaseBothReported pins cross-phase
-// accumulation: an import-declaration error (duplicate alias over two
-// resolvable files) and a later-phase semantic error (a primary-key-less
-// type) must both surface in one pass.
+// The declaration error is a duplicate alias over two resolvable files.
 func TestLoad_DeclErrorAndSemanticError_CrossPhaseBothReported(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -448,12 +355,7 @@ type NoKey { name String }`),
 	})
 }
 
-// TestLoad_FailedImport_InvariantAndPrimaryKeySkipsCompose pins that the
-// poisoned-entity skips compose on one type: a local type extending through
-// a failed import is skipped by the primary-key presence check (its key may
-// live in the unreachable parent) AND by invariant property validation (its
-// merged member set is incomplete, so referencing an inherited property must
-// not false-positive). The import failure stays the only diagnostic.
+// The key, and an inherited property the invariant reads, may live in the unreachable parent.
 func TestLoad_FailedImport_InvariantAndPrimaryKeySkipsCompose(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -473,12 +375,7 @@ type Child extends other.Parent {
 	})
 }
 
-// TestLoad_FailedImport_AliasTypedPrimaryKeySuppressed pins the primary-key
-// flavor of cascade suppression: a primary property typed through a failed
-// import's alias must produce neither E_INVALID_PRIMARY_KEY_TYPE (the type
-// is unknowable, not invalid — the root cause is the import) nor
-// E_NO_PRIMARY_KEY (the declaration IS a primary key; absence-blame is
-// reserved for types that never declared one).
+// The key's type is unknowable, not invalid, and the declared primary is not absent.
 func TestLoad_FailedImport_AliasTypedPrimaryKeySuppressed(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -494,15 +391,8 @@ type Thing { id other.IdType primary }`),
 	})
 }
 
-// TestLoad_UnknownNamePrimaryKey_StaysRejected is the strictness control for
-// the suppression above: an undeclared LOCAL name used as a primary's type
-// has no import failure to defer to, so the load must keep failing — with
-// exactly one diagnostic carrying the correct attribution: E_UNKNOWN_TYPE
-// at the unknown name. No E_INVALID_PRIMARY_KEY_TYPE re-blames the key for
-// its unknowable type, and no E_NO_PRIMARY_KEY blames the declared primary
-// for absence. A suppression guard keyed on mere unresolvedness without a
-// reported root cause would turn this load failure into a clean load — a
-// breaking loosening.
+// An undeclared local name has no import failure to defer to. A suppression keyed on mere unresolvedness
+// would turn this failure into a clean load.
 func TestLoad_UnknownNamePrimaryKey_StaysRejected(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -515,11 +405,7 @@ type Thing { id Mystery primary }`)
 	})
 }
 
-// TestLoad_NonKeyablePrimaryKey_NoAbsenceBlame pins that rejecting a
-// declared primary for its type (Integer is not a permitted key type) does
-// not additionally blame the type for having no primary key: the property
-// is a declared primary whose type was rejected — one defect, one
-// diagnostic.
+// Integer is not a permitted key type, and the type still declares a primary.
 func TestLoad_NonKeyablePrimaryKey_NoAbsenceBlame(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -531,10 +417,7 @@ type Thing { id Integer primary }`)
 	})
 }
 
-// TestLoad_IssueLimit_TruncationObservable pins that hitting the collector's
-// default issue cap is observable on the result: collection continues
-// (counting drops) rather than failing, and LimitReached/DroppedCount carry
-// the truncation. 150 independent errors against the default limit of 100.
+// Collection goes on past the default limit of 100 and counts what it drops.
 func TestLoad_IssueLimit_TruncationObservable(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
@@ -556,11 +439,8 @@ func TestLoad_IssueLimit_TruncationObservable(t *testing.T) {
 	}
 }
 
-// TestLoad_WarningsTakeNoFailureSlot pins that a flood of warnings cannot crowd
-// a failure out of the load's error: a hundred Integer[-_, N] properties each
-// draw a parse Warning, and the concrete type's one E_NO_PRIMARY_KEY still
-// fails the load, held in an error that dropped nothing. Every warning reaches
-// the callback, past the hundred failures the error holds.
+// Each Integer[-_, N] property draws a parse Warning. Every warning reaches the callback, past the hundred
+// failures the error holds.
 func TestLoad_WarningsTakeNoFailureSlot(t *testing.T) {
 	t.Parallel()
 	var src strings.Builder
@@ -592,12 +472,8 @@ func TestLoad_WarningsTakeNoFailureSlot(t *testing.T) {
 	}
 }
 
-// TestLoad_DuplicateAlias_KeepFirstBinding_NoFalseUnknown pins keep-first
-// alias binding: when one alias is declared twice over two different
-// resolvable files, the first declaration's binding wins everywhere, so a
-// reference valid only against the FIRST file must not produce
-// E_UNKNOWN_TYPE. A last-write-wins resolution map would wire the kept
-// import to the second file and emit false reference noise.
+// A last-write-wins resolution map would wire the kept import to the second file and report references valid
+// only against the first.
 func TestLoad_DuplicateAlias_KeepFirstBinding_NoFalseUnknown(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -620,12 +496,8 @@ type TypeB { id String primary }`),
 	})
 }
 
-// TestLoad_DuplicateAlias_FirstBindingFails_BothReportedDeferred pins
-// keep-first composing with import failure: when the FIRST binding of a
-// duplicated alias fails to resolve and the second would resolve fine, the
-// failure is reported at the first declaration, the duplicate at the
-// second, and references through the alias are deferred against the kept
-// (failed) first binding — never resolved against the skipped second one.
+// References through the alias defer to the failed first binding and never resolve against the skipped second
+// one.
 func TestLoad_DuplicateAlias_FirstBindingFails_BothReportedDeferred(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -647,12 +519,7 @@ type TypeB { id String primary }`),
 	})
 }
 
-// TestLoad_InheritedRejectedPrimaryKey_ReportedOnce pins that a parent's
-// type-rejected primary key (Integer is not a valid key type) is reported
-// exactly once — at the declaring parent — not re-reported at every descendant
-// whose merged property set carries the same inherited Property. The "each
-// independent error exactly once" contract must hold across inheritance, not
-// just for the E_NO_PRIMARY_KEY flavor that hasDeclaredPrimary suppresses.
+// Every descendant's merged property set carries the same inherited Property.
 func TestLoad_InheritedRejectedPrimaryKey_ReportedOnce(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -666,12 +533,7 @@ type C2 extends Base { b String }`)
 	})
 }
 
-// TestLoad_CrossPhaseAccumulation pins that a failure in one completion
-// phase does not suppress later phases' independent findings: each subtest
-// pairs a defect from a specific phase (duplicate indexing, edge-property
-// validation, type completion, collision detection, relation targets,
-// invariants) with an unrelated defect from a different phase, and asserts
-// both surface in one pass with exact counts.
+// Each case pairs a defect from one completion phase with an unrelated defect from another.
 func TestLoad_CrossPhaseAccumulation(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -703,8 +565,8 @@ type NoKey { name String }`,
 			want: map[diag.Code]int{diag.E_INVALID_EDGE_PROPERTY_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
 		},
 		"rejected primary type and missing primary key": {
-			// The rejected primary draws exactly one diagnostic; the
-			// absence-blame belongs to the type that never declared one.
+			// The rejected primary draws exactly one diagnostic, and the absence report belongs to the type
+			// that declares no key.
 			source: `schema "main"
 type Bad { id Integer primary }
 type NoKey { name String }`,
@@ -738,10 +600,6 @@ type V {
 	}
 }
 
-// TestLoad_AliasCycleAndMissingPrimaryKey_BothReported pins cross-phase
-// accumulation through the alias-resolution phase: a datatype cycle through List
-// elements must not suppress an unrelated type's missing-primary-key finding
-// from a later phase. The cycle is reported once.
 func TestLoad_AliasCycleAndMissingPrimaryKey_BothReported(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -760,13 +618,8 @@ type NoKey {
 	})
 }
 
-// TestLoadString_ImportsDisallowed_OtherDiagnosticsStillReported pins the
-// structural-rejection continuation: a string-loaded source that declares
-// imports is rejected with a single E_IMPORT_NOT_ALLOWED (positioned at the
-// first import declaration, carrying the import count) — and that rejection
-// must not suppress the source's own independent diagnostics. Categorically
-// rejected imports are never probed, so no E_IMPORT_RESOLVE appears, and
-// references through the rejected aliases are deferred, not unknown.
+// Rejected imports are never probed, so no E_IMPORT_RESOLVE appears, and references through their aliases
+// defer.
 func TestLoadString_ImportsDisallowed_OtherDiagnosticsStillReported(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -801,12 +654,7 @@ type Keyed extends imp.X { id String primary }`)
 	}
 }
 
-// TestLoad_UnknownPropertyDatatype_FailsAtLoad pins that a property typed
-// with a name that cannot name a datatype fails at load with
-// E_UNKNOWN_TYPE — instead of loading clean and surfacing per-value at
-// instance-validation time as "unresolved alias constraint". Three failing
-// shapes; the declared-but-failed import stays silent (its import failure
-// is the root cause), which is the deferral the suppression tests pin.
+// The declared import that failed stays silent here, since its import failure is the root cause.
 func TestLoad_UnknownPropertyDatatype_FailsAtLoad(t *testing.T) {
 	t.Parallel()
 
@@ -869,9 +717,6 @@ type Thing {
 	})
 }
 
-// TestLoad_ImportedDatatype_Resolves is the positive control for the
-// unknown-datatype tightening: a property typed by a datatype that exists
-// in a resolved import loads cleanly.
 func TestLoad_ImportedDatatype_Resolves(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -892,13 +737,7 @@ type Code = String[2,2]`),
 	}
 }
 
-// TestLoad_RepeatedCollidingAlias_ReportedAsDuplicate pins that a repeated
-// import alias that also collides with a local datatype name is reported once
-// for the collision (the first declaration) and once as a duplicate (the later
-// declaration) — not twice as a collision. The keep-first alias slot is claimed
-// even for a rejected declaration, so a repeat draws E_DUPLICATE_IMPORT rather
-// than re-firing the collision, holding the "each independent error exactly
-// once" contract for the repeated-rejected-alias shape.
+// A rejected declaration still claims the alias, so a repeat is a duplicate and not a second collision.
 func TestLoad_RepeatedCollidingAlias_ReportedAsDuplicate(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -917,10 +756,7 @@ type Thing { id String primary }`),
 	})
 }
 
-// TestLoad_QualifiedExtendsNamingNoImport_Errors pins that a schema with zero
-// imports rejects a qualified extends: the qualifier names no import and can
-// never resolve, so it is a genuine E_UNKNOWN_TYPE that nils the schema, not a
-// silent deferral.
+// The schema has no imports, so the qualifier can never resolve.
 func TestLoad_QualifiedExtendsNamingNoImport_Errors(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "d"
@@ -934,9 +770,6 @@ type Person extends bogus.Base {
 	})
 }
 
-// TestLoad_QualifiedRelationNamingNoImport_Errors pins the same rule on a
-// relation target: a qualified association target naming an undeclared import is
-// reported, not silently dropped.
 func TestLoad_QualifiedRelationNamingNoImport_Errors(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "d"
@@ -951,9 +784,6 @@ type Person {
 	})
 }
 
-// TestLoad_QualifiedPropertyDatatypeNamingNoImport_Errors pins the same rule on a
-// property's datatype reference (the resolveReference path, distinct from the
-// extends and relation resolveTypeRef path).
 func TestLoad_QualifiedPropertyDatatypeNamingNoImport_Errors(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "d"
@@ -968,11 +798,6 @@ type Thing {
 	})
 }
 
-// TestLoad_QualifiedPrimaryKeyNamingNoImport_SingleError pins that a primary key
-// typed through an undeclared import reports exactly one diagnostic:
-// E_UNKNOWN_TYPE from alias resolution. The primary-key type check defers to that
-// report (no E_INVALID_PRIMARY_KEY_TYPE), and absence-blame does not fire (the
-// property IS a declared primary).
 func TestLoad_QualifiedPrimaryKeyNamingNoImport_SingleError(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "d"
@@ -988,10 +813,7 @@ type Thing {
 	})
 }
 
-// TestLoad_DatatypeAliasChainToUnknown_ReportedOnce pins that a datatype whose
-// List element names an unknown name blames that name exactly once, however many
-// properties reference the datatype: the datatype resolves once, and a reference
-// to one that failed adds no report.
+// The datatype resolves once, however many properties reference it.
 func TestLoad_DatatypeAliasChainToUnknown_ReportedOnce(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -1009,11 +831,7 @@ type Thing {
 	})
 }
 
-// TestLoad_DistinctPropertiesSameUnknownDatatype_EachReported pins that only a
-// datatype's own resolution is reported once: two properties typed by the same
-// undeclared name draw two E_UNKNOWN_TYPE, one per declaration site, as two
-// relations to the same unknown target each report. A reference through a
-// datatype that failed (above) adds no report.
+// Only a datatype's own resolution is reported once, so each property typed by an undeclared name reports.
 func TestLoad_DistinctPropertiesSameUnknownDatatype_EachReported(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -1028,11 +846,8 @@ type Thing {
 	})
 }
 
-// TestLoad_PrimaryKeyTypedByResolvedImportMissingDatatype_SingleUnknownType pins
-// the reachable primary-key deferral path: a primary key typed by a qualified
-// name whose import resolves but does not declare the datatype is reported once
-// (E_UNKNOWN_TYPE by alias resolution), with the primary-key type check deferring
-// to that report (no E_INVALID_PRIMARY_KEY_TYPE) and no absence blame.
+// The import resolves but does not declare the datatype, so alias resolution reports it and the primary-key
+// check defers.
 func TestLoad_PrimaryKeyTypedByResolvedImportMissingDatatype_SingleUnknownType(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -1050,9 +865,6 @@ type Code = String[2,2]`),
 	})
 }
 
-// TestLoad_PrimaryKeyTypedByResolvedImportedDatatype_Resolves is the positive
-// control: a primary key typed by a datatype that exists in a resolved import
-// and bottoms out in a key-eligible builtin loads cleanly.
 func TestLoad_PrimaryKeyTypedByResolvedImportedDatatype_Resolves(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -1070,9 +882,7 @@ type Code = String[2,2]`),
 	}
 }
 
-// TestLoad_TypeCollidingAlias_ReferencesDefer pins that a reference through an
-// alias colliding with a local type name defers to the collision, in each
-// position a reference stands, though the import resolved and lacks the member.
+// The import resolved and lacks the member, so a reference that did not defer would be reported.
 func TestLoad_TypeCollidingAlias_ReferencesDefer(t *testing.T) {
 	t.Parallel()
 	rows := map[string]string{
@@ -1092,9 +902,7 @@ func TestLoad_TypeCollidingAlias_ReferencesDefer(t *testing.T) {
 	}
 }
 
-// TestLoad_UnnamedRefusedImport_LeavesLocalReferencesJudged pins that a refused
-// import with no alias binds the empty alias without deferring an unqualified
-// reference: both unknown local names are still reported.
+// The refused import binds the empty alias, and an unqualified reference must not defer to it.
 func TestLoad_UnnamedRefusedImport_LeavesLocalReferencesJudged(t *testing.T) {
 	t.Parallel()
 	res := loadSourcesErr(t, map[string][]byte{
@@ -1103,8 +911,6 @@ func TestLoad_UnnamedRefusedImport_LeavesLocalReferencesJudged(t *testing.T) {
 	wantCounts(t, res, map[diag.Code]int{diag.E_SYNTAX: 1, diag.E_UNKNOWN_TYPE: 2})
 }
 
-// TestLoad_InheritCycle_ThroughARepeatedSupertypeIsOneIssue pins that naming one
-// supertype twice is one edge of the cycle.
 func TestLoad_InheritCycle_ThroughARepeatedSupertypeIsOneIssue(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
@@ -1116,8 +922,7 @@ func TestLoad_InheritCycle_ThroughARepeatedSupertypeIsOneIssue(t *testing.T) {
 	}
 }
 
-// TestLoad_RepeatedSupertypeIsOneEdge pins that a type declares one reference per
-// supertype named, so every reader of the clause sees one edge.
+// Every reader of the clause sees one edge.
 func TestLoad_RepeatedSupertypeIsOneEdge(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, "schema \"m\"\ntype A extends Nope, Nope { id String primary }\n")
@@ -1138,9 +943,7 @@ func TestLoad_RepeatedSupertypeIsOneEdge(t *testing.T) {
 	}
 }
 
-// TestLoad_InheritCycle_ReportedFromTheFirstDeclaration pins that a cycle's
-// message and span do not depend on map order: the walk starts at the type
-// declared first.
+// The cycle's message and span must not depend on map order.
 func TestLoad_InheritCycle_ReportedFromTheFirstDeclaration(t *testing.T) {
 	t.Parallel()
 	const source = "schema \"m\"\ntype W extends U { id String primary }\ntype U extends W { id String primary }\n"
@@ -1158,9 +961,6 @@ func TestLoad_InheritCycle_ReportedFromTheFirstDeclaration(t *testing.T) {
 	}
 }
 
-// TestLoad_ACancellationJoinsTheFailuresPastTheLimit pins that a load cancelled
-// after it collected failures returns at most 100 of them, every one counted,
-// and one Fatal E_CONTEXT_CANCELLED that joins them past that number.
 func TestLoad_ACancellationJoinsTheFailuresPastTheLimit(t *testing.T) {
 	t.Parallel()
 	var a strings.Builder

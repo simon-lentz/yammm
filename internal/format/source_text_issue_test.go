@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// TestSource_ReportsTheFirstGrammarFailure pins which diagnostic a
-// refusal carries when a source holds text the source rules refuse before two
-// constructs the grammar does not match: the first of the two, and not the
-// text's.
+// The source holds text the source rules refuse before two constructs the grammar does not match. The refusal
+// carries the first of the two.
 func TestSource_ReportsTheFirstGrammarFailure(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\n// a \x00 b\ntype T {\n\tid String primary primary\n}\ntype U {\n\tn Integer[0x10, 5]\n}\n"

@@ -15,10 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// wireTestSchema declares a float in every wire position the emitter must
-// cover: node property, aliased float, list element, vector element, edge
-// property (resolved and unresolved share the relation), composed child, and
-// — via a duplicate instance — the diagnostics section.
+// wireTestSchema declares a float in every wire position the emitter must cover.
 const wireTestSchema = `schema "wiretest"
 
 type Scale = Float[0.0, 100.0]
@@ -54,8 +51,7 @@ func loadWireTestSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// sensorProps returns a full float-bearing property set with the given
-// reading value, so callers control the one field under test.
+// sensorProps returns a full set of float-bearing properties with the given reading and samples.
 func sensorProps(id string, reading any, samples []any) map[string]any {
 	return map[string]any{
 		"id":        id,
@@ -66,10 +62,7 @@ func sensorProps(id string, reading any, samples []any) map[string]any {
 	}
 }
 
-// buildWireTestSnapshot loads a document stating reading and samples as given,
-// and a float at every other position. An integer at a Float is one no validator
-// stores, and the golden's header claims nothing about its values, so the
-// fixture is a document.
+// An integer at a Float is one no validator stores, so the fixture is a document.
 func buildWireTestSnapshot(t *testing.T, s schema.Schema, reading any, samples []any) graph.Snapshot {
 	t.Helper()
 	stationID := mustTypeID(t, s, "Station")
@@ -94,7 +87,6 @@ func buildWireTestSnapshot(t *testing.T, s schema.Schema, reading any, samples [
 		Edges: []snapparts.Edge{{
 			Relation: "FEED", SourceType: sensorID, SourceKey: wrapKey("s1"), TargetKey: wrapKey("st1"), Properties: gain,
 		}},
-		// Same key as s1, floats intact.
 		Duplicates: []snapparts.Instance{sensor("s1", float64(7), []any{float64(4)})},
 		// A missing station: the gain property rides the diagnostics section.
 		Unresolved: []snapparts.Unresolved{{
@@ -104,11 +96,6 @@ func buildWireTestSnapshot(t *testing.T, s schema.Schema, reading any, samples [
 	})
 }
 
-// TestMarshal_FloatEmissionEveryPosition pins the emitted form at every
-// float-bearing wire position and the two closure properties behind the
-// design: an exact-comparison round trip (no narrowing anywhere) and the
-// byte fixpoint Marshal(Load(Marshal(x))) == Marshal(x) — the arm a
-// TypeID-keyed composed-child resolver would silently fail.
 func TestMarshal_FloatEmissionEveryPosition(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -152,7 +139,6 @@ func TestMarshal_FloatEmissionEveryPosition(t *testing.T) {
 		t.Error("Marshal(Load(Marshal(x))) differs from Marshal(x): emission is not a fixpoint")
 	}
 
-	// The indented branch shares the emitter; spot-check one form.
 	indented, ir := snapshot.Marshal(ctx, snap, snapshot.WithIndent("\t"))
 	if err := ir; err != nil {
 		t.Fatalf("indented Marshal: %v", err)
@@ -161,13 +147,10 @@ func TestMarshal_FloatEmissionEveryPosition(t *testing.T) {
 		t.Error("indented marshal output lacks the decimal form")
 	}
 
-	// Byte-exact regression pin for the float-bearing document shape.
 	yammmtest.Golden(t, "marshal_float_representative.ys", indented)
 }
 
-// An integer a document states at a Float reads back as its nearest float64, so
-// one past 2^53 rounds, and the next write states each as a float and is the
-// fixpoint: no writer rewrites an integer for the reader's sake.
+// An integer past 2^53 rounds. The next write states each as a float and is the fixpoint.
 func TestRoundTrip_AnIntegerAtAFloatReadsAsItsNearestFloat64(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -208,8 +191,8 @@ func wrapKey(parts ...any) immutable.Key { return immutable.WrapKey(parts) }
 
 func wrapProps(m map[string]any) immutable.Properties { return immutable.WrapProperties(m) }
 
-// listIntSchema declares a List whose element constraint is not Float, so its
-// integer elements are written as held.
+// listIntSchema declares a List whose element constraint is not Float, so its integer elements are written as
+// held.
 const listIntSchema = `schema "listint"
 
 type Tally {
@@ -218,9 +201,6 @@ type Tally {
 }
 `
 
-// TestMarshal_ListOfIntegerElementsStayIntShaped pins the KindList arm's
-// recursion into a non-Float element constraint: an Integer element is written
-// int-shaped, which no List<Float> fixture can detect.
 func TestMarshal_ListOfIntegerElementsStayIntShaped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -252,17 +232,13 @@ func TestMarshal_ListOfIntegerElementsStayIntShaped(t *testing.T) {
 	}
 }
 
-// TestMarshal_Float64ArmEmitsAtFullWidth pins the width wireFloat emits a
-// float64 at. A value carrying more mantissa than float32 holds renders
-// differently at bitSize 32, which would truncate a property the document
-// declared as a Float.
+// A float64 rendered at bitSize 32 would be truncated.
 func TestMarshal_Float64ArmEmitsAtFullWidth(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := loadWireTestSchema(t)
 
-	// float32(3.141592653589793) renders "3.1415927": the two forms diverge
-	// at the ninth digit, so neither is a substring of the other.
+	// float32(3.141592653589793) renders "3.1415927", so neither form is a substring of the other.
 	const wide = 3.141592653589793
 	snap := buildWireTestSnapshot(t, s, wide, []any{float64(1), 2.5})
 

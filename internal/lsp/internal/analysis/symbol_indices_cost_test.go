@@ -12,9 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// writeStackedDiamonds writes levels diamonds, each top importing two schemas
-// that both import the next top, and returns the entry path. 2^levels paths run
-// through them, while the closure holds 3 schemas per level and a last top.
+// writeStackedDiamonds writes levels diamonds, each top importing two schemas that both import the next top,
+// and returns the entry path. 2^levels paths run through a closure of 3 schemas per level.
 func writeStackedDiamonds(t *testing.T, dir string, levels int) string {
 	t.Helper()
 	write := func(name, imports string) {
@@ -34,9 +33,8 @@ func writeStackedDiamonds(t *testing.T, dir string, levels int) string {
 	return filepath.Join(dir, "top0.yammm")
 }
 
-// Allocations stand in for visits: each visit builds one symbol index. A walk that
-// follows every path allocates 2^levels indices, and the fixed levels keep such a
-// walk under a second, so a failure reports a count and never a timeout.
+// Each visit builds one symbol index, so allocations stand in for visits. The fixed levels keep an
+// exponential walk under a second.
 func TestBuildSymbolIndices_ACostLinearInTheSchemasOfStackedDiamonds(t *testing.T) {
 	allocations := func(levels int) float64 {
 		dir := t.TempDir()

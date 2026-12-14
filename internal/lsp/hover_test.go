@@ -35,8 +35,8 @@ func TestHandleHover_WithUnit(t *testing.T) {
 		unit: &workspace.Unit{
 			Snapshot:  snapshot,
 			Doc:       doc,
-			LocalLine: 2, // LSP 0-indexed line for "type Person {"
-			LocalChar: 7, // cursor on "P" of "Person"
+			LocalLine: 2, // "type Person {"
+			LocalChar: 7, // on the "P" of "Person"
 		},
 	}, testutil.DiscardLogger())
 
@@ -54,16 +54,12 @@ func TestHandleHover_WithUnit(t *testing.T) {
 	assert.NotNil(t, result.Range, "hover should include a range")
 }
 
-// TestHandleHover_CrossSchemaQualifiedRef verifies that hovering on a qualified
-// type reference (region.Region) resolves through the import to the imported
-// type and renders its hover documentation.
 func TestHandleHover_CrossSchemaQualifiedRef(t *testing.T) {
 	t.Parallel()
 
 	snapshot, doc, _ := buildCrossSchemaSnapshot(t)
 
-	// Entry line 4: "type Listing extends region.Region {"
-	// Character 28 is on 'R' of 'Region' in the qualified reference.
+	// Character 28 of "type Listing extends region.Region {" is on the 'R' of 'Region'.
 	h := handleHover(&fakeResolver{
 		unit: &workspace.Unit{
 			Snapshot:  snapshot,
@@ -87,8 +83,7 @@ func TestHandleHover_CrossSchemaQualifiedRef(t *testing.T) {
 		"hover content should mention the imported type name")
 }
 
-// A supertype named twice is one edge, and each spelling still answers at its own
-// position.
+// The repeated supertype is one edge, and each spelling answers at its own position.
 func TestHandleHover_SecondSpellingOfARepeatedSupertype(t *testing.T) {
 	t.Parallel()
 

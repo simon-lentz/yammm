@@ -7,10 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// The load is handed each open source under its host path, the key the loader
-// reads as a path, and once: two documents that hold one identity — NFC and
-// NFD spellings of one name, or one host path open under two URIs — give the
-// first opened document's text, and a refused document gives none.
+// The documents are NFC and NFD spellings of one name, or one host path open under two URIs. A refused
+// document gives no text.
 func TestAnalyze_TheFirstOpenedDocumentOfAnIdentityIsItsText(t *testing.T) {
 	t.Parallel()
 

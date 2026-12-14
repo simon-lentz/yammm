@@ -2,9 +2,6 @@ package location
 
 import "testing"
 
-// TestPosition_IsValid holds go/token.Position's model: a position is known
-// when its line is, whatever its column and offset, and an offset of 0 is the
-// first byte, not an unknown one.
 func TestPosition_IsValid(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

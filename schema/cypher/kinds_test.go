@@ -7,10 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
-// allConstraintKinds must contain every kind constraintKindToRemoteType
-// recognises, or the neo4j diff silently stops recognising that
-// kind's remote constraints. The sweep spans negatives so a kind placed below
-// ConstraintUnique is found too.
+// A kind the list lacks is one whose remote constraints the diff does not recognise. The sweep spans
+// negatives, so a kind placed below ConstraintUnique is found too.
 func TestConstraintKind_EnumerationIsComplete(t *testing.T) {
 	t.Parallel()
 	const sweep = 64
@@ -31,9 +29,7 @@ func TestConstraintKind_EnumerationIsComplete(t *testing.T) {
 	}
 }
 
-// mappedIndexKinds sweeps a numeric range far wider than the enum, the zero
-// kind and negatives included, and returns every kind indexKindToRemoteType
-// maps, wherever a kind is placed.
+// mappedIndexKinds returns every kind indexKindToRemoteType maps, over a range far wider than the enum.
 func mappedIndexKinds(t *testing.T) []IndexKind {
 	t.Helper()
 	const sweep = 64
@@ -49,9 +45,7 @@ func mappedIndexKinds(t *testing.T) []IndexKind {
 	return mapped
 }
 
-// Every mapped kind must have a distinct remote type string: RemoteIndex.Declarable
-// and the identity keys both compare on it, so two kinds sharing one string
-// would make a remote index of one match a desired index of the other.
+// Two kinds sharing one string would let a remote index of one match a desired index of the other.
 func TestIndexKind_RemoteTypesAreDistinct(t *testing.T) {
 	t.Parallel()
 	seen := make(map[string]IndexKind)
@@ -64,10 +58,8 @@ func TestIndexKind_RemoteTypesAreDistinct(t *testing.T) {
 	}
 }
 
-// The index kinds' remote types are exactly [mapping.IndexTypes], which
-// decides which remote index types the diff owns. A kind whose type the list
-// omits is invisible to the diff, neither matched nor dropped; a listed type no
-// kind emits makes the diff drop every owned remote index of that type.
+// A type the list omits is invisible to the diff, and a listed type no kind emits makes the diff drop every
+// owned remote index of that type.
 func TestIndexKind_RemoteTypesAreDeclarable(t *testing.T) {
 	t.Parallel()
 	var emitted []string
@@ -80,12 +72,8 @@ func TestIndexKind_RemoteTypesAreDeclarable(t *testing.T) {
 	}
 }
 
-// Every constraint kind's remote type must be one the Enterprise diff owns, or
-// a constraint the generator emits is never paired with its database row.
-//
-// The other direction holds too: a listed type no kind emits makes the diff
-// drop every owned remote constraint of that type. Community owns UNIQUENESS
-// alone, the one kind it emits.
+// A type the list omits is never paired with its row, and a listed type no kind emits makes the diff drop
+// every owned remote constraint of that type.
 func TestConstraintKind_RemoteTypesAreDeclarable(t *testing.T) {
 	t.Parallel()
 	var emitted []string
@@ -101,8 +89,6 @@ func TestConstraintKind_RemoteTypesAreDeclarable(t *testing.T) {
 	}
 }
 
-// The zero kind names no kind: a Constraint or Index built without one renders
-// as unknown rather than as the first real kind.
 func TestKinds_TheZeroValueNamesNoKind(t *testing.T) {
 	t.Parallel()
 	if got := ConstraintKind(0).String(); got != "ConstraintKind(0)" {

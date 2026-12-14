@@ -11,14 +11,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// zeroCall is one exported method of a zero handle, called with zero arguments.
 type zeroCall struct {
 	name     string
 	panicked bool
 	results  []reflect.Value
 }
 
-// callZero calls every exported method of a zero handle but the named ones.
 func callZero(t *testing.T, zero any, skip ...string) []zeroCall {
 	t.Helper()
 	v := reflect.ValueOf(zero)
@@ -42,12 +40,11 @@ func callZero(t *testing.T, zero any, skip ...string) []zeroCall {
 	return calls
 }
 
-// One moment for every accessor of a schema record: at the call, an iterator's
-// included, so no zero handle hands out an iterator that fails at its range.
+// An iterator too must panic at the call, so no zero handle hands out one that fails at its range.
 func TestZeroHandle_ASchemaRecordsAccessorPanicsAtTheCall(t *testing.T) {
 	t.Parallel()
-	// Each call is a recovered nil dereference, and on windows/amd64 one can write below
-	// the goroutine's stack and corrupt the heap (golang/go#81238).
+	// On windows/amd64 a recovered nil dereference can write below the goroutine's stack and corrupt the heap
+	// (golang/go#81238).
 	if runtime.GOOS == "windows" {
 		t.Skip("a recovered nil dereference can corrupt the heap here: golang/go#81238")
 	}
@@ -70,8 +67,7 @@ func TestZeroHandle_ASchemaRecordsAccessorPanicsAtTheCall(t *testing.T) {
 	}
 }
 
-// A zero record of these answers as holding nothing: no call panics, and no iterator
-// panics or yields.
+// No call panics, and no iterator panics or yields.
 func TestZeroHandle_OtherRecordsAnswerAsHoldingNothing(t *testing.T) {
 	t.Parallel()
 	for _, zero := range []any{

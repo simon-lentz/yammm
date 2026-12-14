@@ -19,10 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The scalar rule takes a value in the form the validator stores at the kind
-// and refuses every other Go form, a width, a named type and a pointer among
-// them. It judges the form alone: a value outside the constraint's bounds,
-// members or pattern passes.
 func TestCoerceValue_TakesTheStoredFormAlone(t *testing.T) {
 	t.Parallel()
 	type (
@@ -75,8 +71,6 @@ func TestCoerceValue_TakesTheStoredFormAlone(t *testing.T) {
 	}
 }
 
-// A value that holds none is nil at every kind, and no constraint passes a
-// value as given.
 func TestCoerceValue_AValueThatHoldsNoneIsNil(t *testing.T) {
 	t.Parallel()
 	for _, c := range []schema.Constraint{schematest.Constraint(t, "Integer"), schematest.Constraint(t, "Timestamp"), schematest.Constraint(t, "Vector[2]")} {
@@ -91,9 +85,6 @@ func TestCoerceValue_AValueThatHoldsNoneIsNil(t *testing.T) {
 	}
 }
 
-// The list rule takes each element in the form the validator stores and builds
-// the typed slice the driver sends. An element of another Go form is refused
-// with its index.
 func TestCoerceSlice_TakesTheStoredFormAtEachElement(t *testing.T) {
 	t.Parallel()
 	type namedText string
@@ -130,9 +121,7 @@ func TestCoerceSlice_TakesTheStoredFormAtEachElement(t *testing.T) {
 	}
 }
 
-// A UUID is sent as its canonical text, as a scalar and as a list element, and
-// a string that is no UUID is refused at both: 38 bytes that hold a UUID
-// between two bytes that are not braces included.
+// The 38-byte case holds a UUID between two bytes that are not braces.
 func TestCoerceValue_AUUIDIsSentAsItsCanonicalText(t *testing.T) {
 	t.Parallel()
 	const canonical = "12345678-1234-1234-1234-123456789abc"
@@ -161,8 +150,6 @@ func TestCoerceValue_AUUIDIsSentAsItsCanonicalText(t *testing.T) {
 	}
 }
 
-// A refusal names the kind, the Go type it was given and the form the kind
-// stores, at a scalar and at a list element.
 func TestCoerceValue_ARefusalNamesTheFormTheKindStores(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -193,9 +180,7 @@ func TestCoerceValue_ARefusalNamesTheFormTheKindStores(t *testing.T) {
 	}
 }
 
-// CoerceParams reads a number as the validator does where the scalar rule takes
-// an int64 alone: every Go integer width, a named integer and an integer
-// literal reach the driver as int64, and a float is refused, whole or not.
+// CoerceParams reads a number as the validator does, where the scalar rule takes an int64 alone.
 func TestCoerceParams_ReadsAnIntegerOfEveryWidth(t *testing.T) {
 	t.Parallel()
 	type count int16
@@ -220,9 +205,6 @@ func TestCoerceParams_ReadsAnIntegerOfEveryWidth(t *testing.T) {
 	}
 }
 
-// CoerceParams reads every Go integer width, a float32 and a number literal at a
-// Float as the float64 the validator stores, so no Float reaches the driver as
-// an integer.
 func TestCoerceParams_ReadsAFloatOfEveryWidth(t *testing.T) {
 	t.Parallel()
 	types := ParamTypes{"f": schematest.Constraint(t, "Float")}
@@ -234,8 +216,7 @@ func TestCoerceParams_ReadsAFloatOfEveryWidth(t *testing.T) {
 	}
 }
 
-// CoerceParams judges a value as the validator does, bounds, members and
-// pattern included, where the write path judges the form alone.
+// CoerceParams judges a value as the validator does, where the write path judges the form alone.
 func TestCoerceParams_JudgesBoundsMembersAndPatterns(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -260,10 +241,8 @@ func TestCoerceParams_JudgesBoundsMembersAndPatterns(t *testing.T) {
 	}
 }
 
-// CoerceParams reads what it returned as it read what it was given, so a
-// second pass sends the same values: an instant, a typed slice, and a map or
-// rows it passed as given. A date returns as a dbtype.Date, which it refuses
-// as the validator does ([TestCoerceParams_RefusesADriverDate]).
+// A second pass sends the same values. A date is left out, since it returns as a dbtype.Date, which
+// CoerceParams refuses ([TestCoerceParams_RefusesADriverDate]).
 func TestCoerceParams_ReadsItsOwnOutput(t *testing.T) {
 	t.Parallel()
 	types := ParamTypes{

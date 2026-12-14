@@ -9,12 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// These rows record what nine sites do today, so a replacement is scored against
-// a measured bar rather than a remembered one. They are neither a survey of the
-// grammar nor a statement of the rule that decides which construct survives.
-// Every row draws exactly one diagnostic. A member whose own optional part
-// began and did not parse is refused at the token that part failed on, so no
-// member is built without a bound list or an edge body its author wrote.
+// abandonedGroups records what each site does, as a baseline to score a replacement against. It is no survey
+// of the grammar.
 var abandonedGroups = []struct {
 	name   string
 	src    string
@@ -107,8 +103,7 @@ func TestAbandonment_GroupsReportAgainstTheEnclosingConstruct(t *testing.T) {
 			if len(issues) == 0 {
 				return // a row may record a site that reports nothing
 			}
-			// A load fails only on a Fatal or Error, so a severity downgrade
-			// here would let every one of these sources load clean.
+			// A load fails only on a Fatal or Error, so a severity downgrade would let these sources load.
 			for i, iss := range issues {
 				if iss.Code() != diag.E_SYNTAX || iss.Severity() != diag.Error {
 					t.Errorf("diagnostic %d is %s at %v, want E_SYNTAX at error",
@@ -129,9 +124,8 @@ func TestAbandonment_GroupsReportAgainstTheEnclosingConstruct(t *testing.T) {
 	}
 }
 
-// TestAbandonment_RecoveryStaysInsideTheDeclaration pins that abandoning a
-// group costs only that group: later declarations survive, the next member
-// keeps its own kind, and a rejected multiplicity records no relation.
+// Abandoning a group costs only that group: later declarations survive, and the next member keeps its own
+// kind.
 func TestAbandonment_RecoveryStaysInsideTheDeclaration(t *testing.T) {
 	t.Run("an unterminated bound list keeps later declarations", func(t *testing.T) {
 		src := "schema \"s\"\ntype Code = String [5, 5\ntype Alpha {\n\tid String primary\n}\ntype Beta {\n\tid String primary\n}\n"
@@ -169,8 +163,7 @@ func TestAbandonment_RecoveryStaysInsideTheDeclaration(t *testing.T) {
 		if len(f.Types) != 1 {
 			t.Fatalf("got %d types, want 1", len(f.Types))
 		}
-		// multNode admits no tail after 'many', so the association fails to
-		// parse and no relation is built with a cardinality nobody wrote.
+		// A relation here would hold a cardinality nobody wrote.
 		if n := len(f.Types[0].Relations); n != 0 {
 			t.Errorf("recorded %d relations, want 0", n)
 		}

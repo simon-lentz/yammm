@@ -12,10 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestSnapshotSave_ExtensionWarningDescribesAWrittenFile: the warning's
-// registered meaning is that a snapshot WAS written to a path an
-// extension-discovering reader will not find, so it names that file and is
-// raised only once the write has succeeded.
+// The warning states that a snapshot was written, so it must follow a successful write.
 func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +63,8 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 			// A thread's table holds the process's own descriptors.
 			targets["thread.ys"] = fmt.Sprintf("/proc/thread-self/fd/%d", stream.Fd())
 		}
-		// A target whose text joined to its link's directory passes the host's
-		// path limit reaches the descriptor as the write does, through fdl.
+		// The target's text joined to its link's directory passes the host's path limit, and the write still
+		// reaches the descriptor.
 		if limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]; limit > 0 {
 			if err := os.Symlink("/dev/fd", filepath.Join(dir, "fdl")); err != nil {
 				t.Fatal(err)
@@ -159,9 +156,7 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 	})
 }
 
-// TestSnapshotSaveHelp_StatesWhatIntoCarries: the Long text says when a
-// created_at is written, and --into carrying the merged file's own is one of
-// the two ways.
+// The Long text says when a created_at is written, and --into carries the merged file's own.
 func TestSnapshotSaveHelp_StatesWhatIntoCarries(t *testing.T) {
 	t.Parallel()
 

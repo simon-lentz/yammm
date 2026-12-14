@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// marshalSources loads a multi-source schema with entry.yammm as the entry
-// point and returns Marshal's document.
 func marshalSources(t *testing.T, sources map[string]string) string {
 	t.Helper()
 	m := make(map[string][]byte, len(sources))
@@ -21,7 +19,6 @@ func marshalSources(t *testing.T, sources map[string]string) string {
 	return string(out)
 }
 
-// assertLines fails for each want that is not a whole line of doc.
 func assertLines(t *testing.T, doc string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -31,7 +28,6 @@ func assertLines(t *testing.T, doc string, want ...string) {
 	}
 }
 
-// assertAbsent fails for each unwanted substring doc holds.
 func assertAbsent(t *testing.T, doc string, unwanted ...string) {
 	t.Helper()
 	for _, u := range unwanted {
@@ -41,11 +37,8 @@ func assertAbsent(t *testing.T, doc string, unwanted ...string) {
 	}
 }
 
-// TestMarshal_ImportedTypeIsNamedByTheEntrysTag pins the display rule: a type
-// the entry imports directly is written as the entry's own tag (alias.Name),
-// which is the name a data file uses, and a type the entry reaches only
-// through another import is written "Name (schema)", never as a tag. Headings,
-// links, provenance markers and diagram labels all read the one rule.
+// A type the entry imports directly is written alias.Name, the name a data file uses. One it reaches only
+// through another import is written "Name (schema)", never as a tag.
 func TestMarshal_ImportedTypeIsNamedByTheEntrysTag(t *testing.T) {
 	t.Parallel()
 
@@ -89,10 +82,7 @@ abstract type Named {
 	assertAbsent(t, doc, "common.Person", "base.Named", "b.Named")
 }
 
-// TestMarshal_ExtendsResolvesInTheDeclaringSchema pins that an extends
-// reference is resolved in the schema that declares the type. Here the entry
-// and its import each declare a Shared, and T's bare "Shared" names the
-// entry's own.
+// The entry and its import each declare a Shared, and T's bare "Shared" names the entry's own.
 func TestMarshal_ExtendsResolvesInTheDeclaringSchema(t *testing.T) {
 	t.Parallel()
 
@@ -129,10 +119,7 @@ abstract type A extends Shared {
 	assertAbsent(t, doc, "b_Shared <|-- T")
 }
 
-// TestMarshal_ExtendsLinksAQualifiedAncestorAParentAlsoReaches pins that an
-// extends reference written with the entry's tag links to its type's section
-// when the type is also an ancestor of another parent: b.Shared is A's parent,
-// and T names it again beside b.A.
+// b.Shared is A's parent, and T names it again beside b.A.
 func TestMarshal_ExtendsLinksAQualifiedAncestorAParentAlsoReaches(t *testing.T) {
 	t.Parallel()
 
@@ -164,10 +151,7 @@ abstract type A extends Shared {
 	)
 }
 
-// TestMarshal_TypeNamedLikeASectionLinksItsOwnHeading pins that a type whose
-// heading slugs like a section heading of the document is linked by the
-// anchor GitHub gives its own heading: "## Types" comes first and takes
-// #types, so the type Types takes #types-1.
+// "## Types" comes first and takes #types, so the type Types takes #types-1.
 func TestMarshal_TypeNamedLikeASectionLinksItsOwnHeading(t *testing.T) {
 	t.Parallel()
 
@@ -190,10 +174,6 @@ type Other {
 	assertAbsent(t, doc, "](#types)")
 }
 
-// TestMarshal_SchemaNameIsWrittenLiterally pins that a schema name renders as
-// written wherever the document shows one: an underscore that could open or
-// close emphasis is escaped in the title, a schema heading, a type's display
-// and a link, and is an entity code in a diagram label.
 func TestMarshal_SchemaNameIsWrittenLiterally(t *testing.T) {
 	t.Parallel()
 
@@ -233,12 +213,9 @@ type Person {
 	)
 }
 
-// TestMarshal_DiagramTextIsMermaidText pins that schema-supplied text reaches
-// the class diagram only in forms Mermaid's classDiagram lexer reads: a class
-// id breaks every "direction", and a class label writes every character but an
-// ASCII letter or digit, a dot, and an underscore between two ASCII letters or
-// digits as an entity code. An edge label writes the multiplicity colon as an
-// entity, because Mermaid's label token ends at a colon.
+// A class label writes every character but an ASCII letter or digit, a dot, and an underscore between two of
+// them as an entity code. An edge label writes the multiplicity colon so too, because Mermaid's label token
+// ends at a colon.
 func TestMarshal_DiagramTextIsMermaidText(t *testing.T) {
 	t.Parallel()
 
@@ -275,9 +252,7 @@ type Person {
 	)
 }
 
-// TestMarshal_MermaidClassIdsAreUnique pins that two types whose displays
-// sanitize to one Mermaid id stay two classes: the entry's A_B keeps A_B and
-// the imported A.B takes A_B_2, and each edge reaches its own class.
+// The entry's A_B keeps A_B and the imported A.B takes A_B_2.
 func TestMarshal_MermaidClassIdsAreUnique(t *testing.T) {
 	t.Parallel()
 
@@ -312,10 +287,8 @@ type B {
 	)
 }
 
-// TestMarshal_TypeCellShowsTheConstraintAsDeclared pins that a property's Type
-// cell renders the constraint's DSL form byte for byte: a code span doubles no
-// backslash, and a value a code span cannot carry exactly takes an
-// entity-escaped <code> element.
+// A code span doubles no backslash, and a value a code span cannot carry exactly takes an entity-escaped
+// <code> element.
 func TestMarshal_TypeCellShowsTheConstraintAsDeclared(t *testing.T) {
 	t.Parallel()
 
@@ -338,9 +311,7 @@ type T {
 	)
 }
 
-// TestMarshal_AnchorsAreGitHubs pins that a heading a doc comment writes as
-// raw HTML is text and takes no anchor, nested in another or not, so
-// "### Nested" keeps its slug.
+// A heading a doc comment writes as raw HTML is text and takes no anchor, so "### Nested" keeps its slug.
 func TestMarshal_AnchorsAreGitHubs(t *testing.T) {
 	t.Parallel()
 
@@ -349,10 +320,8 @@ func TestMarshal_AnchorsAreGitHubs(t *testing.T) {
 	assertAbsent(t, nested, "#nested-1")
 }
 
-// TestMarshal_ATypesOwnDocHeadingTakesTheAnchorAfterIt pins that an outline
-// heading the read finds takes its anchor at its place: a type whose doc
-// comment holds a heading of the type's own name keeps the anchor its slug
-// gives, and the doc comment's heading takes the next.
+// A type whose doc comment holds a heading of the type's own name keeps its slug's anchor, and that heading
+// takes the next.
 func TestMarshal_ATypesOwnDocHeadingTakesTheAnchorAfterIt(t *testing.T) {
 	t.Parallel()
 
@@ -361,9 +330,7 @@ func TestMarshal_ATypesOwnDocHeadingTakesTheAnchorAfterIt(t *testing.T) {
 	assertAbsent(t, doc, "(#b-1)")
 }
 
-// TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading pins that HTML a doc
-// comment leaves open takes none of the generator's headings: Ob keeps "ob",
-// so o.B, whose heading slugs alike, is linked at #ob-1.
+// Ob keeps "ob", so o.B, whose heading slugs alike, is linked at #ob-1.
 func TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading(t *testing.T) {
 	t.Parallel()
 
@@ -374,9 +341,8 @@ func TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading(t *testing.T) {
 	assertLines(t, doc, "-   `--> TO (one)` [Ob](#ob)", "-   `--> LOOP (one)` [o.B](#ob-1)")
 }
 
-// TestMarshal_AFenceAnHTMLBlockHidesIsClosed pins that a doc comment's raw HTML
-// is escaped before the fence it leaves open is closed: the escape opens the
-// fence an HTML block held, and the heading after the comment stays a heading.
+// The doc comment's raw HTML is escaped first, which opens the fence an HTML block held, and then that fence
+// is closed.
 func TestMarshal_AFenceAnHTMLBlockHidesIsClosed(t *testing.T) {
 	t.Parallel()
 

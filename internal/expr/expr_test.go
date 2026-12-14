@@ -47,7 +47,6 @@ func TestNewLiteral_HoldsTheValue(t *testing.T) {
 }
 
 func TestNewLiteral_Unwrap(t *testing.T) {
-	// NewLiteral should unwrap nested Literal pointers
 	lit1 := expr.NewLiteral("hello")
 	lit2 := expr.NewLiteral(lit1)
 	assert.Same(t, lit1, lit2)
@@ -71,15 +70,11 @@ func TestStringLiteral(t *testing.T) {
 	})
 
 	t.Run("s-expression is not a string literal", func(t *testing.T) {
-		// SExpr.Literal() is the op name, which is a string; that must not
-		// make an S-expression pass as a member or property name.
 		_, ok := expr.StringLiteral(expr.SExpr{expr.Op("Len"), expr.NewLiteral("x")})
 		assert.False(t, ok)
 	})
 
 	t.Run("op is not a string literal", func(t *testing.T) {
-		// Op.Literal() returns the operator's spelling, which is a string;
-		// an operator standing alone must not pass as a name either.
 		_, ok := expr.StringLiteral(expr.Op("Len"))
 		assert.False(t, ok)
 	})
@@ -164,7 +159,6 @@ func TestParamsLiteral(t *testing.T) {
 }
 
 func TestSExpr_Children_Immutability(t *testing.T) {
-	// Verify that mutating the returned slice doesn't affect the original SExpr
 	lit1 := expr.NewLiteral(1)
 	lit2 := expr.NewLiteral(2)
 	lit3 := expr.NewLiteral(3)
@@ -173,11 +167,9 @@ func TestSExpr_Children_Immutability(t *testing.T) {
 	children := sexpr.Children()
 	require.Len(t, children, 2)
 
-	// Mutate the returned slice
 	children[0] = lit3
 	_ = append(children, expr.NewLiteral(99)) // append to verify no side effects
 
-	// Original should be unchanged
 	originalChildren := sexpr.Children()
 	require.Len(t, originalChildren, 2)
 	assert.Same(t, lit1, originalChildren[0], "original first child should be unchanged")

@@ -6,10 +6,8 @@ import (
 	"testing"
 )
 
-// The commit gate's test run takes the suite and the build of scripts/test.sh,
-// less the race detector, and replays a pass from go test's result cache. The
-// fixture's environment sets CGO_ENABLED=0 and LC_ALL=POSIX, so only the
-// script's own settings give the tests cgo and LC_ALL=C.
+// The fixture's environment sets CGO_ENABLED=0 and LC_ALL=POSIX, so only the script's own settings give the
+// tests cgo and LC_ALL=C.
 func TestCommitTestScript_ReplaysAPassWithoutTheRaceDetector(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, "scripts/committest.sh")
@@ -34,13 +32,11 @@ func TestCommitTestScript_ReplaysAPassWithoutTheRaceDetector(t *testing.T) {
 		t.Errorf("the first run replayed a result\nstdout:\n%s", first.stdout)
 	}
 
-	// The script finds the repository root from any directory inside it.
 	second := f.runFrom(filepath.Join(f.dir, "ok"), "committest.sh")
 	second.wantCode(t, 0)
 	second.wantStdout(t, ran+"(cached)\n")
 }
 
-// A step that fails stops the script: with no package to test it runs no go test.
 func TestCommitTestScript_StopsWhenThePackageListFails(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, "scripts/committest.sh")
@@ -67,10 +63,7 @@ func TestCommitTestScript_FailsWhenATestFails(t *testing.T) {
 	r.wantStdout(t, "FAIL\t"+fixtureModule+"/ok\t")
 }
 
-// A test that lists the tracked files through git calls
-// gittree.MarkTrackedFiles, so the commit gate's test run does not replay its
-// pass once a file is added to the index. The file is on disk from the start:
-// adding it changes the index and no directory the test reads.
+// The file is on disk from the start, so adding it changes the index and no directory the test reads.
 func TestCommitTestScript_RunsATrackedTreeTestAgainAfterTheIndexChanges(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, "scripts/committest.sh")

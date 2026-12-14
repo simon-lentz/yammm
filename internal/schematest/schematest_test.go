@@ -37,8 +37,6 @@ func TestConstraint_ResolvesADeclaredDataType(t *testing.T) {
 	}
 }
 
-// TestConstraint_FailsTheTestOnATextTheLoadRefuses pins that a constraint text
-// the load refuses fails the test with a message naming the text.
 func TestConstraint_FailsTheTestOnATextTheLoadRefuses(t *testing.T) {
 	t.Parallel()
 	tb := &fatalTB{TB: t}
@@ -53,7 +51,6 @@ func TestConstraint_FailsTheTestOnATextTheLoadRefuses(t *testing.T) {
 	}
 }
 
-// fatalTB records Fatalf and ends the goroutine, as testing.T does.
 type fatalTB struct {
 	testing.TB
 	message string

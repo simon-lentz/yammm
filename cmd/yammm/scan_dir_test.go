@@ -28,8 +28,6 @@ func detailFor(res diag.Result, code diag.Code, key string) (string, bool) {
 	return "", false
 }
 
-// A directory scanDir cannot read is one fatal E_SNAPSHOT_IO issue whose detail
-// carries the os error, and no entries.
 func TestScanDir_AnUnreadableDirectoryIsOneFatalIOIssue(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "no-such-dir")
@@ -50,7 +48,6 @@ func TestScanDir_AnUnreadableDirectoryIsOneFatalIOIssue(t *testing.T) {
 	}
 }
 
-// A cancelled context is one fatal E_CONTEXT_CANCELLED issue, never E_SNAPSHOT_IO.
 func TestScanDir_ACancelledContextIsOneFatalCancellation(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -67,7 +64,6 @@ func TestScanDir_ACancelledContextIsOneFatalCancellation(t *testing.T) {
 	}
 }
 
-// An expired deadline is a cancellation, never an I/O failure.
 func TestScanDir_AnExpiredDeadlineIsOneFatalCancellation(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -84,8 +80,6 @@ func TestScanDir_AnExpiredDeadlineIsOneFatalCancellation(t *testing.T) {
 	}
 }
 
-// A scan's cancellation reads as its context's error, at every check the scan
-// makes and past a deadline.
 func TestScanDir_ACancellationReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -101,8 +95,6 @@ func TestScanDir_ACancellationReadsAsTheContextsError(t *testing.T) {
 	})
 }
 
-// A file the scan cannot parse fails on its own entry, and the scan's result
-// stays clean.
 func TestScanDir_AFileFailureStaysOnItsEntry(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -139,8 +131,7 @@ func (c *cancelAfter) Err() error {
 	return nil
 }
 
-// A scan cancelled after it has collected entries returns none of them beside
-// its fatal issue, at whichever Err call the cancellation lands.
+// The cancellation lands at each Err call in turn.
 func TestScanDir_ACancellationMidScanReturnsNoEntries(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

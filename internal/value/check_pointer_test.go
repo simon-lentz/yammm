@@ -17,9 +17,6 @@ import (
 
 type selfPointer *selfPointer
 
-// A pointer is no value of any kind, a nil one and one that points to itself
-// too: the check refuses it as a type mismatch that names its Go type, and the
-// coercion stores nothing for it.
 func TestCheck_APointerIsNoValueOfAnyKind(t *testing.T) {
 	t.Parallel()
 	var self selfPointer
@@ -56,8 +53,6 @@ func TestCheck_APointerIsNoValueOfAnyKind(t *testing.T) {
 	}
 }
 
-// A pointer in a list or a vector is refused at its element, nil or not: no
-// element is read through one, and a nil one is no null element.
 func TestCheck_APointerElementIsRefusedAtItsIndex(t *testing.T) {
 	t.Parallel()
 	text, f := "b", 2.5

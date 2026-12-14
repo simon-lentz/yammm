@@ -10,8 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// indexedInstance validates an instance of typ keyed id, naming each relation's
-// targets by key.
+// indexedInstance validates an instance of typ keyed id, naming each relation's targets by key.
 func indexedInstance(t *testing.T, s schema.Schema, typ, id string, edges map[string][]string) instance.ValidInstance {
 	t.Helper()
 	tt, ok := s.Type(typ)
@@ -37,8 +36,6 @@ func indexedInstance(t *testing.T, s schema.Schema, typ, id string, edges map[st
 	return instancetest.Valid(t, s, typ, data)
 }
 
-// assertIndexMatchesARebuild fails unless g.bySource holds exactly what an
-// index rebuilt from g.edges and g.pending holds.
 func assertIndexMatchesARebuild(t *testing.T, g *Graph, step string) {
 	t.Helper()
 	if g.bySource == nil {
@@ -46,8 +43,7 @@ func assertIndexMatchesARebuild(t *testing.T, g *Graph, step string) {
 	}
 	fresh := &Graph{edges: g.edges, pending: g.pending}
 	fresh.sourceIndex()
-	// The rebuild files records through the index's own helpers, so each entry's
-	// key is checked against the record it files.
+	// The rebuild uses the index's own helpers, so each entry's key is checked against the record it files.
 	for slot, h := range g.bySource {
 		for k, e := range h.edges {
 			if want := e.Target().PrimaryKey().String(); k != want {
@@ -102,8 +98,6 @@ func mapsKeys[K comparable, V any](a, b map[K]V) map[K]bool {
 	return out
 }
 
-// sameElements reports whether a and b hold the same elements, each as many
-// times, in any order.
 func sameElements[T comparable](a, b []T) bool {
 	if len(a) != len(b) {
 		return false
@@ -118,8 +112,6 @@ func sameElements[T comparable](a, b []T) bool {
 	return !slices.ContainsFunc(slices.Collect(maps.Values(counts)), func(n int) bool { return n != 0 })
 }
 
-// The source index agrees with a rebuild after every Add, merge and
-// resolution once the first merge has built it.
 func TestSourceIndex_MatchesARebuildAfterEveryOperation(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "merge"

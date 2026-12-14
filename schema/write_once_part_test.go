@@ -7,10 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// An inherited @writeOnce is refused at each part type it enters through a
-// direct supertype that is not a part: a part type that inherits it from a part
-// supertype alone inherits the fault and the fix, so it draws nothing. The count
-// does not depend on the order of an extends clause.
+// A part type that inherits the fault from a part supertype alone inherits its fix too, so it draws nothing.
 func TestLoad_AnInheritedWriteOnceIsRefusedOnceOnAPartChain(t *testing.T) {
 	t.Parallel()
 	const head = "schema \"main\"\nabstract type Base {\n    seen Timestamp @writeOnce\n}\n"

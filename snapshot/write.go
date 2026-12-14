@@ -9,24 +9,14 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
-// TmpSuffix ends the name of every staging file [WriteFile] creates, and
-// [ScanDir] skips a file whose name ends in it. A crashed write can leave such
-// a file beside its target. A sweep that removes that residue keys on this
-// constant, not on the literal ".tmp".
+// TmpSuffix ends the name of every staging file [WriteFile] creates. A crashed write can leave such a file
+// beside its target, and [ScanDir] skips it.
 const TmpSuffix = ".tmp"
 
-// WriteFile writes data to path atomically: it stages the bytes beside the file
-// it replaces, fsyncs and closes the staging file, then renames it into place.
-// A ".." in path is evaluated on its text first, as the schema loader evaluates
-// it, and a symbolic link at it is then followed, so the link survives and the
-// file it names is written. A path that ends in a separator or a "." element
-// names a directory: when its last element is a file, sits under one, or does
-// not exist in an existing directory, WriteFile refuses it before staging with
-// an error matching syscall.ENOTDIR. On an error, WriteFile
-// removes its own staging file and returns the error wrapped with the failing
-// step. The package
-// documentation states the staging name, the file mode, the durability limits
-// and what a crash leaves behind.
+// WriteFile writes data to path atomically: it stages the bytes beside the file it replaces, syncs and closes
+// the staging file, then renames it into place. A symbolic link at path survives, and the file it names is
+// written. On an error, WriteFile removes its own staging file and returns the error wrapped with the failing
+// step. The package doc's Files section states the paths it refuses, the file mode and the durability limits.
 func WriteFile(path string, data []byte) error {
 	text, err := hostpath.Text(path)
 	if err != nil {
@@ -63,12 +53,8 @@ func WriteFile(path string, data []byte) error {
 	return nil
 }
 
-// followFinalLinks walks the chain of symbolic links at path as the kernel
-// follows it ([hostpath.WalkLinks]), each target read uncleaned from its link's
-// own directory, which the walk holds, so the staging file and the rename name
-// one directory. A target in directory form is judged as the path itself is
-// ([hostpath.RefusedWrite]). An element that is not a link, or cannot be
-// examined, ends the walk, and staging reports why.
+// followFinalLinks walks the chain of symbolic links at path as the kernel does. An element that is not a
+// link, or cannot be examined, ends the walk, and staging reports why.
 func followFinalLinks(path string) (*hostpath.LinkWalk, error) {
 	walk, err := hostpath.WalkLinks(path)
 	if err != nil {
@@ -90,9 +76,7 @@ func followFinalLinks(path string) (*hostpath.LinkWalk, error) {
 	}
 }
 
-// createStaging creates a staging file for the element walk reached that no
-// other call shares, in the directory the walk holds: the target's stem, a
-// token, then its extension and [TmpSuffix].
+// createStaging names the staging file by the target's stem, a token, its extension and [TmpSuffix].
 func createStaging(walk *hostpath.LinkWalk) (*hostpath.Staging, error) {
 	base := filepath.Base(walk.Name())
 	ext := filepath.Ext(base)

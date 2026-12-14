@@ -8,12 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// A document that does not parse is left alone: the handler returns no edits
-// rather than rewriting text the formatter could not read.
-//
-// This is the path a user is on for most of an editing session — a schema is
-// unparseable between almost every pair of keystrokes — and it had no test
-// before the formatter's input shape changed.
+// A schema is unparseable between almost every pair of keystrokes.
 func TestHandleFormatting_UnparseableDocumentReturnsNoEdits(t *testing.T) {
 	t.Parallel()
 

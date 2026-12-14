@@ -11,22 +11,15 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// minBenchCorpus keeps an emptied fixture directory from benchmarking
-// nothing: the corpus is testdata's own top-level .yammm inputs, and fewer
-// than this many means the walk is broken, not the workload small.
+// minBenchCorpus keeps an emptied fixture directory from benchmarking nothing.
 const minBenchCorpus = 20
 
-// benchFixture is one corpus entry. A slice, not a map: Go randomises map
-// iteration order, and the corpus benchmark walks the corpus inside its
-// measured region, so a map would put that randomisation in the measurement.
+// benchFixture is a slice element, since a map's random order would enter the measured region.
 type benchFixture struct {
 	name string
 	src  string
 }
 
-// benchCorpus loads every top-level testdata fixture, failing loudly on a
-// fixture the formatter itself would reject. Paths come back sorted from
-// Glob, so the walk order is stable across runs.
 func benchCorpus(b *testing.B) []benchFixture {
 	b.Helper()
 	paths, err := filepath.Glob(filepath.Join("testdata", "*.yammm"))
@@ -50,9 +43,8 @@ func benchCorpus(b *testing.B) []benchFixture {
 	return corpus
 }
 
-// benchSynthetic returns a schema large enough that per-call overhead stops
-// dominating: n types, each carrying invariant expressions, the one construct
-// whose byte extents the parse view exists to provide.
+// benchSynthetic returns a schema large enough that per-call overhead stops dominating. Each of its n types
+// carries invariant expressions.
 func benchSynthetic(n int) string {
 	var sb strings.Builder
 	sb.WriteString("schema \"bench\"\n\n")
@@ -68,8 +60,6 @@ func benchSynthetic(n int) string {
 	return sb.String()
 }
 
-// benchWrappedEnums returns n formatted types, each with an Enum written one
-// value a line, which phase 3 lays out again.
 func benchWrappedEnums(n int) string {
 	var sb strings.Builder
 	sb.WriteString("schema \"bench\"\n\n")
@@ -83,8 +73,7 @@ func benchWrappedEnums(n int) string {
 	return strings.TrimSuffix(sb.String(), "\n")
 }
 
-// BenchmarkSourceWrappedEnums formats 16,000 formatted types: the time grows
-// with the file, never with its square, and a formatted file costs one parse.
+// The time grows with the file, never with its square, and a formatted file costs one parse.
 func BenchmarkSourceWrappedEnums(b *testing.B) {
 	src := benchWrappedEnums(16_000)
 	if out, err := formatText(src); err != nil || out != src {
@@ -98,9 +87,7 @@ func BenchmarkSourceWrappedEnums(b *testing.B) {
 	}
 }
 
-// BenchmarkSourceWrapsLongEnums formats 4,000 types whose Enum written on one
-// line is too long, so phase 3 changes every type and phase 4 reads records
-// built by parsing phase 3's text.
+// Phase 3 changes every type, so phase 4 reads records built by parsing phase 3's text.
 func BenchmarkSourceWrapsLongEnums(b *testing.B) {
 	var sb strings.Builder
 	sb.WriteString("schema \"bench\"\n\n")
@@ -147,7 +134,6 @@ func BenchmarkSourceSynthetic(b *testing.B) {
 	}
 }
 
-// BenchmarkLexOnlyCorpus is BenchmarkLexOnlySynthetic over the tracked corpus.
 func BenchmarkLexOnlyCorpus(b *testing.B) {
 	corpus := benchCorpus(b)
 	b.ReportAllocs()
@@ -158,8 +144,6 @@ func BenchmarkLexOnlyCorpus(b *testing.B) {
 	}
 }
 
-// BenchmarkLexOnlySynthetic measures the avoidable share: Source's
-// second read of the source is exactly one parse.Lex.
 func BenchmarkLexOnlySynthetic(b *testing.B) {
 	src := benchSynthetic(200)
 	b.ReportAllocs()
@@ -168,7 +152,6 @@ func BenchmarkLexOnlySynthetic(b *testing.B) {
 	}
 }
 
-// BenchmarkParseOnlySynthetic bounds the unavoidable share for comparison.
 func BenchmarkParseOnlySynthetic(b *testing.B) {
 	src := benchSynthetic(200)
 	b.ReportAllocs()

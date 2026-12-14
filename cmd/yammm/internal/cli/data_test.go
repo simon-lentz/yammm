@@ -9,9 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestFailureIssues pins the three readings of a call's error: nil is the
-// empty result, a [diag.ResultError] is the result it holds, and any other
-// error is one Fatal E_INTERNAL carrying the error's text.
 func TestFailureIssues(t *testing.T) {
 	t.Parallel()
 
@@ -59,7 +56,6 @@ func TestFailureIssues(t *testing.T) {
 	})
 }
 
-// sameIssue reports whether two issues agree in severity, code and message.
 func sameIssue(a, b diag.Issue) bool {
 	return a.Severity() == b.Severity() && a.Code() == b.Code() && a.Message() == b.Message()
 }

@@ -18,21 +18,12 @@ func init() {
 	}
 }
 
-// rebuildSnapshot constructs a Snapshot from the parts of a document the
-// snapshot package's reader accepted. The reader holds a document to the package
-// doc's "Structural facts" first, so every reference below resolves and this
-// constructor refuses nothing. It judges no property value's constraint.
-//
-// Property values are rewritten into the representation their schema
-// constraint stores, so a graph rebuilt from a document equals one built through
-// validation and a snapshot round trip reaches a fixpoint on the first pass. A
-// value the constraint cannot render is kept as it arrived. Keys are taken as
-// written: the reader refuses a key component its kind stores as other text, so
-// every address is already the one a validator stores.
+// rebuildSnapshot builds a Snapshot from a document the reader held to the package doc's "Structural facts",
+// so every reference resolves. Property values take the form their constraint stores, and keys stay as
+// written.
 func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 	canon := newCanonicalizer(s)
 
-	// Step 1: Create Instance objects, each filed under its own identity.
 	perType := make(map[schema.TypeID]int)
 	for _, ip := range parts.Instances {
 		perType[ip.TypeID]++
@@ -56,7 +47,6 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 		idx[keyStr] = inst
 	}
 
-	// Step 2: Create Edge records, resolving references.
 	edges := make([]Edge, 0, len(parts.Edges))
 	for _, ep := range parts.Edges {
 		ep.Properties = canon.edgeProperties(ep.SourceType, ep.Relation, ep.Properties)
@@ -65,8 +55,7 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 		edges = append(edges, newEdge(ep.Relation, source, target, ep.Properties))
 	}
 
-	// Step 3: Create Duplicate records, each conflicting with the root at its own
-	// type and key, as [Graph.Add] records it.
+	// Each conflicts with the root at its own type and key, as [Graph.Add] records it.
 	duplicates := make([]Duplicate, 0, len(parts.Duplicates))
 	for _, ip := range parts.Duplicates {
 		dupInst := rebuildInstance(name, canon.instance(ip))
@@ -74,14 +63,12 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 		duplicates = append(duplicates, newDuplicate(dupInst, conflict))
 	}
 
-	// Step 4: Create UnresolvedEdge records.
 	unresolvedEdges := make([]UnresolvedEdge, 0, len(parts.Unresolved))
 	for _, up := range parts.Unresolved {
 		up.Properties = canon.edgeProperties(up.SourceType, up.Relation, up.Properties)
 		source := lookupInstance(instanceIndex, up.SourceType, up.SourceKey.String())
 
-		// Key.String() renders a keyless key as "[]", but UnresolvedEdge.TargetKey
-		// is empty for the "absent" and "empty" reasons, which carry no target.
+		// Key.String() renders an empty key as "[]", and a record that names no target holds "".
 		targetKey := ""
 		if up.TargetKey.Len() > 0 {
 			targetKey = up.TargetKey.String()
@@ -92,8 +79,6 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 				requiredUnder(s, up.SourceType, up.Relation), unresolvedReason(up.Reason), up.Properties))
 	}
 
-	// Step 5: Assemble the Snapshot. newSnapshot establishes every ordering
-	// and drops the repeats step 1 appended.
 	var claim *Attestation
 	if a := parts.Attestation; a != nil {
 		claim = &Attestation{Values: a.Values, Associations: a.Associations}
@@ -101,9 +86,7 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 	return newSnapshot(s, canon, types, instances, instanceIndex, edges, duplicates, unresolvedEdges, claim)
 }
 
-// rebuildInstance creates an Instance from its parts, recursing into composed
-// children. Rebuilt instances never report Validated: the wire carries the
-// header attestation as a claim, not a per-instance proof.
+// rebuildInstance creates an Instance and its composed children, none of them validated.
 func rebuildInstance(name func(schema.TypeID) string, ip snapparts.Instance) Instance {
 	inst := newInstance(name(ip.TypeID), ip.TypeID, ip.PrimaryKey, ip.Properties, ip.Provenance, false)
 
@@ -117,8 +100,7 @@ func rebuildInstance(name func(schema.TypeID) string, ip snapparts.Instance) Ins
 	return inst
 }
 
-// tagForms returns [schema.TagForm] under s, rendered once per identity: a
-// snapshot holds few types and many instances.
+// tagForms returns [schema.TagForm] under s, rendered once per identity, since a snapshot holds few types.
 func tagForms(s schema.Schema) func(schema.TypeID) string {
 	names := make(map[schema.TypeID]string)
 	return func(id schema.TypeID) string {
@@ -131,7 +113,6 @@ func tagForms(s schema.Schema) func(schema.TypeID) string {
 	}
 }
 
-// lookupInstance finds an instance in the index by type identity and key string.
 func lookupInstance(index map[schema.TypeID]map[string]Instance, id schema.TypeID, keyStr string) Instance {
 	typeIdx := index[id]
 	if typeIdx == nil {
@@ -140,9 +121,7 @@ func lookupInstance(index map[schema.TypeID]map[string]Instance, id schema.TypeI
 	return typeIdx[keyStr]
 }
 
-// compareEdges orders edges by (sourceType, sourceKey, relation, targetType,
-// targetKey), types as o orders them. A snapshot holds one edge per source,
-// association and target, so no two of its edges tie.
+// compareEdges orders edges by the tuple [Snapshot.Edges] sorts by.
 func compareEdges(o typeorder.Order, a, b Edge) int {
 	if c := o.Compare(a.source.typeID, b.source.typeID); c != 0 {
 		return c
@@ -159,12 +138,8 @@ func compareEdges(o typeorder.Order, a, b Edge) int {
 	return cmp.Compare(a.target.primaryKey.String(), b.target.primaryKey.String())
 }
 
-// compareProps orders two property sets as [value.OrderStored] ranks two maps:
-// name by name in name order, each name before its value, so a value holding a
-// separator never collides with another set. Two sets tie only when a snapshot
-// writes them the same, so a set orders the same after a Marshal and an
-// Unmarshal. A graph holds only values a validator builds or a reader decodes,
-// which OrderStored ranks, so an error is a defect.
+// compareProps orders two property sets as [value.OrderStored] does. A graph holds only values it ranks, so
+// an error is a defect.
 func compareProps(a, b immutable.Properties) int {
 	c, err := value.OrderStored(a, b)
 	if err != nil {
@@ -173,12 +148,8 @@ func compareProps(a, b immutable.Properties) int {
 	return c
 }
 
-// compareUnresolved orders unresolved records by (sourceType, sourceKey,
-// relation, targetType, targetKey), types as o orders them. Graph.pending is a
-// map, so the records arrive in map-iteration order, and only a total order
-// keeps Marshal deterministic. It is total: a source holds one record per
-// association and target, and its one "absent" or "empty" record there carries
-// the empty key.
+// compareUnresolved orders unresolved records by the tuple [Snapshot.Unresolved] sorts by. A source's
+// "absent" or "empty" record under an association carries the empty key.
 func compareUnresolved(o typeorder.Order, a, b UnresolvedEdge) int {
 	if c := o.Compare(a.source.TypeID(), b.source.TypeID()); c != 0 {
 		return c
@@ -195,9 +166,7 @@ func compareUnresolved(o typeorder.Order, a, b UnresolvedEdge) int {
 	return cmp.Compare(a.targetKey, b.targetKey)
 }
 
-// compareDuplicates orders duplicate records by type, as o orders types, then
-// key. Two rejections of one key differ only in the instance they carry, so its
-// properties and its provenance are the last discriminators.
+// compareDuplicates orders duplicate records by the tuple [Snapshot.Duplicates] sorts by.
 func compareDuplicates(o typeorder.Order, a, b Duplicate) int {
 	if c := o.Compare(a.instance.TypeID(), b.instance.TypeID()); c != 0 {
 		return c
@@ -211,9 +180,8 @@ func compareDuplicates(o typeorder.Order, a, b Duplicate) int {
 	return compareProvenance(a.instance.Provenance(), b.instance.Provenance())
 }
 
-// compareProvenance orders by what a document writes first, the source name and
-// the path, so a load derives the order Marshal wrote: a load's spans are zero. The
-// span then separates two records no document can tell apart. No provenance sorts first.
+// compareProvenance orders by source name, then path, then span, and the zero provenance first. A document
+// writes no span, so a load derives the order Marshal wrote.
 func compareProvenance(a, b instance.Provenance) int {
 	if a.IsZero() != b.IsZero() {
 		if a.IsZero() {
@@ -228,16 +196,14 @@ func compareProvenance(a, b instance.Provenance) int {
 	)
 }
 
-// associationTarget returns the declared target of relation, an association of
-// source under s. The reader refuses a record under any other name first.
+// associationTarget returns the declared target of relation, an association of source under s.
 func associationTarget(s schema.Schema, source schema.TypeID, relation string) schema.TypeID {
 	t, _ := s.TypeByID(source)
 	rel, _ := t.Relation(relation)
 	return rel.TargetID()
 }
 
-// requiredUnder reports whether relation, an association of source under s, is
-// required, as [Graph.Add] derives an unresolved record's Required.
+// requiredUnder reports whether relation, an association of source under s, is required.
 func requiredUnder(s schema.Schema, source schema.TypeID, relation string) bool {
 	t, _ := s.TypeByID(source)
 	rel, _ := t.Relation(relation)

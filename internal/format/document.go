@@ -20,14 +20,12 @@ func finalizeFormattedText(text string) string {
 	return formatted
 }
 
-// normalizeIndentation converts spaces to tabs for indentation.
-// Each 4 spaces at the start of a line becomes 1 tab.
+// normalizeIndentation rewrites a line's leading whitespace as tabs and then spaces, four columns to a tab.
 func normalizeIndentation(line string) string {
 	if line == "" {
 		return line
 	}
 
-	// Count leading whitespace
 	leadingWS := 0
 	for _, r := range line {
 		if r == ' ' || r == '\t' {
@@ -41,11 +39,9 @@ func normalizeIndentation(line string) string {
 		return line
 	}
 
-	// Extract leading whitespace and content
 	leading := line[:leadingWS]
 	content := line[leadingWS:]
 
-	// Convert to tabs: count equivalent spaces (tab = 4 spaces)
 	spaceCount := 0
 	for _, r := range leading {
 		if r == '\t' {
@@ -55,7 +51,6 @@ func normalizeIndentation(line string) string {
 		}
 	}
 
-	// Convert to tabs
 	tabs := spaceCount / 4
 	remaining := spaceCount % 4
 

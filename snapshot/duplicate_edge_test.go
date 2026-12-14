@@ -38,9 +38,8 @@ const (
 	keyB      = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
 )
 
-// duplicateEdgeDoc marshals a graph whose root t1 holds edges to u1 and u3 and
-// target_missing records naming u8 and u9 under TO_U, edges to keyA and keyB
-// under TO_K, and an edge to u1 under ONE_U.
+// duplicateEdgeDoc marshals a root t1 with edges to u1 and u3 and target_missing records naming u8 and u9
+// under TO_U, edges to keyA and keyB under TO_K, and an edge to u1 under ONE_U.
 func duplicateEdgeDoc(t *testing.T) (schema.Schema, []byte) {
 	t.Helper()
 	ctx := t.Context()
@@ -85,11 +84,8 @@ func duplicateEdgeDoc(t *testing.T) (schema.Schema, []byte) {
 	return s, doc
 }
 
-// A document that names one target twice under one (many) association of a
-// root draws one Error E_SNAPSHOT_MALFORMED for each repeat, an edge's or a
-// target_missing record's, and no snapshot. Revalidation adds nothing: the root is
-// refused. A repeat whose target or source no sound root holds alone is that
-// address's break, and a (one) association's repeat is its count's break.
+// Each repeat draws one issue, an edge's or a record's. A repeat whose target or source no sound root holds
+// alone is that address's break, and a (one) association's repeat is its count's break.
 func TestRead_ATargetNamedTwiceUnderOneAssociationIsRefused(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)
@@ -196,8 +192,7 @@ func edited(t *testing.T, doc []byte, edits ...[2]string) []byte {
 	return doc
 }
 
-// A read without a schema knows no association's multiplicity, so it judges no
-// repeated target, under a (many) association or a (one) one.
+// A read without a schema knows no association's multiplicity.
 func TestInfo_JudgesNoRepeatedTarget(t *testing.T) {
 	t.Parallel()
 	_, doc := duplicateEdgeDoc(t)
@@ -216,8 +211,6 @@ func TestInfo_JudgesNoRepeatedTarget(t *testing.T) {
 	}
 }
 
-// A repeated edge, a repeated record and an overfull (one) association each
-// name the source root's key.
 func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)
@@ -275,8 +268,7 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 	}
 }
 
-// Revalidation raises no E_DUPLICATE_EDGE for a target no root holds: each
-// edge's reference issue stands for it.
+// Each edge's reference issue stands for the repeat.
 func TestRead_RevalidationRaisesNoSecondIssueForATargetNoRootHolds(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)
@@ -314,8 +306,7 @@ func TestRead_RevalidationRaisesNoSecondIssueForATargetNoRootHolds(t *testing.T)
 	}
 }
 
-// Under a required (many) association a refused repeat is no record standing
-// there, so revalidation warns once, for the record the read keeps.
+// The refused repeat is no record there, so revalidation warns once, for the record the read keeps.
 func TestRead_ARefusedRepeatUnderARequiredAssociationDrawsNoWarning(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -349,8 +340,7 @@ func TestRead_ARefusedRepeatUnderARequiredAssociationDrawsNoWarning(t *testing.T
 	})
 }
 
-// Revalidation judges a root beside a repeated target no root holds whole: the
-// reference issues stand for the repeat, and the root's invariant is still run.
+// The reference issues stand for the repeat.
 func TestRead_RevalidationRunsTheInvariantOfARootBesideARepeatNoRootHolds(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -396,9 +386,7 @@ func TestRead_RevalidationRunsTheInvariantOfARootBesideARepeatNoRootHolds(t *tes
 	}
 }
 
-// A repeat of a target no root holds is judged by revalidation for its own
-// values: a property its edge declares otherwise draws its issue, and only the
-// listing the validator refused as a repeat leaves the second judgement.
+// Only the listing the validator refused as a repeat leaves the second judgement.
 func TestRead_RevalidationJudgesTheValuesOfARepeatNoRootHolds(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)
@@ -416,9 +404,7 @@ func TestRead_RevalidationJudgesTheValuesOfARepeatNoRootHolds(t *testing.T) {
 	})
 }
 
-// The read's issue limit drops no repeat from the second judgement, at any
-// revalidation severity: every repeat the row raised is named, so the reference
-// issues stand for it and it draws no revalidation finding of its own.
+// A repeat the limit dropped would leave the second judgement and draw a finding of its own.
 func TestRead_RevalidationNamesARepeatTheIssueLimitDropped(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)

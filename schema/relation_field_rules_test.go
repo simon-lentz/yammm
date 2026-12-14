@@ -7,9 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A relation rule that reports once where a member first reaches a type
-// compares the member's field, never the record the merge kept, so the verdict
-// does not depend on the order of an extends clause.
+// The rule compares the member's field, never the record the merge kept, which depends on the order of an
+// extends clause.
 func TestLoad_ARelationReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -48,8 +47,7 @@ func TestLoad_ARelationReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing.T)
 	}
 }
 
-// A composition whose target is not a part type is refused, and is no link of a
-// composition cycle: it holds no child, so it makes no instance infinite.
+// A composition whose target is not a part type holds no child, so it makes no instance infinite.
 func TestLoad_ARefusedCompositionTargetFormsNoCycle(t *testing.T) {
 	t.Parallel()
 	for name, body := range map[string]string{
@@ -67,8 +65,6 @@ func TestLoad_ARefusedCompositionTargetFormsNoCycle(t *testing.T) {
 	}
 }
 
-// A relation target refusal names an imported target as the importing schema
-// writes it.
 func TestLoad_ARelationTargetRefusalNamesAnImportedTypeByItsAlias(t *testing.T) {
 	t.Parallel()
 	dep := "schema \"dep\"\ntype C {\n    id String primary\n}\npart type P {\n    k String\n}\nabstract type Ab {\n    x String\n}\n"

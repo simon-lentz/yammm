@@ -5,11 +5,8 @@ import (
 	"testing"
 )
 
-// TestSource_EachDeclarationBeginsALine pins that a file-scope declaration or a
-// type-body member written on another's line is moved to a line of its own, and
-// that the output is a fixed point. A type left on the schema header's line took
-// the blank line phase 2 inserts after the header into its own wrapped enum on a
-// second pass, and two members on one line left phase 4's columns unaligned.
+// Two declarations on one line otherwise move on a second pass, where phase 2 puts a blank line after the
+// schema header, or leave phase 4's columns unaligned.
 func TestSource_EachDeclarationBeginsALine(t *testing.T) {
 	t.Parallel()
 	long := func(c string, n int) string { return `"` + strings.Repeat(c, n) + `"` }

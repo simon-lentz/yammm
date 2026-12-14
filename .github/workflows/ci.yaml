@@ -11,8 +11,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-# Every job carries a timeout, so a hung runner costs minutes rather than
-# GitHub's six-hour default. 15 minutes is five times the slowest job measured.
+# GitHub's default timeout is six hours.
 jobs:
   pre-commit:
     name: Pre-commit
@@ -26,15 +25,12 @@ jobs:
           cache: true
       - name: Install pre-commit
         run: pip install pre-commit
-      # Each host's two jobs in yammm_test.yml verify the linter config, lint,
-      # vet and test, so this job skips those hooks rather than running them a
-      # second time on Linux.
+      # yammm_test.yml's jobs run these on every host.
       - name: Run all checks
         env:
           SKIP: golangci-lint-config,golangci-lint,go-vet,go-test
         run: pre-commit run --all-files
-  # Linux only: the integration tests need xvfb, and every platform's LSP
-  # binary cross-compiles from this host with CGO_ENABLED=0.
+  # Linux only: the integration tests need xvfb, and every LSP binary cross-compiles from here.
   extension-checks:
     name: Extension Checks
     runs-on: ubuntu-24.04
@@ -59,8 +55,7 @@ jobs:
       - name: Grammar tests
         working-directory: editors/vscode
         run: npm run test:grammar
-      # The same endpoint @vscode/test-electron resolves 'stable' from, so the
-      # cache key tracks exactly what the integration harness will download.
+      # The endpoint @vscode/test-electron resolves 'stable' from, so the key names what the tests download.
       - name: Resolve stable VS Code version
         id: vscode-version
         run: |

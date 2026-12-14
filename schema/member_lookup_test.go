@@ -43,9 +43,8 @@ func loadMembers(t *testing.T) schema.Type {
 	return typ
 }
 
-// RelationByField is the exact lookup on the field name instance data carries
-// a relation under — own and inherited — beside Relation, which indexes the
-// DSL name.
+// RelationByField reads the field name that instance data carries a relation under, and Relation the DSL
+// name.
 func TestType_RelationByField(t *testing.T) {
 	typ := loadMembers(t)
 	for _, field := range []string{"works_at", "lines", "audited_by"} {

@@ -19,11 +19,10 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// consumerRoot is a synthetic root no generator code names, so a re-load under
-// it depends on nothing but the emitted keys.
+// consumerRoot is a synthetic root no generator code names, so a re-load under it depends on the emitted keys
+// alone.
 const consumerRoot = "embedded://consumer"
 
-// writeTree writes files, keyed by slash-separated path, under root.
 func writeTree(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for name, body := range files {
@@ -37,7 +36,6 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// symlink makes link point at target, skipping the test where the host cannot.
 func symlink(t *testing.T, target, link string) {
 	t.Helper()
 	if err := os.Symlink(target, link); err != nil {
@@ -45,7 +43,6 @@ func symlink(t *testing.T, target, link string) {
 	}
 }
 
-// loadEntry loads root/entry with root as the module root.
 func loadEntry(t *testing.T, root, entry string) schema.Schema {
 	t.Helper()
 	s, err := schema.Load(context.Background(), filepath.Join(root, filepath.FromSlash(entry)), schema.WithModuleRoot(root))
@@ -55,8 +52,8 @@ func loadEntry(t *testing.T, root, entry string) schema.Schema {
 	return s
 }
 
-// emittedStore reads the embedded store and SerializedEntry out of generated
-// source, the artefact a consumer compiles, rather than out of the generator.
+// emittedStore reads the embedded store and SerializedEntry out of generated source, the artefact a consumer
+// compiles.
 func emittedStore(t *testing.T, src []byte) (map[string][]byte, string) {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, 0)
@@ -109,8 +106,8 @@ func emittedStore(t *testing.T, src []byte) (map[string][]byte, string) {
 	return store, entry
 }
 
-// reloadEmitted re-loads generated source's embedded store through the recipe
-// the file prints, under consumerRoot, and requires the input's hash.
+// reloadEmitted re-loads generated source's embedded store through the recipe the file prints, under
+// consumerRoot, and requires want's hash.
 func reloadEmitted(t *testing.T, src []byte, want schema.Schema) (map[string][]byte, string) {
 	t.Helper()
 	store, entry := emittedStore(t, src)
@@ -130,10 +127,7 @@ func reloadEmitted(t *testing.T, src []byte, want schema.Schema) (map[string][]b
 	return store, entry
 }
 
-// TestMarshal_SymlinkedImportDirKeysByImportText pins that an import through a
-// symlinked directory (lib -> real) keys by the text that imports it. Its
-// identity is real/dep.yammm, which the re-load never asks for, so from any
-// working directory the store holds lib/dep.yammm and re-loads.
+// The import's identity is real/dep.yammm, which the re-load never asks for.
 func TestMarshal_SymlinkedImportDirKeysByImportText(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
@@ -156,9 +150,7 @@ func TestMarshal_SymlinkedImportDirKeysByImportText(t *testing.T) {
 	}
 }
 
-// TestMarshal_SourceImportedByTwoPathsIsRefused pins the refusal of one source
-// two import paths reach under two keys: a store holding both keys fails to
-// re-load, since the loader refuses one schema name declared twice.
+// A store holding both keys fails to re-load, since the loader refuses one schema name declared twice.
 func TestMarshal_SourceImportedByTwoPathsIsRefused(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
@@ -184,9 +176,8 @@ func TestMarshal_SourceImportedByTwoPathsIsRefused(t *testing.T) {
 	}
 }
 
-// TestMarshal_OneSourceUnderOneKeyByTwoSpellings pins that the refusal above
-// compares keys, not import texts: "lib/dep" from the entry and "./dep" from
-// lib/x.yammm name one key, so the source embeds once.
+// "lib/dep" from the entry and "./dep" from lib/x.yammm name one key, so the refusal of two keys compares
+// keys and not import texts.
 func TestMarshal_OneSourceUnderOneKeyByTwoSpellings(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -206,11 +197,9 @@ func TestMarshal_OneSourceUnderOneKeyByTwoSpellings(t *testing.T) {
 	}
 }
 
-// TestMarshal_TwoSourcesTakingOneKeyAreRefused pins the other half of the key
-// invariant. A relative import resolves through the importing file's real
-// directory on load, and by its key's text on re-load. Through a symlinked
-// directory (lib -> deep/real), lib/x.yammm's "../dep" reads deep/dep.yammm and
-// keys as dep.yammm, which the root's own dep.yammm also takes.
+// A relative import resolves through the importing file's real directory on load and by its key's text on
+// re-load. Through lib -> deep/real, lib/x.yammm's "../dep" reads deep/dep.yammm and keys as the root's own
+// dep.yammm.
 func TestMarshal_TwoSourcesTakingOneKeyAreRefused(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -233,9 +222,8 @@ func TestMarshal_TwoSourcesTakingOneKeyAreRefused(t *testing.T) {
 	}
 }
 
-// TestMarshal_ImportTakingTheEntrysKeyIsRefused pins the key invariant
-// against the entry: through sub -> deep/other, sub/x.yammm's "../main" reads
-// deep/main.yammm and keys as main.yammm, the entry's own key.
+// Through sub -> deep/other, sub/x.yammm's "../main" reads deep/main.yammm and keys as main.yammm, the
+// entry's own key.
 func TestMarshal_ImportTakingTheEntrysKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -257,9 +245,6 @@ func TestMarshal_ImportTakingTheEntrysKeyIsRefused(t *testing.T) {
 	}
 }
 
-// TestMarshal_KeysForSourcesNothingImports pins the keys of a source the
-// closure holds but no import names: it keys by its place under the root, as
-// the entry does, under a file root and under a synthetic root.
 func TestMarshal_KeysForSourcesNothingImports(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{
@@ -291,10 +276,7 @@ func TestMarshal_KeysForSourcesNothingImports(t *testing.T) {
 	}
 }
 
-// TestMarshal_NoRootFileEntryKeysUnderTheDirectoryHoldingItsSources pins a
-// file entry loaded with no module root whose relative import climbs out of
-// its directory: its keys are relative to the nearest directory holding every
-// source, so none climbs above the re-load's root.
+// The entry's relative import climbs out of its directory.
 func TestMarshal_NoRootFileEntryKeysUnderTheDirectoryHoldingItsSources(t *testing.T) {
 	t.Parallel()
 	top := t.TempDir()
@@ -319,11 +301,8 @@ func TestMarshal_NoRootFileEntryKeysUnderTheDirectoryHoldingItsSources(t *testin
 	}
 }
 
-// TestMarshal_NoRootFileEntryKeysWhereTheReloadResolvesEveryImport pins the key
-// root of a file entry loaded with no module root as the re-load's lookup
-// judges it: an import that climbs out of the entry's directory and back in
-// by its name widens the root, and a source nothing imports, however far
-// outside, does not.
+// An import that climbs out of the entry's directory and back in by its name widens the root. A source
+// nothing imports, however far outside, does not.
 func TestMarshal_NoRootFileEntryKeysWhereTheReloadResolvesEveryImport(t *testing.T) {
 	t.Parallel()
 	top := t.TempDir()
@@ -368,10 +347,8 @@ func TestMarshal_NoRootFileEntryKeysWhereTheReloadResolvesEveryImport(t *testing
 	}
 }
 
-// TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory pins the
-// key root of a no-root load that no ancestor makes the re-load accept: one
-// source reached by two import paths, through a link, takes two keys under
-// every root, and the refusal names the keys under the entry's own directory.
+// One source reached by two import paths through a link takes two keys under every root, so the refusal names
+// the keys under the entry's own directory.
 func TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory(t *testing.T) {
 	t.Parallel()
 	app := filepath.Join(t.TempDir(), "app")
@@ -403,10 +380,8 @@ func TestMarshal_NoRootFileEntryNoAncestorServesKeysUnderItsDirectory(t *testing
 	}
 }
 
-// TestMarshal_NoRootFileEntryNoAncestorServesNamesTheCauseAWiderRootKeeps pins
-// the refusal when the entry's directory fails by a climb and every wider root
-// by one source under two keys: the refusal names the two keys, the cause no
-// root removes, and not the climb.
+// The entry's directory fails by a climb and every wider root by one source under two keys. The refusal names
+// the two keys, the cause no root removes.
 func TestMarshal_NoRootFileEntryNoAncestorServesNamesTheCauseAWiderRootKeeps(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -438,9 +413,7 @@ func TestMarshal_NoRootFileEntryNoAncestorServesNamesTheCauseAWiderRootKeeps(t *
 	}
 }
 
-// TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt pins the refusal of a
-// no-root load whose entry's directory the host no longer resolves: a regular
-// file now stands where a directory above it was.
+// A regular file stands where a directory above the entry's was.
 func TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -467,10 +440,7 @@ func TestMarshal_AnEntryDirectoryTheHostRefusesNamesIt(t *testing.T) {
 	}
 }
 
-// TestMarshal_SourceAtTheRootItselfIsRefused pins the refusal of a source
-// whose identity is the root directory, which has no relative path: as the
-// entry and as a source nothing imports. The load refuses a key that is "." by
-// its text, so the key is the root's absolute path.
+// The load refuses a key that is "." by its text, so the key is the root's absolute path.
 func TestMarshal_SourceAtTheRootItselfIsRefused(t *testing.T) {
 	t.Parallel()
 	src := []byte("schema \"p\"\n\ntype P {\n\tid String primary\n}\n")
@@ -492,9 +462,8 @@ func TestMarshal_SourceAtTheRootItselfIsRefused(t *testing.T) {
 	}
 }
 
-// TestMarshal_KeysUnderADecomposedModuleRoot pins that the root is compared as
-// an identity: a module root spelled with a decomposed character is NFC in
-// every source identity, so its host bytes must not reach the keys.
+// A root spelled with a decomposed character is NFC in every source identity, so its host bytes must not
+// reach the keys.
 func TestMarshal_KeysUnderADecomposedModuleRoot(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "café")
@@ -513,9 +482,7 @@ func TestMarshal_KeysUnderADecomposedModuleRoot(t *testing.T) {
 	}
 }
 
-// TestMarshal_EntryOutsideTheModuleRoot pins the ".." key for an entry the
-// module root does not hold, a legal layout: imports are sandboxed, the entry
-// is not.
+// An entry outside the module root is legal: imports are sandboxed and the entry is not.
 func TestMarshal_EntryOutsideTheModuleRoot(t *testing.T) {
 	t.Parallel()
 	top := t.TempDir()
@@ -537,9 +504,6 @@ func TestMarshal_EntryOutsideTheModuleRoot(t *testing.T) {
 	}
 }
 
-// TestMarshal_LoadStringKeysByBaseName pins the key of a source LoadString
-// minted: it has no root and imports nothing, so it keys by its base name
-// under either separator, and a name with no base is refused.
 func TestMarshal_LoadStringKeysByBaseName(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"person.yammm", "dir/person.yammm", `C:\schemas\person.yammm`, `\\srv\share\person.yammm`} {
@@ -569,7 +533,6 @@ func TestMarshal_LoadStringKeysByBaseName(t *testing.T) {
 			t.Errorf("LoadString(%q) keys as %q", name, entry)
 		}
 	}
-	// A name with no base names no file, so it has no key.
 	for _, name := range []string{".", "x/.", "..", "/"} {
 		s, loadErr := schema.LoadString(context.Background(), "schema \"p\"\n\ntype Person {\n\tid String primary\n}\n", name)
 		if loadErr != nil {
@@ -582,8 +545,6 @@ func TestMarshal_LoadStringKeysByBaseName(t *testing.T) {
 	}
 }
 
-// TestMarshal_SyntheticRootLoadWithARelativeImport pins a schema loaded under
-// a synthetic root, whose relative import resolves by its key.
 func TestMarshal_SyntheticRootLoadWithARelativeImport(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
@@ -603,12 +564,8 @@ func TestMarshal_SyntheticRootLoadWithARelativeImport(t *testing.T) {
 	}
 }
 
-// TestMarshal_EmbeddedStoreReloadsThroughItsRecipe is the second
-// implementation of the embedded-key contract. The generator derives keys; the
-// loader looks them up. It reads the store out of the generated file, never
-// out of the generator, and re-loads it through the printed recipe under a
-// root no generator code names, from a directory holding no schema. It covers
-// every fixture with a golden, and imports/entry_shadow_main, which has none.
+// The generator derives the keys and the loader looks them up, so a re-load from the generated file judges
+// the derivation. It covers every fixture with a golden, and imports/entry_shadow_main, which has none.
 func TestMarshal_EmbeddedStoreReloadsThroughItsRecipe(t *testing.T) {
 	type input struct {
 		name string
@@ -664,9 +621,8 @@ func keysOf(m map[string][]byte) []string {
 	return out
 }
 
-// A source named as the entry's directory has no key under that directory, so
-// the search widens; at the wider root a key holding a backslash fails, and
-// that failure, which no root removes, is the one named.
+// A source named as the entry's directory has no key under it, so the search widens. At the wider root a key
+// holding a backslash fails, which no root removes, so that failure is named.
 func TestMarshal_ASourceWithNoKeyUnderTheEntrysDirectoryWidensTheRoot(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

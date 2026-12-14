@@ -13,11 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// TestParse_AStringThatIsNotItsTextIsRefused pins the refusal of a string the
-// decoder would read as U+FFFD: each is an E_DATA_PARSE at its opening quote,
-// and the element that holds it is produced refused, beside the others, with
-// each member whose name holds one removed and each whose value holds one
-// holding nil.
+// The refused element is still produced: a member whose name holds the string is removed, and one whose value
+// holds it is nil.
 func TestParse_AStringThatIsNotItsTextIsRefused(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -39,7 +36,7 @@ func TestParse_AStringThatIsNotItsTextIsRefused(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			// The element starts at column 2 of line 2, after one space.
+			// The element starts at column 2 of line 2.
 			doc := "{\"T\": [{\"id\": \"before\"},\n " + c.elem + ", {\"id\": \"after\"}]}"
 			parsed, result := Parse(context.Background(), sourcetest.ID("data.json"), []byte(doc))
 			if got := len(allIssues(result)); got != len(c.columns) {
@@ -77,10 +74,6 @@ func TestParse_AStringThatIsNotItsTextIsRefused(t *testing.T) {
 	}
 }
 
-// TestParse_ARefusedElementHoldsEachFaultedValueAtItsMember pins that a refused
-// element keeps the name of each top-level member whose value holds a text
-// fault at any depth with a nil value, drops a member whose name holds one,
-// and keeps every other member as the decoder read it.
 func TestParse_ARefusedElementHoldsEachFaultedValueAtItsMember(t *testing.T) {
 	t.Parallel()
 	doc := "{\"T\": [{\"id\": \"a\", \"m\": {\"_target_id\": \"x\xff\", \"w\": 1}, \"ok\": [1, {\"k\": \"v\"}], " +
@@ -100,10 +93,7 @@ func TestParse_ARefusedElementHoldsEachFaultedValueAtItsMember(t *testing.T) {
 	}
 }
 
-// TestParse_ATextFaultEditsTheOccurrenceTheDecoderKeeps pins a text fault in a
-// repeated member: both faults are reported, a faulted name is compared with
-// none, and a member is edited only when its last occurrence, the one the
-// decoder keeps, holds the fault.
+// The decoder keeps a repeated member's last occurrence. A faulted name is compared with none.
 func TestParse_ATextFaultEditsTheOccurrenceTheDecoderKeeps(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -139,8 +129,6 @@ func TestParse_ATextFaultEditsTheOccurrenceTheDecoderKeeps(t *testing.T) {
 	}
 }
 
-// TestParse_ATextFaultsDetailNamesWhatTheDecoderWouldRead pins each fault's
-// detail: the byte or the escape, and that encoding/json would read U+FFFD.
 func TestParse_ATextFaultsDetailNamesWhatTheDecoderWouldRead(t *testing.T) {
 	t.Parallel()
 	for doc, want := range map[string]string{
@@ -157,9 +145,7 @@ func TestParse_ATextFaultsDetailNamesWhatTheDecoderWouldRead(t *testing.T) {
 	}
 }
 
-// TestParse_ATypeNameThatIsNotItsTextIsRefused pins the refusal at a type name:
-// one E_DATA_PARSE, no E_INVALID_TYPE_TAG beside it, its array skipped, and the
-// next type read.
+// The refusal is one E_DATA_PARSE with no E_INVALID_TYPE_TAG beside it, and the next type is read.
 func TestParse_ATypeNameThatIsNotItsTextIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, key := range map[string]string{
@@ -182,9 +168,6 @@ func TestParse_ATypeNameThatIsNotItsTextIsRefused(t *testing.T) {
 	}
 }
 
-// TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops pins that a value the
-// decoder cannot read after a faulted type name ends the parse there, as it does
-// after a type name the tag rule refuses.
 func TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops(t *testing.T) {
 	t.Parallel()
 	_, result := Parse(t.Context(), sourcetest.ID("data.json"), []byte("{\"T\xff\": [}"))
@@ -194,8 +177,7 @@ func TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops(t *testing.T) {
 	}
 }
 
-// TestParse_AValidSurrogatePairIsRead pins that a pair of escapes, and the
-// character U+FFFD written as itself, are text the document states.
+// U+FFFD written as itself is text the document states.
 func TestParse_AValidSurrogatePairIsRead(t *testing.T) {
 	t.Parallel()
 	doc := "{\"T\": [{\"id\": \"\\ud83d\\ude00\", \"r\": \"\uFFFD\", \"e\": \"\\uFFFD\"}]}"
@@ -209,10 +191,8 @@ func TestParse_AValidSurrogatePairIsRead(t *testing.T) {
 	}
 }
 
-// TestParse_ARefusedElementCostsWhatItsCleanTwinCosts pins that refusing an
-// element reads it once more, not once per level: a faulted element nested
-// 4,000 deep allocates within twice what the same element without the fault
-// does. It runs alone, since it reads the process's allocation total.
+// A refused element is read once more, not once per level. The test runs alone, since it reads the process's
+// allocation total.
 func TestParse_ARefusedElementCostsWhatItsCleanTwinCosts(t *testing.T) {
 	nested := func(leaf string) []byte {
 		const depth = 4000

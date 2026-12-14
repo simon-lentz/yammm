@@ -7,8 +7,7 @@ import (
 
 var testSource = SourceID{synthetic: "test://unit"}
 
-// at returns the span on one line from column c1 at offset o1 to column c2 at
-// offset o2.
+// at returns the span on one line from column c1 at offset o1 to column c2 at offset o2.
 func at(line, c1, o1, c2, o2 int) Span {
 	return Span{
 		Source: testSource,
@@ -58,9 +57,6 @@ func TestSpan_String(t *testing.T) {
 	}
 }
 
-// TestSpan_Contains holds Contains to the half-open byte range [Start, End):
-// the offsets decide, and a span or position that is not valid contains, and
-// is contained by, nothing. A point span is empty.
 func TestSpan_Contains(t *testing.T) {
 	t.Parallel()
 	s := at(5, 10, 100, 20, 110)
@@ -94,9 +90,6 @@ func TestSpan_Contains(t *testing.T) {
 	}
 }
 
-// TestSpan_Compare_ZeroOnlyForEqualSpans holds Compare to its contract: it
-// returns 0 exactly when the two spans are ==, so a sort by it ties nothing
-// distinct.
 func TestSpan_Compare_ZeroOnlyForEqualSpans(t *testing.T) {
 	t.Parallel()
 

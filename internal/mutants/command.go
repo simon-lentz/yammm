@@ -17,8 +17,8 @@ import (
 // stopGrace is how long a process sent a stop signal has before it is killed.
 const stopGrace = 5 * time.Second
 
-// envValue returns name's value in environ, the last one when it is set twice,
-// as a process started with environ reads it.
+// envValue returns name's value in environ. The last one holds when it is set twice, as a started process
+// reads it.
 func envValue(environ []string, name string) string {
 	for _, kv := range slices.Backward(environ) {
 		if key, value, ok := strings.Cut(kv, "="); ok && key == name {
@@ -28,7 +28,6 @@ func envValue(environ []string, name string) string {
 	return ""
 }
 
-// setEnv returns environ with name set to value and nowhere else.
 func setEnv(environ []string, name, value string) []string {
 	kept := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		key, _, _ := strings.Cut(kv, "=")
@@ -37,11 +36,8 @@ func setEnv(environ []string, name, value string) []string {
 	return append(kept, name+"="+value)
 }
 
-// cleanEnv returns the environment every later command of the run starts
-// from: the caller's, without the variables that bind git to one repository,
-// without GOEXPERIMENT, which the jsonv2 configuration alone sets, without this
-// program's own, and with GODEBUG set so the go command names a failed build in
-// its events.
+// cleanEnv returns the environment every later command starts from, without the variables that bind a run to
+// its caller. GODEBUG is set so the go command names a failed build in its events.
 func cleanEnv(ctx context.Context, environ []string) ([]string, error) {
 	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--local-env-vars").Output()
 	if err != nil {
@@ -59,13 +55,12 @@ func cleanEnv(ctx context.Context, environ []string) ([]string, error) {
 	return setEnv(env, "GODEBUG", strings.Join(append(settings, "gotestjsonbuildtext=0"), ",")), nil
 }
 
-// gitOutput runs git in dir and returns what it printed.
 func gitOutput(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	return gitInput(ctx, dir, env, nil, args...)
 }
 
-// gitInput runs git in dir with input on its standard input. Each pathspec is
-// read as a path, never as a pattern.
+// gitInput runs git in dir with input on its standard input. Each pathspec is read as a path, never as a
+// pattern.
 func gitInput(ctx context.Context, dir string, env []string, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs"}, args...)...) //nolint:gosec // git, with this program's own arguments
 	cmd.Dir = dir
@@ -80,9 +75,8 @@ func gitInput(ctx context.Context, dir string, env []string, input []byte, args 
 	return out, nil
 }
 
-// pinToolchain returns env holding the toolchain the checkout's go.mod names,
-// when the caller chose none, and refuses a run that another version would
-// execute: a verdict is a statement about the program the gate judges.
+// pinToolchain returns env holding the toolchain the checkout's go.mod names, when the caller chose none. It
+// refuses a run that another version would execute.
 func pinToolchain(ctx context.Context, checkout string, env []string) ([]string, error) {
 	modfile := filepath.Join(checkout, "go.mod")
 	content, err := os.ReadFile(modfile)
@@ -117,9 +111,8 @@ func pinToolchain(ctx context.Context, checkout string, env []string) ([]string,
 	return env, nil
 }
 
-// checkExperiments refuses a run whose go env file sets GOEXPERIMENT. An
-// empty variable does not override the file, so the setting would reach every
-// configuration but jsonv2, which sets the variable.
+// checkExperiments refuses a run whose go env file sets GOEXPERIMENT. An empty variable does not override the
+// file, so the setting would reach every configuration.
 func checkExperiments(ctx context.Context, checkout string, env []string) error {
 	var stdout, stderr bytes.Buffer
 	code, err := goCommand(ctx, checkout, env, &stdout, &stderr, "env", "GOEXPERIMENT")
@@ -132,17 +125,13 @@ func checkExperiments(ctx context.Context, checkout string, env []string) error 
 	return nil
 }
 
-// goCommand runs one go command in dir and returns its exit status, and an
-// error when a signal ended it. On unix
-// the command leads a process group: when ctx ends the group is sent a stop
-// signal, what is left of it stopGrace later is killed, and every member still
-// in the group is killed when the command returns. Elsewhere a stop kills the
-// go command alone.
+// goCommand runs one go command in dir and returns its exit status, or an error when a signal ended it. On
+// unix a stop signals the command's whole process group, and whatever is left of the group is killed.
 func goCommand(ctx context.Context, dir string, env []string, stdout, stderr io.Writer, args ...string) (int, error) {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
-	// The go command spells the directories it lists from PWD, and os/exec sets
-	// it to Dir only for a command that inherits its environment.
+	// The go command spells the directories it lists from PWD, which os/exec sets only for an inherited
+	// environment.
 	cmd.Env = setEnv(env, "PWD", dir)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	ownGroup(cmd)
@@ -157,9 +146,7 @@ func goCommand(ctx context.Context, dir string, env []string, stdout, stderr io.
 	}
 	err := cmd.Wait()
 	if ctx.Err() != nil {
-		// The go command ends at the signal. What it started gets the rest of
-		// the grace to end by itself, a bounded wait: a member that has exited
-		// and that nothing reaps can still count as one.
+		// The wait is bounded, since a member that has exited and that nothing reaps can still count as one.
 		for end := stopped.Add(stopGrace); groupAlive(cmd) && time.Now().Before(end); {
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -168,8 +155,8 @@ func goCommand(ctx context.Context, dir string, env []string, stdout, stderr io.
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("go %s: %w", args[0], context.Cause(ctx))
 	}
-	// A process the command left holding its output kept Wait for stopGrace;
-	// the command's own status still stands.
+	// A process the command left holding its output kept Wait for stopGrace; the command's own status still
+	// stands.
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay) {
 		// A signal no stop of ours sent ended the command, so its status says nothing.
 		if code := cmd.ProcessState.ExitCode(); code >= 0 {

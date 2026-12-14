@@ -19,7 +19,7 @@ func TestNewInvariant(t *testing.T) {
 		End:    location.Position{Line: 10, Column: 50, Offset: 150},
 	}
 	doc := "Age must be positive"
-	e := expr.NewLiteral(true) // use a real expression
+	e := expr.NewLiteral(true)
 
 	inv := schema.TestNewInvariant("age must be positive", "true", e, span, doc)
 

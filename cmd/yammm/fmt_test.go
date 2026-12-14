@@ -23,8 +23,7 @@ const (
 	fmtCanonical   = "schema \"test\"\n\ntype Person {\n\tid String primary\n}\n"
 )
 
-// writeFmtFixture writes content under name in a fresh temp dir and returns the
-// path. Each case gets its own directory so --write cases cannot collide.
+// writeFmtFixture writes content under name in its own directory, so --write cases cannot collide.
 func writeFmtFixture(t *testing.T, name, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -34,8 +33,6 @@ func writeFmtFixture(t *testing.T, name, content string) string {
 	return path
 }
 
-// TestFmtList_FormattedFileIsSilent pins the hook's success shape: exit zero
-// and print nothing, so a pre-commit run over a clean tree stays quiet.
 func TestFmtList_FormattedFileIsSilent(t *testing.T) {
 	t.Parallel()
 
@@ -49,8 +46,6 @@ func TestFmtList_FormattedFileIsSilent(t *testing.T) {
 	}
 }
 
-// TestFmtList_UnformattedFileIsListed pins the gofmt -l shape: the path alone
-// at exit 0, the file left as it was.
 func TestFmtList_UnformattedFileIsListed(t *testing.T) {
 	t.Parallel()
 
@@ -67,9 +62,7 @@ func TestFmtList_UnformattedFileIsListed(t *testing.T) {
 	}
 }
 
-// TestFmtList_AnUnformattedFilesNameActsOnNoTerminal holds -l's path line to
-// the text output's escape: a name that holds an escape sequence and a newline
-// is written with both escaped, on one line.
+// An escape sequence and a newline in a name are written escaped, on one line.
 func TestFmtList_AnUnformattedFilesNameActsOnNoTerminal(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -87,8 +80,6 @@ func TestFmtList_AnUnformattedFilesNameActsOnNoTerminal(t *testing.T) {
 	}
 }
 
-// TestFmtList_MixedListReportsOnlyOffenders pins that one run over a file list
-// lists every unformatted path and no formatted one.
 func TestFmtList_MixedListReportsOnlyOffenders(t *testing.T) {
 	t.Parallel()
 
@@ -122,8 +113,6 @@ func TestFmtList_MixedListReportsOnlyOffenders(t *testing.T) {
 	}
 }
 
-// TestFmt_MultiplePathsConcatenateToStdout pins the no-flag list behaviour,
-// which matches gofmt: each formatted file in argument order, nothing between.
 func TestFmt_MultiplePathsConcatenateToStdout(t *testing.T) {
 	t.Parallel()
 
@@ -139,9 +128,7 @@ func TestFmt_MultiplePathsConcatenateToStdout(t *testing.T) {
 	}
 }
 
-// TestFmtList_UnreadablePathDoesNotStopTheList pins both halves of the list
-// contract: an unreadable path does not suppress the offenders after it, and
-// its I/O code is the exit.
+// An unreadable path does not suppress the offenders after it, and its I/O code is the exit.
 func TestFmtList_UnreadablePathDoesNotStopTheList(t *testing.T) {
 	t.Parallel()
 
@@ -161,8 +148,6 @@ func TestFmtList_UnreadablePathDoesNotStopTheList(t *testing.T) {
 	}
 }
 
-// TestFmt_ListAndWriteCombine pins gofmt's -l -w: each file that differs is
-// listed and rewritten, a canonical one is neither, and the run exits 0.
 func TestFmt_ListAndWriteCombine(t *testing.T) {
 	t.Parallel()
 
@@ -182,8 +167,6 @@ func TestFmt_ListAndWriteCombine(t *testing.T) {
 	}
 }
 
-// TestFmt_TheCheckFlagIsRefused pins that --check, which -l replaced, is an
-// unknown flag.
 func TestFmt_TheCheckFlagIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -193,9 +176,6 @@ func TestFmt_TheCheckFlagIsRefused(t *testing.T) {
 	}
 }
 
-// TestFmt_AFilesSyntaxErrorPrecedesTheNextFilesOutput pins that fmt writes a
-// file's diagnostic before it formats the next file, so a terminal shows the
-// error beside the file it names.
 func TestFmt_AFilesSyntaxErrorPrecedesTheNextFilesOutput(t *testing.T) {
 	t.Parallel()
 
@@ -211,8 +191,6 @@ func TestFmt_AFilesSyntaxErrorPrecedesTheNextFilesOutput(t *testing.T) {
 	}
 }
 
-// TestFmtWrite_MultiplePaths pins that the widened arity carries --write too,
-// which is what removes the shell loop from a formatting hook.
 func TestFmtWrite_MultiplePaths(t *testing.T) {
 	t.Parallel()
 
@@ -240,8 +218,7 @@ func TestFmtWrite_MultiplePaths(t *testing.T) {
 	}
 }
 
-// TestFmt_ASameLengthRewriteIsUnformatted pins that -l and -w compare bytes:
-// the source and its canonical form have the same length.
+// -l and -w compare bytes: the source and its canonical form have the same length.
 func TestFmt_ASameLengthRewriteIsUnformatted(t *testing.T) {
 	t.Parallel()
 
@@ -267,9 +244,6 @@ func TestFmt_ASameLengthRewriteIsUnformatted(t *testing.T) {
 	}
 }
 
-// TestFmtWrite_LeavesAFormattedFileUntouched pins that --write writes nothing
-// when the file is already canonical: its modification time stays where the
-// test set it.
 func TestFmtWrite_LeavesAFormattedFileUntouched(t *testing.T) {
 	t.Parallel()
 
@@ -290,11 +264,10 @@ func TestFmtWrite_LeavesAFormattedFileUntouched(t *testing.T) {
 	}
 }
 
-// tightOperators removes the spaces around a logical operator.
 var tightOperators = regexp.MustCompile(`[ \t]*(&&|\|\|)[ \t]*`)
 
-// fmtHazards returns schemas whose canonical form is easy to get wrong: an enum
-// value on the opening line, and a logical operator with no spaces around it.
+// fmtHazards returns schemas whose canonical form is easy to get wrong: an enum value on the opening line,
+// and a logical operator with no spaces around it.
 func fmtHazards(t *testing.T) map[string]string {
 	t.Helper()
 	read := func(name string) string {
@@ -310,8 +283,6 @@ func fmtHazards(t *testing.T) map[string]string {
 	}
 }
 
-// fmtSchemaHash loads src and returns its structural hash, reporting whether it
-// loaded.
 func fmtSchemaHash(src string) (string, bool) {
 	s, err := schema.LoadString(context.Background(), src, "hazard.yammm")
 	if err != nil || s.IsZero() {
@@ -320,9 +291,7 @@ func fmtSchemaHash(src string) (string, bool) {
 	return schema.StructuralHash(s), true
 }
 
-// TestFmt_NeverLeavesAChangedSchema asserts what an operator is left with, in
-// every mode: output that means what the source meant, or a refusal that exits
-// 3, writes nothing and leaves the file as it was.
+// In every mode the output means what the source meant, or fmt exits 3, writes nothing and leaves the file.
 func TestFmt_NeverLeavesAChangedSchema(t *testing.T) {
 	t.Parallel()
 
@@ -380,8 +349,6 @@ func TestFmt_NeverLeavesAChangedSchema(t *testing.T) {
 	}
 }
 
-// TestFmtFailure_RefusalIsTheFormattersFault pins each formatter error's exit
-// code: a refusal exits 3 so a hook blocks the commit, a parse failure exits 1.
 func TestFmtFailure_RefusalIsTheFormattersFault(t *testing.T) {
 	t.Parallel()
 
@@ -402,9 +369,7 @@ func TestFmtFailure_RefusalIsTheFormattersFault(t *testing.T) {
 	}
 }
 
-// TestFmtList_LineEndingDifferenceIsUnformatted pins the behaviour the flag's
-// help text warns about: the formatter normalizes CRLF before formatting and never
-// converts back, so a CRLF file is listed even when nothing else differs.
+// The formatter makes each CR LF one LF and never converts back.
 func TestFmtList_LineEndingDifferenceIsUnformatted(t *testing.T) {
 	t.Parallel()
 
@@ -420,9 +385,7 @@ func TestFmtList_LineEndingDifferenceIsUnformatted(t *testing.T) {
 	}
 }
 
-// TestFmt_ASyntaxDiagnosticNamesTheFilesByteOffset pins that fmt places a
-// syntax diagnostic at the file's own byte offset, as validate does, though
-// the formatter parses the text with each CR LF made one LF.
+// The formatter parses the text with each CR LF made one LF, and the offset must be the file's own.
 func TestFmt_ASyntaxDiagnosticNamesTheFilesByteOffset(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\r\n\r\ntype T {\r\n\tid String primary\r\n\te Enum[\"a\", \"\\xZZ\"]\r\n}\r\n"
@@ -445,8 +408,6 @@ func TestFmt_ASyntaxDiagnosticNamesTheFilesByteOffset(t *testing.T) {
 	if validated[0] != want {
 		t.Fatalf("validate places the escape at byte %s, want %s", validated[0], want)
 	}
-	// The end is placed by the same rule as the start, so fmt writes every
-	// offset validate writes.
 	if got := offsets("fmt", "--json", path); !slices.Equal(got, validated) {
 		t.Errorf("fmt writes the offsets %v, want validate's %v", got, validated)
 	}

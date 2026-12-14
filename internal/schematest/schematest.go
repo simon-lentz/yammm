@@ -1,10 +1,5 @@
-// Package schematest builds schema values from their DSL form, for tests
-// outside the schema package. The schema package constructs every constraint
-// itself, through its parser, so a test states a constraint as a .yammm source
-// states it and reads the value a load builds.
-//
-// It is test support: it may import "testing" and accept testing.TB, and it
-// must never be imported by non-test code.
+// Package schematest builds schema values from their DSL form, for tests outside the schema package, which
+// alone constructs a constraint. Only test code imports it.
 package schematest
 
 import (
@@ -14,10 +9,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Constraint returns the constraint the DSL text c states, as a loaded schema's
-// property holds it: "String[1, 10]", "List<Timestamp>" or "Vector[3]". decls
-// are declarations c may name, such as "type Name = String". It fails tb when
-// the schema does not load.
+// Constraint returns the constraint the DSL text c states, such as "String[1, 10]" or "List<Timestamp>", as a
+// loaded schema's property holds it. decls are declarations c may name, such as "type Name = String". It
+// fails tb when the schema does not load.
 func Constraint(tb testing.TB, c string, decls ...string) schema.Constraint {
 	tb.Helper()
 	var src strings.Builder

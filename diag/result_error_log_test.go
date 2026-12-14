@@ -15,10 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Pre-registered codes reused across tests so TestRegisteredCodesDocumented's
-// documentation-parity invariant is not perturbed. Severity is attached at
-// Issue construction time, so any code can play any role — the names are
-// chosen to read intuitively against each test fixture.
+// Codes diag already registers, since [TestRegisteredCodesDocumented] reads every registered one.
 var (
 	testCodeError       = diag.E_SYNTAX
 	testCodeDuplicatePK = diag.E_DUPLICATE_PK
@@ -26,8 +23,7 @@ var (
 	testCodeFatal       = diag.E_INTERNAL
 )
 
-// failure returns the *diag.ResultError c builds, failing tb when c holds no
-// failure.
+// failure returns the *diag.ResultError c builds.
 func failure(tb testing.TB, c *diag.Collector) *diag.ResultError {
 	tb.Helper()
 	re, ok := errors.AsType[*diag.ResultError](c.Err())
@@ -64,9 +60,6 @@ func TestResultError_ErrorIsTheResultText(t *testing.T) {
 	}
 }
 
-// TestResultError_ReadThroughATagAndAJoin holds errors.AsType and errors.Is to
-// finding the failure through fmt.Errorf's %w and through either operand of
-// errors.Join.
 func TestResultError_ReadThroughATagAndAJoin(t *testing.T) {
 	t.Parallel()
 	re := testErrorWithCode(t, testCodeDuplicatePK)
@@ -109,8 +102,6 @@ func TestResultErrorLogValue_TopLevelCode(t *testing.T) {
 	}
 }
 
-// TestResultErrorLogValue_CountsTheFailuresAlone holds the counts group to the
-// failure's own Result: a collector's warning never reaches it.
 func TestResultErrorLogValue_CountsTheFailuresAlone(t *testing.T) {
 	t.Parallel()
 	val := testErrorMixed(t).LogValue()
@@ -125,7 +116,6 @@ func TestResultErrorLogValue_CountsTheFailuresAlone(t *testing.T) {
 	if !ok {
 		t.Fatal("counts group missing 'errors' attribute")
 	}
-	// Fatal + Error = 2.
 	if errorsVal.Int64() != 2 {
 		t.Errorf("counts.errors = %d, want 2", errorsVal.Int64())
 	}
@@ -140,8 +130,6 @@ func TestResultErrorLogValue_CountsTheFailuresAlone(t *testing.T) {
 
 func TestResultErrorLogValue_IssuesArrayShape(t *testing.T) {
 	t.Parallel()
-	// Emit via JSONHandler and decode so we can assert the shape downstream
-	// consumers will actually see.
 	re := testErrorMixed(t)
 
 	var buf bytes.Buffer
@@ -178,7 +166,6 @@ func TestResultErrorLogValue_IssuesArrayShape(t *testing.T) {
 
 func TestResultErrorLogValue_AttributeGolden(t *testing.T) {
 	t.Parallel()
-	// Build a full-shape issue: span, path, code, hint, details.
 	source := sourcetest.ID("test://schema.yammm")
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 4}, End: location.Position{Line: 10, Column: 4}}
 	issue := diag.NewIssue(diag.Error, testCodeError, "full-shape issue").
@@ -210,9 +197,7 @@ func TestResultErrorLogValue_AttributeGolden(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
 		t.Fatalf("unmarshal log: %v\nraw: %s", err, buf.String())
 	}
-	// Golden only the diagnostic attribute tree (the slog envelope carries a
-	// timestamp); it pins the top-level code, counts, and the complete
-	// per-issue shape — severity, message, code, path, hint, span, details.
+	// The slog envelope carries a timestamp, so the golden holds the diagnostic group alone.
 	yammmtest.GoldenJSON(t, "result_error_log_value", out["diagnostic"])
 }
 

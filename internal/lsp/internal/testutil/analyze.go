@@ -12,9 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// DocumentAt resolves path as the workspace resolves an open document's, under
-// the URI the client would send for it. A path the resolver refuses has the
-// zero identity.
+// DocumentAt resolves path as the workspace resolves an open document's, under the URI the client would send
+// for it. A path the resolver refuses has the zero identity.
 func DocumentAt(path string, text []byte) analysis.Document {
 	doc := analysis.Document{URI: lsputil.PathToURI(path), Text: text}
 	if id, host, err := location.ResolveSourcePath(path); err == nil {
@@ -23,8 +22,7 @@ func DocumentAt(path string, text []byte) analysis.Document {
 	return doc
 }
 
-// AnalyzePaths analyzes entry with every overlay open, in key order, each
-// resolved by [DocumentAt].
+// AnalyzePaths analyzes entry with every overlay open, in key order, each resolved by [DocumentAt].
 func AnalyzePaths(ctx context.Context, tb testing.TB, a *analysis.Analyzer, entry string, overlays map[string][]byte, moduleRoot string, importsAllowed bool) (*analysis.Snapshot, error) {
 	tb.Helper()
 	open := make([]analysis.Document, 0, len(overlays))

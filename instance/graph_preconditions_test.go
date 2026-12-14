@@ -10,8 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A graph does not judge again what a validator of its own load judged, so each
-// shape here must stop at the validator, or at the schema load before it.
+// A graph does not judge again what a validator of its own load judged, so each shape here must stop at the
+// validator or at the schema load.
 func TestValidateOne_RefusesWhatAGraphTakesAsJudged(t *testing.T) {
 	t.Parallel()
 	const (

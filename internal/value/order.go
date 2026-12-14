@@ -15,9 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 )
 
-// UnorderedError reports a pair of values the total order does not rank:
-// Left and Right are the pair [Order] met, which inside a list is a pair of
-// its elements.
+// UnorderedError reports a pair of values the total order does not rank. Inside a list, Left and Right are
+// the pair of elements.
 type UnorderedError struct {
 	Left, Right any
 }
@@ -26,10 +25,8 @@ func (e *UnorderedError) Error() string {
 	return fmt.Sprintf("value: unsupported type comparison between %T and %T", e.Left, e.Right)
 }
 
-// sliceAccessor returns a SliceStrata value's length and an element reader,
-// accepting both a Go slice and an [immutable.Slice], which reflect cannot
-// index. Elements unwrap one level, so a nested collection stays wrapped for
-// the recursive order call rather than being deep-copied.
+// sliceAccessor returns a SliceStrata value's length and an element reader. An [immutable.Slice] is a struct,
+// which reflect cannot index.
 func sliceAccessor(v any) (int, func(int) any) {
 	if s, ok := v.(immutable.Slice); ok {
 		return s.Len(), func(i int) any { return s.At(i).Any() }
@@ -38,9 +35,8 @@ func sliceAccessor(v any) (int, func(int) any) {
 	return rv.Len(), func(i int) any { return rv.Index(i).Interface() }
 }
 
-// TypeOrder orders types canonically and returns 1 if left has a type greater than right, 0 if
-// types are of the same strata, and -1 if left is less than right.
-// The stratas are nil < bool < numbers < strings < slices. Unsupported types return an error.
+// TypeOrder orders two values by [TypeStrata] alone, as -1, 0 or 1. A value of [InvalidStrata] gives an
+// [*UnorderedError].
 func TypeOrder(left, right any) (int, error) {
 	leftStrata := TypeStrata(left)
 	rightStrata := TypeStrata(right)
@@ -62,11 +58,10 @@ func TypeOrder(left, right any) (int, error) {
 type floatClass int
 
 const (
-	// Ordered low-to-high to keep Float64Compare deterministic for special values.
 	floatClassNegInf floatClass = iota
 	floatClassFinite
 	floatClassPosInf
-	floatClassNaN // sorts after all other float classes
+	floatClassNaN
 )
 
 func classifyFloat64(v float64) floatClass {
@@ -82,44 +77,32 @@ func classifyFloat64(v float64) floatClass {
 	}
 }
 
-// IsFinite reports whether f is a finite number (not NaN, +Inf, or -Inf).
 func IsFinite(f float64) bool {
 	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
-// Order returns the canonical order of the two values, using TypeOrder to first
-// determine the order of the type of the values. If values have the same type order they
-// are compared taking data type into account. Unsupported types yield an error instead of
-// panicking. For supported types, comparisons are antisymmetric and transitive (i.e., a total
-// order over the supported set). Floats are ordered as -Inf < finite < +Inf < NaN (with
-// NaN considered equal to NaN) to keep ordering deterministic. Maps, structs, and other
-// complex shapes are intentionally out of scope; normalize them before ordering if you need
-// stable comparisons.
+// Order compares two values as -1, 0 or 1: by [TypeOrder] first, then by value within a strata. Floats are
+// ordered -Inf < finite < +Inf < NaN, and NaN equals NaN. A list compares element by element, and a prefix
+// ranks first. A map, a struct or any other value of no strata gives an [*UnorderedError].
 func Order(left, right any) (int, error) {
 	return order(left, right, false)
 }
 
-// OrderStored is [Order] for the values a graph stores, which ties two values
-// only when a snapshot writes them the same. It adds a map arm, since a
-// document can hold a JSON object at any property: a non-nil
-// [immutable.Properties] ranks above every list, two compare name by name in
-// name order, each name before its value, and the one whose names run out first
-// ranks first. A nil one is nil, as json writes it. A number ranks by the exact
-// value of the text a snapshot writes for it, then by that text.
+// OrderStored is [Order] for the values a graph stores, which ties two values only when a snapshot writes
+// them the same: a number ranks by the exact value of its written text, then by that text. A non-nil
+// [immutable.Properties] ranks above every list, and two compare name by name in name order, each name before
+// its value. A nil one is nil.
 func OrderStored(left, right any) (int, error) {
 	return order(left, right, true)
 }
 
-// order is [Order], and [OrderStored] when stored holds. An expression never
-// orders a map (SPEC's ordered comparisons) and compares numbers by value
-// alone, so only a stored value takes the map arm and the written-text arm.
+// order is [OrderStored] when stored holds, and [Order] otherwise.
 func order(left, right any, stored bool) (int, error) {
 	if stored {
 		if c, ok, err := orderMaps(left, right); ok {
 			return c, err
 		}
 	}
-	// If type order is different, no need to compare values.
 	if to, err := TypeOrder(left, right); err != nil {
 		return 0, err
 	} else if to != 0 {
@@ -127,7 +110,7 @@ func order(left, right any, stored bool) (int, error) {
 	}
 	switch TypeStrata(left) {
 	case NilStrata:
-		return 0, nil // the other value must also be nil
+		return 0, nil
 	case BoolStrata:
 		lb, lbok := GetBool(left)
 		rb, rbok := GetBool(right)
@@ -148,7 +131,6 @@ func order(left, right any, stored bool) (int, error) {
 		return orderNumbers(left, right)
 
 	case StringStrata:
-		// TypeStrata reports StringStrata only for a value GetString reads.
 		ls, _ := GetString(left)
 		rs, _ := GetString(right)
 		return strings.Compare(ls, rs), nil
@@ -169,7 +151,6 @@ func order(left, right any, stored bool) (int, error) {
 			}
 			return which, nil
 		}
-		// Equal up to same length, the shorter is smaller
 		if leftLen == rightLen {
 			return 0, nil
 		}
@@ -181,10 +162,8 @@ func order(left, right any, stored bool) (int, error) {
 	return 0, fmt.Errorf("value: unknown strata for comparison between %T and %T", left, right)
 }
 
-// compareOverflow orders left and right when either is a number literal past
-// every finite float64 ([overflowLiteral]), and reports false when neither is.
-// Such a literal ranks beyond every finite number on its side of zero and
-// inside the infinities; two literals compare as decimals.
+// compareOverflow orders left and right when either is an [overflowLiteral], and reports false when neither
+// is. Such a literal ranks beyond every finite number on its side of zero and inside the infinities.
 func compareOverflow(left, right any) (int, bool) {
 	ln, lok := overflowLiteral(left)
 	rn, rok := overflowLiteral(right)
@@ -199,8 +178,7 @@ func compareOverflow(left, right any) (int, bool) {
 	return 0, false
 }
 
-// overflowAgainst orders the overflowing literal n against other, a number of
-// no such literal.
+// overflowAgainst orders the overflowing literal n against other, a number that is not one.
 func overflowAgainst(n json.Number, other any) int {
 	if w, ok := wideInteger(other); ok {
 		return compareDecimal(string(n), string(w))
@@ -219,9 +197,8 @@ func overflowAgainst(n json.Number, other any) int {
 	return 1
 }
 
-// overflowLiteral returns the number literal v holds when it is no integer
-// literal and its magnitude passes every finite float64, which the reader
-// keeps as written.
+// overflowLiteral returns the number literal v holds when it is no integer literal and its magnitude passes
+// every finite float64.
 func overflowLiteral(v any) (json.Number, bool) {
 	n, ok := NumberLiteral(v)
 	if !ok || IsIntegerLiteral(n) {
@@ -231,10 +208,8 @@ func overflowLiteral(v any) (json.Number, bool) {
 	return n, errors.Is(err, strconv.ErrRange)
 }
 
-// compareDecimal orders two JSON number literals by exact value. It reads each
-// as a sign, its significant digits and a decimal exponent, so its cost follows
-// the literals' length and not their magnitude: 1e1000000000 holds no number
-// it materializes.
+// compareDecimal orders two JSON number literals by exact value. Its cost follows the literals' length and
+// not their magnitude, so 1e1000000000 is cheap.
 func compareDecimal(a, b string) int {
 	an, ad, ae := decimalParts(a)
 	bn, bd, be := decimalParts(b)
@@ -249,7 +224,6 @@ func compareDecimal(a, b string) int {
 	return as * c
 }
 
-// decimalSign returns -1, 0 or 1 for a literal's parts.
 func decimalSign(neg bool, digits string) int {
 	switch {
 	case digits == "":
@@ -260,8 +234,8 @@ func decimalSign(neg bool, digits string) int {
 	return 1
 }
 
-// decimalParts reads a JSON number literal as the value 0.digits × 10^exp:
-// digits holds no leading or trailing zero, and is empty for zero.
+// decimalParts reads a JSON number literal as a sign and 0.digits × 10^exp. digits holds no leading or
+// trailing zero, and is empty for zero.
 func decimalParts(s string) (bool, string, *big.Int) {
 	neg := strings.HasPrefix(s, "-")
 	s = strings.TrimPrefix(s, "-")
@@ -274,16 +248,13 @@ func decimalParts(s string) (bool, string, *big.Int) {
 	digits = strings.TrimRight(trimmed, "0")
 	exp := big.NewInt(point)
 	if expText != "" {
-		// NumberLiteral admits only RFC 8259 literals, whose exponent is
-		// decimal digits after an optional sign, so it parses.
+		// A JSON number literal's exponent is decimal digits after an optional sign, so it parses.
 		e, _ := new(big.Int).SetString(expText, 10)
 		exp.Add(exp, e)
 	}
 	return neg, digits, exp
 }
 
-// floatOf returns v's value when its kind is a float, and false for an integer
-// and a number literal.
 func floatOf(v any) (float64, bool) {
 	rv := reflect.ValueOf(v)
 	if k := rv.Kind(); k == reflect.Float32 || k == reflect.Float64 {
@@ -308,20 +279,16 @@ func orderNumbers(left, right any) (int, error) {
 	rf, rfok := GetFloat64(right)
 
 	switch {
-	// Both signed integers
 	case liok && riok:
 		return Int64Compare(li, ri), nil
 
-	// Both unsigned integers (handles values > MaxInt64)
 	case luok && ruok:
 		return Uint64Compare(lu, ru), nil
 
-	// Mixed signed/unsigned: negative signed is always less than unsigned
 	case liok && ruok:
 		if li < 0 {
 			return -1, nil
 		}
-		// Non-negative signed can safely compare as uint64
 		return Uint64Compare(uint64(li), ru), nil
 	case luok && riok:
 		if ri < 0 {
@@ -329,30 +296,25 @@ func orderNumbers(left, right any) (int, error) {
 		}
 		return Uint64Compare(lu, uint64(ri)), nil
 
-	// Float vs signed integer: exact comparison (preserves transitivity for values > 2^53)
 	case lfok && riok:
 		return -CompareInt64Float64(ri, lf), nil
 	case liok && rfok:
 		return CompareInt64Float64(li, rf), nil
 
-	// Float vs unsigned integer: exact comparison (preserves transitivity for values > 2^53)
 	case lfok && ruok:
 		return -CompareUint64Float64(ru, lf), nil
 	case luok && rfok:
 		return CompareUint64Float64(lu, rf), nil
 
-	// Both floats. Last, because a json.Number holding an integer answers
-	// GetFloat64 too: taking this arm for it rounds 2^64-1 up to 2^64 and
-	// the order lies at every power of two above 2^53.
+	// Last, because GetFloat64 answers a json.Number holding an integer too, and rounds it.
 	case lfok && rfok:
 		return Float64Compare(lf, rf), nil
 	}
 	return 0, fmt.Errorf("value: expected numeric values (left %T, right %T)", left, right)
 }
 
-// orderMaps orders left and right when either is a non-nil
-// [immutable.Properties], and reports false when neither is. A map ranks above
-// every value of a strata; any other value refuses as [TypeOrder] refuses it.
+// orderMaps orders left and right when either is a non-nil [immutable.Properties], and reports false when
+// neither is.
 func orderMaps(left, right any) (int, bool, error) {
 	lm, lok := left.(immutable.Properties)
 	rm, rok := right.(immutable.Properties)
@@ -372,7 +334,6 @@ func orderMaps(left, right any) (int, bool, error) {
 		}
 		return -1, true, nil
 	}
-	// Keys yields a Properties' names in the order it sorts once and keeps.
 	ln := slices.Collect(lm.Keys())
 	rn := slices.Collect(rm.Keys())
 	for i := range min(len(ln), len(rn)) {
@@ -389,16 +350,12 @@ func orderMaps(left, right any) (int, bool, error) {
 	return cmp.Compare(len(ln), len(rn)), true, nil
 }
 
-// isWideInteger reports whether v is a json.Number integer literal, read as
-// [Scalar] reads it, that neither int64 nor uint64 holds. Its nearest float64
-// can be a different integer, so [Order] compares it exactly rather than
-// through that float.
+// isWideInteger reports whether v is a json.Number integer literal that neither int64 nor uint64 holds.
 func isWideInteger(v any) bool {
 	_, ok := wideInteger(v)
 	return ok
 }
 
-// wideInteger returns the literal [isWideInteger] reports.
 func wideInteger(v any) (json.Number, bool) {
 	n, ok := NumberLiteral(v)
 	if !ok || !IsIntegerLiteral(n) {
@@ -413,8 +370,6 @@ func wideInteger(v any) (json.Number, bool) {
 }
 
 // compareExact orders two numbers of which one is a wide integer, as rationals.
-// A float operand keeps its place in the float order: -Inf below every number,
-// +Inf above, and NaN above +Inf.
 func compareExact(left, right any) (int, error) {
 	l, lrank, err := exactOf(left)
 	if err != nil {
@@ -431,12 +386,11 @@ func compareExact(left, right any) (int, error) {
 	return l.Cmp(r), nil
 }
 
-// exactOf returns v as a rational, or nil with a rank for a non-finite float:
-// -1 for -Inf, 1 for +Inf, 2 for NaN; a finite number ranks 0.
+// exactOf returns v as a rational of rank 0, or nil with a rank for a non-finite float: -1 for -Inf, 1 for
+// +Inf and 2 for NaN.
 func exactOf(v any) (*big.Rat, int, error) {
 	if n, ok := wideInteger(v); ok {
-		// A JSON integer literal is decimal digits after an optional '-', which
-		// SetString reads.
+		// A JSON integer literal is one SetString reads.
 		r, _ := new(big.Rat).SetString(string(n))
 		return r, 0, nil
 	}
@@ -460,15 +414,10 @@ func exactOf(v any) (*big.Rat, int, error) {
 	return nil, 0, fmt.Errorf("value: expected numeric value, got %T", v)
 }
 
-// GetInt64 extracts an int64 from any integer type.
-// Returns (value, true) if the input is any signed or unsigned integer type.
-// Returns (0, false) if the input is not an integer type or if unsigned values
-// exceed math.MaxInt64 (to prevent silent overflow).
-//
-// Supported types: int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr.
+// GetInt64 returns the integer val holds, from any integer type or a json.Number integer literal. It returns
+// false for any other value and for an integer no int64 holds.
 func GetInt64(val any) (int64, bool) {
 	switch x := val.(type) {
-	// Signed integers
 	case int:
 		return int64(x), true
 	case int8:
@@ -479,9 +428,7 @@ func GetInt64(val any) (int64, bool) {
 		return int64(x), true
 	case int64:
 		return x, true
-	// Unsigned integers with overflow checking
 	case uint:
-		// Use uint64 comparison for 32-bit architecture portability.
 		n64 := uint64(x)
 		if n64 > uint64(math.MaxInt64) {
 			return 0, false
@@ -504,8 +451,6 @@ func GetInt64(val any) (int64, bool) {
 		}
 		return int64(x), true
 	}
-	// Floats stay rejected here: the caller distinguishes an integer from a
-	// float by which getter answers.
 	rv := reflect.ValueOf(val)
 	switch rv.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -523,9 +468,8 @@ func GetInt64(val any) (int64, bool) {
 	return 0, false
 }
 
-// GetFloat64 extracts a float64 from any float type.
-// Returns (value, true) if the input is float32 or float64.
-// Returns (0, false) for non-float types.
+// GetFloat64 returns the float val holds, from any float type, or the nearest one to a json.Number literal,
+// integer literals included. It returns false for any other value and for a literal no finite float64 holds.
 func GetFloat64(val any) (float64, bool) {
 	switch x := val.(type) {
 	case float32:
@@ -544,8 +488,7 @@ func GetFloat64(val any) (float64, bool) {
 	return 0, false
 }
 
-// GetBool extracts a bool, accepting a named type over bool so it agrees with
-// the BoolStrata category TypeStrata assigns one.
+// GetBool returns the bool val holds, from bool or a named type over it.
 func GetBool(val any) (bool, bool) {
 	if b, ok := val.(bool); ok {
 		return b, true
@@ -557,9 +500,8 @@ func GetBool(val any) (bool, bool) {
 	return rv.Bool(), true
 }
 
-// GetString extracts a string, accepting a named type over string. It rejects
-// a json.Number, which is a named type over string but a number to every other
-// getter here.
+// GetString returns the string val holds, from string or a named type over it. A json.Number is a number, so
+// it returns false.
 func GetString(val any) (string, bool) {
 	if s, ok := val.(string); ok {
 		return s, true
@@ -571,13 +513,9 @@ func GetString(val any) (string, bool) {
 	return rv.String(), true
 }
 
-// GetUint64 extracts a uint64 from any unsigned integer type, or from a
-// json.Number whose text is a JSON number literal spelling a non-negative
-// integer within uint64, a named type read as its base value.
-// Returns (0, false) for every other value.
-//
-// Unlike GetInt64, this function does not reject any valid unsigned values.
-// All uint64 values (including those > math.MaxInt64) are supported.
+// GetUint64 returns the integer val holds, from any unsigned integer type or a json.Number literal that
+// spells a non-negative integer. It returns false for any other value, a signed integer among them, and for a
+// literal no uint64 holds.
 func GetUint64(val any) (uint64, bool) {
 	switch x := val.(type) {
 	case uint:
@@ -605,19 +543,17 @@ func GetUint64(val any) (uint64, bool) {
 	return 0, false
 }
 
-// Int64Compare compares two int64 values and returns -1, 0, or +1.
+// Int64Compare returns -1, 0 or 1.
 func Int64Compare(left, right int64) int {
 	return cmp.Compare(left, right)
 }
 
-// Uint64Compare compares two uint64 values and returns -1, 0, or +1.
+// Uint64Compare returns -1, 0 or 1.
 func Uint64Compare(left, right uint64) int {
 	return cmp.Compare(left, right)
 }
 
-// Float64Compare compares two float64 values and returns -1, 0, or +1.
-// Special values are ordered as:
-// -Inf < finite < +Inf < NaN (NaN equals NaN) to keep comparisons antisymmetric.
+// Float64Compare returns -1, 0 or 1, with -Inf < finite < +Inf < NaN and NaN equal to NaN.
 func Float64Compare(left, right float64) int {
 	leftClass := classifyFloat64(left)
 	rightClass := classifyFloat64(right)
@@ -628,32 +564,22 @@ func Float64Compare(left, right float64) int {
 	return cmp.Compare(left, right)
 }
 
-// CompareInt64Float64 compares an int64 with a float64 exactly, without precision loss.
-// This preserves transitivity for values > 2^53 by converting the float to int64
-// (not vice versa), since float64 can only represent integers exactly up to 2^53.
-//
-// Returns -1 if i < f, 0 if i == f, 1 if i > f.
-// Special values are ordered: -Inf < finite < +Inf < NaN (i < NaN for any integer i).
+// CompareInt64Float64 compares i with f exactly, as -1, 0 or 1. It converts f to an integer and never i to a
+// float, which is exact only up to 2^53. NaN ranks above every integer.
 func CompareInt64Float64(i int64, f float64) int {
-	// Handle special float values per our ordering
 	switch classifyFloat64(f) {
 	case floatClassNegInf:
-		return 1 // i > -Inf
+		return 1
 	case floatClassPosInf:
-		return -1 // i < +Inf
+		return -1
 	case floatClassNaN:
-		return -1 // i < NaN
+		return -1
 	}
 
-	// f is finite
-
-	// Check if f has a fractional part
 	trunc, frac := math.Modf(f)
 
 	if frac != 0 {
-		// f is not a whole number: compare i with the truncated value. A
-		// float64 with a fractional part has magnitude below 2^52, so trunc
-		// is always within int64.
+		// A float64 with a fractional part has magnitude below 2^52, so trunc is within int64.
 		fi := int64(trunc)
 		if i < fi {
 			return -1
@@ -661,73 +587,50 @@ func CompareInt64Float64(i int64, f float64) int {
 		if i > fi {
 			return 1
 		}
-		// i == trunc(f)
-		// f = trunc + frac, where frac has the same sign as f
-		// if f > 0: frac > 0, so f > trunc = i, thus i < f
-		// if f < 0: frac < 0, so f < trunc = i, thus i > f
 		if frac > 0 {
 			return -1
 		}
 		return 1
 	}
 
-	// f is mathematically a whole number (frac == 0)
-	// trunc is the exact integer value f represents
-
-	// Range check: is f within int64 bounds?
-	// Note: float64(MaxInt64) rounds UP to 2^63, so we need f < 2^63
-	// Note: float64(MinInt64) is exactly -2^63
+	// float64(MaxInt64) rounds up to 2^63, and float64(MinInt64) is exactly -2^63.
 	const maxInt64AsFloat = float64(1 << 63)  // 2^63
 	const minInt64AsFloat = -float64(1 << 63) // -2^63
 
 	if f >= maxInt64AsFloat {
-		return -1 // f >= 2^63 > MaxInt64
+		return -1
 	}
 	if f < minInt64AsFloat {
-		return 1 // f < -2^63 = MinInt64
+		return 1
 	}
 
-	// Safe to convert f to int64 and compare exactly
 	fi := int64(f)
 	return Int64Compare(i, fi)
 }
 
-// CompareUint64Float64 compares a uint64 with a float64 exactly, without precision loss.
-// This preserves transitivity for values > 2^53 by converting the float to uint64
-// (not vice versa), since float64 can only represent integers exactly up to 2^53.
-//
-// Returns -1 if u < f, 0 if u == f, 1 if u > f.
-// Special values are ordered: -Inf < finite < +Inf < NaN (u < NaN for any unsigned u).
+// CompareUint64Float64 compares u with f exactly, as [CompareInt64Float64] compares an int64.
 func CompareUint64Float64(u uint64, f float64) int {
-	// Handle special float values per our ordering
 	switch classifyFloat64(f) {
 	case floatClassNegInf:
-		return 1 // u > -Inf (u >= 0)
+		return 1
 	case floatClassPosInf:
-		return -1 // u < +Inf
+		return -1
 	case floatClassNaN:
-		return -1 // u < NaN
+		return -1
 	}
 
-	// f is finite
-
-	// If f is negative, u is greater (u >= 0)
 	if f < 0 {
 		return 1
 	}
 
-	// f >= 0
-
-	// Check if f has a fractional part
 	trunc, frac := math.Modf(f)
 
-	// 2^64 as float64 (exactly representable)
+	// 2^64, which a float64 holds exactly.
 	const maxUint64AsFloat = float64(1<<63) * 2
 
 	if frac != 0 {
-		// f is not a whole number - compare u with floor(f)
 		if trunc >= maxUint64AsFloat {
-			return -1 // floor(f) >= 2^64 > any uint64
+			return -1
 		}
 
 		fu := uint64(trunc)
@@ -737,16 +640,13 @@ func CompareUint64Float64(u uint64, f float64) int {
 		if u > fu {
 			return 1
 		}
-		// u == floor(f), and frac > 0 (since f >= 0), so u < f
 		return -1
 	}
 
-	// f is a non-negative whole number
 	if f >= maxUint64AsFloat {
-		return -1 // f >= 2^64 > any uint64
+		return -1
 	}
 
-	// Safe to convert f to uint64 and compare exactly
 	fu := uint64(f)
 	return Uint64Compare(u, fu)
 }

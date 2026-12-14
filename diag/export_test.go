@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// AllCodes returns every registered code, sorted by its identifier.
+// AllCodes returns every registered code, sorted.
 func AllCodes() []Code {
 	mu.Lock()
 	defer mu.Unlock()

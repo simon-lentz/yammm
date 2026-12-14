@@ -350,9 +350,9 @@ func TestExtractCodeBlocks_EdgeCases(t *testing.T) {
 		},
 		{
 			name: "mixed valid invalid empty",
-			input: "```yammm\n```\n\n" + // empty — excluded
-				"```yammm\nschema \"valid\"\n```\n\n" + // valid
-				"```yammm\nschema \"unclosed\"\n", // unclosed
+			input: "```yammm\n```\n\n" +
+				"```yammm\nschema \"valid\"\n```\n\n" +
+				"```yammm\nschema \"unclosed\"\n",
 			wantCount: 1,
 		},
 	}
@@ -369,17 +369,6 @@ func TestExtractCodeBlocks_EdgeCases(t *testing.T) {
 func TestExtractCodeBlocks_PositionAccuracy(t *testing.T) {
 	t.Parallel()
 
-	// Lines (0-based):
-	// 0: "# Heading"
-	// 1: ""
-	// 2: "```yammm"
-	// 3: "schema \"test\""
-	// 4: ""
-	// 5: "type Foo {"
-	// 6: "    id String primary"
-	// 7: "}"
-	// 8: "```"
-	// 9: ""
 	input := "# Heading\n\n```yammm\nschema \"test\"\n\ntype Foo {\n    id String primary\n}\n```\n"
 
 	blocks := markdown.ExtractCodeBlocks(input)
@@ -391,8 +380,6 @@ func TestExtractCodeBlocks_PositionAccuracy(t *testing.T) {
 	assert.Equal(t, "schema \"test\"\n\ntype Foo {\n    id String primary\n}", block.Content)
 }
 
-// A block's identity is synthetic, under SyntheticRoot and minted from its key,
-// and one index gives one identity.
 func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
 	t.Parallel()
 	seen := map[location.SourceID]int{}
@@ -460,7 +447,6 @@ func TestExtractCodeBlocks_Fixtures(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(fixtureDir, tt.file))
 			require.NoError(t, err)
 
-			// Normalize line endings like the workspace does.
 			content := docstate.NormalizeLineEndings(string(data))
 			blocks := markdown.ExtractCodeBlocks(content)
 			assert.Len(t, blocks, tt.wantCount)
@@ -501,7 +487,6 @@ func TestExtractCodeBlocks_FixtureMultiple_Details(t *testing.T) {
 	assert.Equal(t, byte('~'), blocks[1].FenceChar)
 	assert.Contains(t, blocks[1].Content, "schema \"block_two\"")
 
-	// Second block starts after first block ends.
 	assert.Greater(t, blocks[1].StartLine, blocks[0].EndLine)
 }
 
@@ -518,7 +503,7 @@ func TestExtractCodeBlocks_FixtureNested_Details(t *testing.T) {
 	block := blocks[0]
 	assert.Equal(t, byte('`'), block.FenceChar)
 	assert.Contains(t, block.Content, "schema \"nested\"")
-	// Shorter backtick and tilde lines should be content, not closers.
+	// A shorter or other fence is content.
 	assert.Contains(t, block.Content, "```")
 	assert.Contains(t, block.Content, "~~~")
 }
@@ -569,7 +554,7 @@ func TestHasSchemaDeclaration(t *testing.T) {
 		{
 			name:    "commented schema (conservative match)",
 			content: "// schema \"test\"",
-			want:    false, // Comments don't start with "schema " after trim
+			want:    false,
 		},
 		{
 			name:    "empty content",
@@ -584,7 +569,7 @@ func TestHasSchemaDeclaration(t *testing.T) {
 		{
 			name:    "schema in field name does not match",
 			content: "type Foo {\n    schema_name String required\n}",
-			want:    false, // "schema_name" doesn't match "schema " or "schema\t"
+			want:    false,
 		},
 		{
 			name:    "schema at middle of file",

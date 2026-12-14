@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// AtPosition returns the definition location for the symbol at the given position.
-// The char parameter counts UTF-16 code units.
-// Returns nil when no definition is found or when snapshot is nil (pre-first-analysis).
+// AtPosition returns the definition location for the symbol at the given position, or nil when there is none
+// or snapshot is nil. char counts UTF-16 code units.
 func AtPosition(
 	snapshot *analysis.Snapshot,
 	doc *docstate.Snapshot,

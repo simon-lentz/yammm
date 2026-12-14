@@ -20,8 +20,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// analyzeOpen analyzes src as the one open document at a path in a fresh
-// directory, and returns the snapshot and that document's URI.
+// analyzeOpen analyzes src as the one open document at a path in a fresh directory, and returns the snapshot
+// and that document's URI.
 func analyzeOpen(t *testing.T, src string) (*analysis.Snapshot, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.yammm")
@@ -47,8 +47,6 @@ func TestResolveSymbol_LocalType(t *testing.T) {
 	require.NotNil(t, loc)
 	assert.Equal(t, uri, loc.URI, "a location in the open document carries the URI the client sent")
 
-	// The selection span comes from the parser. Verify that LSP range is
-	// 0-indexed and matches the name span position.
 	assert.Equal(t, lsputil.ToUInteger(sym.Selection.Start.Line-1), loc.Range.Start.Line)
 }
 
@@ -57,13 +55,11 @@ func TestResolveReference_NotFound(t *testing.T) {
 
 	sourceID := sourcetest.ID("test://schema.yammm")
 
-	// Create empty snapshot - ResolveTypeReference will return nil
 	snapshot := &analysis.Snapshot{
 		Root:            "/test",
 		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{},
 	}
 
-	// Reference to a non-existent type
 	ref := &symbols.ReferenceSymbol{
 		TargetName: "NonExistent",
 		Qualifier:  "",
@@ -84,12 +80,10 @@ func TestSymbolToLocation(t *testing.T) {
 	require.NotNil(t, loc)
 	assert.Equal(t, uri, loc.URI)
 
-	// Should use selection span converted to 0-indexed LSP coordinates.
 	assert.Equal(t, lsputil.ToUInteger(sym.Selection.Start.Line-1), loc.Range.Start.Line)
 }
 
-// A symbol in a source with neither an open document nor a file has no
-// location: an identity's text is never written as a URI.
+// An identity's text is never written as a URI.
 func TestSymbolToLocation_ASourceWithNoURIHasNoLocation(t *testing.T) {
 	t.Parallel()
 
@@ -121,16 +115,14 @@ func TestSymbolToLocation_ZeroRange(t *testing.T) {
 		Name:     "NoRange",
 		Kind:     symbols.SymbolType,
 		SourceID: sourceID,
-		Range:    location.Span{}, // zero span
+		Range:    location.Span{},
 	}
 
 	loc := definition.SymbolToLocation(nil, sym)
 	assert.Nil(t, loc, "expected nil location for symbol with zero range")
 }
 
-// An import alias resolves to the imported schema, closed or open: the URI of
-// the host path its file was read from, or the URI of the open document that
-// holds it.
+// The URI is written from the host path of the import's file, or is that of the open document that holds it.
 func TestResolveSymbol_AnImportGoesToTheImportedSchema(t *testing.T) {
 	t.Parallel()
 	for _, openDep := range []bool{false, true} {

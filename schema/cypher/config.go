@@ -7,41 +7,36 @@ import (
 	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
-// Config is the storage mapping from a schema to a Neo4j graph. Its zero value
-// is the default. Pass one value to the DDL, the diff and the write path.
+// Config is the storage mapping from a schema to a Neo4j graph. Its zero value is the default. Pass one value
+// to the DDL, the diff and the write path.
 type Config struct {
-	// LabelPrefix is prepended to every label. Default: "" (no prefix).
+	// LabelPrefix is prepended to every label.
 	LabelPrefix string
 
-	// LabelSeparator joins the schema name and the type name in a label. ""
-	// means "__", which gives labels like "book_catalog__Publisher".
+	// LabelSeparator joins the schema name and the type name in a label. "" means "__", which gives labels
+	// like "book_catalog__Publisher".
 	LabelSeparator string
 
-	// Edition is the target Neo4j edition. Default: Enterprise.
 	Edition Edition
 
-	// NodeKeys emits one NODE KEY in place of UNIQUE and NOT NULL for the
-	// primary key of a type that is not a part, on Enterprise. Default: false.
+	// NodeKeys emits one NODE KEY in place of UNIQUE and NOT NULL for the primary key of a type that is not a
+	// part, on Enterprise.
 	NodeKeys bool
 
-	// TypeConstraints decides which properties get a property type constraint.
-	// Default: AllProperties.
 	TypeConstraints TypeConstraints
 }
 
-// Edition represents a Neo4j deployment edition.
+// Edition is a Neo4j edition. The zero value is [Enterprise].
 type Edition uint8
 
 const (
 	// Enterprise supports all constraint types.
 	Enterprise Edition = iota
 	// Community supports UNIQUE constraints only.
-	// EXISTS (NOT NULL), KEY, and PROPERTY_TYPE constraints are Enterprise-only.
 	Community
 )
 
-// String returns "enterprise" or "community", and Edition(n) for any other
-// value.
+// String returns "enterprise" or "community", and Edition(n) for any other value.
 func (e Edition) String() string {
 	switch e {
 	case Enterprise:
@@ -53,14 +48,12 @@ func (e Edition) String() string {
 	}
 }
 
-// TypeConstraints decides which properties, node and edge alike, get a property
-// type constraint, REQUIRE n.`prop` IS :: T or REQUIRE r.`p` IS :: T. The
-// package doc's Property Type Constraints section states what each value emits.
+// TypeConstraints decides which properties, node and edge alike, get a property type constraint. The zero
+// value is [AllProperties].
 type TypeConstraints uint8
 
 const (
-	// AllProperties gives every scalar, List and Vector property a type
-	// constraint.
+	// AllProperties gives every scalar, List and Vector property a type constraint.
 	AllProperties TypeConstraints = iota
 	// RequiredProperties gives a type constraint to required properties alone.
 	RequiredProperties
@@ -68,8 +61,7 @@ const (
 	NoProperties
 )
 
-// String returns "all", "required" or "none", and TypeConstraints(n) for any
-// other value.
+// String returns "all", "required" or "none", and TypeConstraints(n) for any other value.
 func (t TypeConstraints) String() string {
 	switch t {
 	case AllProperties:
@@ -89,8 +81,7 @@ func init() {
 	}
 }
 
-// check returns an error naming call and the first field that holds no constant
-// of its type, or nil.
+// check returns an error naming call and the first field that holds no constant of its type, or nil.
 func (c Config) check(call string) error {
 	if c.Edition > Community {
 		return fmt.Errorf("%s: Config.Edition is %v: want Enterprise or Community", call, c.Edition)
@@ -101,18 +92,14 @@ func (c Config) check(call string) error {
 	return nil
 }
 
-// labels returns the label composition c configures.
 func (c Config) labels() mapping.Labels {
 	return mapping.Labels{Prefix: c.LabelPrefix, Separator: c.LabelSeparator}
 }
 
-// community reports whether c targets a Community server.
 func (c Config) community() bool {
 	return c.Edition == Community
 }
 
-// typeConstraintsFor reports whether a property whose requiredness is required
-// gets a type constraint under c.
 func (c Config) typeConstraintsFor(required bool) bool {
 	switch c.TypeConstraints {
 	case AllProperties:
@@ -124,14 +111,10 @@ func (c Config) typeConstraintsFor(required bool) bool {
 	}
 }
 
-// Option configures one call of this package, where a [Config] is the setting
-// every call shares. Only [Config.Constraints] takes an Option: a method that
-// can draw no issue below failure severity takes none.
+// Option configures one call of this package. Only [Config.Constraints] takes one.
 type Option func(*callConfig)
 
 type callConfig struct {
-	// warnings receives each issue below failure severity a call draws; nil
-	// discards them.
 	warnings func(diag.Issue)
 }
 
@@ -143,13 +126,11 @@ func newCallConfig(opts []Option) callConfig {
 	return cfg
 }
 
-// WithWarnings sets fn to receive every issue below failure severity that
-// [Config.Constraints] draws: [W_NEO4J_NODE_KEY_UNSUPPORTED],
-// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED] and
-// [W_NEO4J_EDITION_CONSTRAINT_OMITTED]. fn is called as each is found, in that
-// order, on the goroutine that made the call and before it returns; no such
-// issue is ever in the call's error. Without the option, and with a nil fn,
-// such issues are discarded.
+// WithWarnings sets fn to receive every issue below failure severity that [Config.Constraints] draws:
+// [W_NEO4J_NODE_KEY_UNSUPPORTED], [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED] and
+// [W_NEO4J_EDITION_CONSTRAINT_OMITTED]. fn is called as each is found, in that order, on the goroutine that
+// made the call and before it returns. No such issue is ever in the call's error. Without the option, and
+// with a nil fn, such issues are discarded.
 func WithWarnings(fn func(diag.Issue)) Option {
 	return func(c *callConfig) {
 		c.warnings = fn

@@ -9,9 +9,7 @@ package sourcetest
 
 import "github.com/simon-lentz/yammm/location"
 
-// ID returns the synthetic identity named name, and panics where
-// [location.NewSourceID] refuses the name. It is for a test's own fixed names,
-// which a refusal would mean the test itself is wrong.
+// ID returns the synthetic identity named name, and panics where [location.NewSourceID] refuses the name.
 func ID(name string) location.SourceID {
 	id, err := location.NewSourceID(name)
 	if err != nil {

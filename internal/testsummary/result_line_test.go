@@ -12,10 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// hangEvents are the events of a test binary that timed out after test, a
-// parallel test, finished with result. before are the output events go test
-// wrote for test just before its result line, and resultLine is that line as
-// go test wrote it.
+// hangEvents are the events of a test binary that timed out after test, a parallel test, finished with
+// result. before are test's output events, and resultLine its result line as go test wrote it.
 func hangEvents(t *testing.T, test, result, resultLine string, before ...string) []string {
 	t.Helper()
 	lines := []string{
@@ -42,8 +40,8 @@ func hangEvents(t *testing.T, test, result, resultLine string, before ...string)
 
 const hangTrace = "panic: test timed out after 3s\n\trunning tests:\n\t\tTestSlow (3s)\ngoroutine 9 [running]:\n"
 
-// Without -v, go test -json writes a write that ended without a newline as an
-// event of its own, and the result line that follows starts the next event.
+// Without -v, go test -json makes a write that ended without a newline an event of its own, and the result
+// line starts the next.
 func TestRun_PrintsTheTraceAfterAResultLineThatFollowsAnOpenLine(t *testing.T) {
 	lines := hangEvents(t, "TestQuick", "pass", "--- PASS: TestQuick (0.30s)\n", "unterminated")
 	code, stdout, _ := runSummary(t, lines, "a")
@@ -66,8 +64,7 @@ func TestRun_KeepsASkipsReasonApartFromATraceAfterAnOpenLine(t *testing.T) {
 	assertContains(t, "stdout", stdout, "test: 1 test(s) skipped:\n  a TestSkipper: x_test.go:3: no input on this host cleanup-partial\n")
 }
 
-// Under go test -json -v a subtest's result line follows four spaces for each
-// level it is nested.
+// Under -v a subtest's result line follows four spaces for each level it is nested.
 func TestRun_PrintsTheTraceAfterAnIndentedResultLine(t *testing.T) {
 	lines := hangEvents(t, "TestQuick/sub", "pass", "    --- PASS: TestQuick/sub (0.20s)\n")
 	code, stdout, _ := runSummary(t, lines, "a")
@@ -77,8 +74,7 @@ func TestRun_PrintsTheTraceAfterAnIndentedResultLine(t *testing.T) {
 	assertContains(t, "stdout", stdout, hangTrace)
 }
 
-// A result line is matched where an event starts. Without -v, the same text
-// after other text in one event is a line the test printed.
+// Without -v, the same text after other text in one event is a line the test printed.
 func TestRun_ReadsNoResultLineInsideAnEvent(t *testing.T) {
 	lines := []string{
 		ev(t, "run", "a", "TestA", ""),
@@ -113,8 +109,7 @@ func TestRun_PrintsAnUnfinishedTestsOutputOnce(t *testing.T) {
 	}
 }
 
-// A subtest that skips through raceskip.Skip is recorded and required by its
-// own name: its parent passing says nothing about it.
+// The parent's pass says nothing about the subtest.
 func TestRun_RecordsAndRequiresARaceSkippedSubtestByItsOwnName(t *testing.T) {
 	subtest := func(result, output string) []string {
 		return []string{
@@ -149,7 +144,7 @@ func TestRun_RecordsAndRequiresARaceSkippedSubtestByItsOwnName(t *testing.T) {
 	}
 }
 
-// A test that skips through raceskip.Skip twice, as under -count=2, is one line.
+// Under -count=2 a test skips twice.
 func TestRun_WritesARaceSkippedTestOnce(t *testing.T) {
 	var lines []string
 	for range 2 {
@@ -182,8 +177,8 @@ func TestRun_RequiresEachNamedTest(t *testing.T) {
 	}
 }
 
-// realRun returns the events of go test -json over a module of one package
-// holding source, run with flags, which must fail.
+// realRun returns the events of go test -json over a module of one package holding source, run with flags,
+// which must fail.
 func realRun(t *testing.T, source string, flags ...string) []byte {
 	t.Helper()
 	dir := t.TempDir()
@@ -203,8 +198,8 @@ func realRun(t *testing.T, source string, flags ...string) []byte {
 	return events
 }
 
-// Each row is a real binary that times out after a parallel test finished, so
-// the trace is given to the finished test.
+// Each row is a real binary that times out after a parallel test finished, so the trace is given to the
+// finished test.
 func TestRun_PrintsARealTimeoutsTraceAfterEachFormOfResultLine(t *testing.T) {
 	t.Parallel()
 	const head = "package hang\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\t\"time\"\n)\n\nvar _ = fmt.Sprint\n\n"
@@ -259,8 +254,7 @@ func TestRun_PrintsARealTimeoutsTraceAfterEachFormOfResultLine(t *testing.T) {
 	}
 }
 
-// go test -json cuts a long line into several events, and a skip's reason is
-// its lines, not its events.
+// go test -json cuts a long line into several events, and a skip's reason is its lines.
 func TestRun_JoinsASkipsReasonCutAcrossEvents(t *testing.T) {
 	long := "    x_test.go:3: " + strings.Repeat("y", 1100) + " end\n"
 	lines := []string{

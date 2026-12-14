@@ -50,7 +50,7 @@ func TestKey_At_PanicsOutOfRange(t *testing.T) {
 		}
 	}()
 
-	_ = k.At(5) // Should panic
+	_ = k.At(5)
 }
 
 func TestKey_String_CanonicalFormat(t *testing.T) {
@@ -120,7 +120,6 @@ func TestKey_String_CanonicalFormat(t *testing.T) {
 func TestKey_String_Precomputed(t *testing.T) {
 	k := WrapKey([]any{"us", 12345})
 
-	// String is precomputed at construction time; multiple calls return same value
 	first := k.String()
 	second := k.String()
 
@@ -133,30 +132,21 @@ func TestKey_String_Precomputed(t *testing.T) {
 }
 
 func TestKey_String_ZeroAndEmptyKey(t *testing.T) {
-	// All zero/empty key forms report "[]". This is where String and
-	// graph.FormatKey(key.Clone()...) diverge rather than agree: Clone returns
-	// nil for a nil-constructed key, and FormatKey renders a spread nil slice as
-	// "null". The divergence is documented on Key.String.
-
-	// Zero key via WrapKey(nil)
 	zeroKey := WrapKey(nil)
 	if zeroKey.String() != "[]" {
 		t.Errorf("expected WrapKey(nil).String() to be \"[]\", got %q", zeroKey.String())
 	}
 
-	// Literal zero Key{}
 	var literalZero Key
 	if literalZero.String() != "[]" {
 		t.Errorf("expected literal Key{}.String() to be \"[]\", got %q", literalZero.String())
 	}
 
-	// Empty key (empty slice input)
 	emptyKey := WrapKey([]any{})
 	if emptyKey.String() != "[]" {
 		t.Errorf("expected WrapKey([]any{}).String() to be \"[]\", got %q", emptyKey.String())
 	}
 
-	// All should have Len() == 0
 	if zeroKey.Len() != 0 {
 		t.Errorf("expected WrapKey(nil).Len() to be 0, got %d", zeroKey.Len())
 	}
@@ -259,7 +249,6 @@ func TestKey_Clone(t *testing.T) {
 		t.Errorf("expected second component 12345, got %v", cloned[1])
 	}
 
-	// Verify clone is independent
 	cloned[0] = "eu"
 
 	first := k.At(0)
@@ -309,14 +298,12 @@ func TestKey_IteratorRepeatability(t *testing.T) {
 
 	k := WrapKey(input)
 
-	// First iteration
 	var first []string
 	for v := range k.Values() {
 		s, _ := v.AsString()
 		first = append(first, s)
 	}
 
-	// Second iteration
 	var second []string
 	for v := range k.Values() {
 		s, _ := v.AsString()
@@ -329,7 +316,6 @@ func TestKey_IteratorRepeatability(t *testing.T) {
 }
 
 func TestKey_NestedValues(t *testing.T) {
-	// Keys typically don't have nested values, but the type should handle it
 	input := []any{
 		map[string]any{"nested": "value"},
 	}
@@ -350,7 +336,6 @@ func TestKey_NestedValues(t *testing.T) {
 }
 
 func TestKey_String_WithNestedStructures(t *testing.T) {
-	// Test Key.String() with nested maps and slices, which it renders through cloneValue
 	tests := []struct {
 		name     string
 		input    []any
@@ -385,7 +370,6 @@ func TestKey_String_WithNestedStructures(t *testing.T) {
 }
 
 func TestKey_Iter_ZeroValue(t *testing.T) {
-	// Iterating over a zero-value Key{} must not panic.
 	var k Key
 
 	count := 0
@@ -399,7 +383,6 @@ func TestKey_Iter_ZeroValue(t *testing.T) {
 }
 
 func TestKey_WrapKey_PanicsOnNaNInf(t *testing.T) {
-	// Tests that NaN and Inf values cause panics since they cannot be JSON-marshaled.
 	tests := []struct {
 		name  string
 		input []any
@@ -450,9 +433,6 @@ func TestKey_WrapKey_PanicsOnNaNInf(t *testing.T) {
 }
 
 func TestKey_WrapKey_PanicsOnNonStringKeyedMap(t *testing.T) {
-	// Tests that maps with non-string/non-int keys cause panics since they cannot be JSON-marshaled.
-	// Note: map[int]string works because json.Marshal converts int keys to strings.
-	// But map[struct{}]string fails because struct keys cannot be converted.
 	type customKey struct{ x int }
 
 	defer func() {
@@ -471,19 +451,12 @@ func TestKey_WrapKey_PanicsOnNonStringKeyedMap(t *testing.T) {
 		}
 	}()
 
-	// Map with struct keys cannot be JSON-marshaled
 	_ = WrapKey([]any{map[customKey]string{{1}: "one", {2}: "two"}})
 }
 
 func TestKey_String_MatchesJSONMarshal(t *testing.T) {
-	// Key.String's stated invariant is Key.String() == graph.FormatKey(Clone()...),
-	// and FormatKey is json.Marshal over the components, so the oracle here is
-	// json.Marshal(key.Clone()).
-	//
-	// Note: for nil input Clone() returns nil and json.Marshal(nil) is "null",
-	// which is what graph.FormatKey renders for it too. String reports "[]"
-	// instead; TestKey_String_ZeroAndEmptyKey pins that side. Here we test
-	// non-nil inputs only.
+	// graph.FormatKey is json.Marshal over the components, so json.Marshal(key.Clone()) is the oracle. A nil
+	// key differs: TestKey_String_ZeroAndEmptyKey holds it.
 	tests := [][]any{
 		{"us", 12345},
 		{"id123"},
@@ -515,9 +488,7 @@ func TestKey_String_MatchesJSONMarshal(t *testing.T) {
 	}
 }
 
-// A key component renders through json.Marshal, which hands a time.Time to
-// time.Time.MarshalJSON. The two representations of one instant therefore agree
-// only where the string is already in Go's canonical spelling: a zero offset
+// A time.Time agrees with its string form only where the string has Go's canonical spelling: a zero offset
 // renders "Z", and fractional seconds drop their trailing zeros.
 func TestKey_String_TimeAgreesWithItsStringFormOnlyWhenCanonical(t *testing.T) {
 	tests := []struct {
@@ -547,8 +518,6 @@ func TestKey_String_TimeAgreesWithItsStringFormOnlyWhenCanonical(t *testing.T) {
 	}
 }
 
-// The rendering a time.Time component takes is exactly RFC3339Nano, which is
-// what makes it predictable rather than merely observed.
 func TestKey_String_TimeRendersAsRFC3339Nano(t *testing.T) {
 	ts := time.Date(2020, 1, 2, 3, 4, 5, 500000000, time.UTC)
 	got := WrapKey([]any{ts}).String()

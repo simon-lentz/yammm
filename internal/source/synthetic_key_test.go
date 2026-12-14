@@ -8,10 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestNormalizeSyntheticKey holds the key rule to one answer on every host: a
-// backslash is refused where one host would read it as a separator and
-// another as part of a name, and a key that only cleaning or NFC makes look
-// absolute is refused, so every key the rule returns is a fixed point.
 func TestNormalizeSyntheticKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -83,8 +79,7 @@ func TestNormalizeSyntheticKey(t *testing.T) {
 // absoluteStartText is how the refusal of an absolute-looking name ends.
 const absoluteStartText = "; it starts as a file-backed source's path does: with a slash, two backslashes, or a drive letter, a colon and a separator"
 
-// A source key is wrapped by the key rule, where a scheme is no remedy: a
-// relative key holding one is joined under the root, and an absolute one is
+// A scheme is no remedy here: a relative key holding one is joined under the root, and an absolute one is
 // still refused.
 func TestNormalizeSyntheticKey_TheAbsoluteRefusalGivesNoSchemeAdvice(t *testing.T) {
 	t.Parallel()
@@ -100,8 +95,6 @@ func TestNormalizeSyntheticKey_TheAbsoluteRefusalGivesNoSchemeAdvice(t *testing.
 	}
 }
 
-// A key is held to the same rule, with its ASCII space kept, and the refusal
-// names the key and the character.
 func TestNormalizeSyntheticKey_RefusesACharacterThatDoesNotPrint(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"a\x00b.yammm", "a\nb.yammm", "a\tb.yammm", "a\x7fb.yammm", "a\u202eb.yammm", "a\u2066b.yammm", "a\u200db.yammm", "a\ufeffb.yammm", "a\ue000b.yammm", "a\ufffeb.yammm"} {
@@ -121,9 +114,7 @@ func TestNormalizeSyntheticKey_RefusesACharacterThatDoesNotPrint(t *testing.T) {
 	}
 }
 
-// KeyLeavesRoot judges a key in the form the key rule reads it, cleaned and in
-// NFC, so a key that only cleaning or NFC makes absolute leaves the root, and an
-// absolute key leaves it whatever else it holds.
+// A key that only cleaning or NFC makes absolute leaves the root too.
 func TestKeyLeavesRoot_JudgesTheNormalizedKey(t *testing.T) {
 	t.Parallel()
 	for key, want := range map[string]bool{

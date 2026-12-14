@@ -22,9 +22,7 @@ part type Wheel {
 }
 `
 
-// TestValidateOne_InlineComposition_OneCardinalityRefused pins the instance
-// layer's own enforcement: a composition always arrives as an array, so
-// nothing about the shape settles multiplicity and the validator has to.
+// A composition always arrives as an array, so its shape does not settle multiplicity.
 func TestValidateOne_InlineComposition_OneCardinalityRefused(t *testing.T) {
 	ctx := t.Context()
 	s, err := schema.LoadString(ctx, toOneCompositionSchema, "test://to_one_composition.yammm")

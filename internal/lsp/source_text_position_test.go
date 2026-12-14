@@ -12,16 +12,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// A position is a line and a count of code units from that line's start in
-// the text the client holds (LSP 3.17, "Position"), in UTF-16 units. For an
-// open document that text is what didOpen sent. For a file the server read from disk it is the text an editor
-// shows when it opens the file, and an editor decodes a leading byte order
-// mark away, so the mark is no character of line 1.
-//
-// Line 1 of every dependency below holds a two-byte rune and a rune outside
-// the Basic Multilingual Plane before the region names the table asks for, so
-// a count of runes, of UTF-16 units and of bytes each give another answer
-// there; the schema name stands before both runes.
+// A position counts UTF-16 units in the text the client holds, which for a file on disk has no leading byte
+// order mark. Line 1 of every dependency holds a two-byte and a four-byte rune before its region names, so
+// each unit counts differently there.
 const (
 	byteOrderMark = "\xef\xbb\xbf"
 
@@ -33,8 +26,6 @@ const (
 		"\n" +
 		"type M extends d.City {\n\ty String\n}\n"
 
-	// Line 0: schema "dep" /* é😀 */ type Region {
-	// Line 3: type City {
 	positionSoundDep = "schema \"dep\" /* é\U0001F600 */ type Region {\n" +
 		"\tid String primary\n" +
 		"}\n" +
@@ -42,8 +33,6 @@ const (
 		"\tid String primary\n" +
 		"}\n"
 
-	// Line 0: schema "dep" /* é😀 */ type Region { id Missing primary }
-	// Line 1: /* 😀 */ type City { id Absent primary }
 	positionFaultyDep = "schema \"dep\" /* é\U0001F600 */ type Region { id Missing primary }\n" +
 		"/* \U0001F600 */ type City { id Absent primary }\n"
 )
@@ -62,9 +51,8 @@ func spanOf(r protocol.Range) span {
 	return span{r.Start.Line, r.Start.Character, r.End.Character}
 }
 
-// positionAnswers holds the answers for a client whose text of the dependency
-// starts at its first character. A client whose text starts with a mark
-// counts the mark too, on line 0 alone: one UTF-16 unit, three bytes.
+// positionAnswers holds the answers for a client whose text starts at its first character. A client whose
+// text starts with a mark counts it too, on line 0 alone.
 type positionAnswers struct {
 	markWidth uint32
 
@@ -76,7 +64,7 @@ type positionAnswers struct {
 	cityFault   span // `Absent`, line 1, after one wide rune
 }
 
-// answers holds the UTF-16 answers: é is one unit and 😀 is two.
+// é is one UTF-16 unit and 😀 is two.
 var answers = positionAnswers{
 	markWidth:   1,
 	schemaName:  span{0, 0, 12},
@@ -102,8 +90,8 @@ func symbolNamed(symbols []protocol.DocumentSymbol, name string) (protocol.Docum
 type sourceCase struct {
 	name       string
 	diskMarked bool
-	// open is whether the client opened the dependency, and sentMarked
-	// whether the text it sent starts with the mark.
+	// open is whether the client opened the dependency, and sentMarked whether the text it sent starts with
+	// the mark.
 	open, sentMarked bool
 }
 
@@ -115,8 +103,8 @@ var sourceCases = []sourceCase{
 	{name: "a marked file, open in a client that sends the mark as text", diskMarked: true, open: true, sentMarked: true},
 }
 
-// startPositionServer writes entry and dep, opens dep as c says, then opens
-// entry, so entry's analysis reads the dependency from where the case puts it.
+// startPositionServer writes entry and dep, opens dep as c says, and then opens entry, whose analysis reads
+// dep.
 func startPositionServer(t *testing.T, c sourceCase, dep string) (h *testutil.Harness, entryPath, depPath string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -156,9 +144,7 @@ func startPositionServer(t *testing.T, c sourceCase, dep string) (h *testutil.Ha
 	return h, entryPath, depPath
 }
 
-// expectSettled polls read until it returns want or analysisTimeout passes, and
-// reports the last answer when it is another, so a failure prints what the
-// server said.
+// expectSettled polls read until it returns want, and reports the last answer when analysisTimeout passes.
 func expectSettled(t *testing.T, h *testutil.Harness, what string, want span, read func() string) {
 	t.Helper()
 	deadline := time.Now().Add(analysisTimeout)
@@ -225,8 +211,7 @@ func TestPositions_CountTheTextTheClientHolds(t *testing.T) {
 				return "no Region symbol"
 			})
 
-			// The client asks at its own position of Region's second
-			// letter, and the hover's range is Region in its own text.
+			// The cursor is on Region's second letter, in the client's own text.
 			expectSettled(t, h, "a hover on Region in the open dependency", region, func() string {
 				hover, err := h.Hover(depPath, int(region.line), int(region.start)+1)
 				if err != nil || hover == nil || hover.Range == nil {

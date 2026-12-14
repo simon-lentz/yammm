@@ -11,10 +11,8 @@ import (
 // darwinPathMax is PATH_MAX, the size realpath(3) writes into.
 const darwinPathMax = 1024
 
-// spellOnDisk returns the existing path p as the filesystem spells it, through
-// realpath(3), which reads names from the directories a lookup passes through
-// and opens nothing. The package documentation states why fcntl(F_GETPATH) is
-// not used.
+// spellOnDisk returns the existing path p as realpath(3) spells it, which opens nothing. fcntl(F_GETPATH)
+// answers from a cached name that a lookup of another hard link of the file rewrites.
 func spellOnDisk(p string) (string, error) {
 	in, err := syscall.BytePtrFromString(p)
 	if err != nil {
@@ -34,15 +32,13 @@ func spellOnDisk(p string) (string, error) {
 	return string(buf[:end]), nil
 }
 
-// syscallPtr is the runtime's libSystem call for a function that
-// reports failure by returning NULL, reached as golang.org/x/sys/unix reaches
-// it: a libc call keeps to the ABI Apple supports, where a raw trap does not.
+// syscallPtr calls a libSystem function that reports failure by returning NULL, reached as
+// golang.org/x/sys/unix reaches it. A libc call keeps to the ABI Apple supports, where a raw trap does not.
 //
 //go:linkname syscallPtr syscall.syscallPtr
 func syscallPtr(fn, a1, a2, a3 uintptr) (r1, r2 uintptr, err syscall.Errno)
 
-// libcRealpathTrampolineAddr is the address of the assembly trampoline that
-// jumps to libSystem's realpath.
+// libcRealpathTrampolineAddr is the address of the assembly trampoline that jumps to libSystem's realpath.
 var libcRealpathTrampolineAddr uintptr
 
 //go:cgo_import_dynamic libc_realpath realpath "/usr/lib/libSystem.B.dylib"

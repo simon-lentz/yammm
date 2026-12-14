@@ -18,17 +18,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The variants perturb a corpus input in the ways the formatter has been
-// measured to mishandle: operators written without spaces, a trailing comment
-// carrying brackets and a quote, a blank line inside a block comment, and a
-// trailing comment that ends in a brace.
+// The variants perturb a corpus input in ways a formatter that reads text rather than tokens mishandles.
 var (
 	variantTightOps   = regexp.MustCompile(`[ \t]*(&&|\|\|)[ \t]*`)
 	variantLineEnd    = regexp.MustCompile(`(?m)([^\n])$`)
 	variantBlockStart = regexp.MustCompile(`/\*`)
 )
 
-// variantsOf returns src and its perturbations, named.
 func variantsOf(src string) map[string]string {
 	return map[string]string{
 		"original":             src,
@@ -39,14 +35,11 @@ func variantsOf(src string) map[string]string {
 	}
 }
 
-// parses reports whether src has no syntax error, which is the whole of what
-// Source requires of its input.
 func parses(src string) bool {
 	_, err := formatText(src)
 	return err == nil || !strings.HasPrefix(err.Error(), "parse failed")
 }
 
-// repositorySchemas returns the text of every schema [schemaPaths] names.
 func repositorySchemas(tb testing.TB) []string {
 	tb.Helper()
 	_, paths := schemaPaths(tb)
@@ -61,10 +54,9 @@ func repositorySchemas(tb testing.TB) []string {
 	return srcs
 }
 
-// schemaPaths returns the module root and every .yammm in the module outside
-// this package's own fixtures, walked from that root. A directory holding
-// another go.mod is another module, and dot directories and node_modules hold
-// no tracked schema, so the walk skips them.
+// schemaPaths returns the module root and every .yammm in the module outside this package's fixtures. A
+// directory holding another go.mod is another module, and dot directories and node_modules hold no tracked
+// schema, so the walk skips them.
 func schemaPaths(tb testing.TB) (root string, paths []string) {
 	tb.Helper()
 	pkgDir := packageDir(tb)
@@ -96,10 +88,8 @@ func schemaPaths(tb testing.TB) (root string, paths []string) {
 	return root, paths
 }
 
-// fakeModule writes a module under a temporary directory and
-// returns its resolved root: 100 schemas the walk reads, one in each tree it skips (a
-// nested module, a dot directory, node_modules and the package's own
-// testdata), and the package directory internal/format.
+// fakeModule writes a module and returns its resolved root: 100 schemas the walk reads, one in each tree it
+// skips, and the package directory internal/format.
 func fakeModule(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -122,8 +112,7 @@ func fakeModule(t *testing.T) string {
 	write(".scratch/d.yammm", "schema \"d\"\n")
 	write("node_modules/m.yammm", "schema \"m\"\n")
 	write("internal/format/testdata/own.yammm", "schema \"o\"\n")
-	// The walk reads the resolved path, and a temporary directory can lie below
-	// a link, as /var does on macOS.
+	// A temporary directory can lie below a link, as /var does on macOS.
 	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
@@ -131,10 +120,6 @@ func fakeModule(t *testing.T) string {
 	return resolved
 }
 
-// TestSchemaPaths_WalkOneModule pins the walk's skips: from the package
-// directory it reads the module's 100 schemas and none in a nested module, a
-// dot directory, node_modules or the package's own testdata.
-//
 // Not parallel: it changes the working directory.
 func TestSchemaPaths_WalkOneModule(t *testing.T) {
 	root := fakeModule(t)
@@ -150,9 +135,7 @@ func TestSchemaPaths_WalkOneModule(t *testing.T) {
 	}
 }
 
-// TestSchemaPaths_ReachTheModuleThroughALink pins the walk from a package
-// directory reached through a symbolic link, which is the working directory go
-// test gives a checkout opened by a link's path.
+// go test run in a checkout opened by a link's path gives this working directory.
 //
 // Not parallel: it changes the working directory.
 func TestSchemaPaths_ReachTheModuleThroughALink(t *testing.T) {
@@ -167,10 +150,7 @@ func TestSchemaPaths_ReachTheModuleThroughALink(t *testing.T) {
 	}
 }
 
-// TestSchemaPaths_HoldEveryTrackedSchema pins the seed walk's reach: every
-// .yammm git tracks and the work tree holds, outside this package's own
-// fixtures, is a path the walk returns. The walk may hold more, as a
-// checkout's untracked schemas.
+// The walk may hold more than git tracks, as a checkout's untracked schemas.
 func TestSchemaPaths_HoldEveryTrackedSchema(t *testing.T) {
 	t.Parallel()
 	root, paths := schemaPaths(t)
@@ -213,10 +193,8 @@ func TestSchemaPaths_HoldEveryTrackedSchema(t *testing.T) {
 	}
 }
 
-// packageDir returns the package directory with its symbolic links resolved.
-// filepath.WalkDir does not follow a link, and go test sets the working
-// directory to the logical path, which names one when the checkout is reached
-// through a link.
+// packageDir returns the package directory with its symbolic links resolved, since filepath.WalkDir does not
+// follow a link and go test sets the working directory to the logical path.
 func packageDir(tb testing.TB) string {
 	tb.Helper()
 	wd, err := os.Getwd()
@@ -230,9 +208,6 @@ func packageDir(tb testing.TB) string {
 	return dir
 }
 
-// moduleRoot returns the nearest directory at or above dir that holds a go.mod.
-// That go.mod is the package's own module's, so moving the package changes
-// nothing the walk reads.
 func moduleRoot(tb testing.TB, dir string) string {
 	tb.Helper()
 	for {
@@ -251,9 +226,8 @@ func moduleRoot(tb testing.TB, dir string) string {
 	}
 }
 
-// formatOutcome runs one input through the formatter and returns the first
-// property it fails, or empty: the output holds the input's tokens and
-// comments, is a fixed point, and obeys the documented layout.
+// formatOutcome formats src and returns the first property it fails, or empty: the output holds the input's
+// tokens and comments, is a fixed point, and obeys the documented layout.
 func formatOutcome(src string) string {
 	out, err := formatText(src)
 	if err != nil {
@@ -275,9 +249,7 @@ func formatOutcome(src string) string {
 	return ""
 }
 
-// TestSource_CorpusVariants runs every corpus input and its variants
-// through the formatter's three properties. A variant that no longer parses is
-// skipped: the formatter owes nothing to a source that has a syntax error.
+// A variant that no longer parses is skipped.
 func TestSource_CorpusVariants(t *testing.T) {
 	t.Parallel()
 
@@ -312,9 +284,7 @@ func TestSource_CorpusVariants(t *testing.T) {
 	}
 }
 
-// TestSource_FailsClosedOnEveryVariant asserts, over every corpus input
-// and variant, that Source returns output preserving the source or
-// refuses with ErrNotPreserved and returns nothing — whichever defects are live.
+// Source returns output that preserves the source, or refuses with ErrNotPreserved and returns nothing.
 func TestSource_FailsClosedOnEveryVariant(t *testing.T) {
 	t.Parallel()
 	// The variants are formatted on one goroutine, and the detector multiplies each pass.
@@ -352,11 +322,8 @@ func TestSource_FailsClosedOnEveryVariant(t *testing.T) {
 	t.Logf("%d outputs preserve their source; %d variants refused", checked, refused)
 }
 
-// FuzzSource is the formatter's property under fuzzing: for any input
-// that parses, formatting keeps its tokens and comments, is a fixed point,
-// and — when the input loads — keeps its structural hash. The seeds are the
-// repository's schemas; this package's fixtures, built to reproduce defects,
-// are the corpus test's.
+// FuzzSource holds the output of any input that parses to formatOutcome's properties and, when the input
+// loads, to its structural hash.
 func FuzzSource(f *testing.F) {
 	// The seeds are formatted on one goroutine, and the detector multiplies each pass.
 	raceskip.Skip(f)

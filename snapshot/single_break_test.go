@@ -15,10 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The reader's structural pass reports one break once. Each row edits a
-// document snapshot.Marshal wrote so that it breaks the facts the row names,
-// and Load and Verify must report exactly the row's issues, whatever the
-// revalidation mode. Info must too where the fact needs no schema.
+// Each row edits a document Marshal wrote so it breaks the facts the row names. Load and Verify report
+// exactly the row's issues in every revalidation mode, and Stat does where the fact needs no schema.
 
 const singleBreakSchema = `schema "sb"
 
@@ -65,7 +63,6 @@ part type Box {
 }
 `
 
-// The types table of the fixture document, by row.
 const (
 	sbTypes = `"types":[{"schema":"sb","name":"Box"},{"schema":"sb","name":"Company"},{"schema":"sb","name":"Line"},{"schema":"sb","name":"Order"},{"schema":"sb","name":"Person"},{"schema":"sb","name":"Seal"},{"schema":"sb","name":"Tag"}]`
 
@@ -102,11 +99,8 @@ const (
 	sbUnresolved = `"unresolved":[`
 )
 
-// singleBreakDoc marshals a graph Graph.Add built; each read re-signs an edited
-// copy, so the hash check refuses none on any surface. It holds
-// Companies c1 and c2; Person p1 with an edge under each of its four
-// associations; Person p2 with an unresolved record under each; Order o1 with
-// two Tags, two keyless Lines, a Seal and a Box in a Box; and a duplicate of c1.
+// singleBreakDoc marshals a graph that holds each record kind: p1 has an edge and p2 an unresolved record
+// under each of four associations, o1 holds composed children, and c1 has a duplicate.
 func singleBreakDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -161,9 +155,7 @@ func singleBreakDoc(t *testing.T) (schema.Schema, string) {
 	return s, doc
 }
 
-// sbWant is one issue a row's document draws. Under onlyReval the issue is the
-// revalidator's: no read without the option reports it, and it carries the
-// option's severity.
+// sbWant is one issue a row draws. Under onlyReval the revalidator alone draws it, at the option's severity.
 type sbWant struct {
 	code      diag.Code
 	sev       diag.Severity
@@ -175,11 +167,8 @@ func sbError(code diag.Code, phrase string) sbWant {
 	return sbWant{code: code, sev: diag.Error, phrase: phrase}
 }
 
-// sbRow is one edited document. Info reports the wants when schemaless is set:
-// the fact needs no schema. required counts the
-// unresolved records no check refused under a required association, each of which
-// WithRevalidation reports as W_SNAPSHOT_UNRESOLVED_REQUIRED by its own rule;
-// zero means the fixture's two.
+// sbRow is one edited document. Stat reports the wants when schemaless is set, and required counts the
+// records revalidation warns of, zero meaning the fixture's two.
 type sbRow struct {
 	name       string
 	edits      [][2]string
@@ -200,8 +189,7 @@ func sbNestedBoxes(n int) string {
 	return b.String()
 }
 
-// sbLost is a target_missing record of the root at source, by its types-table
-// rows: Order's for o1 and Person's for any other source.
+// sbLost is a target_missing record of the root at source.
 func sbLost(source, relation string, targetRow int, targetKey, props string) string {
 	sourceRow := 4
 	if source == "o1" {
@@ -220,14 +208,12 @@ func sbRecord(source, relation, reason string) string {
 		source, relation, target, reason)
 }
 
-// sbOptional is an absent record of the root at source under the optional
-// association MENTOR.
+// sbOptional is an absent record of the root at source under the optional association MENTOR.
 func sbOptional(source string) string {
 	return strings.Replace(sbRecord(source, "MENTOR", "absent"), `"required":true`, `"required":false`, 1)
 }
 
-// sbRows lists one row per issue-collecting site of the structural pass, then
-// the documents in which two rules once claimed one break.
+// sbRows lists one row per check of the structural pass, then the documents two rules could both claim.
 func sbRows() []sbRow {
 	malformed := func(phrase string) []sbWant { return []sbWant{sbError(diag.E_SNAPSHOT_MALFORMED, phrase)} }
 	one := func(code diag.Code, phrase string) []sbWant { return []sbWant{sbError(code, phrase)} }
@@ -240,7 +226,7 @@ func sbRows() []sbRow {
 	}
 	p3 := `{"key":["p3"],"properties":{"id":"p3"},"edges":{"CLIENTS":[{"target_type":1,"target_key":["c1"],"properties":{}}],"EMPLOYER":[{"target_type":1,"target_key":["c1"],"properties":{}}]},"provenance":null}`
 	return []sbRow{
-		// The instances section's groups.
+		// The groups of the instances section.
 		{
 			name: "group with no row", edits: edit(sbFirstGroup, sbFirstGroup+`{"type":null,"items":[]},`),
 			want: malformed("instances entry 0 carries no types-table row"), schemaless: true,
@@ -506,8 +492,7 @@ func sbRows() []sbRow {
 			want: malformed("unresolved record 3 target references types table row 99"), schemaless: true,
 		},
 
-		// One unresolved record's values, which the revalidator judges as an
-		// edge's. A record a check refused feeds it nothing.
+		// One unresolved record's values, which the revalidator judges as an edge's.
 		{
 			name: "record edge property outside its bounds", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`)),
 			want: revalued(diag.E_CONSTRAINT_FAIL, `revalidation of sb#Person[["p2"]]: edge property "since"`),
@@ -587,7 +572,7 @@ func sbRows() []sbRow {
 			want: malformed(`holds no edge and no record under the required association "EMPLOYER"`), required: 1,
 		},
 
-		// One break that two rules claimed.
+		// One break that two rules could claim.
 		{
 			name: "refused edge whose target is no root", edits: edit(sbMentor, sbMentor+`,"XA":[{"target_type":1,"target_key":["gone"],"properties":{}}]`),
 			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "XA"`),
@@ -651,8 +636,8 @@ func sbRows() []sbRow {
 			want: malformed("holds an absent record beside another record"),
 		},
 
-		// Two breaks in one association: the record fact refuses the absent or
-		// empty records alone, so the records beside them still overflow.
+		// The record fact refuses the absent or empty records alone, so the records beside them still
+		// overflow.
 		{
 			name: "absent record beside two edges under a (one) association", edits: [][2]string{
 				{sbEmployer, sbEmployerTwice},
@@ -682,8 +667,7 @@ func sbRows() []sbRow {
 			},
 		},
 
-		// A record a fact refuses is no (one) count and no record beside an
-		// absent one.
+		// A record a fact refuses is no (one) count and no record beside an absent one.
 		{
 			name: "absent record under an optional (one) association beside an edge", edits: edit(sbUnresolved, sbUnresolved+sbOptional("p1")+`,`),
 			want: malformed("which is optional"),
@@ -799,7 +783,7 @@ func sbRows() []sbRow {
 			want: malformed("states no reason"), required: 1, schemaless: true,
 		},
 
-		// A child's row is judged wherever it sits among its slot's children.
+		// A child's row is judged wherever it sits in its slot.
 		{
 			name: "composed child with a row out of range", edits: edit(sbTagT1, `{"key":["t1"],"type":99,"properties":{"code":"t1"},"provenance":null}`),
 			want: malformed("references types table row 99"), schemaless: true,
@@ -867,8 +851,8 @@ func sbRows() []sbRow {
 			},
 		},
 		{
-			// The refused edge is held, so the required association is not
-			// empty, and it is no record beside the empty one.
+			// The refused edge is held, so the association is not empty, and it is no record beside the empty
+			// one.
 			name: "edge with an unresolvable target row beside an empty record", edits: inP2(`"CLIENTS":[{"target_type":99,"target_key":["c1"],"properties":{}}]`),
 			want: malformed("references types table row 99"),
 		},
@@ -894,9 +878,8 @@ func sbModes() []sbMode {
 	}
 }
 
-// sbCheck fails unless res holds exactly the wanted issues, and under
-// revalidation beside them one W_SNAPSHOT_UNRESOLVED_REQUIRED per required
-// record no check refused, at the option's severity.
+// sbCheck fails unless res holds exactly the wanted issues, and under revalidation one
+// W_SNAPSHOT_UNRESOLVED_REQUIRED per required record.
 func sbCheck(t *testing.T, res diag.Result, want []sbWant, mode sbMode, required int) {
 	t.Helper()
 	var got []diag.Issue
@@ -1002,8 +985,8 @@ func TestRead_OneBreakDrawsOneIssue(t *testing.T) {
 				sbCheck(t, res, row.want, sbMode{}, 0)
 				return
 			}
-			// Without a schema Info reads the break as another fact or as none,
-			// and reports it once at most all the same.
+			// Without a schema Stat reads the break as another fact or as none, and still reports it once at
+			// most.
 			if n := sbFailures(res); n > len(row.want) {
 				t.Errorf("%d issues for %d breaks:\n%s", n, len(row.want), res)
 			}
@@ -1011,9 +994,6 @@ func TestRead_OneBreakDrawsOneIssue(t *testing.T) {
 	}
 }
 
-// An unresolved record a check refused names no reference to resolve, as a
-// refused edge names none: a refused record whose source no root stands at is
-// one break.
 func TestRead_ARefusedRecordNamesNoSource(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1035,7 +1015,6 @@ func TestRead_ARefusedRecordNamesNoSource(t *testing.T) {
 	}
 }
 
-// A capped collector keeps the same issue on every read of one document.
 func TestRead_ACappedReadKeepsTheSameIssues(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1076,11 +1055,8 @@ func TestRead_ACappedReadKeepsTheSameIssues(t *testing.T) {
 	}
 }
 
-// A reference to an address a refused unit states is judged no further: a root
-// whose stored key is not its property's states its property's address, a
-// group entry the reader refused states each of its roots' addresses, and a
-// composed child states its property's key in its slot. The refusal is the
-// break's one issue. A reference no refused unit states still dangles.
+// A refused root states the address its key property names, and a refused group the addresses of its roots. A
+// reference no refused unit states still dangles.
 func TestRead_AReferenceARefusedUnitStatesIsJudgedNoFurther(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1159,8 +1135,7 @@ func TestRead_AReferenceARefusedUnitStatesIsJudgedNoFurther(t *testing.T) {
 	}
 }
 
-// A composed slot and an association may share a name: the walk's refusal of
-// the slot leaves the association's (one) count judged.
+// A composed slot and an association share a name here.
 func TestRead_ARefusedSlotLeavesTheAssociationOfItsNameCounted(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1177,9 +1152,6 @@ func TestRead_ARefusedSlotLeavesTheAssociationOfItsNameCounted(t *testing.T) {
 	}
 }
 
-// A refused unit states the address its key properties name in the text their
-// kind stores, so a reference to that address is judged no further, whatever
-// its stored key spells.
 func TestRead_ARefusedUnitStatesItsCanonicalAddress(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -1229,8 +1201,7 @@ type Watcher {
 	const (
 		ev20 = `{"key":["2020-01-01T00:00:00Z"],"properties":{"at":"2020-01-01T00:00:00Z"},"provenance":null}`
 		ev21 = `{"key":["2021-01-01T00:00:00Z"],"properties":{"at":"2021-01-01T00:00:00Z"},"provenance":null}`
-		// A refused group's root whose stored key and key property spell its
-		// instant another way.
+		// A refused group's root whose stored key and key property spell its instant another way.
 		ev20b = `{"key":["2020-01-01T00:00:00+00:00"],"properties":{"at":"2020-01-01T00:00:00+00:00"},"provenance":null}`
 	)
 	group := fmt.Sprintf(`{"type":%d,"items":[`, tableRow(t, doc, "Ev"))
@@ -1251,8 +1222,6 @@ type Watcher {
 	}
 }
 
-// A duplicate whose stored key the reader refuses has no address, so no
-// conflict is resolved for it: the refusal is its one issue.
 func TestRead_ADuplicateWhoseKeyIsRefusedResolvesNoConflict(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1279,9 +1248,6 @@ func TestRead_ADuplicateWhoseKeyIsRefusedResolvesNoConflict(t *testing.T) {
 	}
 }
 
-// Two target_missing records under a (many) association are two records the
-// association may hold: neither is counted toward a (one) association's
-// overflow.
 func TestRead_RecordsUnderAManyAssociationAreNoOverflow(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1293,8 +1259,6 @@ func TestRead_RecordsUnderAManyAssociationAreNoOverflow(t *testing.T) {
 	}
 }
 
-// An edge with no usable target row is one break: its key has no type to be read
-// under, and no association check runs beside the row's refusal.
 func TestRead_AnEdgeWithNoTargetRowIsOneBreak(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1327,8 +1291,6 @@ func TestRead_AnEdgeWithNoTargetRowIsOneBreak(t *testing.T) {
 	}
 }
 
-// A missing target row takes nothing from what the edge states beside it: the
-// relation it stands under and its target key are each judged.
 func TestRead_AnEdgeWithNoTargetRowStillAnswersForItsOtherBreaks(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1385,9 +1347,7 @@ func sbTotal(counts map[diag.Code]int) int {
 	return n
 }
 
-// Children past the composed depth limit each draw E_SNAPSHOT_DEPTH_EXCEEDED,
-// and no later check compares their keys: two children at one key there are
-// no duplicate.
+// Two children at one key past the limit are no duplicate.
 func TestRead_ChildrenPastTheDepthLimitCompareNoKeys(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -1448,10 +1408,7 @@ part type K {
 	}
 }
 
-// A root whose key property no longer gives its stored key still stands at
-// that address: every reference to it resolves, and the key's refusal is the
-// edit's one issue. A root whose stored key was edited states its old address in
-// its key property, so a reference to the old one is judged no further.
+// A root whose stored key was edited states its old address in its key property.
 func TestRead_ARootWhoseKeyIsRefusedStillStandsAtItsAddress(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1461,8 +1418,7 @@ func TestRead_ARootWhoseKeyIsRefusedStillStandsAtItsAddress(t *testing.T) {
 		"a Person with no key property":               {sbP2, strings.Replace(sbP2, `{"id":"p2"}`, `{}`, 1)},
 		"an Order with composed children":             {sbO1, strings.Replace(sbO1, `{"id":"o1"}`, `{"id":"ox"}`, 1)},
 		"a Person's stored key, its references stale": {sbP2, strings.Replace(sbP2, `["p2"]`, `["pz"]`, 1)},
-		// p9 is the target of p2's MENTOR record; a root there whose key is refused
-		// is no root graph.Add holds.
+		// p9 is the target of p2's MENTOR record, and a root whose key is refused is none graph.Add holds.
 		"a root at a record's target whose key is refused": {sbLastOrder, sbLastOrder + `{"key":["p9"],"properties":{"id":"px"},"provenance":null},`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1481,11 +1437,7 @@ func TestRead_ARootWhoseKeyIsRefusedStillStandsAtItsAddress(t *testing.T) {
 	}
 }
 
-// At an address two roots stand at, an unresolved record names the address, not
-// a root: it counts toward no (one) association, and no absent or empty record
-// there is judged beside another. The required-association fact is judged, over
-// every edge the roots there hold. A root whose key a check refused holds its records toward
-// no (one) association, as it holds its edges. Each document is one break.
+// An unresolved record there names the address and not a root, so it counts toward no (one) association.
 func TestRead_AnAddressNoSoundRootHoldsAloneJudgesNoRecord(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -1541,9 +1493,7 @@ func TestRead_AnAddressNoSoundRootHoldsAloneJudgesNoRecord(t *testing.T) {
 	}
 }
 
-// The reader nests each edge in its root, so at an address two roots share
-// each root's own (one) of two edges is a second break it reports, whichever
-// root holds the edges.
+// The document nests each edge in its root, so each root's overflow is its own.
 func TestRead_ASharedAddressKeepsEachRootsOwnOverflow(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)

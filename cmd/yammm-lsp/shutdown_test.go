@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// TestIsCleanShutdown pins how every disconnect the server reports is
-// classified as fatal or normal. If the function answers false for everything,
-// every client that closes stdio is logged as a crash.
 func TestIsCleanShutdown(t *testing.T) {
 	t.Parallel()
 

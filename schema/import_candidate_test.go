@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// writeSchemaDir writes files into a temp dir and returns its path.
 func writeSchemaDir(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -41,17 +40,12 @@ type Part {
 }
 `
 
-// An extensionless import resolves only to "<path>.yammm". The candidate list
-// carried the bare path as a fallback, so `import "./parts"` would compile a
-// file literally named "parts" — of any content type — against the extension
-// rule docs/SPEC.md states.
-//
-// Mutation: restoring the bare candidate in importCandidates turns this red;
-// the extensionless file compiles and the schema loads.
+// A bare candidate would compile a file literally named "parts", of any content, against the extension rule
+// docs/SPEC.md states.
 func TestImportFile_ExtensionlessFileIsNotAnImport(t *testing.T) {
 	dir := writeSchemaDir(t, map[string]string{
 		"entry.yammm": importEntry,
-		"parts":       importedPart, // no extension
+		"parts":       importedPart,
 	})
 
 	_, err := schema.Load(t.Context(), filepath.Join(dir, "entry.yammm"))
@@ -60,8 +54,6 @@ func TestImportFile_ExtensionlessFileIsNotAnImport(t *testing.T) {
 	}
 }
 
-// The suffixed file still resolves, which is the whole point: the tightening
-// removes a fallback, not the ordinary form.
 func TestImportFile_SuffixedFileStillResolves(t *testing.T) {
 	dir := writeSchemaDir(t, map[string]string{
 		"entry.yammm": importEntry,
@@ -73,7 +65,6 @@ func TestImportFile_SuffixedFileStillResolves(t *testing.T) {
 	}
 }
 
-// An import written WITH the suffix is untouched.
 func TestImportFile_ExplicitSuffixIsUnchanged(t *testing.T) {
 	dir := writeSchemaDir(t, map[string]string{
 		"entry.yammm": strings.Replace(importEntry, `"./parts"`, `"./parts.yammm"`, 1),

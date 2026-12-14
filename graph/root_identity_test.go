@@ -9,10 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A root instance carries one identity, and every reader of a rebuilt snapshot
-// answers by it: the group it is filed under, the types the snapshot reports,
-// and the name it renders.
-
 const rootIdentityEntry = `schema "entry"
 
 type Anchor {
@@ -33,7 +29,7 @@ func TestRebuild_FilesARootUnderItsOwnIdentity(t *testing.T) {
 	anchor := mustTypeID(t, s, "Anchor")
 	site := mustTypeID(t, s, "Site")
 
-	// Types names Anchor alone; the Site root still joins the reported types.
+	// Types names Anchor alone, and the Site root's type joins it.
 	snap := rebuild(s, snapparts.Parts{
 		Types: []schema.TypeID{anchor},
 		Instances: []snapparts.Instance{{

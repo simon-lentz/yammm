@@ -21,12 +21,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// NodeQueryKind names a [NodeQuery]'s phase. The write surface is
-// phased: every NodeMerge precedes every CompositionReplace, which
-// precedes every CompositionCreate (parent-first by depth) — a documented
-// ordering guarantee, so executing the slice in order replaces each
-// parent's subtree without orphans.
-// The zero NodeQueryKind names no phase.
+// NodeQueryKind names a [NodeQuery]'s phase, in execution order. The zero NodeQueryKind names no phase.
 type NodeQueryKind int
 
 const (
@@ -34,12 +29,10 @@ const (
 	NodeMerge NodeQueryKind = iota + 1
 	// CompositionReplace deletes a root's whole composed subtree.
 	CompositionReplace
-	// CompositionCreate creates one (parent, relation, part) group's
-	// children.
+	// CompositionCreate creates one (parent, relation, part) group's children.
 	CompositionCreate
 )
 
-// String names the phase for logs and the CLI's phase comments.
 func (k NodeQueryKind) String() string {
 	switch k {
 	case NodeMerge:
@@ -53,31 +46,25 @@ func (k NodeQueryKind) String() string {
 	}
 }
 
-// NodeQuery represents an UNWIND-based batch node write.
-//
-// Construct via [NodeQueries]; do not create directly.
+// NodeQuery is an UNWIND-based batch node write that [NodeQueries] returns.
 type NodeQuery struct {
-	Statement string         // Cypher UNWIND $rows AS row statement
-	Params    map[string]any // Contains "rows" key with []map[string]any value
-	Kind      NodeQueryKind  // The phase this query belongs to
+	Statement string
+	Params    map[string]any // "rows" holds a []map[string]any
+	Kind      NodeQueryKind
 }
 
-// EdgeQuery represents an UNWIND-based batch relationship merge.
-//
-// Construct via [EdgeQueries]; do not create directly.
+// EdgeQuery is an UNWIND-based batch relationship merge that [EdgeQueries] returns.
 type EdgeQuery struct {
-	Statement    string         // Cypher UNWIND $rows AS row MATCH ... MERGE ... SET statement
-	Params       map[string]any // Contains "rows" key with []map[string]any value
-	RelationType string         // Neo4j relationship type (e.g., "IN_REGION")
+	Statement    string
+	Params       map[string]any // "rows" holds a []map[string]any
+	RelationType string
 }
 
-// Option configures a call of this package. Each call's doc names the options
-// it takes, and a call refuses any other with an error, with no diagnostic
-// code, that names the option and the call.
+// Option configures a call of this package. A call refuses an option its doc does not name, with an error
+// that names the option and the call.
 type Option func(*config)
 
-// optionKind names the constructor that built an [Option], so a call can refuse
-// one it does not take.
+// optionKind names the constructor that built an [Option].
 type optionKind uint8
 
 const (
@@ -93,13 +80,11 @@ var optionNames = [...]string{
 }
 
 type config struct {
-	given []optionKind // every option passed, in argument order
+	given []optionKind
 
 	nodeChunkSize int
 	edgeChunkSize int
 
-	// warnings receives each issue below failure severity a call draws; nil
-	// discards them.
 	warnings func(diag.Issue)
 }
 
@@ -108,7 +93,6 @@ const (
 	defaultEdgeChunkSize = 5000
 )
 
-// newConfig applies opts to the state every call starts from.
 func newConfig(opts []Option) config {
 	cfg := config{
 		nodeChunkSize: defaultNodeChunkSize,
@@ -120,8 +104,8 @@ func newConfig(opts []Option) config {
 	return cfg
 }
 
-// refuse returns an error naming the first option call does not take, else the
-// first whose value is outside its domain, or nil.
+// refuse returns an error naming the first option call does not take, else the first whose value is outside
+// its domain, or nil.
 func (c *config) refuse(call string, takes ...optionKind) error {
 	for _, g := range c.given {
 		if !slices.Contains(takes, g) {
@@ -131,8 +115,6 @@ func (c *config) refuse(call string, takes ...optionKind) error {
 	return c.refuseValue(call)
 }
 
-// refuseValue returns an error naming call and the first option whose value is
-// outside its domain, or nil.
 func (c *config) refuseValue(call string) error {
 	for _, g := range c.given {
 		switch {
@@ -145,14 +127,13 @@ func (c *config) refuseValue(call string) error {
 	return nil
 }
 
-// checkConfig refuses, under call's name, what [cypher.Config.Constraints]
-// refuses of c.
+// checkConfig refuses, under call's name, what [cypher.Config.Constraints] refuses of c.
 func checkConfig(call string, c cypher.Config) error {
 	return mapping.CheckConfig("neo4j."+call, c) //nolint:wrapcheck // the check names the call itself
 }
 
-// WithNodeChunkSize sets how many nodes one UNWIND batch holds, 1 or more; the
-// default is 5000. Only [NodeQueries] takes it.
+// WithNodeChunkSize sets how many nodes one UNWIND batch holds, 1 or more; the default is 5000. Only
+// [NodeQueries] takes it.
 func WithNodeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optNodeChunkSize)
@@ -160,8 +141,8 @@ func WithNodeChunkSize(size int) Option {
 	}
 }
 
-// WithEdgeChunkSize sets how many edges one UNWIND batch holds, 1 or more; the
-// default is 5000. Only [EdgeQueries] takes it.
+// WithEdgeChunkSize sets how many edges one UNWIND batch holds, 1 or more; the default is 5000. Only
+// [EdgeQueries] takes it.
 func WithEdgeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optEdgeChunkSize)
@@ -169,12 +150,10 @@ func WithEdgeChunkSize(size int) Option {
 	}
 }
 
-// WithWarnings sets fn to receive every issue below failure severity that
-// [Diff] draws: the constraint generation's warnings, which
-// [github.com/simon-lentz/yammm/schema/cypher.WithWarnings] states. fn is
-// called as each is found, in that order, on the goroutine that made the call
-// and before it returns; no such issue is ever in the call's error. Without the
-// option, and with a nil fn, such issues are discarded. Only [Diff] takes it.
+// WithWarnings sets fn to receive every issue below failure severity that [Diff] draws: the constraint
+// generation's warnings. fn is called as each is found, on the goroutine that made the call and before it
+// returns, and no such issue is ever in the call's error. Without the option, and with a nil fn, such issues
+// are discarded. Only [Diff] takes it.
 func WithWarnings(fn func(diag.Issue)) Option {
 	return func(c *config) {
 		c.given = append(c.given, optWarnings)
@@ -182,10 +161,10 @@ func WithWarnings(fn func(diag.Issue)) Option {
 	}
 }
 
-// NodeQueries returns the batched queries for snap's instances: every
-// [NodeMerge], then every [CompositionReplace], then every [CompositionCreate]
-// parent first. Execute them in order. It takes [WithNodeChunkSize], and
-// refuses a zero snapshot with [ErrZeroSnapshot].
+// NodeQueries returns the batched queries for snap's instances: every [NodeMerge], then every
+// [CompositionReplace], then every [CompositionCreate] parent first. Execute them in order. It takes
+// [WithNodeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot] and a value Neo4j cannot store with
+// [ErrUnrepresentable].
 func NodeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -214,7 +193,6 @@ func NodeQueries(
 		nodeShape := shapes.types[typeID]
 		schemaType, _ := snap.Schema().TypeByID(typeID)
 
-		// The effective immutable set is the type's derived @writeOnce keys.
 		writeOnceKeys := nodeShape.immutableKeys
 		km := mutableKeys
 		if len(writeOnceKeys) > 0 {
@@ -235,9 +213,6 @@ func NodeQueries(
 			if err != nil {
 				return nil, fmt.Errorf("type %q: %w", typeName, err)
 			}
-			// Key entries are prefixed to keep them in a namespace disjoint from
-			// `props` and `update_props`; see [buildBatchNodeMergeQuery], whose
-			// template reads them back as row.`key_<name>`.
 			row := make(map[string]any, len(keyProps)+2)
 			for k, v := range keyProps {
 				row[batchKeyParamPrefix+k] = v
@@ -268,9 +243,9 @@ func NodeQueries(
 	return queries, nil
 }
 
-// EdgeQueries returns the batched MERGE queries for snap's edges, one for each
-// chunk of each source type, relation and target type. It takes
-// [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot].
+// EdgeQueries returns the batched MERGE queries for snap's edges, one for each chunk of each source type,
+// relation and target type. It takes [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot]
+// and a value Neo4j cannot store with [ErrUnrepresentable].
 func EdgeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -293,7 +268,6 @@ func EdgeQueries(
 	edges := slices.Collect(snap.Edges())
 	groups := groupEdgesBySignature(edges)
 
-	// Sort signatures for deterministic output.
 	sigs := make([]edgeSignature, 0, len(groups))
 	for sig := range groups {
 		sigs = append(sigs, sig)
@@ -318,10 +292,7 @@ func EdgeQueries(
 		srcShape := shapes.types[sig.sourceType]
 		tgtShape := shapes.types[sig.targetType]
 
-		// Resolve the relation so typed edge properties coerce to
-		// driver-native types; a zero rel means coerceRelProps passes them through.
-		// By identity, which reaches the whole closure — an imported type's
-		// rendered name is in no schema's local table.
+		// By identity, since an imported type's name is in no table of the entry schema.
 		var rel schema.Relation
 		if len(sigEdges) > 0 {
 			if srcType, ok := snap.Schema().TypeByID(sigEdges[0].Source().TypeID()); ok {
@@ -329,7 +300,6 @@ func EdgeQueries(
 			}
 		}
 
-		// Detect if any edge in this group has properties.
 		hasProps := false
 		for _, edge := range sigEdges {
 			if edge.HasProperties() {
@@ -338,10 +308,7 @@ func EdgeQueries(
 			}
 		}
 
-		// One coercion per distinct endpoint instance, not one per edge.
-		// extractKeyProps runs every key value through the full coerceValue
-		// chokepoint, and a hub node at the end of a thousand edges paid for it
-		// a thousand times.
+		// One coercion per distinct endpoint, since a hub node ends many edges.
 		keyCache := make(map[string]map[string]any)
 		endpointKeys := func(inst graph.Instance, shape *nodeShape, where string) (map[string]any, error) {
 			id := inst.TypeID().String() + "\x00" + inst.PrimaryKey().String()
@@ -384,7 +351,6 @@ func EdgeQueries(
 					}
 					relProps, err := coerceRelProps(held, rel)
 					if err != nil {
-						// coerceRelProps names the relation and the property itself.
 						return nil, err
 					}
 					row["rel_props"] = relProps
@@ -413,23 +379,8 @@ func EdgeQueries(
 	return queries, nil
 }
 
-// propsToParamMap converts instance properties to a Neo4j-driver-compatible
-// map, routing every scalar through [coerceScalar] and every []any slice through
-// [coerceSlice] against the property's schema constraint. A json.Number at a Float becomes a
-// float64 and a Date or Timestamp string a driver temporal value, so the driver
-// receives native types that satisfy Neo4j TYPE constraints (IS :: FLOAT,
-// IS :: DATE, IS :: ZONED DATETIME).
-// Returns an error, naming the offending property, if a value cannot be coerced
-// to its declared kind (e.g. an unparseable Timestamp/Date string). Properties
-// are processed in sorted key order, so when several fail the error names the
-// lexicographically-first failing property on every run — matching [CoerceParams],
-// the failure is reproducible rather than map-iteration-order dependent. The
-// output map is independent of key order (maps are unordered); only error
-// selection is affected.
-//
-// A value that holds one at a List whose element is a collection is refused
-// first ([nestedCollection]). Every other value is then read by [heldForm],
-// declared or not, and a value it refuses is an error too.
+// propsToParamMap returns props with each value as the driver's value at its property's constraint. Keys are
+// read in sorted order, so the error names the same property on every run.
 func propsToParamMap(props immutable.Properties, schemaType schema.Type) (map[string]any, error) {
 	raw := props.Clone()
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
@@ -439,8 +390,7 @@ func propsToParamMap(props immutable.Properties, schemaType schema.Type) (map[st
 			continue
 		}
 		c := propertyConstraint(schemaType, key)
-		// A property type Neo4j cannot store is refused before its value is read,
-		// as coerceScalar refuses it, so no element's own fault takes its place.
+		// A property type Neo4j cannot store is refused first, so no element's own fault takes its place.
 		if err := nestedCollection(c); err != nil {
 			return nil, fmt.Errorf("property %q: %w", key, markUnrepresentable(err))
 		}
@@ -457,19 +407,13 @@ func propsToParamMap(props immutable.Properties, schemaType schema.Type) (map[st
 	return raw, nil
 }
 
-// errNoForm refuses a list or a map nested past [maxFormDepth]. Only a snapshot
-// whose values no validator judged holds one.
+// errNoForm refuses a list or a map nested past [maxFormDepth].
 var errNoForm = unrepresentable("holds a list or a map nested past the depth the write path writes")
 
-// errUnheldNumber refuses a json.Number no driver number holds: a literal no
-// finite float64 holds, or an integer literal no int64 holds outside a Float and
-// a Vector element, which the .ys reader keeps as its text. Only a snapshot whose values no
-// validator judged holds one.
+// errUnheldNumber refuses a json.Number no driver number holds, which the .ys reader keeps as its text.
 var errUnheldNumber = unrepresentable("holds a json.Number no driver number holds, so the server would store another number")
 
-// firstRefusedProp returns the least name in props whose value [heldForm] refuses
-// at the constraint constraintOf returns for it, with its fault. A batch of sound
-// rows allocates nothing for the check.
+// firstRefusedProp returns the least name in props whose value [heldForm] refuses, with its fault.
 func firstRefusedProp(props map[string]any, constraintOf func(string) schema.Constraint) (string, error) {
 	var bad string
 	var badErr error
@@ -481,22 +425,17 @@ func firstRefusedProp(props map[string]any, constraintOf func(string) schema.Con
 	return bad, badErr
 }
 
-// heldForm returns v, a value a validator or a document holds, as the driver's
-// own value at c, the constraint v's position declares, or nil. A list and a
-// string-keyed map are read element by element; one nested past [maxFormDepth]
-// is [errNoForm]. A json.Number is returned as the driver's number
-// ([driverNumber]).
+// heldForm returns v with each json.Number in it as the driver's number at c, the constraint v's position
+// declares, or nil. It refuses a value nested past [maxFormDepth].
 func heldForm(v any, c schema.Constraint) (any, error) {
 	f, _, err := heldFormAt(v, c, 0)
 	return f, err
 }
 
-// maxFormDepth bounds how deep [heldForm] reads.
 const maxFormDepth = 256
 
-// heldFormAt is [heldForm] at a depth. It reports whether the form differs
-// from x, so a list or a map is copied only when an element changed: a value
-// can share storage with the snapshot.
+// heldFormAt is [heldForm] at a depth, and reports whether the form differs from x. It copies a list or a map
+// only when an element changed, since x can share storage with the snapshot.
 func heldFormAt(x any, c schema.Constraint, depth int) (any, bool, error) {
 	if depth > maxFormDepth {
 		return nil, false, errNoForm
@@ -555,11 +494,8 @@ func heldFormAt(x any, c schema.Constraint, depth int) (any, bool, error) {
 	return x, false, nil
 }
 
-// driverNumber reads a JSON number literal as the driver's number, as the
-// validator reads it at c: at a Float, its nearest float64, so -0 keeps its
-// sign; elsewhere an integer literal is the int64 it spells and a float literal
-// its nearest float64, which an Integer position then refuses as a float. A
-// literal no such number holds is [errUnheldNumber].
+// driverNumber reads a JSON number literal as the validator reads it at c: at a Float its nearest float64, so
+// -0 keeps its sign, and elsewhere an integer literal as an int64.
 func driverNumber(n json.Number, c schema.Constraint) (any, error) {
 	if value.IsIntegerLiteral(n) && !renders(c, schema.KindFloat) {
 		i, err := n.Int64()
@@ -575,18 +511,14 @@ func driverNumber(n json.Number, c schema.Constraint) (any, error) {
 	return f, nil
 }
 
-// renders reports whether c, resolved through its aliases, is of one of kinds.
 func renders(c schema.Constraint, kinds ...schema.ConstraintKind) bool {
 	return c != nil && slices.Contains(kinds, schema.ResolveAlias(c).Kind())
 }
 
-// nestedCollection returns an error wrapping [ErrUnsupportedListElem] and the
-// refusal [mapping.ListElementType] gives c's element when c is a List whose
-// element is itself a collection, and nil for any other constraint. The write path refuses a value at such a constraint by it, so a
-// property the DDL refuses never reaches the driver.
+// nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
+// itself a collection, and nil otherwise.
 func nestedCollection(c schema.Constraint) error {
-	// A Vector's element is a Float, so only a List can nest; elementConstraint
-	// would allocate a FloatConstraint for every Vector value.
+	// Only a List can nest, and elementConstraint would allocate for every Vector value.
 	l, ok := schema.ResolveAlias(c).(schema.ListConstraint)
 	if !ok {
 		return nil
@@ -597,16 +529,8 @@ func nestedCollection(c schema.Constraint) error {
 	return nil
 }
 
-// coerceSlice converts raw, a list in the form the validator stores, to the
-// typed slice Neo4j requires at c ([]string, []int64, []float64, []dbtype.Date,
-// ...). A Vector's element is a Float. [scalarForm] reads each element, as it
-// reads a scalar, and one it refuses is an error naming its index.
-//
-// A []any under a scalar constraint is an error. A List whose element is a
-// collection is refused with [ErrUnsupportedListElem], an empty list included:
-// Neo4j has no nested collection property type, and the DDL refuses the
-// property so. The element switch is exhaustiveness-guarded, so a new
-// ConstraintKind fails the lint here.
+// coerceSlice converts raw, a list in the form the validator stores, to the typed slice Neo4j requires at c.
+// A list under a scalar constraint and a List of collections are errors.
 func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	c = schema.ResolveAlias(c)
 	// A judged constraint's List holds an element, so no element means a scalar.
@@ -629,23 +553,15 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	case schema.KindTimestamp:
 		return elements[time.Time](raw, elem)
 	case schema.KindVector, schema.KindList, schema.KindAlias:
-		// Neo4j has no nested collection property type (List<Vector>,
-		// List<List<…>>), so the list is refused, an empty one included.
-		// KindAlias is unreachable here: elem is alias-resolved above, and a judged
-		// constraint's DataType reference holds a resolved constraint.
+		// KindAlias is unreachable: elem is resolved.
 		_, err := mapping.ListElementType(elem)
 		return nil, fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
 	default:
-		// Unreachable: schema.Constraint is sealed, so elem.Kind() is always one of
-		// the cases above. The //exhaustive:enforce directive fails the lint if a
-		// new ConstraintKind is added without a case, rather than letting a []any
-		// reach the driver un-coerced.
 		return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 	}
 }
 
-// elements returns raw as the []T the driver sends, each element read at elem by
-// [scalarForm]. T is the Go type scalarForm returns at elem's kind.
+// elements returns raw as the []T the driver sends. T is the Go type [scalarForm] returns at elem's kind.
 func elements[T any](raw []any, elem schema.Constraint) (any, error) {
 	out := make([]T, len(raw))
 	for i, v := range raw {
@@ -655,7 +571,6 @@ func elements[T any](raw []any, elem schema.Constraint) (any, error) {
 		}
 		e, ok := cv.(T)
 		if !ok {
-			// Unreachable while T is the type scalarForm returns at elem's kind.
 			return nil, fmt.Errorf("list element %d: coerce %s: the rule returned %T", i, elem.Kind(), cv)
 		}
 		out[i] = e
@@ -663,24 +578,8 @@ func elements[T any](raw []any, elem schema.Constraint) (any, error) {
 	return out, nil
 }
 
-// coerceRelProps coerces a relationship property map against the relation's
-// declared property constraints, so typed edge properties (e.g. a Timestamp or
-// Float on an association) reach the driver as native types. A value that holds
-// none becomes nil, declared or not. Each other value is read by [heldForm] at
-// the constraint rel declares for it, or at none, and a value of a property rel
-// declares then routes through [coerceValue], as on the node path.
-//
-// Edge properties are scalar by language rule: List and Vector types on a
-// relationship are rejected at schema-load (diag.E_INVALID_EDGE_PROPERTY_TYPE,
-// alias-aware), so a declared edge property's constraint is never a List. A
-// []any value still reaches coerceValue's list arm, which refuses it against
-// the scalar constraint.
-//
-// A property rel does not declare passes through as [heldForm] reads it, for a
-// zero relation or one with no declared properties too. Properties are processed
-// in sorted key order, so a coercion error names the lexicographically-first
-// failing property on every run (matching [CoerceParams] and [propsToParamMap]).
-// Mutates and returns props.
+// coerceRelProps coerces props in place against rel's declared constraints, as [propsToParamMap] does a
+// node's, and returns it. A property rel does not declare passes through as [heldForm] reads it.
 func coerceRelProps(props map[string]any, rel schema.Relation) (map[string]any, error) {
 	declares := !rel.IsZero() && rel.HasProperties()
 	for _, k := range slices.Sorted(maps.Keys(props)) {
@@ -712,8 +611,7 @@ func coerceRelProps(props map[string]any, rel schema.Relation) (map[string]any, 
 	return props, nil
 }
 
-// relConstraint returns the constraint rel declares for a property name, or
-// nil for a name it does not declare or a zero rel.
+// relConstraint returns the constraint rel declares for a name, or nil for an undeclared name or a zero rel.
 func relConstraint(rel schema.Relation) func(string) schema.Constraint {
 	return func(name string) schema.Constraint {
 		if rel.IsZero() {
@@ -727,15 +625,8 @@ func relConstraint(rel schema.Relation) func(string) schema.Constraint {
 	}
 }
 
-// coerceKey converts one primary-key value to the driver-native type its
-// declared constraint requires, using the same [coerceValue] chokepoint the
-// property path uses.
-//
-// A MERGE binds the key and SETs the property from two different maps, so a key
-// left raw where its property is coerced makes the two differ wherever the rule
-// changes a value: a Date's and a Timestamp's text become driver values, and a
-// UUID's text its canonical spelling. The pattern then matches no stored node,
-// and each write inserts another duplicate. The key is read by [heldForm] first.
+// coerceKey coerces one primary-key value as its property is coerced. A key left raw matches no stored node,
+// and each write then inserts a duplicate.
 func coerceKey(shape *nodeShape, name string, raw any) (any, error) {
 	c := shape.keyConstraints[name]
 	held, err := heldForm(raw, c)
@@ -749,11 +640,8 @@ func coerceKey(shape *nodeShape, name string, raw any) (any, error) {
 	return cv, nil
 }
 
-// extractKeyProps returns a root's primary key properties, each coerced against
-// its declared constraint, and every key it cannot coerce as one joined error
-// whose every member is prefixed by where, the context the caller reports the
-// root in. A root of a snapshot holds each key property with a value: the
-// validator and the .ys reader refuse one that does not.
+// extractKeyProps returns a root's coerced primary key properties, or one joined error for every key it
+// cannot coerce, each prefixed by where.
 func extractKeyProps(props immutable.Properties, shape *nodeShape, where string) (map[string]any, error) {
 	result := make(map[string]any, len(shape.primaryKeys))
 	var errs []error
@@ -772,7 +660,6 @@ func extractKeyProps(props immutable.Properties, shape *nodeShape, where string)
 	return result, nil
 }
 
-// removeKeys creates a copy of props without the specified keys.
 func removeKeys(props map[string]any, keys []string) map[string]any {
 	result := make(map[string]any, len(props))
 	maps.Copy(result, props)
@@ -782,30 +669,24 @@ func removeKeys(props map[string]any, keys []string) map[string]any {
 	return result
 }
 
-// chunkSlice splits a slice into chunks of at most size elements.
 func chunkSlice[T any](items []T, size int) [][]T {
 	var chunks [][]T
 	for chunk := range slices.Chunk(items, size) {
-		// Clipped: an unclipped subslice runs to the end of the backing array,
-		// so a caller appending one row to a chunk's $rows would overwrite the
-		// first row of the next query in the same returned slice.
+		// Clipped, so a caller that appends to one chunk's $rows does not overwrite the next chunk's first
+		// row.
 		chunks = append(chunks, slices.Clip(chunk))
 	}
 	return chunks
 }
 
-// edgeSignature identifies edges that can be batched together. The endpoints
-// are identities, not rendered names, so a group is homogeneous by
-// construction: two same-named types in different schemas never share a
-// signature, and the shape each group resolves is the shape of the type its
-// edges actually hold.
+// edgeSignature identifies edges that can be batched together. The endpoints are identities, since two
+// schemas can share a type name.
 type edgeSignature struct {
 	sourceType schema.TypeID
 	relType    string
 	targetType schema.TypeID
 }
 
-// groupEdgesBySignature groups edges by their (sourceType, relationType, targetType) signature.
 func groupEdgesBySignature(edges []graph.Edge) map[edgeSignature][]graph.Edge {
 	groups := make(map[edgeSignature][]graph.Edge)
 	for _, edge := range edges {

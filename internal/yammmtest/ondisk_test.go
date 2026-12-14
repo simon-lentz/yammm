@@ -36,9 +36,6 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 	}
 }
 
-// TestDiskSpelling_EveryComponentIsAListedNameThatIsNotALink holds the result
-// to its own definition, checked without a second resolver: every prefix of it
-// is an entry its parent lists under exactly that name, and none is a link.
 func TestDiskSpelling_EveryComponentIsAListedNameThatIsNotALink(t *testing.T) {
 	t.Parallel()
 
@@ -69,8 +66,6 @@ func TestDiskSpelling_EveryComponentIsAListedNameThatIsNotALink(t *testing.T) {
 	}
 }
 
-// TestDiskSpelling_WritesANameAsItsDirectoryListsIt holds each component to the
-// listing's spelling where the filesystem finds the entry by another one.
 func TestDiskSpelling_WritesANameAsItsDirectoryListsIt(t *testing.T) {
 	t.Parallel()
 
@@ -105,9 +100,6 @@ func TestDiskSpelling_WritesANameAsItsDirectoryListsIt(t *testing.T) {
 	})
 }
 
-// TestDiskSpelling_PrefersTheExactNameWhereTwoNamesDifferOnlyInCase holds a
-// case-sensitive directory's exact entry above a sibling equal to it under case
-// folding.
 func TestDiskSpelling_PrefersTheExactNameWhereTwoNamesDifferOnlyInCase(t *testing.T) {
 	t.Parallel()
 
@@ -125,10 +117,8 @@ func TestDiskSpelling_PrefersTheExactNameWhereTwoNamesDifferOnlyInCase(t *testin
 	}
 }
 
-// TestDiskSpelling_PrefersANameMatchOverAnotherLinkToTheSameFile holds a name
-// equal to the typed one under case folding or NFC above a hard link to the
-// same file. The link sorts before the file in the listing, so a walk that
-// reached the same-file match first would return the link's name.
+// The link sorts before the file in the listing, so a walk that reached the same-file match first would
+// return the link's name.
 func TestDiskSpelling_PrefersANameMatchOverAnotherLinkToTheSameFile(t *testing.T) {
 	t.Parallel()
 
@@ -171,9 +161,7 @@ func TestDiskSpelling_PrefersANameMatchOverAnotherLinkToTheSameFile(t *testing.T
 	}
 }
 
-// TestDiskSpelling_FindsAnEntryListedUnderANameNoFoldingMatches holds the walk
-// to the entry that is the same file where the filesystem finds a name that
-// neither strings.EqualFold nor NFC equates with its listed name.
+// The filesystem finds a name that neither strings.EqualFold nor NFC equates with its listed name.
 func TestDiskSpelling_FindsAnEntryListedUnderANameNoFoldingMatches(t *testing.T) {
 	t.Parallel()
 
@@ -215,10 +203,8 @@ func TestDiskSpelling_FindsAnEntryListedUnderANameNoFoldingMatches(t *testing.T)
 	})
 }
 
-// TestDiskSpelling_ResolvesSymbolicLinks holds the walk to a link's target,
-// relative to the link's directory or absolute, with a ".." in the target
-// taken as the host takes it: on Unix from the directory the target reaches,
-// on Windows from the target's text.
+// A ".." in a target is taken on Unix from the directory the target reaches, and on Windows from the target's
+// text.
 func TestDiskSpelling_ResolvesSymbolicLinks(t *testing.T) {
 	t.Parallel()
 
@@ -292,9 +278,6 @@ func TestDiskSpelling_RefusesAPathThatDoesNotExist(t *testing.T) {
 	}
 }
 
-// TestCaseFoldingFilesystem_AgreesWithTheFilesystemAndRemovesItsProbe checks
-// the answer against a second probe of its own and the directory against a
-// leftover file once the test that asked has ended.
 func TestCaseFoldingFilesystem_AgreesWithTheFilesystemAndRemovesItsProbe(t *testing.T) {
 	t.Parallel()
 

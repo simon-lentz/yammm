@@ -29,8 +29,8 @@ type Holder {
 }
 `
 
-// utf8WireSnapshot holds Holder h1 with text in its text and in the last element of
-// its tags, and one LINK to Target t1 carrying text as its label.
+// utf8WireSnapshot holds Holder h1 with text in its text and its last tag, and one LINK carrying text as its
+// label.
 func utf8WireSnapshot(t *testing.T, text string) (schema.Schema, graph.Snapshot) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), utf8WireSchema, "utf8wire.yammm")
@@ -45,8 +45,6 @@ func utf8WireSnapshot(t *testing.T, text string) (schema.Schema, graph.Snapshot)
 	return s, snapshottest.BuildSnapshot(t, s, target, holder)
 }
 
-// What Marshal writes Load reads back as the bytes the snapshot holds, U+FFFD
-// and a character past the Basic Multilingual Plane included.
 func TestMarshal_AStringReadsBackAsTheBytesHeld(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{"a\uFFFDb", "\u00e9\u2713", "\U0001F600"} {

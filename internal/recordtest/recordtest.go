@@ -1,17 +1,9 @@
-// Package recordtest renders everything a record handle answers, so a test can
-// compare two implementations of one record accessor by accessor.
+// Package recordtest renders everything a record handle answers, so a test can compare two implementations of
+// one record accessor by accessor. Only test code imports it.
 //
-// Its reader for a handle is the method set, not a list: an accessor added to a
-// handle is compared without a change here. A value that is not a handle renders
-// from its fields, so two implementations must also agree on its representation.
-//
-// Two walks by one walker lose power together, so a comparison cannot see what the
-// walker cannot. [Walk] panics on the inputs it cannot compare: a record it reached
-// only below a value, an iterator that answers differently on its second range, a
-// func or channel held below a value, a value or iterator nested deeper than it
-// renders, and a map whose keys hold records it cannot order.
-//
-// It is test support and must never be imported by non-test code.
+// It reads a handle by its method set, so an accessor added to a handle is compared without a change here. A
+// value that is not a handle renders from its fields, so two implementations must also agree on its
+// representation.
 package recordtest
 
 import (
@@ -26,7 +18,6 @@ import (
 
 const maxDepth = 24
 
-// Options narrows what [Walk] renders.
 type Options struct {
 	// SkipMethod names an accessor two implementations may answer differently.
 	SkipMethod func(owner, method string) bool
@@ -34,10 +25,10 @@ type Options struct {
 	OmitTypes []reflect.Type
 }
 
-// Walk returns one line for each answer of each no-argument accessor reachable
-// from v, in method order. A handle renders as the ordinal of its first visit, so
-// two walks agree only if the records share the same identities. An iterator
-// renders as its elements, and it is ranged twice.
+// Walk returns one line for each answer of each no-argument accessor reachable from v, in method order. A
+// handle renders as the ordinal of its first visit, so two walks agree only if the records share identities.
+// Walk panics on what it cannot compare: a record reached only below a value, an iterator that answers
+// differently on its second range, a func or channel below a value, and a value or iterator nested too deep.
 func Walk(v any, opts Options) []string {
 	w := &walker{opts: opts, ordinals: map[identity]int{}, walked: map[identity]bool{}, dumping: map[reference]int{}}
 	w.walk("root", reflect.ValueOf(v))
@@ -49,14 +40,13 @@ func Walk(v any, opts Options) []string {
 	return w.lines
 }
 
-// identity names one record. The type is part of it because two handle types can
-// name one state and answer differently.
+// identity names one record. Two handle types can name one state and answer differently, so the type is part
+// of it.
 type identity struct {
 	typ reflect.Type
 	ptr uintptr
 }
 
-// dumpMode says how [walker.dump] renders a handle.
 type dumpMode int
 
 const (
@@ -69,11 +59,11 @@ type walker struct {
 	opts     Options
 	ordinals map[identity]int
 	walked   map[identity]bool
-	// held keeps every visited record reachable, so no address comes back under
-	// another record while the walk runs.
+	// held keeps every visited record reachable, so no address comes back under another record while the walk
+	// runs.
 	held []reflect.Value
-	// dumping maps each reference on the current dump path to its depth, so a cycle
-	// renders as the depth it returns to.
+	// dumping maps each reference on the current dump path to its depth, so a cycle renders as the depth it
+	// returns to.
 	dumping map[reference]int
 	mode    dumpMode
 	// iterators counts the iterators on the current path.
@@ -81,7 +71,6 @@ type walker struct {
 	lines     []string
 }
 
-// reference names what a pointer, map or slice value refers to.
 type reference struct {
 	typ reflect.Type
 	ptr uintptr
@@ -113,7 +102,6 @@ func isHandle(t reflect.Type) bool {
 	return ok
 }
 
-// isIterator reports the shape of iter.Seq and iter.Seq2.
 func isIterator(t reflect.Type) bool {
 	if t.Kind() != reflect.Func || t.NumIn() != 1 || t.NumOut() != 0 {
 		return false
@@ -210,7 +198,6 @@ func (w *walker) iterator(path string, v reflect.Value) {
 	}
 }
 
-// rangeOf returns the answers of one range of an iterator.
 func rangeOf(v reflect.Value) [][]reflect.Value {
 	var out [][]reflect.Value
 	v.Call([]reflect.Value{reflect.MakeFunc(v.Type().In(0), func(args []reflect.Value) []reflect.Value {
@@ -220,8 +207,8 @@ func rangeOf(v reflect.Value) [][]reflect.Value {
 	return out
 }
 
-// addressText renders one range of an iterator with each record as its address, so
-// two ranges compare by identity and the comparison assigns no ordinal.
+// addressText renders one range of an iterator with each record as its address, so two ranges compare by
+// identity and assign no ordinal.
 func (w *walker) addressText(answers [][]reflect.Value) string {
 	saved := w.mode
 	w.mode = readAddresses
@@ -236,8 +223,8 @@ func (w *walker) addressText(answers [][]reflect.Value) string {
 	return b.String()
 }
 
-// mapEntries returns the entries of a map in the order of their keys' text. A key
-// is rendered before any ordinal is assigned, so map iteration order reaches no ordinal.
+// mapEntries returns the entries of a map in the order of their keys' text. It renders a key before any
+// ordinal is assigned, so map iteration order reaches no ordinal.
 func (w *walker) mapEntries(v reflect.Value) []mapEntry {
 	saved := w.mode
 	if w.mode == assignOrdinals {
@@ -262,9 +249,7 @@ type mapEntry struct {
 	key, value reflect.Value
 }
 
-// iteratorText renders an iterator that an iterator yielded, for the comparison of
-// two ranges. A walk reaches no other iterator here, because [walker.walk] takes an
-// iterator it can range and a value holds the rest.
+// iteratorText renders an iterator that an iterator yielded, for the comparison of two ranges.
 func (w *walker) iteratorText(v reflect.Value) string {
 	if w.mode != readAddresses || !v.CanInterface() {
 		panic("recordtest: a " + v.Type().String() + " is held below a value, so its answers are not compared")
@@ -273,9 +258,8 @@ func (w *walker) iteratorText(v reflect.Value) string {
 	return "[" + w.addressText(rangeOf(v)) + "]"
 }
 
-// enterIterator counts one iterator on the current path and returns its exit. A
-// stack overflow cannot be recovered and names no path, so an iterator that yields
-// itself must panic first.
+// enterIterator counts one iterator on the current path and returns its exit. A stack overflow cannot be
+// recovered and names no path, so an iterator that yields itself must panic first.
 func (w *walker) enterIterator(v reflect.Value) func() {
 	w.iterators++
 	if w.iterators > maxDepth {
@@ -284,7 +268,6 @@ func (w *walker) enterIterator(v reflect.Value) func() {
 	return func() { w.iterators-- }
 }
 
-// handleText renders a handle below a value under the walker's mode.
 func (w *walker) handleText(v reflect.Value) string {
 	switch {
 	case v.Field(0).IsNil():
@@ -300,10 +283,8 @@ func (w *walker) handleText(v reflect.Value) string {
 	return fmt.Sprintf("record #%d", w.ordinal(v))
 }
 
-// typeName renders t with each named type's package path, so two packages
-// of one name that each declare a type of one name render apart, as
-// [reflect.Type.String] does not. A type literal other than a pointer, slice,
-// array, map or channel renders as String renders it.
+// typeName renders t with each named type's package path, which [reflect.Type.String] leaves out, so two
+// packages of one name render apart.
 func typeName(t reflect.Type) string {
 	if t.Name() != "" {
 		if p := t.PkgPath(); p != "" {
@@ -332,9 +313,8 @@ func typeName(t reflect.Type) string {
 	return t.String()
 }
 
-// dump renders a value that is not walked. It reads unexported fields, so it holds
-// no method call: a handle below this point renders as its ordinal, and [Walk]
-// requires a walked path to the same record.
+// dump renders a value that is not walked. It reads unexported fields, so it calls no method and renders a
+// handle as its ordinal.
 func (w *walker) dump(v reflect.Value, depth int) string {
 	if !v.IsValid() {
 		return "invalid"
@@ -366,15 +346,14 @@ func (w *walker) dump(v reflect.Value, depth int) string {
 		if v.IsNil() {
 			return "nil"
 		}
-		// The dynamic type is rendered, since int64(1) and float64(1) dump alike.
+		// int64(1) and float64(1) dump alike.
 		return typeName(t) + "(" + typeName(v.Elem().Type()) + " " + w.dump(v.Elem(), depth+1) + ")"
 	case reflect.Struct:
 		if p := t.PkgPath(); p == "sync" || p == "sync/atomic" {
 			return typeName(t)
 		}
 		if t == reflect.TypeFor[immutable.Properties]() {
-			// Its other field caches a read's sorted names, so two equal values
-			// differ there by what was read of each.
+			// Its other field caches a read's sorted names, so two equal values can differ there.
 			return typeName(t) + "{entries:" + w.dump(v.FieldByName("entries"), depth+1) + "}"
 		}
 		parts := make([]string, 0, t.NumField())

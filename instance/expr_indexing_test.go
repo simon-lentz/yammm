@@ -14,8 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// invariantHolds loads a one-type schema carrying inv and validates props
-// against it, reporting whether every invariant passed.
+// invariantHolds loads a one-type schema carrying inv and reports whether props satisfies it.
 func invariantHolds(t *testing.T, decls, inv string, props map[string]any) (bool, string) {
 	t.Helper()
 	src := "schema \"x\"\n\ntype T {\n\tid String primary\n" + decls +
@@ -32,9 +31,7 @@ func invariantHolds(t *testing.T, decls, inv string, props map[string]any) (bool
 	return diagtest.Err(res) == nil, res.String()
 }
 
-// A List-typed property is indexable. Its value arrives as immutable.Slice —
-// what Value.Any returns for a collection — which the bracket operator did
-// not handle, so every List index was an evaluation error against the SPEC.
+// The value arrives as an immutable.Slice, not as a []any.
 func TestIndexing_ListPropertyIsIndexable(t *testing.T) {
 	const decls = "\ttags List<String>\n"
 	props := map[string]any{"tags": []any{"alpha", "beta", "gamma"}}
@@ -60,7 +57,6 @@ func TestIndexing_ListPropertyIsIndexable(t *testing.T) {
 	}
 }
 
-// A string property indexes by rune, and the two receiver kinds must agree.
 func TestIndexing_StringPropertyStillIndexes(t *testing.T) {
 	ok, detail := invariantHolds(t, "\tname String\n", `name[0] == "é"`,
 		map[string]any{"name": "école"})
@@ -69,8 +65,6 @@ func TestIndexing_StringPropertyStillIndexes(t *testing.T) {
 	}
 }
 
-// A bracket holds one index: none, two, and one with a trailing comma are
-// each a syntax error.
 func TestIndexing_BracketHoldsOneIndex(t *testing.T) {
 	for inv, want := range map[string]string{
 		`tags[] -> IsNil`:     "expected an index before ']'",
@@ -85,10 +79,7 @@ func TestIndexing_BracketHoldsOneIndex(t *testing.T) {
 	}
 }
 
-// Len counts a map's entries. The DSL declares no map datatype, so the only
-// map an expression sees is $self — carried as immutable.Properties, a
-// struct the reflect.Map arm never matches, which is why the SPEC's "or map"
-// was false. TypeOf already named it "map", so the two disagreed.
+// The DSL has no map datatype, so $self is the one map an expression reads.
 func TestLen_CountsSelfMapEntries(t *testing.T) {
 	const decls = "\tname String\n"
 	props := map[string]any{"name": "n"}
@@ -104,9 +95,7 @@ func TestLen_CountsSelfMapEntries(t *testing.T) {
 	}
 }
 
-// TypeOf reports "string" for a Timestamp whichever way the caller wrote it.
-// Coercion renders the kind to text before an invariant ever sees it, so
-// "timestamp" is a name nothing can produce and it left the vocabulary.
+// Coercion renders the value to text before an invariant reads it.
 func TestTypeOf_NamesATimestampAsAString(t *testing.T) {
 	for name, val := range map[string]any{
 		"go native": time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC),
@@ -118,16 +107,12 @@ func TestTypeOf_NamesATimestampAsAString(t *testing.T) {
 		}
 	}
 
-	// The vocabulary entry is gone, not merely unreachable for this input.
 	if ok, _ := invariantHolds(t, "\tts Timestamp\n", `ts -> TypeOf == "timestamp"`,
 		map[string]any{"ts": time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)}); ok {
 		t.Error(`TypeOf still yields "timestamp"`)
 	}
 }
 
-// TypeOf reports "string" for a UUID whichever way the caller wrote it. Before
-// canonicalization a uuid.UUID reached the evaluator as [16]byte and needed its
-// own vocabulary entry to avoid reporting as a list.
 func TestTypeOf_NamesAUUIDAsAString(t *testing.T) {
 	for name, val := range map[string]any{
 		"go native": uuid.MustParse("0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b"),
@@ -145,10 +130,7 @@ func TestTypeOf_NamesAUUIDAsAString(t *testing.T) {
 	}
 }
 
-// A list index beyond int32 range yields nil. On a 64-bit build this holds
-// with or without the arm's int64 bounds check, so it states the contract
-// rather than pinning the check; the check exists for a consumer building
-// 32-bit, where narrowing first wraps a large index into range.
+// A 32-bit build would wrap this index into range if it narrowed first. A 64-bit build cannot show that.
 func TestIndexing_LargeIndexDoesNotWrap(t *testing.T) {
 	const decls = "\ttags List<String>\n"
 	props := map[string]any{"tags": []any{"alpha", "beta", "gamma"}}
@@ -163,16 +145,13 @@ func TestIndexing_LargeIndexDoesNotWrap(t *testing.T) {
 		}
 	}
 
-	// The control: an in-range index still resolves, so the assertions above
-	// cannot pass by making every index nil.
+	// An index operator that always gave nil would pass the assertions above.
 	if ok, detail := invariantHolds(t, decls, `tags[1] == "beta"`, props); !ok {
 		t.Errorf("in-range index stopped resolving: %s", detail)
 	}
 }
 
-// Comparison over a Timestamp works for both representations, because
-// coercion renders the kind to text before an invariant sees it. A time.Time
-// reached no strata and drew E_EVAL_ERROR on every operator until it did.
+// Coercion renders the value to text before an invariant reads it.
 func TestComparison_TimestampOrdersBothRepresentations(t *testing.T) {
 	const decl = "\tts Timestamp\n"
 
@@ -190,16 +169,13 @@ func TestComparison_TimestampOrdersBothRepresentations(t *testing.T) {
 		}
 	}
 
-	// The control: comparison still decides rather than always holding.
+	// A comparison that always held would pass the assertions above.
 	if ok, _ := invariantHolds(t, decl, `ts > "2020-12-01T00:00:00Z"`,
 		map[string]any{"ts": time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)}); ok {
 		t.Error("a Timestamp compared greater than a later instant")
 	}
 }
 
-// Comparison over a UUID is the twin of the Timestamp case, and the sharper
-// one: uuid.UUID is [16]byte, so it reached the strata classifier as an array
-// and every ordered comparison over it was an evaluation error.
 func TestComparison_UUIDOrdersBothRepresentations(t *testing.T) {
 	const decl = "\tu UUID\n"
 	const low = "0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b"
@@ -219,10 +195,7 @@ func TestComparison_UUIDOrdersBothRepresentations(t *testing.T) {
 	}
 }
 
-// `in` matches a Timestamp in either representation. It is the one operator
-// that swallows a comparison error rather than reporting it, so before
-// canonicalization a time.Time was silently absent from a list holding it —
-// a wrong answer with no diagnostic.
+// `in` reports an operand it cannot compare as absent, so a wrong answer would draw no diagnostic.
 func TestIn_MatchesATimestampInEitherRepresentation(t *testing.T) {
 	const decl = "\tts Timestamp\n"
 
@@ -236,14 +209,12 @@ func TestIn_MatchesATimestampInEitherRepresentation(t *testing.T) {
 		}
 	}
 
-	// The control: `in` still reports absence.
 	if ok, _ := invariantHolds(t, decl, `ts in ["2020-07-01T00:00:00Z"]`,
 		map[string]any{"ts": time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)}); ok {
 		t.Error("a Timestamp matched a list that does not hold it")
 	}
 }
 
-// The UUID twin of the `in` case.
 func TestIn_MatchesAUUIDInEitherRepresentation(t *testing.T) {
 	const decl = "\tu UUID\n"
 	const id = "0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b"

@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# covercheck.sh — statement-coverage floor for a package subtree.
-#
-# Records a package subtree's total statement coverage, then verifies a
-# later measurement has not regressed. The total is `go tool cover -func`'s
-# "total:" line over an atomic-mode profile.
+# covercheck.sh — fail when a package subtree's statement coverage drops below a recorded baseline.
 #
 # Usage:
 #   scripts/covercheck.sh before ./neo4j   # record the baseline
-#   ... make test changes ...
-#   scripts/covercheck.sh after  ./neo4j   # compare; exit 1 on drop
+#   scripts/covercheck.sh after  ./neo4j   # compare; exit 1 on a drop
 #
-# Profiles and totals are stored under $COVERCHECK_DIR (default
-# /tmp/covercheck). An intended drop (deleting a genuine duplicate whose
-# coverage another package's tests provide) must be justified in the PR
-# description — this script only detects, it does not approve.
+# Profiles and totals are stored under $COVERCHECK_DIR (default /tmp/covercheck).
 set -euo pipefail
 
 usage() {
@@ -26,20 +18,14 @@ pkg="${2:-}"
 [[ "$mode" == "before" || "$mode" == "after" ]] || usage
 [[ -n "$pkg" ]] || usage
 
-# Accept exactly the documented input shape: a ./-prefixed package directory
-# without a /... suffix (the script appends /... itself). Anything else is
-# rejected here rather than producing a confusing go-test pattern error or —
-# worse — silently measuring the wrong package set ('./x/.../...' matches
-# only subpackages, not ./x itself).
+# The script appends /... itself: './x/.../...' matches only the subpackages of ./x.
 case "$pkg" in
 */...) echo "covercheck: pass a package directory without '/...' (got $pkg)" >&2; usage ;;
 ./*) ;;
 *) echo "covercheck: package must be ./-prefixed (got $pkg)" >&2; usage ;;
 esac
 
-# One '_' per path segment separator and a distinct '-' for '.', so distinct
-# subtree arguments cannot collide on one baseline filename (tr's set-to-set
-# mapping would fold './a/b' and './a_b' together).
+# '_' for a separator and '-' for '.', so that './a/b' and './a_b' name two files.
 slug="${pkg#./}"
 slug="${slug//\//_}"
 slug="${slug//./-}"

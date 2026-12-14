@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A string, int64 or bool pair is decided without rendering either side, so the
-// check every keyed instance runs allocates nothing for the common key kinds.
+// Every keyed instance runs this check.
 func TestWireComponentAgrees_DecidesAStringIntOrBoolPairWithoutAllocating(t *testing.T) {
 	str := schematest.Constraint(t, "String")
 	for _, c := range []struct {

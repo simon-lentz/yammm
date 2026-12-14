@@ -12,7 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// writeMarker creates a yammm.mod marker in dir with the given content.
 func writeMarker(t *testing.T, dir, content string) {
 	t.Helper()
 	path := filepath.Join(dir, moduleroot.Marker)
@@ -21,11 +20,7 @@ func writeMarker(t *testing.T, dir, content string) {
 	}
 }
 
-// TestLoad_DiscoversMarker pins the tier-2 rung of the ladder: with no
-// explicit root, a marker above the entry directory becomes the module root,
-// and a module-style import that reaches outside the entry directory resolves
-// against it. Without discovery this load fails — it is the case the whole
-// mechanism exists for.
+// The import reaches outside the entry directory, so without discovery this load fails.
 func TestLoad_DiscoversMarker(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -42,8 +37,7 @@ func TestLoad_DiscoversMarker(t *testing.T) {
 	}
 }
 
-// TestLoad_NoMarkerKeepsTheEntryDirectory pins tier 4: the default is exactly
-// what it was before discovery existed.
+// The entry directory is the module root when no marker stands above it.
 func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -63,12 +57,7 @@ func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 	}
 }
 
-// TestLoad_MalformedMarkerFailsTheLoad pins that a marker the author wrote and
-// the loader could not honour fails loudly rather than falling through to the
-// entry directory — the silent-ignore failure mode discovery exists to remove.
-// The severity is Error, not Fatal: the marker is user content its author
-// corrects, rather than the machine-level failure Fatal marks. The load stops
-// either way, as the assertion on a zero schema below pins.
+// The severity is Error, not Fatal: the marker is user content that its author corrects.
 func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -110,10 +99,8 @@ func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 	}
 }
 
-// TestLoad_ExplicitRootDoesNotReadTheMarker pins the one deliberate exception
-// to "a marker is never ignored": tier 1 wins before discovery runs, so a
-// caller can always override a marker it did not put there — including a
-// broken one.
+// An explicit root wins before discovery runs, so a caller can override a marker it did not put there, a
+// broken one included.
 func TestLoad_ExplicitRootDoesNotReadTheMarker(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -130,11 +117,7 @@ func TestLoad_ExplicitRootDoesNotReadTheMarker(t *testing.T) {
 	}
 }
 
-// TestModuleRoot_ReportsSyntheticRoot pins that the accessor reports the
-// root the load actually resolved imports against. A synthetic root stands in
-// for the module root — WithSyntheticRoot's own contract — so an accessor
-// returning "" denied the root the loader used, and gogen's embedded keys
-// were derived from a fallback instead.
+// A synthetic root stands in for the module root, and gogen derives its embedded keys from it.
 func TestModuleRoot_ReportsSyntheticRoot(t *testing.T) {
 	t.Parallel()
 

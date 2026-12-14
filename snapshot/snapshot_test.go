@@ -54,8 +54,7 @@ type Company {
 	return s
 }
 
-// testSchemaWithEdgeProps is testSchema with EMPLOYER declaring every edge
-// property the edge-property round-trip tests and their fixture store.
+// testSchemaWithEdgeProps is testSchema with every edge property the edge-property tests store.
 func testSchemaWithEdgeProps(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "test"
@@ -106,7 +105,6 @@ part type Child {
 	return s
 }
 
-// mustTypeID resolves a schema type's ID, failing the test if absent.
 func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -121,8 +119,8 @@ func mustValidInstance(t *testing.T, s schema.Schema, typeName string, pk []any,
 	return instancetest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
 }
 
-// edgeInput returns relName's input field on typeName and the target object
-// naming key, with edgeProps beside the foreign key.
+// edgeInput returns relName's input field and the target object naming key, with edgeProps beside the foreign
+// key.
 func edgeInput(t *testing.T, s schema.Schema, typeName, relName string, key []any, edgeProps map[string]any) (string, map[string]any) {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -155,8 +153,6 @@ func mustValidInstanceWithEdge(t *testing.T, s schema.Schema, typeName string, p
 	return instancetest.Valid(t, s, typeName, data)
 }
 
-// mustValidInstanceWithEdgeProps builds a ValidInstance with a single edge
-// that carries schema-declared edge properties.
 func mustValidInstanceWithEdgeProps(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any, relName string, targetKey []any, edgeProps map[string]any) instance.ValidInstance { //nolint:unparam // test helper kept general
 	t.Helper()
 	data := keyedProps(t, s, typeName, pk, props)
@@ -165,9 +161,8 @@ func mustValidInstanceWithEdgeProps(t *testing.T, s schema.Schema, typeName stri
 	return instancetest.Valid(t, s, typeName, data)
 }
 
-// keyedProps returns props holding each primary-key property the key states,
-// where props does not state it, so a fixture instance holds its key the way a
-// validated one does. A key property the fixture states is kept as written.
+// keyedProps adds each key property pk states and props does not, so a fixture holds its key as a validated
+// instance does.
 func keyedProps(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) map[string]any {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -234,13 +229,11 @@ func TestMarshal_EmptySnapshot(t *testing.T) {
 		t.Fatal("Marshal produced empty output")
 	}
 
-	// Verify it's valid JSON.
 	var raw map[string]any
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatalf("Marshal output is not valid JSON: %v", err)
 	}
 
-	// Verify top-level structure.
 	if _, ok := raw["yammm_snapshot"]; !ok {
 		t.Error("missing yammm_snapshot header")
 	}
@@ -310,7 +303,6 @@ func TestMarshalLoad_EdgeReconstruction(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	// Verify EdgesFrom on loaded snapshot.
 	persons := slices.Collect(loaded.InstancesOf(tidOf(t, s, "Person")))
 	if len(persons) != 1 {
 		t.Fatalf("expected 1 Person, got %d", len(persons))
@@ -341,7 +333,6 @@ func TestVerify_SchemaMismatch(t *testing.T) {
 	ctx := context.Background()
 	data, _ := snapshot.Marshal(ctx, snap)
 
-	// Build a different schema.
 	otherSchema, err := schema.LoadString(t.Context(), `schema "other"
 
 type Widget {
@@ -371,7 +362,6 @@ type Widget {
 }
 
 func TestVerify_UnsupportedVersion(t *testing.T) {
-	// Build a .ys-like document with version 99.
 	doc := `{"yammm_snapshot":{"version":99,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":"sha256:abc","schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":[],"instances":{},"diagnostics":{"duplicates":[],"unresolved":[]}}`
 
 	s := testSchema(t)
@@ -401,10 +391,8 @@ func TestVerify_IntegrityMismatch(t *testing.T) {
 	ctx := context.Background()
 	data, _ := snapshot.Marshal(ctx, snap)
 
-	// Corrupt a byte in the instances section.
 	corrupted := make([]byte, len(data))
 	copy(corrupted, data)
-	// Find "Acme" and change it.
 	idx := strings.Index(string(corrupted), "Acme")
 	if idx > 0 {
 		corrupted[idx] = 'X'
@@ -436,7 +424,6 @@ func TestVerify_SkipIntegrityCheck(t *testing.T) {
 	ctx := context.Background()
 	data, _ := snapshot.Marshal(ctx, snap)
 
-	// Corrupt a byte.
 	corrupted := make([]byte, len(data))
 	copy(corrupted, data)
 	idx := strings.Index(string(corrupted), "Acme")
@@ -444,11 +431,9 @@ func TestVerify_SkipIntegrityCheck(t *testing.T) {
 		corrupted[idx] = 'X'
 	}
 
-	// With the integrity check off, should not fail on integrity.
 	result := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
 		return snapshot.Verify(ctx, corrupted, s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
 	})
-	// May have other issues but not integrity mismatch.
 	for issue := range result.Errors() {
 		if issue.Code() == diag.E_SNAPSHOT_INTEGRITY_MISMATCH {
 			t.Error("should not get E_SNAPSHOT_INTEGRITY_MISMATCH with the check off")
@@ -456,9 +441,7 @@ func TestVerify_SkipIntegrityCheck(t *testing.T) {
 	}
 }
 
-// TestVerify_WithIntegrityCheckTrue_ReportsTheMismatch is the control for the
-// test above: an explicit true is the default, so the corrupted byte draws the
-// mismatch. Without it an implementation that ignored the argument would pass.
+// The control for the test above: an implementation that ignored the argument would pass it.
 func TestVerify_WithIntegrityCheckTrue_ReportsTheMismatch(t *testing.T) {
 	s := testSchema(t)
 	snap := buildSnapshot(t, s,
@@ -585,7 +568,6 @@ func TestReadHeader_WithCreatedAt(t *testing.T) {
 	snap := buildSnapshot(t, s,
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
-	// Fixed time so we can assert on the serialized form.
 	created, err := time.Parse(time.RFC3339, "2026-04-16T14:30:00Z")
 	require.NoError(t, err)
 	ctx := context.Background()
@@ -602,7 +584,7 @@ func TestReadHeader_CreatedAtOmitted(t *testing.T) {
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
 	ctx := context.Background()
-	data, _ := snapshot.Marshal(ctx, snap) // No WithCreatedAt — default is empty.
+	data, _ := snapshot.Marshal(ctx, snap)
 
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 	require.NoError(t, err)
@@ -634,25 +616,20 @@ func TestReadHeader_IntegrityNotVerified(t *testing.T) {
 	ctx := context.Background()
 	data, _ := snapshot.Marshal(ctx, snap)
 
-	// Sanity-check: Info on clean data succeeds with IntegrityStatus == "ok".
 	info, _ := snapshot.Stat(ctx, data)
 	require.Equal(t, snapshot.IntegrityOK, info.IntegrityStatus, "clean data should verify integrity")
 
-	// Corrupt a byte inside the instance body (Acme → Acmf). The header is
-	// unchanged; the integrity hash in the header covers the whole document
-	// so Info must report a mismatch.
+	// The header is unchanged, and its hash covers the whole document.
 	corrupted := make([]byte, len(data))
 	copy(corrupted, data)
 	corruptIdx := bytes.Index(corrupted, []byte("Acme"))
 	require.Positive(t, corruptIdx, "should find Acme string to corrupt")
 	corrupted[corruptIdx+3] = 'f'
 
-	// Info reports a mismatch — it checks the full document.
 	infoCorrupt, _ := snapshot.Stat(ctx, corrupted)
 	assert.Equal(t, snapshot.IntegrityMismatch, infoCorrupt.IntegrityStatus, "Stat should detect body corruption")
 
-	// ReadHeader succeeds — it does not verify integrity. The stored hash is
-	// returned as-is, callers who want verification use Verify.
+	// ReadHeader does not verify the hash.
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(corrupted))
 	require.NoError(t, err, "ReadHeader should not error on body corruption")
 	assert.NotEmpty(t, header.IntegrityHash, "ReadHeader returns the stored hash value")
@@ -664,13 +641,6 @@ func TestReadHeader_EmptyInput(t *testing.T) {
 	_, err := snapshot.ReadHeader(context.Background(), bytes.NewReader(nil))
 	require.Error(t, err, "ReadHeader should error on nil input")
 }
-
-// ReadHeader streams header metadata from an io.Reader without
-// materializing the full document. The tests pin each Godoc-advertised
-// contract: reader-vs-bytes parity, the MaxHeaderSize cap and its
-// distinguished error message, slow-reader tolerance via io.Pipe,
-// cancellation at entry, reader-error uniform surfacing, and the
-// baseline malformed-input paths.
 
 func TestReadHeader_HappyPath(t *testing.T) {
 	s := testSchema(t)
@@ -700,8 +670,6 @@ func TestReadHeader_ExceedsMaxHeaderSize(t *testing.T) {
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
 	ctx := context.Background()
-	// Metadata value sized to overflow MaxHeaderSize with slack so the
-	// test tracks the constant as it evolves.
 	huge := strings.Repeat("x", snapshot.MaxHeaderSize+10*1024)
 	data, _ := snapshot.Marshal(ctx, snap, snapshot.WithMetadata(map[string]string{"huge": huge}))
 
@@ -720,13 +688,7 @@ func TestReadHeader_ExceedsMaxHeaderSize(t *testing.T) {
 }
 
 func TestReadHeader_MaxHeaderSizeBoundaryMidToken(t *testing.T) {
-	// Pins the distinguished error-message path when MaxHeaderSize
-	// falls inside an unclosed string literal — the failure mode
-	// operators most need help disambiguating from a generic
-	// json-decoder parse error. Metadata value is sized past
-	// MaxHeaderSize so the opening quote lies < 1 KiB into the header
-	// and the closing quote lies past the cap, making the limit
-	// unambiguously mid-token.
+	// The cap falls inside an unclosed string, where the decoder's own error would hide the cause.
 	s := testSchema(t)
 	snap := buildSnapshot(t, s,
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
@@ -740,9 +702,7 @@ func TestReadHeader_MaxHeaderSizeBoundaryMidToken(t *testing.T) {
 	})
 	require.Error(t, diagtest.Err(result), "mid-token over-limit header should error")
 
-	// The assertion targets the distinguished "exceeded MaxHeaderSize"
-	// message, not the underlying json.Decoder error text, which is
-	// version-sensitive.
+	// The json.Decoder's own text changes between versions.
 	var found bool
 	for issue := range result.Errors() {
 		if issue.Code() == diag.E_SNAPSHOT_MALFORMED && issue.Message() == fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", snapshot.MaxHeaderSize) {
@@ -753,10 +713,7 @@ func TestReadHeader_MaxHeaderSizeBoundaryMidToken(t *testing.T) {
 	assert.True(t, found, "mid-token cap should produce the 'exceeded MaxHeaderSize' message, not a generic JSON error")
 }
 
-// assertLoadTruncationClean builds a snapshot whose marshaled bytes strictly
-// exceed offset, truncates to offset, calls snapshot.Load, and asserts that
-// Load returns a nil snapshot plus a diag.Result carrying
-// diag.E_SNAPSHOT_MALFORMED — no panic, no partial struct, no silent success.
+// assertLoadTruncationClean cuts a longer document at offset and requires a refusal and no snapshot.
 func assertLoadTruncationClean(t *testing.T, offset int) {
 	t.Helper()
 	s := testSchema(t)
@@ -764,9 +721,7 @@ func assertLoadTruncationClean(t *testing.T, offset int) {
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
 	ctx := context.Background()
-	// Size metadata so the marshaled output strictly exceeds offset. 10 KiB
-	// of slack absorbs the surrounding header / schema-hash / type-list
-	// bytes without tracking their exact size.
+	// The slack holds the rest of the header.
 	huge := strings.Repeat("x", offset+10*1024)
 	data, _ := snapshot.Marshal(ctx, snap, snapshot.WithMetadata(map[string]string{"huge": huge}))
 	require.Greater(t, len(data), offset, "fixture must exceed truncation offset")
@@ -790,22 +745,14 @@ func assertLoadTruncationClean(t *testing.T, offset int) {
 }
 
 func TestLoad_TruncatedHeader_32KiB(t *testing.T) {
-	// 32 KiB falls below the pre-bump 64 KiB MaxHeaderSize cap. A header
-	// truncated here must surface E_SNAPSHOT_MALFORMED cleanly rather
-	// than tripping the cap's own error path, which is a distinct branch.
 	assertLoadTruncationClean(t, 32*1024)
 }
 
 func TestLoad_TruncatedHeader_1MiB(t *testing.T) {
-	// Mid-range of the 16 MiB cap. Exercises the truncation path on a
-	// realistic state-batched header size.
 	assertLoadTruncationClean(t, 1*1024*1024)
 }
 
 func TestLoad_TruncatedHeader_15MiB(t *testing.T) {
-	// Near-ceiling of the 16 MiB cap. Confirms the expanded header
-	// budget still produces a structured error on truncation rather
-	// than a silent partial decode.
 	if testing.Short() {
 		t.Skip("skipping 15 MiB fixture in -short mode")
 	}
@@ -820,10 +767,7 @@ func TestReadHeader_SlowReader(t *testing.T) {
 	ctx := context.Background()
 	data, _ := snapshot.Marshal(ctx, snap)
 
-	// Feed the bytes through io.Pipe in 64-byte chunks with a small
-	// delay between writes. Exercises json.Decoder's partial-read
-	// handling and the limitReader's byte accounting under timing
-	// variance.
+	// Small chunks exercise the decoder's partial reads and the limitReader's count.
 	pr, pw := io.Pipe()
 	go func() {
 		defer pw.Close()
@@ -867,17 +811,12 @@ func TestReadHeader_ContextCancellation(t *testing.T) {
 	assert.True(t, found, "cancelled context should produce Fatal E_CONTEXT_CANCELLED")
 }
 
-// errReader always returns the configured error on Read; used to exercise
-// ReadHeader's reader-error handling paths.
 type errReader struct{ err error }
 
 func (er *errReader) Read(_ []byte) (int, error) { return 0, er.err }
 
 func TestReadHeader_ReaderErrors(t *testing.T) {
-	// A reader error surfaces on the returned diag.Result, never as a bare
-	// error return. A truncation is a malformed document whether it happened
-	// on disk or in transit; any other reader error is an I/O failure, which
-	// the CLI exits 3 on where a malformed document exits 1.
+	// A truncation is a malformed document, on disk or in transit. Any other reader error is an I/O failure.
 	cases := []struct {
 		name string
 		err  error
@@ -909,8 +848,7 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 	}
 }
 
-// bytesThenErrors returns data with the first error, then each later error in
-// turn with no data.
+// bytesThenErrors returns data with the first error, then each later error in turn with no data.
 type bytesThenErrors struct {
 	data []byte
 	errs []error
@@ -927,9 +865,7 @@ func (r *bytesThenErrors) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// TestReadHeader_ReportsTheFirstReaderError pins that the failure reported
-// is the first one the reader returned, a failure returned beside data
-// included, which the JSON decoder itself drops.
+// The JSON decoder drops an error returned beside data.
 func TestReadHeader_ReportsTheFirstReaderError(t *testing.T) {
 	first, second := errors.New("first failure"), errors.New("second failure")
 	r := &bytesThenErrors{data: []byte(`{"yammm_snapshot":`), errs: []error{first, second}}
@@ -970,7 +906,6 @@ func TestHeader_SchemaHashMatches(t *testing.T) {
 	realHash := schema.StructuralHash(s)
 	require.NotEmpty(t, realHash, "precondition: schema.StructuralHash should return non-empty")
 
-	// A second schema with a different type set hashes differently.
 	s2, err := schema.LoadString(t.Context(), `schema "other"
 
 type OnlyType {
@@ -1008,11 +943,10 @@ type OnlyType {
 		assert.False(t, h.SchemaHashMatches(s))
 	})
 	t.Run("algorithm_version_mismatch_returns_false", func(t *testing.T) {
-		// Even if the hash string happens to match, a different
-		// algorithm version means the values are not comparable.
+		// The hash strings match, and the algorithm versions do not.
 		h := &snapshot.Header{
 			SchemaHash:          realHash,
-			SchemaHashAlgorithm: 99, // fictional future algorithm version
+			SchemaHashAlgorithm: 99,
 		}
 		assert.False(t, h.SchemaHashMatches(s))
 	})
@@ -1029,12 +963,10 @@ func TestMarshal_WithIndent(t *testing.T) {
 		t.Fatalf("Marshal with indent: %v", err)
 	}
 
-	// Indented output should contain newlines.
 	if !strings.Contains(string(data), "\n") {
 		t.Error("indented output should contain newlines")
 	}
 
-	// Should still be loadable.
 	loaded, readErr := snapshot.Unmarshal(ctx, data, s)
 	if err := readErr; err != nil {
 		t.Fatalf("Load indented: %v", err)
@@ -1070,7 +1002,7 @@ func TestMarshalLoad_ContextCancellation(t *testing.T) {
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Cancel immediately.
+	cancel()
 
 	_, err := snapshot.Marshal(ctx, snap)
 	if err == nil {
@@ -1112,7 +1044,6 @@ func TestLoad_TypeIDReconstruction(t *testing.T) {
 		t.Fatalf("expected 1 Company, got %d", len(companies))
 	}
 
-	// TypeID should match the provided schema's type, not persisted path.
 	origType, _ := s.Type("Company")
 	if companies[0].TypeID() != origType.ID() {
 		t.Error("TypeID should be reconstructed from provided schema")
@@ -1121,7 +1052,6 @@ func TestLoad_TypeIDReconstruction(t *testing.T) {
 
 func TestLoad_NullProvenanceRoundTrip(t *testing.T) {
 	s := testSchema(t)
-	// Instances without provenance.
 	snap := buildSnapshot(t, s,
 		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
 
@@ -1137,7 +1067,6 @@ func TestLoad_NullProvenanceRoundTrip(t *testing.T) {
 		t.Fatalf("expected 1 Company, got %d", len(companies))
 	}
 
-	// Provenance should be nil (no provenance was set).
 	if !companies[0].Provenance().IsZero() {
 		t.Error("expected nil provenance for instance without provenance")
 	}
@@ -1149,7 +1078,6 @@ func TestMarshalLoad_DuplicateRoundTrip(t *testing.T) {
 	c1dup := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme Corp"})
 	snap := buildSnapshot(t, s, c1, c1dup)
 
-	// The constructed snapshot should have a duplicate.
 	if len(slices.Collect(snap.Duplicates())) != 1 {
 		t.Fatalf("expected 1 duplicate, got %d", len(slices.Collect(snap.Duplicates())))
 	}
@@ -1173,7 +1101,6 @@ func TestMarshalLoad_DuplicateRoundTrip(t *testing.T) {
 
 func TestMarshalLoad_UnresolvedRoundTrip(t *testing.T) {
 	s := testSchema(t)
-	// Person with edge to non-existent Company.
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c99"}})
 	snap := buildSnapshot(t, s, person)
 
@@ -1193,15 +1120,8 @@ func TestMarshalLoad_UnresolvedRoundTrip(t *testing.T) {
 	}
 }
 
-// TestMarshalLoad_UnresolvedEdgePropertiesRoundTrip pins unresolved-edge
-// property fidelity: edge properties declared on a forward reference to an
-// absent target must survive Marshal → Load intact. A prior implementation
-// silently dropped these both in the graph's unresolved-edge bookkeeping and
-// at the wire layer; this test regresses on both failure modes.
 func TestMarshalLoad_UnresolvedEdgePropertiesRoundTrip(t *testing.T) {
 	s := testSchemaWithEdgeProps(t)
-	// Person with EMPLOYER edge to non-existent Company c99, carrying
-	// property values the association declares.
 	person := mustValidInstanceWithEdgeProps(t, s, "Person",
 		[]any{"p1"}, map[string]any{"id": "p1", "name": "Alice"},
 		"EMPLOYER", []any{"c99"},
@@ -1232,17 +1152,10 @@ func TestMarshalLoad_UnresolvedEdgePropertiesRoundTrip(t *testing.T) {
 	sinceInt, _ := since.AsInt()
 	require.Equal(t, int64(2020), sinceInt)
 
-	// snapshottest.CompareSnapshots asserts the full per-field diff,
-	// including the Properties field PR-6 added. Independent gate.
 	snapshottest.AssertRoundTrip(t, snap)
 }
 
-// TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties pins wire-format
-// parity: an edge with identical property shape survives round-trip
-// regardless of whether it resolves (target present) or stays unresolved
-// (target absent). This is the high-level invariant that
-// [TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes] pins at the
-// serialization-bytes layer.
+// [TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes] holds the same rule over the bytes.
 func TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties(t *testing.T) {
 	s := testSchemaWithEdgeProps(t)
 
@@ -1251,7 +1164,7 @@ func TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties(t *testing.T) {
 
 	edgeProps := map[string]any{"role": "Engineer", "since": int64(2020)}
 
-	// personA's EMPLOYER target exists (resolves); personB's does not.
+	// personA's EMPLOYER target exists, and personB's does not.
 	personA := mustValidInstanceWithEdgeProps(t, s, "Person",
 		[]any{"pA"}, map[string]any{"id": "pA", "name": "Alice"},
 		"EMPLOYER", []any{"c1"}, edgeProps)
@@ -1269,8 +1182,6 @@ func TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties(t *testing.T) {
 	loaded, readErr := snapshot.Unmarshal(ctx, data, s)
 	require.NoError(t, readErr)
 
-	// Both the resolved and unresolved entries survive with identical
-	// property content (per-key comparison using the .Clone() map form).
 	resolvedProps := slices.Collect(loaded.Edges())[0].Properties().Clone()
 	unresolvedProps := slices.Collect(loaded.Unresolved())[0].Properties().Clone()
 	require.Equal(t, edgeProps, resolvedProps,
@@ -1279,22 +1190,9 @@ func TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties(t *testing.T) {
 		"unresolved edge properties must survive round-trip and match the resolved shape")
 }
 
-// TestLoad_V1Rejected pins the retirement of the pre-v3 wire. A v1 document
-// loaded cleanly through every reader up to v0.11.0; from v0.12.0
-// the lowest readable version is 3 and the same document is refused with the supported
-// version named, rather than being read under rules it was never written to.
-//
-// Integrity is not the point of this test (we are constructing a v1 doc by
-// hand rather than recomputing its SHA-256), so WithIntegrityCheck(false)
-// keeps the test focused on version-acceptance semantics.
 func TestLoad_V1Rejected(t *testing.T) {
 	s := testSchema(t)
-	// Minimal v1-style document. The unresolved-edge entry has NO
-	// "properties" field (the v1 shape). The schema_hash matches
-	// testSchema's StructuralHash so schema-compatibility passes; the
-	// integrity_hash is a placeholder under WithIntegrityCheck(false).
-	// types[] lists only Person because no Company instances are present
-	// (matches Marshal's type-emission behavior).
+	// The schema hash matches, and the integrity hash is a placeholder the read skips.
 	schemaHash := schema.StructuralHash(s)
 	doc := fmt.Sprintf(`{"yammm_snapshot":{"version":1,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":["Person"],"instances":{"Person":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]},"diagnostics":{"duplicates":[],"unresolved":[{"source_type":"Person","source_key":["p1"],"relation":"EMPLOYER","target_type":"Company","target_key":["c99"],"required":true,"reason":"target_missing"}]}}`, schemaHash)
 
@@ -1308,10 +1206,6 @@ func TestLoad_V1Rejected(t *testing.T) {
 	require.Contains(t, diagtest.Err(result).Error(), "supported: 4")
 }
 
-// TestLoad_UnsupportedVersion pins the rejection path for versions outside
-// the accept range on either side (v0, v1, v2, v99). Each surfaces the
-// E_SNAPSHOT_UNSUPPORTED_VERSION code with the observed version and the
-// supported version named in the message.
 func TestLoad_UnsupportedVersion(t *testing.T) {
 	s := testSchema(t)
 	schemaHash := schema.StructuralHash(s)
@@ -1338,12 +1232,7 @@ func TestLoad_UnsupportedVersion(t *testing.T) {
 	}
 }
 
-// These tests verify that all property types survive the
-// marshal → load round-trip with correct values. The existing
-// round-trip tests above only exercise String properties.
-
-// fidelitySchema loads an inline schema with a single property of the given
-// type declaration and returns both the schema and a validator.
+// fidelitySchema loads a schema with one property of the given declaration.
 func fidelitySchema(t *testing.T, propDecl string) (schema.Schema, *instance.Validator) {
 	t.Helper()
 	src := `schema "PropTest"
@@ -1356,8 +1245,6 @@ type Item {
 	return s, instance.NewValidator(s)
 }
 
-// fidelityRoundTrip validates an instance, builds a graph+snapshot,
-// marshals, loads, and returns the loaded property map.
 func fidelityRoundTrip(t *testing.T, s schema.Schema, v *instance.Validator, val any) map[string]any {
 	t.Helper()
 	raw := instance.RawInstance{Properties: map[string]any{"id": "x", "val": val}}
@@ -1408,8 +1295,7 @@ func TestMarshalLoad_PropertyFidelity(t *testing.T) {
 
 	t.Run("whole_float_stays_float", func(t *testing.T) {
 		t.Parallel()
-		// KindFloat values emit in decimal form ("1.0"), so the round trip
-		// preserves the dynamic type exactly — no narrowing, no coercion.
+		// A whole float is written "1.0", so it reads back as a float64.
 		s, v := fidelitySchema(t, "Float")
 		raw := instance.RawInstance{Properties: map[string]any{"id": "x", "val": float64(1.0)}}
 		valid, validateErr := v.ValidateOne(t.Context(), "Item", raw)
@@ -1507,8 +1393,7 @@ func TestMarshalLoad_PropertyFidelity(t *testing.T) {
 		assert.Equal(t, "2026-01-01T00:00:00Z", props["val"])
 	})
 
-	// The graph holds the canonical string whichever representation the
-	// caller submitted, so the round trip reaches a fixpoint on the first pass.
+	// The graph holds the canonical string whichever form the caller gave.
 	t.Run("timestamp_from_time_returns_a_string", func(t *testing.T) {
 		t.Parallel()
 		s, v := fidelitySchema(t, "Timestamp")
@@ -1542,16 +1427,11 @@ func TestMarshalLoad_PropertyFidelity(t *testing.T) {
 	})
 }
 
-// TestWriteFile_TmpSuffixConstant pins the convention other snapshot
-// primitives (notably ScanDir in PR-2) key off. Any accidental rename of
-// the constant's value surfaces here before downstream consumers import
-// the change.
 func TestWriteFile_TmpSuffixConstant(t *testing.T) {
 	assert.Equal(t, ".tmp", snapshot.TmpSuffix)
 }
 
-// assertNoStagingFiles fails when a file under dir ends in TmpSuffix. A
-// missing dir holds none.
+// assertNoStagingFiles fails when a file under dir ends in TmpSuffix. A missing dir holds none.
 func assertNoStagingFiles(t *testing.T, dir string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -1635,7 +1515,6 @@ func TestWriteFile_EmptyData(t *testing.T) {
 }
 
 func TestWriteFile_ConcurrentDistinctPaths(t *testing.T) {
-	// The common consumer shape: one goroutine per batch, one .ys per batch.
 	dir := t.TempDir()
 
 	letters := []byte{'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'}
@@ -1664,9 +1543,8 @@ func TestWriteFile_ConcurrentDistinctPaths(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// TestWriteFile_ConcurrentSamePath pins that concurrent writers to one path
-// commit exactly one writer's bytes. The contenders differ in length, so a
-// write that reaches the committed file after its rename shows as a mix.
+// The contenders differ in length, so a write that reaches the committed file after its rename shows as a
+// mix.
 func TestWriteFile_ConcurrentSamePath(t *testing.T) {
 	letters := []byte("ABCDEFGH")
 	contenders := make([][]byte, len(letters))
@@ -1702,10 +1580,8 @@ func TestWriteFile_ConcurrentSamePath(t *testing.T) {
 	}
 }
 
-// TestWriteFile_HeldStagingFileLeavesTheCommitUnchanged pins that a writer
-// holding a staging file beside path cannot reach the file WriteFile commits.
-// It holds path+TmpSuffix open, as a concurrent writer of path would, and
-// writes through it after WriteFile returns.
+// The test holds path+TmpSuffix open, as a concurrent writer could, and writes through it after WriteFile
+// returns.
 func TestWriteFile_HeldStagingFileLeavesTheCommitUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "snap.ys")
@@ -1724,9 +1600,7 @@ func TestWriteFile_HeldStagingFileLeavesTheCommitUnchanged(t *testing.T) {
 	assert.Equal(t, data, got)
 }
 
-// TestWriteFile_LeavesAnotherWritersStagingFileAlone pins that WriteFile removes
-// only its own staging file. A file already named path+TmpSuffix can belong to
-// a live writer, so a sweep decides when it is residue.
+// The file can belong to a live writer.
 func TestWriteFile_LeavesAnotherWritersStagingFileAlone(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "snap.ys")
@@ -1745,10 +1619,6 @@ func TestWriteFile_LeavesAnotherWritersStagingFileAlone(t *testing.T) {
 	assert.Equal(t, []byte("residue"), kept)
 }
 
-// TestMarshal_GoldenBytes pins the exact serialized .ys wire bytes for a
-// representative snapshot — header shape, key order, instance encoding,
-// resolved edge, and unresolved-edge entry — so any wire-format change is a
-// reviewed golden diff, not an incidental one.
 func TestMarshal_GoldenBytes(t *testing.T) {
 	s := testSchema(t)
 	snap := buildSnapshot(

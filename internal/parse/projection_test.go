@@ -14,18 +14,10 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// The projection is deliberately syntax-level: names, modifiers, raw bound
-// spellings, raw literal spellings, byte spans, and compiled invariant
-// expressions rendered to a canonical S-expression string. No semantic
-// resolution and no unquoting, so a golden diff is a fact about this parser
-// and never about a later phase.
-//
-// It carries the declarations and the diagnostics in one artifact, which is
-// what lets one frozen golden answer both halves of the parity contract:
-// what the parser accepts, and how it behaves when it does not.
+// The projection is syntax-level, with no semantic resolution and no unquoting, so a golden diff is a fact
+// about this parser and never about a later phase.
 
-// projSpan is a byte range, start inclusive, end exclusive. The zero value
-// mirrors [location.Span]'s zero for positionless artifacts.
+// projSpan is a byte range, start inclusive, end exclusive. The zero value stands for no position.
 type projSpan struct {
 	Start int `json:"s"`
 	End   int `json:"e"`
@@ -38,8 +30,7 @@ type projSchema struct {
 	Imports   []projImport   `json:"imports,omitempty"`
 	DataTypes []projDataType `json:"datatypes,omitempty"`
 	Types     []projType     `json:"types,omitempty"`
-	// Expressions is every invariant expression's own extent, in source order:
-	// [File.Expressions], which holds one for an invariant the tree leaves out.
+	// Expressions is [File.Expressions], which holds an extent for an invariant the tree leaves out.
 	Expressions []projSpan `json:"expressions,omitempty"`
 	Diags       []projDiag `json:"diags,omitempty"`
 }
@@ -72,8 +63,7 @@ type projType struct {
 	Span       projSpan      `json:"span"`
 }
 
-// projRel is one association or composition. Omitted multiplicity is
-// optional-and-single, so Optional is true far more often than false.
+// projRel is one association or composition. An omitted multiplicity is optional and single.
 type projRel struct {
 	Kind     string      `json:"kind"` // "assoc" | "comp"
 	Name     string      `json:"name"`
@@ -124,9 +114,6 @@ type projInv struct {
 	Span projSpan `json:"span"`
 }
 
-// projConstraint is the syntax-level shape of a data type reference: the kind
-// and the raw spellings of its arguments, plus the element constraint for
-// List. Alias carries the qualified name as written.
 type projConstraint struct {
 	Kind string          `json:"kind"`
 	Args []string        `json:"args,omitempty"`
@@ -134,10 +121,8 @@ type projConstraint struct {
 	Span projSpan        `json:"span"`
 }
 
-// projDiag is one diagnostic. Severity is the canonical [diag.Severity] label
-// because a code alone cannot tell a rejection from a note: the
-// minus-before-'_' constraint check is a Warning under the same code that
-// carries Errors.
+// projDiag is one diagnostic. Severity is recorded because a code alone cannot tell a rejection from a note:
+// the minus before '_' is a Warning under a code that also carries Errors.
 type projDiag struct {
 	Code     string   `json:"code"`
 	Severity string   `json:"severity,omitempty"`
@@ -148,9 +133,7 @@ type projDiag struct {
 	EndLine  int      `json:"end_line,omitempty"`
 }
 
-// project parses one source and projects the result, adding no diagnostic of
-// its own, so a golden difference is a difference in the parser. The issues
-// come back alongside because the projection flattens severity to a label.
+// project parses one source and projects the result, adding no diagnostic of its own.
 func project(name, src string) (*projSchema, []diag.Issue) {
 	file, issues := Parse([]byte(src), sourcetest.ID(name))
 
@@ -285,9 +268,7 @@ func argKind(k ArgKind) string {
 	return "literal"
 }
 
-// argText returns the source spelling. A quoted string that unquoted cleanly
-// keeps its value in Text and its spelling in Raw; every other kind carries
-// the spelling in Text already.
+// argText returns the source spelling, which only a quoted string that unquoted cleanly keeps in Raw.
 func argText(a Arg) string {
 	if a.Kind == ArgString {
 		return a.Raw
@@ -303,8 +284,8 @@ func (p projector) typeRef(r *TypeRef) projTypeRef {
 	}
 }
 
-// constraint projects the written arguments, never the computed values, so a
-// golden cannot turn on a number being parsed differently.
+// constraint projects the written arguments, never the computed values, so a golden cannot turn on how a
+// number is parsed.
 func (p projector) constraint(c *Constraint) projConstraint {
 	if c == nil {
 		return projConstraint{Kind: "?"}
@@ -346,7 +327,6 @@ func (p projector) constraint(c *Constraint) projConstraint {
 			n.Args = []string{name}
 		}
 	case ConstraintBoolean, ConstraintDate, ConstraintUUID:
-		// No written arguments.
 	}
 	return n
 }
@@ -400,7 +380,6 @@ func (p projector) span(s location.Span) projSpan {
 	return projSpan{Start: s.Start.Offset, End: s.End.Offset}
 }
 
-// lineOf returns the 1-based line of a byte offset in src.
 func lineOf(src string, offset int) int {
 	if offset > len(src) {
 		offset = len(src)
@@ -408,8 +387,7 @@ func lineOf(src string, offset int) int {
 	return 1 + strings.Count(src[:offset], "\n")
 }
 
-// sortDiags orders diagnostics by start byte, then end byte, then code, so a
-// golden records a set rather than an emission order.
+// sortDiags orders diagnostics by position and code, so a golden records a set rather than an emission order.
 func sortDiags(ds []projDiag) {
 	sort.SliceStable(ds, func(i, j int) bool {
 		if ds[i].Span.Start != ds[j].Span.Start {
@@ -422,8 +400,6 @@ func sortDiags(ds []projDiag) {
 	})
 }
 
-// renderExpr renders a compiled expression to a canonical, deterministic
-// S-expression string, so string equality means AST equality.
 func renderExpr(e expr.Expression) string {
 	if e == nil {
 		return "<nil>"

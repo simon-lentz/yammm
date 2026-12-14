@@ -13,9 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// TestConfig_ShapesUnaffectedByEdition pins that edition gates constraint
-// output only; the graph shape is identical either way. (Community's reduced
-// constraint output itself is asserted in TestConstraints_CommunityEdition.)
 func TestConfig_ShapesUnaffectedByEdition(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "basic.yammm")
@@ -30,10 +27,7 @@ func TestConfig_ShapesUnaffectedByEdition(t *testing.T) {
 	}
 }
 
-// TestConfig_LabelOptionConsistency walks one labeling option through every
-// surface that renders a label — Label(), constraint statements, the graph
-// shape, and the MERGE statement of a batch write — and requires they all
-// agree. TestConfig_LabelConsistency covers the default options.
+// Every surface that renders a label must render the same one under a labeling option.
 func TestConfig_LabelOptionConsistency(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -110,7 +104,6 @@ func TestConfig_LabelConsistency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Build constraint label set.
 	constraintLabels := make(map[string]bool)
 	for _, c := range structured {
 		constraintLabels[c.LabelOrType] = true
@@ -126,17 +119,14 @@ func TestConfig_LabelConsistency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// For each type: Label() == shape.Label == constraint label == MERGE label.
 	for t2 := range s.Types() {
 		if t2.IsAbstract() {
 			continue
 		}
 		typeName := t2.Name()
 
-		// 1. Label() output.
 		directLabel := a.Label(t2)
 
-		// 2. Shape label.
 		ns, ok := shape.types[t2.ID()]
 		if !ok {
 			t.Errorf("type %q missing from shape", typeName)
@@ -146,12 +136,10 @@ func TestConfig_LabelConsistency(t *testing.T) {
 			t.Errorf("type %q: shape.Label=%q != Label()=%q", typeName, ns.label, directLabel)
 		}
 
-		// 3. Constraint label.
 		if !constraintLabels[directLabel] {
 			t.Errorf("type %q: Label()=%q not found in constraint labels", typeName, directLabel)
 		}
 
-		// 4. MERGE label.
 		mergeFound := false
 		for _, nq := range nodeQueries {
 			if strings.Contains(nq.Statement, "`"+directLabel+"`") {
@@ -171,7 +159,6 @@ func TestConfig_ThreadSafety(t *testing.T) {
 	a := cypher.Config{}
 	ctx := context.Background()
 
-	// Pre-build immutable inputs for write operations.
 	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
 		"Publisher": {{"publisher_id": "iss1", "name": "Test Publisher"}},
 		"Book":      {{"publisher_id": "iss1", "book_id": "i1", "title": "Test Book", "by_publisher": map[string]any{"_target_publisher_id": "iss1"}}},
@@ -180,8 +167,6 @@ func TestConfig_ThreadSafety(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 50)
 
-	// Run Constraints, shapeFor, Label, NodeQueries and EdgeQueries
-	// concurrently.
 	for range 10 {
 		wg.Go(func() {
 			_, result := constraintStatements(t, a, s)
@@ -220,8 +205,6 @@ func TestConfig_ThreadSafety(t *testing.T) {
 	}
 }
 
-// One snapshot written under two Configs takes each Config's labels, on node
-// and edge statements alike: the labels come from the Config it is written under.
 func TestQueries_TheConfigDecidesTheLabels(t *testing.T) {
 	t.Parallel()
 	s, v := loadSchemaAndValidator(t, "write_basic.yammm")
@@ -260,9 +243,6 @@ func TestQueries_TheConfigDecidesTheLabels(t *testing.T) {
 	}
 }
 
-// A label no identifier holds is the schema's fault, not the data's: both calls
-// refuse before they emit, and a caller reads the derivation's issue through the
-// error.
 func TestBatchQueries_ALabelNoIdentifierHoldsIsRefused(t *testing.T) {
 	t.Parallel()
 	s, v := loadSchemaAndValidator(t, "write_basic.yammm")

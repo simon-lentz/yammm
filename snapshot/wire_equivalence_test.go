@@ -9,13 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The wire contract claims UpdateMetadata(x, newMeta) == Marshal(Load(x)) for
-// documents the current Marshal produced. It holds when x carries no created_at
-// and newMeta is empty, and the two conditions are not alike: created_at is
-// preserved from the document, while metadata comes from the call and replaces
-// whatever the document held. This pins the equality where it holds and each
-// divergence separately, because the two named wire-format tests pin key order
-// and body shape and reach none of them.
+// created_at is kept from the document, and metadata comes from the call and replaces what the document held.
 func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -84,8 +78,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		}
 	})
 
-	// The document's own metadata is not the condition: UpdateMetadata replaces
-	// it with newMeta either way.
+	// The document's own metadata is not the condition: UpdateMetadata replaces it with newMeta either way.
 	t.Run("holds on a document carrying metadata when newMeta is empty", func(t *testing.T) {
 		t.Parallel()
 		withMeta, readErr := snapshot.Marshal(ctx, snap,
@@ -117,8 +110,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		}
 	})
 
-	// The subtests above marshal with no options, holding the equality for the
-	// compact shape alone; the indent is reused by a separate mechanism.
+	// The subtests above hold the compact shape alone, and a separate mechanism reuses the indent.
 	t.Run("holds at every supported indent", func(t *testing.T) {
 		t.Parallel()
 		for _, indent := range []string{"  ", "\t", "    "} {
@@ -145,8 +137,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		}
 	})
 
-	// The call is the condition: a document carrying no metadata still diverges
-	// once newMeta is non-empty.
+	// The call is the condition: a document carrying no metadata diverges too.
 	t.Run("diverges once newMeta is non-empty", func(t *testing.T) {
 		t.Parallel()
 		data, readErr := snapshot.Marshal(ctx, snap)

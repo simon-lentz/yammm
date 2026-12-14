@@ -10,17 +10,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// ValidInstance is the immutable output of successful validation. A non-zero
-// one comes from a [Validator] alone.
-//
-// ValidInstance contains the validated properties, extracted primary key,
-// validated edge data, composed children and provenance. All values are immutable and safe to share.
+// ValidInstance is an instance a [Validator] accepted. It is immutable and safe to share, and every method is
+// safe on the zero one.
 type ValidInstance struct{ *validInstanceState }
 
 // IsZero reports whether the handle names no record.
 func (v ValidInstance) IsZero() bool { return v.validInstanceState == nil }
 
-// validInstanceState is the record a [ValidInstance] names.
 type validInstanceState struct {
 	typeName   string
 	typ        schema.Type
@@ -30,15 +26,12 @@ type validInstanceState struct {
 	composed   map[string][]ValidInstance
 	provenance Provenance
 
-	// scope is the instance's invariant scope, built once by
-	// [Validator.scopeOf] and shared by the instance's own invariants and by
-	// every parent that holds the instance as a composed child.
+	// scope is the instance's invariant scope, which its parents' scopes share.
 	scope scopeMemo
 }
 
-// scopeMemo holds one instance's invariant scope, built on first use. It
-// lives on the instance so that a parent's scope can hold the child's
-// scope itself rather than rebuild the child's subtree at every level.
+// scopeMemo holds an instance's invariant scope, built on first use. It is on the instance so that no parent
+// rebuilds the child's subtree.
 type scopeMemo struct {
 	once sync.Once
 	m    immutable.Properties
@@ -65,7 +58,7 @@ func newValidInstance(
 	}}
 }
 
-// TypeName returns the name of the validated type.
+// TypeName returns the name the instance was validated under.
 func (v ValidInstance) TypeName() string {
 	if v.IsZero() {
 		return ""
@@ -73,9 +66,8 @@ func (v ValidInstance) TypeName() string {
 	return v.typeName
 }
 
-// Type returns the type that validated this instance: one handle of the schema
-// load its validator was built over. Two loads of one source hold two handles,
-// so == tells them apart where a [schema.TypeID] cannot.
+// Type returns the type that validated this instance: one handle of the schema load its validator was built
+// over. Two loads of one source hold two handles, so == tells them apart where a [schema.TypeID] cannot.
 func (v ValidInstance) Type() schema.Type {
 	if v.IsZero() {
 		return schema.Type{}
@@ -83,7 +75,7 @@ func (v ValidInstance) Type() schema.Type {
 	return v.typ
 }
 
-// PrimaryKey returns the extracted primary key.
+// PrimaryKey returns the instance's primary key.
 func (v ValidInstance) PrimaryKey() immutable.Key {
 	if v.IsZero() {
 		return immutable.Key{}
@@ -91,8 +83,7 @@ func (v ValidInstance) PrimaryKey() immutable.Key {
 	return v.primaryKey
 }
 
-// Property returns the value of a property by name.
-// Returns (zero, false) if the property is not set.
+// Property returns the named property's value, and false when it is not set.
 func (v ValidInstance) Property(name string) (immutable.Value, bool) {
 	if v.IsZero() {
 		return immutable.Value{}, false
@@ -100,7 +91,7 @@ func (v ValidInstance) Property(name string) (immutable.Value, bool) {
 	return v.properties.Get(name)
 }
 
-// Properties returns all validated properties.
+// Properties returns every property the instance holds a value for.
 func (v ValidInstance) Properties() immutable.Properties {
 	if v.IsZero() {
 		return immutable.Properties{}
@@ -108,15 +99,9 @@ func (v ValidInstance) Properties() immutable.Properties {
 	return v.properties
 }
 
-// Edge returns the validated edge data for the relation named relationName,
-// its DSL name or its field name.
-// Returns the zero ValidEdgeData and false if the relation is absent, its key
-// left out or holding no value (nil, a nil map, a nil slice or a nil immutable
-// container), or the receiver is zero. A many
-// association given an empty array returns a non-zero ValidEdgeData with no
-// targets, and true. A (many) association lists each target key once
-// (E_DUPLICATE_EDGE), a (one) association refuses an empty array
-// (E_EDGE_SHAPE_MISMATCH), and a composition is not in Edge.
+// Edge returns the data of the association named relationName, its DSL name or its field name. It returns
+// false for an absent association, one whose input held no value, and for a composition. A (many) association
+// given an empty array returns non-zero data with no targets, and true. Each target key is listed once.
 func (v ValidInstance) Edge(relationName string) (ValidEdgeData, bool) {
 	if v.IsZero() {
 		return ValidEdgeData{}, false
@@ -129,8 +114,7 @@ func (v ValidInstance) Edge(relationName string) (ValidEdgeData, bool) {
 	return edge, ok
 }
 
-// Provenance returns the source location metadata.
-// Returns the zero Provenance if none was provided.
+// Provenance returns where the instance came from, zero when the input gave none.
 func (v ValidInstance) Provenance() Provenance {
 	if v.IsZero() {
 		return Provenance{}
@@ -138,10 +122,10 @@ func (v ValidInstance) Provenance() Provenance {
 	return v.provenance
 }
 
-// Edges returns an iterator over all edges.
-// The iteration order is not guaranteed to be deterministic.
+// Edges yields each association's data by the association's declared name, in no set order.
 func (v ValidInstance) Edges() iter.Seq2[string, ValidEdgeData] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
+	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables
+	// off the heap.
 	var edges map[string]ValidEdgeData
 	if !v.IsZero() {
 		edges = v.edges
@@ -149,12 +133,11 @@ func (v ValidInstance) Edges() iter.Seq2[string, ValidEdgeData] {
 	return maps.All(edges)
 }
 
-// Composed returns an iterator over the children composed under the relation
-// named relationName, its DSL name or its field name, in input order. It yields
-// nothing for a relation the instance holds no child under.
+// Composed yields, in input order, the children composed under the relation named relationName, its DSL name
+// or its field name.
 func (v ValidInstance) Composed(relationName string) iter.Seq[ValidInstance] {
-	// One closure and no other statement keeps Composed inlinable, so a range over
-	// it keeps its variables off the heap; the closure reads the children when it runs.
+	// One closure and no other statement keeps Composed inlinable, so a range over it keeps its variables off
+	// the heap.
 	return func(yield func(ValidInstance) bool) {
 		for _, child := range v.composedUnder(relationName) {
 			if !yield(child) {
@@ -164,8 +147,7 @@ func (v ValidInstance) Composed(relationName string) iter.Seq[ValidInstance] {
 	}
 }
 
-// composedUnder returns the children under relationName, and nil for the zero
-// instance. A schema lookup resolves the name, so a field name allocates nothing.
+// composedUnder looks the name up in the schema, so a field name allocates nothing.
 func (v ValidInstance) composedUnder(relationName string) []ValidInstance {
 	if v.IsZero() {
 		return nil
@@ -177,23 +159,18 @@ func (v ValidInstance) composedUnder(relationName string) []ValidInstance {
 	return v.composed[rel.Name()]
 }
 
-// ValidEdgeData represents validated association edge data.
-//
-// ValidEdgeData contains the targets for an association relation,
-// each with its foreign key and optional edge properties.
+// ValidEdgeData holds one association's targets. Every method is safe on the zero one.
 type ValidEdgeData struct{ *validEdgeDataState }
 
 // IsZero reports whether the handle names no record.
 func (e ValidEdgeData) IsZero() bool { return e.validEdgeDataState == nil }
 
-// validEdgeDataState is the record a [ValidEdgeData] names.
 type validEdgeDataState struct {
 	targets []ValidEdgeTarget
 }
 
-// Targets returns an iterator over the edge's targets in input order.
+// Targets yields the targets in input order.
 func (e ValidEdgeData) Targets() iter.Seq[ValidEdgeTarget] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
 	var targets []ValidEdgeTarget
 	if !e.IsZero() {
 		targets = e.targets
@@ -201,36 +178,33 @@ func (e ValidEdgeData) Targets() iter.Seq[ValidEdgeTarget] {
 	return slices.Values(targets)
 }
 
-// IsEmpty returns true if there are no edge targets.
+// IsEmpty reports whether there are no targets.
 func (e ValidEdgeData) IsEmpty() bool {
 	return e.IsZero() || len(e.targets) == 0
 }
 
-// ValidEdgeTarget represents a single edge target.
-//
-// ValidEdgeTarget contains the foreign key referencing the target instance
-// and any validated edge properties.
+// ValidEdgeTarget is one target of an association: its key and the edge's properties.
 type ValidEdgeTarget struct {
 	targetKey  immutable.Key
 	properties immutable.Properties
 }
 
-// TargetKey returns the foreign key referencing the target instance.
+// TargetKey returns the primary key of the instance the edge names.
 func (t *ValidEdgeTarget) TargetKey() immutable.Key {
 	return t.targetKey
 }
 
-// Properties returns the edge properties.
+// Properties returns the edge's properties.
 func (t *ValidEdgeTarget) Properties() immutable.Properties {
 	return t.properties
 }
 
-// Property returns a single edge property by name.
+// Property returns the named edge property's value, and false when it is not set.
 func (t *ValidEdgeTarget) Property(name string) (immutable.Value, bool) {
 	return t.properties.Get(name)
 }
 
-// HasProperties reports whether this edge target has any properties.
+// HasProperties reports whether the edge has any properties.
 func (t *ValidEdgeTarget) HasProperties() bool {
 	return t.properties.Len() > 0
 }

@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadNoErr loads a schema that must complete without errors (warnings are
-// allowed) and returns both the schema and the result for warning inspection.
-// It lives here, with the other shared annotation helpers, because three of the
-// annotation test files depend on it.
+// loadNoErr loads a schema that must complete without errors, and returns the result so a test can read its
+// warnings.
 func loadNoErr(t *testing.T, source string) (schema.Schema, diag.Result) {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -29,9 +27,7 @@ func loadNoErr(t *testing.T, source string) (schema.Schema, diag.Result) {
 	return s, res
 }
 
-// loadAnnotationImport writes base as base.yammm and main as main.yammm in a
-// temp module root and loads main, so a test can exercise annotation behaviour
-// across an import boundary. main should import the other as "./base".
+// loadAnnotationImport loads main from a temp module root, where it imports base as "./base".
 func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diag.Result) {
 	t.Helper()
 	dir := t.TempDir()
@@ -67,7 +63,6 @@ func typeProperty(t *testing.T, ty schema.Type, prop string) schema.Property {
 	return p
 }
 
-// propAnnNames returns the ordered annotation names on a property.
 func propAnnNames(p schema.Property) []string {
 	var names []string
 	for a := range p.Annotations() {
@@ -76,7 +71,6 @@ func propAnnNames(p schema.Property) []string {
 	return names
 }
 
-// typeAnnNames returns the ordered names of a type's linearized annotations.
 func typeAnnNames(ty schema.Type) []string {
 	var names []string
 	for a := range ty.AllAnnotations() {
@@ -85,7 +79,6 @@ func typeAnnNames(ty schema.Type) []string {
 	return names
 }
 
-// argTexts returns the ordered arg texts of an annotation.
 func argTexts(a schema.Annotation) []string {
 	var texts []string
 	for _, arg := range a.Args() {
@@ -177,9 +170,8 @@ type Document {
 
 func TestAnnotation_Hash_ExcludedFromStructuralHash(t *testing.T) {
 	t.Parallel()
-	// Annotations do not change what instance data is valid, so they are
-	// excluded from the structural hash — otherwise adding @index would
-	// invalidate every persisted .ys snapshot whose header hash is cross-checked.
+	// Otherwise adding @index would invalidate every persisted .ys snapshot whose header hash is
+	// cross-checked.
 	bare := loadOK(t, `schema "main"
 type Document {
 	content_hash String primary
@@ -202,8 +194,6 @@ type Document {
 	}
 }
 
-// AnnotationArgKind.String renders each kind as a stable lowercase label, and a
-// value that is no kind as its type and number.
 func TestAnnotationArgKind_String(t *testing.T) {
 	t.Parallel()
 	cases := map[schema.AnnotationArgKind]string{
@@ -219,8 +209,8 @@ func TestAnnotationArgKind_String(t *testing.T) {
 	if got := schema.AnnotationArgKind(99).String(); got != "AnnotationArgKind(99)" {
 		t.Errorf("out-of-range String() = %q, want %q", got, "AnnotationArgKind(99)")
 	}
-	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind
-	// reads the same across the release.
+	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind reads the same across the
+	// release.
 	if schema.ArgPropertyRef != 1 || schema.ArgKeyword != 2 {
 		t.Errorf("ArgPropertyRef = %d, ArgKeyword = %d, want 1 and 2", schema.ArgPropertyRef, schema.ArgKeyword)
 	}

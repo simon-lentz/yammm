@@ -34,7 +34,6 @@ func TestWriteFile_CreatesTheDirectoriesAboveTheFile(t *testing.T) {
 	}
 }
 
-// lsFiles lists dir's index with the repository variables removed.
 func lsFiles(t *testing.T, dir string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", "ls-files")
@@ -68,8 +67,7 @@ func TestIndex_AddsTheNamedPathsOrEveryFile(t *testing.T) {
 	}
 }
 
-// Not parallel: it sets GIT_DIR for the whole process, as a linked worktree's
-// hook does.
+// Not parallel: it sets GIT_DIR for the whole process, as a linked worktree's hook does.
 func TestEnv_KeepsTheRepositoryVariablesAtTheEnclosingTopAlone(t *testing.T) {
 	top, err := enclosingTop()
 	if err != nil {
@@ -98,8 +96,7 @@ func TestEnv_KeepsTheRepositoryVariablesAtTheEnclosingTopAlone(t *testing.T) {
 	}
 }
 
-// Not parallel: it points PATH at an empty directory for the whole process, so
-// no git is found.
+// Not parallel: it points PATH at an empty directory for the whole process.
 func TestLocalEnvVars_NamesTheCommandThatFailed(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, err := localEnvVars(); err == nil || !strings.Contains(err.Error(), "git rev-parse --local-env-vars: ") {
@@ -107,8 +104,7 @@ func TestLocalEnvVars_NamesTheCommandThatFailed(t *testing.T) {
 	}
 }
 
-// runGit runs git in dir with the repository variables removed, as a fixture's
-// own repository needs.
+// runGit runs git in dir with the repository variables removed.
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -119,9 +115,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// Each kind of root reads one tree: git's listing where the root belongs to a
-// work tree, the files on disk where it is a copy. Either reading is sorted by
-// path, so a-b comes before a/x, and names each file from the root.
+// Sorted by path, a-b comes before a/x.
 func TestFiles_ReadsTheTreeOfEachRoot(t *testing.T) {
 	t.Parallel()
 	fill := func(dir string) {
@@ -206,9 +200,7 @@ func TestFiles_ReadsTheTreeOfEachRoot(t *testing.T) {
 	}
 }
 
-// A root git refuses, or one where git names another work tree than the .git
-// found, is an error, never a copy: reading it as one would judge a tree
-// nobody tracks.
+// Read as a copy, such a root would judge a tree nobody tracks.
 func TestFiles_RefusesARootGitCannotRead(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -254,7 +246,6 @@ func TestFiles_RefusesARootGitCannotRead(t *testing.T) {
 }
 
 // Not parallel: it points PATH at an empty directory for the whole process.
-// A .git found with no git to read it is an error; a copy needs no git.
 func TestFiles_NeedsGitOnlyWhereItFindsAGitEntry(t *testing.T) {
 	if _, err := repositoryVars(); err != nil {
 		t.Fatal(err)
@@ -275,12 +266,10 @@ func TestFiles_NeedsGitOnlyWhereItFindsAGitEntry(t *testing.T) {
 	}
 }
 
-// A commit with -a runs the pre-commit hook with GIT_INDEX_FILE naming the
-// commit's temporary index, and a hook can inherit GIT_DIR. The enclosing work
-// tree's top is read through the index the variable names, which under a hook
-// is the tree being committed; any other root is read through its own index.
+// A commit with -a runs its hook with GIT_INDEX_FILE naming a temporary index, which is the tree being
+// committed.
 //
-// Not parallel: it sets each variable for the whole process, as the hook does.
+// Not parallel: it sets each variable for the whole process.
 func TestFiles_FollowTheRepositoryVariablesAtTheTopAlone(t *testing.T) {
 	top, err := enclosingTop()
 	if err != nil {
@@ -291,7 +280,7 @@ func TestFiles_FollowTheRepositoryVariablesAtTheTopAlone(t *testing.T) {
 	}
 	for _, name := range []string{"GIT_INDEX_FILE", "GIT_DIR"} {
 		t.Run(name, func(t *testing.T) {
-			// The enclosing run's repository variables are cleared first, so name is the one set.
+			// Cleared first, so name is the one variable set.
 			kept := WithoutRepositoryVars(t, os.Environ())
 			for _, kv := range os.Environ() {
 				if enclosing, _, _ := strings.Cut(kv, "="); !slices.Contains(kept, kv) {

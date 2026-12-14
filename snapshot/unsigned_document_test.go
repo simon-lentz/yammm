@@ -15,10 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A header that holds no hash attests nothing, and every writer stores the
-// hash it computed, so each surface that checks the hash refuses an empty, a
-// null and an absent integrity_hash as one mismatch, which says so. A caller
-// that skips the check reads the document.
 func TestRead_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -58,8 +54,8 @@ func TestRead_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 				if !maps.Equal(errorCodes(lres), want) {
 					t.Errorf("Load: %v, want %v:\n%s", errorCodes(lres), want, lres)
 				}
-				// An empty or a null hash leaves the document Marshal hashed, so the
-				// actual hash is the one Marshal wrote; an absent one has none.
+				// An empty or a null hash leaves the document Marshal hashed, so the actual hash is the one
+				// Marshal wrote; an absent one has none.
 				wantDetails := []diag.Detail{{Key: diag.DetailKeyExpectedHash, Value: ""}}
 				if form != "absent" {
 					wantDetails = append(wantDetails, diag.Detail{Key: diag.DetailKeyGotHash, Value: hash})

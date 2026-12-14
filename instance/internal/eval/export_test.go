@@ -6,20 +6,19 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 )
 
-// EmptyScope returns an empty Scope with no bindings.
+// EmptyScope returns a Scope with no bindings.
 func EmptyScope() Scope {
 	return &mapScope{
 		vars: make(map[string]immutable.Value),
 	}
 }
 
-// PropertyScopeFromMap returns a Scope backed by a raw property map, with $self
-// bound to it. The wrap copies the caller's map.
+// PropertyScopeFromMap returns a Scope over a copy of props, with $self bound to it.
 func PropertyScopeFromMap(props map[string]any) Scope {
 	return PropertyScopeOf(immutable.WrapProperties(props))
 }
 
-// mapScope is a simple variable-only scope.
+// mapScope is a Scope of variables alone.
 type mapScope struct {
 	vars map[string]immutable.Value
 }

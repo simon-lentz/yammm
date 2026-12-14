@@ -16,12 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// The writer states what the snapshot holds and mints nothing of its own.
-// These tests pin the three positions where it did otherwise.
-
-// TestWriter_RefusesNonWhitespaceIndent pins that Marshal cannot report success
-// while emitting bytes its own Load refuses. The indent is written between JSON
-// tokens, so a non-whitespace one produces a document that is not JSON.
+// The indent is written between JSON tokens, so a non-whitespace one produces a document that is not JSON.
 func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)
@@ -30,8 +25,7 @@ func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 		t.Fatalf("load fixture: %s", err)
 	}
 
-	// A vertical tab, a form feed and a no-break space are whitespace to Go and
-	// not to JSON, which allows only the four the control uses.
+	// A vertical tab, a form feed and a no-break space are whitespace to Go and not to JSON.
 	for _, bad := range []string{"xx", "\v", "\f", "\u00a0", " x", "\tx\t"} {
 		out, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(bad))
 		want := fmt.Sprintf("snapshot.Marshal: WithIndent(%q): want JSON white space: spaces, tabs, line feeds and carriage returns", bad)
@@ -43,7 +37,6 @@ func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 		}
 	}
 
-	// The control: JSON whitespace indents still marshal, and still parse.
 	for _, ok := range []string{"", "  ", "\t", "\n", "\r\n"} {
 		got, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(ok))
 		if err != nil {
@@ -56,10 +49,7 @@ func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 	}
 }
 
-// TestWriter_CanonicalizesTheKeyLikeItsProperty pins one spelling per value.
-// The key is the address — edge targets, duplicate coordinates and an adapter's
-// merge key read it — so a key in the caller's form beside a canonicalized
-// property gave one entity two addresses.
+// A key in the caller's form beside a canonicalized property would give one entity two addresses.
 func TestWriter_CanonicalizesTheKeyLikeItsProperty(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "wk"
@@ -93,10 +83,7 @@ type Doc {
 	}
 }
 
-// TestWriter_PreservesAProvenancePathAsWritten pins that a path the document
-// carried is not replaced by one the writer mints: a path is held as text, so
-// one the path methods would never write, the empty one among them, reads
-// clean and is written back byte for byte.
+// A path is held as text, so one the path methods would never write reads clean, the empty one included.
 func TestWriter_PreservesAProvenancePathAsWritten(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)

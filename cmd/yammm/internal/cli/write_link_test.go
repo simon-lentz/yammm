@@ -14,10 +14,8 @@ import (
 	"testing"
 )
 
-// TestWriteFile_FollowsAsManyLinksAsTheKernel holds the write to the chain the
-// kernel follows: a chain as long as the host's bound is written, and one link
-// more is refused, as cat refuses it. darwin and Linux set different bounds,
-// so the bound is measured, never assumed.
+// A chain as long as the host's bound is written, and one link more is refused. darwin and Linux set
+// different bounds, so the bound is measured.
 func TestWriteFile_FollowsAsManyLinksAsTheKernel(t *testing.T) {
 	t.Parallel()
 	const chain = 300
@@ -64,10 +62,8 @@ func TestWriteFile_FollowsAsManyLinksAsTheKernel(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ReplacesTheFileALongFinalLinkNames holds a final link whose
-// target, joined to the link's directory, passes the host's path limit to the
-// file the kernel opens through it: the kernel reads the target from the
-// link's directory, so only the target counts against the limit.
+// The kernel reads the target from the link's directory, so only the target counts against the path limit,
+// not the target joined to that directory.
 func TestWriteFile_ReplacesTheFileALongFinalLinkNames(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -95,10 +91,8 @@ func TestWriteFile_ReplacesTheFileALongFinalLinkNames(t *testing.T) {
 	assertNoDebris(t, dir, "L", "x.dat")
 }
 
-// longFinalLink makes dir/L a link to base, spelled with enough "./" elements
-// that the target fits the host's path limit and the target joined to dir does
-// not. It returns the link and that joined text, and skips off darwin and
-// Linux, whose limits it knows.
+// longFinalLink makes dir/L a link to base whose target fits the host's path limit while the target joined to
+// dir does not. It returns the link and that joined text, and skips off darwin and Linux.
 func longFinalLink(t *testing.T, dir, base string) (link, joined string) {
 	t.Helper()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]
@@ -113,9 +107,7 @@ func longFinalLink(t *testing.T, dir, base string) (link, joined string) {
 	return link, dir + string(filepath.Separator) + target
 }
 
-// TestWriteFile_QuotesAPathThatIsNotUTF8 holds a failed write's error to the
-// operand as [Open] names it: quoted, since a JSON document writes an invalid
-// byte as U+FFFD and the operator could not read the path back.
+// A JSON document writes an invalid byte as U+FFFD.
 func TestWriteFile_QuotesAPathThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "absent\xff", "out.json")
@@ -128,10 +120,8 @@ func TestWriteFile_QuotesAPathThatIsNotUTF8(t *testing.T) {
 	}
 }
 
-// descriptorChain makes dir/L a link whose target reaches name in a link to
-// the process's descriptor table, /dev/fd, padded with "./" elements past the
-// host's path limit when long is set, as [longFinalLink] pads one. It skips off
-// darwin and Linux.
+// descriptorChain makes dir/L a link whose target reaches name in a link to /dev/fd, past the host's path
+// limit when long is set. It skips off darwin and Linux.
 func descriptorChain(t *testing.T, dir, name string, long bool) string {
 	t.Helper()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]
@@ -158,11 +148,8 @@ func descriptorChain(t *testing.T, dir, name string, long bool) string {
 	return link
 }
 
-// TestWriteFile_ALinkToADescriptorContinuesItsStream holds a link chain that
-// ends at one of the process's descriptors to that descriptor, as the kernel
-// reaches it: the payload continues the stream at the descriptor's offset and
-// the file the descriptor holds is not replaced, also when the chain's text
-// passes the host's path limit.
+// The payload continues the stream at the descriptor's offset, and the file it holds is not replaced, also
+// when the chain's text passes the host's path limit.
 func TestWriteFile_ALinkToADescriptorContinuesItsStream(t *testing.T) {
 	t.Parallel()
 	for _, long := range []bool{false, true} {
@@ -192,9 +179,7 @@ func TestWriteFile_ALinkToADescriptorContinuesItsStream(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ADescriptorOpenForReadingRefusesTheWrite holds a write through
-// a descriptor open only for reading to a failure that leaves its file as it
-// was, as `-o /dev/stdin < file` is.
+// `-o /dev/stdin < file` is such a write.
 func TestWriteFile_ADescriptorOpenForReadingRefusesTheWrite(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -218,10 +203,8 @@ func TestWriteFile_ADescriptorOpenForReadingRefusesTheWrite(t *testing.T) {
 	}
 }
 
-// TestCheckOutput_RefusesStandardErrorUnderJSONAlone holds CheckOutput to
-// standard error under --json, by any spelling the write reaches it through,
-// and to nothing else: text output, standard output, a FIFO named stderr and a
-// path the write refuses in directory form all pass to the write.
+// Text output, standard output, a FIFO named stderr and a path the write refuses in directory form all pass
+// to the write.
 func TestCheckOutput_RefusesStandardErrorUnderJSONAlone(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -262,11 +245,7 @@ func TestCheckOutput_RefusesStandardErrorUnderJSONAlone(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause holds a final link
-// whose target fits the host's path limit, though its text joined to the
-// link's directory does not, to the kernel's answer when the target's
-// directory part is missing or a regular file: ENOENT or ENOTDIR, not the
-// length of a text no lookup needs.
+// The cause is ENOENT or ENOTDIR, not the length of a joined text no lookup needs.
 func TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause(t *testing.T) {
 	t.Parallel()
 	for base, want := range map[string]error{"missing/x.ys": syscall.ENOENT, "file.txt/x.ys": syscall.ENOTDIR} {
@@ -281,9 +260,7 @@ func TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ALongLinkToALinkReplacesTheFile holds a long link that is not
-// the chain's last to the same lookup as the last one: each link is read in
-// the directory the walk reached.
+// Each link is read in the directory the walk reached.
 func TestWriteFile_ALongLinkToALinkReplacesTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -299,9 +276,6 @@ func TestWriteFile_ALongLinkToALinkReplacesTheFile(t *testing.T) {
 	}
 }
 
-// TestWriteFile_AnAbsoluteLinkIntoAMissingDirectoryIsNotExist holds a link to
-// an absolute path whose directory does not exist to ENOENT, from WriteFile
-// and from WrittenNames.
 func TestWriteFile_AnAbsoluteLinkIntoAMissingDirectoryIsNotExist(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -317,10 +291,7 @@ func TestWriteFile_AnAbsoluteLinkIntoAMissingDirectoryIsNotExist(t *testing.T) {
 	}
 }
 
-// TestWrittenNames_RefusesWhatWriteFileRefuses holds WrittenNames to the
-// refusal WriteFile gives a path in directory form: an absent element in an
-// existing directory, a regular file, and, off Windows, a link to standard
-// error, which macOS 26 follows through "x/".
+// macOS 26 follows a link to standard error through "x/".
 func TestWrittenNames_RefusesWhatWriteFileRefuses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -350,10 +321,8 @@ func TestWrittenNames_RefusesWhatWriteFileRefuses(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ACycleInADirectoryIsRefused holds the write to ELOOP for a
-// path one level or two below a cycle of links, a final link to one, a path
-// through a link into the cycle and the cycle's directories in directory form,
-// as the kernel refuses to follow them, and leaves no file in the directory.
+// The paths are one level or two below a cycle of links, a final link to one, one through a link into the
+// cycle, and the cycle's directories in directory form.
 func TestWriteFile_ACycleInADirectoryIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -385,9 +354,7 @@ func TestWriteFile_ACycleInADirectoryIsRefused(t *testing.T) {
 	}
 }
 
-// TestWriteFile_AnOperandPastThePathLimitIsRefused holds the write to
-// ENAMETOOLONG for a path past the host's limit whose directory fits it, as
-// [Open] refuses a read of it, and leaves no file in the directory.
+// The path's directory fits the limit.
 func TestWriteFile_AnOperandPastThePathLimitIsRefused(t *testing.T) {
 	t.Parallel()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]

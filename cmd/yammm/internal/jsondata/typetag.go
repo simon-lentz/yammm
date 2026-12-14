@@ -5,8 +5,7 @@ import (
 	"unicode/utf8"
 )
 
-// The reasons [typeTagFault] gives. Each reaches an operator in the message and in
-// the structured detail of an E_INVALID_TYPE_TAG issue.
+// The reasons [typeTagFault] gives, in the message and the detail of an E_INVALID_TYPE_TAG issue.
 const (
 	tagFaultEmptyTag          = "empty type tag"
 	tagFaultMustStartUpper    = "type name must start with uppercase letter"
@@ -20,9 +19,7 @@ const (
 	tagFaultAliasReserved     = "alias is a reserved keyword"
 )
 
-// datatypeKeywords are the eleven built-in type names. The grammar refuses
-// them wherever a type name is written, so a tag naming one names a type no
-// schema can declare.
+// datatypeKeywords are the built-in type names, which no schema can declare.
 var datatypeKeywords = map[string]bool{
 	"Integer":   true,
 	"Float":     true,
@@ -37,10 +34,8 @@ var datatypeKeywords = map[string]bool{
 	"List":      true,
 }
 
-// reservedLC are the seventeen lowercase spellings the grammar treats as
-// keywords or literals rather than names. They reach only the alias half of a
-// qualified tag: the type half refuses anything not starting with an uppercase
-// ASCII letter before it consults a vocabulary.
+// reservedLC are the lowercase spellings the grammar treats as keywords or literals. They reach only the
+// alias half of a qualified tag, since the type half needs an uppercase first letter.
 var reservedLC = map[string]bool{
 	"schema": true, "type": true, "datatype": true, "required": true,
 	"primary": true, "extends": true, "includes": true, "abstract": true,
@@ -48,14 +43,9 @@ var reservedLC = map[string]bool{
 	"in": true, "nil": true, "true": true, "false": true,
 }
 
-// typeTagFault returns why typeName is no type name the DSL grammar admits, or ""
-// when it is one: a name starting with an uppercase ASCII letter ("Person"), or
-// an alias and such a name around one dot ("common.Entity").
-//
-// Neither half may spell a reserved word: the alias refuses every spelling the
-// grammar refuses where either case is admitted, and the type name refuses the
-// built-in datatype names. This judges syntax before the validator resolves the
-// name against a schema.
+// typeTagFault returns why typeName is no type name the DSL grammar admits, or "" when it is one: a name
+// starting with an uppercase ASCII letter ("Person"), or an alias and such a name around one dot
+// ("common.Entity").
 func typeTagFault(typeName string) string {
 	if typeName == "" {
 		return tagFaultEmptyTag
@@ -68,9 +58,7 @@ func typeTagFault(typeName string) string {
 	return typeNameFault(typeName)
 }
 
-// typeNameFault judges a type name: the whole of an unqualified tag, or the half
-// after the dot of a qualified one. Both halves read this one copy, so a test of
-// either covers the rule for both.
+// typeNameFault judges a type name: the whole of an unqualified tag, or the half after the dot.
 func typeNameFault(typeName string) string {
 	first, size := utf8.DecodeRuneInString(typeName)
 	if !isUpperASCII(first) {
@@ -118,8 +106,6 @@ func qualifiedFault(typeName string, dotIdx int) string {
 		}
 	}
 
-	// An import alias admits either case, so the alias half refuses the whole
-	// reserved vocabulary where the type half refuses the datatype names alone.
 	if isReservedName(alias) {
 		return tagFaultAliasReserved
 	}
@@ -127,34 +113,27 @@ func qualifiedFault(typeName string, dotIdx int) string {
 	return typeNameFault(typeNamePart)
 }
 
-// isReservedName reports whether name is a spelling the grammar refuses in a
-// position that admits either case, which is what an import alias is.
+// isReservedName reports whether name is refused as an import alias, which admits either case.
 func isReservedName(name string) bool {
 	return isDatatypeKeyword(name) || reservedLC[name]
 }
 
-// isDatatypeKeyword reports whether name is a reserved datatype keyword.
-// Datatype keywords are case-sensitive (PascalCase per grammar).
 func isDatatypeKeyword(name string) bool {
 	return datatypeKeywords[name]
 }
 
-// isUpperASCII returns true if r is an uppercase ASCII letter [A-Z].
 func isUpperASCII(r rune) bool {
 	return r >= 'A' && r <= 'Z'
 }
 
-// isASCIILetter returns true if r is an ASCII letter [A-Za-z].
 func isASCIILetter(r rune) bool {
 	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
 }
 
-// isASCIIDigit returns true if r is an ASCII digit [0-9].
 func isASCIIDigit(r rune) bool {
 	return r >= '0' && r <= '9'
 }
 
-// isWordChar returns true if r is a valid word character [A-Za-z0-9_].
 func isWordChar(r rune) bool {
 	return isASCIILetter(r) || isASCIIDigit(r) || r == '_'
 }

@@ -12,8 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// A restore that cannot remove several paths, or give several files or
-// directories back their mode, names the first in path order, run after run.
 // The immutable flag makes each refusal here: darwin keeps it whatever the mode.
 func TestTree_RestoreNamesTheFirstPathItCannotPutBack(t *testing.T) {
 	t.Parallel()
@@ -68,8 +66,6 @@ func TestTree_RestoreNamesTheFirstPathItCannotPutBack(t *testing.T) {
 	}
 }
 
-// A restore that cannot list a held directory, as an access list can deny,
-// says it cannot read the copy, and names the directory once, in the cause.
 func TestTree_RestoreSaysItCannotReadTheCopy(t *testing.T) {
 	t.Parallel()
 	tree := copied(t)
@@ -85,8 +81,6 @@ func TestTree_RestoreSaysItCannotReadTheCopy(t *testing.T) {
 	}
 }
 
-// A repository restore cannot read, here a directory an access list denies a
-// list of, is made again; when it cannot be removed either, restore fails.
 func TestTree_RestoreFailsOnARepositoryItCannotReadOrRemove(t *testing.T) {
 	t.Parallel()
 	tree := copied(t)

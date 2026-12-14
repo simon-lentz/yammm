@@ -1,14 +1,11 @@
 name: Publish VS Code Extension
-# Called by the release workflow alone, after its test workflow, on a v* tag:
-# no event starts this workflow by itself, so no branch is published.
+# Called by the release workflow alone, so no branch is published.
 on:
   workflow_call:
     secrets:
       VSCE_PAT:
         required: true
-# Every job carries a timeout, so a hung runner costs minutes rather than
-# GitHub's six-hour default. 15 minutes is seven times the slowest job measured,
-# and a publish cut short is safe to run again.
+# GitHub's default timeout is six hours, and a publish cut short is safe to run again.
 jobs:
   build:
     name: Build ${{ matrix.target }}
@@ -93,12 +90,8 @@ jobs:
       - name: Publish
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        # One vsce call per VSIX, so a platform already at this version is
-        # skipped instead of ending the step. A single call over the whole glob
-        # cannot tell "already published" from "failed to publish": it stops on
-        # the first already-published target and leaves every later platform
-        # unpublished, which makes a partly-published version unrecoverable by
-        # a re-run. Re-running this step must always be safe.
+        # One vsce call per VSIX: a call over them all stops at the first target already published, so a re-run could not
+        # finish a partial publish.
         run: |
           shopt -s nullglob
           vsixes=(vsix/*.vsix)

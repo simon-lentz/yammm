@@ -9,10 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An import with no "as" clause whose path derives a reserved word draws
-// E_INVALID_ALIAS. It is still a declaration of its path, as an import whose
-// written alias is refused is: the file is loaded and judged, but the import
-// declares no alias.
+// The import is still a declaration of its path: the file is loaded and judged, but the import declares no
+// alias.
 func TestLoad_AnImportWhoseDerivedAliasIsReservedIsJudgedByItsPath(t *testing.T) {
 	t.Parallel()
 	const thing = "schema \"t\"\n\ntype Thing {\n\tid String primary\n}\n"

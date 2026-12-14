@@ -7,36 +7,23 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Closure returns this schema followed by every transitively imported schema:
-// a breadth-first walk from the receiver over each schema's imports in
-// declaration order, deduplicated by SourceID, so a schema reachable through
-// multiple import paths appears exactly once, at its first-reached position.
-//
-// The walk order is deterministic, making Closure suitable for driving
-// generated output.
-//
-// The closure is computed on first use and cached; Closure and TypeByID are
-// safe for concurrent use, like all Schema accessors.
+// Closure returns this schema followed by every transitively imported schema, each once. The order is
+// breadth-first over each schema's imports in declaration order, so it is deterministic.
 func (s Schema) Closure() iter.Seq[Schema] {
 	s.ensureClosure()
 	return slices.Values(s.closure)
 }
 
-// TypeByID returns the type with the given identity from anywhere in this
-// schema's import closure (see [Schema.Closure]). It resolves the absolute
-// type identities recorded during completion — [Relation.TargetID],
-// [Type.ID] — without reference to any schema's local names or import
-// aliases. A zero or unknown TypeID returns ok == false.
+// TypeByID returns the type with the given identity from anywhere in this schema's import closure
+// ([Schema.Closure]). A zero or unknown TypeID returns false.
 func (s Schema) TypeByID(id TypeID) (Type, bool) {
 	s.ensureClosure()
 	t, ok := s.typeByID[id]
 	return t, ok
 }
 
-// ensureClosure computes and caches the import closure and its TypeID index.
-// Computation is deferred to first use because import wiring
-// ([Import.setSchema]) completes after each schema's own completion; by the
-// time a Schema is observable outside the loader, wiring is done.
+// ensureClosure waits for first use because import wiring ([Import.setSchema]) completes after each schema's
+// own completion.
 func (s Schema) ensureClosure() {
 	s.closureOnce.Do(func() {
 		var closure []Schema

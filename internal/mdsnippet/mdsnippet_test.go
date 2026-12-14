@@ -10,9 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// recorder is a [TB] that captures failures instead of reporting them, so each
-// gate's failure path can be exercised. A gate is only worth having if it
-// fails when it should, and every Assert here is checked in both directions.
+// recorder is a [TB] that captures failures, so the tests reach a gate's failure path.
 type recorder struct{ msgs []string }
 
 func (r *recorder) Helper() {}
@@ -51,8 +49,6 @@ func TestExtract_CollectsTaggedBlocksAndIgnoresOthers(t *testing.T) {
 	if got, want := blocks[0].Tag, TagYammm; got != want {
 		t.Errorf("first block tag = %q, want %q", got, want)
 	}
-	// The line must point at the OPENING fence so a failure message names a
-	// line the reader can search for.
 	if got, want := blocks[0].Line, 2; got != want {
 		t.Errorf("first block line = %d, want %d (the opening fence)", got, want)
 	}
@@ -66,9 +62,6 @@ func TestExtract_CollectsTaggedBlocksAndIgnoresOthers(t *testing.T) {
 
 func TestExtract_UnterminatedFenceIsDropped(t *testing.T) {
 	t.Parallel()
-	// A fence that never closes has no well-defined content, and silently
-	// treating the rest of the document as yammm would produce a failure
-	// pointing at unrelated prose.
 	blocks := Extract("test.md", "```yammm\ntype A { id UUID primary }\n")
 	if len(blocks) != 0 {
 		t.Errorf("Extract returned %d blocks for an unterminated fence, want 0", len(blocks))
@@ -77,9 +70,7 @@ func TestExtract_UnterminatedFenceIsDropped(t *testing.T) {
 
 func TestWrap_HoistsImportsAboveTheTypeShell(t *testing.T) {
 	t.Parallel()
-	// An "import plus member line" fragment spans two scopes: the import
-	// belongs at schema level and the relation inside a type. Forcing both
-	// into the type shell is a syntax error the example did not commit.
+	// The import belongs at schema level and the relation inside a type.
 	b := block(TagSnippet, "import \"./products\" as products\n--> PRODUCT (one) products.Product\n")
 
 	wrapped := b.WrapForParsing()
@@ -105,8 +96,6 @@ func TestWrap_SchemaBearingContentIsUntouched(t *testing.T) {
 	}
 }
 
-// The schema header is found as the lexer reads it: across a line break, a
-// tab or no space before its name, after a byte order mark or a comment.
 func TestWrap_EveryHeaderSpellingIsUntouched(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{
@@ -122,9 +111,6 @@ func TestWrap_EveryHeaderSpellingIsUntouched(t *testing.T) {
 	}
 }
 
-// An import is hoisted above the type shell however white space and line
-// breaks part its words, and only an import declaration is: a property named
-// import, and an import inside a block comment, stay in the shell.
 func TestWrap_HoistsEachImportDeclarationWhole(t *testing.T) {
 	t.Parallel()
 	const member = "--> PRODUCT (one) products.Product\n"
@@ -144,10 +130,8 @@ func TestWrap_HoistsEachImportDeclarationWhole(t *testing.T) {
 	}
 }
 
-// A wrapped block whose import the parser refuses draws the parser's own
-// diagnostics, the same in number and text as the block under a schema header:
-// the hoist ends the declaration where the parser's recovery does, carries a
-// block comment before it, and leaves an import after a type in place.
+// The hoist ends a declaration where the parser's recovery does, carries a block comment before it, and
+// leaves an import after a type in place.
 func TestWrap_ARefusedImportDrawsTheParsersDiagnostics(t *testing.T) {
 	t.Parallel()
 	const typeA = "type A {\n\tid String primary\n}\n"
@@ -184,7 +168,6 @@ func TestWrap_ARefusedImportDrawsTheParsersDiagnostics(t *testing.T) {
 	}
 }
 
-// typeKinds lists each type source declares, with its modifiers.
 func typeKinds(source string) []string {
 	file, _ := parse.Parse([]byte(source), location.SourceID{})
 	var out []string
@@ -194,8 +177,6 @@ func typeKinds(source string) []string {
 	return out
 }
 
-// A block is wrapped by its first token, however white space follows it, and a
-// block that holds only comments gets the whole shell.
 func TestWrap_JudgesABlockByItsFirstToken(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{
@@ -214,10 +195,7 @@ func TestWrap_OnlyLoadingInjectsAPrimaryKey(t *testing.T) {
 	t.Parallel()
 	b := block(TagSnippet, "name String required\n")
 
-	// The key exists so the synthesized SHELL does not fail E_NO_PRIMARY_KEY
-	// and mask the example. Parsing does not need it, and injecting it there
-	// would put a line in the parse gate's failure output that the author
-	// never wrote.
+	// An injected key in the parse gate's output would be a line the author never wrote.
 	if strings.Contains(b.WrapForParsing(), probeKey) {
 		t.Error("WrapForParsing injected a primary key; only WrapForLoading should")
 	}
@@ -228,8 +206,6 @@ func TestWrap_OnlyLoadingInjectsAPrimaryKey(t *testing.T) {
 
 func TestWrap_BlockDeclaringItsOwnTypesKeepsItsOwnKeys(t *testing.T) {
 	t.Parallel()
-	// A block bringing its own type declarations must not receive the probe
-	// key, or an example ABOUT a missing primary key would silently acquire one.
 	b := block(TagInvalid, "type Doc {\n    content String required\n}\n")
 	if strings.Contains(b.WrapForLoading(), probeKey) {
 		t.Errorf("probe key leaked into a block that declares its own types:\n%s", b.WrapForLoading())
@@ -247,8 +223,7 @@ func TestDiagnosticCode(t *testing.T) {
 		{"named in a line comment", "// WRONG: E_SYNTAX\nid UUID primary required\n", "E_SYNTAX", true},
 		{"warning code", "// drops it: W_ANNOTATION_SHADOWED\nx String\n", "W_ANNOTATION_SHADOWED", true},
 		{"no comment", "id UUID primary\n", "", false},
-		// Anchored to a comment so a property whose name merely starts with
-		// E_ is not mistaken for an expectation.
+		// A property whose name starts with E_ is no expectation.
 		{"property named like a code", "E_NOT_A_CODE String required\n", "", false},
 		{"named in a block comment", "/* E_UNKNOWN_TYPE */\nx Missing\n", "E_UNKNOWN_TYPE", true},
 		{"a line comment's text inside a string", "x String = \"// E_NOT_A_CODE\"\n", "", false},
@@ -275,8 +250,7 @@ func TestAssertParses_ReportsAndSkipsInvalidBlocks(t *testing.T) {
 		t.Error("AssertParses did not report an unparseable block")
 	}
 
-	// The same source under TagInvalid must be skipped: failing to parse is
-	// one of the ways an invalid example is allowed to be wrong.
+	// An invalid example may fail to parse.
 	var r2 recorder
 	if n := AssertParses(&r2, []Block{block(TagInvalid, "id UUID primary required\n")}); n != 0 {
 		t.Errorf("checked %d invalid blocks, want 0", n)
@@ -286,9 +260,6 @@ func TestAssertParses_ReportsAndSkipsInvalidBlocks(t *testing.T) {
 	}
 }
 
-// Every block but a TagInvalid one is judged: one that holds two schema
-// declarations or a bare expression fails, so its author splits it into
-// fences or writes the expression where the language takes one.
 func TestAssertParses_JudgesEveryBlockOfRealCode(t *testing.T) {
 	t.Parallel()
 
@@ -303,9 +274,6 @@ func TestAssertParses_JudgesEveryBlockOfRealCode(t *testing.T) {
 	}
 }
 
-// A block is held to every error the parser reports, and to nothing a load
-// decides: a property named self and a List edge property are the load's, and
-// a warning is no error.
 func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 	t.Parallel()
 
@@ -335,8 +303,7 @@ func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 		}
 	}
 
-	// The two kinds come back in position order: the syntax error at column 1
-	// comes before the Enum's at column 3.
+	// The syntax error at column 1 comes before the Enum's at column 3.
 	src := "schema \"s\"\ntype T {\n\tid String primary primary\n\te Enum[\"a\"]\n}\n"
 	if got := ParseErrors(src); len(got) != 2 || !strings.HasPrefix(got[0], "line 4:1 ") || !strings.HasPrefix(got[1], "line 4:3 ") {
 		t.Errorf("ParseErrors(%q) = %q, want the error at 4:1, then the one at 4:3", src, got)
@@ -346,9 +313,6 @@ func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 func TestAssertInvalid_ReportsABlockThatLoadsClean(t *testing.T) {
 	t.Parallel()
 
-	// The gate's whole purpose: an example labelled WRONG that the loader
-	// accepts. If this stops failing, the corpus can drift back to teaching
-	// mistakes that are not mistakes.
 	var r recorder
 	if n := AssertInvalid(&r, []Block{block(TagInvalid, "// WRONG: E_SYNTAX\nname String required\n")}); n != 1 {
 		t.Errorf("checked %d blocks, want 1", n)
@@ -364,8 +328,7 @@ func TestAssertInvalid_ReportsABlockThatLoadsClean(t *testing.T) {
 	}
 }
 
-// A WRONG example that fails for a reason other than its lesson, such as a
-// type it never declares, holds the lesson to nothing.
+// Such an example would still fail if its lesson stopped being true.
 func TestAssertInvalid_ReportsAnErrorBesideTheNamedCode(t *testing.T) {
 	t.Parallel()
 
@@ -409,8 +372,6 @@ func TestAssertInvalid_ReportsABlockThatNamesNoCode(t *testing.T) {
 	}
 }
 
-// A WRONG example of two schema declarations or a bare expression is judged
-// by its load, as every other is.
 func TestAssertInvalid_JudgesEveryBlockByItsLoad(t *testing.T) {
 	t.Parallel()
 
@@ -425,8 +386,6 @@ func TestAssertInvalid_JudgesEveryBlockByItsLoad(t *testing.T) {
 	}
 }
 
-// Each import's stand-in is keyed as the loader keys it and named apart from
-// every other schema of the load, the entry's own included.
 func TestAssertLoads_GivesEachImportAStandInOfItsOwn(t *testing.T) {
 	t.Parallel()
 
@@ -452,9 +411,6 @@ func TestAssertLoads_GivesEachImportAStandInOfItsOwn(t *testing.T) {
 	}
 }
 
-// Each import draws the loader's own answer for its path: a stand-in keyed as
-// the loader keys it, named apart from every other schema, or none where the
-// loader refuses the path.
 func TestLoad_DrawsTheLoadersAnswerForEachImport(t *testing.T) {
 	t.Parallel()
 
@@ -477,8 +433,6 @@ func TestLoad_DrawsTheLoadersAnswerForEachImport(t *testing.T) {
 	}
 }
 
-// An import resolves to an empty schema, so a block that imports fails with
-// the error of its own lines, not with the import's refusal.
 func TestAssertInvalid_LoadsAnImportAsAnEmptySchema(t *testing.T) {
 	t.Parallel()
 
@@ -522,7 +476,6 @@ func TestAssertLoads_ReportsAFailingSchemaBlock(t *testing.T) {
 	}
 }
 
-// A complete model is held to load clean: a warning is a defect of the example.
 func TestAssertLoads_ReportsAWarning(t *testing.T) {
 	t.Parallel()
 
@@ -534,9 +487,7 @@ func TestAssertLoads_ReportsAWarning(t *testing.T) {
 	}
 }
 
-// TestAssertDocumentedDiagnostics_ReadsAWarningCode pins that a block naming a
-// warning code passes when the load raises that warning, which reaches the gate
-// through the load's warning callback, not its error.
+// A warning reaches the gate through the load's warning callback, not its error.
 func TestAssertDocumentedDiagnostics_ReadsAWarningCode(t *testing.T) {
 	t.Parallel()
 
@@ -549,8 +500,6 @@ func TestAssertDocumentedDiagnostics_ReadsAWarningCode(t *testing.T) {
 	}
 }
 
-// AssertInvalid judges a TagInvalid block's code exactly, so this skips one,
-// and a bare expression is judged by its load as any other block is.
 func TestAssertDocumentedDiagnostics_SkipsAnInvalidBlockAlone(t *testing.T) {
 	t.Parallel()
 

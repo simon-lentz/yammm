@@ -7,8 +7,7 @@ import (
 	"os"
 )
 
-// stageDir is a directory a staging file is created and renamed in, named by
-// its path: these hosts open no directory for search alone, so each lookup
+// stageDir is a directory named by its path: these hosts open no directory for search alone, so each lookup
 // spells the whole path.
 type stageDir struct{ name string }
 
@@ -43,6 +42,5 @@ func (d stageDir) open(name string, flag int, _ string) (*os.File, error) {
 
 func (d stageDir) openDir(_, name string) (stageDir, error) { return openStageDir(name) }
 
-// ownName names no directory: off darwin and Linux a descriptor path is judged
-// by its text.
+// ownName names no directory: off darwin and Linux a descriptor path is judged by its text.
 func (stageDir) ownName() (string, bool) { return "", false }

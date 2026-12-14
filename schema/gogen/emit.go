@@ -18,8 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// closureTypes returns every type across the schema closure (entry + imports),
-// so emission is identical for single-file and imported schemas.
 func (g *generator) closureTypes() []schema.Type {
 	var out []schema.Type
 	for sc := range g.schema.Closure() {
@@ -28,10 +26,7 @@ func (g *generator) closureTypes() []schema.Type {
 	return out
 }
 
-// emitTypes writes one struct per type in the closure, deterministic order.
-// Abstract and part types are emitted too (part types are referenced by
-// compositions; abstract types document the schema even though inheritance is
-// flattened, so no field embeds them).
+// emitTypes writes one struct per type in the closure, abstract and part types included.
 func (g *generator) emitTypes() error {
 	for _, t := range g.closureTypes() {
 		if err := g.emitType(t); err != nil {
@@ -41,9 +36,8 @@ func (g *generator) emitTypes() error {
 	return nil
 }
 
-// emitNamedTypes emits a named Go type for every DataType,
-// and one for every inline-enum field, each enum with its value constants. An
-// inline enum inherited by several types yields one named type per owner.
+// emitNamedTypes emits a named Go type for every DataType and every inline-enum field, each enum with its
+// value constants. An inline enum inherited by several types yields one named type per owner.
 func (g *generator) emitNamedTypes() error {
 	for sc := range g.schema.Closure() {
 		for dt := range sc.DataTypes() {
@@ -51,8 +45,8 @@ func (g *generator) emitNamedTypes() error {
 			if !ok {
 				return fmt.Errorf("gogen: no Go name for datatype %q", dt.Name())
 			}
-			// A temporal DataType is its own carrier: a defined type over the
-			// Date struct would inherit no method, so it embeds time.Time itself.
+			// A defined type over the Date struct would inherit no method, so a temporal DataType embeds
+			// time.Time itself.
 			if _, isDate := dt.Constraint().(schema.DateConstraint); isDate {
 				g.dateCodec = true
 				writeDateDecl(g.buf, name)
@@ -95,9 +89,6 @@ func (g *generator) emitNamedTypes() error {
 	return nil
 }
 
-// emitInlineEnums emits the named type and value constants of every property
-// in props that declares an enum inline, as its own constraint or as the
-// innermost element of the Lists it nests.
 func (g *generator) emitInlineEnums(owner fieldOwner, props []schema.Property) {
 	for _, p := range props {
 		ec, ok := inlineEnum(p.Constraint())
@@ -111,9 +102,8 @@ func (g *generator) emitInlineEnums(owner fieldOwner, props []schema.Property) {
 	}
 }
 
-// inlineEnum returns the enum c declares inline: c itself, or the innermost
-// element of the Lists it nests. A DataType reference at any depth is not
-// inline, whatever it resolves to.
+// inlineEnum returns the enum c declares inline: c itself, or the innermost element of the Lists it nests. A
+// DataType reference at any depth is not inline.
 func inlineEnum(c schema.Constraint) (schema.EnumConstraint, bool) {
 	for {
 		lc, ok := c.(schema.ListConstraint)
@@ -125,26 +115,23 @@ func inlineEnum(c schema.Constraint) (schema.EnumConstraint, bool) {
 	}
 }
 
-// typeOwner is the owner of a type's struct fields.
 func (g *generator) typeOwner(t schema.Type) fieldOwner {
 	return fieldOwner{label: "type " + strconv.Quote(t.Name()), enum: enumOwner{key: typeKey(t)}}
 }
 
-// edgeOwner is the owner of an association's EDGE_ struct fields.
 func (g *generator) edgeOwner(e edgeRec) fieldOwner {
 	return fieldOwner{label: "association " + strconv.Quote(e.rel.Name()), enum: enumOwner{key: edgeKey(e)}}
 }
 
-// fieldOwner is the struct a field is emitted into: a label for errors and
-// the owner its inline enums are named for.
+// fieldOwner is the struct a field is emitted into: a label for errors and the owner its inline enums are
+// named for.
 type fieldOwner struct {
 	label string
 	enum  enumOwner
 }
 
-// dataTypeBase returns the Go type a non-temporal DataType is defined over. A
-// List whose innermost element names another DataType keeps that DataType's Go
-// name at every depth, resolved in sc, the schema that declares dt.
+// dataTypeBase returns the Go type a non-temporal DataType is defined over. A List keeps the Go name of an
+// innermost DataType, resolved in sc, the schema that declares dt.
 func (g *generator) dataTypeBase(sc schema.Schema, dt schema.DataType) (string, error) {
 	lc, ok := dt.Constraint().(schema.ListConstraint)
 	if !ok {
@@ -166,8 +153,8 @@ func (g *generator) dataTypeBase(sc schema.Schema, dt schema.DataType) (string, 
 	})
 }
 
-// dataTypeTarget returns the DataType ac names, resolved in sc, the schema
-// whose declaration holds the reference.
+// dataTypeTarget returns the DataType ac names, resolved in sc, the schema whose declaration holds the
+// reference.
 func dataTypeTarget(sc schema.Schema, ac schema.AliasConstraint) (schema.DataType, error) {
 	target, ok := sc.ResolveDataType(ac.DataTypeName())
 	if !ok {
@@ -176,7 +163,6 @@ func dataTypeTarget(sc schema.Schema, ac schema.AliasConstraint) (schema.DataTyp
 	return target, nil
 }
 
-// dataTypeGoName returns target's Go name.
 func (g *generator) dataTypeGoName(target schema.DataType) (string, error) {
 	goName, ok := g.names.goDataType(target)
 	if !ok {
@@ -185,8 +171,8 @@ func (g *generator) dataTypeGoName(target schema.DataType) (string, error) {
 	return goName, nil
 }
 
-// listType renders a List: one "[]" per level around elemName's answer for an
-// innermost DataType, or elemEnum's for an inline enum; else goBaseType's.
+// listType renders a List: one "[]" per level around elemName's answer for an innermost DataType, elemEnum's
+// for an inline enum, or else goBaseType's.
 func (g *generator) listType(lc schema.ListConstraint, elemEnum func() (string, error), elemName func(schema.AliasConstraint) (string, error)) (string, error) {
 	depth := 1
 	elem := lc.Element()
@@ -218,9 +204,8 @@ func (g *generator) listType(lc schema.ListConstraint, elemEnum func() (string, 
 	return strings.Repeat("[]", depth) + name, nil
 }
 
-// emitEnumConsts emits one value constant of type enumGoName per value, in
-// declaration order, each under the name the table gave it for enumKey, the
-// enum's exact spelling.
+// emitEnumConsts emits one value constant per value, in declaration order, named by the table under enumKey,
+// the enum's exact spelling.
 func (g *generator) emitEnumConsts(enumGoName, enumKey string, values []string) {
 	g.buf.WriteString("const (\n")
 	for _, v := range values {
@@ -230,10 +215,9 @@ func (g *generator) emitEnumConsts(enumGoName, enumKey string, values []string) 
 	g.buf.WriteString(")\n\n")
 }
 
-// registerDataTypeFields records the DataType each type and edge property
-// names, directly or as its innermost List element, resolved from the
-// constraint in the declaring schema: an inherited reference is relative to
-// its parent's schema.
+// registerDataTypeFields records the DataType each type and edge property names, directly or as its innermost
+// List element. It resolves in the declaring schema, since an inherited reference is relative to its parent's
+// schema.
 func (g *generator) registerDataTypeFields() error {
 	record := func(sc schema.Schema, kind, owner string, p schema.Property) error {
 		ac, ok := innermostDataType(p.Constraint())
@@ -249,12 +233,12 @@ func (g *generator) registerDataTypeFields() error {
 	}
 	for sc := range g.schema.Closure() {
 		for t := range sc.Types() {
-			for p := range t.Properties() { // OWN type properties
+			for p := range t.Properties() {
 				if err := record(sc, "type", t.Name(), p); err != nil {
 					return err
 				}
 			}
-			for rel := range t.Associations() { // OWN associations' edge properties
+			for rel := range t.Associations() {
 				for ep := range rel.Properties() {
 					if err := record(sc, "edge", rel.Name(), ep); err != nil {
 						return err
@@ -266,22 +250,18 @@ func (g *generator) registerDataTypeFields() error {
 	return nil
 }
 
-// collectEdges records every declared association with its declaring type and
-// its target, which resolves in the declaring schema, where the relation's ref
-// is written. An inheriting type shares the relation record, so each
-// association is recorded once.
+// collectEdges records every declared association with its declaring type and its target, resolved in the
+// declaring schema. Inheriting types share the relation, so each association is recorded once.
 func (g *generator) collectEdges() error {
 	for sc := range g.schema.Closure() {
 		for t := range sc.Types() {
-			for rel := range t.Associations() { // OWN associations only
+			for rel := range t.Associations() { // own associations only
 				target, ok := sc.ResolveType(rel.Target())
 				if !ok {
 					return fmt.Errorf("gogen: association %q target %q unresolved", rel.Name(), rel.Target().String())
 				}
-				// The target is guaranteed to have a primary key: schema completion rejects
-				// both a PK-less concrete type and an association whose target has no primary
-				// key (diag.E_NO_PRIMARY_KEY), so an association never resolves to a PK-less
-				// target here — the EDGE_ Where block always has at least one field.
+				// A load refuses an association whose target has no primary key, so the EDGE_ struct always
+				// has a key field.
 				g.edges = append(g.edges, edgeRec{rel: rel, owner: t, target: target})
 			}
 		}
@@ -289,24 +269,20 @@ func (g *generator) collectEdges() error {
 	return nil
 }
 
-// emitComposition writes a composition's field. The child is named by
-// rel.TargetID, which is absolute, because an inherited composition's syntactic
-// ref is relative to its declaring schema.
+// emitComposition names the child by rel.TargetID, which is absolute, because an inherited composition's ref
+// is relative to its declaring schema.
 func (g *generator) emitComposition(rel schema.Relation, fields map[string]string) error {
 	childName, ok := g.names.goType(rel.TargetID())
 	if !ok {
 		return fmt.Errorf("gogen: composition %q target %q has no Go name", rel.Name(), rel.TargetID().String())
 	}
 	field := fields[rel.FieldName()]
-	// Every composition is a slice, (one) included: an instance document holds
-	// an array for every multiplicity, and a slice also keeps a composition
-	// cycle legal as a Go type.
+	// (one) is a slice too: an instance document holds an array for every multiplicity, and a composition
+	// cycle stays a legal Go type.
 	fmt.Fprintf(g.buf, "%s []*%s %s\n", field, childName, jsonTag(rel.FieldName(), relationOmit(rel)))
 	return nil
 }
 
-// emitAssociation writes an association's field, which points at the EDGE_
-// struct its declaring type emits.
 func (g *generator) emitAssociation(rel schema.Relation, fields map[string]string) error {
 	edgeName, ok := g.names.edges[rel]
 	if !ok {
@@ -317,16 +293,13 @@ func (g *generator) emitAssociation(rel schema.Relation, fields map[string]strin
 	if rel.IsMany() {
 		star = "[]*"
 	}
-	// A pointer even for a required (one): a required-one relation cycle
-	// rendered as a value type would be an illegal recursive Go type.
+	// A pointer even for a required (one): a cycle of value types is an illegal recursive Go type.
 	fmt.Fprintf(g.buf, "%s %s%s %s\n", field, star, edgeName, jsonTag(rel.FieldName(), relationOmit(rel)))
 	return nil
 }
 
-// emitGraph writes the Graph aggregate: one slice field per concrete type the
-// entry schema can name, keyed by its [schema.AddressableTag], which no two such
-// types share. It needs no key check, since a load refuses a concrete type with
-// no primary key, so every field's type can hold a root.
+// emitGraph writes the Graph aggregate. It needs no key check, since a load refuses a concrete type with no
+// primary key.
 func (g *generator) emitGraph() error {
 	g.buf.WriteString("type Graph struct {\n")
 	for _, t := range g.closureTypes() {
@@ -347,9 +320,8 @@ func (g *generator) emitGraph() error {
 	return nil
 }
 
-// emitEdgeStructs writes one struct per declared association: the target's
-// primary keys as flattened "_target_" fields, then the edge properties, the
-// shape an instance document gives an edge.
+// emitEdgeStructs writes one struct per declared association: the target's primary keys as "_target_" fields,
+// then the edge properties.
 func (g *generator) emitEdgeStructs() error {
 	for _, e := range g.edges {
 		fmt.Fprintf(g.buf, "type %s struct {\n", g.names.edges[e.rel])
@@ -378,9 +350,8 @@ func (g *generator) emitEdgeStructs() error {
 	return nil
 }
 
-// emitSerializedModel embeds every source the load held under its key, the
-// SerializedSources/SerializedEntry pair and SchemaHash. It records the store,
-// the entry key and the hash as emitted, which is what finish checks.
+// emitSerializedModel embeds every source the load held under its key, then SchemaHash. It records the store,
+// the entry key and the hash as emitted, which finish checks.
 func (g *generator) emitSerializedModel() error {
 	srcs := g.schema.Sources()
 	ids := srcs.SourceIDs()
@@ -395,7 +366,7 @@ func (g *generator) emitSerializedModel() error {
 	g.buf.WriteString("// the name the re-load registers it under, as verbatim .yammm text. Read\n")
 	g.buf.WriteString("// it through SerializedSources below.\n")
 	g.buf.WriteString("var serializedSources = map[string]string{\n")
-	for _, id := range ids { // SourceIDs() is sorted/deterministic
+	for _, id := range ids {
 		content, _ := srcs.ContentBySource(id)
 		key := keys[id]
 		g.embedded[key] = content
@@ -410,8 +381,8 @@ func (g *generator) emitSerializedModel() error {
 	return nil
 }
 
-// emitUniformSources writes the SerializedSources/SerializedEntry pair. The
-// accessor copies the store on every call, so no caller can mutate it.
+// emitUniformSources writes the SerializedSources/SerializedEntry pair. The accessor copies the store on
+// every call, so no caller can mutate it.
 func (g *generator) emitUniformSources(entryKey string) {
 	g.buf.WriteString("// SerializedEntry is the entry-point key into SerializedSources.\n")
 	fmt.Fprintf(g.buf, "const SerializedEntry = %s\n\n", strconv.Quote(entryKey))
@@ -434,10 +405,8 @@ func (g *generator) emitUniformSources(entryKey string) {
 	g.buf.WriteString("}\n\n")
 }
 
-// embeddedKeys assigns every source of s its key under root; the package doc's
-// Embedded Source section states the rule. A source under two keys, or two
-// sources under one key, is an error naming both, since the re-load reads the
-// store as one map.
+// embeddedKeys assigns every source of s its key under root. A source under two keys, or two sources under
+// one key, is an error naming both, since the re-load reads the store as one map.
 func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[location.SourceID]string, error) {
 	keys := map[location.SourceID]string{}
 	owners := map[string]location.SourceID{}
@@ -475,7 +444,6 @@ func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[l
 			if err := assign(target, ik, how); err != nil {
 				return nil, err
 			}
-			// A schema a load returned has every import wired.
 			queue = append(queue, imp.Schema())
 		}
 	}
@@ -494,17 +462,15 @@ func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[l
 	return keys, nil
 }
 
-// keyRoot is the root embedded keys are written against: a synthetic root, or
-// a directory identity. Both are zero for a synthetic source loaded with no root.
+// keyRoot is the root embedded keys are written against: a synthetic root or a directory identity. Both are
+// zero for a synthetic source loaded with no root.
 type keyRoot struct {
 	synthetic string
 	dir       location.SourceID
 }
 
-// resolveKeyRoot reads the root from s, or takes a file entry's directory when
-// the load recorded none ([holdingDirectory]). A file root is recorded as a
-// host path and is re-derived as an identity, since a host path's bytes can
-// differ from it.
+// resolveKeyRoot reads the root from s, or takes [holdingDirectory] when the load recorded none. It derives a
+// file root's identity again, since a host path's bytes can differ from it.
 func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 	root := s.ModuleRoot()
 	if root == "" {
@@ -527,25 +493,17 @@ func resolveKeyRoot(s schema.Schema) (keyRoot, error) {
 	return keyRoot{dir: dir}, nil
 }
 
-// errOutsideKeyRoot is what [keyRoot.candidate] wraps for a source with no key
-// under the root: a wider root may hold it.
+// errOutsideKeyRoot marks a source with no key under the root, which a wider root may hold.
 var errOutsideKeyRoot = errors.New("the source lies outside the root")
 
-// holdingDirectory returns the directory a file entry loaded with no root keys
-// against: the entry's own directory, or the nearest ancestor of it under which
-// the re-load's lookup accepts every key and every import ([embeddedKeys]), so
-// that no import climbs above the root the re-load bounds imports by. Each
-// directory is its identity's text cut and resolved as a host path, so a link
-// or a descriptor path in it gets the directory's own identity.
-//
-// With no such ancestor it returns the nearest directory's error that a wider
-// root cannot remove, and the widest directory's when every one names a key
-// outside its root ([outsideRoot]).
+// holdingDirectory returns the nearest directory, from a file entry's own up, under which [embeddedKeys]
+// accepts every key and import. With none, it returns the nearest error a wider root cannot remove, or else
+// the widest directory's.
 func holdingDirectory(s schema.Schema) (location.SourceID, error) {
 	p := filepath.FromSlash(path.Dir(s.SourceID().String()))
 	entryDir, err := location.SourceIDFromPath(p)
 	if err != nil {
-		// The message names p once: a path error's own path is p's resolution.
+		// A path error's own path is p's resolution, so the message names p once.
 		if pe, ok := errors.AsType[*fs.PathError](err); ok {
 			err = pe.Err
 		}
@@ -566,23 +524,19 @@ func holdingDirectory(s schema.Schema) (location.SourceID, error) {
 			return location.SourceID{}, cause
 		}
 		if dir, err = location.SourceIDFromPath(up); err != nil {
-			// An ancestor with no identity holds nothing: the widest root
-			// with one decides.
+			// An ancestor with no identity holds nothing, so the widest root with one decides.
 			return location.SourceID{}, cause
 		}
 		p = up
 	}
 }
 
-// outsideRoot reports whether err names a key outside the root it was taken
-// under, which a wider root may hold.
 func outsideRoot(err error) bool {
 	return errors.Is(err, source.ErrKeyAboveRoot) || errors.Is(err, errOutsideKeyRoot)
 }
 
-// key returns id's key under the root, or its base name for a synthetic source
-// loaded with no root, judged by the key rule the re-load reads a key by. A key with no relative form or one that rule refuses
-// is an error naming its source, since a key is never a machine path.
+// key returns id's key under the root, or the base name of a synthetic source loaded with no root. A key with
+// no relative form, or one the re-load's key rule refuses, is an error naming its source.
 func (k keyRoot) key(id location.SourceID) (string, error) {
 	candidate, err := k.candidate(id)
 	if err != nil {
@@ -622,7 +576,7 @@ func (g *generator) emitType(t schema.Type) error {
 	if !ok {
 		return fmt.Errorf("gogen: no Go name for type %q", t.Name())
 	}
-	g.emitDoc(t.Documentation()) // schema doc-comment -> Go doc-comment, where present
+	g.emitDoc(t.Documentation())
 	fmt.Fprintf(g.buf, "type %s struct {\n", goName)
 	// Properties and relations share one field namespace.
 	wires := g.propertyWires(nil, slices.Collect(t.AllProperties()))
@@ -650,8 +604,6 @@ func (g *generator) emitType(t schema.Type) error {
 	return nil
 }
 
-// propertyWires appends each property's wire key and bare field spelling to
-// wires.
 func (g *generator) propertyWires(wires []fieldWire, props []schema.Property) []fieldWire {
 	for _, p := range props {
 		wires = append(wires, fieldWire{wire: p.Name(), bare: g.names.ident(p.Name())})
@@ -659,8 +611,6 @@ func (g *generator) propertyWires(wires []fieldWire, props []schema.Property) []
 	return wires
 }
 
-// emitField writes one property's struct field into owner's struct, under the
-// name fields holds for its wire key.
 func (g *generator) emitField(owner fieldOwner, p schema.Property, fields map[string]string) error {
 	typ, err := g.goFieldType(owner, p)
 	if err != nil {
@@ -671,11 +621,8 @@ func (g *generator) emitField(owner fieldOwner, p schema.Property, fields map[st
 	return nil
 }
 
-// relationOmit returns rel's json option by propertyOmit's rule: a required
-// relation's field is always written, so an unset one writes null, which
-// instance validation reads as absent. An optional relation whose field is a
-// slice, a composition or a (many) association, takes omitzero, so a present
-// empty list, which the library keeps, is written back.
+// relationOmit returns rel's json option. A required relation is always written, so an unset one writes null,
+// which instance validation reads as absent.
 func relationOmit(rel schema.Relation) string {
 	switch {
 	case !rel.IsOptional():
@@ -687,9 +634,8 @@ func relationOmit(rel schema.Relation) string {
 	}
 }
 
-// propertyOmit returns p's json option. An optional slice takes omitzero, so a
-// present empty list, which the library keeps, is written back rather than
-// dropped as omitempty would.
+// propertyOmit returns p's json option. An optional slice takes omitzero, which writes back a present empty
+// list where omitempty would drop it.
 func propertyOmit(p schema.Property) string {
 	switch {
 	case !p.IsOptional():
@@ -701,9 +647,8 @@ func propertyOmit(p schema.Property) string {
 	}
 }
 
-// goFieldType returns the Go type of p's field in owner's struct: a pointer for
-// an optional non-slice, a named DataType under its own name at any List depth,
-// and an inline enum under its own name at any List depth.
+// goFieldType returns the Go type of p's field in owner's struct: a pointer for an optional non-slice, and a
+// named DataType or an inline enum under its own name at any List depth.
 func (g *generator) goFieldType(owner fieldOwner, p schema.Property) (string, error) {
 	c := p.Constraint()
 	resolved := schema.ResolveAlias(c)
@@ -711,8 +656,7 @@ func (g *generator) goFieldType(owner fieldOwner, p schema.Property) (string, er
 	var typ string
 	switch {
 	case isAlias(c):
-		// A property whose annotations merge across ancestors reaches emission
-		// as a copy in no type's own slice, so the table is read by Origin().
+		// A property whose annotations merge across ancestors is a copy, and the table is keyed by Origin().
 		target, ok := g.dtFields[p.Origin()]
 		if !ok {
 			dtName := "?"
@@ -762,8 +706,6 @@ func (g *generator) goFieldType(owner fieldOwner, p schema.Property) (string, er
 	return typ, nil
 }
 
-// innermostDataType returns the DataType reference c names, directly or as the
-// innermost element of its List layers.
 func innermostDataType(c schema.Constraint) (schema.AliasConstraint, bool) {
 	for {
 		switch x := c.(type) {
@@ -777,14 +719,11 @@ func innermostDataType(c schema.Constraint) (schema.AliasConstraint, bool) {
 	}
 }
 
-// isAlias reports whether a constraint is a DataType reference (AliasConstraint).
 func isAlias(c schema.Constraint) bool {
 	_, ok := c.(schema.AliasConstraint)
 	return ok
 }
 
-// jsonTag builds a json struct tag carrying the wire name and, when opt is
-// set, that option.
 func jsonTag(name, opt string) string {
 	if opt != "" {
 		name += "," + opt
@@ -792,17 +731,9 @@ func jsonTag(name, opt string) string {
 	return fmt.Sprintf("`json:%q`", name)
 }
 
-// emitDoc writes a yammm doc-comment as Go line comments, one per line: the
-// schema holds its lines joined by LF, none ending in a space or a tab. A line
-// Go would read as a build line ([buildLineHazard]) is written as a one-line
-// block comment instead, in the same comment group, so go/doc reads the doc's
-// words unchanged. No doc of a loaded schema holds "*/".
-//
-// A form feed in such a line is written as a space. go/printer counts a form
-// feed in a comment's text as a line end, so after a block comment holding
-// one it writes what follows on the comment's own line: the next comment of
-// the group, or the field, which then has no doc comment. Go's build-line
-// readers read a form feed as white space too.
+// emitDoc writes a doc comment as Go line comments, but a line Go would read as a build line as a one-line
+// block comment in the same group. A form feed in such a line becomes a space, since go/printer ends the line
+// there.
 func (g *generator) emitDoc(doc string) {
 	if doc == "" {
 		return
@@ -816,11 +747,8 @@ func (g *generator) emitDoc(doc string) {
 	}
 }
 
-// buildLineHazard reports whether "// "+line is a comment Go reads as a build
-// line: go/printer moves a "+build" line, wherever it stands, into the file's
-// build constraints, and go vet's buildtag check refuses a "+build" line or a
-// "//go:build" line out of place, and one it reads as a "//go:build" line
-// written with a space. Neither reads a one-line block comment.
+// buildLineHazard reports whether "// "+line reads as a build line to go/printer, which moves "+build" lines
+// into the file's constraints, or to go vet's buildtag check. Neither reads a one-line block comment.
 func buildLineHazard(line string) bool {
 	text := "// " + line
 	if constraint.IsPlusBuild(text) {

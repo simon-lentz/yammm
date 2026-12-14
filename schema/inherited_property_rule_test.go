@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// permutations returns every order of names.
 func permutations(names []string) [][]string {
 	if len(names) <= 1 {
 		return [][]string{append([]string(nil), names...)}
@@ -28,11 +27,8 @@ func permutations(names []string) [][]string {
 	return out
 }
 
-// TestInheritance_TheNarrowestDefinitionIsThePropertyInEveryOrder pins the
-// rule for a property a type does not declare: it is the inherited definition
-// that narrows every other, in every order of the extends clause, and with none
-// the load fails in every order. A type's own definition must narrow every
-// inherited one.
+// An undeclared property is the inherited definition that narrows every other, and with none the load fails.
+// A type's own definition must narrow every inherited one.
 func TestInheritance_TheNarrowestDefinitionIsThePropertyInEveryOrder(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -92,9 +88,7 @@ func TestInheritance_TheNarrowestDefinitionIsThePropertyInEveryOrder(t *testing.
 	}
 }
 
-// TestInheritance_OneConflictPerTypeAndPropertyInEveryOrder pins that a
-// property's conflict is one E_PROPERTY_CONFLICT on each type it reaches,
-// however many definitions disagree and in every order of the extends clause.
+// The conflict is one issue however many definitions disagree.
 func TestInheritance_OneConflictPerTypeAndPropertyInEveryOrder(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -122,10 +116,8 @@ func TestInheritance_OneConflictPerTypeAndPropertyInEveryOrder(t *testing.T) {
 	}
 }
 
-// TestInheritance_AConflictNamesItsDefinitions pins what one conflict names,
-// at the type's declaration. With no own definition it names every inherited definition, in
-// linearization order, and two of them in its message. With an own definition
-// it names that and each inherited definition it does not narrow.
+// With no own definition, the conflict names every inherited one, in linearization order, and two of them in
+// its message. With an own definition, it names that and each inherited one it does not narrow.
 func TestInheritance_AConflictNamesItsDefinitions(t *testing.T) {
 	t.Parallel()
 	const mixins = `schema "s"
@@ -177,9 +169,7 @@ abstract type M4 { x Integer[70,80] }
 	}
 }
 
-// TestInheritance_AConflictIsReportedWhereItForms pins that a type below a
-// conflicting one, which does not declare the property and reaches no other
-// definition of it, does not report the conflict again.
+// The type below neither declares the property nor reaches another definition of it.
 func TestInheritance_AConflictIsReportedWhereItForms(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "s"
@@ -191,10 +181,7 @@ type D extends C { id String primary }
 	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 }
 
-// TestInheritance_AnUnknownDefinitionAnswersAlikeInEveryOrder pins that a
-// property no rule decides, with a definition of unknown type, reads as that
-// definition in every order of the extends clause: a rule that judges the
-// property's kind defers to the unknown type's own issue.
+// A rule that judges the property's kind defers to the unknown type's own issue.
 func TestInheritance_AnUnknownDefinitionAnswersAlikeInEveryOrder(t *testing.T) {
 	t.Parallel()
 	for _, order := range []string{"A, B", "B, A"} {

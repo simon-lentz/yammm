@@ -77,7 +77,6 @@ func TestURIToPath_InvalidScheme(t *testing.T) {
 func TestURIToPath_InvalidURI(t *testing.T) {
 	t.Parallel()
 
-	// Test with malformed URI
 	_, err := lsputil.URIToPath("file://[::1%eth0/bad")
 	assert.Error(t, err, "lsputil.URIToPath(malformed URI) should return error")
 }
@@ -146,7 +145,6 @@ func TestWorkspace_DocumentLifecycle(t *testing.T) {
 	uri := "file:///test/schema.yammm"
 	text := "type Person { name: String }"
 
-	// Open document
 	ws.documentOpened(uri, 1, text)
 
 	doc := ws.GetDocumentSnapshot(uri)
@@ -154,7 +152,6 @@ func TestWorkspace_DocumentLifecycle(t *testing.T) {
 	assert.Equal(t, 1, doc.Version)
 	assert.Equal(t, text, doc.Text)
 
-	// Change document
 	newText := "type Person { name: String, age: Integer }"
 	ws.documentChanged(uri, 2, newText)
 
@@ -163,7 +160,6 @@ func TestWorkspace_DocumentLifecycle(t *testing.T) {
 	assert.Equal(t, 2, doc.Version)
 	assert.Equal(t, newText, doc.Text)
 
-	// Close document (without glsp context, just test internal state)
 	ws.mu.Lock()
 	delete(ws.docs.Open, uri)
 	ws.mu.Unlock()
@@ -178,7 +174,6 @@ func TestWorkspace_documentOpened_InvalidURI(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
 
-	// Invalid URI should be logged but document not added
 	ws.documentOpened("http://invalid", 1, "content")
 
 	doc := ws.GetDocumentSnapshot("http://invalid")
@@ -208,7 +203,6 @@ func TestWorkspace_DocumentChanged_NotOpen(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
 
-	// Changing a document that was never opened should be a no-op
 	ws.documentChanged("file:///not/open.yammm", 1, "content")
 
 	doc := ws.GetDocumentSnapshot("file:///not/open.yammm")
@@ -243,11 +237,9 @@ func TestWorkspace_LatestSnapshot(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
 
-	// No snapshot yet
 	snap := ws.LatestSnapshot("file:///test.yammm")
 	assert.Nil(t, snap, "LatestSnapshot() should return nil when no snapshot exists")
 
-	// Manually add a snapshot for testing
 	ws.mu.Lock()
 	ws.snapshots["file:///test.yammm"] = &analysis.Snapshot{
 		CreatedAt:    time.Now(),
@@ -268,16 +260,14 @@ func TestWorkspace_CancelPendingAnalysis(t *testing.T) {
 
 	uri := "file:///test.yammm"
 
-	// Simulate pending analysis with debounce entry
 	ws.sched.debounceMu.Lock()
 	cancelCalled := false
 	ws.sched.debounces[uri] = &debounceEntry{
-		timer:  time.NewTimer(1 * time.Hour), // Long timer
+		timer:  time.NewTimer(1 * time.Hour),
 		cancel: func() { cancelCalled = true },
 	}
 	ws.sched.debounceMu.Unlock()
 
-	// Cancel should work
 	ws.cancelPendingAnalysis(uri)
 
 	ws.sched.debounceMu.Lock()
@@ -297,7 +287,6 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 	const numGoroutines = 50
 	var wg sync.WaitGroup
 
-	// Concurrent writes
 	for i := range numGoroutines {
 		wg.Go(func() {
 			uri := "file:///test/file.yammm"
@@ -306,7 +295,6 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 		})
 	}
 
-	// Concurrent reads
 	for range numGoroutines {
 		wg.Go(func() {
 			uri := "file:///test/file.yammm"
@@ -318,8 +306,7 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 	wg.Wait()
 }
 
-// A link and its target resolve to the one host path the file is read from, so
-// the load is handed one key for both.
+// The load is handed one key for both.
 func TestResolveOpen_ALinkAndItsTargetShareTheHostPath(t *testing.T) {
 	t.Parallel()
 
@@ -359,10 +346,8 @@ func TestUpdateDeps_AddsReverseDeps(t *testing.T) {
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
 
-	// Check forward deps
 	assert.Len(t, ws.deps.importsByEntry[entryURI], 2)
 
-	// Check reverse deps
 	partsURI := idOf(t, "/parts.yammm")
 	utilsURI := idOf(t, "/utils.yammm")
 
@@ -378,23 +363,18 @@ func TestUpdateDeps_ClearsOldDeps(t *testing.T) {
 
 	entryURI := "file:///main.yammm"
 
-	// First update: imports parts.yammm
 	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
 
-	// Second update: now imports utils.yammm (removed parts.yammm)
 	ws.updateDeps(entryURI, ids(t, "/utils.yammm"))
 
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
 
-	// Forward deps should only have utils
 	assert.Len(t, ws.deps.importsByEntry[entryURI], 1)
 
-	// Reverse deps for parts should be cleaned up
 	partsURI := idOf(t, "/parts.yammm")
 	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted (empty)", partsURI)
 
-	// Reverse deps for utils should exist
 	utilsURI := idOf(t, "/utils.yammm")
 	assert.Contains(t, ws.deps.reverseDeps[utilsURI], entryURI)
 }
@@ -407,19 +387,15 @@ func TestUpdateDeps_ClearsAllOnNil(t *testing.T) {
 
 	entryURI := "file:///main.yammm"
 
-	// Add some dependencies
 	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
 
-	// Clear by passing nil (document closed)
 	ws.updateDeps(entryURI, nil)
 
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
 
-	// Forward deps should be deleted
 	assert.NotContains(t, ws.deps.importsByEntry, entryURI, "importsByEntry[%s] should be deleted", entryURI)
 
-	// Reverse deps should be cleaned up
 	partsURI := idOf(t, "/parts.yammm")
 	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted", partsURI)
 }
@@ -433,30 +409,25 @@ func TestUpdateDeps_MultipleEntries(t *testing.T) {
 	entry1 := "file:///main1.yammm"
 	entry2 := "file:///main2.yammm"
 
-	// Both entries import parts.yammm
 	ws.updateDeps(entry1, ids(t, "/parts.yammm"))
 	ws.updateDeps(entry2, ids(t, "/parts.yammm"))
 
 	ws.mu.RLock()
 
-	// parts.yammm should have two reverse deps
 	partsURI := idOf(t, "/parts.yammm")
 	assert.Len(t, ws.deps.reverseDeps[partsURI], 2)
 	ws.mu.RUnlock()
 
-	// Remove entry1's dependency
 	ws.updateDeps(entry1, nil)
 
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
 
-	// parts.yammm should still have one reverse dep (entry2)
 	assert.Len(t, ws.deps.reverseDeps[partsURI], 1)
 	assert.Contains(t, ws.deps.reverseDeps[partsURI], entry2)
 }
 
-// A document opened through a link publishes under the URI the client sent:
-// a diagnostic and its related location in that document both carry it.
+// A diagnostic and its related location in the document both carry the URI the client sent.
 func TestAnalyzeAndPublish_ALinkedDocumentPublishesUnderItsOwnURI(t *testing.T) {
 	t.Parallel()
 
@@ -491,9 +462,7 @@ func TestAnalyzeAndPublish_ALinkedDocumentPublishesUnderItsOwnURI(t *testing.T) 
 		"nothing is published under a URI the client did not send")
 }
 
-// mustFindRoot resolves a module root and its origin, and fails the test on a
-// discovery error, which these tier tests never provoke: none of them plants a
-// marker.
+// mustFindRoot returns a file's module root and its origin, and fails the test on a discovery error.
 func mustFindRoot(t *testing.T, ws *Workspace, path string) (root, origin string) {
 	t.Helper()
 	root, origin, err := ws.FindModuleRoot(path)
@@ -501,8 +470,8 @@ func mustFindRoot(t *testing.T, ws *Workspace, path string) (root, origin string
 	return root, origin
 }
 
-// mustDiskSpelling returns path as the filesystem lists it, spelled by
-// [yammmtest.DiskSpelling] without the location package's resolver.
+// mustDiskSpelling returns path as the filesystem lists it, spelled by [yammmtest.DiskSpelling] without the
+// location package's resolver.
 func mustDiskSpelling(t *testing.T, path string) string {
 	t.Helper()
 	spelled, err := yammmtest.DiskSpelling(path)
@@ -512,8 +481,8 @@ func mustDiskSpelling(t *testing.T, path string) string {
 	return spelled
 }
 
-// spelledIdentity returns the identity string of path's on-disk spelling, the
-// form the workspace keys documents and imports by.
+// spelledIdentity returns the identity of path's on-disk spelling, the form the workspace keys documents and
+// imports by.
 func spelledIdentity(t *testing.T, path string) string {
 	t.Helper()
 	spelled := mustDiskSpelling(t, path)
@@ -524,7 +493,6 @@ func spelledIdentity(t *testing.T, path string) string {
 	return id.String()
 }
 
-// newTestWorkspace creates a Workspace for testing and registers cleanup to prevent goroutine leaks.
 func newTestWorkspace(t *testing.T, logger *slog.Logger, cfg Config) *Workspace {
 	t.Helper()
 	if logger == nil {
@@ -535,7 +503,6 @@ func newTestWorkspace(t *testing.T, logger *slog.Logger, cfg Config) *Workspace 
 	return ws
 }
 
-// mockDiagnostic creates a simple mock diagnostic for testing.
 func mockDiagnostic(message string) protocol.Diagnostic {
 	severity := protocol.DiagnosticSeverityError
 	return protocol.Diagnostic{
@@ -549,16 +516,11 @@ func mockDiagnostic(message string) protocol.Diagnostic {
 }
 
 func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
-	// Test that publishedByEntry prevents cross-entry contamination:
-	// - main.yammm publishes diagnostics for main.yammm and parts.yammm
-	// - other.yammm publishes diagnostics for other.yammm only
-	// - Clearing main.yammm should NOT affect other.yammm's diagnostics
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
 
-	// Open two documents
 	mainURI := "file:///main.yammm"
 	partsURI := "file:///parts.yammm"
 	otherURI := "file:///other.yammm"
@@ -566,7 +528,6 @@ func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
 	ws.documentOpened(mainURI, 1, "import parts")
 	ws.documentOpened(otherURI, 1, "standalone")
 
-	// First analysis: main.yammm publishes diagnostics for main and parts
 	mainSnapshot := &analysis.Snapshot{
 		CreatedAt:    time.Now(),
 		EntryVersion: 1,
@@ -578,12 +539,9 @@ func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
 
 	diagsByURI, staleURIs, _ := ws.computePublicationPlan(mainURI, mainSnapshot)
 
-	// Should have diagnostics for both main and parts
 	assert.Len(t, diagsByURI, 2)
-	// No stale URIs on first publication
 	assert.Empty(t, staleURIs, "staleURIs should be empty on first run")
 
-	// Second analysis: other.yammm publishes its own diagnostics
 	otherSnapshot := &analysis.Snapshot{
 		CreatedAt:    time.Now(),
 		EntryVersion: 1,
@@ -594,26 +552,21 @@ func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
 
 	diagsByURI, _, _ = ws.computePublicationPlan(otherURI, otherSnapshot)
 
-	// Should have diagnostics only for other
 	assert.Len(t, diagsByURI, 1)
 	assert.Contains(t, diagsByURI, otherURI, "diagsByURI should contain other.yammm")
 
-	// Third analysis: main.yammm re-analyzed with NO errors
-	// Should clear main and parts, but NOT affect other
+	// main's new analysis has no diagnostics, so main and parts are cleared and other is not.
 	emptyMainSnapshot := &analysis.Snapshot{
 		CreatedAt:      time.Now(),
 		EntryVersion:   2,
-		LSPDiagnostics: []analysis.URIDiagnostic{}, // No errors
+		LSPDiagnostics: []analysis.URIDiagnostic{},
 	}
 
 	diagsByURI, staleURIs, _ = ws.computePublicationPlan(mainURI, emptyMainSnapshot)
 
-	// Should have no new diagnostics
 	assert.Empty(t, diagsByURI, "diagsByURI should be empty")
-	// Should mark main and parts as stale (need clearing)
 	assert.Len(t, staleURIs, 2)
 
-	// Verify publishedByEntry still tracks other.yammm's publication
 	ws.mu.RLock()
 	otherPublished := ws.mapper.publishedByEntry[otherURI]
 	ws.mu.RUnlock()
@@ -622,10 +575,6 @@ func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
 }
 
 func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
-	// Test that a shared import doesn't lose diagnostics when one entry clears:
-	// - main.yammm imports shared.yammm
-	// - other.yammm imports shared.yammm
-	// - When main.yammm clears, shared diagnostics from other should remain tracked
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -638,7 +587,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 	ws.documentOpened(mainURI, 1, "import shared")
 	ws.documentOpened(otherURI, 1, "import shared")
 
-	// Both entries publish diagnostics for shared
 	mainSnapshot := &analysis.Snapshot{
 		CreatedAt:    time.Now(),
 		EntryVersion: 1,
@@ -659,7 +607,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 	}
 	ws.computePublicationPlan(otherURI, otherSnapshot)
 
-	// Verify both entries track shared.yammm
 	ws.mu.RLock()
 	mainPublished := ws.mapper.publishedByEntry[mainURI]
 	otherPublished := ws.mapper.publishedByEntry[otherURI]
@@ -668,7 +615,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 	assert.Contains(t, mainPublished, sharedURI, "main should track shared.yammm")
 	assert.Contains(t, otherPublished, sharedURI, "other should track shared.yammm")
 
-	// Clear main's diagnostics
 	emptyMainSnapshot := &analysis.Snapshot{
 		CreatedAt:      time.Now(),
 		EntryVersion:   2,
@@ -676,7 +622,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 	}
 	_, staleURIs, _ := ws.computePublicationPlan(mainURI, emptyMainSnapshot)
 
-	// main and shared should be stale for main's entry
 	staleSet := make(map[string]struct{})
 	for _, u := range staleURIs {
 		staleSet[u] = struct{}{}
@@ -684,7 +629,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 	assert.Contains(t, staleSet, mainURI, "main.yammm should be stale")
 	assert.Contains(t, staleSet, sharedURI, "shared.yammm should be stale for main's entry")
 
-	// But other's tracking of shared should remain
 	ws.mu.RLock()
 	otherPublished = ws.mapper.publishedByEntry[otherURI]
 	ws.mu.RUnlock()
@@ -693,7 +637,6 @@ func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
 }
 
 func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
-	// Test Priority 2.4 fix: closing clears all URIs from that entry's tracking
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -704,7 +647,6 @@ func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
 
 	ws.documentOpened(mainURI, 1, "import parts")
 
-	// Publish diagnostics for both main and parts
 	snapshot := &analysis.Snapshot{
 		CreatedAt:    time.Now(),
 		EntryVersion: 1,
@@ -715,14 +657,12 @@ func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
 	}
 	ws.computePublicationPlan(mainURI, snapshot)
 
-	// Verify tracking
 	ws.mu.RLock()
 	published := ws.mapper.publishedByEntry[mainURI]
 	ws.mu.RUnlock()
 
 	assert.Len(t, published, 2)
 
-	// Simulate closing main.yammm - empty snapshot with nil diagnostics
 	closeSnapshot := &analysis.Snapshot{
 		CreatedAt:      time.Now(),
 		EntryVersion:   2,
@@ -730,10 +670,8 @@ func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
 	}
 	_, staleURIs, _ := ws.computePublicationPlan(mainURI, closeSnapshot)
 
-	// Both main and parts should be stale
 	assert.Len(t, staleURIs, 2)
 
-	// Published tracking should be empty for this entry
 	ws.mu.RLock()
 	published = ws.mapper.publishedByEntry[mainURI]
 	ws.mu.RUnlock()
@@ -741,10 +679,7 @@ func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
 	assert.Empty(t, published, "published should be empty after close")
 }
 
-// TestWorkspace_FileChanged_SymlinkResolution verifies that FileChanged
-// resolves a symlinked path to its canonical form before the reverse-deps
-// lookup: a change notification arriving via the symlink must schedule
-// re-analysis of the entry document that imported the canonical path.
+// The change arrives under the symlink, and the entry imported the real path.
 func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 	t.Parallel()
 
@@ -760,18 +695,15 @@ func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 		t.Skip("symlinks not supported: " + err.Error())
 	}
 
-	// The analyzer reports an import under the identity of its on-disk spelling.
 	canonicalParts := spelledIdentity(t, actualParts)
 
-	// Keep the scheduled debounce pending so the real analyzeAndPublish
-	// (disk I/O) never fires; the assertion is on scheduling itself.
+	// The delay keeps the scheduled analysis from running.
 	ws := newTestWorkspace(t, nil, Config{DebounceDelay: time.Hour})
 
 	mainURI := "file:///main.yammm"
 	ws.documentOpened(mainURI, 1, "import parts")
 	ws.updateDeps(mainURI, ids(t, canonicalParts))
 
-	// A change notification arrives via the SYMLINKED path.
 	linkedParts := linkedDir + "/parts.yammm"
 	ws.FileChanged(lsputil.PathToURI(linkedParts), protocol.FileChangeTypeChanged)
 
@@ -785,7 +717,6 @@ func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 }
 
 func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
-	// Verify FileChanged uses canonical paths for reverseDeps lookup
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -794,11 +725,9 @@ func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
 	mainURI := "file:///main.yammm"
 	ws.documentOpened(mainURI, 1, "content")
 
-	// Set up dependency on a canonical path
 	canonicalPath := "/canonical/parts.yammm"
 	ws.updateDeps(mainURI, ids(t, canonicalPath))
 
-	// The reverse dependency is keyed by the path's identity.
 	canonicalURI := idOf(t, canonicalPath)
 
 	ws.mu.RLock()
@@ -807,7 +736,6 @@ func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
 
 	assert.Contains(t, deps, mainURI, "reverse deps should contain main for canonical URI")
 
-	// Lookup with the same canonical URI should succeed
 	ws.mu.RLock()
 	entries := make(map[string]struct{})
 	for k := range ws.deps.reverseDeps[canonicalURI] {
@@ -818,14 +746,6 @@ func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
 	assert.Contains(t, entries, mainURI, "canonical path lookup should find main.yammm")
 }
 
-// TestScheduleAnalysis_EntryPointerIdentity verifies that the debounce cleanup
-// uses pointer identity to avoid deleting newer entries. This is a regression
-// test for the issue: "Workspace debounce cleanup introduces a race that can
-// delete *new* timers/cancels".
-//
-// TestScheduleAnalysis_RescheduleWhilePending verifies that calling
-// scheduleAnalysis while a previous timer is pending correctly cancels
-// the old entry and installs a new one.
 func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
 	t.Parallel()
 
@@ -834,7 +754,6 @@ func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	uri := "file:///test.yammm"
 
-	// First schedule
 	ws.scheduleAnalysis(uri)
 
 	ws.sched.debounceMu.Lock()
@@ -843,7 +762,6 @@ func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	require.NotNil(t, entry1, "first scheduleAnalysis should create entry")
 
-	// Second schedule (while first timer is pending)
 	ws.scheduleAnalysis(uri)
 
 	ws.sched.debounceMu.Lock()
@@ -852,16 +770,11 @@ func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	require.NotNil(t, entry2, "second scheduleAnalysis should create entry")
 
-	// entry2 should be different from entry1 (new allocation)
 	assert.NotSame(t, entry1, entry2, "second scheduleAnalysis should create a new entry, not reuse the old one")
 
-	// Clean up
 	ws.cancelPendingAnalysis(uri)
 }
 
-// TestScheduleMarkdownAnalysis_RescheduleWhilePending verifies that calling
-// scheduleMarkdownAnalysis while a previous timer is pending correctly
-// cancels the old entry and installs a new one.
 func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 	t.Parallel()
 
@@ -870,10 +783,8 @@ func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	uri := "file:///test.md"
 
-	// Set up a markdown document
 	ws.markdownDocumentOpened(uri, 1, "# Test\n\n```yammm\nschema \"test\"\n```\n")
 
-	// First schedule
 	ws.scheduleMarkdownAnalysis(uri)
 
 	ws.sched.debounceMu.Lock()
@@ -882,7 +793,6 @@ func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	require.NotNil(t, entry1, "first scheduleMarkdownAnalysis should create entry")
 
-	// Second schedule (while first timer is pending)
 	ws.scheduleMarkdownAnalysis(uri)
 
 	ws.sched.debounceMu.Lock()
@@ -893,13 +803,10 @@ func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	assert.NotSame(t, entry1, entry2, "second scheduleMarkdownAnalysis should create a new entry, not reuse the old one")
 
-	// Clean up
 	ws.cancelPendingAnalysis(uri)
 }
 
 func TestComputeBraceDepths_CRLF(t *testing.T) {
-	// Tests that CRLF line endings are handled correctly in brace depth calculation.
-	// Windows clients may send documents with CRLF (\r\n) line endings.
 	t.Parallel()
 
 	tests := []struct {
@@ -947,12 +854,7 @@ func TestComputeBraceDepths_CRLF(t *testing.T) {
 }
 
 func TestComputeBraceDepths_CommentLikeStrings(t *testing.T) {
-	// Tests that strings containing // or /* */ don't break brace counting.
-	// The string parser should treat these as literal content, not comments.
-	//
-	// This is a regression test for the bug where comment detection ran
-	// BEFORE string handling, causing strings like "http://" to be treated
-	// as containing a line comment.
+	// A "//" or "/*" inside a string starts no comment.
 	t.Parallel()
 
 	tests := []struct {
@@ -978,12 +880,12 @@ func TestComputeBraceDepths_CommentLikeStrings(t *testing.T) {
 		{
 			name: "braces inside string",
 			text: "type Foo {\n    json \"{nested: {deep}}\"\n}",
-			want: []int{1, 1, 0}, // Braces in string don't count
+			want: []int{1, 1, 0},
 		},
 		{
 			name: "closing brace in string",
 			text: "type Foo {\n    val \"}\"\n}",
-			want: []int{1, 1, 0}, // String brace doesn't close type
+			want: []int{1, 1, 0},
 		},
 		{
 			name: "mixed real and string braces",
@@ -993,7 +895,7 @@ func TestComputeBraceDepths_CommentLikeStrings(t *testing.T) {
 		{
 			name: "actual line comment after string",
 			text: "type Foo {\n    url \"http://x\" // comment\n}",
-			want: []int{1, 1, 0}, // The // after the string IS a comment
+			want: []int{1, 1, 0}, // The
 		},
 	}
 
@@ -1010,9 +912,6 @@ func TestComputeBraceDepths_CommentLikeStrings(t *testing.T) {
 }
 
 func TestComputeBraceDepths_MultiLineBlockComments(t *testing.T) {
-	// Tests that multi-line block comments containing braces are handled correctly.
-	// Braces inside block comments should not affect the depth count.
-	// This guards against false positives from the cached isInsideTypeBody path.
 	t.Parallel()
 
 	tests := []struct {
@@ -1022,44 +921,26 @@ func TestComputeBraceDepths_MultiLineBlockComments(t *testing.T) {
 		wantInBlk  []bool
 	}{
 		{
-			name: "block comment spans two lines with brace",
-			text: "type Foo {\n/* {\n*/\n    name String\n}",
-			// Line 0: "type Foo {" -> depth 1, not in block comment
-			// Line 1: "/* {" -> depth still 1 (brace in comment), ends in block comment
-			// Line 2: "*/" -> closes comment, depth 1, not in block comment
-			// Line 3: "    name String" -> depth 1, not in block comment
-			// Line 4: "}" -> depth 0, not in block comment
+			name:       "block comment spans two lines with brace",
+			text:       "type Foo {\n/* {\n*/\n    name String\n}",
 			wantDepths: []int{1, 1, 1, 1, 0},
 			wantInBlk:  []bool{false, true, false, false, false},
 		},
 		{
-			name: "block comment with multiple braces inside",
-			text: "type Foo {\n/* { } { } */\n    id String\n}",
-			// Line 0: depth 1
-			// Line 1: depth 1 (braces in comment don't count)
-			// Line 2: depth 1
-			// Line 3: depth 0
+			name:       "block comment with multiple braces inside",
+			text:       "type Foo {\n/* { } { } */\n    id String\n}",
 			wantDepths: []int{1, 1, 1, 0},
 			wantInBlk:  []bool{false, false, false, false},
 		},
 		{
-			name: "multi-line block comment spanning three lines",
-			text: "type Foo {\n/*\n{\n*/\n}",
-			// Line 0: "type Foo {" -> depth 1
-			// Line 1: "/*" -> depth 1, ends in block comment
-			// Line 2: "{" -> depth 1 (brace in comment), ends in block comment
-			// Line 3: "*/" -> depth 1, not in block comment
-			// Line 4: "}" -> depth 0
+			name:       "multi-line block comment spanning three lines",
+			text:       "type Foo {\n/*\n{\n*/\n}",
 			wantDepths: []int{1, 1, 1, 1, 0},
 			wantInBlk:  []bool{false, true, true, false, false},
 		},
 		{
-			name: "block comment before type body",
-			text: "/* docs\n   with { braces } */\ntype Foo {\n}",
-			// Line 0: "/* docs" -> depth 0, ends in block comment
-			// Line 1: "   with { braces } */" -> depth 0 (braces in comment)
-			// Line 2: "type Foo {" -> depth 1
-			// Line 3: "}" -> depth 0
+			name:       "block comment before type body",
+			text:       "/* docs\n   with { braces } */\ntype Foo {\n}",
 			wantDepths: []int{0, 0, 1, 0},
 			wantInBlk:  []bool{true, false, false, false},
 		},
@@ -1070,9 +951,8 @@ func TestComputeBraceDepths_MultiLineBlockComments(t *testing.T) {
 			wantInBlk:  []bool{false, false, false, false},
 		},
 		{
-			name: "block comment with closing brace only",
-			text: "type A {\n/* } */\n}",
-			// The } inside comment shouldn't close the type
+			name:       "block comment with closing brace only",
+			text:       "type A {\n/* } */\n}",
 			wantDepths: []int{1, 1, 0},
 			wantInBlk:  []bool{false, false, false},
 		},
@@ -1101,7 +981,6 @@ func TestComputeBraceDepths_MultiLineBlockComments(t *testing.T) {
 func Test_documentOpened_CRLFNormalization(t *testing.T) {
 	t.Parallel()
 
-	// Create temp file for testing
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.yammm")
 	require.NoError(t, os.WriteFile(path, []byte("type Test {}"), 0o600))
@@ -1109,17 +988,15 @@ func Test_documentOpened_CRLFNormalization(t *testing.T) {
 	ws := newTestWorkspace(t, nil, Config{})
 	uri := lsputil.PathToURI(path)
 
-	// Open document with CRLF line endings
 	textWithCRLF := "type Person {\r\n\tname string\r\n}\r\n"
 	ws.documentOpened(uri, 1, textWithCRLF)
 
-	// Verify stored text has LF only
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "document not found after open")
 
 	assert.NotContains(t, doc.Text, "\r", "stored text still contains CR; want CRLF normalized to LF")
 
-	expectedLines := 4 // "type Person {\n\tname string\n}\n" + trailing empty
+	expectedLines := 4 // the last is empty
 	actualLines := len(strings.Split(doc.Text, "\n"))
 	assert.Equal(t, expectedLines, actualLines, "LF normalization may have failed")
 }
@@ -1127,7 +1004,6 @@ func Test_documentOpened_CRLFNormalization(t *testing.T) {
 func TestDocumentChanged_CRLFNormalization(t *testing.T) {
 	t.Parallel()
 
-	// Create temp file for testing
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.yammm")
 	require.NoError(t, os.WriteFile(path, []byte("type Test {}"), 0o600))
@@ -1135,14 +1011,11 @@ func TestDocumentChanged_CRLFNormalization(t *testing.T) {
 	ws := newTestWorkspace(t, nil, Config{})
 	uri := lsputil.PathToURI(path)
 
-	// Open document first (with LF)
 	ws.documentOpened(uri, 1, "type Test {}\n")
 
-	// Change with CRLF line endings
 	textWithCRLF := "type Updated {\r\n\tfield int\r\n}\r\n"
 	ws.documentChanged(uri, 2, textWithCRLF)
 
-	// Verify stored text has LF only
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "document not found after change")
 
@@ -1152,7 +1025,6 @@ func TestDocumentChanged_CRLFNormalization(t *testing.T) {
 func TestDocumentChanged_VersionOrdering(t *testing.T) {
 	t.Parallel()
 
-	// Create temp file for testing
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.yammm")
 	require.NoError(t, os.WriteFile(path, []byte("type Test {}"), 0o600))
@@ -1160,10 +1032,8 @@ func TestDocumentChanged_VersionOrdering(t *testing.T) {
 	ws := newTestWorkspace(t, nil, Config{})
 	uri := lsputil.PathToURI(path)
 
-	// Open document at version 5
 	ws.documentOpened(uri, 5, "version5")
 
-	// Try to update with older version (should be ignored)
 	ws.documentChanged(uri, 3, "version3-stale")
 
 	doc := ws.GetDocumentSnapshot(uri)
@@ -1172,7 +1042,6 @@ func TestDocumentChanged_VersionOrdering(t *testing.T) {
 	assert.Equal(t, "version5", doc.Text, "stale update should be ignored")
 	assert.Equal(t, 5, doc.Version, "stale update should be ignored")
 
-	// Update with newer version (should succeed)
 	ws.documentChanged(uri, 7, "version7")
 
 	doc = ws.GetDocumentSnapshot(uri)
@@ -1183,7 +1052,6 @@ func TestDocumentChanged_VersionOrdering(t *testing.T) {
 func TestDocumentChanged_VersionZeroAccepted(t *testing.T) {
 	t.Parallel()
 
-	// Create temp file for testing
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.yammm")
 	require.NoError(t, os.WriteFile(path, []byte("type Test {}"), 0o600))
@@ -1191,10 +1059,8 @@ func TestDocumentChanged_VersionZeroAccepted(t *testing.T) {
 	ws := newTestWorkspace(t, nil, Config{})
 	uri := lsputil.PathToURI(path)
 
-	// Open document at version 5
 	ws.documentOpened(uri, 5, "version5")
 
-	// Update with version 0 (unknown) should be accepted
 	ws.documentChanged(uri, 0, "versionZero")
 
 	doc := ws.GetDocumentSnapshot(uri)
@@ -1204,9 +1070,7 @@ func TestDocumentChanged_VersionZeroAccepted(t *testing.T) {
 }
 
 func TestDocumentChanged_Version0_InvalidatesLineStateCache(t *testing.T) {
-	// Tests that LineState cache is invalidated when text changes with version 0.
-	// Without explicit invalidation, the cache would incorrectly remain valid
-	// because LineState.Version (0) == doc.Version (0) even though text changed.
+	// Version 0 equals version 0, so a comparison of versions would keep the old LineState.
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -1216,25 +1080,19 @@ func TestDocumentChanged_Version0_InvalidatesLineStateCache(t *testing.T) {
 	ws := newTestWorkspace(t, nil, Config{})
 	uri := lsputil.PathToURI(path)
 
-	// Open document with version 0 and content that has brace depth 1
 	ws.documentOpened(uri, 0, "type A {")
 
-	// Get snapshot to trigger LineState computation
 	doc1 := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc1, "document not found")
 	require.NotNil(t, doc1.LineState, "LineState should be computed on first access")
-	// Verify initial brace depth
 	require.Len(t, doc1.LineState.BraceDepth, 1)
 	assert.Equal(t, 1, doc1.LineState.BraceDepth[0], "initial BraceDepth")
 
-	// Update with version 0 again but different content (brace depth 0)
 	ws.documentChanged(uri, 0, "type A {}")
 
-	// Get new snapshot - should have fresh LineState reflecting new content
 	doc2 := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc2, "document not found after change")
 	require.NotNil(t, doc2.LineState, "LineState should be recomputed after change")
-	// Verify brace depth reflects new content (balanced braces = depth 0)
 	require.Len(t, doc2.LineState.BraceDepth, 1)
 	assert.Equal(t, 0, doc2.LineState.BraceDepth[0], "updated BraceDepth (cache should have been invalidated)")
 }
@@ -1252,11 +1110,9 @@ func TestPublishDiagnostics_HashDedup_SuppressesIdentical(t *testing.T) {
 		{Message: "error one", Range: protocol.Range{}},
 	}
 
-	// First publish goes through.
 	ws.publishDiagnostics(uri, nil, diags)
 	require.Len(t, collector.Entries(), 1, "after first publish")
 
-	// Second identical publish is suppressed.
 	ws.publishDiagnostics(uri, nil, diags)
 	assert.Len(t, collector.Entries(), 1, "identical should be suppressed")
 }
@@ -1292,7 +1148,6 @@ func TestPublishDiagnostics_HashDedup_EmptyDiagnostics(t *testing.T) {
 	ws.SetNotifier(collector.Notify)
 	uri := "file:///test.yammm"
 
-	// Two successive empty publishes: first goes through, second is suppressed.
 	ws.publishDiagnostics(uri, nil, nil)
 	ws.publishDiagnostics(uri, nil, []protocol.Diagnostic{})
 
@@ -1312,13 +1167,10 @@ func TestPublishDiagnostics_ClearHashOnClose_AllowsFreshPublish(t *testing.T) {
 		{Message: "error", Range: protocol.Range{}},
 	}
 
-	// First publish.
 	ws.publishDiagnostics(uri, nil, diags)
 
-	// Clear hash (simulating document close).
 	ws.clearDiagHash(uri)
 
-	// Same diagnostics after hash clear: should publish again.
 	ws.publishDiagnostics(uri, nil, diags)
 
 	assert.Len(t, collector.Entries(), 2, "after hash clear")
@@ -1335,7 +1187,6 @@ func TestPublishDiagnostics_NilNotify_NoHash(t *testing.T) {
 		{Message: "error", Range: protocol.Range{}},
 	}
 
-	// Publish with nil notifier (default for new workspace) should not store hash.
 	ws.publishDiagnostics(uri, nil, diags)
 
 	ws.diagHash.mu.Lock()
@@ -1372,7 +1223,6 @@ func TestHashDiagnostics_Deterministic(t *testing.T) {
 	require.True(t, ok2, "hashDiagnostics returned !ok")
 	assert.Equal(t, h1, h2, "hash should be deterministic")
 
-	// Different diagnostics produce different hash.
 	different := []protocol.Diagnostic{
 		{Message: "different error", Range: protocol.Range{}},
 	}
@@ -1577,7 +1427,7 @@ func TestMarkdownPositionToBlock_WithPrefixLines(t *testing.T) {
 			line:      5,
 			char:      0,
 			wantBlock: 0,
-			wantLine:  1, // 5 - 5 + 1 = 1 (line 0 is synthetic schema)
+			wantLine:  1, // 5 - 5 + 1, after the synthetic schema line
 			wantChar:  0,
 		},
 		{
@@ -1588,7 +1438,7 @@ func TestMarkdownPositionToBlock_WithPrefixLines(t *testing.T) {
 			line:      7,
 			char:      10,
 			wantBlock: 0,
-			wantLine:  3, // 7 - 5 + 1 = 3
+			wantLine:  3, // 7 - 5 + 1
 			wantChar:  10,
 		},
 	}
@@ -1633,7 +1483,7 @@ func TestBlockPositionToMarkdown_WithPrefixLines(t *testing.T) {
 			blockIndex: 0,
 			localLine:  1,
 			localChar:  0,
-			wantLine:   5, // 5 + 1 - 1 = 5
+			wantLine:   5, // 5 + 1 - 1
 			wantChar:   0,
 		},
 		{
@@ -1644,7 +1494,7 @@ func TestBlockPositionToMarkdown_WithPrefixLines(t *testing.T) {
 			blockIndex: 0,
 			localLine:  3,
 			localChar:  10,
-			wantLine:   7, // 5 + 3 - 1 = 7
+			wantLine:   7, // 5 + 3 - 1
 			wantChar:   10,
 		},
 		{
@@ -1655,7 +1505,7 @@ func TestBlockPositionToMarkdown_WithPrefixLines(t *testing.T) {
 			blockIndex: 0,
 			localLine:  0,
 			localChar:  0,
-			wantLine:   4, // 5 + 0 - 1 = 4 (fence line, will be filtered)
+			wantLine:   4, // 5 + 0 - 1, the fence's line
 			wantChar:   0,
 		},
 	}
@@ -1822,25 +1672,19 @@ func TestMarkdownDocumentClosed_PublishesClearDiagnostics(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// Open markdown with syntax error to produce diagnostics.
 	content := "# Test\n\n```yammm\nnot valid schema!!!\n```\n"
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	// Verify non-empty diagnostics were published.
 	diags := collector.DiagnosticsFor(uri)
 	require.NotEmpty(t, diags, "precondition: diagnostics published for invalid content")
 
-	// Close — should publish empty diagnostics to clear editor.
 	w.markdownDocumentClosed(uri)
 
-	// Verify snapshot cleared.
 	snap := w.GetMarkdownDocumentSnapshot(uri)
 	assert.Nil(t, snap)
 
-	// Verify empty diagnostics notification was published.
-	// diagnosticsFor scans in reverse — the latest entry should be the clear notification
-	// with Diagnostics: []protocol.Diagnostic{} (non-nil empty slice per workspace.go:755-756).
+	// nil would mean that the close published nothing.
 	finalDiags := collector.DiagnosticsFor(uri)
 	require.NotNil(t, finalDiags, "expected PublishDiagnostics notification after close")
 	assert.Empty(t, finalDiags, "expected empty diagnostics to clear editor squiggles")
@@ -1854,16 +1698,13 @@ func TestAnalyzeMarkdownAndPublish_ProducesDiagnostics(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// Content with a syntax error in the code block
 	content := "# Test\n\n```yammm\nnot valid schema!!!\n```\n"
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	// Verify diagnostics were published
 	diags := collector.DiagnosticsFor(uri)
 	assert.NotEmpty(t, diags, "expected diagnostics for syntax error")
 
-	// Verify the snapshot has blocks
 	snap := w.GetMarkdownDocumentSnapshot(uri)
 	require.NotNil(t, snap)
 	assert.Len(t, snap.Blocks, 1)
@@ -1878,7 +1719,6 @@ func TestAnalyzeMarkdownAndPublish_EmptyBlocks(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// Markdown with no yammm blocks
 	content := "# Just prose\n\nNo code here.\n"
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
@@ -1904,8 +1744,6 @@ func TestAnalyzeMarkdownAndPublish_ImportRejection(t *testing.T) {
 	diags := collector.DiagnosticsFor(uri)
 	require.NotEmpty(t, diags, "expected diagnostics for import rejection")
 
-	// Check that at least one diagnostic has E_IMPORT_NOT_ALLOWED code
-	// and that it has been downgraded to Hint severity
 	var found bool
 	for _, d := range diags {
 		if d.Code != nil {
@@ -1929,7 +1767,6 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlock(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// A snippet block with no schema declaration — just a type definition
 	content := "# Snippet Example\n\n```yammm\ntype Foo {\n    id String primary\n    name String required\n}\n```\n"
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
@@ -1939,14 +1776,11 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlock(t *testing.T) {
 	require.Len(t, snap.Blocks, 1)
 	require.Len(t, snap.Snapshots, 1)
 
-	// Block should have PrefixLines=1 (synthetic schema was prepended)
 	assert.Equal(t, 1, snap.Blocks[0].PrefixLines, "snippet block should have PrefixLines=1")
 
-	// Snapshot should be non-nil and have a valid schema
 	require.NotNil(t, snap.Snapshots[0], "snapshot should be non-nil for snippet block")
 	require.NoError(t, diagtest.Err(snap.Snapshots[0].Result), "snippet block should produce no errors, got: %v", snap.Snapshots[0].Result)
 
-	// Diagnostics should have no Fatal/Error entries
 	diags := collector.DiagnosticsFor(uri)
 	for _, d := range diags {
 		if d.Severity != nil {
@@ -1962,7 +1796,6 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlockWithSchemaSkipsPrefix(t *testing.
 	w := newTestWorkspace(t, slog.Default(), Config{})
 	uri := "file:///test/full.md"
 
-	// A block WITH a schema declaration — should NOT get a prefix
 	content := "# Full Schema\n\n```yammm\nschema \"test\"\n\ntype Foo {\n    id String primary\n}\n```\n"
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
@@ -1971,14 +1804,10 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlockWithSchemaSkipsPrefix(t *testing.
 	require.NotNil(t, snap)
 	require.Len(t, snap.Blocks, 1)
 
-	// Block should have PrefixLines=0 (no synthetic prefix needed)
 	assert.Equal(t, 0, snap.Blocks[0].PrefixLines, "block with schema declaration should have PrefixLines=0")
 }
 
-// TestAnalyzeMarkdownAndPublish_VersionGate changes the document to a newer
-// version between analysis finishing and the gate re-checking, so the gate must
-// discard the stale results — no blocks or snapshots stored, no diagnostics
-// published.
+// The document moves to a newer version between the analysis and the gate.
 func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	t.Parallel()
 
@@ -1987,8 +1816,7 @@ func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// An INVALID schema block, so a non-discarded publish would carry
-	// error diagnostics — making a gate failure observable.
+	// The block has an error, so a publication that passed the gate would show.
 	content := "# Test\n\n```yammm\nschema \"test\"\n\ntype Broken {\n\tid Unknown primary\n}\n```\n"
 	w.markdownDocumentOpened(uri, 1, content)
 
@@ -1997,7 +1825,6 @@ func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	w.markdownDocumentChanged(uri, 2, content)
 	w.publishMarkdownAnalysis(uri, run)
 
-	// The gate saw version 2 != entry version 1: results discarded.
 	w.mu.RLock()
 	md := w.markdownDocs[uri]
 	blocks, snapshots := md.Blocks, md.Snapshots
@@ -2006,7 +1833,6 @@ func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	assert.Nil(t, snapshots, "stale analysis must not store snapshots")
 	assert.Empty(t, collector.DiagnosticsFor(uri), "stale analysis must not publish diagnostics")
 
-	// A re-run at the current version stores and publishes normally.
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 	snap := w.GetMarkdownDocumentSnapshot(uri)
 	require.NotNil(t, snap)
@@ -2015,11 +1841,7 @@ func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	assert.NotEmpty(t, collector.DiagnosticsFor(uri), "invalid block must publish diagnostics once current")
 }
 
-// TestAnalyzeAndPublish_VersionGate exercises the version-discard path on the
-// .yammm analysis pipeline, mirroring the markdown gate test: the document
-// changes to a newer version between analysis finishing and the gate
-// re-checking, so the gate must discard the stale snapshot — nothing stored, no
-// diagnostics published.
+// The document moves to a newer version between the analysis and the gate.
 func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 	t.Parallel()
 
@@ -2028,8 +1850,7 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 
-	// An INVALID schema, so a non-discarded publish would carry error
-	// diagnostics — making a gate failure observable.
+	// The schema has an error, so a publication that passed the gate would show.
 	content := "schema \"test\"\n\ntype Broken {\n\tid Unknown primary\n}\n"
 	w.documentOpened(uri, 1, content)
 
@@ -2038,14 +1859,12 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 	w.documentChanged(uri, 2, content)
 	w.publishDocumentAnalysis(uri, run)
 
-	// The gate saw version 2 != entry version 1: results discarded.
 	w.mu.RLock()
 	_, stored := w.snapshots[uri]
 	w.mu.RUnlock()
 	assert.False(t, stored, "stale analysis must not store a snapshot")
 	assert.Empty(t, collector.DiagnosticsFor(uri), "stale analysis must not publish diagnostics")
 
-	// A re-run at the current version stores and publishes normally.
 	w.analyzeAndPublish(t.Context(), uri)
 	w.mu.RLock()
 	snap := w.snapshots[uri]
@@ -2055,10 +1874,8 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 	assert.NotEmpty(t, collector.DiagnosticsFor(uri), "invalid schema must publish diagnostics once current")
 }
 
-// TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath opens a document through a
-// symlink. The configured module root is one the loader refuses, so the load
-// fails before it reads a source, with a diagnostic that has no span: it goes
-// out under the URI the client sent, with no lookup.
+// The document is opened through a symlink, under a module root the loader refuses. The diagnostic has no
+// span, so it goes out under the URI the client sent.
 func TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath(t *testing.T) {
 	t.Parallel()
 
@@ -2103,12 +1920,10 @@ func TestAnalyzeMarkdownAndPublish_ValidSchema(t *testing.T) {
 	assert.Len(t, snap.Blocks, 1)
 	require.Len(t, snap.Snapshots, 1)
 
-	// Valid schema should have a snapshot with no error diagnostics
 	if snap.Snapshots[0] != nil {
 		require.NoError(t, diagtest.Err(snap.Snapshots[0].Result), "expected valid schema to produce no errors")
 	}
 
-	// Diagnostics should be empty for a valid schema
 	diags := collector.DiagnosticsFor(uri)
 	assert.Empty(t, diags, "expected no diagnostics for valid schema")
 }
@@ -2139,7 +1954,6 @@ func TestBuildBlockDocumentSnapshot(t *testing.T) {
 	require.NotNil(t, docSnap.LineState, "lineState should be computed")
 	assert.Equal(t, 42, docSnap.LineState.Version, "lineState version should match mdSnap")
 
-	// The block content has 5 lines, so BraceDepth should have 5 entries
 	assert.Len(t, docSnap.LineState.BraceDepth, 5, "BraceDepth should have one entry per line")
 }
 
@@ -2240,10 +2054,8 @@ func TestRemapDocumentSymbolRanges(t *testing.T) {
 			check: func(t *testing.T, result []protocol.DocumentSymbol) {
 				t.Helper()
 				require.Len(t, result, 1)
-				// Parent: line 0 -> 10
 				assert.Equal(t, protocol.UInteger(10), result[0].Range.Start.Line)
 				assert.Equal(t, protocol.UInteger(13), result[0].Range.End.Line)
-				// Child: line 1 -> 11
 				require.Len(t, result[0].Children, 1)
 				assert.Equal(t, protocol.UInteger(11), result[0].Children[0].Range.Start.Line)
 				assert.Equal(t, protocol.UInteger(11), result[0].Children[0].SelectionRange.Start.Line)
@@ -2270,9 +2082,6 @@ func TestRemapDocumentSymbolRanges(t *testing.T) {
 }
 
 func TestChangeDocument_MultipleFullSyncChanges(t *testing.T) {
-	// Tests that when multiple full-sync ContentChange events (no Range)
-	// are sent in a single ChangeDocument call, only the LAST one is applied.
-	// This is the correct behavior per LSP spec for full sync mode.
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -2280,11 +2089,8 @@ func TestChangeDocument_MultipleFullSyncChanges(t *testing.T) {
 
 	uri := "file:///test/multi-full-sync.yammm"
 
-	// Open document with initial content
 	ws.documentOpened(uri, 1, "initial content")
 
-	// ChangeDocument now receives pre-extracted full-sync text (the server
-	// boundary calls protocol.ExtractFullSyncText). Pass the final content directly.
 	ws.ChangeDocument(uri, 2, "third full sync - this should be the final content")
 
 	doc := ws.GetDocumentSnapshot(uri)

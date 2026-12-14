@@ -16,7 +16,7 @@ func discardLogger() *slog.Logger {
 
 func TestAtPosition_PropertyAnnotationHover(t *testing.T) {
 	t.Parallel()
-	// Parse-independent: no snapshot. Cursor on "index" of a property @index.
+	// The cursor is on "index".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tstate String @index\n}\n"}
 	h, err := AtPosition(nil, doc, 2, 16, discardLogger())
 	if err != nil {
@@ -32,7 +32,7 @@ func TestAtPosition_PropertyAnnotationHover(t *testing.T) {
 
 func TestAtPosition_TypeAnnotationHover(t *testing.T) {
 	t.Parallel()
-	// Cursor on "index" of a type-level @@index member.
+	// The cursor is on "index".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n\t@@index(id)\n}\n"}
 	h, err := AtPosition(nil, doc, 3, 5, discardLogger())
 	if err != nil {
@@ -48,7 +48,7 @@ func TestAtPosition_TypeAnnotationHover(t *testing.T) {
 
 func TestAtPosition_FulltextAnnotationHover(t *testing.T) {
 	t.Parallel()
-	// Cursor on "fulltext" of a property @fulltext.
+	// The cursor is on "fulltext".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String @fulltext\n}\n"}
 	h, err := AtPosition(nil, doc, 2, 18, discardLogger())
 	if err != nil {
@@ -64,7 +64,7 @@ func TestAtPosition_FulltextAnnotationHover(t *testing.T) {
 
 func TestAtPosition_FulltextTypeAnnotationHover(t *testing.T) {
 	t.Parallel()
-	// Cursor on "fulltext" of a type-level @@fulltext member.
+	// The cursor is on "fulltext".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String\n\t@@fulltext(title)\n}\n"}
 	h, err := AtPosition(nil, doc, 3, 5, discardLogger())
 	if err != nil {
@@ -78,11 +78,7 @@ func TestAtPosition_FulltextTypeAnnotationHover(t *testing.T) {
 	}
 }
 
-// TestAtPosition_AnnotationHover_MultibytePrefix pins that the LSP char is
-// converted to a byte column: with multi-byte runes before @index, treating the
-// UTF-16 char as a byte offset would land the scan left of the annotation. The
-// three Ω runes are one UTF-16 unit but two bytes each; char 7 is the 'i' of
-// @index (byte 10).
+// Each Ω is one UTF-16 unit and two bytes, so unit 7 is the 'i' of @index at byte 10.
 func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "Ω Ω Ω @index"}
@@ -96,10 +92,7 @@ func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
 	if !strings.Contains(h.Contents.Value, "@index") {
 		t.Errorf("hover content should mention @index; got %q", h.Contents.Value)
 	}
-	// Each Ω is 2 bytes but 1 UTF-16 code unit, so "@index" spans bytes 9..15 and
-	// UTF-16 columns 6..12. Emitting byte columns shifts the client's highlight
-	// three characters right, off the token — every other hover range converts
-	// outbound via SpanToLSPRange, and this one must too.
+	// "@index" spans bytes 9 to 15 and UTF-16 units 6 to 12.
 	if h.Range == nil {
 		t.Fatal("annotation hover should carry a range")
 	}
@@ -111,8 +104,6 @@ func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
 	}
 }
 
-// TestAtPosition_AnnotationHover_InStringNoHover pins that an @name inside a
-// string literal is not treated as an annotation.
 func TestAtPosition_AnnotationHover_InStringNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\temail Pattern[\"user@index.com\"]\n}\n"}
@@ -125,8 +116,6 @@ func TestAtPosition_AnnotationHover_InStringNoHover(t *testing.T) {
 	}
 }
 
-// TestAtPosition_AnnotationHover_InCommentNoHover pins that an @name inside a
-// block comment is not treated as an annotation.
 func TestAtPosition_AnnotationHover_InCommentNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t/* see @vector */\n}\n"}
@@ -139,11 +128,7 @@ func TestAtPosition_AnnotationHover_InCommentNoHover(t *testing.T) {
 	}
 }
 
-// TestAtPosition_AnnotationHover_InRegexNoHover pins that an @name inside a
-// regex literal is not treated as an annotation. REGEXP is reachable from the
-// =~ / !~ operators in invariants, and '@' is an ordinary byte inside one — so
-// hovering an email pattern popped the @index registry entry, shadowing the real
-// symbol lookup for the rest of the line.
+// An email pattern in an invariant holds an '@'.
 func TestAtPosition_AnnotationHover_InRegexNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t! \"bad\" tag =~ /^@index$/\n}\n"}
@@ -156,9 +141,8 @@ func TestAtPosition_AnnotationHover_InRegexNoHover(t *testing.T) {
 	}
 }
 
-// An annotation hover shows the catalogue's entry at the token's placement in
-// full, and nothing for a name the catalogue holds at neither placement or at
-// the other one only.
+// An annotation hover shows the catalogue's entry at the token's placement. It shows nothing for a name the
+// catalogue does not hold there.
 func TestAtPosition_AnnotationHoverShowsTheEntryAtItsPlacement(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

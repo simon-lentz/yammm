@@ -50,11 +50,8 @@ func TestPackagesScript_RefusesAModuleWithNoTrackedGoFile(t *testing.T) {
 	}
 }
 
-// An untracked Go file in a tracked package stops the run, named, whether git
-// ignores it or not: a go command building the package compiles it unless a
-// build constraint leaves it out, and no commit holds it. A name go never
-// reads, one in testdata, and one in a package git ignores that holds no
-// tracked Go file are not refused.
+// A go command compiles such a file, and no commit holds it. A package git ignores that holds no tracked Go
+// file is not refused.
 func TestPackagesScript_RefusesAnUntrackedGoFileInATrackedPackage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -83,8 +80,6 @@ func TestPackagesScript_RefusesAnUntrackedGoFileInATrackedPackage(t *testing.T) 
 	f.run("packages.sh").wantCode(t, 0)
 }
 
-// A go.work in effect makes the go command read a workspace, however many
-// modules it uses, so the run refuses it.
 func TestPackagesScript_RefusesAWorkspace(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -97,9 +92,6 @@ func TestPackagesScript_RefusesAWorkspace(t *testing.T) {
 	r.wantStderr(t, "packages: the go command reads the workspace "+filepath.Join(f.dir, "go.work"))
 }
 
-// The list is the build's the environment and the arguments name, and a
-// tracked directory that build reads no package from is named on stderr and
-// written to the --unbuilt file.
 func TestPackagesScript_ListsOneBuildAndNamesWhatItLeavesOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -123,11 +115,8 @@ func TestPackagesScript_ListsOneBuildAndNamesWhatItLeavesOut(t *testing.T) {
 	r.wantStdout(t, fixtureModule+"/winonly\n")
 }
 
-// An untracked Go file git does not ignore, in a directory go reads that holds
-// no tracked Go file, stops the run with its directory named, whatever the
-// build: a tracked package can import its package, and no commit holds it. A
-// package whose every Go file git ignores is left out, named, though git does
-// not ignore its directory, and so is the root's.
+// A tracked package can import the untracked one, and no commit holds it. A package whose every Go file git
+// ignores is left out, though git does not ignore its directory.
 func TestPackagesScript_RefusesAnUntrackedPackageGitDoesNotIgnore(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -160,9 +149,6 @@ func TestPackagesScript_RefusesAnUntrackedPackageGitDoesNotIgnore(t *testing.T) 
 	r.wantStderr(t, "packages: leaving out 2 package(s) that git ignores:\n  "+fixtureModule+"\n  "+fixtureModule+"/gen\n")
 }
 
-// A tracked Go file go reads, below a go.mod git does not track, ignored or
-// not, stops the run: this checkout's go command reads it as another module's, and CI's
-// as this one's.
 func TestPackagesScript_RefusesATrackedPackageBelowAnUntrackedGoMod(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -177,9 +163,7 @@ func TestPackagesScript_RefusesATrackedPackageBelowAnUntrackedGoMod(t *testing.T
 	r.wantStderr(t, "packages: 2 tracked director(ies) below a go.mod git does not track, which go reads as another module and no commit holds; remove each go.mod:\n  k\n  k/sub\n")
 }
 
-// An untracked Go file in a tracked directory below an untracked go.mod, ignored
-// or not, is named in the run that names the go.mod: removing the go.mod makes
-// the directory a package of this module, which compiles the file.
+// Removing the go.mod makes the directory a package of this module, which compiles the file.
 func TestPackagesScript_NamesAnUntrackedGoFileBelowAnUntrackedGoMod(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -198,10 +182,8 @@ func TestPackagesScript_NamesAnUntrackedGoFileBelowAnUntrackedGoMod(t *testing.T
 	r.wantStderr(t, "packages: 3 untracked Go file(s) in a tracked package, which a go command building it compiles and no commit holds; add or remove each:\n  k/extra.go\n  k/ignored.go\n  k/sub/extra.go\n")
 }
 
-// An untracked Go file git does not ignore, below a go.mod the run asks to
-// remove and in a directory holding no tracked Go file, is named in that run as
-// the untracked package removing the go.mod makes. One below an untracked
-// go.mod that shadows no tracked directory is not named.
+// Removing the go.mod makes the directory an untracked package of this module. An untracked go.mod that
+// shadows no tracked directory is not named.
 func TestPackagesScript_NamesAnUntrackedPackageBelowTheGoModItAsksToRemove(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -215,8 +197,7 @@ func TestPackagesScript_NamesAnUntrackedPackageBelowTheGoModItAsksToRemove(t *te
 	f.write("x/newpkg/n.go", "package newpkg\n")
 	f.write("scratch/go.mod", "module scratch\n\ngo "+goDirective()+"\n")
 	f.write("scratch/s.go", "package scratch\n")
-	// Two untracked go.mod files stacked above a tracked file: removing both
-	// makes a/c this module's package.
+	// Two untracked go.mod files stacked above a tracked file: removing both makes a/c this module's package.
 	f.write("a/go.mod", "module a\n\ngo "+goDirective()+"\n")
 	f.write("a/b/go.mod", "module b\n\ngo "+goDirective()+"\n")
 	f.write("a/c/y.go", "package c\n")
@@ -230,8 +211,6 @@ func TestPackagesScript_NamesAnUntrackedPackageBelowTheGoModItAsksToRemove(t *te
 	r.wantStderr(t, "packages: 3 untracked package(s) that git does not ignore, which a tracked package can import and no commit holds; add or remove each:\n  a/c\n  x\n  x/newpkg\n")
 }
 
-// A directory named "+" is a directory like any other: the untracked package
-// below the go.mod the run asks to remove is named.
 func TestPackagesScript_NamesAnUntrackedPackageBelowADirectoryNamedPlus(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -246,12 +225,8 @@ func TestPackagesScript_NamesAnUntrackedPackageBelowADirectoryNamedPlus(t *testi
 	r.wantStderr(t, "packages: 1 untracked package(s) that git does not ignore, which a tracked package can import and no commit holds; add or remove each:\n  +/b\n")
 }
 
-// go passes over a directory whose only Go file go never reads, one whose name
-// begins with "." or "_", a nested module, one a go.mod ignore directive names,
-// with or without a "/" at either end and whatever characters go mod edit -json
-// escapes in the pattern, and one below a vendor directory, so no build leaving
-// it out is named. The script reads one path to a line, so a directory whose own
-// name holds a newline is outside this rule.
+// An ignore directive can have a "/" at either end and any character go mod edit -json escapes. The script
+// reads one path to a line, so a directory whose name holds a newline is outside this rule.
 func TestPackagesScript_PassesOverWhatGoPassesOver(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -286,7 +261,6 @@ func TestPackagesScript_PassesOverWhatGoPassesOver(t *testing.T) {
 	r.wantStdout(t, fixtureModule+"/igx\n")
 }
 
-// An untracked Go file beside a tracked one at the module's root is refused too.
 func TestPackagesScript_RefusesAnUntrackedGoFileAtTheRoot(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -299,8 +273,6 @@ func TestPackagesScript_RefusesAnUntrackedGoFileAtTheRoot(t *testing.T) {
 	r.wantStderr(t, "untracked Go file(s) in a tracked package, which a go command building it compiles and no commit holds; add or remove each:\n  extra.go\n")
 }
 
-// A note names the build and its flags, and a relative --unbuilt file is the
-// caller's, read from the directory the script runs in.
 func TestPackagesScript_NamesTheBuildAndWritesWhereTheCallerAsks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -318,8 +290,7 @@ func TestPackagesScript_NamesTheBuildAndWritesWhereTheCallerAsks(t *testing.T) {
 	f.run("packages.sh", "--unbuilt", "").wantCode(t, 2)
 }
 
-// A nested module whose directory name git quotes is read as go reads it, and
-// not refused: the tracked go.mod list is read as git writes it with -z.
+// git quotes such a name unless the list is read with -z.
 func TestPackagesScript_ReadsANestedModuleWhoseNameGitQuotes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -334,8 +305,6 @@ func TestPackagesScript_ReadsANestedModuleWhoseNameGitQuotes(t *testing.T) {
 	}
 }
 
-// A go.mod ignore pattern that names the root ends go's walk of ./..., so no
-// package is read and nothing untracked is refused.
 func TestPackagesScript_ReadsNoPackageWhenAPatternIgnoresTheRoot(t *testing.T) {
 	t.Parallel()
 	for _, pattern := range []string{"./", ".", "/"} {
@@ -355,8 +324,6 @@ func TestPackagesScript_ReadsNoPackageWhenAPatternIgnoresTheRoot(t *testing.T) {
 	}
 }
 
-// One run names every refusal it finds: a tracked package below an untracked
-// go.mod, an untracked file in a tracked package and an untracked package.
 func TestPackagesScript_NamesEveryRefusalInOneRun(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -373,8 +340,7 @@ func TestPackagesScript_NamesEveryRefusalInOneRun(t *testing.T) {
 	r.wantStderr(t, "packages: 1 untracked package(s) that git does not ignore, which a tracked package can import and no commit holds; add or remove each:\n  newpkg\n")
 }
 
-// An ignore pattern that holds a newline is one pattern, as go reads it: the
-// directories its lines would name are still read.
+// The directories the pattern's lines would name are still read.
 func TestPackagesScript_ReadsAnIgnorePatternThatHoldsANewlineAsOne(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -388,11 +354,8 @@ func TestPackagesScript_ReadsAnIgnorePatternThatHoldsANewlineAsOne(t *testing.T)
 	r.wantStdout(t, fixtureModule+"/a\n"+fixtureModule+"/b\n")
 }
 
-// A --check run makes the refusals whatever YAMMM_PACKAGES_TRACKED names: a
-// file an earlier run of the same tree wrote holds the tracked directories it
-// passed, and an untracked Go file added since is still refused. A run that
-// lists packages reads that file and makes no such refusal, as the script
-// states.
+// The file an earlier run of the same tree wrote holds the tracked directories it passed. A run that lists
+// packages reads that file and makes no refusal.
 func TestPackagesScript_CheckRefusesWhateverTheTrackedFileHolds(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -407,9 +370,7 @@ func TestPackagesScript_CheckRefusesWhateverTheTrackedFileHolds(t *testing.T) {
 	f.run("packages.sh").wantCode(t, 0)
 }
 
-// A --check run that passes writes no file under YAMMM_PACKAGES_TRACKED: a
-// later listing run would otherwise read a tracked list no refusal made for it,
-// and a path in a directory that does not exist would fail the check itself.
+// A later listing run would read a tracked list no refusal made for it.
 func TestPackagesScript_CheckWritesNoTrackedFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

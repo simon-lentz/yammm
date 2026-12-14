@@ -9,11 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestUnmarshal_DuplicatesHoldingNumbersPastEveryFloatLoad holds the reader to
-// the order it sorts duplicates by: a number literal no finite float64 holds
-// stays the literal it is written as, and two duplicates holding such
-// literals, or one and a float, still order, so the document loads and writes
-// back byte for byte.
+// A literal past every float64 stays a literal, and the order duplicates sort by still compares it.
 func TestUnmarshal_DuplicatesHoldingNumbersPastEveryFloatLoad(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "ov"

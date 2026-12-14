@@ -8,10 +8,7 @@ import (
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 )
 
-// ApplyDefaults makes a relative module root absolute against the working
-// directory and cleans an absolute one, as the command line's --module-root
-// does, a link or a regular file included: each analysis judges the root,
-// never the start.
+// The roots include a link and a regular file, which each analysis judges.
 func TestConfigApplyDefaults_MakesARelativeRootAbsoluteAndJudgesNothing(t *testing.T) {
 	t.Parallel()
 	wd, err := os.Getwd()

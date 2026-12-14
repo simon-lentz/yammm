@@ -12,7 +12,6 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// readCounts counts a generator's Markdown parses.
 type readCounts struct{ parses int }
 
 type countingMarkdown struct {
@@ -34,7 +33,6 @@ func (p countingParser) Parse(r text.Reader, opts ...parser.ParseOption) ast.Nod
 	return p.Parser.Parse(r, opts...)
 }
 
-// marshalCounting runs Marshal's steps over s and returns what it read.
 func marshalCounting(t *testing.T, s schema.Schema) readCounts {
 	t.Helper()
 	var counts readCounts
@@ -46,9 +44,8 @@ func marshalCounting(t *testing.T, s schema.Schema) readCounts {
 	return counts
 }
 
-// typesSource writes n types of ten properties and one relation, each
-// property under the doc comment doc and each type under typeDoc. An empty doc
-// writes no comment.
+// typesSource writes n types of ten properties and one relation, each property under doc and each type under
+// typeDoc. An empty doc writes no comment.
 func typesSource(n int, typeDoc, doc string) string {
 	comment := func(indent, doc string) string {
 		if doc == "" {
@@ -68,17 +65,8 @@ func typesSource(n int, typeDoc, doc string) string {
 	return b.String()
 }
 
-// TestMarshal_ReadsTheDocumentOnce pins Marshal's cost by what it reads. The
-// document is parsed once, for the self-check, whatever its size and whatever
-// its description cells hold: no cell is parsed. A doc comment written as a
-// block is read alone only when it holds a "<" or a run of three backticks or
-// tildes, once per distinct text: for a "<", one parse for each round of
-// escapes, which escapes all the raw HTML a parse finds, and one that finds
-// none, so the count does not grow with the HTML a block holds; one to undo
-// the escapes a code span holds, and one more for each that stays because its
-// "<" opens an HTML block; then one parse to find the block it leaves open,
-// and one more for each closer tried. The document is parsed a second time only when a doc comment written as a block may hold a
-// heading: a "#" or an underline.
+// The self-check parses the document once, and a doc comment that may hold a heading adds a second parse. A
+// block comment is read alone only when [generator.closed] cannot write it as it is.
 func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 	t.Parallel()
 
@@ -122,9 +110,8 @@ func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 	}
 }
 
-// closureSources writes a closure of five schemas of 150 types: inheritance
-// chains ten deep, eight or nine properties, two associations and one
-// invariant a type. The entry imports the other four.
+// closureSources writes a closure of five schemas of 150 types: inheritance chains ten deep, eight or nine
+// properties, two associations and one invariant a type.
 func closureSources() map[string][]byte {
 	names := []string{"entry", "s1", "s2", "s3", "s4"}
 	sources := make(map[string][]byte, len(names))
@@ -155,8 +142,6 @@ func closureSources() map[string][]byte {
 	return sources
 }
 
-// BenchmarkMarshal measures one Marshal call over schemas of a stated size:
-// what it allocates does not depend on the host.
 func BenchmarkMarshal(b *testing.B) {
 	closure := func(b *testing.B) schema.Schema {
 		b.Helper()

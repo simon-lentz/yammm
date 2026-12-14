@@ -9,14 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule holds the
-// relation-spelling rule's two implementations to one another: for each
-// spelling of the ITEM relation, the checker's verdict on a read it types (MAIN_LINE.S) agrees with
-// what the evaluator reads through one it cannot type ([MAIN_LINE, name][0].S).
-// A spelling the checker refuses reads nothing, and one it admits reads the
-// child, so the invariant holds on the good order exactly when the checker
-// admits the spelling. A variable names the relation by its declared name
-// alone.
+// For each spelling, the checker's verdict on a read it types, MAIN_LINE.S, agrees with the evaluator's on
+// one it cannot type, [MAIN_LINE, name][0].S.
 func TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule(t *testing.T) {
 	t.Parallel()
 	for _, spelling := range []string{"ITEM", "item", "Item", "iTEM", "ItEm"} {
@@ -41,8 +35,7 @@ func TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule(t *testing.T)
 			}
 		})
 	}
-	// An association is reached untyped only through the instance itself, since
-	// a part type, the one a list literal of children holds, declares none.
+	// A part type declares no association, so one is reached untyped only through the instance itself.
 	for _, spelling := range []string{"PLACED_BY", "placed_by", "Placed_By", "pLACED_BY"} {
 		t.Run("association "+spelling, func(t *testing.T) {
 			t.Parallel()

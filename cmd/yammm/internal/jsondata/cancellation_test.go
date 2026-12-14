@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A cancelled context stops the parse and says so, at Fatal: a caller testing
-// HasFatal to mean the run did not finish must read true for an abandoned run.
+// A caller that tests HasFatal to learn whether the run finished must read true.
 func TestParse_CancelledContextIsFatal(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -42,10 +41,8 @@ func TestParse_CancelledContextIsFatal(t *testing.T) {
 	}
 }
 
-// cancelAfterPolls reports itself cancelled from its n-th Err poll on, so a
-// parse can be stopped at a chosen key boundary rather than before it starts.
-// Nothing here selects on Done. It mirrors the stub of the same name in
-// snapshot's tests; each package keeps its own, since neither is exported.
+// cancelAfterPolls reports itself cancelled from its n-th Err poll on, so a parse can be stopped at a chosen
+// key.
 type cancelAfterPolls struct {
 	mu    sync.Mutex
 	polls int
@@ -66,10 +63,7 @@ func (c *cancelAfterPolls) Err() error {
 	return nil
 }
 
-// A parse cancelled PARTWAY keeps the keys it already read, so a caller can tell
-// an abandoned run from an empty one.
-// Cancelling before the parse cannot show this: it keeps nothing, which is
-// what an empty document returns.
+// A parse cancelled before it starts keeps nothing, which is what an empty document returns.
 func TestParse_CancelledParseKeepsWhatItRead(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +78,7 @@ func TestParse_CancelledParseKeepsWhatItRead(t *testing.T) {
 	}
 	sb.WriteString(`}`)
 
-	// Live for the first three polls, so the parse reads keys before stopping.
+	// Live for the first three polls.
 	ctx := &cancelAfterPolls{after: 4}
 	got, res := Parse(ctx, sourcetest.ID("c.json"), []byte(sb.String()))
 
@@ -99,20 +93,17 @@ func TestParse_CancelledParseKeepsWhatItRead(t *testing.T) {
 	}
 }
 
-// The cancellation message counts the top-level keys read, and a key that
-// yields no entry is read as much as one that does.
+// A key that yields no entry is read as much as one that does.
 func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 	t.Parallel()
 	doc := []byte(`{"a b": [], "Person": 5, "Person": [], "Company": []}`)
-	// Live for three polls: the refused name, the value that is not an array
-	// and the repeated key are read; the fourth key is not.
+	// Live for three polls: the refused name, the value that is not an array and the repeated key are read.
 	_, res := Parse(&cancelAfterPolls{after: 4}, sourcetest.ID("c.json"), doc)
 	var msg string
 	for iss := range res.Issues() {
 		if iss.Code() == diag.E_CONTEXT_CANCELLED {
 			msg = iss.Message()
-			// The diagnostic names no place in the document: the parse stopped
-			// between keys, not at a byte.
+			// The parse stopped between keys, not at a byte.
 			if iss.HasSpan() {
 				t.Errorf("the cancellation carries a span, %v", iss.Span())
 			}
@@ -123,8 +114,6 @@ func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 	}
 }
 
-// A parse's cancellation reads as its context's error, at every check the
-// parse makes and past a deadline.
 func TestParse_ACancellationReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {

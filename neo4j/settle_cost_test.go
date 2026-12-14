@@ -8,9 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// nameChain builds n+1 declarations where declaration k is realised by a row
-// holding declaration k+1's name, and the last declaration has no row: every
-// declaration drifts, each found only after the one after it.
+// nameChain builds n+1 declarations where declaration k is realised by a row holding declaration k+1's name,
+// and the last declaration has no row. Every declaration drifts, each found only after the one after it.
 func nameChain(n int) ([]cypher.Index, []RemoteIndex) {
 	var desired []cypher.Index
 	var actual []RemoteIndex
@@ -27,10 +26,8 @@ func nameChain(n int) ([]cypher.Index, []RemoteIndex) {
 	return desired, actual
 }
 
-// TestIndexDiff_ANameChainCostsLinearWork doubles a name chain and requires
-// the allocations to grow by less than 2.5 times: a fixed point that rescans the
-// waiting plans per settled one grows by about 3.5. Skipped under -race, whose
-// sync.Pool drops a share of what it holds and moves the count.
+// Allocations grow about 3.5 times per doubling when the fixed point rescans its waiting plans. The test
+// skips under -race, whose sync.Pool drops a share of what it holds.
 func TestIndexDiff_ANameChainCostsLinearWork(t *testing.T) {
 	raceskip.Skip(t)
 	owned := ownedSet("app__T")

@@ -14,10 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// analyzePaths analyzes entry with every overlay open, in key order, each
-// resolved as the workspace resolves an open document's, under the URI the
-// client would send for it. testutil.AnalyzePaths is this for the packages
-// that may import testutil, which imports this one.
+// analyzePaths analyzes entry with every overlay open, in key order, each resolved as the workspace resolves
+// an open document. testutil.AnalyzePaths does this for other packages, and testutil imports this one.
 func analyzePaths(ctx context.Context, tb testing.TB, a *Analyzer, entry string, overlays map[string][]byte, moduleRoot string, importsAllowed bool) (*Snapshot, error) {
 	tb.Helper()
 	at := func(path string) Document {
@@ -34,8 +32,7 @@ func analyzePaths(ctx context.Context, tb testing.TB, a *Analyzer, entry string,
 	return a.Analyze(ctx, at(entry), open, Load{ModuleRoot: moduleRoot, NoImports: !importsAllowed})
 }
 
-// A closed import's diagnostics are published under the URI of its file as the
-// disk spells it: an NFD name stays NFD, though its identity is in NFC.
+// An NFD name stays NFD in the URI, though its identity is in NFC.
 func TestAnalyze_AClosedImportIsPublishedUnderItsFilesSpelling(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

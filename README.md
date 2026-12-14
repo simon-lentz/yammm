@@ -15,7 +15,7 @@ YAMMM is a Go library for defining schemas in a small DSL (`.yammm` files) and v
 - **Relationship modeling**: Associations (references) and compositions (ownership) with multiplicity
 - **Invariants**: Boolean constraint expressions evaluated at validation time
 - **Schema annotations**: Declare validated `@index` / `@@index` / `@vector` / `@fulltext` / `@@fulltext` metadata that generators turn into store DDL, and `@writeOnce` properties that the Neo4j write path sets once
-- **Graph construction**: Build in-memory graphs from validated instances with integrity checking
+- **Graph construction**: Build in-memory graphs from validated instances and check their integrity
 - **Graph persistence**: Save, load, verify, inspect, and edit-metadata-in-place graph snapshots (`.ys` format)
 - **Batch assembly**: Validate and add from many workers through one validator and one graph, merging a record listed under several parents, and resume a batch from a prior snapshot
 - **Structured diagnostics**: Stable error codes with source location tracking
@@ -126,7 +126,7 @@ func main() {
 
 ### Assemble Batches
 
-A pipeline validates each record and adds what the validator returns. `instance.Validator` and `graph.Graph` are both safe for concurrent use, so one validator and one graph serve every worker. Each call returns its own error, and a `Snapshot` holds no diagnostics, so a worker keeps the errors it needs. At the end of the batch, wait for the workers, then check the graph and take its snapshot:
+One validator and one graph serve every worker, since both are safe for concurrent use. Each call returns its own error. At the end of the batch, wait for the workers, then check the graph and take its snapshot:
 
 ```go
 v := instance.NewValidator(s)
@@ -148,13 +148,11 @@ if err := g.Check(ctx); err != nil {
 data, err := snapshot.Marshal(ctx, g.Snapshot())
 ```
 
-For a source that lists one record under several parents, `g.AddOrMerge(ctx, valid)` takes `Add`'s place: at a primary key the graph already holds, a record with no composed children merges: its association targets are installed on the held root and `merged` is true. A record with composed children is refused there as `Add` refuses a duplicate (`E_DUPLICATE_PK`), and a merge that would give a `(one)` association a second target is refused whole (`E_GRAPH_CARDINALITY`); `merged` is false whenever the error is not nil. `Check` judges each root a merge grew against its type's invariants: listings that each pass one can break it together.
-
-To resume a persisted batch on a later run, seed the graph from a loaded snapshot with `graph.NewFromSnapshot(snap)`, which binds the graph to the snapshot's own schema and installs its records as they stand — new adds resolve against the seeded instances and `Check`'s completeness check covers the union. `Check` judges invariants only on roots a merge in this graph grew; `snapshot.WithRevalidation` judges a loaded document's roots. `snapshot.UpdateMetadata` replaces a snapshot's metadata without a load/re-marshal round-trip: it verifies the integrity hash unless `WithIntegrityCheck(false)` is given, writes a new header and keeps every other byte, for every document `snapshot.Unmarshal` accepts under its default options.
+`graph.Graph.AddOrMerge` takes a record that a source lists under several parents, `graph.NewFromSnapshot` resumes a batch from a saved snapshot, and `snapshot.UpdateMetadata` edits a snapshot's metadata in place.
 
 ### Build Instances Programmatically
 
-`instance.BuilderFor` returns a builder bound to a schema type that constructs `RawInstance` values while enforcing schema shape — unknown properties, unknown relations, edge shapes it cannot build (a composition, an edge property the association does not declare, an empty target key, a target key of the wrong arity), and a second target on a `(one)` association surface from `Build()`, each an issue under one of the validator's codes, led by the offending call site's file:line:
+`instance.BuilderFor` returns a builder for one type that enforces the schema's shape. `Build` reports each fault as a coded issue that names the call site:
 
 ```go
 b, err := instance.BuilderFor(s, "Car")
@@ -171,14 +169,15 @@ raw, err := b.
 
 ## Architecture
 
-The module is organized into layers with strict dependency ordering:
+The module's packages, by role:
 
 ```text
 Primary API              : schema, instance, graph, snapshot
-Foundation               : location, diag, immutable
+Foundation               : location, instance/path, diag, immutable
 Neo4j write path         : neo4j
 Generator                : schema/cypher, schema/gogen, schema/markdown
 CLI                      : cmd/yammm, cmd/yammm-lsp
+Test helpers             : snapshot/snapshottest
 Internal                 : internal/* (no compatibility guarantees), the formatter and the language server among them
 ```
 
@@ -192,21 +191,22 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 | `snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
 | `diag` | Structured diagnostics with stable error codes |
 | `location` | Source identities, positions and spans |
+| `instance/path` | Paths into instance data, as issues hold them |
 | `immutable` | Immutable data structures for validated output |
 | `schema/cypher` | The Neo4j mapping of a schema: labels, constraint and index DDL |
 | `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
 | `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
 | `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
+| `snapshot/snapshottest` | Snapshot fixtures for tests |
 
 ### Entry Point Pattern
 
-Every call that can fail returns `(T, error)`, or an `error` alone when it has no value. `location.ResolveSourcePath` returns two values before its error, and a call where the caller needs no reason, such as `Validator.PrimaryKeyOf`, returns `false` as its last value. `snapshot.ScanDir` yields an error only when the scan stops, and holds a file's own failure in `ScanEntry.Err`:
+A call that can fail returns `(T, error)`, or an `error` alone when it has no value.
 
-- A call that judges its input returns its Fatal and Error issues as one `*diag.ResultError`; others, such as `markdown.Marshal` and `neo4j.CoerceParams`, return a plain error, and each call's doc names what it returns. Read a `*diag.ResultError` with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, diag.E_IMPORT_CYCLE)`.
-- A Warning, Info or Hint is never in the error. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option, as `go/types` takes each error through `Config.Error`.
-- A call refuses an option it does not take with an error, with no diagnostic code, that names the option and the call.
+- A call that judges its input returns its failures as one `*diag.ResultError`. Read it with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, diag.E_IMPORT_CYCLE)`.
+- A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option.
 
-A call that cannot fail returns its value alone, such as `neo4j.BuildBatchRelationshipMergeQuery` and the drop-statement builders. [docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.
+[docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.
 
 ## Schema Language
 
@@ -265,7 +265,7 @@ type Person {
     id UUID primary
     name String required
     startDate Date required
-    endDate Date
+    endDate Date required
 
     ! "end date must be after start date" endDate > startDate
     ! "name cannot be empty" name -> Len > 0
@@ -344,7 +344,7 @@ if re, ok := errors.AsType[*diag.ResultError](err); ok {
 }
 ```
 
-Diagnostic codes are stable identifiers for programmatic matching (e.g., `E_TYPE_MISMATCH`, `E_MISSING_REQUIRED`, `E_INVARIANT_FAIL`).
+Diagnostic codes are stable identifiers for programmatic matching such as `E_TYPE_MISMATCH`, `E_MISSING_REQUIRED` and `E_INVARIANT_FAIL`.
 
 ## CLI
 
@@ -365,24 +365,14 @@ yammm snapshot update-metadata --set k=v <file.ys>       # rewrite metadata keys
 yammm neo4j diff <schema>                                # compare schema constraints and indexes against a live database
 ```
 
-A command writes the diagnostics it prints to **stderr**, at every severity,
-and stdout holds a command's own output. One report differs:
-`yammm snapshot info --dir` states each file's result in its stdout report —
-in text the file's first error or first warning, under `--json` its
-diagnostics — and prints on stderr the diagnostics of the directory read,
-never an entry's. Under `--json`, a scan that fails on an entry also adds one
-`E_COMMAND_FAILED` to the stderr document, stating how many entries failed. A command that succeeds prints nothing but its own output and its
-diagnostics, so `yammm snapshot save` and `yammm snapshot update-metadata` print
-nothing else.
-`yammm validate` exits `0` for a schema that draws warnings and no error, so
-do not read a zero exit code as "no diagnostics."
+Diagnostics go to **stderr**, at every severity, and stdout holds a command's own output. `yammm snapshot info --dir` reports each file's errors in that output. `yammm validate` exits `0` for a schema that draws only warnings.
 
 ## IDE Support
 
 The `yammm-lsp` binary ([`cmd/yammm-lsp/`](cmd/yammm-lsp/)) is a Language Server Protocol server for YAMMM schema files, built from the internal package [`internal/lsp/`](internal/lsp/):
 
 - Real-time diagnostics (parse errors, semantic errors, import issues)
-- Go-to-definition for types, properties, and imports
+- Go-to-definition for types, data types, and imports
 - Hover information with documentation, constraints, and annotations
 - Completion for keywords, types, snippets, and annotations (names and arguments, sourced from the annotations yammm defines)
 - Document symbols for outline and breadcrumbs

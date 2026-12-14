@@ -9,10 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// A snapshot read's issue with no span is placed in the file read; an issue
-// that has a span keeps it, and an I/O failure, a cancellation and an internal
-// fault are no fact of the file and stay unplaced. A path no identity names is
-// named by its quoted spelling.
+// An I/O failure, a cancellation and an internal fault are no fact of the file and stay unplaced. A path no
+// identity names is named by its quoted spelling.
 func TestPlaceIn_PlacesOnlyAFileFactWithNoSpan(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "x.ys")

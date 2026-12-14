@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// CPUTime returns the CPU time the process has spent, user and system.
+// CPUTime returns the user and system CPU time the process has spent.
 func CPUTime(tb testing.TB) time.Duration {
 	tb.Helper()
 	var ru syscall.Rusage

@@ -10,18 +10,14 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 )
 
-// diagHashState holds the diagnostic hash state.
-// Separate from Workspace.mu because publishDiagnostics
-// is called outside the workspace lock (to avoid deadlock on I/O).
+// diagHashState has its own lock, since publishDiagnostics runs outside Workspace.mu.
 type diagHashState struct {
 	mu     sync.Mutex
-	hashes map[string]uint64 // URI -> FNV hash of last published diagnostics
+	hashes map[string]uint64 // URI to the hash of its last published diagnostics
 }
 
-// publishSnapshotDiagnostics publishes diagnostics from a snapshot.
-// This method computes the publication plan under lock, then releases the lock
-// before sending notifications to avoid potential deadlock if Notify blocks.
-// No-op if the workspace notifier has not been set.
+// publishSnapshotDiagnostics publishes a snapshot's diagnostics. It sends them with no lock held, since a
+// send can block on the client.
 func (w *Workspace) publishSnapshotDiagnostics(entryURI string, snapshot *analysis.Snapshot) {
 	diagsByURI, staleURIs, versionsByURI := w.computePublicationPlan(entryURI, snapshot)
 
@@ -33,19 +29,14 @@ func (w *Workspace) publishSnapshotDiagnostics(entryURI string, snapshot *analys
 	}
 }
 
-// computePublicationPlan computes the publication plan for diagnostics.
-// This method acquires the workspace lock internally.
 func (w *Workspace) computePublicationPlan(entryURI string, snapshot *analysis.Snapshot) (diagsByURI map[string][]protocol.Diagnostic, staleURIs []string, versionsByURI map[string]*protocol.Integer) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.mapper.computePublicationPlan(entryURI, snapshot, w.docs.Open)
 }
 
-// publishDiagnostics publishes diagnostics for a URI using the stored notifier.
-// No-op when the notifier has not been configured (e.g., in tests without a transport).
-// This method does not require the workspace lock as it only sends a notification
-// and does not access any workspace state. Calling notify under lock risks
-// deadlock if the notification blocks on I/O.
+// publishDiagnostics publishes uri's diagnostics unless they are those last published for it. The caller must
+// not hold Workspace.mu, since a send can block on the client.
 func (w *Workspace) publishDiagnostics(uri string, version *protocol.Integer, diagnostics []protocol.Diagnostic) {
 	w.notifyMu.RLock()
 	fn := w.notifyFn
@@ -75,16 +66,14 @@ func (w *Workspace) publishDiagnostics(uri string, version *protocol.Integer, di
 	})
 }
 
-// clearDiagHash removes the diagnostic hash entry for a URI.
-// Called when documents are closed to ensure fresh diagnostics on re-open.
+// clearDiagHash forgets uri's last publication, so a document opened again is published.
 func (w *Workspace) clearDiagHash(uri string) {
 	w.diagHash.mu.Lock()
 	delete(w.diagHash.hashes, uri)
 	w.diagHash.mu.Unlock()
 }
 
-// hashDiagnostics computes a FNV-1a hash of a diagnostics slice for deduplication.
-// Returns false if marshaling fails (caller should publish unconditionally).
+// hashDiagnostics returns false when diags do not marshal.
 func hashDiagnostics(diags []protocol.Diagnostic) (uint64, bool) {
 	data, err := json.Marshal(diags)
 	if err != nil {

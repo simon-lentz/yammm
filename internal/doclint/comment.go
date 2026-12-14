@@ -9,19 +9,8 @@ import (
 	"strings"
 )
 
-// AssertDocCommentsRender reports every doc comment this module publishes that
-// go/doc/comment does not render as written, and returns how many it read.
-//
-// Two shapes, both silent in source. A comment block a blank line detaches from
-// the declaration it documents, which go/doc drops entirely. And markup go/doc
-// has no syntax for, which it renders literally, character for character:
-//
-//	*emphasis*   **emphasis**   _emphasis_   ```fence```
-//
-// The markup check reads the PARSED comment rather than its text, so a spelling
-// inside a code block is left alone: an indented block is code by go/doc's own
-// rule, and code is exactly where these characters are meant literally. Test
-// files are not read, because nothing in one reaches go doc.
+// AssertDocCommentsRender reports every doc comment under root that go doc does not show as written, and
+// returns how many it read. The package documentation states the shapes it reports.
 func AssertDocCommentsRender(t TB, root string) (checked int) {
 	t.Helper()
 	m, err := Load(root)
@@ -55,15 +44,11 @@ func AssertDocCommentsRender(t TB, root string) (checked int) {
 	return checked
 }
 
-// emphasisPattern matches the word-bounded asterisk and underscore spellings a
-// reader writes expecting emphasis, which go/doc prints as typed. A name that
-// merely carries underscores is quoted in this module's prose, which the word
-// boundary then excludes.
+// emphasisPattern matches word-bounded asterisk and underscore emphasis, which go/doc prints as typed.
 var emphasisPattern = regexp.MustCompile(`(^|[\s(\[])(\*\*?[^\s*][^*]*\*\*?|_[^\s_][^_]*_)($|[\s.,;:!?)\]])`)
 
-// literalMarkup returns what a doc comment spells as markup that go/doc renders
-// literally. Only Plain text is read: the parser has already separated code
-// blocks, where these characters are meant as written.
+// literalMarkup returns the markup that go/doc renders literally. It reads the parsed comment, so a code
+// block, where the characters are meant, is left alone.
 func literalMarkup(parser *comment.Parser, doc string) []string {
 	var out []string
 	seen := make(map[string]bool)
@@ -86,8 +71,7 @@ func literalMarkup(parser *comment.Parser, doc string) []string {
 	return out
 }
 
-// plainLines returns a block's plain text, one line per source line. A Code
-// block contributes nothing: its content is meant literally.
+// plainLines returns a block's plain text, one line per source line, and nothing for a code block.
 func plainLines(block comment.Block) []string {
 	var texts []comment.Text
 	switch b := block.(type) {
@@ -113,7 +97,6 @@ func plainLines(block comment.Block) []string {
 	return strings.Split(sb.String(), "\n")
 }
 
-// plainTextOf unwraps a list item's inner block to its text spans.
 func plainTextOf(block comment.Block) []comment.Text {
 	if p, ok := block.(*comment.Paragraph); ok {
 		return p.Text
@@ -121,8 +104,7 @@ func plainTextOf(block comment.Block) []comment.Text {
 	return nil
 }
 
-// docGroups returns every comment group the file attaches to a declaration it
-// documents, the package doc included.
+// docGroups returns every comment group attached to a declaration of f, the package doc included.
 func docGroups(f *ast.File) []*ast.CommentGroup {
 	var out []*ast.CommentGroup
 	add := func(g *ast.CommentGroup) {
@@ -149,22 +131,15 @@ func docGroups(f *ast.File) []*ast.CommentGroup {
 	return out
 }
 
-// stacked is a doc comment attached to one declaration and opening with the
-// name of another in the same file.
+// stacked is a doc comment attached to one declaration and opening with the name of another in the same file.
 type stacked struct {
 	doc        *ast.CommentGroup
 	names      string // the declaration the text names
 	attachedTo string // the declaration the parser attached it to
 }
 
-// stackedDocs returns every doc comment whose leading identifier names another
-// declaration of the same file. Nothing is detached in this shape — the block
-// abuts a declaration — so the detached rule cannot see it, and go doc shows
-// the paragraph under a name its author did not mean.
-//
-// Every declaration is read, exported or not: go doc -u renders both, and an
-// unexported doc comment anchors a regression test by name in this module.
-// A doc naming a symbol the file does not declare is a reference, not a stack.
+// stackedDocs returns the doc comments of f that open with the name of another declaration of f. Unexported
+// ones count: go doc -u renders them.
 func stackedDocs(f *ast.File) []stacked {
 	declared := make(map[string]bool)
 	for _, d := range f.Decls {
@@ -189,9 +164,7 @@ func stackedDocs(f *ast.File) []stacked {
 	return out
 }
 
-// declaredNames returns every name a declaration publishes, exported or not,
-// a method's own name included: a paragraph stacked onto its neighbour names a
-// method as readily as a function, and this module's sharpest instance did.
+// declaredNames returns every name a declaration publishes, exported or not, a method's included.
 func declaredNames(d ast.Decl) []string {
 	switch d := d.(type) {
 	case *ast.FuncDecl:
@@ -213,27 +186,13 @@ func declaredNames(d ast.Decl) []string {
 	return nil
 }
 
-// detached is a comment block that reads as documentation for a declaration the
-// parser did not attach it to.
 type detached struct {
 	comment *ast.CommentGroup
 	name    string
 }
 
-// detachedDocs returns every exported declaration in f whose preceding comment
-// block a blank line separates from it. The parser attaches a doc comment only
-// when it abuts the declaration, so such a block documents nothing.
-//
-// Every position a doc can occupy is scanned: the package clause, each
-// top-level declaration, each spec of a parenthesised const, var or type block
-// and each exported struct field. A Doc holding only directives (//go:build and
-// its kin) has no text and counts as absent, because go/doc shows nothing for
-// it either.
-//
-// A gap comment is reported only when its text BEGINS WITH the declaration's
-// name. That is the shape of a doc comment by Go's own convention, and it is
-// what separates one from the trailing note, banner or commented-out code that
-// also live in a gap — a distinction no heuristic about blank lines can make.
+// detachedDocs returns the comment blocks that a blank line separates from the exported declaration, spec or
+// field whose name they open with. A comment in that gap that opens otherwise is a note.
 func detachedDocs(fset *token.FileSet, f *ast.File) []detached {
 	var out []detached
 	check := func(name string, doc *ast.CommentGroup, after, before token.Pos) {
@@ -254,9 +213,7 @@ func detachedDocs(fset *token.FileSet, f *ast.File) []detached {
 		name, _ := exportedDeclName(d)
 		check(name, declDoc(d), prevEnd, d.Pos())
 		if gd, ok := d.(*ast.GenDecl); ok {
-			// A spec's own gap exists only inside a parenthesised block; a bare
-			// declaration's spec shares the declaration's. Struct fields are
-			// scanned either way, since a struct is usually declared bare.
+			// Only a parenthesised block has a gap before a spec. Struct fields are scanned either way.
 			specEnd := gd.Lparen
 			for _, spec := range gd.Specs {
 				if gd.Lparen.IsValid() {
@@ -271,12 +228,9 @@ func detachedDocs(fset *token.FileSet, f *ast.File) []detached {
 	return out
 }
 
-// packageDocName is the subject a detached package doc documents. It is not an
-// identifier, so it is reported by this name rather than by a declaration's.
+// packageDocName stands for the package in a report, since its doc has no identifier.
 const packageDocName = "the package"
 
-// checkStructFields scans a type spec's exported struct fields, where a doc can also be
-// detached and where go/doc also shows nothing for it.
 func checkStructFields(fset *token.FileSet, f *ast.File, spec ast.Spec, out *[]detached) {
 	ts, ok := spec.(*ast.TypeSpec)
 	if !ok {
@@ -300,8 +254,7 @@ func checkStructFields(fset *token.FileSet, f *ast.File, spec ast.Spec, out *[]d
 	}
 }
 
-// docText is a comment group's rendered text. A group holding only directives
-// renders empty, which is the same as carrying no doc at all.
+// docText returns a group's rendered text, which is empty for a group of directives alone.
 func docText(g *ast.CommentGroup) string {
 	if g == nil {
 		return ""
@@ -309,8 +262,7 @@ func docText(g *ast.CommentGroup) string {
 	return strings.TrimSpace(g.Text())
 }
 
-// beginsWithName reports whether a comment reads as documentation for name:
-// its first word is that name, which is how Go doc comments open.
+// beginsWithName reports whether a comment's first word is name, as a Go doc comment's is.
 func beginsWithName(text, name string) bool {
 	if name == packageDocName {
 		return strings.HasPrefix(strings.TrimSpace(text), "Package ")
@@ -319,7 +271,6 @@ func beginsWithName(text, name string) bool {
 	return first == name
 }
 
-// specName returns the name a spec inside a parenthesised block publishes.
 func specName(spec ast.Spec) string {
 	switch s := spec.(type) {
 	case *ast.TypeSpec:
@@ -334,7 +285,6 @@ func specName(spec ast.Spec) string {
 	return ""
 }
 
-// specDoc returns a spec's own doc comment.
 func specDoc(spec ast.Spec) *ast.CommentGroup {
 	switch s := spec.(type) {
 	case *ast.TypeSpec:
@@ -345,8 +295,8 @@ func specDoc(spec ast.Spec) *ast.CommentGroup {
 	return nil
 }
 
-// detachedGroupBefore returns the last comment block in the gap between two
-// positions, when a blank line separates it from the second.
+// detachedGroupBefore returns the last comment block between after and before, when a blank line separates it
+// from before.
 func detachedGroupBefore(fset *token.FileSet, f *ast.File, after, before token.Pos) *ast.CommentGroup {
 	var found *ast.CommentGroup
 	for _, g := range f.Comments {
@@ -373,8 +323,6 @@ func declDoc(d ast.Decl) *ast.CommentGroup {
 	return nil
 }
 
-// exportedDeclName returns the name a declaration publishes, and whether it
-// publishes one at all.
 func exportedDeclName(d ast.Decl) (string, bool) {
 	switch d := d.(type) {
 	case *ast.FuncDecl:

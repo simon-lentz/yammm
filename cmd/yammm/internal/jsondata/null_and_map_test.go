@@ -7,11 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// A document that STATES a null states a key: `{"name": null}` and no "name"
-// at all are different documents, and the parser is what keeps them apart —
-// the validator answers both E_MISSING_REQUIRED for a required property. An
-// assertion that the value reads nil holds for a missing key too, so this one
-// asks for the key.
+// The validator answers E_MISSING_REQUIRED for a null and for an absent key, so only the parser keeps the two
+// apart. A value that reads nil is also what a missing key gives, so this asks for the key.
 func TestParse_AnExplicitNullKeepsItsKey(t *testing.T) {
 	t.Parallel()
 	byType, result := Parse(t.Context(), sourcetest.ID("test://null.json"),

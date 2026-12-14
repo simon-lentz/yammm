@@ -57,9 +57,6 @@ func TestParseConstraints_TypeConstraint(t *testing.T) {
 	assert.Equal(t, "STRING", constraints[0].PropertyType)
 }
 
-// A property type constraint's record with no propertyType is refused, in
-// either Cypher language's spelling of the kind, since the type it enforces
-// could not be compared; another kind's record needs none.
 func TestParseConstraints_APropertyTypeRecordWithNoPropertyTypeIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, typ := range []string{"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"} {
@@ -132,8 +129,6 @@ func TestParseIndexes_Basic(t *testing.T) {
 	assert.Equal(t, "RANGE", indexes[0].Type)
 }
 
-// Every column SHOW INDEXES reports reaches its field: the diff reads the
-// entity type and the owning constraint, which keeps a backing index out of Drop.
 func TestParseIndexes_ReadsEveryColumn(t *testing.T) {
 	t.Parallel()
 	indexes, err := ParseIndexes([]map[string]any{{
@@ -159,9 +154,6 @@ func TestParseIndexes_ReadsEveryColumn(t *testing.T) {
 	}}, indexes)
 }
 
-// A column of another shape than the server's reads as absent: a string column
-// that holds no string is empty, a list keeps its strings alone, and a list
-// column that is missing is nil.
 func TestParseConstraints_ReadsAnUnexpectedShapeAsAbsent(t *testing.T) {
 	t.Parallel()
 	constraints, err := ParseConstraints([]map[string]any{

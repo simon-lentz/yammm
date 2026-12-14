@@ -1,57 +1,28 @@
-// Command testsummary reads `go test -json` events on standard input and judges
-// the run by what each package reported, not by the go command's exit status
-// alone.
-//
-// It prints each package's result line and the output of every test that
-// failed. For a package that failed or reported no result, it also prints the
-// output of each test that never finished and all of the package's own output,
-// which under -shuffle holds the seed that reproduces its order. Then it names
-// each package that reported no result, each package that passed or skipped
-// and ran no test, and every skipped test with its reason. The arguments are
-// the packages the run was asked for, and it exits 1 when one of them failed
-// or reported no result.
-//
-// go test -json gives a line written outside the testing package's framing
-// (a panic, a stack, a raw print from any test) to the test that the last
-// framing line it read names, a "=== " line or a test's result line, until it
-// reads another such line or the package's result. When a finished test's
-// result line came last, a test binary's timeout panic, the tests it names as
-// running and every goroutine's stack arrive that way, so a failed package
-// also prints what followed a finished test's own result line, which
-// [testjson.SplitAtResult] finds.
-//
-// A test skipped through [raceskip.Skip] is also collected, a subtest by its
-// own name. With -race-skips=FILE, those tests are written to FILE, one line
-// each: the import path, a tab, and the test's name. With -require=NAME, which
-// may be given more than once and never with an empty name, the run fails
-// unless each named test ran and passed.
-//
-// With -durations=FILE, every result go test timed is written to FILE as
-// tab-separated rows under a header: the package, the test (empty for the
-// package's own row), the result, the seconds go test reported, and "parallel"
-// for a test that paused for t.Parallel or "serial" otherwise. Rows are sorted
-// by package and test, and a test run more than once keeps its runs' order. A
-// parallel test's seconds leave out the time it waited paused. An empty FILE
-// writes nothing.
-//
-// With -slowest=N, the summary lists before its verdict the N packages whose
-// results go test timed longest, longest first, each with its seconds to a
-// tenth; packages timed alike are in import-path order. A package's seconds
-// run from the start of its test run, after its build, to the run's end, so
-// they leave out its build, and packages run at once, so they can sum to more
-// than the run took. A run of fewer than N
-// packages lists them all.
-//
-// With -timeout=D, the go test -timeout of the run, the summary also names
-// each package whose result go test timed at over 70% of D, longest first: a
-// package that nears the limit is seen before it reaches it. A zero D, which
-// go test reads as no limit, names none. The list is a
-// warning and changes no exit status. With -annotate, each such package is
-// also printed as a GitHub Actions warning annotation.
-//
-// Usage:
+// Command testsummary reads go test -json events on standard input and judges the run by what each package
+// reported, not by the go command's exit status alone.
 //
 //	go test -json ./... | testsummary [-race-skips=FILE] [-durations=FILE] [-slowest=N] [-timeout=D [-annotate]] [-require=NAME]... pkg...
+//
+// The arguments are the packages the run was asked for, and it exits 1 when one of them failed or reported no
+// result. It prints each package's result line, the output of every test that failed, each package that ran
+// no test, and every skipped test with its reason.
+//
+// For a package that failed or reported no result it also prints the package's own output, which under
+// -shuffle holds the seed, the output of each test that never finished, and what followed a finished test's
+// result line. go test -json gives a timeout's panic and stacks to the test whose result line came last
+// ([testjson.SplitAtResult]).
+//
+//   - -race-skips writes each test that [raceskip.Skip] skipped to FILE, one line each: the import path, a
+//     tab, and the test's name.
+//   - -require fails the run unless the named test ran and passed. It may be given more than once.
+//   - -durations writes every result go test timed to FILE as tab-separated rows under a header: the
+//     package, the test (empty for the package's own row), the result, the seconds, and "parallel" for a
+//     test that paused for t.Parallel or "serial". A parallel test's seconds leave out the time it waited
+//     paused. An empty FILE writes nothing.
+//   - -slowest lists the N packages go test timed longest. A package's seconds leave out its build.
+//   - -timeout names each package timed at over 70% of D, the run's go test -timeout. The list is a warning
+//     and changes no exit status. A zero D names none.
+//   - -annotate also prints each such package as a GitHub Actions warning annotation.
 package main
 
 import (
@@ -113,8 +84,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "testsummary: %v\n", err)
 		return 1
 	}
-	// The report comes first, so a file that cannot be written does not hide
-	// the run's result.
+	// The report comes first, so a file that cannot be written does not hide the run's result.
 	status := s.report(want, required, *slowest, budget{*timeout, *annotate}, stdout, stderr)
 	for _, out := range []struct {
 		file    string
@@ -145,7 +115,6 @@ type summary struct {
 	timed     []timing            // every result go test timed, in arrival order
 }
 
-// timing is one result go test timed.
 type timing struct {
 	pkg, test, result string
 	seconds           float64
@@ -218,18 +187,16 @@ func (s *summary) apply(e testjson.Event, w io.Writer) {
 	}
 }
 
-// keepAfter holds the output that followed a finished test's result line until
-// its package finishes.
+// keepAfter holds the output that followed a finished test's result line until its package finishes.
 func (s *summary) keepAfter(pkg string, lines []string) {
 	if len(lines) > 0 {
 		s.after[pkg] = append(s.after[pkg], lines...)
 	}
 }
 
-// finish prints a finished package's own output: only its result line when it
-// did not fail, and otherwise all of it, then every line that followed a
-// finished test's result line, then the output of each test that started and
-// never finished. A panic or a timeout leaves its trace in the last two.
+// finish prints a finished package's own output, and only its result line when it did not fail. A failed
+// package also prints what followed each finished test's result line and the output of each unfinished test,
+// where a panic or a timeout leaves its trace.
 func (s *summary) finish(pkg string, failed bool, w io.Writer) {
 	for _, line := range s.framing[pkg] {
 		if failed || strings.HasPrefix(line, "ok ") || strings.HasPrefix(line, "? ") {
@@ -258,8 +225,7 @@ func (s *summary) finish(pkg string, failed bool, w io.Writer) {
 	}
 }
 
-// unfinished returns, sorted, each package that holds output and reported no
-// result: its own lines, a test's, or lines after a finished test's result.
+// unfinished returns, sorted, each package that holds output and reported no result.
 func (s *summary) unfinished() []string {
 	pkgs := map[string]bool{}
 	for pkg := range s.framing {
@@ -300,8 +266,8 @@ func (s *summary) durationLines() []byte {
 	return []byte(b.String())
 }
 
-// slowestPackages returns the n package results with the most seconds, most
-// first and ties by import path, each as its seconds and package, and a heading.
+// slowestPackages returns the n package results with the most seconds, most first and ties by import path,
+// and a heading.
 func (s *summary) slowestPackages(n int) (heading string, items []string) {
 	var pkgs []timing
 	for _, r := range s.timed {
@@ -319,20 +285,18 @@ func (s *summary) slowestPackages(n int) (heading string, items []string) {
 	return fmt.Sprintf("the %d slowest of %d packages", n, len(pkgs)), items
 }
 
-// budget is the run's go test -timeout, and whether a package over 70% of it
-// is also printed as a GitHub Actions annotation. A zero timeout names none.
 type budget struct {
 	timeout  time.Duration
 	annotate bool
 }
 
-// overBudget returns each package result go test timed at over 70% of the
-// timeout, most seconds first and ties by import path.
+// overBudget returns each package result go test timed at over 70% of the timeout, most seconds first and
+// ties by import path.
 func (s *summary) overBudget(timeout time.Duration) []timing {
 	var over []timing
 	for _, r := range s.timed {
-		// Ten times the seconds against seven times the limit keeps the
-		// boundary exact for a whole-second limit: 420 s of 10m is not over.
+		// Ten times the seconds against seven times the limit keeps the boundary exact for a whole-second
+		// limit.
 		if r.test == "" && timeout > 0 && r.seconds*10 > timeout.Seconds()*7 {
 			over = append(over, r)
 		}
@@ -405,9 +369,8 @@ func list(w io.Writer, heading string, items []string) {
 	}
 }
 
-// reason returns a skipped test's own output lines, joined: its skip message
-// without the framing lines that begin "=== " or "--- ". outputs are the events
-// before the test's result line, and an event can hold part of a line.
+// reason returns a skipped test's message: its output without the framing lines that begin "=== " or "--- ".
+// An event can hold part of a line.
 func reason(outputs []string) string {
 	var out []string
 	for l := range strings.Lines(strings.Join(outputs, "")) {

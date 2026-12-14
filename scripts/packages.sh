@@ -1,49 +1,23 @@
 #!/usr/bin/env bash
-# packages.sh — print the module's packages that hold a git-tracked Go file and
-# that one build reads, one import path per line.
+# packages.sh — print the module's packages that hold a git-tracked Go file and that one build reads, one import
+# path per line. The gate scripts take their package set from here: `./...` alone also reaches gitignored trees,
+# such as editors/vscode/node_modules, that CI's checkout does not hold.
 #
-# The build is the go command's own: GOOS, GOARCH, CGO_ENABLED and GOEXPERIMENT
-# come from the environment, and the arguments are go list build flags, such as
-# -race or -tags=x. A caller that judges several targets asks once for each.
+# GOOS, GOARCH, CGO_ENABLED and GOEXPERIMENT choose the build, and the arguments are go list build flags.
 #
-# `./...` alone also reaches gitignored trees a developer's checkout holds and
-# CI's does not — an npm dependency under editors/vscode/node_modules ships
-# a Go package — so a local run and CI's would cover different sets. The gate
-# scripts that test, vet or lint the module take their package set from here.
-# `git ls-files -z` writes each path as it is, so a file name git would quote
-# still maps to its package; the script then reads one path to a line, so a
-# name that holds a newline is the one it cannot map.
+# A package whose every Go file git ignores, and a tracked directory this build reads no package from, are left
+# out and named on stderr. --unbuilt FILE also writes the second kind to FILE, one directory a line.
 #
-# Two kinds of package are left out, and each is named on stderr: one whose
-# every Go file git ignores, as an npm dependency's, and a tracked directory
-# this build reads no package from, as one whose every Go file is for another
-# GOOS. With --unbuilt FILE the
-# second kind is also written to FILE, one directory a line, so a caller that
-# asks for each build can name a directory no build reads. A tracked directory
-# is one that holds a tracked Go file go would read under some build, in a
-# directory ./... walks (dirs below says which).
+# The run stops with go list's exit status when go list fails, with exit 2 for an argument it cannot use, and
+# with exit 1 when no package holds a tracked Go file or when the checkout is not what CI checks out:
+#  - an untracked Go file sits in a tracked package, where the go command would compile it;
+#  - an untracked Go file that git does not ignore sits where a tracked package can import it;
+#  - a tracked Go file's nearest go.mod is not tracked;
+#  - a go.work is in effect.
+# --check makes these refusals alone, and lists nothing.
 #
-# The run prints no package and stops with go list's exit status when go list
-# fails, with exit 2 for an argument it cannot use, and with exit 1 when no
-# package holds a tracked Go file and in four cases more. None of the four
-# depends on the build, so every caller refuses one checkout alike, and the
-# run names every file or directory of the first three before it stops.
-#  - an untracked Go file, ignored or not, sits in a tracked directory or in
-#    a directory that holds a tracked Go file and whose nearest go.mod git does
-#    not track, its name beginning with neither "." nor "_". A go command building that
-#    package compiles it unless a build constraint leaves it out, and CI's
-#    checkout does not hold it, so a gate would judge a tree no commit holds.
-#  - an untracked Go file git does not ignore sits in another directory go
-#    reads, where a tracked package can import its package with the same
-#    effect, or below go.mod files that are each one the run asks to remove,
-#    where one can once those go.mod files are gone.
-#  - a tracked Go file's nearest go.mod is one git does not track, which makes this
-#    checkout's go command read it as another module's and CI's as this one's.
-#  - a go.work is in effect: the go command then reads a workspace, and the
-#    package list is not this module's alone.
-# With --check the run makes these refusals whatever YAMMM_PACKAGES_TRACKED
-# names, stops, lists nothing and exits 0; internal/mutants refuses a checkout
-# by it.
+# YAMMM_PACKAGES_TRACKED names a file that the first of several runs over one tree fills with the tracked
+# directories. A later run reads it and skips the refusals above, save the go.work one.
 #
 # Usage: scripts/packages.sh --check
 #        [YAMMM_PACKAGES_TRACKED=FILE] scripts/packages.sh [--unbuilt FILE] [go list build flags...]
@@ -66,8 +40,7 @@ elif [ "${1:-}" = "--unbuilt" ]; then
 	unbuilt=$2
 	shift 2
 fi
-# A relative name is the caller's; an absolute one is kept, a Windows drive or
-# UNC path among them, as Git Bash hands a Go test's path through.
+# A relative name is the caller's. A Windows drive or UNC path is absolute.
 case "${unbuilt}" in
 "" | /* | [A-Za-z]:[\\/]* | [\\/][\\/]*) ;;
 *) unbuilt="$(pwd)/${unbuilt}" ;;
@@ -94,20 +67,12 @@ nested=$(mktemp)
 roots=$(mktemp)
 trap 'rm -f "${tracked}" "${untracked}" "${listed}" "${excluded}" "${suite}" "${built}" "${modules}" "${shadowed}" "${nested}" "${roots}"' EXIT
 
-# dirs reads NUL-separated file paths and prints, once each and "." for the
-# root, the directory of each Go file go would read: not a name that begins
-# with "." or "_", and not in a directory ./... passes over, which is testdata,
-# one whose name begins with "." or "_", one below a vendor directory, one
-# go.mod's ignore directive names (a "./x" pattern from the root, an "x"
-# pattern at any depth, each read as go reads it, with a "/" added at either
-# end it lacks; the root reads as ".", and when a pattern names it go reads
-# nothing), or one at or below another module's root. With an argument it also writes there each directory it
+# dirs reads NUL-separated file paths and prints, once each and "." for the root, the directory of each Go file
+# that `./...` reads, go.mod's ignore directive included. With an argument it writes there each directory it
 # passes over for a go.mod git does not track.
 dirs() {
 	local patterns dir nested d out=${1:-}
-	# go mod edit -json writes each pattern as a JSON string, one to a line, so
-	# a newline in one is the escape "\n"; awk below splits the patterns at
-	# newlines first and then decodes each, "\u0026" for "&" among the escapes.
+	# go mod edit -json writes a newline in a pattern as "\n", so one line is one pattern.
 	patterns=$(go mod edit -json | awk '
 		/^\t"Ignore": \[/ { in_ignore = 1; next }
 		in_ignore && /^\t\]/ { in_ignore = 0 }
@@ -118,8 +83,7 @@ dirs() {
 			for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", substr(tolower(h), i, 1)) - 1
 			return v
 		}
-		# utf8 writes a code point below U+10000 as its UTF-8 bytes; the run
-		# exports LC_ALL=C, so %c writes one byte.
+		# LC_ALL=C makes %c write one byte.
 		function utf8(v) {
 			if (v < 128) return sprintf("%c", v)
 			if (v < 2048) return sprintf("%c%c", 192 + int(v / 64), 128 + v % 64)
@@ -156,7 +120,6 @@ dirs() {
 				if (p[j] !~ /^\//) p[j] = "/" p[j]
 				if (p[j] !~ /\/$/) p[j] = p[j] "/"
 			}
-			# go reads the root as ".", and an ignored root ends its walk.
 			root_ignored = ignored("/./")
 		}
 		root_ignored || $NF ~ /^[._]/ { next }
@@ -178,9 +141,7 @@ dirs() {
 				fi
 				break
 			fi
-			# The parent by parameter expansion: a process per level would start
-			# one for every level the walk climbs, over a hundred a run, and Git
-			# Bash on Windows starts each one slowly.
+			# Parameter expansion, since Git Bash on Windows starts a process slowly.
 			case ${d} in
 			*/*) d=${d%/*} ;;
 			*) d=. ;;
@@ -192,9 +153,7 @@ dirs() {
 
 module=$(go list -m | tr -d '\r')
 
-# gomods prints each directory at or above dir, below the root, that holds a
-# go.mod, and the line "/", which no relative path is, in place of one whose
-# go.mod git tracks.
+# gomods prints each directory from dir up to the root that holds a go.mod, and "/" for one git tracks.
 gomods() {
 	local d=$1
 	while [ "${d}" != . ]; do
@@ -211,9 +170,7 @@ gomods() {
 		esac
 	done
 }
-# refuse writes the tracked directories to ${tracked} and makes the header's
-# refusals but the go.work one, which every run makes before it. Every run but
-# a --check one also refuses a build that lists no tracked package, after it.
+# refuse writes the tracked directories to ${tracked} and makes the header's refusals, save the go.work one.
 refuse() {
 	refused=no
 	git ls-files -z -- 'go.mod' '*/go.mod' | tr '\0' '\n' >"${modules}"
@@ -223,16 +180,12 @@ refuse() {
 			exit 1
 	fi
 
-	# A tracked Go file whose nearest go.mod git does not track is in another
-	# module for this checkout's go command, and in this one for CI's.
 	if [ -s "${shadowed}" ]; then
 		printf 'packages: %d tracked director(ies) below a go.mod git does not track, which go reads as another module and no commit holds; remove each go.mod:\n' "$(wc -l <"${shadowed}" | tr -d ' ')" >&2
 		sed 's/^/  /' "${shadowed}" >&2
 		refused=yes
 	fi
 
-	# Name each untracked Go file not opening on "." or "_", ignored or not, in a
-	# directory ${tracked} or ${shadowed} lists.
 	pathspecs=()
 	while IFS= read -r dir; do
 		if [ "${dir}" = . ]; then
@@ -250,9 +203,7 @@ refuse() {
 		refused=yes
 	fi
 
-	# An untracked Go file git does not ignore, in a directory go reads and no
-	# tracked Go file is in, is a package a tracked package can import, and so is
-	# one every go.mod above which is one the run asks to remove.
+	# A tracked package can import one of these, at once or when the go.mod files above it are removed.
 	git ls-files -z --others --exclude-standard -- '*.go' | dirs "${nested}" | comm -23 - "${tracked}" >"${untracked}"
 	if [ -s "${nested}" ] && [ -s "${shadowed}" ]; then
 		while IFS= read -r dir; do
@@ -280,15 +231,6 @@ refuse() {
 
 }
 
-# A caller that asks for several builds of one tree, as scripts/vet.sh and
-# scripts/test.sh do, names a file of its own in YAMMM_PACKAGES_TRACKED: the
-# first run writes the
-# tracked directories there once refuse passes, and each later run reads them
-# and calls refuse no more, so it neither walks nor makes refuse's refusals
-# again. The go.work refusal is made on every run, and the refusal of a build
-# that lists no tracked package on every run but a --check one, which stops
-# before it. A --check run makes refuse's refusals, its one purpose, and reads
-# and writes no such file.
 if [ "${check}" = no ] && [ -n "${YAMMM_PACKAGES_TRACKED:-}" ] && [ -s "${YAMMM_PACKAGES_TRACKED}" ]; then
 	cp "${YAMMM_PACKAGES_TRACKED}" "${tracked}"
 else
@@ -304,7 +246,6 @@ fi
 
 go list "$@" ./... | tr -d '\r' >"${listed}"
 
-# A package's directory is its import path relative to the module, "." for the root.
 awk -v module="${module}" -v excluded="${excluded}" -v built="${built}" '
 	NR == FNR { tracked[$0] = 1; next }
 	{
@@ -313,8 +254,6 @@ awk -v module="${module}" -v excluded="${excluded}" -v built="${built}" '
 		if (rel in tracked) print; else print > excluded
 	}' "${tracked}" "${listed}" | sort -u >"${suite}"
 
-# What is left of a listed package with no tracked Go file is files git
-# ignores, as an npm dependency's are.
 if [ -s "${excluded}" ]; then
 	printf 'packages: leaving out %d package(s) that git ignores:\n' "$(wc -l <"${excluded}" | tr -d ' ')" >&2
 	sed 's/^/  /' "${excluded}" >&2

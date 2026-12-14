@@ -6,8 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestEnum_OptionsAreComparedByTheirBytes pins that two options differing only
-// in case, or only in Unicode normalization, are two options.
+// Two options that differ only in case, or only in Unicode normalization, are two options.
 func TestEnum_OptionsAreComparedByTheirBytes(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"e\"\n\ntype T {\n\tid String primary\n"+

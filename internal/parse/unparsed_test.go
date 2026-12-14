@@ -10,11 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestParse_UnparsedHoldsTheGrammarFailuresAlone pins File.Unparsed: an issue
-// for a construct that did not parse or an escape the language does not have
-// outside an invariant expression is in it, and an issue for text the source rules refuse inside a token, for
-// an escape whose value is not UTF-8 or for a constraint is not. Every issue
-// in it is an E_SYNTAX of the issue list, in the list's order.
+// Every issue in File.Unparsed is an E_SYNTAX of the issue list, in the list's order.
 func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -72,9 +68,8 @@ func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
 	}
 }
 
-// A constraint bracket that holds a comma before any value is one E_SYNTAX, in
-// File.Unparsed, the same for every constraint that takes a bracket: at the
-// constraint in a type body, and at the comma in a datatype.
+// The issue is the same for every constraint that takes a bracket: at the constraint in a type body, and at
+// the comma in a datatype.
 func TestParse_ACommaBeforeAnyConstraintValueIsUnparsed(t *testing.T) {
 	t.Parallel()
 	for _, c := range []string{"Enum", "Pattern", "Vector"} {
@@ -105,9 +100,7 @@ func TestParse_ACommaBeforeAnyConstraintValueIsUnparsed(t *testing.T) {
 	}
 }
 
-// TestParse_ExpressionsHoldsEveryInvariantExpression pins that an invariant
-// left out of the tree for its message still gives File.Expressions its
-// expression's extent, in source order.
+// An invariant left out of the tree for its message still gives its expression's extent.
 func TestParse_ExpressionsHoldsEveryInvariantExpression(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\ntype T {\n\tid String primary\n" +

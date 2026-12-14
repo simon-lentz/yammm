@@ -10,21 +10,16 @@ import (
 	"strings"
 )
 
-// Descriptor reports whether path names /dev/stdin, /dev/stdout, /dev/stderr or
-// /dev/fd/N, judged by the directory holding it as the kernel reaches it, each
-// link and ".." in it taken on disk: a link to /dev is seen, and on Linux every
-// descriptor table procfs holds counts as /dev/fd.
+// Descriptor reports whether path names /dev/stdin, /dev/stdout, /dev/stderr or /dev/fd/N. It judges the
+// directory that holds path as the kernel reaches it, so a link to /dev is seen. On Linux every descriptor
+// table procfs holds counts as /dev/fd.
 func Descriptor(path string) bool {
 	_, ok := descriptorName(path)
 	return ok
 }
 
-// descriptorName returns the name of the descriptor path a [Descriptor] path
-// names, spelled from the directory that judged it: /dev/ or /dev/fd/ and its
-// base name, so /DEV/stdin, a link to /dev and this process's procfs table,
-// /proc/self/fd or /proc/<pid>/fd, give one name the kernel reads. An entry of
-// another procfs descriptor table, as another process's or a thread's, keeps
-// its spelling.
+// descriptorName returns the name of a [Descriptor] path, spelled from the directory that judged it: /dev/ or
+// /dev/fd/ and its base name. An entry of another process's procfs table keeps its spelling.
 func descriptorName(path string) (string, bool) {
 	// Windows reads "/dev" as a directory of the current drive.
 	if runtime.GOOS == "windows" {
@@ -47,10 +42,8 @@ func descriptorName(path string) (string, bool) {
 	return "", false
 }
 
-// descriptorDigits returns the number a descriptor table's entry name states,
-// and that number in its one decimal form. darwin's fdesc reads leading zeros,
-// so "00" names descriptor 0 there; procfs names each entry in that one form
-// alone, so a name in another form names no entry.
+// descriptorDigits returns the number a descriptor table's entry name states, and that number in decimal.
+// darwin's fdesc reads "00" as descriptor 0, and procfs names each entry in one form alone.
 func descriptorDigits(base string) (int, string, bool) {
 	if base == "" || strings.Trim(base, "0123456789") != "" {
 		return 0, "", false
@@ -63,10 +56,9 @@ func descriptorDigits(base string) (int, string, bool) {
 	return n, canonical, canonical == base || !procfsEntries
 }
 
-// inDescriptorTable reports whether p, a speller's answer, is a descriptor path
-// or lies under a descriptor table: darwin's realpath spells a file reached
-// through a descriptor under /dev/fd by a name that may reach no file or
-// another descriptor, so such an answer is no spelling.
+// inDescriptorTable reports whether p, a speller's answer, is a descriptor path or lies under a descriptor
+// table. Such an answer is no spelling: darwin's realpath gives a name there that may reach no file or
+// another one.
 func inDescriptorTable(p string) bool {
 	if runtime.GOOS == "windows" || !strings.HasPrefix(p, "/dev/") && !strings.HasPrefix(p, "/proc/") {
 		return false
@@ -83,11 +75,8 @@ func inDescriptorTable(p string) bool {
 	}
 }
 
-// reachesDescriptor reports whether the chain of symbolic links at p ends at, or
-// passes through, a descriptor path, judged as a write judges it ([LinkWalk]),
-// so also through a target whose text passes the host's path limit. The host
-// names such a descriptor's file by a path that may reach no file or another
-// file, so only p is sure to reach it.
+// reachesDescriptor reports whether the chain of symbolic links at p reaches a descriptor path. The host's
+// name for that descriptor's file may reach no file or another one, so only p is sure to reach it.
 func reachesDescriptor(p string) bool {
 	if runtime.GOOS == "windows" {
 		return false
@@ -111,11 +100,9 @@ func reachesDescriptor(p string) bool {
 	}
 }
 
-// DescriptorNumber returns the number of the process's own descriptor that path
-// names, as [Descriptor] judges the path: 0, 1 and 2 for /dev/stdin,
-// /dev/stdout and /dev/stderr, and N for /dev/fd/N. A descriptor table of
-// another process names no descriptor of this one; a table of one of its
-// threads names the process's own ([ownDescriptorTable]).
+// DescriptorNumber returns the number of the process's own descriptor that path names: 0, 1 and 2 for
+// /dev/stdin, /dev/stdout and /dev/stderr, and N for /dev/fd/N. A table of one of the process's threads names
+// the process's own descriptors, and a table of another process names none.
 func DescriptorNumber(path string) (int, bool) {
 	if runtime.GOOS == "windows" {
 		return 0, false
@@ -130,10 +117,8 @@ func DescriptorNumber(path string) (int, bool) {
 	}
 }
 
-// tableName returns the name of the descriptor table dir: /dev/fd for the one
-// /dev/fd reaches, and dir as typed for any other procfs table, as
-// [descriptorName] names the tables' entries. So a missing entry is named as an
-// existing one is, never by the process ID the host spells /proc/self with.
+// tableName returns /dev/fd for the table /dev/fd reaches, and dir as typed for any other procfs table. A
+// missing entry is so named as an existing one is, never by a process ID.
 func tableName(dir string) (string, bool) {
 	switch {
 	case sameFile(dir, "/dev/fd"):

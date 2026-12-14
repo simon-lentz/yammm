@@ -29,9 +29,6 @@ func TestCodeSpan_WritesOneSpanOnOneLine(t *testing.T) {
 	}
 }
 
-// Every hover span taken from source text is one code span on one line,
-// whatever the text holds: the import path and the path it resolves to, a
-// constraint's text and an invariant's name.
 func TestRenderSymbol_ASpanOfSourceTextIsOneCodeSpan(t *testing.T) {
 	t.Parallel()
 	entry := yammmtest.HostAbs("/test/main.yammm")

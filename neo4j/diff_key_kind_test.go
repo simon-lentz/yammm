@@ -11,10 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// TestConstraintDiff_TheOtherKeyKindIsDrift pins the server rule that a UNIQUE
-// and a NODE KEY constraint cannot stand over one label and property order: a
-// declaration of one kind beside a remote constraint of the other is drift naming
-// that constraint, never a Create the server refuses beside a Drop of it.
+// The server refuses a UNIQUE and a NODE KEY over one label and property order.
 func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 	t.Parallel()
 	load := func(src string) schema.Schema {
@@ -30,8 +27,6 @@ func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 	remote := func(name, typ string, props ...string) RemoteConstraint {
 		return RemoteConstraint{Name: name, Type: typ, EntityType: "NODE", LabelsOrTypes: []string{"flip__Doc"}, Properties: props}
 	}
-	// An unnamed case strips the generated names, which is the desired side a
-	// hand-built constraint list can hold.
 	type config struct {
 		c       cypher.Config
 		unnamed bool
@@ -44,7 +39,7 @@ func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 		config       config
 		schema       schema.Schema
 		remote       []RemoteConstraint
-		wantBlocker  string // the drift's one blocker's name, or "-" for no drift
+		wantBlocker  string // "-" for no drift
 		wantInReason string
 		wantDrop     []string
 		wantExcluded int
@@ -206,9 +201,6 @@ func TestConstraintDiff_TheOtherKeyKindIsDrift(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_AKeyKindHolderBlocksEveryDeclarationOfTheOtherKind reports
-// each declaration the server refuses beside one holder as drift naming it, and
-// the holder as no Drop.
 func TestConstraintDiff_AKeyKindHolderBlocksEveryDeclarationOfTheOtherKind(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
@@ -225,9 +217,7 @@ func TestConstraintDiff_AKeyKindHolderBlocksEveryDeclarationOfTheOtherKind(t *te
 	}
 }
 
-// TestConstraintDiff_AnUnownedKeyConstraintCostsWhatAnyUnownedRowCosts holds a
-// shared database's other schemas out of the key-kind search: no declaration names
-// their labels, so a UNIQUE there costs no more than a NOT NULL.
+// No declaration names another schema's label, so a UNIQUE there must cost no more than a NOT NULL.
 func TestConstraintDiff_AnUnownedKeyConstraintCostsWhatAnyUnownedRowCosts(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), "schema \"app\"\n\ntype Doc {\n\tid String primary\n}\n", "app.yammm")
 	if err != nil {
@@ -248,9 +238,7 @@ func TestConstraintDiff_AnUnownedKeyConstraintCostsWhatAnyUnownedRowCosts(t *tes
 	}
 }
 
-// TestConstraintDiff_AKeyKindHolderPairedByNameStillBlocks names a UNIQUE that
-// name pairing gave to another declaration as the NODE KEY's blocker too: the
-// server refuses the NODE KEY beside it whichever declaration it is paired with.
+// The server refuses the NODE KEY beside the UNIQUE, whichever declaration the UNIQUE is paired with.
 func TestConstraintDiff_AKeyKindHolderPairedByNameStillBlocks(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"flip\"\n\ntype Doc {\n\tid String primary\n\tname String required\n}\n", "flip.yammm")
@@ -276,8 +264,6 @@ func TestConstraintDiff_AKeyKindHolderPairedByNameStillBlocks(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_ACleanPlanHasNilDrift keeps Drift nil when nothing
-// drifts, as the index side's is.
 func TestConstraintDiff_ACleanPlanHasNilDrift(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{}, nil, nil, nil, nil, ownedSet("probe__Doc")).Constraints
@@ -286,9 +272,6 @@ func TestConstraintDiff_ACleanPlanHasNilDrift(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_TheKeyKindRuleReadsTheLabelNotOwnership names a UNIQUE on a
-// declaration's own label as the NODE KEY's blocker under an owned set that does
-// not hold the label, as the name and RANGE-index blockers do.
 func TestConstraintDiff_TheKeyKindRuleReadsTheLabelNotOwnership(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
@@ -304,8 +287,6 @@ func TestConstraintDiff_TheKeyKindRuleReadsTheLabelNotOwnership(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_EveryKeyKindHolderIsABlocker names both holders over a key
-// as the drift's blockers, so neither is left standing to refuse the create.
 func TestConstraintDiff_EveryKeyKindHolderIsABlocker(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
@@ -318,9 +299,8 @@ func TestConstraintDiff_EveryKeyKindHolderIsABlocker(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_ANameOnlyPairStatesTheNodeKeyExistenceRule gives a drift
-// the existence clause when its drop removes a UNIQUE on the NODE KEY's label over
-// members within its key, in any order, and no other drift.
+// The clause is for a drop that removes a UNIQUE on the NODE KEY's label over members within its key, in any
+// order.
 func TestConstraintDiff_ANameOnlyPairStatesTheNodeKeyExistenceRule(t *testing.T) {
 	t.Parallel()
 	const existence = "requires every node to hold each key property"
@@ -351,9 +331,6 @@ func TestConstraintDiff_ANameOnlyPairStatesTheNodeKeyExistenceRule(t *testing.T)
 	}
 }
 
-// TestConstraintDiff_ANameHolderStatesTheNodeKeyExistenceRule gives the name
-// blocker's drift the clause too: under an owned set that lacks the label, a UNIQUE
-// holding the NODE KEY's name is that drift's blocker.
 func TestConstraintDiff_ANameHolderStatesTheNodeKeyExistenceRule(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
@@ -364,9 +341,6 @@ func TestConstraintDiff_ANameHolderStatesTheNodeKeyExistenceRule(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_TwoBlockersAreBothNamed names the holder of the
-// declaration's name and a key holder of the other kind, so one apply clears
-// both, and leaves neither a Drop.
 func TestConstraintDiff_TwoBlockersAreBothNamed(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "probe__Doc", Properties: []string{"id"}}}

@@ -37,8 +37,6 @@ func nestedRoot(levels int) map[string]any {
 	return map[string]any{"id": "r", "next": below}
 }
 
-// The reader's depth bound is the validator's: a tree at the bound validates, writes
-// and loads back, and a tree one level deeper is refused by both.
 func TestRead_TheComposedDepthBoundIsTheValidators(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

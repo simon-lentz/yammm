@@ -261,18 +261,15 @@ func TestIssue_Related_DefensiveCopy(t *testing.T) {
 		related:  original,
 	}
 
-	// Get a copy and modify it
 	copy1 := issue.Related()
 	copy1[0].Message = "modified"
 
-	// Get another copy - should still have original value
 	copy2 := issue.Related()
 	if copy2[0].Message != "original" {
 		t.Errorf("Related() returned reference, not copy; got %q, want %q",
 			copy2[0].Message, "original")
 	}
 
-	// Original should be unchanged
 	if original[0].Message != "original" {
 		t.Error("original slice was modified")
 	}
@@ -302,18 +299,15 @@ func TestIssue_Details_DefensiveCopy(t *testing.T) {
 		details:  original,
 	}
 
-	// Get a copy and modify it
 	copy1 := issue.Details()
 	copy1[0].Value = "modified"
 
-	// Get another copy - should still have original value
 	copy2 := issue.Details()
 	if copy2[0].Value != "original" {
 		t.Errorf("Details() returned reference, not copy; got %q, want %q",
 			copy2[0].Value, "original")
 	}
 
-	// Original should be unchanged
 	if original[0].Value != "original" {
 		t.Error("original slice was modified")
 	}
@@ -330,13 +324,6 @@ func TestIssue_Details_NilForEmpty(t *testing.T) {
 		t.Errorf("Details() = %v; want nil for empty", got)
 	}
 }
-
-// ---- Issue.LogValue ----
-//
-// Paired with ResultError.LogValue but tested here so the per-issue
-// attribute-shape pins live next to the surface they describe. The map
-// helper (issueLogMap) shares the shape; covering the slog form covers
-// both.
 
 func logValueAttrs(t *testing.T, v slog.Value) []slog.Attr {
 	t.Helper()
@@ -357,12 +344,10 @@ func issueLogAttr(t *testing.T, v slog.Value, key string) (slog.Value, bool) {
 }
 
 func TestIssue_LogValue_MinimalIssue(t *testing.T) {
-	// severity + message + code only; span/path/hint/details omitted.
 	issue := NewIssue(Error, E_SYNTAX, "bare issue").Build()
 	val := issue.LogValue()
 	attrs := logValueAttrs(t, val)
 
-	// Required keys.
 	sv, ok := issueLogAttr(t, val, "severity")
 	if !ok || sv.String() != "error" {
 		t.Errorf("severity = %v (ok=%v), want \"error\"", sv.String(), ok)
@@ -376,7 +361,6 @@ func TestIssue_LogValue_MinimalIssue(t *testing.T) {
 		t.Errorf("code = %v (ok=%v)", cv.String(), ok)
 	}
 
-	// Omitted keys.
 	for _, key := range []string{"path", "location", "hint", "details"} {
 		if _, found := issueLogAttr(t, val, key); found {
 			t.Errorf("attribute %q present on minimal issue, want omitted", key)
@@ -449,8 +433,6 @@ func TestIssue_LogValue_FullIssue(t *testing.T) {
 }
 
 func TestIssue_LogValue_OmitsEmptyFields(t *testing.T) {
-	// Instance-only issue (path but no span): assert path is present,
-	// location is absent. Hint left empty.
 	issue := NewIssue(Warning, E_DUPLICATE_TYPE, "instance-only").
 		WithPath("source", "$.items[0]").
 		Build()

@@ -12,47 +12,33 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Graph builds an in-memory data structure from validated instances.
-//
-// Graph is safe for concurrent use from multiple goroutines. Multiple
-// callers may invoke [Graph.Add] and [Graph.AddOrMerge] concurrently; the graph
-// handles forward references, duplicate detection and merges atomically.
-//
-// Add, AddOrMerge and Check accept a [context.Context] for cancellation.
-// Cancellation does not corrupt internal state; partial results may be inspected.
+// Graph builds an in-memory graph from validated instances. It is safe for concurrent use: [Graph.Add] and
+// [Graph.AddOrMerge] resolve references and find duplicates atomically.
 type Graph struct {
 	schema schema.Schema
 	mu     sync.RWMutex
 
-	// canon rewrites a [Snapshot]'s received addresses into the form a
-	// validator stores.
+	// See [canonicalizer].
 	canon *canonicalizer
 
-	// instances indexes instances by TypeID, then by PK string.
 	instances map[schema.TypeID]map[string]Instance
 
-	// edges holds all resolved association edges.
 	edges []Edge
 
-	// pending holds the unresolved records, filed by target type and key.
+	// The unresolved records, filed by target type and key.
 	pending map[pendingKey]map[*pendingEdge]struct{}
 
-	// duplicates holds duplicate PK records.
 	duplicates []Duplicate
 
-	// bySource indexes edges and pending records by source and association,
-	// for [Graph.AddOrMerge]. It is nil until the first call to reach the merge
-	// rules, at a held key with no composed children, builds it.
+	// Indexes edges and pending records by source and association. It is nil until a merge first needs it.
 	bySource map[recordSlot]*heldRecords
 
-	// attestValues is the Values attestation: true for a new graph, whose every
-	// record comes from a validator, and a seeded graph's loaded header's claim.
+	// attestValues is the Values attestation: true for a new graph, and a loaded header's claim for a seeded
+	// one.
 	attestValues bool
 
-	// merged holds each root a merge grew whose type declares an invariant,
-	// which [Graph.Check] judges, and judges the validator and name each such
-	// root's type is judged by. judge is the validator over the graph's schema,
-	// built at the first merge that needs it.
+	// merged holds each root a merge grew whose type has an invariant, for [Graph.Check] to judge.
+	// judges holds the validator of each such root's type, and judge the one over the graph's own schema.
 	merged map[Instance]struct{}
 	judges map[schema.TypeID]judgeTarget
 	judge  *instance.Validator
@@ -64,11 +50,11 @@ type pendingKey struct {
 	targetKey    string
 }
 
-// pendingEdge holds data for an unresolved forward reference.
+// pendingEdge is an unresolved association record.
 type pendingEdge struct {
 	source       Instance
 	relation     string
-	jsonField    string // JSON field name: the lower-case relation name
+	jsonField    string
 	targetType   schema.TypeID
 	targetKey    string
 	properties   immutable.Properties
@@ -76,10 +62,7 @@ type pendingEdge struct {
 	reasonDetail UnresolvedReason
 }
 
-// New creates a new Graph bound to the given schema.
-//
-// Panics if schema is zero (programmer error). A zero schema is never valid
-// as there is no way to validate instances without a schema.
+// New returns an empty Graph over s. It panics on a zero schema.
 func New(s schema.Schema) *Graph {
 	if s.IsZero() {
 		panic("graph.New: zero Schema")
@@ -94,30 +77,19 @@ func New(s schema.Schema) *Graph {
 	}
 }
 
-// Add adds a validated instance to the graph.
-//
-// Add indexes the instance by its TypeID and primary key, creates edges
-// for associations, extracts composed children, and resolves any pending
-// forward references that target this instance.
-//
-// A refusal returns a *[diag.ResultError] and installs nothing, since every
-// refusal is decided before the install; the graph keeps a duplicate's record.
-// The package doc's Error Handling section enumerates the codes Add can emit.
-// Add panics if g or ctx is nil, inst is zero, or this graph's schema does not
-// hold inst's type under its identity: a validator of another load built it,
-// even one over the same text, or the type is outside that schema's import
-// closure.
+// Add adds a validated instance, resolves its associations and resolves the held records that name it. A
+// refusal returns a *[diag.ResultError] and installs nothing, but a duplicate is recorded for
+// [Snapshot.Duplicates]; the package doc's Errors section lists the codes. Add panics on a nil g or ctx, on a
+// zero inst, and on an inst whose [instance.ValidInstance.Type] is not the handle this graph's schema holds.
+// Another load's validator, even one over the same text, builds such an inst.
 func (g *Graph) Add(ctx context.Context, inst instance.ValidInstance) error {
 	_, err := g.add(ctx, inst, "graph.Add", false)
 	return err
 }
 
-// add is [Graph.Add], and with merge set [Graph.AddOrMerge]. name is the
-// calling method's, which its panics and its cancellation message carry. The
-// graph draws no issue below failure severity, so its calls take no warnings
-// callback.
+// add is [Graph.Add], and with merge set [Graph.AddOrMerge]. name is the calling method's, for panics and
+// messages.
 func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name string, merge bool) (merged bool, err error) {
-	// Programmer errors: a caller cannot recover from any of these.
 	if g == nil {
 		panic(name + ": nil *Graph receiver")
 	}
@@ -133,9 +105,8 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	typ := inst.Type()
 	typeID := typ.ID()
 
-	// Which load validated the instance is no fact of the data, so another load's
-	// handle is a programmer error, as a zero instance is. It panics before the
-	// cancellation check, so a cancelled context does not hide it.
+	// Another load's handle is a programmer error, not a fact of the data, so a cancelled context does not
+	// hide it.
 	if held, ok := g.schema.TypeByID(typeID); !ok || held != typ {
 		panic(name + ": instance was validated under another schema load, or its type is outside this schema's import closure")
 	}
@@ -191,8 +162,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 				}
 				return true, nil
 			}
-			// Duplicate.Instance is documented as carrying no composed
-			// children, so the record gets its own childless instance.
+			// [Duplicate.Instance] carries no composed children.
 			rejected := newInstance(typeName, typeID, graphInst.PrimaryKey(), graphInst.Properties(), inst.Provenance(), true)
 			g.duplicates = append(g.duplicates, newDuplicate(rejected, existing))
 			opCollector.Collect(diagbuild.DuplicateRoot(typeName, pkString, inst.Provenance(), existing.Provenance()))
@@ -205,8 +175,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	g.instances[typeID][pkString] = graphInst
 
 	for _, se := range staged {
-		// An "absent" or "empty" record's key is the empty text, which addresses no
-		// instance.
+		// An "absent" or "empty" record's key is the empty text, which addresses no instance.
 		if targetInst := g.findInstance(se.targetType, se.targetKey); !targetInst.IsZero() {
 			g.installEdge(newEdge(se.relation, graphInst, targetInst, se.properties))
 			continue
@@ -223,27 +192,15 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 		})
 	}
 
-	// Resolve every pending edge that targets this instance.
 	g.resolvePending(typeID, pkString, graphInst)
 
 	return false, nil
 }
 
-// Check validates graph completeness, and judges each root a merge grew whose
-// type carries an invariant.
-//
-// Check verifies that all required associations have resolved targets.
-// Optional associations may remain unresolved without error. It also runs each
-// root [Graph.AddOrMerge] grew, whose type declares or inherits an invariant, through a
-// validator, as the snapshot reader's revalidation does.
-//
-// A failing graph returns a *[diag.ResultError] holding one
-// E_UNRESOLVED_REQUIRED for each target of a required association that is not
-// in the graph, one for each required association whose field is absent or
-// whose array is empty, and each failure a grown root draws, such as
-// E_INVARIANT_FAIL; a cancelled ctx returns a Fatal
-// E_CONTEXT_CANCELLED. Each call validates each grown root again, and a root
-// seeded by [NewFromSnapshot] is judged only once a merge in this graph grows it.
+// Check reports each unresolved record of a required association, as E_UNRESOLVED_REQUIRED. It also
+// judges the invariants of each root [Graph.AddOrMerge] grew in this graph, again at each call, and reports
+// what a validator draws. A failing graph returns a *[diag.ResultError], and a cancelled ctx a Fatal
+// E_CONTEXT_CANCELLED. Check panics on a nil g or ctx.
 func (g *Graph) Check(ctx context.Context) error {
 	if g == nil {
 		panic("graph.Check: nil *Graph receiver")
@@ -305,13 +262,7 @@ func (g *Graph) Check(ctx context.Context) error {
 	return opCollector.Err()
 }
 
-// Snapshot creates a point-in-time snapshot of the graph.
-//
-// The returned [Snapshot] is independent of subsequent graph modifications,
-// and no method of it changes it. Every collection accessor on Snapshot answers in sorted order.
-//
-// Snapshot acquires a read lock. Until Snapshot completes, a concurrent Add
-// blocks at its commit.
+// Snapshot returns a copy of the graph that later changes do not reach. A nil g gives the zero Snapshot.
 func (g *Graph) Snapshot() Snapshot {
 	if g == nil {
 		return Snapshot{}
@@ -320,23 +271,18 @@ func (g *Graph) Snapshot() Snapshot {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
-	// Clone map tracks original->cloned instance mappings for the entire snapshot.
-	// This ensures all references within the Snapshot point to cloned instances,
-	// making the snapshot truly independent of future graph mutations.
+	// Every record of the snapshot names a clone, so a later change of the graph does not reach it.
 	cloneMap := make(map[Instance]Instance)
 
-	// Collect and sort type identities
 	types := make([]schema.TypeID, 0, len(g.instances))
 	for typeID := range g.instances {
 		types = append(types, typeID)
 	}
 
-	// Build instances map with deep-cloned instances per type
 	instances := make(map[schema.TypeID][]Instance, len(g.instances))
 	instanceIndex := make(map[schema.TypeID]map[string]Instance, len(g.instances))
 
 	for typeID, typeInstances := range g.instances {
-		// Clone and collect instances
 		insts := make([]Instance, 0, len(typeInstances))
 		for _, inst := range typeInstances {
 			cloned := cloneInstance(inst, cloneMap)
@@ -345,7 +291,6 @@ func (g *Graph) Snapshot() Snapshot {
 
 		instances[typeID] = insts
 
-		// Build index from cloned instances
 		idx := make(map[string]Instance, len(insts))
 		for _, inst := range insts {
 			idx[inst.PrimaryKey().String()] = inst
@@ -353,8 +298,7 @@ func (g *Graph) Snapshot() Snapshot {
 		instanceIndex[typeID] = idx
 	}
 
-	// Every record below names a root, which the walk above cloned: an edge's two
-	// ends, a pending record's source, and a duplicate's conflict.
+	// Every record below names a root, which the walk above cloned.
 	edges := make([]Edge, len(g.edges))
 	for i, e := range g.edges {
 		edges[i] = newEdge(e.relation, cloneMap[e.source], cloneMap[e.target], e.properties)
@@ -380,9 +324,8 @@ func (g *Graph) Snapshot() Snapshot {
 		}
 	}
 
-	// The Values attestation is graph-level state, never an instance walk:
-	// a graph seeded from a loaded snapshot holds clones that report
-	// Validated() == false while the accumulator carries the header's claim.
+	// A seeded graph's instances report Validated() == false while the header's claim stands, so no instance
+	// walk can compute Values.
 	hasInstance := false
 	for _, typeInstances := range g.instances {
 		if len(typeInstances) > 0 {
@@ -402,8 +345,7 @@ func (g *Graph) Snapshot() Snapshot {
 			break
 		}
 	}
-	// A built snapshot always makes a claim; only a loaded document whose
-	// header states none can carry none.
+	// Only a loaded document can carry no claim.
 	att := &Attestation{
 		Values:       hasInstance && g.attestValues,
 		Associations: !requiredUnresolved,
@@ -412,13 +354,11 @@ func (g *Graph) Snapshot() Snapshot {
 	return newSnapshot(g.schema, g.canon, types, instances, instanceIndex, edges, duplicates, unresolved, att)
 }
 
-// tagForm renders id under the graph's schema, as every name the graph
-// returns and every graph diagnostic does.
+// tagForm renders id under the graph's schema.
 func (g *Graph) tagForm(id schema.TypeID) string {
 	return schema.TagForm(g.schema, id)
 }
 
-// findInstance looks up an instance by TypeID and key.
 func (g *Graph) findInstance(typeID schema.TypeID, key string) Instance {
 	if typeInstances := g.instances[typeID]; typeInstances != nil {
 		return typeInstances[key]

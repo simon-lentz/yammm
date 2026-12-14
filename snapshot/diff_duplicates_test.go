@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// probeTB captures whether a helper reported a failure, so a test can assert
-// that an assertion helper fails when it should.
+// probeTB captures whether an assertion helper reported a failure.
 type probeTB struct {
 	testing.TB
 	errored bool
@@ -28,14 +27,11 @@ func (p *probeTB) Errorf(format string, args ...any) {
 	p.msg = fmt.Sprintf(format, args...)
 }
 
-// DiffSnapshots compares a duplicate's full instance tree, so a difference in
-// a duplicate's properties is a reported difference.
 func TestDiffSnapshots_SeesDuplicatePropertyDifference(t *testing.T) {
 	t.Parallel()
 	s := testSchema(t)
 
-	// Two instances share a primary key, so the second lands in the
-	// duplicates section, where its properties are the only difference.
+	// Two instances share a key, so the second is a duplicate, and its properties are the only difference.
 	build := func(dupName string) graph.Snapshot {
 		g := graph.New(s)
 		if err := g.Add(context.Background(),
@@ -60,8 +56,7 @@ func TestDiffSnapshots_SeesDuplicatePropertyDifference(t *testing.T) {
 		t.Error("DiffSnapshots passed two snapshots whose duplicates differ in a property")
 	}
 
-	// The control: identical snapshots must still compare equal, or the
-	// assertion above would pass on any input.
+	// The control: identical snapshots compare equal.
 	probe = &probeTB{TB: t}
 	snapshottest.DiffSnapshots(probe, build("Bob"), build("Bob"))
 	if probe.errored {

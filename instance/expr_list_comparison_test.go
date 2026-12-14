@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// invariantCodes loads a one-type schema carrying inv, validates props against
-// it, and returns the diagnostic codes the result holds. It exists beside
-// invariantHolds because the distinction that matters here is between an
-// invariant that answered false and one that could not be evaluated at all.
+// invariantCodes loads a one-type schema carrying inv and returns the codes props draws, which tell an
+// invariant that is false from one that cannot be evaluated.
 func invariantCodes(t *testing.T, decls, inv string, props map[string]any) []diag.Code {
 	t.Helper()
 	src := "schema \"x\"\n\ntype T {\n\tid String primary\n" + decls +
@@ -35,19 +33,8 @@ func invariantCodes(t *testing.T, decls, inv string, props map[string]any) []dia
 	return codes
 }
 
-// Every comparison operator accepts a List-typed property. Its value arrives as
-// immutable.Slice — a struct, which no reflect.Slice test names — so before
-// internal/value carried an explicit case, each of these was E_EVAL_ERROR
-// rather than an answer. The bracket operator had been repaired for the same
-// root cause and the comparison operators had not, which is why
-// TestIndexing_ListPropertyIsIndexable passed throughout.
-//
-// The truth values follow the documented strata order, nil < bool < numeric <
-// string < slice: a list is never nil, never equal to a string, and ranks above
-// one.
-//
-// Mutation: making TypeStrata's immutable.Slice case return InvalidStrata turns
-// every subtest red with the E_EVAL_ERROR this fix removed.
+// A list arrives as an immutable.Slice. The truth values follow the order nil < bool < numeric < string <
+// list.
 func TestListComparison_EveryOperatorEvaluates(t *testing.T) {
 	const decls = "\ttags List<String>\n"
 	props := map[string]any{"tags": []any{"alpha", "beta"}}
@@ -80,7 +67,6 @@ func TestListComparison_EveryOperatorEvaluates(t *testing.T) {
 	}
 }
 
-// A Vector property compares on the same path, and its elements are floats.
 func TestListComparison_VectorProperty(t *testing.T) {
 	const decls = "\tembedding Vector[3]\n"
 	props := map[string]any{"embedding": []any{1.0, 2.0, 3.0}}
@@ -91,9 +77,7 @@ func TestListComparison_VectorProperty(t *testing.T) {
 	}
 }
 
-// A nil List property is nil, which the null-guard idiom SPEC documents relies
-// on. immutable wraps a nil slice as an empty Slice struct rather than leaving
-// it nil, so this asks a different question from the cases above.
+// immutable wraps a nil slice as an empty Slice, so an absent property needs its own case.
 func TestListComparison_AbsentListIsNil(t *testing.T) {
 	const decls = "\ttags List<String>\n"
 
@@ -103,15 +87,8 @@ func TestListComparison_AbsentListIsNil(t *testing.T) {
 	}
 }
 
-// in, Contains and Unique compare their operands through the same ordering the
-// comparison operators use, and all three SWALLOW an ordering error — answering
-// not-found, false, or distinct rather than reporting. While a list could not be
-// ordered, every one of these returned a silently wrong answer instead of a
-// diagnostic, which is why no test caught them.
-//
-// Mutation: making TypeStrata's immutable.Slice case return InvalidStrata turns
-// each of these red WITHOUT producing a diagnostic — the failure is a wrong
-// boolean, which is the property that made the original defect invisible.
+// These read two values the order cannot rank as unequal, so a failure here is a wrong answer and not a
+// diagnostic.
 func TestListComparison_CollectionBuiltinsCompareLists(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

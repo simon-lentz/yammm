@@ -11,8 +11,7 @@ import (
 
 const testSignature = "\xef\xbb\xbf"
 
-// markedLines is a mark, then "aé😀b" on line 1 and "cd" on line 2. With the
-// mark, a is at byte 3, é at 4, 😀 at 6, b at 10, the line feed at 11, c at 12.
+// markedLines puts a at byte 3, é at 4, 😀 at 6, b at 10, the line feed at 11 and c at 12.
 const markedLines = testSignature + "aé\U0001F600b\ncd\n"
 
 func byteSpan(id location.SourceID, line, startByte, endByte int) location.Span {
@@ -30,7 +29,6 @@ func mustRegister(t *testing.T, register func(location.SourceID, []byte) error, 
 	}
 }
 
-// characters returns the start and end character of a span on one line.
 func characters(t *testing.T, texts *Texts, span location.Span) [2]int {
 	t.Helper()
 	start, end, ok := SpanToLSPRange(texts, span)
@@ -67,7 +65,7 @@ func TestTexts_AFileIsCountedFromAfterItsMark(t *testing.T) {
 		{"file, a", file, 1, 3, 4, [2]int{0, 1}},
 		{"file, b", file, 1, 10, 11, [2]int{4, 5}},
 		{"file, line 2", file, 2, 13, 14, [2]int{1, 2}},
-		// A span over the mark has no character of its own: it is the line's start.
+		// A span over the mark alone is at the line's start.
 		{"file, the mark itself", file, 1, 0, 3, [2]int{0, 0}},
 		{"file, from the mark to a", file, 1, 0, 4, [2]int{0, 1}},
 		{"file, an empty span at the first byte", file, 1, 0, 0, [2]int{0, 0}},
@@ -79,9 +77,8 @@ func TestTexts_AFileIsCountedFromAfterItsMark(t *testing.T) {
 				t.Errorf("characters = %v, want %v", got, tt.want)
 			}
 
-			// The same position reaches the same byte on the way in. A span
-			// that starts in a file's mark is left out: character 0 of a
-			// file is the byte after the mark.
+			// Character 0 of a file is the byte after the mark, so a span that starts in the mark has no way
+			// back.
 			if tt.startByte == 0 && tt.id == file {
 				return
 			}
@@ -103,7 +100,7 @@ func TestTexts_CharacterZeroOfAMarkedFileIsTheByteAfterTheMark(t *testing.T) {
 	if got, ok := ByteOffsetFromLSP(texts, file, 0, 0); !ok || got != len(testSignature) {
 		t.Errorf("ByteOffsetFromLSP(0, 0) = %d, %v, want %d", got, ok, len(testSignature))
 	}
-	// The position's column is the schema's own: it counts the mark.
+	// The position's column is the schema's own, which counts the mark.
 	want := location.Position{Line: 1, Column: 2, Offset: len(testSignature)}
 	if got, ok := PositionFromLSP(texts, file, 0, 0); !ok || got != want {
 		t.Errorf("PositionFromLSP(0, 0) = %v, %v, want %v", got, ok, want)

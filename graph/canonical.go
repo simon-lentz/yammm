@@ -9,21 +9,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// canonicalizer rewrites reconstructed parts into the representation each
-// value's schema constraint stores, so a graph rebuilt from parts holds what a
-// graph built through validation holds.
-//
-// It records, once at construction and for every type and relation in the
-// schema's closure, the declared properties and key positions whose kind has a
-// canonical form at all. The maps are never written after that, so any number of
-// goroutines read them with no lock; a schema declaring no
-// Timestamp, Date or UUID anywhere is inactive and every method returns its
-// input untouched.
-//
-// A primary key moves only at an address a caller looks an instance up by.
-// The rebuild takes keys as the document writes them, since the reader refuses
-// a key component its kind stores as other text. One value then has one
-// spelling in the graph, which indexes, sorts and resolves edges by it.
+// canonicalizer rewrites property values, and addresses a caller looks up, into the form a validator stores.
+// Its maps hold each declared property and key position that has such a form, and nothing writes them after
+// construction.
 type canonicalizer struct {
 	byType    map[schema.TypeID][]schema.Property
 	byEdge    map[edgeKey][]schema.Property
@@ -31,8 +19,7 @@ type canonicalizer struct {
 	inactive  bool
 }
 
-// keyPosition names one primary-key component whose kind canonicalizes: its
-// index in the key and the property declaring its constraint.
+// keyPosition is one primary-key component whose kind has a canonical form, by its index in the key.
 type keyPosition struct {
 	index int
 	prop  schema.Property
@@ -44,10 +31,7 @@ type edgeKey struct {
 	relation string
 }
 
-// newCanonicalizer walks every type in s's closure once. An entry is written
-// for every type and relation, empty where nothing canonicalizes, so a later
-// read never misses and never writes. s is not zero: [New] and snapshot.Unmarshal
-// refuse a zero schema first.
+// newCanonicalizer walks every type in the closure of s, which is not zero.
 func newCanonicalizer(s schema.Schema) *canonicalizer {
 	c := &canonicalizer{
 		byType:    make(map[schema.TypeID][]schema.Property),
@@ -92,7 +76,6 @@ func newCanonicalizer(s schema.Schema) *canonicalizer {
 	return c
 }
 
-// iterRelations is the shape both relation iterators share.
 type iterRelations = iter.Seq[schema.Relation]
 
 // typeProps returns the declared properties of id whose kind canonicalizes.
@@ -100,22 +83,15 @@ func (c *canonicalizer) typeProps(id schema.TypeID) []schema.Property {
 	return c.byType[id]
 }
 
-// edgeProps returns the properties of the named relation on the source type
-// whose kind canonicalizes.
 func (c *canonicalizer) edgeProps(source schema.TypeID, relation string) []schema.Property {
 	return c.byEdge[edgeKey{source: source, relation: relation}]
 }
 
-// keyPositions returns the primary-key positions of id whose kind
-// canonicalizes.
 func (c *canonicalizer) keyPositions(id schema.TypeID) []keyPosition {
 	return c.byKeyType[id]
 }
 
-// key rewrites a primary key component-wise under the declared key
-// constraints of id. A component the constraint cannot render is left as it
-// arrived, for the same reason apply leaves a property: this reconstructs
-// rather than validates.
+// key rewrites k under the key constraints of id. A component its constraint cannot render stays as it is.
 func (c *canonicalizer) key(id schema.TypeID, k immutable.Key) immutable.Key {
 	if c.inactive || k.Len() == 0 {
 		return k
@@ -140,10 +116,8 @@ func (c *canonicalizer) key(id schema.TypeID, k immutable.Key) immutable.Key {
 	return immutable.WrapKey(out)
 }
 
-// address renders a FormatKey-form address as the index holds it: parsed,
-// then rewritten component-wise by key. A key with no canonicalizing position
-// is returned as spelled, unparsed, so a String key stays one map read; so is
-// a string ParseKey refuses, which addresses nothing under any spelling.
+// address renders a [FormatKey] address as the index holds it. A key with no canonicalizing position, or one
+// [ParseKey] refuses, is returned as spelled.
 func (c *canonicalizer) address(id schema.TypeID, key string) string {
 	if c.inactive || len(c.keyPositions(id)) == 0 {
 		return key
@@ -155,8 +129,6 @@ func (c *canonicalizer) address(id schema.TypeID, key string) string {
 	return c.key(id, immutable.WrapKey(components)).String()
 }
 
-// properties rewrites an instance's properties under the declared constraints
-// of id, so the rebuild path stores what a validator stores.
 func (c *canonicalizer) properties(id schema.TypeID, props immutable.Properties) immutable.Properties {
 	if c.inactive {
 		return props
@@ -164,10 +136,8 @@ func (c *canonicalizer) properties(id schema.TypeID, props immutable.Properties)
 	return apply(props, c.typeProps(id))
 }
 
-// apply rewrites the properties named by ps. A value the constraint cannot
-// render is left as it arrived: the reader reconstructs a document rather than
-// validating one, and a document written before this rule existed must still
-// load.
+// apply rewrites the properties named by ps. A value its constraint cannot render stays as it is, since a
+// document read without revalidation must still load.
 func apply(props immutable.Properties, ps []schema.Property) immutable.Properties {
 	if len(ps) == 0 || props.Len() == 0 {
 		return props
@@ -196,9 +166,8 @@ func apply(props immutable.Properties, ps []schema.Property) immutable.Propertie
 	return immutable.WrapProperties(m)
 }
 
-// instance rewrites an instance's properties and those of its composed
-// children, which carry their own types. Its key stays as the document wrote
-// it.
+// instance rewrites the properties of an instance and of its composed children. Its key stays as the document
+// wrote it.
 func (c *canonicalizer) instance(ip snapparts.Instance) snapparts.Instance {
 	if c.inactive {
 		return ip
@@ -219,10 +188,8 @@ func (c *canonicalizer) instance(ip snapparts.Instance) snapparts.Instance {
 	return ip
 }
 
-// edgeProperties rewrites an edge's own properties under the constraints the
-// source type's relation declares, so the rebuild stores what a validator
-// stores. An edge with no property holds the zero Properties on every path,
-// because a document's {} cannot say which empty value the writer held.
+// edgeProperties rewrites an edge's own properties. An edge with none holds the zero Properties on every
+// path, since a document's {} cannot say which empty value the writer held.
 func (c *canonicalizer) edgeProperties(source schema.TypeID, relation string, props immutable.Properties) immutable.Properties {
 	if props.Len() == 0 {
 		return immutable.Properties{}

@@ -1,15 +1,9 @@
-// Package typekind holds the rules a type's kind sets on its supertypes and on
-// its relations. The loader refuses what they refuse, and the language server
-// offers only what they accept, so the editor and the load read one rule.
+// Package typekind holds the rules a type's kind sets on its supertypes and on its relations. The loader
+// refuses what they refuse, and the language server offers only what they accept.
 //
-// A concrete type extends abstract and concrete types, a part type extends
-// abstract and part types, and an abstract type extends abstract types alone.
-// An association targets a concrete type and is carried by no part type. A
-// composition targets a part type.
-//
-// # Dependencies
-//
-//	internal/typekind  ──imports──▶  (stdlib only)
+// A concrete type extends abstract and concrete types, a part type extends abstract and part types, and an
+// abstract type extends abstract types alone. An association targets a concrete type and is carried by no
+// part type. A composition targets a part type.
 //
 // typekind imports nothing of this module, so schema can import it.
 package typekind
@@ -48,14 +42,12 @@ const (
 	Composition
 )
 
-// Extends reports whether a type of kind sub may extend a type of kind super:
-// a supertype is abstract, or of the subtype's own kind.
+// Extends reports whether a type of kind sub may extend a type of kind super.
 func Extends(sub, super Kind) bool {
 	return super == Abstract || super == sub
 }
 
-// Targets reports whether a relation of kind rel may target a type of kind
-// target.
+// Targets reports whether a relation of kind rel may target a type of kind target.
 func Targets(rel Relation, target Kind) bool {
 	switch rel {
 	case Association:

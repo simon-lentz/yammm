@@ -18,22 +18,9 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// The Go snippets in API.md are prose: nothing compiles them, so a signature
-// change leaves them stating a call that no longer exists, and the next reader
-// copies it. TestSpecExamples does not cover them — it reads SPEC.md only, it
-// extracts ```yammm fences only, and it checks with the DSL parser, which has
-// nothing to say about Go.
-//
-// These tests close that gap for the neo4j diff and introspection surface,
-// whose call shapes appear in three places that must agree: docs/API.md
-// ("Constraint Diffing", "Index Diffing", "Introspection Queries"), the package
-// documentation in neo4j/doc.go ("Diff Scope"), and
-// claude-plugin/skills/yammm/references/adapters.md ("Diffing Against a Live
-// Database"). A change here that breaks compilation is the signal to update all
-// three.
+// Nothing compiles the Go snippets of docs/API.md, neo4j/doc.go and the plugin's references/adapters.md.
+// These tests hold the same calls, so a change that breaks one is owed in all three files.
 
-// probeSchema is the smallest schema exercising both diff halves: a primary key
-// (which emits constraints) and an annotated property (which emits an index).
 const probeSchema = `schema "Probe"
 
 type Document {
@@ -51,11 +38,7 @@ func loadProbeSchema(t *testing.T, ctx context.Context) schema.Schema {
 	return s
 }
 
-// TestDocumentedDiffCallShapes pins the diff call shapes the documentation
-// shows: one Diff over the mapping, the schema and both kinds of remote rows,
-// and six result buckets on each half. It is a compile-time assertion first —
-// the runtime assertions only guard against the entry points silently returning
-// nothing to classify.
+// TestDocumentedDiffCallShapes pins the call and the in-sync test of "Constraint and Index Diffing".
 func TestDocumentedDiffCallShapes(t *testing.T) {
 	ctx := context.Background()
 	s := loadProbeSchema(t, ctx)
@@ -70,8 +53,6 @@ func TestDocumentedDiffCallShapes(t *testing.T) {
 		t.Fatalf("generating indexes: %v", err)
 	}
 
-	// An empty database: every declaration is a create, which is enough to
-	// exercise the signatures and the bucket names.
 	var actualConstraints []neo4j.RemoteConstraint
 	var actualIndexes []neo4j.RemoteIndex
 
@@ -82,7 +63,6 @@ func TestDocumentedDiffCallShapes(t *testing.T) {
 	cDiff, iDiff := plan.Constraints, plan.Indexes
 	owned := c.Ownership(s)
 
-	// Every bucket the documentation names, on both results.
 	cBuckets := len(cDiff.Match) + len(cDiff.Drift) + len(cDiff.Create) + len(cDiff.Drop) + cDiff.Excluded
 	iBuckets := len(iDiff.Match) + len(iDiff.Drift) + len(iDiff.Create) + len(iDiff.Drop) +
 		len(iDiff.Unverified) + iDiff.Excluded
@@ -96,24 +76,18 @@ func TestDocumentedDiffCallShapes(t *testing.T) {
 			len(desiredIndexes), iBuckets)
 	}
 
-	// The in-sync predicate API.md and adapters.md both show. Against an empty
-	// database it must be false — a gate that reads "in sync" here would report
-	// an unprovisioned database as provisioned.
+	// The in-sync predicate API.md and adapters.md show.
 	inSync := len(iDiff.Drift) == 0 && len(iDiff.Create) == 0 && len(iDiff.Drop) == 0 &&
 		len(iDiff.Unverified) == 0
 	if inSync {
 		t.Error("in-sync predicate reported an empty database as in sync")
 	}
 
-	// The Ownership accessor, which a caller reporting on a drop or drift needs
-	// to resolve a remote object's labels the way the diff did.
 	if _, ok := owned.Lookup("NODE", []string{"Probe__Document"}); !ok {
 		t.Error("Ownership does not own the label the mapping gives Document")
 	}
 }
 
-// TestDocumentedRemoteIndexSurface pins the RemoteIndex fields and accessors
-// API.md's "Introspection Queries" section lists.
 func TestDocumentedRemoteIndexSurface(t *testing.T) {
 	ri := neo4j.RemoteIndex{
 		Name:             "Probe__Document_state_idx",
@@ -126,8 +100,7 @@ func TestDocumentedRemoteIndexSurface(t *testing.T) {
 		OwningConstraint: "",
 	}
 
-	// An unreported state counts as online, so a hand-built record does not
-	// read as drift.
+	// A hand-built record reports no state, and must not read as drift.
 	if !ri.IsOnline() {
 		t.Error("IsOnline is false for an unreported state")
 	}
@@ -139,10 +112,7 @@ func TestDocumentedRemoteIndexSurface(t *testing.T) {
 	}
 }
 
-// TestDocumentedIntrospectionQueries pins the introspection queries against the
-// descriptions in API.md's "Introspection Queries" table. The index query's
-// exact projection is documented because a caller running it against a server
-// that does not support a column fails, so the column list is a contract.
+// A server that lacks a column refuses the query.
 func TestDocumentedIntrospectionQueries(t *testing.T) {
 	if got, want := neo4j.ShowConstraints, "SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement"; got != want {
 		t.Errorf("ShowConstraints = %q, documented as %q", got, want)
@@ -157,9 +127,7 @@ func TestDocumentedIntrospectionQueries(t *testing.T) {
 			t.Errorf("ShowIndexes omits the documented column %q: %s", column, indexQuery)
 		}
 	}
-	// Constraint-backing and LOOKUP indexes are deliberately returned: a filter
-	// on either would silently remove rows the diff needs to detect a blocked
-	// create.
+	// A filter on constraint-backing or LOOKUP indexes would hide the rows that block a create.
 	if strings.Contains(indexQuery, "WHERE") {
 		t.Errorf("ShowIndexes filters the rows API.md documents as every index: %s", indexQuery)
 	}
@@ -169,13 +137,7 @@ func TestDocumentedIntrospectionQueries(t *testing.T) {
 	}
 }
 
-// The pins below were chosen by the 2026-08-25 documentation audit: each one
-// compiles a call shape API.md or SPEC.md states, so a signature change that
-// would leave the prose silently wrong breaks the build instead.
-
-// TestDocumentedSchemaIdentity pins the two Schema Identity facts a reader acts
-// on: the algorithm version, and the digest's shape. The version went from 1 to
-// 2 in v0.15.0 and API.md still said 1 until this audit.
+// TestDocumentedSchemaIdentity pins the hash version and the digest's shape that SPEC.md states.
 func TestDocumentedSchemaIdentity(t *testing.T) {
 	t.Parallel()
 	if schema.StructuralHashVersion != 4 {
@@ -188,9 +150,6 @@ func TestDocumentedSchemaIdentity(t *testing.T) {
 	}
 }
 
-// TestDocumentedRendererCallShapes pins the whole diag rendering surface.
-// API.md documented FormatIssue and FormatIssues, removed in v0.12.0, and never
-// mentioned FormatResultJSON, which is the only structured renderer.
 func TestDocumentedRendererCallShapes(t *testing.T) {
 	t.Parallel()
 	r := diag.NewRenderer(
@@ -203,17 +162,12 @@ func TestDocumentedRendererCallShapes(t *testing.T) {
 	_ = r.FormatResult(res)
 	_ = r.FormatResultJSON(res)
 
-	// The four Result methods whose truncation semantics API.md now states.
 	_, _, _ = res.Len(), res.DroppedCount(), res.TruncationNote()
 	_ = res.HasCode(diag.E_SYNTAX)
 
-	// ResultError's field type, as declared inside package diag.
 	_ = diag.ResultError{Result: res}
 }
 
-// TestDocumentedKeyFunctions pins the graph key surface API.md documents, in
-// both directions: FormatKey's canonical rendering and the round trip its
-// table promises.
 func TestDocumentedKeyFunctions(t *testing.T) {
 	t.Parallel()
 	if got := graph.FormatKey("vin-123"); got != `["vin-123"]` {
@@ -231,11 +185,8 @@ func TestDocumentedKeyFunctions(t *testing.T) {
 	}
 }
 
-// TestDocumentedModuleRootDiscovery pins what the "Module root discovery"
-// section states through Load, its one Go door: a malformed marker above the
-// entry fails the load with E_LOAD_MODULE_ROOT_MALFORMED, whose module_root
-// detail names the marker's directory and whose origin is "discovered", and the
-// section's five origin values exist.
+// TestDocumentedModuleRootDiscovery pins what API.md's "Module root discovery" states of a malformed marker,
+// and its five origin values.
 func TestDocumentedModuleRootDiscovery(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)

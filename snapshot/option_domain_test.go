@@ -9,8 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A value outside its domain is a plain error, before the context or the document
-// is read, and the last value of a repeated option is the one judged.
+// The refusal comes before the context or the document is read.
 func TestReads_RefuseAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -49,8 +48,8 @@ func TestReads_RefuseAnOptionValueOutsideItsDomain(t *testing.T) {
 	}
 }
 
-// Marshal refuses a value outside its option's domain before it reads the
-// context, and an option it does not take before any value.
+// The refusal comes before the context is read, and an option Marshal does not take is refused before any
+// value.
 func TestMarshal_RefusesAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -80,8 +79,6 @@ func TestMarshal_RefusesAnOptionValueOutsideItsDomain(t *testing.T) {
 	}
 }
 
-// Every severity is taken, and a later value in range stands in for an earlier
-// one that is not.
 func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -96,7 +93,6 @@ func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
 	}
 }
 
-// WithMetadata copies its map when the option is built.
 func TestWithMetadata_CopiesItsMapAtConstruction(t *testing.T) {
 	t.Parallel()
 	s := testSchema(t)

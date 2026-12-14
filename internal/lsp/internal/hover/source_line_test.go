@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A type in a markdown block names the markdown document as its source: the
-// block is no file, and its key under the synthetic root names none.
+// The block's key under the synthetic root names no file.
 func TestBuildHover_ATypeInABlockNamesItsDocument(t *testing.T) {
 	t.Parallel()
 	path := yammmtest.HostAbs("/p/doc.md")
@@ -39,7 +38,6 @@ func TestBuildHover_ATypeInABlockNamesItsDocument(t *testing.T) {
 	}
 }
 
-// A type's Source line is one code span whatever its file's name holds.
 func TestRenderSymbol_ASourceLineIsOneCodeSpan(t *testing.T) {
 	t.Parallel()
 	root := yammmtest.HostAbs("/test")

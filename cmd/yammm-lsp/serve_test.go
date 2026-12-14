@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestMain runs the server when the test re-executes this binary as one.
+// TestMain runs the server when a test re-executes this binary as one.
 func TestMain(m *testing.M) {
 	if os.Getenv(serveEnv) != "" {
 		main()

@@ -9,14 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// ParseErrors runs the parser over source and returns, as positioned message
-// strings in position order, every error it reports: E_SYNTAX, and each
-// refusal the parser decides from a construct's own text, such as a lower-case
-// relation name, an Enum of one value or an inverted bound.
-//
-// The Grammar Summary's refusals that need names or bindings, such as a
-// property named self or a List edge property, come from a load, which
-// [AssertLoads] and [AssertInvalid] run.
+// ParseErrors returns every error the parser reports over source, as positioned message strings in position
+// order. A refusal that needs names or bindings, such as a property named self, comes from a load.
 func ParseErrors(source string) []string {
 	_, issues := parse.Parse([]byte(source), location.SourceID{})
 

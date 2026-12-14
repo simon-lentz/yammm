@@ -10,11 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-// runDepGate runs the gate over a copy of testdata/depfixture restored as a
-// module of its own, so the gate runs its real entry point, go.mod read
-// included, rather than a path that only tests exercise. A run that checked no
-// line fails, so a test asserting that a report is absent cannot pass with
-// nothing read.
+// runDepGate runs the gate over a copy of testdata/depfixture restored as a module. It fails on a run that
+// checked no row, so an absent report is evidence.
 func runDepGate(t *testing.T) (*recorder, int) {
 	t.Helper()
 	r := &recorder{}
@@ -38,9 +35,7 @@ func TestAssertDependencyLines_AgreeingLinesAreSilent(t *testing.T) {
 	}
 }
 
-// A row states what a directory imports on every host, so a file behind a
-// build constraint this host does not satisfy still counts, and a generator
-// behind "ignore" never does.
+// A generator behind "ignore" never counts.
 func TestAssertDependencyLines_ReadsEveryFileWhateverItsConstraint(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -49,8 +44,6 @@ func TestAssertDependencyLines_ReadsEveryFileWhateverItsConstraint(t *testing.T)
 	}
 }
 
-// A row naming an import the directory does not have is the shape the gate
-// exists to refuse.
 func TestAssertDependencyLines_ReportsANameTheDirectoryDoesNotImport(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -67,10 +60,7 @@ func TestAssertDependencyLines_ReportsAnImportTheLineDoesNotName(t *testing.T) {
 	}
 }
 
-// A directory whose only Go file is doc.go documents a family's edges. Its rows
-// name OTHER directories and are read against those directories' imports — the
-// skip that exempted the whole file is deleted, because a row's subject decides
-// what it is compared against and the doc's own import set never did.
+// A row is read against the directory its subject names, not the one whose doc carries it.
 func TestAssertDependencyLines_ReadsAFamilyTableRowByRow(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -84,12 +74,8 @@ func TestAssertDependencyLines_ReadsAFamilyTableRowByRow(t *testing.T) {
 	}
 }
 
-// A package doc is a package doc in whichever non-test file carries it, and
-// whatever build constraint that file has: a row in a file not named doc.go,
-// or in a doc.go the pinned context excludes, is read as any other, and two
-// such files of one directory are both read. A test file, a file whose
-// constraint is the bare "ignore", and a file whose name starts with "_" hold
-// no row of the package.
+// A test file, a file whose constraint is the bare "ignore", and a file whose name starts with "_" hold no
+// row.
 func TestAssertDependencyLines_ReadsThePackageDocOfEveryFile(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -109,8 +95,6 @@ func TestAssertDependencyLines_ReadsThePackageDocOfEveryFile(t *testing.T) {
 	}
 }
 
-// A heading the gate cannot read is an error: it is prose where the module
-// states a machine-checked claim everywhere else.
 func TestAssertDependencyLines_ReportsAHeadingWithNoRow(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -119,8 +103,6 @@ func TestAssertDependencyLines_ReportsAHeadingWithNoRow(t *testing.T) {
 	}
 }
 
-// A wrapped list is one list. Reading only its first line would report every
-// continuation entry as an unnamed import.
 func TestAssertDependencyLines_ReadsAWrappedListWhole(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -129,7 +111,6 @@ func TestAssertDependencyLines_ReadsAWrappedListWhole(t *testing.T) {
 	}
 }
 
-// The paragraph under a wrapped block is prose, not list entries.
 func TestAssertDependencyLines_StopsAtTheEndOfTheBlock(t *testing.T) {
 	t.Parallel()
 	r, _ := runDepGate(t)
@@ -140,17 +121,14 @@ func TestAssertDependencyLines_StopsAtTheEndOfTheBlock(t *testing.T) {
 	}
 }
 
-// A package with no dependency block asserts nothing and must not be counted,
-// or the driver's every-heading-was-read check would measure the walk rather
-// than the claims. leaf carries no doc.go, so it states nothing at all.
+// A counted package with no row would make the caller compare the walk and not the claims. leaf states
+// nothing.
 func TestAssertDependencyLines_CountsOnlyDocsThatCarryARow(t *testing.T) {
 	t.Parallel()
 	r, checked := runDepGate(t)
 	if r.reports(filepath.FromSlash("/leaf/")) {
 		t.Errorf("a package with no dependency block was reported: %v", r.msgs)
 	}
-	// correct, extra, absent, wrapped, prose, notdocfile's two, excludeddoc and
-	// constrained, plus the family table's rows and the arrowless heading's zero.
 	if checked < 5 {
 		t.Errorf("checked %d rows, want at least the five self-rows", checked)
 	}
@@ -167,10 +145,6 @@ func TestAssertDependencyLines_MissingRootIsReported(t *testing.T) {
 	}
 }
 
-// In a git work tree a row is read against the tracked files alone, as Load
-// reads them: an untracked file's import is not the directory's, and the same
-// file once tracked is.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertDependencyLines_ReadsTheTrackedFilesOnly(t *testing.T) {
 	isolateFromEnclosingRepository(t)

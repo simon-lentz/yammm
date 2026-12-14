@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// A loop that breaks out of Types or LabeledTypes ends the walk: neither calls
-// its loop body again.
 func TestTypes_ALoopThatBreaksEndsTheWalk(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, "schema \"s\"\n\ntype A { id String primary }\n\ntype B { id String primary }\n")
@@ -24,9 +22,8 @@ func TestTypes_ALoopThatBreaksEndsTheWalk(t *testing.T) {
 	}
 }
 
-// Relationships reaches a type's own associations, then its inherited ones,
-// then its compositions, and a relation an abstract parent declares once,
-// however many types inherit it.
+// A type's own associations come first, then its inherited ones, then its compositions, and a relation an
+// abstract parent declares comes once, however many types inherit it.
 func TestRelationships_FollowTheWalk(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, `schema "s"

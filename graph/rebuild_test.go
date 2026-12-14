@@ -122,7 +122,6 @@ func TestRebuild_WithEdges(t *testing.T) {
 		t.Errorf("edge relation: got %q, want %q", e.Relation(), "EMPLOYER")
 	}
 
-	// EdgesFrom should also work.
 	persons := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))
 	if len(persons) != 1 {
 		t.Fatalf("expected 1 Person")
@@ -207,9 +206,6 @@ func TestRebuild_WithUnresolved(t *testing.T) {
 	}
 }
 
-// TestRebuild_EstablishesTheDocumentedOrdering pins the symmetry between the two
-// Snapshot constructors: a rebuilt Snapshot holds the ordering its accessors
-// document, as a Graph-built one does.
 func TestRebuild_EstablishesTheDocumentedOrdering(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -223,7 +219,7 @@ func TestRebuild_EstablishesTheDocumentedOrdering(t *testing.T) {
 		}
 	}
 
-	// Deliberately unsorted, and with a repeated identity.
+	// Unsorted, with a repeated identity.
 	snap := rebuild(s, snapparts.Parts{
 		Types: []schema.TypeID{parentID, parentID},
 		Instances: []snapparts.Instance{
@@ -243,8 +239,7 @@ func TestRebuild_EstablishesTheDocumentedOrdering(t *testing.T) {
 	if !slices.IsSorted(keys) {
 		t.Errorf("InstancesOf is not sorted by primary key: %v", keys)
 	}
-	// Instances walks Types x InstancesOf, so a duplicated identity would
-	// yield every instance twice.
+	// A repeated identity would yield every instance twice.
 	n := 0
 	for range snap.Instances() {
 		n++
@@ -254,10 +249,7 @@ func TestRebuild_EstablishesTheDocumentedOrdering(t *testing.T) {
 	}
 }
 
-// TestSnapshot_DuplicatesComeBackSorted pins the accessor, not the comparator.
-// Only compareDuplicates was unit-tested, so deleting newSnapshot's sort left
-// Duplicates() in append order — which under concurrent Add is the goroutine
-// interleaving, and the marshalled document then varies run to run.
+// The order of the Add calls must not reach a marshalled document.
 func TestSnapshot_DuplicatesComeBackSorted(t *testing.T) {
 	t.Parallel()
 	s := rebuildTestSchema(t)
@@ -281,7 +273,7 @@ func TestSnapshot_DuplicatesComeBackSorted(t *testing.T) {
 		return rejected
 	}
 
-	// Handed in descending key order; the accessor must return ascending.
+	// Handed in descending key order.
 	snap := rebuild(s, snapparts.Parts{
 		Types:      []schema.TypeID{personID},
 		Instances:  []snapparts.Instance{ip("d1"), ip("d2"), ip("d3")},
@@ -298,8 +290,6 @@ func TestSnapshot_DuplicatesComeBackSorted(t *testing.T) {
 	}
 }
 
-// Each duplicate reads the root at its own address once, so the cost of the
-// records grows with their number, never with its square.
 func TestRebuild_DuplicatesCostLinearly(t *testing.T) {
 	s := loadAs(t, "schema \"stamped\"\n\ntype Order {\n\tid Timestamp primary\n}\n")
 	order := mustTypeID(t, s, "Order")

@@ -7,16 +7,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// One language, one escape vocabulary. Every spelling below is a string
-// literal the lexer admits, and an invariant comparing against it must resolve
-// the same value a property, enum or pattern in the same spelling resolves.
-// Four of them drew E_INVALID_INVARIANT while expression literals went through
-// strconv.Unquote: a multi-character single-quoted literal, the \' escape, an
-// unescaped '"' inside single quotes, and bare \0.
+// Each spelling is a literal the lexer admits, and an invariant must read it as a property's enum or pattern
+// does.
 func TestInvariant_StringLiteralsResolveTheLexerVocabulary(t *testing.T) {
 	cases := []struct {
 		name    string
-		literal string // as written in the invariant
+		literal string
 		value   string // what it must resolve to
 	}{
 		{"single-quoted multi-character", `'abc'`, "abc"},
@@ -46,8 +42,7 @@ func TestInvariant_StringLiteralsResolveTheLexerVocabulary(t *testing.T) {
 				t.Errorf("%s did not resolve to %q: %s", tc.literal, tc.value, err)
 			}
 
-			// The invariant must also be able to fail, or the case above
-			// proves nothing about the resolved value.
+			// An invariant that always held would prove nothing about the value.
 			if _, err := v.ValidateOne(t.Context(), "T", instance.RawInstance{
 				Properties: map[string]any{"name": tc.value + "x"},
 			}); err == nil {

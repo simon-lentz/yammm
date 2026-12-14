@@ -4,14 +4,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Test-only exports for schema_test files in this directory.
-// These are compiled only during `go test ./schema/...` and do not
-// appear in go doc or the production binary.
-
-// Construction and mutation helpers — method expressions exposing
-// unexported constructors and mutators for test fixtures.
-
-// Constructors.
 var (
 	TestNewSchema    = newSchema
 	TestNewType      = newType
@@ -22,7 +14,6 @@ var (
 	TestNewImport    = newImport
 )
 
-// Seal methods.
 var (
 	TestSealSchema   = Schema.seal
 	TestSealType     = Type.seal
@@ -30,14 +21,12 @@ var (
 	TestSealDataType = DataType.seal
 )
 
-// IsSealed accessors.
 var (
 	TestIsSealedSchema   = func(s Schema) bool { return s.sealed }
 	TestIsSealedType     = func(t Type) bool { return t.sealed }
 	TestIsSealedRelation = func(r Relation) bool { return r.sealed }
 )
 
-// Schema mutators.
 var (
 	TestSetSchemaTypes     = Schema.setTypes
 	TestSetSchemaDataTypes = Schema.setDataTypes
@@ -45,7 +34,6 @@ var (
 	TestSetSchemaSources   = Schema.setSources
 )
 
-// Type mutators.
 var (
 	TestSetTypeSchemaName            = Type.setSchemaName
 	TestSetTypeProperties            = Type.setProperties
@@ -64,13 +52,10 @@ var (
 	TestSetTypeSubTypes              = Type.setSubTypes
 )
 
-// Relation mutators.
 var TestSetRelationTargetID = Relation.setTargetID
 
-// Property mutators.
 var TestSetPropertyConstraint = Property.setConstraint
 
-// DataType mutators.
 var TestSetDataTypeConstraint = DataType.setConstraint
 
 // Import mutators.
@@ -78,7 +63,6 @@ var (
 	TestSetImportSchema = Import.setSchema
 )
 
-// Constraint constructors, which only the parser calls in production.
 var (
 	TestNewStringConstraint     = newStringConstraint
 	TestStringMinLen            = stringMinLen
@@ -106,7 +90,6 @@ var (
 	TestParsedPatternConstraint = parsedPatternConstraint
 )
 
-// Comparisons the completer runs.
 var (
 	TestConstraintEqual       = func(a, b Constraint) bool { return a.equal(b) }
 	TestConstraintNarrowsTo   = func(parent, child Constraint) bool { return parent.narrowsTo(child) }
@@ -116,7 +99,6 @@ var (
 	TestRelationEqual         = Relation.equal
 )
 
-// References, scopes and sources the loader builds.
 var (
 	TestNewTypeRef     = newTypeRef
 	TestLocalTypeRef   = localTypeRef
@@ -128,14 +110,12 @@ var (
 	}
 )
 
-// Internal functions from merged packages.
 var (
 	TestCompleteModel       = completeModel
 	TestNewParser           = newParser
 	TestDeriveAliasFromPath = deriveAliasFromPath
 )
 
-// AST types (type aliases for test access).
 type (
 	TestModel         = model
 	TestImportDecl    = importDecl
@@ -147,20 +127,15 @@ type (
 	TestASTTypeRef    = astTypeRef
 )
 
-// TestResolvedImportMap is the completer's resolved-import table.
 type TestResolvedImportMap = resolvedImportMap
 
-// TestResolvedImport builds a resolved (non-deferred) entry for a
-// [TestResolvedImportMap] passed to the completeModel bridge. The
-// importResolution fields are unexported, so tests construct entries through
-// this helper rather than a struct literal. It is a var (not a func) so the
-// Test-prefixed name is not mistaken for a test function.
+// TestResolvedImport builds a resolved entry for a [TestResolvedImportMap]. It is a var so that its Test
+// prefix is not mistaken for a test function's.
 var TestResolvedImport = func(sourceID location.SourceID) importResolution {
 	return importResolution{sourceID: sourceID}
 }
 
-// NewTypeID builds an identity no schema has to declare, for tests of how the
-// package treats one.
+// NewTypeID builds an identity that no schema has to declare.
 func NewTypeID(schemaPath location.SourceID, name string) TypeID {
 	return TypeID{schemaPath: schemaPath, name: name}
 }

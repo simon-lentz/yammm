@@ -17,83 +17,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// FIELD ORDER IN WIRE STRUCTS IS PART OF THE FORMAT CONTRACT.
-//
-// encoding/json serializes struct fields in declaration order. The integrity
-// hash covers the exact serialized bytes. Reordering fields changes every
-// document Marshal writes from then on; a saved file still verifies, since the
-// hash is checked over the file's own bytes, but no longer equals what Marshal
-// writes for the same snapshot.
-//
-// Rules:
-//   - Do NOT reorder existing fields within a format version.
-//   - New fields may be appended (with omitempty for backward compatibility).
-//   - A writer may stop writing a field only when the reader needs none of
-//     it. The reader reads past a member it does not declare, so a document
-//     that still carries the field reads as before, at the same version.
-//     schema_source left the writer so.
-//   - Any other removal or reordering requires a format version bump.
-//   - TestWireStructs_FieldOrder in wire_internal_test.go pins every wire
-//     struct's field order and tags by name, and
-//     TestWireStructs_EveryStructIsPinned fails when a new wire struct is
-//     added without a row there.
-//
-// TOP-LEVEL KEY ORDER AND METADATA-REWRITE CONTRACT.
-//
-//  1. Field-order contract (established pre-v0.3.0). The top-level
-//     document has exactly four keys in a fixed order:
-//     yammm_snapshot → types → instances → diagnostics. No future Marshal
-//     change may reorder these or insert a new key in between.
-//
-//  2. Header-splice contract. UpdateMetadata replaces the header value alone,
-//     at the offsets the header decode reports: from its opening '{' to the
-//     byte after its closing '}'. Every byte before and after that span is kept
-//     verbatim, so it updates every document the readers accept, whatever
-//     whitespace surrounds the header. It writes the header as Marshal does,
-//     in the indent that follows a line feed directly after the document's
-//     opening brace, and recomputes the integrity hash over the result.
-//     UpdateMetadata(x, newMeta) == Marshal(Unmarshal(x), WithIndent(i)) for a
-//     document the current Marshal produced with indent i that carries no
-//     created_at, when newMeta is empty. The last two conditions are not the
-//     same kind of condition. created_at is a condition on the document:
-//     UpdateMetadata keeps its bytes from the input header and Unmarshal does
-//     not return it, so a re-marshal cannot reproduce it. Metadata is a
-//     condition on the call: UpdateMetadata writes newMeta and discards
-//     whatever the input carried, so a document holding metadata still
-//     matches a re-marshal when newMeta is empty, and a document holding none
-//     diverges when newMeta is not.
-//
-//  3. Version preservation (introduced v0.12.0). UpdateMetadata rebuilds
-//     the header at the version it read, so it is a header rewrite and
-//     never a migration. The only readable version is the current one:
-//     an older document is refused with E_SNAPSHOT_UNSUPPORTED_VERSION
-//     rather than rewritten.
-//
-// These contracts are tested in snapshot/wire_test.go via
-// TestWireFormat_TopLevelKeyOrder (token-level key-order pin), the equivalence
-// above in snapshot/wire_equivalence_test.go via
-// TestWireContract_UpdateMetadataMatchesReMarshal, which pins the equality,
-// the created_at divergence and both metadata directions in the same test,
-// and version preservation in snapshot/update_contract_test.go via
-// TestUpdateMetadata_PreservesInputVersion. See snapshot/update.go for the
-// UpdateMetadata primitive that consumes these contracts.
+// Field order in the wire structs is the format: append a field with omitempty, or bump the version. A writer
+// may stop writing a field its reader does not need.
 
-// topLevelKeys is the exact key sequence contract 1 fixes. A document that
-// does not present these four keys, in this order, exactly once each, and none
-// of them null, did not come from Marshal.
+// topLevelKeys is the document's exact key sequence.
 var topLevelKeys = [...]string{"yammm_snapshot", "types", "instances", "diagnostics"}
 
-// checkTopLevelKeys is the one definition of the document's outermost shape:
-// presence, order, uniqueness and non-nullness of the four top-level keys, and
-// that the document ends where the object does. Every surface holding the whole
-// document runs it. [ReadHeader] and [ScanDir] cannot and say so on their
-// own godoc: they read through a capped reader and never hold the body.
-//
-// It is not free: it scans the whole document and copies each top-level value
-// to skip it, so a caller that never decodes the body still pays a pass over
-// it. That cost is pinned by TestUpdateMetadataRatioFloor rather
-// than described here, because the first draft of this comment asserted a cost
-// profile nobody had measured and was false.
+// checkTopLevelKeys holds data to the document's outermost shape: the four top-level keys in order, each once
+// and none null, with nothing after the object.
 func checkTopLevelKeys(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.Token()
@@ -131,12 +62,7 @@ func checkTopLevelKeys(data []byte) error {
 			seen, len(topLevelKeys), topLevelKeys[seen])
 	}
 
-	// More reports false at the object's closing delimiter and at end of input
-	// alike, so the loop above exits identically on a complete document and on
-	// one truncated before its final brace. Reading the next token separates
-	// them, and there is no third outcome: a decoder that reports no more values
-	// at object level returns either that closing brace or an error, so the
-	// brace itself is not worth a branch nothing can drive.
+	// More reports false at end of input too, so this read tells a truncated document from a complete one.
 	if _, err := dec.Token(); err != nil {
 		return fmt.Errorf("document ends before the top-level object closes: %w", err)
 	}
@@ -146,14 +72,8 @@ func checkTopLevelKeys(data []byte) error {
 	return nil
 }
 
-// skipValue advances past one top-level value and reports a null.
-//
-// It decodes into a json.RawMessage, which copies the value. A token walk
-// avoids the copy and is SLOWER — encoding/json finds a value's bounds with
-// its scanner and only tokenizes on demand, so walking every token to skip a
-// section costs more than copying it. Measured: the token form put
-// UpdateMetadata below the 3x floor TestUpdateMetadataRatioFloor
-// pins. The copy is the cheaper of the two.
+// skipValue advances past one top-level value and refuses a null. The copy costs less than a walk over the
+// tokens.
 func skipValue(dec *json.Decoder, key string) error {
 	var raw json.RawMessage
 	if err := dec.Decode(&raw); err != nil {
@@ -165,31 +85,18 @@ func skipValue(dec *json.Decoder, key string) error {
 	return nil
 }
 
-// minReadableVersion is the lowest .ys wire-format version this package
-// accepts on read paths and at UpdateMetadata. It is derived from
-// currentVersion, not written as a second literal, so a version bump cannot
-// widen the accept range by accident.
+// Derived from currentVersion, so a version bump cannot widen the accept range.
 const minReadableVersion = currentVersion
 
 const (
-	// Version 4 keys the types table by the declaring schema's NAME. Version 3
-	// keyed it by source path, so a document written on one machine failed to
-	// load against the same schema text at another path.
+	// Version 4 keys the types table by schema name, and version 3 by source path.
 	currentVersion = 4
 
-	// currentHashAlgoVersion follows the schema constant structurally: the
-	// writer's label and the reader's comparison were two bare literals
-	// once, and bumping one alone makes every fresh document self-reject.
 	currentHashAlgoVersion = schema.StructuralHashVersion
 )
 
-// headerWire is used for decoding .ys headers. All fields are present
-// including version and hash algorithm version (which are written as
-// literal constants during marshal).
-//
-// It declares no schema_source. A document an earlier writer wrote carries
-// one, and the reader reads past it as it reads past any member it does not
-// declare.
+// headerWire decodes a .ys header. The reader reads past a member it does not declare, such as an earlier
+// writer's schema_source.
 type headerWire struct {
 	Version             int      `json:"version"`
 	SchemaName          string   `json:"schema_name"`
@@ -203,9 +110,8 @@ type headerWire struct {
 	Attestation *attestationWire  `json:"attestation,omitempty"`
 }
 
-// marshalHeaderWire is used for encoding .ys headers. Version and
-// SchemaHashAlgorithm are written as literal parameters in the manual
-// byte assembly, not serialized from this struct.
+// marshalHeaderWire holds the header members [buildHeaderBytes] writes beside the version and the hash
+// algorithm.
 type marshalHeaderWire struct {
 	SchemaName    string            `json:"schema_name"`
 	SchemaHash    string            `json:"schema_hash"`
@@ -216,50 +122,33 @@ type marshalHeaderWire struct {
 	Attestation   *attestationWire  `json:"attestation,omitempty"`
 }
 
-// attestationWire is the header's validity claim. Marshal writes it whenever
-// the snapshot holds a claim; the pointer and omitempty state the read side —
-// a document written from a snapshot with no claim carries no field, and
-// UpdateMetadata preserves that absence rather than fabricating a claim.
+// attestationWire is the header's validity claim, absent when the snapshot holds none.
 type attestationWire struct {
 	Values       bool `json:"values"`
 	Associations bool `json:"associations"`
 }
 
-// provenanceWire is the wire representation of instance provenance.
 type provenanceWire struct {
 	SourceName string `json:"source_name"`
 	Path       string `json:"path"`
 }
 
-// typeTableEntry is one row of the types table — the document's denotation
-// set. Schema plus Name is the identity; every other position references a
-// row by index.
-//
-// Schema is the declaring schema's DECLARED NAME, not its source path. The
-// name travels between machines where a path does not, and it is unique
-// across an import closure because a load refuses a second schema with an
-// existing name. Keying by source path made
-// two documents of one schema text — loaded from two directories, or from
-// disk and from embedded sources — carry an identical schema_hash and
-// mutually unreadable type tables, because
-// [github.com/simon-lentz/yammm/schema.StructuralHash] excludes paths by
-// design and this table did not.
+// typeTableEntry is one row of the types table. Every other position of the document references a row by
+// index.
 type typeTableEntry struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
 }
 
-// instanceGroupWire is one entry of the instances section: one table row's
-// root instances. Present with empty Items means the snapshot holds the
-// type with no instances; absent means the snapshot does not hold the type.
+// instanceGroupWire is the roots of one table row. Empty Items means the snapshot holds the type with no
+// instance.
 type instanceGroupWire struct {
 	Type  *int       `json:"type"`
 	Items []instWire `json:"items"`
 }
 
-// instWire is the wire representation of a single instance. Type is
-// required at every composed-child position and absent for a root, whose
-// group entry denotes its type; a root carrying one is cross-checked.
+// instWire is one instance. Type is required for a composed child, and a root that carries one is checked
+// against its group.
 type instWire struct {
 	Key        []any                 `json:"key"`
 	Type       *int                  `json:"type,omitempty"`
@@ -269,17 +158,15 @@ type instWire struct {
 	Provenance *provenanceWire       `json:"provenance"`
 }
 
-// edgeWire is the wire representation of an edge target. TargetType is a
-// nullable row index: a null or absent reference is a malformed document
-// and never binds to row 0.
+// edgeWire is one edge. TargetType is a pointer, so a null or absent reference is malformed and never binds
+// to row 0.
 type edgeWire struct {
 	TargetType *int           `json:"target_type"`
 	TargetKey  []any          `json:"target_key"`
 	Properties map[string]any `json:"properties"`
 }
 
-// statesNothing reports whether the element is null or holds no field with a
-// value. It then states no target key to judge.
+// statesNothing reports whether the element is null or holds no field with a value.
 func (e edgeWire) statesNothing() bool {
 	return e.TargetType == nil && len(e.TargetKey) == 0 && len(e.Properties) == 0
 }
@@ -290,12 +177,8 @@ type conflictWire struct {
 	Key  []any `json:"key"`
 }
 
-// dupWire is the wire representation of a duplicate record. Type and Key
-// identify the rejected root; Conflict addresses the root it collided with.
-// Marshal writes no parent coordinates. The reader decodes them to refuse a
-// record that states one, since it reads a member it does not declare as absent
-// and would take such a record for a root's. A coordinate that is null or empty
-// states none, so it loads and the next Marshal drops it.
+// dupWire is one duplicate record. The reader decodes the three parent members, which Marshal never writes,
+// to refuse a record that states one.
 type dupWire struct {
 	Type       *int          `json:"type"`
 	Key        []any         `json:"key"`
@@ -306,17 +189,14 @@ type dupWire struct {
 	Relation   string        `json:"relation,omitempty"`
 }
 
-// statesNothing reports whether the element is null or holds no field with a
-// value: each is absent, null or empty, and a conflict or provenance object,
-// even an empty one, is a value. That is one break however many facts it leaves
-// unstated.
+// statesNothing reports whether the element is null or holds no field with a value, which is one break
+// however many facts it leaves unstated. A conflict or provenance object is a value even when empty.
 func (d dupWire) statesNothing() bool {
 	i := d.Instance
 	return d.Type == nil && len(d.Key) == 0 && d.Conflict == nil && d.ParentType == nil && len(d.ParentKey) == 0 && d.Relation == "" &&
 		len(i.Key) == 0 && i.Type == nil && len(i.Properties) == 0 && len(i.Edges) == 0 && len(i.Composed) == 0 && i.Provenance == nil
 }
 
-// unresolvedWire is the wire representation of an unresolved edge record.
 type unresolvedWire struct {
 	SourceType *int           `json:"source_type"`
 	SourceKey  []any          `json:"source_key"`
@@ -328,26 +208,20 @@ type unresolvedWire struct {
 	Properties map[string]any `json:"properties,omitempty"`
 }
 
-// statesNothing reports whether the element is null or holds no field with a
-// value: each is absent, null or empty, and a required of false is no value, as
-// the wire does not tell it from an absent one. That is one break however many
-// facts it leaves unstated.
+// statesNothing reports whether the element is null or holds no field with a value. A required of false is no
+// value, since the wire does not tell it from an absent one.
 func (u unresolvedWire) statesNothing() bool {
 	return u.SourceType == nil && len(u.SourceKey) == 0 && u.Relation == "" && u.TargetType == nil && len(u.TargetKey) == 0 &&
 		!u.Required && u.Reason == "" && len(u.Properties) == 0
 }
 
-// diagWire is the wire representation of the diagnostics section.
 type diagWire struct {
 	Duplicates []dupWire        `json:"duplicates"`
 	Unresolved []unresolvedWire `json:"unresolved"`
 }
 
-// checkDocument holds data to the document's outermost shape, to its member
-// names and to its text. Every surface that holds the whole document runs it
-// before it decodes the header, so a document one of them accepts is one Unmarshal
-// decodes as written. A fault it finds draws E_SNAPSHOT_MALFORMED whatever version
-// the header states; [ReadHeader] judges the version first.
+// checkDocument holds data to the document's outermost shape, its member names and its text. Every surface
+// that holds the whole document runs it before it decodes the header.
 func checkDocument(data []byte) error {
 	if err := checkTopLevelKeys(data); err != nil {
 		return err
@@ -355,11 +229,8 @@ func checkDocument(data []byte) error {
 	return checkStrings(data)
 }
 
-// readString returns the index of the quote that closes the string opening at
-// data[i], and whether the string holds an escape. It returns an error for a
-// string encoding/json would rewrite: it decodes each byte that is not UTF-8,
-// and each surrogate escape that is not half of a pair, as U+FFFD with no error.
-// data must be JSON that encoding/json has read whole.
+// readString returns the index of the quote that closes the string at data[i], and whether the string holds
+// an escape. It refuses a string encoding/json would rewrite with U+FFFD, and data must be valid JSON.
 func readString(data []byte, i int) (int, bool, error) {
 	end, escaped := i+1, false
 	for data[end] != '"' {
@@ -381,9 +252,8 @@ func readString(data []byte, i int) (int, bool, error) {
 	return end, escaped, nil
 }
 
-// checkText returns an error for the first string of data that [readString]
-// refuses. It is the part of [checkStrings] a reader that holds only a prefix of
-// the document can run; the prefix ends between two values.
+// checkText refuses the first string of data that [readString] refuses. data is a prefix that ends between
+// two values.
 func checkText(data []byte) error {
 	for i := 0; i < len(data); i++ {
 		if data[i] != '"' {
@@ -398,10 +268,8 @@ func checkText(data []byte) error {
 	return nil
 }
 
-// invalidMetadata refuses the first metadata key, in key order, that is not
-// valid UTF-8 or names a value that is not. encoding/json writes each such
-// byte as U+FFFD, so the document would read back other text, and two such
-// keys as one repeated member.
+// invalidMetadata refuses the first key, in order, that is not valid UTF-8 or whose value is not, since
+// encoding/json would write each such byte as U+FFFD.
 func invalidMetadata(m map[string]string) error {
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch {
@@ -414,9 +282,7 @@ func invalidMetadata(m map[string]string) error {
 	return nil
 }
 
-// wireShape is how the reader decodes one JSON value of the document: a
-// struct's members by their JSON names, or a map's or a slice's element. A nil
-// shape decodes into any, whose objects are maps.
+// wireShape is how the reader decodes one JSON value. A nil shape decodes into any, whose objects are maps.
 type wireShape struct {
 	isStruct bool
 	names    []string              // a struct's JSON names, in field order
@@ -424,8 +290,7 @@ type wireShape struct {
 	elem     *wireShape            // a map's or a slice's
 }
 
-// documentShape is the document as the reader decodes it, section by section,
-// derived from the wire structs, so it cannot drift from them.
+// documentShape is derived from the wire structs, so it cannot drift from them.
 var documentShape = func() *wireShape {
 	memo := make(map[reflect.Type]*wireShape)
 	doc := &wireShape{isStruct: true, members: make(map[string]*wireShape)}
@@ -444,8 +309,7 @@ var documentShape = func() *wireShape {
 	return doc
 }()
 
-// shapeOf returns t's shape, memoized so a struct that holds itself through a
-// map or a slice (instWire's composed children) terminates.
+// shapeOf memoizes t's shape, so a struct that holds itself terminates.
 func shapeOf(t reflect.Type, memo map[reflect.Type]*wireShape) *wireShape {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -473,9 +337,8 @@ func shapeOf(t reflect.Type, memo map[reflect.Type]*wireShape) *wireShape {
 	}
 }
 
-// member returns the shape of the value under name in an object of shape s,
-// and, when s is a struct that declares no member name and one name differs
-// from it only in case, that declared name.
+// member returns the shape of the value under name in an object of shape s. When s declares no such name and
+// one differs only in case, it returns that declared name.
 func (s *wireShape) member(name string) (*wireShape, string) {
 	switch {
 	case s == nil:
@@ -494,17 +357,12 @@ func (s *wireShape) member(name string) (*wireShape, string) {
 	return nil, ""
 }
 
-// smallObject is how many member names [checkStrings] compares one by
-// one as it reads them; a larger object's names are sorted and compared once,
-// when it closes.
+// smallObject is how many member names [checkStrings] compares one by one. A larger object's are sorted and
+// compared once.
 const smallObject = 16
 
-// checkStrings returns an error for the first string of data that [readString]
-// refuses, and for the first object that repeats a member name, or that decodes
-// into a wire struct and holds a name differing from a declared one only in
-// case. Names compare as decoded text, so a name spelled with an escape repeats
-// the same name without one. data must be JSON that encoding/json has read whole;
-// [checkTopLevelKeys] reads it so.
+// checkStrings refuses the first string [readString] refuses, the first object that repeats a member name,
+// and the first that spells a declared name in another case. data must be valid JSON.
 func checkStrings(data []byte) error {
 	type frame struct {
 		start int        // index in names of an object's first name; -1 for an array
@@ -540,7 +398,7 @@ func checkStrings(data []byte) error {
 			top := stack[len(stack)-1]
 			if top.start >= 0 {
 				if own := names[top.start:]; len(own) > smallObject {
-					// The object's own names, sorted in place: the stack drops them next.
+					// Sorted in place: the stack drops them next.
 					slices.SortFunc(own, bytes.Compare)
 					for j := 1; j < len(own); j++ {
 						if bytes.Equal(own[j-1], own[j]) {

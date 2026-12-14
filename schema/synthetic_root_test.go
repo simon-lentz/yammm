@@ -13,9 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// syntheticRootSources is the shared two-source fixture: an entry that imports
-// its dependency module-style, which is the shape every consumer of
-// WithSyntheticRoot uses and the shape both import guards reject without it.
+// syntheticRootSources holds an entry that imports its dependency module-style, which both import guards
+// reject without a synthetic root.
 func syntheticRootSources() map[string][]byte {
 	return map[string][]byte{
 		"a/b/x.yammm": []byte(`schema "core"
@@ -36,7 +35,6 @@ type County {
 	}
 }
 
-// firstError renders the result's diagnostics for a failure message.
 func firstError(result diag.Result) string {
 	var b strings.Builder
 	for _, issue := range slices.Collect(result.Issues()) {
@@ -46,8 +44,6 @@ func firstError(result diag.Result) string {
 	return b.String()
 }
 
-// typeIDByName indexes the closure's types by name, so a test can compare two
-// loads of one schema without depending on declaration order.
 func typeIDByName(t *testing.T, s schema.Schema) map[string]schema.TypeID {
 	t.Helper()
 	out := map[string]schema.TypeID{}
@@ -59,10 +55,7 @@ func typeIDByName(t *testing.T, s schema.Schema) map[string]schema.TypeID {
 	return out
 }
 
-// TestWithSyntheticRoot_SameSchemaDifferentIdentities is the contract a consumer
-// cutting over to embedded sources depends on: the schema is the same, and the
-// type identities are deliberately not. StructuralHash is path-independent, so
-// it agrees across the two loads while every SchemaPath differs.
+// StructuralHash is path-independent, so it agrees across the two loads while every SchemaPath differs.
 func TestWithSyntheticRoot_SameSchemaDifferentIdentities(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -103,11 +96,8 @@ func TestWithSyntheticRoot_SameSchemaDifferentIdentities(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_DerivedIdentityIsExact pins the derived string itself.
-// A consumer's persisted snapshots are keyed to it byte for byte, and three
-// derivation sites must agree on it, so proving the identities merely differ is
-// not enough: a later normalization change that looks harmless would re-key
-// every snapshot such a consumer holds.
+// A consumer's persisted snapshots are keyed to the derived string byte for byte, so a change of
+// normalization would re-key every one.
 func TestWithSyntheticRoot_DerivedIdentityIsExact(t *testing.T) {
 	t.Parallel()
 
@@ -128,9 +118,6 @@ func TestWithSyntheticRoot_DerivedIdentityIsExact(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_ModuleStyleImportResolves pins the guard change: at
-// v0.12.2 an empty module root plus a non-file-backed entry reported
-// E_IMPORT_RESOLVE before identity derivation was ever reached.
 func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
 	t.Parallel()
 
@@ -149,10 +136,7 @@ func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_RelativeImportResolvesByKey pins that a relative
-// import under a synthetic root resolves against the importing source's key,
-// as text: "./dep" from "main.yammm" is "dep.yammm", and "../dep" from
-// "sub/main.yammm" is "dep.yammm".
+// "./dep" from "main.yammm" is "dep.yammm", and so is "../dep" from "sub/main.yammm".
 func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
 	t.Parallel()
 
@@ -184,8 +168,7 @@ func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_KeyResolvingToRootIsError covers all four inputs that
-// clean to ".". Each reaches the root itself, which is not a source.
+// Each of these keys cleans to ".", which is the root itself and not a source.
 func TestWithSyntheticRoot_KeyResolvingToRootIsError(t *testing.T) {
 	t.Parallel()
 
@@ -207,10 +190,7 @@ func TestWithSyntheticRoot_KeyResolvingToRootIsError(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_AbsoluteKeyIsError pins the documented exception to
-// LoadSourcesWithEntry's absolute-entry-path form.
-// The keys that look absolute only once cleaned or in NFC were accepted, and
-// their normalized spellings refused, so one source took two verdicts.
+// A key that looks absolute only once cleaned or in NFC is refused as its normalized spelling is.
 func TestWithSyntheticRoot_AbsoluteKeyIsError(t *testing.T) {
 	t.Parallel()
 
@@ -230,9 +210,7 @@ func TestWithSyntheticRoot_AbsoluteKeyIsError(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_KeyNamingADirectoryAboveTheRootIsError pins that a key
-// names a file: one cleaning to ".." or ending in ".." names a directory above
-// the root, as "." names the root itself.
+// A key names a file, and each of these names a directory above the root.
 func TestWithSyntheticRoot_KeyNamingADirectoryAboveTheRootIsError(t *testing.T) {
 	t.Parallel()
 
@@ -248,9 +226,8 @@ func TestWithSyntheticRoot_KeyNamingADirectoryAboveTheRootIsError(t *testing.T) 
 	}
 }
 
-// TestWithSyntheticRoot_DotSlashKeyMatchesBareKey is why the key is cleaned at
-// every derivation site: the pre-registered key and the import-resolved
-// candidate are spelled differently and must land on one identity.
+// The pre-registered key and the import-resolved candidate are spelled differently and must land on one
+// identity.
 func TestWithSyntheticRoot_DotSlashKeyMatchesBareKey(t *testing.T) {
 	t.Parallel()
 
@@ -274,9 +251,7 @@ func TestWithSyntheticRoot_DotSlashKeyMatchesBareKey(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_KeyEscapingRootResolves pins the decision to permit a
-// key outside the root: schema/gogen writes one for an entry that sits
-// outside the module root, a layout it documents as legal. The identity
+// schema/gogen writes a key outside the root for an entry that sits outside the module root. The identity
 // keeps the "..", because the joined string is never cleaned.
 func TestWithSyntheticRoot_KeyEscapingRootResolves(t *testing.T) {
 	t.Parallel()
@@ -301,10 +276,7 @@ func TestWithSyntheticRoot_KeyEscapingRootResolves(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_NormalizedRootMintsOneIdentity pins the root's one
-// form: spellings that differ only in scheme case, slashes, dot segments or
-// NFC must give one identity, or a consumer that
-// adds a slash or capitalizes the scheme re-keys its whole snapshot corpus.
+// A consumer that adds a slash or capitalizes the scheme must not re-key its snapshots.
 func TestWithSyntheticRoot_NormalizedRootMintsOneIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -339,10 +311,8 @@ func TestWithSyntheticRoot_NormalizedRootMintsOneIdentity(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_RootNamesAnAuthority pins the root's form,
-// scheme://authority. Without an authority "embedded://" and "embedded:" both
-// joined main.yammm as "embedded:/main.yammm", and a root with no scheme, such
-// as ".", reads as a directory.
+// Without an authority, "embedded://" and "embedded:" would both join main.yammm as "embedded:/main.yammm". A
+// root with no scheme, such as ".", reads as a directory.
 func TestWithSyntheticRoot_RootNamesAnAuthority(t *testing.T) {
 	t.Parallel()
 
@@ -368,9 +338,7 @@ func TestWithSyntheticRoot_RootNamesAnAuthority(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_BackslashKeyIsRefusedOnEveryHost pins one reading of a
-// key on every host. Windows read a\b.yammm as a/b.yammm and every other host
-// as one file name, so one store named different sources on each.
+// Windows would read a\b.yammm as a/b.yammm and every other host as one file name.
 func TestWithSyntheticRoot_BackslashKeyIsRefusedOnEveryHost(t *testing.T) {
 	t.Parallel()
 
@@ -396,9 +364,7 @@ func TestWithSyntheticRoot_BackslashKeyIsRefusedOnEveryHost(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_InvalidRoot covers the two shapes
-// location.NewSourceID refuses. An absolute-looking root would
-// collide with file-backed identities and break wire dedup silently.
+// An absolute-looking root would collide with file-backed identities.
 func TestWithSyntheticRoot_InvalidRoot(t *testing.T) {
 	t.Parallel()
 
@@ -412,10 +378,6 @@ func TestWithSyntheticRoot_InvalidRoot(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_IsHermeticByItself pins that a root makes the load
-// sources-only, with WithSourcesOnly(true) and without it: the load succeeds,
-// and an import the given sources do not hold fails as not among them, though
-// the working directory holds a file under that key.
 func TestWithSyntheticRoot_IsHermeticByItself(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o750); err != nil {
@@ -448,9 +410,7 @@ func TestWithSyntheticRoot_IsHermeticByItself(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_EmptyRootIsNotSilentlyIgnored pins that passing an empty
-// root is an error rather than a no-op, which is what separates "the option was
-// not given" from "the option was given a bad value".
+// "The option was not given" and "the option was given a bad value" must stay apart.
 func TestWithSyntheticRoot_EmptyRootIsNotSilentlyIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -461,11 +421,8 @@ func TestWithSyntheticRoot_EmptyRootIsNotSilentlyIgnored(t *testing.T) {
 	}
 }
 
-// TestSyntheticImportKey_IsTheLoadersLookup holds SyntheticImportKey to the
-// loader it states: for each import, a load under a synthetic root registers
-// the imported source under exactly the key the function returns, and where the
-// function refuses, the load refuses too. The importer key is read as the
-// loader reads it.
+// A load registers the imported source under exactly the key the function returns, and where the function
+// refuses, the load refuses too.
 func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 	t.Parallel()
 
@@ -531,11 +488,7 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_AnImportAboveTheRootEscapes pins the synthetic root's
-// boundary: an import whose key is absolute or climbs above the root, once
-// cleaned and in NFC as the key rule reads it, is
-// E_PATH_ESCAPE at its declaration, whatever the sources hold at that key, from
-// an importer under the root and from one above it.
+// The key is judged once cleaned and in NFC, whatever the sources hold at it.
 func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 	t.Parallel()
 	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
@@ -567,9 +520,7 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText holds an import
-// spelling a drive to the import-path rule: a colon is refused in an import
-// path on every host, so the path is E_IMPORT_RESOLVE on its text before any
+// A colon is refused in an import path on every host, so the path is E_IMPORT_RESOLVE on its text before any
 // root judges where it leads.
 func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
 	t.Parallel()
@@ -595,9 +546,7 @@ func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
 	}
 }
 
-// TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot holds the
-// root's boundary to whole elements: "..x" is a name, not a climb, so an
-// import of a source under it loads.
+// "..x" is a name, not a climb.
 func TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot(t *testing.T) {
 	t.Parallel()
 	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")

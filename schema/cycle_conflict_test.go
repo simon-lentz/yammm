@@ -8,12 +8,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_AConflictACycleHoldsApartIsTheCycles holds a pair of definitions
-// that two members of an inheritance cycle hold apart to the cycle's one issue:
-// removing either extends reference inside the cycle moves the conflict to a
-// member, so a type below the cycle draws none, whatever else it reaches. A
-// definition from outside the cycle meets the cycle's at the type below
-// whatever the edit, so that conflict is reported there.
+// Removing either extends reference inside the cycle moves the conflict to a member, so a type below the
+// cycle draws none. A definition from outside the cycle meets the cycle's below it whatever the edit, so that
+// conflict is reported there.
 func TestLoad_AConflictACycleHoldsApartIsTheCycles(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -45,8 +42,8 @@ type B extends A { }
 abstract type X { x Integer }
 type C extends A, X { }
 `, map[diag.Code]int{diag.E_INHERIT_CYCLE: 1, diag.E_PROPERTY_CONFLICT: 1}},
-		// Removing A's reference to B makes B meet both, which C does not
-		// reach; removing B's makes A meet both, so the cycle decides C's pair.
+		// Removing A's reference to B makes B meet both, which C does not reach. Removing B's makes A meet
+		// both, so the cycle decides C's pair.
 		{"properties the type below also reaches outside the cycle", `schema "s"
 abstract type D { x Integer }
 abstract type E { x String }

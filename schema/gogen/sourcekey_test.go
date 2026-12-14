@@ -9,14 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestSourceKey_SyntheticRoot pins the key derivation for a schema loaded
-// under a synthetic root, which [schema.Schema.ModuleRoot] now reports.
-//
-// A synthetic root is not a filesystem path, so filepath.Rel is the wrong
-// instrument: it works on these inputs only because filepath.Clean collapses
-// the scheme's double slash identically on both arguments, which is an
-// accident of Clean rather than a rule. The explicit branch makes the
-// derivation a rule, and these cases are what it must hold for.
+// A synthetic root is not a filesystem path. filepath.Rel would work on these inputs only because
+// filepath.Clean collapses the scheme's double slash in both arguments.
 func TestSourceKey_SyntheticRoot(t *testing.T) {
 	t.Parallel()
 
@@ -41,9 +35,6 @@ func TestSourceKey_SyntheticRoot(t *testing.T) {
 	}
 }
 
-// TestKeyRoot_NoRelativeFormIsAnError pins that a key is never a
-// generation-machine path: where a source has no form relative to the root,
-// key refuses rather than writing its identity.
 func TestKeyRoot_NoRelativeFormIsAnError(t *testing.T) {
 	t.Parallel()
 

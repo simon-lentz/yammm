@@ -5,15 +5,10 @@ import (
 	"unicode"
 )
 
-// ToUpperCamelInitialisms tokenizes s on runes and returns an UpperCamelCase
-// identifier: segments split on separators, digit/letter transitions and case
-// breaks, acronym runs stay grouped, and adjacent numeric segments are separated
-// by a single underscore. A name segment whose lower-case form is a key in
-// initialisms is upper-cased wholesale, so with {"id": true, "url": true},
-// "user_id" -> "UserID" and "base_url" -> "BaseURL".
-//
-// The caller owns the initialism set; this package holds no vocabulary of its
-// own, so domain-specific acronyms stay with the consumer.
+// ToUpperCamelInitialisms returns s as an UpperCamelCase identifier. It splits s at separators, digit and
+// letter transitions and case breaks, keeps an acronym run whole, and puts an underscore between adjacent
+// numeric segments and before a leading digit. A segment whose lower-case form is a key in initialisms is
+// upper-cased whole: with {"id": true}, "user_id" gives "UserID".
 func ToUpperCamelInitialisms(s string, initialisms map[string]bool) string {
 	tokens := splitIdentifier(s)
 	for i := range tokens {
@@ -25,10 +20,8 @@ func ToUpperCamelInitialisms(s string, initialisms map[string]bool) string {
 	return joinCamelTokens(tokens)
 }
 
-// IsInitialism reports whether s is one or more letters, the only runes a word
-// ToUpperCamelInitialisms matches against its initialism set can hold. A word
-// never holds a digit or a separator, because the tokenizer ends a word at
-// each.
+// IsInitialism reports whether s is one or more letters, the only runes a segment that
+// [ToUpperCamelInitialisms] looks up can hold.
 func IsInitialism(s string) bool {
 	if s == "" {
 		return false
@@ -111,11 +104,7 @@ func boundary(prev, current, next runeClass) bool {
 	}
 }
 
-// classifyRune determines the character class of a rune for identifier splitting.
-// Unicode title case letters (e.g., ǅ, ǲ) fall through to the IsLetter check
-// and are classified as lower case. This is intentional: title case is rare in
-// identifiers, and treating it as lower case produces reasonable behavior for
-// the tokenization algorithm.
+// A letter in title case, or with no case, is classed as lower.
 func classifyRune(r rune) runeClass {
 	switch {
 	case unicode.IsDigit(r):
@@ -125,7 +114,6 @@ func classifyRune(r rune) runeClass {
 	case unicode.IsLower(r):
 		return classLower
 	case unicode.IsLetter(r):
-		// Title case and other Unicode letter categories treated as lower
 		return classLower
 	default:
 		return classOther
@@ -166,7 +154,6 @@ func joinCamelTokens(tokens []token) string {
 		b.WriteString(upperToken(tok))
 	}
 	result := b.String()
-	// Prefix with underscore if result starts with a digit to ensure valid Go identifier
 	if len(result) > 0 && unicode.IsDigit(rune(result[0])) {
 		return "_" + result
 	}

@@ -20,21 +20,16 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The directory components an operator path is generated from: a plain
-// directory, a relative and an absolute symbolic link to a directory in
-// another branch, "..", ".", a name nothing answers to, and a regular file.
+// In order: a directory, a relative and an absolute link to a directory in another branch, "..", ".", a name
+// nothing answers to, and a regular file.
 var hostPathComponents = []string{"d", "lr", "la", "..", ".", "m", "f"}
 
-// The file names a written path ends in: absent, a regular file, a relative
-// link to a sibling, a relative link whose target climbs out of a linked
+// In order: absent, a regular file, a relative link to a sibling, a relative link that climbs out of a linked
 // directory ("lr/../e.json"), and an absolute link into the other branch.
 var hostPathFiles = []string{"n.json", "e.json", "r.json", "u.json", "a.json"}
 
-// hostPathFixture builds, in a fresh directory, a chain of "d" six deep with
-// the start three down, so three ".." stay inside, and a second branch b1/b2/far
-// with a "d" chain of its own that the links reach. Each directory of both
-// chains, and b1 and b2, holds "f", "e.json" and every link; "m" and "n.json"
-// exist nowhere. It returns the root and the start.
+// hostPathFixture returns a root and a start three down a chain of "d" six deep, so three climbs stay inside.
+// The links reach a second branch, b1/b2/far, and "m" and "n.json" exist nowhere.
 func hostPathFixture(t *testing.T) (root, start string) {
 	t.Helper()
 	root = t.TempDir()
@@ -80,15 +75,12 @@ func hostPathFixture(t *testing.T) (root, start string) {
 	return root, root + sep + "d" + sep + "d" + sep + "d"
 }
 
-// hostPathEntry is one entry of a fixture: its kind, and a regular file's
-// content or a link's target.
+// hostPathEntry is one entry of a fixture: its kind, and a regular file's content or a link's target.
 type hostPathEntry struct {
 	kind fs.FileMode
 	body string
 }
 
-// hostPathTree lists every entry under root, relative to it, without
-// following links.
 func hostPathTree(t *testing.T, root string) map[string]hostPathEntry {
 	t.Helper()
 	tree := make(map[string]hostPathEntry)
@@ -109,7 +101,6 @@ func hostPathTree(t *testing.T, root string) map[string]hostPathEntry {
 	return tree
 }
 
-// readHostPathEntry reads the entry at p, whose type is kind.
 func readHostPathEntry(p string, kind fs.FileMode) (hostPathEntry, error) {
 	e := hostPathEntry{kind: kind}
 	var err error
@@ -124,10 +115,9 @@ func readHostPathEntry(p string, kind fs.FileMode) (hostPathEntry, error) {
 	return e, err
 }
 
-// hostPathSite is one fixture a test or subtest builds once: its root, the
-// prefix a generated spelling is appended to, the root as the resolver spells
-// it, and the tree as built. Each case is measured against the pristine tree
-// and then restored to it, so a fixture serves every case of its test.
+// hostPathSite is one fixture that serves every case of a test: each case is measured against the pristine
+// tree and then restored to it. prefix is what a generated spelling is appended to, and disk is the root as
+// the resolver spells it.
 type hostPathSite struct {
 	root, prefix, disk string
 	pristine           map[string]hostPathEntry
@@ -140,9 +130,8 @@ func newHostPathSite(t *testing.T, place hostPathPlace) *hostPathSite {
 	return &hostPathSite{root: root, prefix: prefix, disk: diskRoot(t, root), pristine: hostPathTree(t, root)}
 }
 
-// changes lists the entries that differ from the pristine tree. It refuses a
-// site measured and not restored since: one step's leftover can be exactly
-// what the next step should write, and would hide a writer that wrote nothing.
+// changes lists the entries that differ from the pristine tree. It refuses a site measured and not restored,
+// since a leftover could hide a writer that wrote nothing.
 func (s *hostPathSite) changes(t *testing.T) []string {
 	t.Helper()
 	if err := s.claim(); err != nil {
@@ -151,8 +140,7 @@ func (s *hostPathSite) changes(t *testing.T) []string {
 	return hostPathChanges(s.pristine, hostPathTree(t, s.root))
 }
 
-// claim marks the site measured, and refuses one measured since its last
-// restore.
+// claim marks the site measured, and refuses one not restored since its last measure.
 func (s *hostPathSite) claim() error {
 	if s.measured {
 		return errors.New("the site was measured and not restored")
@@ -161,9 +149,8 @@ func (s *hostPathSite) claim() error {
 	return nil
 }
 
-// restore undoes changed, as changes listed it: every listed path is removed,
-// deepest first, and each the pristine tree holds is made again, shallowest
-// first, with the mode the fixture gave it.
+// restore removes every path changed lists, deepest first, and makes again each the pristine tree holds,
+// shallowest first.
 func (s *hostPathSite) restore(t *testing.T, changed []string) {
 	t.Helper()
 	s.measured = false
@@ -199,13 +186,6 @@ func (s *hostPathSite) restore(t *testing.T, changed []string) {
 	}
 }
 
-// restore returns a site to its pristine tree after every kind of change: a
-// file replaced by a rename (with another mode wherever the umask leaves a
-// group or other read bit), a file added, directories added with a file in
-// them, a file removed, a link replaced by a file, a link pointed elsewhere,
-// and a fixture directory removed with everything in it. The restored file's
-// and directory's modes are held to ones the fixture made that no step
-// touched.
 func TestHostPathSite_RestoresEveryKindOfChange(t *testing.T) {
 	t.Parallel()
 	if runtimeCannotLink(t) {
@@ -257,8 +237,7 @@ func TestHostPathSite_RestoresEveryKindOfChange(t *testing.T) {
 	}
 }
 
-// A site measured and not restored is refused, so no step's leftover reaches
-// the next step's comparison; each check helper leaves its site as it found it.
+// A step's leftover must not reach the next step's comparison.
 func TestHostPathSite_EveryStepRestoresItsSite(t *testing.T) {
 	t.Parallel()
 	var bare hostPathSite
@@ -288,7 +267,6 @@ func TestHostPathSite_EveryStepRestoresItsSite(t *testing.T) {
 	site.restore(t, nil)
 }
 
-// hostPathChanges lists the entries that differ between before and after.
 func hostPathChanges(before, after map[string]hostPathEntry) []string {
 	var changed []string
 	for p, e := range after {
@@ -305,9 +283,8 @@ func hostPathChanges(before, after map[string]hostPathEntry) []string {
 	return changed
 }
 
-// hostPathSpellings returns every spelling of one to depth components from
-// components, with prefix first, each joined by concatenation: filepath.Join
-// would clean the ".." away before the code under test saw it.
+// hostPathSpellings returns every spelling of one to depth components, with prefix first. Each is
+// concatenated, since filepath.Join would clean it.
 func hostPathSpellings(prefix string, depth int) []string {
 	sep := string(filepath.Separator)
 	out := []string{prefix}
@@ -325,8 +302,7 @@ func hostPathSpellings(prefix string, depth int) []string {
 	return out
 }
 
-// diskRoot returns root as the resolver spells it, so a resolved path can be
-// made relative to it.
+// diskRoot returns root as the resolver spells it.
 func diskRoot(t *testing.T, root string) string {
 	t.Helper()
 	r, err := hostpath.Resolve(root)
@@ -336,8 +312,7 @@ func diskRoot(t *testing.T, root string) string {
 	return r
 }
 
-// hostPathFailures collects a generated test's failures and reports the
-// first ten.
+// hostPathFailures collects a generated test's failures and reports the first ten.
 type hostPathFailures struct {
 	cases int
 	list  []string
@@ -359,11 +334,9 @@ func (f *hostPathFailures) report(t *testing.T) {
 	}
 }
 
-// checkWriteLandsWhereTheLoaderReads writes to typed on site with write and
-// holds the outcome to hostpath.Resolve, the loader's own resolver: the
-// write succeeds exactly when the file the resolver names sits in a directory
-// that exists, and then that file, and nothing else in the tree, changes. The
-// site is restored before it returns.
+// checkWriteLandsWhereTheLoaderReads holds a write to typed to [hostpath.Resolve]: it succeeds exactly when
+// the file the resolver names sits in a directory that exists, and it changes that file alone. It restores
+// the site.
 func checkWriteLandsWhereTheLoaderReads(t *testing.T, f *hostPathFailures, write func(string, []byte) error, site *hostPathSite, typed, shown string) {
 	t.Helper()
 	f.cases++
@@ -403,10 +376,7 @@ func checkWriteLandsWhereTheLoaderReads(t *testing.T, f *hostPathFailures, write
 	}
 }
 
-// Every file WriteFile writes is the one the loader reads for the same
-// spelling, a ".." evaluated on the text first, whatever the directories on
-// the way are: plain, a link, missing or a file. Every spelling of up to two
-// components is tried before each file name, 285 in all.
+// Every spelling of up to two components is tried before each file name, 285 in all.
 func TestWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
 	t.Parallel()
 	if runtimeCannotLink(t) {
@@ -426,10 +396,7 @@ func TestWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
 	}
 }
 
-// snapshot.WriteFile, the library's atomic write, lands on the file the loader
-// reads for an absolute spelling, as WriteFile does: one rule for a ".." and a
-// link in the module. Every spelling of up to two components is tried before
-// each file name, 285 in all.
+// Every absolute spelling of up to two components is tried before each file name, 285 in all.
 func TestSnapshotWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
 	t.Parallel()
 	if runtimeCannotLink(t) {
@@ -449,19 +416,16 @@ func TestSnapshotWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
 	}
 }
 
-// hostPathPlace builds a fixture and returns its root and the prefix a
-// generated spelling is appended to: the start, or a relative spelling of it.
+// hostPathPlace builds a fixture and returns its root and the prefix a generated spelling is appended to.
 type hostPathPlace func(t *testing.T) (root, prefix string)
 
-// absoluteStart spells every path from the fixture's start, absolutely.
 func absoluteStart(t *testing.T) (string, string) {
 	t.Helper()
 	return hostPathFixture(t)
 }
 
-// logicalStart enters the fixture's start through a symbolic link two levels
-// below the root in the other branch, and spells every path relative to it.
-// Two ".." climb to the root from the link and to root/d from the start.
+// logicalStart enters the fixture's start through a link two levels below the root in the other branch, and
+// spells every path relative to it. Two climbs reach the root from the link, and root/d from the start.
 func logicalStart(t *testing.T) (string, string) {
 	t.Helper()
 	root, start := hostPathFixture(t)
@@ -474,11 +438,8 @@ func logicalStart(t *testing.T) (string, string) {
 	return root, "."
 }
 
-// Relative spellings, from a working directory entered through a symbolic
-// link, land where the loader reads them too: a ".." that climbs out of the
-// working directory climbs from its logical spelling, as filepath.Abs and the
-// loader do, and not from the directory the link reached. Spellings of up to
-// two components are tried before each file name, 285 in all.
+// A ".." that climbs out of the working directory climbs from its logical spelling, as [filepath.Abs] does,
+// and not from the directory the link reached.
 func TestWriteFile_RelativeSpellingsLandWhereTheLoaderReads(t *testing.T) {
 	if runtimeCannotLink(t) {
 		t.Skip("symlinks unavailable")
@@ -494,18 +455,16 @@ func TestWriteFile_RelativeSpellingsLandWhereTheLoaderReads(t *testing.T) {
 	f.report(t)
 }
 
-// runtimeCannotLink reports whether this host refuses to create a symlink, as
-// Windows does without developer mode.
+// runtimeCannotLink reports whether this host refuses to create a symlink, as Windows does without developer
+// mode.
 func runtimeCannotLink(t *testing.T) bool {
 	t.Helper()
 	probe := filepath.Join(t.TempDir(), "probe")
 	return os.Symlink(".", probe) != nil
 }
 
-// TestWriteFile_StagesBesideTheFileALinkReaches writes through a link whose target
-// climbs out of a linked directory and requires the file the kernel reaches to
-// be written and staged beside, not in the directory the target's text names,
-// which is sealed here so a write staged there fails.
+// The link's target climbs out of a linked directory. The directory its text names is sealed, so a write
+// staged there fails.
 func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -540,11 +499,8 @@ func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
 	assertNoDebris(t, filepath.Join(dir, "real", "deep"), reached, "x")
 }
 
-// A link whose target climbs out of a linked directory into /dev/ reaches
-// /dev/fd/N, which is written through by its name: /dev/fd/N stats as the regular
-// file its descriptor holds, and a rename over it would leave the descriptor
-// writing to a file no path reaches. The target's ".." is taken as the kernel
-// takes it, from /usr to /, where its text would name dir/dev/fd/N.
+// /dev/fd/N stats as the regular file its descriptor holds, and a rename over it would leave the descriptor
+// writing to a file no path reaches. The kernel climbs the target from /usr to the root.
 func TestWriteFile_ALinkIntoDevThroughALinkedDotDotIsWrittenThrough(t *testing.T) {
 	t.Parallel()
 	if resolved, err := filepath.EvalSymlinks("/usr"); err != nil || resolved != "/usr" {
@@ -569,8 +525,6 @@ func TestWriteFile_ALinkIntoDevThroughALinkedDotDotIsWrittenThrough(t *testing.T
 	}
 }
 
-// ReadFile and Open name the path as the operator spelled it, not the path the
-// rule evaluated.
 func TestReadFile_NamesThePathAsSpelled(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -592,9 +546,7 @@ func TestReadFile_NamesThePathAsSpelled(t *testing.T) {
 	}
 }
 
-// TestReadFile_QuotesAnOperandThatIsNotUTF8 holds an error to a name a JSON
-// wire keeps: an operand that is not valid UTF-8 is quoted, as SourceOf names
-// it, never written with a byte encoding/json turns into U+FFFD.
+// encoding/json turns an invalid byte into U+FFFD.
 func TestReadFile_QuotesAnOperandThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -605,8 +557,6 @@ func TestReadFile_QuotesAnOperandThatIsNotUTF8(t *testing.T) {
 	}
 }
 
-// TestReadFile_AllocatesTheFileOnce holds a read to one buffer of the file's
-// size, as os.ReadFile allocates, however large the file.
 func TestReadFile_AllocatesTheFileOnce(t *testing.T) {
 	raceskip.Skip(t)
 	for _, size := range []int{1 << 20, 4 << 20} {

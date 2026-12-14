@@ -30,9 +30,6 @@ func headerSpan(t *testing.T, data []byte) (before, after []byte) {
 	return data[:end-int64(len(header))], data[end:]
 }
 
-// UpdateMetadata updates every document the readers accept, whatever
-// whitespace stands around the header: the bytes before and after the header
-// value are kept as they were, and the header is written again.
 func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -83,11 +80,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 	}
 }
 
-// UpdateMetadata reads the document whole and through no capped reader, so a
-// header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and
-// keeps its created_at.
-// The update writes the header in the indent Marshal wrote, whatever stands
-// before the opening brace and whatever whitespace the indent holds: an
+// A header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and keeps its created_at. An
 // indent may hold a line feed of its own.
 func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 	t.Parallel()
@@ -126,7 +119,7 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 
 func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
 	t.Parallel()
-	// The 16 MiB header is scanned on one goroutine, and the detector multiplies each byte.
+	// The race detector multiplies the cost of scanning the 16 MiB header.
 	raceskip.Skip(t)
 	ctx := t.Context()
 	stamped := time.Date(2026, 8, 17, 14, 0, 0, 123456789, time.FixedZone("", 2*60*60))

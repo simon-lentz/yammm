@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A property is read by its declared name alone: a bare name, a member and a
-// $ variable spelled in another case read no member, so load refuses each.
 func TestStaticInvariant_APropertyInAnotherCaseIsNoMember(t *testing.T) {
 	t.Parallel()
 

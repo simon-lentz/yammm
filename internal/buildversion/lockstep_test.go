@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// versionSites are the in-tree files the release policy holds at one version.
-// The tag and the two binaries carry it too, but only these are checkable
-// without a build: a Go test cannot see the tag it will be built from.
+// versionSites are the in-tree files the release policy holds at one version. The release workflow holds the
+// tag.
 var versionSites = []struct {
 	path string
 	keys [][]string // JSON paths to every version field in that file
@@ -23,19 +22,12 @@ var versionSites = []struct {
 		keys: [][]string{{"version"}},
 	},
 	{
-		// npm writes the version twice; a bump that misses the nested copy
-		// leaves the published VSIX describing the wrong release.
+		// npm writes the version twice.
 		path: filepath.Join("editors", "vscode", "package-lock.json"),
 		keys: [][]string{{"version"}, {"packages", "", "version"}},
 	},
 }
 
-// Every in-tree version site agrees. The lockstep policy requires one version
-// across the tag, both binaries, the Claude plugin and the VS Code extension,
-// and until this test nothing enforced any of it — package-lock.json sat at
-// 0.10.0 through two releases because no gate compared it to anything. The
-// release workflow's version job holds package.json to the tag, so a tag that
-// bumped none of them ships nothing.
 func TestVersionLockstep_EveryInTreeSiteAgrees(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
@@ -102,7 +94,6 @@ func (e *lookupError) Error() string {
 	return "version lookup " + filepath.Join(e.key...) + ": " + e.reason
 }
 
-// repoRoot walks up from the test's working directory to the module root.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()

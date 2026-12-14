@@ -11,9 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A time.Time and the text it renders as are one value: the validator stores
-// both as one text, at a key too, so a graph holds one instance for the two.
-// RFC 3339 writes an offset under a minute as +00:00, which is stored as Z.
+// The text is one at a key too, so a graph holds one instance for the two. RFC 3339 writes an offset under a
+// minute as +00:00, which is stored as Z.
 func TestValidateOne_ATimeAndItsTextReachOneKey(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"t\"\n\ntype T {\n\tat Timestamp primary\n\tseen Timestamp\n}\n", "t.yammm")
@@ -39,9 +38,7 @@ func TestValidateOne_ATimeAndItsTextReachOneKey(t *testing.T) {
 	}
 }
 
-// The validator stores a Timestamp only as text time.Time's own encoder
-// writes. It refuses a UTC offset hour of 24 in each form and at each
-// position, and a time.Time exchanges through JSON what it stores.
+// time.Time's own encoder cannot write that offset, so the stored text would not decode.
 func TestValidateOne_AnOffsetHourOfTwentyFourIsRefused(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"t\"\n\ntype T {\n\tid String primary\n\tseen Timestamp\n\tall List<Timestamp>\n}\n\ntype K {\n\tat Timestamp primary\n}\n", "t.yammm")
@@ -80,8 +77,7 @@ func TestValidateOne_AnOffsetHourOfTwentyFourIsRefused(t *testing.T) {
 		}
 	}
 
-	// The controls: the widest offset either side, which is stored and which
-	// a time.Time decodes and encodes as written.
+	// The widest offset either side is stored as written.
 	for given, stored := range map[any]string{
 		"2024-01-02T03:04:05+23:59": "2024-01-02T03:04:05+23:59",
 		"2024-01-02T03:04:05-23:59": "2024-01-02T03:04:05-23:59",

@@ -13,9 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A relation's target position is after its name, with or without a
-// multiplicity, and DetectContext names the arrow's kind and the declaring
-// type.
 func TestDetectContext_ATargetAfterTheNameWithOrWithoutMultiplicity(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -50,10 +47,8 @@ func TestDetectContext_ATargetAfterTheNameWithOrWithoutMultiplicity(t *testing.T
 	}
 }
 
-// Completion offers in each type position only what the load accepts there:
-// an extends clause the kinds the declaring type may extend, without the type
-// itself or a type below it; an association a concrete target; a composition
-// a part target; and an association in a part type nothing.
+// An extends clause offers neither the type itself nor a type below it. An association in a part type offers
+// nothing.
 func TestComplete_OffersOnlyWhatTheLoadAccepts(t *testing.T) {
 	t.Parallel()
 	const base = "schema \"s\"\n\n" +
@@ -109,9 +104,7 @@ func TestComplete_OffersOnlyWhatTheLoadAccepts(t *testing.T) {
 
 func everyType(schema.Type) bool { return true }
 
-// An imported type is offered by the kind rules as a local one is: an
-// association's target is concrete, and a supertype of a concrete type is no
-// part type.
+// An association's target is concrete, and a supertype of a concrete type is no part type.
 func TestComplete_AnImportedTypeIsOfferedByTheKindRules(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -10,8 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
 )
 
-// textToDoc creates a minimal docstate.Snapshot for testing DetectContext.
-// LineState is nil so tests exercise the fallback path (isInsideTypeBodyDirect).
+// textToDoc leaves LineState nil, so a test takes the fallback, isInsideTypeBodyDirect.
 func textToDoc(text string) *docstate.Snapshot {
 	return &docstate.Snapshot{Text: text}
 }
@@ -170,7 +169,7 @@ func TestIsInsideTypeBody(t *testing.T) {
 		name      string
 		text      string
 		line      int
-		cursorCol int // byte offset within line (-1 means end of line)
+		cursorCol int // byte offset within line, -1 for its end
 		expected  bool
 	}{
 		{"outside type", "schema \"test\"\n\ntype Person {\n}\n", 1, -1, false},
@@ -199,7 +198,6 @@ func TestIsInsideTypeBody(t *testing.T) {
 }
 
 func TestIsInsideTypeBodyDirect_CommentSequencesInStrings(t *testing.T) {
-	// Tests that // and /* */ inside string literals don't affect brace counting.
 	t.Parallel()
 
 	tests := []struct {
@@ -227,7 +225,6 @@ func TestIsInsideTypeBodyDirect_CommentSequencesInStrings(t *testing.T) {
 }
 
 func TestIsInsideTypeBody_CachedLineState(t *testing.T) {
-	// Tests IsInsideTypeBody with a pre-computed lineState cache.
 	t.Parallel()
 
 	text := "type A {\n    name String\n}"
@@ -250,10 +247,10 @@ func TestIsInsideTypeBody_CachedLineState(t *testing.T) {
 		cursorCol int // -1 means end of line
 		expected  bool
 	}{
-		{0, -1, true},  // "type A {" - end of line after opening brace
-		{1, -1, true},  // "    name String" - inside body
-		{2, -1, false}, // "}" - after closing brace
-		{2, 0, true},   // "}" - cursor before closing brace
+		{0, -1, true},  // after the opening brace
+		{1, -1, true},  // inside the body
+		{2, -1, false}, // after the closing brace
+		{2, 0, true},   // before the closing brace
 	}
 
 	for _, tt := range tests {
@@ -276,7 +273,7 @@ func TestIsInsideTypeBody_StaleCacheUsesDirectComputation(t *testing.T) {
 		Version: 2,
 		Text:    text,
 		LineState: &docstate.LineState{
-			Version:    1, // Stale cache version
+			Version:    1, // stale
 			BraceDepth: []int{1, 1, 0},
 		},
 	}

@@ -11,10 +11,8 @@ import (
 
 const markedSource = "\uFEFFschema \"demo\"\n\ntype T {\n\tid String primary\n}\n"
 
-// TestParse_SkipsOneLeadingByteOrderMark pins that a source starting with
-// U+FEFF parses as the same text without it, with every span a byte offset
-// into the marked source: line 1 shifts by the mark's three bytes and one
-// column, and every later line by three bytes alone.
+// Every span is a byte offset into the marked source: line 1 shifts by the mark's three bytes and one column,
+// and every later line by three bytes alone.
 func TestParse_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
 	src := sourcetest.ID("demo.yammm")
@@ -35,9 +33,6 @@ func TestParse_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	}
 }
 
-// TestParse_RefusesAByteOrderMarkPastTheStart pins that only the first byte
-// order mark is skipped: a second one, or one after the header, is a syntax
-// error at the mark.
 func TestParse_RefusesAByteOrderMarkPastTheStart(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -61,8 +56,7 @@ func TestParse_RefusesAByteOrderMarkPastTheStart(t *testing.T) {
 	}
 }
 
-// TestLex_SkipsOneLeadingByteOrderMark pins the token stream's side: the mark
-// is no token, and the first token's offsets count the mark's bytes.
+// The first token's offsets count the mark's bytes.
 func TestLex_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
 	got := Lex("\uFEFFa b")

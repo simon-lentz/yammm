@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// mustSourceID is [NewSourceID] for a test's own fixed name.
 func mustSourceID(name string) SourceID {
 	id, err := NewSourceID(name)
 	if err != nil {
@@ -16,8 +15,6 @@ func mustSourceID(name string) SourceID {
 	return id
 }
 
-// TestNewSourceID holds the synthetic door to the identities it admits and the
-// names it refuses: one that could not be told apart from another identity.
 func TestNewSourceID(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
@@ -62,7 +59,6 @@ func TestNewSourceID(t *testing.T) {
 }
 
 func TestSourceIDFromPath(t *testing.T) {
-	// Should create a file-backed SourceID
 	sid, err := SourceIDFromPath(".")
 	if err != nil {
 		t.Fatalf("SourceIDFromPath(\".\") failed: %v", err)
@@ -76,16 +72,12 @@ func TestSourceIDFromPath(t *testing.T) {
 		t.Error("result should not be zero")
 	}
 
-	// String should return an absolute path
 	s := sid.String()
 	if !strings.HasPrefix(s, "/") && !strings.Contains(s, ":/") {
 		t.Errorf("String() = %q; want absolute path", s)
 	}
 }
 
-// TestSourceIDFromAbsolutePath holds the constructor to the host's path rules:
-// a path the host calls absolute is cleaned, normalized to NFC and written with
-// forward slashes, and any other path is refused with ErrNotAbsolute.
 func TestSourceIDFromAbsolutePath(t *testing.T) {
 	type row struct {
 		name    string
@@ -145,7 +137,6 @@ func TestSourceIDFromAbsolutePath(t *testing.T) {
 }
 
 func TestSourceIDFromAbsolutePath_CleaningEquivalence(t *testing.T) {
-	// Paths with . and .. should produce equal SourceIDs to cleaned paths
 	root := "/"
 	if runtime.GOOS == "windows" {
 		root = "C:/"
@@ -178,8 +169,7 @@ func TestSourceIDFromAbsolutePath_CleaningEquivalence(t *testing.T) {
 	}
 }
 
-// TestSourceIDFromAbsolutePath_LeadingDoubleSlash pins the Unix reading of a
-// leading "//": the kernel resolves it as the root, so it names the same file.
+// A Unix kernel resolves a leading "//" as the root.
 func TestSourceIDFromAbsolutePath_LeadingDoubleSlash(t *testing.T) {
 	skipOnWindows(t, "a leading // names a network share on Windows")
 
@@ -222,7 +212,6 @@ func TestSourceID_String(t *testing.T) {
 	}
 
 	fileSID, _ := SourceIDFromPath(".")
-	// Should be an absolute path
 	s := fileSID.String()
 	if !strings.HasPrefix(s, "/") && !strings.Contains(s, ":/") {
 		t.Errorf("file-backed String() = %q; want absolute path", s)
@@ -230,7 +219,6 @@ func TestSourceID_String(t *testing.T) {
 }
 
 func TestSourceID_Equality(t *testing.T) {
-	// Synthetic SourceIDs
 	sid1 := mustSourceID("test://unit")
 	sid2 := mustSourceID("test://unit")
 	sid3 := mustSourceID("test://other")
@@ -242,7 +230,6 @@ func TestSourceID_Equality(t *testing.T) {
 		t.Error("different synthetic SourceIDs should not be equal")
 	}
 
-	// File-backed SourceIDs
 	if runtime.GOOS != "windows" {
 		path1, _ := SourceIDFromPath("/a/b/c")
 		path2, _ := SourceIDFromPath("/a/b/c")
@@ -258,7 +245,6 @@ func TestSourceID_Equality(t *testing.T) {
 }
 
 func TestSourceID_MapKey(t *testing.T) {
-	// SourceID should work as map key
 	sid1 := mustSourceID("test://unit")
 	sid2 := mustSourceID("test://unit")
 
@@ -271,8 +257,7 @@ func TestSourceID_MapKey(t *testing.T) {
 }
 
 func TestSourceID_CaseSensitivity(t *testing.T) {
-	// Case is read from the filesystem, so a spelling nothing on disk answers
-	// for keeps its typed case.
+	// A spelling nothing on disk answers for keeps its typed case.
 	if runtime.GOOS != "windows" {
 		upper, _ := SourceIDFromPath("/nonexistent-root-7f3a/Simon/schema.yammm")
 		lower, _ := SourceIDFromPath("/nonexistent-root-7f3a/simon/schema.yammm")

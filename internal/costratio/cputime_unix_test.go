@@ -11,10 +11,7 @@ import (
 
 var sink int
 
-// A spin that makes no system call is user time alone, so CPUTime must count user
-// time: over the spin the process's CPU time grows by a share of the wall time it
-// took. A loaded host can schedule the spin out, so the bound is low and it
-// judges the best share of five tries.
+// A loaded host can schedule the spin out, so the bound is low and it judges the best of five tries.
 func TestCPUTime_CountsUserTime(t *testing.T) {
 	best := 0.0
 	for range 5 {

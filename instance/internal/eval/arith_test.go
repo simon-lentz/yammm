@@ -9,8 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// Integer arithmetic is exact within int64: a result outside it is an
-// evaluation error, as division and modulo by zero are — never a wrap.
 func TestArithmetic_Int64OverflowIsAnError(t *testing.T) {
 	t.Parallel()
 	ev := eval.NewEvaluator()
@@ -40,7 +38,6 @@ func TestArithmetic_Int64OverflowIsAnError(t *testing.T) {
 			}
 		})
 	}
-	// The same operations inside the domain still answer.
 	for _, tc := range []struct {
 		name string
 		e    expr.Expression
@@ -62,8 +59,6 @@ func TestArithmetic_Int64OverflowIsAnError(t *testing.T) {
 	}
 }
 
-// `+` on a nil operand is an evaluation error, as `-`, `*` and `/` are; the
-// three arms SPEC defines still work.
 func TestAdd_NilOperandIsAnError(t *testing.T) {
 	t.Parallel()
 	ev := eval.NewEvaluator()

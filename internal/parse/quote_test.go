@@ -7,9 +7,8 @@ import (
 	"unicode/utf8"
 )
 
-// Quote's literal is text the source rules accept and every character of it
-// prints, unquote reads it back as the value for every rune, and the lexer reads
-// each escape case as one STRING.
+// Every character of the literal prints, unquote reads it back as the value, and the lexer reads it as one
+// STRING.
 func TestQuote_UnquoteReadsTheValueBack(t *testing.T) {
 	t.Parallel()
 	escapes := []string{"", "m", `say "hi"`, `a\b`, "a\nb", "a\r\nb", "nul\x00", "mark\uFEFF", "tab\t", "bs\b", "ff\f", "del\x7f", "nel\u0085", "ls\u2028", "nbsp\u00a0", "tag\U000E0001", "it's", "é😀"}

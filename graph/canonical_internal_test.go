@@ -14,8 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// canonicalizerSchema declares one type whose key canonicalizes and one whose
-// key does not, in a schema that declares a canonicalizing kind, so the
+// canonicalizerSchema declares one type whose key canonicalizes and one whose key does not, so the
 // canonicalizer is active for both.
 func canonicalizerSchema(t *testing.T) schema.Schema {
 	t.Helper()
@@ -35,22 +34,17 @@ type Stamped {
 	return s
 }
 
-// TestCanonicalizerKey_AllocatesNothingForAPlainKey pins the type doc's
-// promise for the key path: a type whose key has no canonical form costs one
-// map lookup per instance and allocates nothing.
 func TestCanonicalizerKey_AllocatesNothingForAPlainKey(t *testing.T) {
 	s := canonicalizerSchema(t)
 	plain, _ := s.Type("Plain")
 	c := newCanonicalizer(s)
 	k := immutable.WrapKey([]any{"x"})
-	c.key(plain.ID(), k) // populates the memo
+	c.key(plain.ID(), k)
 	if allocs := testing.AllocsPerRun(100, func() { c.key(plain.ID(), k) }); allocs != 0 {
 		t.Errorf("key allocates %v per call on a type whose key does not canonicalize; want 0", allocs)
 	}
 }
 
-// TestCanonicalizerKey_MemoisesPerType pins that the key path memoises the
-// canonicalizing key positions as typeProps and edgeProps memoise theirs.
 func TestCanonicalizerKey_MemoisesPerType(t *testing.T) {
 	s := canonicalizerSchema(t)
 	stamped, _ := s.Type("Stamped")
@@ -70,9 +64,7 @@ func TestCanonicalizerKey_MemoisesPerType(t *testing.T) {
 	}
 }
 
-// TestCanonicalizerAddress_PlainKeyAllocatesNothing pins that a received
-// address for a type whose key does not canonicalize is returned unparsed, so
-// [Snapshot.InstanceByKey] on a String key stays one map read.
+// A String key is returned unparsed, so [Snapshot.InstanceByKey] stays one map read.
 func TestCanonicalizerAddress_PlainKeyAllocatesNothing(t *testing.T) {
 	s := canonicalizerSchema(t)
 	plain, _ := s.Type("Plain")
@@ -89,9 +81,7 @@ func TestCanonicalizerAddress_PlainKeyAllocatesNothing(t *testing.T) {
 	}
 }
 
-// TestAdd_IndexKeyIsTheCanonicalKey pins the index's own keying, which a
-// lookup that canonicalizes its address cannot show: a Timestamp-keyed
-// instance entered by a raw spelling is indexed once, under the canonical text.
+// A lookup canonicalizes its address, so only the index shows how the key is stored.
 func TestAdd_IndexKeyIsTheCanonicalKey(t *testing.T) {
 	s := canonicalizerSchema(t)
 	stamped, _ := s.Type("Stamped")
@@ -109,17 +99,12 @@ func TestAdd_IndexKeyIsTheCanonicalKey(t *testing.T) {
 	}
 }
 
-// TestCompareDuplicates_LoadedRecordsOrderBySourceName pins the tie-break's
-// behaviour on the reload path: a loaded instance carries a provenance with a
-// source name and a zero span, so two otherwise identical records order by
-// source name and tie within one.
+// A loaded instance carries a source name and a zero span.
 func TestCompareDuplicates_LoadedRecordsOrderBySourceName(t *testing.T) {
 	id := instancetest.TypeID(t, "dup.yammm", "T")
 	key := immutable.WrapKey([]any{"k"})
 	conflict := newInstance("T", id, key, immutable.WrapProperties(nil), instance.Provenance{}, false)
-	// The shape the decoder produces, built here because graph cannot import
-	// snapshot. That a LOADED instance actually has this shape is pinned on the
-	// snapshot side, by TestLoad_ProvenanceSurvivesOnlyWhenTheDocumentHadOne.
+	// graph cannot import snapshot, so the decoder's shape is built here.
 	loaded := func(source string) Duplicate {
 		prov := instance.NewProvenance(source, path.Root, location.Span{})
 		inst := newInstance("T", id, key, immutable.WrapProperties(nil), prov, false)

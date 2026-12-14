@@ -9,8 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadMainAndLib loads main.yammm, which imports lib.yammm as lib, and returns
-// the schema and every issue the load drew.
+// loadMainAndLib loads main.yammm, which imports lib.yammm as lib, and returns the schema and every issue the
+// load drew.
 func loadMainAndLib(t *testing.T, main, lib string) (schema.Schema, diag.Result) {
 	t.Helper()
 	return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -24,9 +24,7 @@ import "./lib.yammm" as lib
 	})
 }
 
-// A type that inherits from a local type and an imported one of the same name
-// names each declaring type as the inheriting schema spells it, so the two read
-// as two types.
+// A local type and an imported one of the same name must read as two types.
 func TestInheritance_IssuesNameEachDeclaringTypeAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

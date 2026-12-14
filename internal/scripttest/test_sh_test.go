@@ -17,8 +17,7 @@ func ratioTests(body string) string {
 	return "package ratio\n\nimport (\n\t\"testing\"\n\n\t\"" + fixtureModule + "/internal/raceskip\"\n)\n\n" + body
 }
 
-// The run leaves out a package git ignores, whose test does not compile, and
-// names it once, though both package lists write the note.
+// The test of the package git ignores does not compile.
 func TestTestScript_NamesEveryPackageWithNoTestAndEverySkip(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -61,9 +60,7 @@ func TestTestScript_FailsWhenATestFails(t *testing.T) {
 	r.wantStderr(t, "test: FAILED\n")
 }
 
-// Every benchmark runs once, after the suite, and one that fails fails the run
-// with what it printed, though the suite's tests all pass: go test compiles a
-// benchmark and runs none.
+// go test compiles a benchmark and runs none.
 func TestTestScript_RunsEveryBenchmarkOnce(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -73,8 +70,7 @@ func TestTestScript_RunsEveryBenchmarkOnce(t *testing.T) {
 		stdout   string
 	}{
 		{"a benchmark that fails", "func BenchmarkFails(b *testing.B) { b.Fatal(\"the benchmark's setup is wrong\") }\n", 1, "bench_test.go:5: the benchmark's setup is wrong"},
-		// The benchmarks run without the race detector, so a file only that
-		// build reads holds none of them, and the one beside it passes.
+		// The benchmarks run without the race detector, so a file only that build reads holds none of them.
 		{"a benchmark that runs beside one only the race build reads", "func BenchmarkRaceOnly(b *testing.B) { b.Fatal(\"ran under the race detector\") }\n", 0, "test: 5 of 5 packages reported a result, and none failed\n"},
 	}
 	for _, row := range rows {
@@ -100,9 +96,7 @@ func TestTestScript_RunsEveryBenchmarkOnce(t *testing.T) {
 	}
 }
 
-// go test bounds no benchmark, so the run stops a benchmark's binary at
-// TEST_BENCH_LIMIT, with its stacks where the host can ask for them, and fails,
-// though the binary exits 0 when asked for its stacks.
+// go test bounds no benchmark, and a binary can exit 0 when asked for its stacks.
 func TestTestScript_StopsABenchmarkAtTheLimit(t *testing.T) {
 	t.Parallel()
 	rows := map[string]string{
@@ -127,8 +121,7 @@ func TestTestScript_StopsABenchmarkAtTheLimit(t *testing.T) {
 				return
 			}
 			r.wantCode(t, 1)
-			// SIGQUIT's stacks name a benchmark that hangs. One that catches the
-			// signal prints none, and on Windows the runner kills the binary.
+			// A benchmark that catches SIGQUIT prints no stacks, and on Windows the runner kills the binary.
 			if runtime.GOOS != "windows" && !strings.Contains(bench, "signal") {
 				r.wantStdout(t, "BenchmarkHangs")
 			}
@@ -138,9 +131,6 @@ func TestTestScript_StopsABenchmarkAtTheLimit(t *testing.T) {
 	}
 }
 
-// A TEST_BENCH_LIMIT that is not a whole number of seconds, minutes or hours
-// from one second up to 24 hours, with no leading zero, stops the run before
-// any test, named.
 func TestTestScript_RefusesABenchmarkLimitItCannotRead(t *testing.T) {
 	t.Parallel()
 	for _, limit := range []string{"abc", "0s", "05s", "1.5m", "2ms", "86401s", "25h", "9999999s"} {
@@ -160,10 +150,7 @@ func TestTestScript_RefusesABenchmarkLimitItCannotRead(t *testing.T) {
 	}
 }
 
-// go test splits -exec at white space, so a temporary directory whose path
-// holds a space, a quote, or both kinds of quote and no space still reaches the
-// runner whole, and one that holds a space and both kinds, which go test cannot
-// be given, stops the run before any test, named.
+// go test splits -exec at white space, and cannot be given a path that holds a space and both kinds of quote.
 func TestTestScript_RunsTheBenchmarksFromATemporaryDirectoryWithASpace(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -196,10 +183,6 @@ func TestTestScript_RunsTheBenchmarksFromATemporaryDirectoryWithASpace(t *testin
 	}
 }
 
-// The suite runs over the race build's package list, then without the race
-// detector over each package only the plain build reads: each runs once, none
-// is handed to a go test whose build leaves it out, and each list's note on
-// what its build leaves out prints once.
 func TestTestScript_RunsTheRaceBuildsPackagesAndThenThePlainBuildsOwn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -346,8 +329,8 @@ func TestTestScript_RunsARaceSkippedTestAgainWithoutRace(t *testing.T) {
 	}
 }
 
-// failingGoTest is a go that runs the real one and then exits 1 for a go test
-// whose arguments hold SHIM_FAILS, whatever the real run's status.
+// failingGoTest is a go that runs the real one and then exits 1 for a go test whose arguments hold
+// SHIM_FAILS.
 const failingGoTest = `#!/usr/bin/env bash
 "$SHIM_REAL" "$@"
 rc=$?
@@ -359,9 +342,7 @@ fi
 exit "$rc"
 `
 
-// Each pipeline is go test and the summary, and the script fails when either
-// program of either pipeline fails. Each row fails one program alone in a
-// suite whose every test passes.
+// Each row fails one program of one pipeline alone, in a suite whose every test passes.
 func TestTestScript_FailsWhenOneProgramOfAPipelineFailsAlone(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -403,9 +384,8 @@ func TestTestScript_FailsWhenOneProgramOfAPipelineFailsAlone(t *testing.T) {
 	}
 }
 
-// slowGoTest is a go that runs the real one and, in a go test -json run,
-// rewrites to 541.2 s the seconds of every package that passes, over 70% of a
-// ten-minute -timeout; a failed or skipped package keeps its own.
+// slowGoTest is a go that runs the real one and, under go test -json, rewrites the seconds of every package
+// that passes to 541.2, over 70% of a ten-minute -timeout.
 const slowGoTest = `#!/usr/bin/env bash
 if [ "$1" != test ]; then
 	exec "$SHIM_REAL" "$@"
@@ -414,9 +394,6 @@ fi
 exit "${PIPESTATUS[0]}"
 `
 
-// Each of the three runs hands its summary the ten-minute -timeout, and a
-// package over 70% of it is named; in a GitHub Actions run each is also a
-// warning annotation. The run still passes.
 func TestTestScript_NamesEachPackageNearItsTimeout(t *testing.T) {
 	t.Parallel()
 	real, err := exec.LookPath("go")
@@ -513,8 +490,7 @@ func TestTestScript_RunsEveryTestRatherThanReplayingACachedResult(t *testing.T) 
 	}
 }
 
-// The seconds are those of the run under -race: a race-skipped test's plain
-// rerun writes nothing over the file and prints no list of the slowest packages.
+// A race-skipped test's plain rerun writes nothing over the file.
 func TestTestScript_ReportsTheSecondsOfTheRunUnderRace(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -576,9 +552,7 @@ func TestFixtureEnv_DropsWhatTheEnclosingRunSetsForItself(t *testing.T) {
 	}
 }
 
-// A relative TMPDIR names the work directory from the repository root, and the
-// runner's path is made absolute, since go test starts it from each package's
-// directory.
+// go test starts the runner from each package's directory, so its path must be absolute.
 func TestTestScript_RunsTheBenchmarksUnderARelativeTMPDIR(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

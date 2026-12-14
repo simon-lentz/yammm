@@ -8,49 +8,38 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// File is one parsed schema source. Parse always returns one, so a caller
-// reads the diagnostics to learn what failed, never a nil node.
+// File is one parsed schema source.
 type File struct {
-	// Name is the schema name with its quotes removed; NameRaw is the source
-	// spelling. Name is empty when the literal could not be unquoted.
+	// Name is the schema name with its quotes removed, and NameRaw is the source spelling. Name is empty when
+	// the literal could not be unquoted.
 	Name     string
 	NameRaw  string
 	NameSpan location.Span
 
-	// SchemaNameFailed reports that no usable schema name was produced: the
-	// header did not parse, its literal did not unquote, or the name is not an
-	// identifier.
+	// SchemaNameFailed reports that no usable schema name was produced: the header did not parse, its literal
+	// did not unquote, or the name is not an identifier.
 	SchemaNameFailed bool
 
 	Doc  string
 	Span location.Span // the schema header's extent, not the whole file
 
-	// Unparsed holds the diagnostics for text the grammar does not match: a
-	// construct that did not parse, and an escape the language does not have,
-	// save in an invariant expression, where it is E_INVALID_INVARIANT, and in
-	// an annotation argument, which keeps its written spelling.
-	// They are in position order. Text the source rules refuse inside a
-	// comment or a literal, and an escape whose value is not UTF-8, are not
-	// among them: the token stream is whole beside either, and the tree keeps
-	// its shape, save an invariant whose message has no value, which is left
-	// out, and a literal with no value in an invariant expression, which a nil
-	// literal stands in for. A reader of those two alone, as the formatter is,
-	// refuses a source on Unparsed and on no other diagnostic.
+	// Unparsed holds, in position order, the E_SYNTAX issues of constructs that did not parse and of escapes
+	// the language does not have, outside invariant expressions and annotation arguments. Beside any other
+	// issue the token stream is whole and the tree keeps its shape, save an invariant whose message has no
+	// value, which is left out, and a literal with no value, which a nil literal stands in for. A reader of
+	// those two alone refuses a source on Unparsed and on no other diagnostic.
 	Unparsed []diag.Issue
 
-	// Expressions holds the extent of every invariant expression the grammar
-	// matched, in source order, which a formatter needs to leave an
-	// expression's own spacing untouched. It holds the expression of an
-	// invariant that is not in the tree because its message has no value.
+	// Expressions holds the extent of every invariant expression the grammar matched, in source order. It
+	// holds the expression of an invariant that is not in the tree because its message has no value.
 	Expressions []location.Span
 
 	Imports   []*Import
 	DataTypes []*DataTypeDecl
 	Types     []*TypeDecl
 
-	// Lost holds, in source order, each type or datatype declaration that did
-	// not parse after its name. The name is declared: a reference to it is no
-	// unknown name, and another declaration of it is a duplicate.
+	// Lost holds, in source order, each type or datatype declaration that did not parse after its name. The
+	// name is declared: a reference to it is no unknown name, and another declaration of it is a duplicate.
 	Lost []LostDecl
 }
 
@@ -61,12 +50,9 @@ type LostDecl struct {
 	Span     location.Span // its words up to and including the name
 }
 
-// Import is one import declaration. Alias holds only an alias the source wrote
-// out; deriving one from the path is a loading decision and does not happen
-// here. PathRefused reports that the path literal has no value, so Path is
-// empty and names no file; the declaration is kept, as an import still, and an
-// alias it wrote is still declared. AliasRefused reports that an "as" clause did not parse: the
-// declaration is kept for its path, and it declares no alias, written or derived.
+// Import is one import declaration. Alias holds only an alias the source wrote. PathRefused reports that the
+// path literal has no value, so Path is empty, and an alias it wrote is still declared. AliasRefused reports
+// that an "as" clause did not parse, so the import declares no alias, written or derived from the path.
 type Import struct {
 	Path        string
 	PathRefused bool
@@ -90,7 +76,6 @@ type DataTypeDecl struct {
 	Span       location.Span
 }
 
-// TypeDecl is one type declaration and everything its body held.
 type TypeDecl struct {
 	Name       string
 	NameSpan   location.Span
@@ -103,18 +88,17 @@ type TypeDecl struct {
 	Invariants  []*Invariant
 	Annotations []*Annotation // the type-level '@@' members
 
-	// LostMember reports that the body may lack a member its author wrote: it
-	// ends without its "}", at end of input or at a declaration, or text
-	// recovery skipped holds, outside parentheses that close, a token that can
-	// begin a member or an upper-case word.
+	// LostMember reports that the body may lack a member its author wrote: it ends without its "}", or text
+	// recovery skipped holds, outside parentheses that close, a token that can begin a member or an
+	// upper-case word.
 	LostMember bool
 
 	Doc  string
 	Span location.Span
 }
 
-// RelationKind distinguishes the two edge forms: an association points at an
-// independent type, a composition owns its target.
+// RelationKind distinguishes the two edge forms: an association points at an independent type, a composition
+// owns its target.
 type RelationKind uint8
 
 const (
@@ -122,9 +106,8 @@ const (
 	RelationComposition
 )
 
-// Relation is one association or composition. Optional and Many describe
-// the forward direction. Properties holds edge properties, which only an
-// association can carry.
+// Relation is one association or composition. Optional and Many describe the forward direction. Only an
+// association can carry Properties.
 type Relation struct {
 	Kind     RelationKind
 	Name     string
@@ -147,9 +130,8 @@ type TypeRef struct {
 	Span      location.Span
 }
 
-// Property is one type-body property. IsPrimaryKey and IsRequired are recorded
-// as written; whether a primary key implies required is a decision for the
-// layer above.
+// Property is one type-body property. IsPrimaryKey and IsRequired are recorded as written, so a primary key
+// does not imply IsRequired here.
 type Property struct {
 	Name         string
 	NameSpan     location.Span
@@ -161,34 +143,30 @@ type Property struct {
 	Span         location.Span
 }
 
-// Invariant is one '!' member: its message and its expression. The byte
-// extent of the expression alone is in [File.Expressions].
+// Invariant is one '!' member. The extent of its expression alone is in [File.Expressions].
 type Invariant struct {
 	Message     string
 	MessageRaw  string
 	MessageSpan location.Span
 
 	Expr expr.Expression // never nil: no Invariant is built without one
-	// Text is the expression as written, with comments removed. A gap between
-	// two tokens is one line break when it holds one, else one space.
+	// Text is the expression as written, with comments removed. A gap between two tokens is one line break
+	// when it holds one, else one space.
 	Text string
-	// NoValue holds each literal in Expr that has no value. Each is a nil
-	// literal the source did not write, and its own diagnostic is reported
-	// where it stands.
+	// NoValue holds each literal in Expr that has no value: a nil literal the source did not write.
 	NoValue []NoValueLiteral
 
 	Doc  string
 	Span location.Span
 }
 
-// NoValueLiteral is a nil literal in an invariant expression that stands in
-// for a literal with no value, and the kind of literal the source wrote there.
+// NoValueLiteral is a nil literal that stands in an invariant expression for a literal with no value, and the
+// kind of literal the source wrote there.
 type NoValueLiteral struct {
 	Literal *expr.Literal
 	Kind    LiteralKind
 }
 
-// LiteralKind is the kind of literal token the source wrote.
 type LiteralKind uint8
 
 const (
@@ -198,15 +176,11 @@ const (
 	RegexLiteral
 )
 
-// Annotation is one '@name(args)' or '@@name(args)' member. HasParens reports
-// whether an argument list was parsed, so it is true exactly when Args is
-// non-empty: the grammar requires at least one argument inside parentheses. An
-// annotation whose list does not parse, "@name()" among them, is not in the
-// tree, and its E_SYNTAX is its one diagnostic. DetachedFromLine records the shape
-// where what the author wrote and what the grammar binds can disagree: a
-// trailing annotation binds to the property before it even across a line
-// break, so an annotation that begins a line, and every later annotation of
-// the property, carries that property's line number; any other carries zero.
+// Annotation is one '@name(args)' or '@@name(args)' member. HasParens is true exactly when Args is non-empty,
+// since an annotation whose argument list does not parse, "@name()" among them, is not in the tree. An
+// annotation binds to the property before it even across a line break: DetachedFromLine is that property's
+// line number for an annotation that begins a line and for every later one of the property, and zero for any
+// other.
 type Annotation struct {
 	Name             string
 	NameSpan         location.Span
@@ -218,25 +192,19 @@ type Annotation struct {
 	Span location.Span
 }
 
-// ArgKind distinguishes the three shapes an annotation argument can take, so a
-// later phase can tell "expected a reference, got a literal" from a bad
-// reference.
 type ArgKind uint8
 
 const (
 	// ArgIdentifier is a bare word: a reference to something named.
 	ArgIdentifier ArgKind = iota
 
-	// ArgLiteral is a bare number, boolean or regex, and also a quoted string
-	// that failed to unquote, so a broken literal never silently changes value.
+	// ArgLiteral is a bare number, boolean or regex, and also a quoted string that failed to unquote.
 	ArgLiteral
 
-	// ArgString is a quoted string that unquoted cleanly; Text holds the value
-	// and Raw the source spelling.
+	// ArgString is a quoted string that unquoted cleanly; Text holds the value and Raw the source spelling.
 	ArgString
 )
 
-// Arg is one annotation argument.
 type Arg struct {
 	Kind ArgKind
 	Text string
@@ -244,10 +212,9 @@ type Arg struct {
 	Span location.Span
 }
 
-// ConstraintKind names which of the twelve datatype forms a constraint is.
 type ConstraintKind uint8
 
-// The datatype forms, in the order the grammar lists them.
+// The datatype forms.
 const (
 	ConstraintInteger ConstraintKind = iota
 	ConstraintFloat
@@ -263,9 +230,8 @@ const (
 	ConstraintAlias
 )
 
-// Bound is one written bound. Text is "_" when that side is unbounded, and Neg
-// records a leading minus sign, which Span covers so a diagnostic about the
-// bound anchors on the sign as well as the digits.
+// Bound is one written bound. Text is "_" when that side is unbounded, and Neg records a leading minus sign,
+// which Span covers.
 type Bound struct {
 	Text string
 	Neg  bool
@@ -279,12 +245,9 @@ type Bounds struct {
 	Span location.Span
 }
 
-// Literal is one written literal argument of a constraint. Kept reports
-// whether the value survived into the constraint: a literal that failed to
-// unquote, holds text the source rules refuse, was empty, duplicated an
-// earlier value or failed to compile is recorded here with its extent but does
-// not reach the constraint itself. Text is empty for a literal with no
-// value.
+// Literal is one written literal argument of a constraint. Kept reports whether the value survived into the
+// constraint: one that failed to unquote, holds text the source rules refuse, was empty, duplicated an
+// earlier value or failed to compile did not. Text is empty for a literal with no value.
 type Literal struct {
 	Raw   string
 	Text  string
@@ -293,47 +256,38 @@ type Literal struct {
 	Kept  bool
 }
 
-// IntLit is a written integer argument with its own extent.
 type IntLit struct {
 	Text string
 	Span location.Span
 }
 
-// Constraint is a parsed datatype reference. It carries three things at once,
-// and each has a distinct consumer: the values a constraint is built from, the
-// written arguments with the extent every diagnostic anchors on, and the
-// element or alias a compound form points at. Values are computed once, here,
-// so nothing downstream re-parses a spelling.
+// Constraint is a parsed datatype reference: the written arguments with their extents, the values computed
+// from them, and the element or alias a compound form points at.
 type Constraint struct {
 	Kind ConstraintKind
 	Span location.Span
 
-	// Written arguments.
 	Bounds     *Bounds
 	EnumLits   []Literal
 	PatternLit *Literal // Pattern only
 	DimsLit    *IntLit
 
-	// MinRefused and MaxRefused report that the parser refused the bound the
-	// source wrote at that end: one that does not parse, overflows or is a
-	// negative length. The value at that end is then absent and not known,
-	// apart from a bound the source left unbounded. A refused enum value is a
-	// Literal not Kept, a refused pattern a PatternLit not Kept, and a refused
-	// Vector dimension a nil VectorDims. An inverted bound is kept as written.
+	// MinRefused and MaxRefused report that the parser refused the bound the source wrote at that end: one
+	// that does not parse or overflows. The value at that end is then absent, as it is
+	// for an unbounded side. An inverted bound is kept as written.
 	MinRefused, MaxRefused bool
 
-	// Values, absent when the source omitted the bound or it did not parse.
+	// Values, absent when the source omitted the bound or the parser refused the argument.
 	IntMin, IntMax     *int64
 	FloatMin, FloatMax *float64
 	LenMin, LenMax     *int64
 	VectorDims         *int
 
 	Elem  *Constraint // List
-	Alias *TypeRef    // Alias
+	Alias *TypeRef
 }
 
-// EnumValues returns the enum values that survived into the constraint, in
-// source order.
+// EnumValues returns the enum values that survived into the constraint, in source order.
 func (c *Constraint) EnumValues() []string {
 	var out []string
 	for _, lit := range c.EnumLits {
@@ -344,8 +298,7 @@ func (c *Constraint) EnumValues() []string {
 	return out
 }
 
-// PatternRegexp returns the compiled pattern when it survived into the
-// constraint, and nil otherwise.
+// PatternRegexp returns the compiled pattern when it survived into the constraint, and nil otherwise.
 func (c *Constraint) PatternRegexp() *regexp.Regexp {
 	if c.PatternLit == nil || !c.PatternLit.Kept {
 		return nil

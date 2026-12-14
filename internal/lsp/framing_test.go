@@ -68,10 +68,8 @@ func TestFraming_RecvReadsTheHeaderByTheProtocolsRules(t *testing.T) {
 	}
 }
 
-// A length the peer states and does not send costs at most bodyStep, and a body,
-// whole or cut short, costs a small multiple of what arrived. The slack is the reader's
-// own buffer. The test is not parallel, so the process's allocation count is
-// this read's.
+// The slack is the reader's own buffer. The test is not parallel, so the process's allocation count is this
+// read's.
 func TestFraming_AStatedLengthAllocatesOnlyWhatArrives(t *testing.T) {
 	const slack = 64 << 10
 	input := "Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n{}"
@@ -86,9 +84,8 @@ func TestFraming_AStatedLengthAllocatesOnlyWhatArrives(t *testing.T) {
 		t.Errorf("a stated length of %d allocated %d bytes, want at most %d", math.MaxInt32, got, bodyStep+slack)
 	}
 
-	// One byte past bodyStep makes the buffer double once: what the read
-	// allocates in all is about three times what arrived. The bound leaves room
-	// for the race detector's own allocations.
+	// One byte past bodyStep makes the buffer double once, so the read allocates about three times what
+	// arrived. The bound leaves room for the race detector.
 	sent := bodyStep + 1
 	cut := strings.NewReader("Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n" + strings.Repeat("x", sent))
 	runtime.ReadMemStats(&before)

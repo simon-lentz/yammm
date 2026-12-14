@@ -26,9 +26,7 @@ type T {
 }
 `
 
-// A foreign-key component the reader resolved at its address is the key's
-// component as given: the validator judges it no further, refuses no target
-// for it, and still judges the edge's own properties.
+// The edge's own properties are still judged.
 func TestValidate_AResolvedForeignKeyIsTheKeysComponentUnjudged(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), resolvedKeySchema, "resolved.yammm")

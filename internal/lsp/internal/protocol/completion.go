@@ -1,16 +1,13 @@
 package protocol
 
-// CompletionParams are the parameters of a textDocument/completion request.
 type CompletionParams struct {
 	TextDocumentPositionParams
 }
 
-// CompletionOptions specify the server capability for completions.
 type CompletionOptions struct {
 	TriggerCharacters []string `json:"triggerCharacters,omitempty"`
 }
 
-// CompletionItem represents a completion proposal.
 type CompletionItem struct {
 	Label            string              `json:"label"`
 	Kind             *CompletionItemKind `json:"kind,omitempty"`
@@ -20,7 +17,6 @@ type CompletionItem struct {
 	SortText         *string             `json:"sortText,omitempty"`
 }
 
-// CompletionItemKind defines the kind of a completion item.
 type CompletionItemKind = Integer
 
 const (
@@ -42,7 +38,6 @@ const (
 	CompletionItemKindTypeParameter CompletionItemKind = 25
 )
 
-// InsertTextFormat defines whether the insert text is plain text or a snippet.
 type InsertTextFormat = Integer
 
 const (

@@ -6,9 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Types yields the non-abstract types of s and of every schema in its import
-// closure, in closure order then schema declaration order: every type a node is
-// written for. [Labels.LabeledTypes] and [Relationships] walk it.
+// Types yields the non-abstract types of s and of every schema in its import closure, in closure order then
+// declaration order: every type a node is written for.
 func Types(s schema.Schema) iter.Seq[schema.Type] {
 	return func(yield func(schema.Type) bool) {
 		for member := range s.Closure() {
@@ -21,18 +20,15 @@ func Types(s schema.Schema) iter.Seq[schema.Type] {
 	}
 }
 
-// Relationship is one relationship type the closure's types write: its name as
-// written, and each association and composition that writes it, each record
-// once, in walk order.
+// Relationship is one relationship type the closure's types write, and each association and composition that
+// writes it, once each, in walk order.
 type Relationship struct {
 	Type      string
 	Relations []schema.Relation
 }
 
-// Relationships returns each relationship type the [Types] of s write, in the
-// order the walk first reaches it. The write path writes a relation's edges
-// under its name as written, never namespaced, so every relation of the closure
-// that one name declares writes one relationship type.
+// Relationships returns each relationship type the [Types] of s write, in the order the walk first reaches
+// it. A relation's name is never namespaced, so every relation of one name in the closure writes one type.
 func Relationships(s schema.Schema) []Relationship {
 	var out []Relationship
 	at := make(map[string]int)

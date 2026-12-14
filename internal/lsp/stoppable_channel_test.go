@@ -19,8 +19,7 @@ type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
 
-// The framing reuses its buffer, and the read runs ahead of the caller, so the first
-// frame must hold its bytes once the second is read.
+// The framing reuses its buffer, and the read runs ahead of the caller.
 func TestStoppableChannel_AFrameOutlivesTheNextRead(t *testing.T) {
 	t.Parallel()
 	input := "Content-Length: 5\r\n\r\nfirst" + "Content-Length: 6\r\n\r\nsecond"
@@ -75,7 +74,6 @@ func (c *scriptedChannel) Recv() ([]byte, error) {
 
 func (*scriptedChannel) Send([]byte) error { return nil }
 
-// A read past an error would sit on an unread frame for the life of the process.
 func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -93,7 +91,7 @@ func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	})
 }
 
-// A frame the read takes after stop reaches no Recv, and the read takes no other.
+// The read takes no other frame either.
 func TestStoppableChannel_StopDropsAFrameReadAfterIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -117,8 +115,7 @@ func TestStoppableChannel_StopDropsAFrameReadAfterIt(t *testing.T) {
 	})
 }
 
-// A client that writes and never reads must not make the server hold its input
-// without bound: the read stops once readAhead bytes wait for jrpc2.
+// A client that writes and never reads must not make the server hold its input without bound.
 func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -128,8 +125,8 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 		for held := len(initialize); held < readAhead; held += len(note) {
 			want++
 		}
-		// Past the reads the test counts the input waits, then ends, so a read
-		// with no bound fails on the count and the session still ends.
+		// The input ends after the counted reads, so a read with no bound fails on the count and the session
+		// still ends.
 		block := make(chan struct{})
 		defer close(block)
 		wrapped := &scriptedChannel{answer: func(call int32) ([]byte, error) {
@@ -144,7 +141,6 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 		}}
 		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
 		synctest.Wait()
-		// initialize is answered with a result, as the server's is, and the read goes on.
 		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		synctest.Wait()
 
@@ -167,8 +163,7 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 	})
 }
 
-// callOf parses bits as the gate does and reports whether jrpc2 runs a handler
-// for them.
+// callOf parses bits as the gate does and reports whether jrpc2 runs a handler for them.
 func callOf(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	m, ok := parseOne(bits)
 	if !ok || !isCall(m) {
@@ -177,7 +172,6 @@ func callOf(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	return m, true
 }
 
-// The gate takes a message as a call only when jrpc2 runs a handler for it.
 func TestIsCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -221,8 +215,7 @@ func TestIsCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 	}
 }
 
-// initialize's handler served with no session, as a test harness serves the mux,
-// returns its error and touches no gate.
+// A test harness serves the mux with no session.
 func TestServer_AFailedInitializeOutsideASessionReturnsItsError(t *testing.T) {
 	t.Parallel()
 	s := NewServer(slog.New(slog.DiscardHandler), Config{})

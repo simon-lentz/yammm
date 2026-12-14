@@ -117,8 +117,8 @@ func TestLoad_APartInheritsAnAssociationThroughAnAncestorItNeverImports(t *testi
 	yammmtest.Diff(t, []string{diag.E_INVALID_ASSOCIATION_TARGET.String()}, codes)
 }
 
-// A walk that visits a shared import once per route takes 2^depth steps, so at this
-// depth a regression never ends and the package's timeout reports it.
+// A walk that visits a shared import once per route takes 2^depth steps, so at this depth a regression never
+// ends and the package's timeout reports it.
 const deepDiamondDepth = 44
 
 func deepDiamond(dir string) map[string][]byte {

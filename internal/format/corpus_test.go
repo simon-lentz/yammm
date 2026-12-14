@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// formatText is [format.Source] over a string, the form these tests compare.
 func formatText(text string) (string, error) {
 	out, err := format.Source([]byte(text))
 	return string(out), err
@@ -24,20 +23,13 @@ const (
 	fixtureSuffix = ".yammm"
 )
 
-// unpairedByDesign maps a corpus input with no golden sibling to the test that
-// runs it instead. An entry is a claim that some driver reaches the file, so
-// adding one to quiet [TestCorpusIsFullyReached] puts a fixture beyond every
-// driver's reach.
+// unpairedByDesign maps a corpus input with no golden sibling to the test that runs it instead.
 var unpairedByDesign = map[string]string{
 	"testdata/golden/unformatted.yammm": "irregular pair name; driven by TestSource_GoldenFile",
 }
 
-// discoverPairs returns every corpus input that owes a golden — which is every
-// input that is neither a round-trip fixture nor recorded in unpairedByDesign.
-// Membership does not depend on the golden existing, so a new fixture is run
-// (and, under -update, given its golden) rather than skipped for lacking one.
-// It fails on an empty result: a walk that matches nothing reports success
-// having formatted no fixture.
+// discoverPairs returns every corpus input that owes a golden. Membership does not depend on the golden
+// existing, so a new fixture is run rather than skipped for lacking one.
 func discoverPairs(t *testing.T) []string {
 	t.Helper()
 	var pairs []string
@@ -53,8 +45,6 @@ func discoverPairs(t *testing.T) []string {
 	return pairs
 }
 
-// discoverInputs returns every .yammm under testdata, recursively, in walk
-// order. Goldens carry a further suffix and are not inputs.
 func discoverInputs(t *testing.T) []string {
 	t.Helper()
 	var inputs []string
@@ -77,11 +67,7 @@ func discoverInputs(t *testing.T) []string {
 	return inputs
 }
 
-// TestSource_CorpusPairs formats every discovered pair against its
-// committed golden, which regenerates under -update. Each output is formatted
-// again and must be a fixed point, so format-on-save never oscillates. The
-// corpus is discovered rather than listed: a listed one cannot see a fixture
-// added for a defect it does not already name.
+// Each output is formatted again and must be a fixed point, so format-on-save never oscillates.
 func TestSource_CorpusPairs(t *testing.T) {
 	t.Parallel()
 
@@ -100,8 +86,7 @@ func TestSource_CorpusPairs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Source returned an error: %v", err)
 			}
-			// A golden that records the layout the formatter does not yet
-			// produce is compared by hand, so the mismatch can be pinned.
+			// This golden records a layout the formatter does not yet produce.
 			if defect, pinned := pendingRepairs[in]; pinned {
 				want, err := os.ReadFile(in + goldenSuffix)
 				if err != nil {
@@ -126,16 +111,13 @@ func TestSource_CorpusPairs(t *testing.T) {
 	}
 }
 
-// TestCorpusIsFullyReached fails on a golden whose input is gone, which reads
-// as coverage and asserts nothing. The other direction — an input no driver
-// claims — cannot arise: discoverPairs claims everything that is not a
-// round-trip fixture or recorded unpaired.
+// TestCorpusIsFullyReached fails on a golden whose input is gone, which reads as coverage and asserts
+// nothing.
 func TestCorpusIsFullyReached(t *testing.T) {
 	t.Parallel()
 
 	for _, g := range discoverGoldens(t) {
-		// formatted.yammm.golden is unformatted.yammm's golden under an
-		// irregular name, so it has no same-stem input by construction.
+		// This is the golden of unformatted.yammm.
 		if g == "testdata/golden/formatted.yammm.golden" {
 			continue
 		}
@@ -145,7 +127,6 @@ func TestCorpusIsFullyReached(t *testing.T) {
 	}
 }
 
-// discoverGoldens returns every .golden under testdata, in walk order.
 func discoverGoldens(t *testing.T) []string {
 	t.Helper()
 	var goldens []string

@@ -17,14 +17,11 @@ import (
 // snakeCase matches a wire key this CLI is willing to emit.
 var snakeCase = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// dataMapKeys names the wire fields whose object keys are user or document
-// data rather than field names: metadata keys are whatever an operator set,
-// and instance_counts is keyed by "schema#type". Their contents are values,
-// so the convention does not reach them.
+// dataMapKeys names the wire fields whose object keys are data and not field names.
 var dataMapKeys = map[string]bool{"metadata": true, "instance_counts": true}
 
-// collectWireKeys walks decoded JSON and returns every object key that names a
-// field, skipping the contents of the data maps above.
+// collectWireKeys returns every object key of decoded JSON that names a field, skipping the contents of the
+// data maps.
 func collectWireKeys(t *testing.T, v any, path string, out *[]string) {
 	t.Helper()
 	switch node := v.(type) {
@@ -43,7 +40,6 @@ func collectWireKeys(t *testing.T, v any, path string, out *[]string) {
 	}
 }
 
-// decodeStdout runs the CLI and decodes its stdout as one JSON document.
 func decodeStdout(t *testing.T, args ...string) any {
 	t.Helper()
 	code, out, errOut := executeCmdOutput(t, args...)
@@ -57,8 +53,8 @@ func decodeStdout(t *testing.T, args ...string) any {
 	return doc
 }
 
-// saveFixture writes a .ys file with three metadata keys whose sorted order
-// differs from any insertion order a map iteration could reproduce.
+// saveFixture writes a .ys file with three metadata keys whose sorted order differs from their insertion
+// order.
 func saveFixture(t *testing.T, path string) {
 	t.Helper()
 	code, _, errOut := executeCmdOutput(t, "snapshot", "save",
@@ -69,9 +65,7 @@ func saveFixture(t *testing.T, path string) {
 	}
 }
 
-// TestSnapshotInfo_JSONKeysAreSnakeCase pins snake_case keys across all three
-// JSON modes. A mode that marshals the library structs directly emits Go field
-// names, and one command then speaks two conventions in one document.
+// A mode that marshals a library struct directly emits Go field names.
 func TestSnapshotInfo_JSONKeysAreSnakeCase(t *testing.T) {
 	t.Parallel()
 
@@ -107,9 +101,7 @@ func TestSnapshotInfo_JSONKeysAreSnakeCase(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_HeaderOnlyReportsFileSize pins the file size in header-only
-// mode. [snapshot.ReadHeader] reads a size from no io.Reader, but the command
-// opened the file and holds the handle, so it stats the handle.
+// [snapshot.ReadHeader] reads no size from an io.Reader, so the command stats the handle.
 func TestSnapshotInfo_HeaderOnlyReportsFileSize(t *testing.T) {
 	t.Parallel()
 
@@ -134,7 +126,6 @@ func TestSnapshotInfo_HeaderOnlyReportsFileSize(t *testing.T) {
 	}
 }
 
-// The full mode reports the regular file's size, in both renderings.
 func TestSnapshotInfo_FullModeReportsFileSize(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +152,7 @@ func TestSnapshotInfo_FullModeReportsFileSize(t *testing.T) {
 	}
 }
 
-// A pipe's Size is the count of its unread bytes, so statSize reports none.
+// A pipe's Size counts its unread bytes.
 func TestStatSize_ReportsNoSizeForAPipe(t *testing.T) {
 	t.Parallel()
 
@@ -179,9 +170,7 @@ func TestStatSize_ReportsNoSizeForAPipe(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_DirDiagnosticsIsAlwaysTheWire pins that every directory entry
-// carries the diagnostic wire object, whose issues is an array even when empty,
-// so one DTO does not answer "nothing to report" two different ways.
+// issues is an array even when empty.
 func TestSnapshotInfo_DirDiagnosticsIsAlwaysTheWire(t *testing.T) {
 	t.Parallel()
 
@@ -191,8 +180,7 @@ func TestSnapshotInfo_DirDiagnosticsIsAlwaysTheWire(t *testing.T) {
 		t.Fatalf("write corrupt fixture: %v", err)
 	}
 
-	// A corrupt entry makes the scan exit non-zero, so this mode is driven
-	// directly rather than through decodeStdout's exit-code check.
+	// A corrupt entry makes the scan exit non-zero, which decodeStdout refuses.
 	code, out, errOut := executeCmdOutput(t, "snapshot", "info", "--dir", dir, "--json")
 	if code != cli.ExitValidation {
 		t.Fatalf("exit code = %d, want %d\nstderr:\n%s", code, cli.ExitValidation, errOut)
@@ -218,9 +206,8 @@ func TestSnapshotInfo_DirDiagnosticsIsAlwaysTheWire(t *testing.T) {
 	}
 }
 
-// stripAttestation rewrites a .ys header into one that states no claim, as
-// Marshal writes for a snapshot that holds none. The integrity hash covers the header, so only the
-// header-only readers accept the result — which is where both nil arms run.
+// stripAttestation rewrites a .ys header into one that states no claim. The integrity hash covers the header,
+// so only the header-only readers accept the result.
 func stripAttestation(t *testing.T, path string) {
 	t.Helper()
 	const segment = `,"attestation":{"values":true,"associations":true}`
@@ -237,10 +224,7 @@ func stripAttestation(t *testing.T, path string) {
 	}
 }
 
-// TestSnapshotInfo_AbsentAttestationRenders covers the unstated-claim branch
-// of both renderers. Neither arm was asserted, so a JSON reader could not tell an
-// unstated claim from a false one, and a mutation that rendered the absence as
-// values=false associations=false survived.
+// A reader must be able to tell an unstated claim from a false one.
 func TestSnapshotInfo_AbsentAttestationRenders(t *testing.T) {
 	t.Parallel()
 
@@ -277,9 +261,6 @@ func TestSnapshotInfo_AbsentAttestationRenders(t *testing.T) {
 	})
 }
 
-// TestSnapshotInfo_DirExitCodeIsFormatIndependent pins one exit code for a
-// malformed directory in text and in JSON. dirEntriesExit reaches both returns,
-// because a machine consumer, the one --json exists for, reads the code.
 func TestSnapshotInfo_DirExitCodeIsFormatIndependent(t *testing.T) {
 	t.Parallel()
 
@@ -300,9 +281,7 @@ func TestSnapshotInfo_DirExitCodeIsFormatIndependent(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_DirHeaderStatesPresenceAndSize covers the two things the
-// entry's header answers and nothing asserted: it is null exactly when the
-// file could not be parsed, and it carries the size the scan already stat'd.
+// The entry's header is null exactly when the file could not be parsed.
 func TestSnapshotInfo_DirHeaderStatesPresenceAndSize(t *testing.T) {
 	t.Parallel()
 
@@ -352,20 +331,15 @@ func TestSnapshotInfo_DirHeaderStatesPresenceAndSize(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_DirModTimeSortsAsText pins mod times that sort as text.
-// RFC 3339 Nano trims trailing zeros, so a whole-second time renders with no
-// fraction at all and
-// sorts ABOVE one 10 µs later — "Z" is above "." in every byte ordering a
-// consumer would use.
+// RFC 3339 Nano trims trailing zeros, so a whole-second time would sort above one 10 µs later.
 func TestSnapshotInfo_DirModTimeSortsAsText(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	// earlier lands on a whole second, which is what makes the trimmed
-	// rendering shorter than its successor's.
+	// A whole second is what the trimmed rendering shortens.
 	earlier := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	// The odd nanosecond count is load-bearing: a fixed-width layout that
-	// truncates below microseconds still sorts, and only the round-trip sees it.
+	// A layout that truncates below microseconds still sorts, so only the round trip sees the odd
+	// nanoseconds.
 	later := earlier.Add(10*time.Microsecond + 123*time.Nanosecond)
 
 	for name, stamp := range map[string]time.Time{"first.ys": earlier, "second.ys": later} {
@@ -374,8 +348,7 @@ func TestSnapshotInfo_DirModTimeSortsAsText(t *testing.T) {
 		if err := os.Chtimes(path, stamp, stamp); err != nil {
 			t.Fatalf("chtimes %s: %v", name, err)
 		}
-		// A filesystem that cannot hold the delta would make the ordering
-		// vacuous rather than wrong.
+		// A filesystem that cannot hold the delta would make the ordering vacuous.
 		stat, err := os.Stat(path)
 		if err != nil {
 			t.Fatalf("stat %s: %v", name, err)
@@ -415,8 +388,8 @@ func TestSnapshotInfo_DirModTimeSortsAsText(t *testing.T) {
 			len(first), len(second), first, second)
 	}
 
-	// A layout without an offset does not parse as RFC 3339, and one that
-	// truncates the fraction parses to a different instant.
+	// A layout without an offset does not parse, and one that truncates the fraction parses to a different
+	// instant.
 	parsed, err := time.Parse(time.RFC3339, second)
 	if err != nil {
 		t.Fatalf("mod_time %q does not parse as RFC 3339: %v", second, err)
@@ -427,10 +400,6 @@ func TestSnapshotInfo_DirModTimeSortsAsText(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_MetadataRendersSorted pins sorted metadata in both text
-// renderers. A walk over the metadata map prints one file's annotations in a
-// different order on consecutive runs, and no diff of two reports is
-// trustworthy.
 func TestSnapshotInfo_MetadataRendersSorted(t *testing.T) {
 	t.Parallel()
 
@@ -449,8 +418,7 @@ func TestSnapshotInfo_MetadataRendersSorted(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Map iteration is randomized per range, so one run can be
-			// sorted by chance; the assertion is on every run.
+			// Map iteration is randomized per range, so one run can be sorted by chance.
 			for range 16 {
 				code, out, errOut := executeCmdOutput(t, mode.args...)
 				if code != cli.ExitOK {
@@ -464,8 +432,7 @@ func TestSnapshotInfo_MetadataRendersSorted(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_MetadataSortIsTheKeyOrder guards the test above against
-// passing on a fixture whose insertion order already matches sorted order.
+// The fixture's insertion order must not already be the sorted order.
 func TestSnapshotInfo_MetadataSortIsTheKeyOrder(t *testing.T) {
 	t.Parallel()
 
@@ -477,9 +444,7 @@ func TestSnapshotInfo_MetadataSortIsTheKeyOrder(t *testing.T) {
 	}
 }
 
-// TestRoot_JSONFlagDocumentsPayloadShaping pins the root's description of
-// --json. snapshot info shapes its whole stdout payload with the flag, so the
-// flag is more than a diagnostic output format.
+// snapshot info shapes its whole stdout payload with --json.
 func TestRoot_JSONFlagDocumentsPayloadShaping(t *testing.T) {
 	t.Parallel()
 

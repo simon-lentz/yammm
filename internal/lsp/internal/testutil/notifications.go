@@ -8,28 +8,26 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// NotificationCollector captures LSP notifications for test inspection.
-// Safe for concurrent use; the zero value is ready.
+// NotificationCollector records LSP notifications. It is safe for concurrent use, and its zero value is
+// ready.
 type NotificationCollector struct {
 	mu      sync.Mutex
 	entries []NotificationEntry
 }
 
-// NotificationEntry is one captured notification.
 type NotificationEntry struct {
 	Method string
 	Params any
 }
 
-// Notify records a notification; pass it as the server's notify callback.
+// Notify records a notification. Pass it as the server's notify callback.
 func (c *NotificationCollector) Notify(method string, params any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries = append(c.entries, NotificationEntry{Method: method, Params: params})
 }
 
-// DiagnosticsFor returns the most recently published diagnostics for uri,
-// or nil if none were published.
+// DiagnosticsFor returns the diagnostics last published for uri, or nil if none were.
 func (c *NotificationCollector) DiagnosticsFor(uri string) []protocol.Diagnostic {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -46,8 +44,7 @@ func (c *NotificationCollector) DiagnosticsFor(uri string) []protocol.Diagnostic
 	return nil
 }
 
-// URIs returns every URI diagnostics were published under, each once, in the
-// order of its first publication.
+// URIs returns every URI diagnostics were published under, in the order of its first publication.
 func (c *NotificationCollector) URIs() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -60,7 +57,7 @@ func (c *NotificationCollector) URIs() []string {
 	return uris
 }
 
-// Entries returns a copy of all captured notifications.
+// Entries returns a copy of the captured notifications.
 func (c *NotificationCollector) Entries() []NotificationEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -69,8 +66,6 @@ func (c *NotificationCollector) Entries() []NotificationEntry {
 	return out
 }
 
-// DiscardLogger returns a logger that drops everything — the default for
-// tests that exercise behavior, not logging.
 func DiscardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }

@@ -1,7 +1,6 @@
-// Package issuecause carries the Go error behind a cancellation issue, which
-// diag.ResultError unwraps to. The diag package sets both functions when it is
-// initialized. The types are any because diag imports this package. No consumer
-// attaches a cause, so neither is public API.
+// Package issuecause carries the Go error behind a cancellation issue, which diag.ResultError unwraps to. The
+// diag package sets both functions when it is initialized, and the types are any because diag imports this
+// package.
 package issuecause
 
 // Set makes cause the error behind the issue builder builds, a

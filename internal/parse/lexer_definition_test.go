@@ -14,8 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// lexers holds the two definitions under comparison: participle's stateful
-// lexer over the rule table, the oracle, and [definition].
+// lexers holds participle's stateful lexer over the rule table, the oracle, beside [definition].
 type lexers struct {
 	oracle *lexer.StatefulDefinition
 	def    *definition
@@ -58,8 +57,7 @@ func drain(tb testing.TB, lx lexer.Lexer) []lexer.Token {
 	}
 }
 
-// assertSame holds both of the definition's entry points to participle's
-// tokens for src.
+// assertSame holds both of the definition's entry points to participle's tokens for src.
 func (l lexers) assertSame(tb testing.TB, src string) {
 	tb.Helper()
 	lx, err := l.oracle.LexString("", src)
@@ -93,11 +91,10 @@ func TestDefinition_NumbersSymbolsAsParticiple(t *testing.T) {
 	}
 }
 
-// The alphabet holds every opener and closer of the unbounded rules, both
-// line breaks, an escape's backslash, and bytes that are not valid UTF-8.
+// The alphabet holds every opener and closer of the unbounded rules, both line breaks, an escape's backslash,
+// and bytes that are not valid UTF-8.
 func TestDefinition_LexesRandomSourcesAsParticiple(t *testing.T) {
-	// The sources are lexed on one goroutine, and the detector multiplies each
-	// lex thirtyfold.
+	// The sources are lexed on one goroutine, and the detector multiplies each lex thirtyfold.
 	raceskip.Skip(t)
 	alphabet := []string{"/", "*", `\`, `"`, `'`, "\n", "\r", "a", " ", "0", ".", "b", "x", "\xff", "é", "-", ">", "$", "e"}
 	l := newLexers(t)
@@ -154,9 +151,8 @@ func FuzzDefinition_LexesAsParticiple(f *testing.F) {
 	})
 }
 
-// Each opener, a backslash, then every byte, then an escaped opener of the
-// same kind: a failed scan's bound depends on which bytes its escape set
-// takes, and a later opener inside a bound too far out is skipped.
+// A failed scan's bound depends on which bytes its escape set takes, and a later opener inside a bound too
+// far out is skipped.
 func TestDefinition_LexesEveryEscapeAsParticiple(t *testing.T) {
 	l := newLexers(t)
 	for _, opener := range []string{`"`, "'", "/"} {
@@ -179,8 +175,7 @@ func TestDefinition_RefusesATableParticipleLexesOtherwise(t *testing.T) {
 			t.Errorf("%s: newDefinition accepted the table", name)
 		}
 	}
-	// participle keeps the tokens of every name whose first byte it does not
-	// read as a lower-case letter.
+	// participle keeps the tokens of every name whose first byte it does not read as a lower-case letter.
 	for _, name := range []string{"_Word", "1Word", "\u05d0Word"} {
 		table := lexer.Rules{"Root": {{Name: name, Pattern: `[a-z]+`}}}
 		if _, err := newDefinition(table); err != nil {
@@ -189,14 +184,11 @@ func TestDefinition_RefusesATableParticipleLexesOtherwise(t *testing.T) {
 	}
 }
 
-// Each source opens an unbounded rule many times and never closes it. A lex
-// that rescans from every opener costs the square of the source's length,
-// which at this size outlasts the test's timeout; a lex that records what a
-// failed scan proved costs its length.
+// A lex that rescans from every opener costs the square of the source's length, which at this size outlasts
+// the test's timeout.
 func TestLex_UnterminatedOpenersLexInLinearTime(t *testing.T) {
 	t.Parallel()
-	// Each source is lexed on one goroutine, and the detector multiplies each
-	// lex past the package's timeout on CI's runners.
+	// Each source is lexed on one goroutine, and the detector multiplies each lex past CI's timeout.
 	raceskip.Skip(t)
 	const size = 1 << 20
 	line := func(opener, step string) string { return opener + strings.Repeat(step, size/len(step)) }

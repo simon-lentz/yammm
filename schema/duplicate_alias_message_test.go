@@ -11,20 +11,17 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// duplicateAliasMessage is the diagnostic for a second import under the alias
-// d, with each path as the message is to show it.
+// duplicateAliasMessage is the diagnostic for a second import under the alias d, with each path as the
+// message is to show it.
 func duplicateAliasMessage(existing, repeated string) string {
 	return "E_DUPLICATE_IMPORT alias \"d\" already used for import " + existing +
 		"; use explicit 'as' to disambiguate\n    existing: import " + existing +
 		"\n    new:      import " + repeated
 }
 
-// TestLoad_ADuplicateAliasShowsEachImportsPath pins the paths the duplicate
-// alias diagnostic shows. An import whose path has a value shows that value
-// quoted. One whose path literal has no value shows the literal as the source
-// wrote it, quotes included, and a byte or a character a message cannot carry
-// as its escape; the message never shows an empty path for it. The first
-// declaration of the alias is the existing one, whatever the later ones hold.
+// A path literal with no value shows as the source wrote it, quotes included, and a byte or a character a
+// message cannot carry shows as its escape. The first declaration of the alias is the existing one, whatever
+// the later ones hold.
 func TestLoad_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
 	t.Parallel()
 	siblings := map[string]string{
@@ -112,8 +109,7 @@ func TestLoad_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
 	}
 }
 
-// TestLoadString_ADuplicateAliasShowsEachImportsPath pins the same message
-// where no import is allowed: the alias rules still hold each declaration.
+// No import is allowed here, and the alias rules still hold each declaration.
 func TestLoadString_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
 	t.Parallel()
 	source := "schema \"s\"\nimport \"./d\\xZZ\" as d\nimport \"./e\\xZZ\" as d\ntype T {\n\tid String primary\n}\n"

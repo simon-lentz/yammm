@@ -12,9 +12,6 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// TestEscapeRawHTML pins which "<" the escape writes a backslash before: the
-// one that starts a raw HTML span or an HTML block as the parser reads the
-// text, read again after each escape, and no other.
 func TestEscapeRawHTML(t *testing.T) {
 	t.Parallel()
 
@@ -74,9 +71,6 @@ func TestEscapeRawHTML(t *testing.T) {
 	}
 }
 
-// TestEscapeRawHTML_LeavesTextTheParserReadsNoHTMLIn draws texts of the
-// characters raw HTML and code spans are made of, and of the pieces a www link
-// or a URL before a tag is made of, and holds the escape to checkEscape's rules.
 func TestEscapeRawHTML_LeavesTextTheParserReadsNoHTMLIn(t *testing.T) {
 	t.Parallel()
 
@@ -98,12 +92,9 @@ func TestEscapeRawHTML_LeavesTextTheParserReadsNoHTMLIn(t *testing.T) {
 	}
 }
 
-// checkEscape holds the escape of in to four rules: the parser reads no raw
-// HTML in its result, the result is in with escapes written at some "<" and
-// nothing else, no escape it writes stands in a code span or a code block,
-// where it would show, when in holds no HTML block, and the result is its own
-// escape. An escaped HTML block can join the paragraph before it, where a code
-// span can open over its escape; that escape shows and the HTML stays text.
+// checkEscape holds that the parser reads no raw HTML in the escape of in, which is in with escapes at some
+// "<" alone, and that escaping it again changes nothing. No escape shows in code unless in holds an HTML
+// block, which once escaped can join the paragraph before it.
 func checkEscape(t *testing.T, md goldmark.Markdown, in string) {
 	t.Helper()
 	got := escapeRawHTML(md, in)
@@ -121,17 +112,13 @@ func checkEscape(t *testing.T, md goldmark.Markdown, in string) {
 	}
 }
 
-// escapesOnly reports whether out is in with escapes written at some of its
-// "<" and nothing else.
 func escapesOnly(in, out string) bool {
 	_, ok := writtenBytes(in, out)
 	return ok
 }
 
-// writtenBytes returns the offsets in out of the bytes of each escape written
-// at a "<" of in: a backslash before it, or after it a backslash before
-// punctuation or a letter's character reference. It reports false when out is
-// not in with such escapes.
+// writtenBytes returns the offsets in out of the bytes of each escape written at a "<" of in. It reports
+// false when out is not in with such escapes.
 func writtenBytes(in, out string) (map[int]bool, bool) {
 	written := map[int]bool{}
 	i := 0
@@ -160,8 +147,8 @@ func writtenBytes(in, out string) (map[int]bool, bool) {
 	return written, i == len(in)
 }
 
-// shownEscape returns the offset of a byte of an escape escapeRawHTML wrote
-// into out, from in, that the parser reads inside a code span or a code block.
+// shownEscape returns the offset of an escape's byte in out that the parser reads inside a code span or a
+// code block.
 func shownEscape(md goldmark.Markdown, in, out string) (int, bool) {
 	written, _ := writtenBytes(in, out)
 	src := []byte(out)
@@ -197,7 +184,6 @@ func shownEscape(md goldmark.Markdown, in, out string) (int, bool) {
 	return at, found
 }
 
-// holdsHTMLBlock reports whether the parser reads an HTML block in doc.
 func holdsHTMLBlock(md goldmark.Markdown, doc string) bool {
 	found := false
 	_ = ast.Walk(parse(md, []byte(doc)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -210,8 +196,8 @@ func holdsHTMLBlock(md goldmark.Markdown, doc string) bool {
 	return found
 }
 
-// authorHTML returns the first HTML block, or raw HTML span the generator does
-// not write, that the parser reads in the document, or "" when it reads none.
+// authorHTML returns the first HTML block, or raw HTML span the generator does not write, that the parser
+// reads in the document, or "".
 func authorHTML(root ast.Node, src []byte) string {
 	var found string
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -231,11 +217,8 @@ func authorHTML(root ast.Node, src []byte) string {
 	return found
 }
 
-// TestMarshal_NoDocCommentWritesHTML pins that the HTML a doc comment holds
-// reaches the document as text, wherever the comment stands: the parser reads
-// no HTML block and no raw HTML but the generator's own tags in the whole
-// document, so an element the comment leaves open takes none of the text after
-// it, and every heading after it keeps its anchor.
+// An element the comment leaves open must take none of the text after it, and every heading after it keeps
+// its anchor.
 func TestMarshal_NoDocCommentWritesHTML(t *testing.T) {
 	t.Parallel()
 
@@ -273,11 +256,8 @@ func TestMarshal_NoDocCommentWritesHTML(t *testing.T) {
 	}
 }
 
-// TestMarshal_OnlyAMarkdownHeadingInADocCommentTakesAnAnchor pins that a
-// heading a doc comment writes as a block takes its anchor in document order,
-// as GitHub gives it one, so a link to type Zeta lands on Zeta's own heading,
-// and that a heading element the comment writes as raw HTML is text and takes
-// none.
+// A heading element the comment writes as raw HTML is text and takes no anchor, so the link to Zeta lands on
+// Zeta's own heading.
 func TestMarshal_OnlyAMarkdownHeadingInADocCommentTakesAnAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -306,9 +286,6 @@ func TestMarshal_OnlyAMarkdownHeadingInADocCommentTakesAnAnchor(t *testing.T) {
 	}
 }
 
-// TestMarshal_ADescriptionCellsRawHTMLIsText pins that a doc comment in a
-// table cell writes its raw HTML as text, as one written as a block does, and
-// keeps a code span and an autolink as they are.
 func TestMarshal_ADescriptionCellsRawHTMLIsText(t *testing.T) {
 	t.Parallel()
 
@@ -339,10 +316,7 @@ func TestMarshal_ADescriptionCellsRawHTMLIsText(t *testing.T) {
 	}
 }
 
-// TestDescriptionCell_WritesACodeSpanHoldingAPipeAsACodeElement pins the cell
-// a code span with a pipe takes: the table drops the backslash before a pipe
-// inside a code span too, so a code span cannot show "\|". A <code> element
-// whose text is written by codeTagText shows every character.
+// The table drops the backslash before a pipe inside a code span too, so a code span cannot show "\|".
 func TestDescriptionCell_WritesACodeSpanHoldingAPipeAsACodeElement(t *testing.T) {
 	t.Parallel()
 

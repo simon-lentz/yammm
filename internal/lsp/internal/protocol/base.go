@@ -1,29 +1,18 @@
-// Package protocol defines LSP protocol types used by yammm-lsp.
-//
-// These types are hand-rolled to cover only the LSP surface area that
-// yammm-lsp actually uses (13 files, ~536 LOC). This avoids pulling in
-// a full generated protocol package for a fraction of the spec.
-//
-// Spec version: LSP 3.16 (https://microsoft.github.io/language-server-protocol/specifications/lsp/3.16/specification/)
-// Last audit: 2026-03-16
+// Package protocol defines the LSP 3.16 types that yammm-lsp uses.
 package protocol
 
 import (
 	"encoding/json"
 )
 
-// Integer defines an integer number in the range of -2^31 to 2^31 - 1.
 type Integer = int32
 
-// UInteger defines an unsigned integer number in the range of 0 to 2^31 - 1.
 type UInteger = uint32
 
-// Method is the LSP method name.
 type Method = string
 
-// IntegerOrString can hold either an Integer or a string.
 type IntegerOrString struct {
-	Value any // Integer | string
+	Value any // Integer or string
 }
 
 func (s IntegerOrString) MarshalJSON() ([]byte, error) {

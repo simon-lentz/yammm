@@ -14,12 +14,9 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// markCycles reports each group of local types that extend one another, once,
-// as E_INHERIT_CYCLE, and records each member's group for
-// [completer.cycleEdge]. A group is a strongly connected component of the
-// extends references, so its one issue does not depend on declaration order or
-// on how many references close it. A cycle stays within one schema, since an
-// import never reaches back to its importer.
+// markCycles reports each strongly connected group of local extends references once, as E_INHERIT_CYCLE, and
+// records each member's group. A cycle stays within one schema, since an import never reaches back to its
+// importer.
 func (c *completer) markCycles() {
 	types := c.schema.types
 	order := make(map[Type]int, len(types))
@@ -37,13 +34,8 @@ func (c *completer) markCycles() {
 	}
 }
 
-// aCycleHolds reports whether a cycle group t reaches from outside holds two
-// definitions: a member's lineage declares each, or one equal to it. An edit of
-// the cycle can then make a member meet both, which t would carry, or drop the
-// supertype that brings one to t, so t withholds its verdict on the pair; the
-// group's E_INHERIT_CYCLE is the report. The rule withholds every pair an edit
-// can decide, and for invariants, whose own declaration replaces an inherited
-// one, some pairs that every edit leaves.
+// aCycleHolds reports whether a cycle group above t holds both definitions. An edit of the cycle can decide
+// the pair, so t leaves the report to the group's E_INHERIT_CYCLE.
 func (c *completer) aCycleHolds(t Type, holdsA, holdsB func(Type) bool) bool {
 	if len(c.cycleMembers) < 2 {
 		return false
@@ -70,19 +62,14 @@ func (c *completer) aCycleHolds(t Type, holdsA, holdsB func(Type) bool) bool {
 	return false
 }
 
-// cycleEdge reports whether t's extends reference to super lies inside a cycle
-// group. Linearization does not follow such a reference, as it does not follow
-// one that does not resolve: E_INHERIT_CYCLE is its report, so the graph it
-// walks is acyclic and every type it completes holds only members that no edit
-// of the cycle can take away. [completer.chainIncomplete] marks the types whose
-// view is partial for it.
+// cycleEdge reports whether t's extends reference to super lies inside a cycle group. Linearization does not
+// follow such a reference, so the graph it walks is acyclic.
 func (c *completer) cycleEdge(t, super Type) bool {
 	g := c.cycleGroup[t]
 	return g != 0 && c.cycleGroup[super] == g
 }
 
-// localSupertypes returns the local types t's extends clause names, in its
-// order.
+// localSupertypes returns the local types t extends, in clause order.
 func (c *completer) localSupertypes(t Type) []Type {
 	var supers []Type
 	for ref := range t.Inherits() {
@@ -96,10 +83,8 @@ func (c *completer) localSupertypes(t Type) []Type {
 	return supers
 }
 
-// reportInheritCycle reports one group at its first-declared type. The message
-// names the shortest cycle through that type, and each extends reference inside
-// the group is related information, so the author sees every reference that
-// one edit can remove.
+// reportInheritCycle reports one group at its first-declared type. The message names the shortest cycle
+// through that type, and each extends reference inside the group is related information.
 func (c *completer) reportInheritCycle(group []Type, order map[Type]int) {
 	slices.SortFunc(group, func(a, b Type) int { return order[a] - order[b] })
 	in := make(map[Type]bool, len(group))
@@ -124,14 +109,11 @@ func (c *completer) reportInheritCycle(group []Type, order map[Type]int) {
 		"inheritance cycle detected: %s", strings.Join(names, " -> "))
 }
 
-// completeTypes linearizes inheritance and merges members for each type.
-// Per-type findings (unknown supertypes, rejected primary-key types,
-// inheritance conflicts) are collected; every type is completed so each
-// carries its merged member view for the downstream phases.
+// completeTypes linearizes inheritance and merges the members of every type. A type with a finding is
+// completed too, so each later phase reads a merged view.
 func (c *completer) completeTypes() {
 	completed := make(map[string]bool)
 
-	// Set schema name on each type for cross-schema display.
 	schemaName := c.schema.Name()
 	for _, t := range c.schema.types {
 		t.setSchemaName(schemaName)
@@ -143,30 +125,19 @@ func (c *completer) completeTypes() {
 			return
 		}
 
-		// Mark early to handle re-entry during recursion
 		completed[t.Name()] = true
 
-		// Complete supertypes first
-		// The walk never reaches t again: a cross-schema inheritance cycle
-		// would need mutual import, which the loader refuses (E_IMPORT_CYCLE),
-		// and a local one is not followed (cycleEdge).
+		// The walk never reaches t again: the loader refuses mutual import, and cycleEdge stops a local
+		// cycle.
 		supers := make([]TypeID, 0)
 		seenSupers := make(map[TypeID]bool)
 
-		// DFS traversal of inheritance, left-to-right, keep-first
+		// Depth-first, left to right, keeping the first.
 		var linearize func(ref TypeRef) //nolint:staticcheck // recursive closure requires separate declaration
 		linearize = func(ref TypeRef) {
 			resolved := c.resolveTypeRef(ref)
 			if resolved.IsZero() {
-				// Defer an invalid local name, and a qualified ref when its
-				// qualifier names an import the loader saw but could not resolve:
-				// the refused declaration or the import failure already carries the
-				// root-cause diagnostic, and blaming every reference to it would
-				// bury it in noise. With a resolved
-				// import, a qualified supertype that still does not resolve is a genuine error (an undefined alias, or a type absent
-				// from the imported schema), as [completer.resolveRelationTarget] judges one;
-				// silently dropping it would strip the child of every inherited
-				// member with no diagnostic.
+				// The refused name or the failed import is already reported.
 				if c.referenceDeferred(ref) {
 					return
 				}
@@ -189,16 +160,13 @@ func (c *completer) completeTypes() {
 			}
 			seenSupers[id] = true
 
-			// Complete local supertypes FIRST (before reading their ancestors).
-			// This ensures SuperTypes() is populated even when derived types
-			// are declared before their base types in the source file.
+			// A supertype can be declared after its subtype, so it completes before its ancestors are read.
 			if ref.Qualifier() == "" {
 				if st, exists := c.typeIndex[ref.Name()]; exists {
 					completeType(st)
 				}
 			}
 
-			// Now read supertype's ancestors (guaranteed to be populated)
 			for superID := range resolved.SuperTypes() {
 				if !seenSupers[superID] {
 					seenSupers[superID] = true
@@ -209,45 +177,30 @@ func (c *completer) completeTypes() {
 			supers = append(supers, id)
 		}
 
-		// Process declared inherits
 		for ref := range t.Inherits() {
 			linearize(ref)
 		}
 
 		t.setSuperTypes(supers)
 
-		// Merge properties from ancestors, then settle their annotations.
-		// The order is load-bearing: resolveInheritedAnnotations replaces
-		// entries of allProps with annotation-merged clones, and
-		// setAllProperties snapshots those records into the by-name index, so
-		// indexing first would leave Type.Property returning the structural
-		// survivor with one ancestor's annotations instead of the union.
+		// Annotations settle before setAllProperties, which indexes the records it is given by name.
 		direct := c.directSuperTypes(t)
 		allProps := c.mergeProperties(t, supers, direct)
 		c.resolveInheritedAnnotations(t, direct, allProps)
 		t.setAllProperties(allProps)
 
-		// Extract primary keys. mergeProperties emits t's own properties first
-		// (unmodified) and inherited ones after, so allProps[:ownPropCount] are
-		// exactly t's own — an O(1), record-exact "declared on t?" test for the
-		// rejection branch below, without a clone or a per-type set.
+		// mergeProperties puts t's own properties first.
 		ownPropCount := len(t.properties)
 		pks := make([]Property, 0)
 		for i, p := range allProps {
 			if p.IsPrimaryKey() {
-				// A primary whose kind is not known is a key all the same, and
-				// the cause of its type's failure is already reported.
+				// The cause of an unknown kind is already reported, and the property is a key all the same.
 				if constraintKindUnknown(p.Constraint()) {
 					pks = append(pks, p)
 					continue
 				}
 				if !isPrimaryKeyAllowed(p.Constraint()) {
-					// Report only at the declaring type. An inherited rejected
-					// primary was already reported when its ancestor completed
-					// (supertypes complete before their subtypes); re-checking the
-					// same inherited Property at every descendant would duplicate
-					// the identical diagnostic at the identical span. i < ownPropCount
-					// holds exactly for t's own properties (see above).
+					// An inherited primary was reported where it is declared.
 					if i < ownPropCount {
 						c.errorf(p.Span(), diag.E_INVALID_PRIMARY_KEY_TYPE,
 							"property %q: %s cannot be used as a primary key (allowed: String, UUID, Date, Timestamp)",
@@ -260,19 +213,15 @@ func (c *completer) completeTypes() {
 		}
 		t.setPrimaryKeys(pks)
 
-		// Merge associations from ancestors
 		allAssocs := c.mergeRelations(t, slices.Collect(t.Associations()), supers, RelationAssociation)
 		t.setAllAssociations(allAssocs)
 
-		// Merge compositions from ancestors
 		allComps := c.mergeRelations(t, slices.Collect(t.Compositions()), supers, RelationComposition)
 		t.setAllCompositions(allComps)
 
-		// Merge invariants from ancestors
 		allInvs := c.mergeInvariants(t)
 		t.setAllInvariants(allInvs)
 
-		// Merge type-level annotations from ancestors
 		allAnns := c.mergeAnnotations(t, supers)
 		t.setAllAnnotations(allAnns)
 	}
@@ -281,8 +230,8 @@ func (c *completer) completeTypes() {
 		completeType(t)
 	}
 
-	// Each local supertype's list is set once: a rebuild per subtype costs the
-	// cube of a chain's depth. An imported supertype is sealed and takes none.
+	// Each list is set once: a rebuild per subtype costs the cube of a chain's depth. An imported supertype
+	// is sealed.
 	subs := make(map[string][]TypeID)
 	var order []string
 	for _, t := range c.schema.types {
@@ -301,18 +250,15 @@ func (c *completer) completeTypes() {
 	}
 }
 
-// resolveTypeRef resolves a TypeRef to a Type.
 func (c *completer) resolveTypeRef(ref TypeRef) Type {
 	if ref.Name() == "" {
 		return Type{}
 	}
 
 	if ref.Qualifier() == "" {
-		// Local type
 		return c.typeIndex[ref.Name()]
 	}
 
-	// Qualified type
 	importedSchema, ok := c.resolveImportedSchema(ref.Qualifier())
 	if !ok {
 		return Type{}
@@ -322,13 +268,8 @@ func (c *completer) resolveTypeRef(ref TypeRef) Type {
 	return t
 }
 
-// resolveImportedSchema resolves a non-empty import qualifier to the imported
-// schema through the resolution map — read by [completer.classifyQualifier], as
-// every qualifier-resolving site reads it — returning false when the qualifier
-// is absent or deferred. It is the completion-time counterpart to the runtime [Schema.ResolveType] /
-// [Schema.ResolveDataType], which read the wired Import objects instead; routing
-// completion through classifyQualifier keeps a qualifier's deferred/resolved
-// state read in one place during a load, not two.
+// resolveImportedSchema returns the schema a non-empty qualifier names, or false when the qualifier is absent
+// or deferred.
 func (c *completer) resolveImportedSchema(qualifier string) (Schema, bool) {
 	state, sourceID := c.classifyQualifier(qualifier)
 	if state != aliasResolved {
@@ -338,7 +279,6 @@ func (c *completer) resolveImportedSchema(qualifier string) (Schema, bool) {
 	return s, ok
 }
 
-// resolveTypeID resolves a TypeID to a Type.
 func (c *completer) resolveTypeID(id TypeID) Type {
 	if id.SchemaPath() == c.sourceID {
 		return c.typeIndex[id.Name()]
@@ -353,46 +293,14 @@ func (c *completer) resolveTypeID(id TypeID) Type {
 	return t
 }
 
-// annotationSource pairs an inherited annotation with the direct supertype whose
-// merged view supplied it, so a conflict diagnostic can name where each side
-// reached the type from rather than reading a declaring scope off a merged
-// clone, which can name the same ancestor twice.
+// annotationSource pairs an inherited annotation with the direct supertype whose merged view supplied it.
 type annotationSource struct {
 	from Type
 	ann  Annotation
 }
 
-// mergeProperties merges a type's own properties with those it inherits, one
-// rule per property name over every declaration of that name on its linearized
-// ancestors:
-//
-//   - The type's own declaration must narrow (equal, or Property.canNarrowFrom)
-//     every inherited declaration of its name, and it is the property.
-//   - With no own declaration, the property is the inherited declaration that
-//     narrows every other. With none, the load fails.
-//
-// The verdict does not depend on the order of an extends clause. A failure
-// draws one E_PROPERTY_CONFLICT per type and property, at the type where it
-// forms: a type that does not declare the name draws one only when two of its
-// declarations that are apart meet there first, a pair no direct supertype
-// already failed on ([firstNewPair]). An own declaration no verdict decides
-// still fails where two such new inherited declarations have disjoint shapes
-// ([shapesDisjoint]), since no type narrows both. A pair is judged only when
-// its verdict holds whatever the parts not known resolve to
-// ([completer.propertyVerdict]): a declaration of unknown type, or one whose
-// argument the parser refused, withholds only the verdicts it decides.
-//
-// Declarations that narrow each other are equal, and the merged view holds the
-// one the first of direct supertypes holds, so a re-declaration stands in place
-// of the declaration it re-declares. The result holds own properties in
-// declaration order, then each inherited name at the place of its first
-// declaration in linearization order; key order, generated field order and
-// documentation order read it. Where no declaration is the property, the place
-// holds the first of unknown type, so the rules that read the merged view defer
-// to its reported cause, or else the first. A refused argument fails the load
-// and leaves the kind each rule reads, so it moves no place. The rule decides
-// STRUCTURE only:
-// [completer.resolveInheritedAnnotations] settles annotations.
+// mergeProperties returns t's own properties, then each inherited name at the place of its first declaration
+// in linearization order. SPEC's property conflict rules decide which declaration holds the place.
 func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Property {
 	result := slices.Collect(t.Properties())
 	at := make(map[string]int, len(result))
@@ -401,8 +309,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 	}
 	ownCount := len(result)
 
-	// The linearized ancestors are transitively closed, so reading each one's
-	// own declarations reads every inherited declaration once.
+	// The ancestors are transitively closed, so this reads each inherited declaration once.
 	inherited := make(map[string][]Property)
 	for _, superRef := range supers {
 		for p := range c.resolveTypeID(superRef).Properties() {
@@ -444,8 +351,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 				c.conflictedProperties[p] = true
 			}
 			if len(wider) > 0 || open {
-				// The type judged every pair it reaches, so a subtype does
-				// not judge one of them again.
+				// t judged every pair it reaches, so a subtype judges none of them again.
 				c.failedProperties[key] = append(slices.Clone(decls), p)
 			}
 			if len(wider) == 0 {
@@ -508,14 +414,11 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 	return result
 }
 
-// scopeRef names the type that declares p, an inherited property of a type,
-// as [completer.typeIDRef] names it.
 func (c *completer) scopeRef(p Property) string {
 	return c.typeIDRef(p.DeclaringScope().TypeID())
 }
 
-// holdsProperty reports whether m or one of its linearized ancestors declares
-// p or a declaration equal to it, or m's record of a conflict holds one.
+// holdsProperty reports whether m, an ancestor of m, or m's record of a conflict holds p or its equal.
 func (c *completer) holdsProperty(m Type, p Property) bool {
 	declares := func(s Type) bool {
 		return slices.ContainsFunc(s.properties, func(q Property) bool { return q.Name() == p.Name() && (q == p || q.equal(p)) })
@@ -524,25 +427,16 @@ func (c *completer) holdsProperty(m Type, p Property) bool {
 		holdsEqual(c.failedProperties[propertyKey{m, p.Name()}], p, Property.equal)
 }
 
-// propertyKey names one property of one type.
 type propertyKey struct {
 	t    Type
 	name string
 }
 
-// inheritedConflict returns two inherited declarations of one property of
-// which neither can narrow the other, whatever the parts not known resolve to
-// ([completer.propertiesApart]), when two such exist: the minimal of the
-// declarations that hold no unknown type and no refused argument and the first
-// it is apart from, or else the first two apart in decls order. With no such
-// pair some declaration could narrow every other: a verdict that fails one way
-// alone makes the other declaration strictly narrower, so it cannot cycle.
+// inheritedConflict returns two inherited declarations that are apart ([completer.propertiesApart]), if any
+// are. It prefers the minimal one of those fully known.
 func (c *completer) inheritedConflict(decls []Property) (Property, Property, bool) {
 	decided := slices.DeleteFunc(slices.Clone(decls), func(p Property) bool { return typeUnknown(p) || argumentRefused(p) })
 	if len(decided) > 0 {
-		// d is minimal among decided, so when every declaration is decided and
-		// none narrows every other, some declaration is apart from d, and the
-		// search below runs only beside an undecided one.
 		d := minimal(decided)
 		if e := slices.IndexFunc(decls, func(e Property) bool { return c.propertiesApart(d, e) }); e >= 0 {
 			return d, decls[e], true
@@ -556,18 +450,14 @@ func (c *completer) inheritedConflict(decls []Property) (Property, Property, boo
 	return Property{}, Property{}, false
 }
 
-// propertiesApart reports whether neither of two declarations of one property
-// can narrow the other, whatever the parts not known resolve to.
+// propertiesApart reports whether neither declaration can narrow the other, whatever the unknown parts
+// resolve to.
 func (c *completer) propertiesApart(a, b Property) bool {
 	return c.propertyVerdict(a, b) == fails && c.propertyVerdict(b, a) == fails
 }
 
-// propertyVerdict judges whether a narrows b, two declarations of one property
-// name. It fails when a part both hold known rules it out: another key status,
-// a required declaration made optional, constraints whose shape rules it out
-// ([shapeRulesOut]), or, when every part is known, constraints that do not
-// narrow. It is undecided when a part that decides it is not known, or when an
-// argument the parser refused could decide it ([couldNarrow]).
+// propertyVerdict judges whether a narrows b. The verdict is undecided when a part that decides it is unknown
+// or was refused by the parser.
 func (c *completer) propertyVerdict(a, b Property) verdict {
 	switch {
 	case narrows(a, b):
@@ -582,9 +472,8 @@ func (c *completer) propertyVerdict(a, b Property) verdict {
 	return fails
 }
 
-// firstNewPair returns the first two of defs, in their order, that are apart
-// and that no direct supertype already failed on: a conflict forms where such a
-// pair first meets.
+// firstNewPair returns the first two of defs that are apart and that no direct supertype already failed on. A
+// conflict forms where such a pair first meets.
 func firstNewPair[T any](defs []T, apart, above func(a, b T) bool) (T, T, bool) {
 	for i, a := range defs {
 		for _, b := range defs[i+1:] {
@@ -597,34 +486,23 @@ func firstNewPair[T any](defs []T, apart, above func(a, b T) bool) (T, T, bool) 
 	return zero, zero, false
 }
 
-// holdsEqual reports whether defs holds x or a definition equal to it. Identity
-// is tested apart, since a relation whose target did not resolve is equal to
-// no relation, itself included.
+// holdsEqual reports whether defs holds x or its equal. Identity is tested apart, since a relation whose
+// target did not resolve is not equal to itself.
 func holdsEqual[T comparable](defs []T, x T, equal func(T, T) bool) bool {
 	return slices.ContainsFunc(defs, func(d T) bool { return d == x || equal(d, x) })
 }
 
-// argumentRefused reports whether p's constraint lost an argument the parser
-// refused ([refused]).
+// argumentRefused reports whether p's constraint lost an argument the parser refused.
 func argumentRefused(p Property) bool { return refused(p.Constraint()) }
 
-// couldNarrow reports whether a could narrow b once the arguments the parser
-// refused are restored: one of them lost an argument, they agree in every part
-// no argument decides, and no argument both kept rules it out
-// ([argumentsRuleOut]).
-// Its verdict is withheld, since the source's arguments are unknown;
-// [mergeProperties] reports the conflicts no argument could resolve.
+// couldNarrow reports whether a could narrow b if the arguments the parser refused were restored.
 func couldNarrow(a, b Property) bool {
 	return (argumentRefused(a) || argumentRefused(b)) &&
 		a.IsPrimaryKey() == b.IsPrimaryKey() && (b.IsOptional() || !a.IsOptional()) &&
 		sameShape(a.Constraint(), b.Constraint()) && !argumentsRuleOut(b.Constraint(), a.Constraint())
 }
 
-// couldEqual reports whether two relations of one field could be equal once
-// every part not known is: their targets, unless both resolved, and edge
-// properties that one of each pair could narrow to the other once an argument
-// the parser refused is restored, or whose types could be equal once they
-// resolve.
+// couldEqual reports whether two relations of one field could be equal if every unknown part were known.
 func couldEqual(a, b Relation) bool {
 	if a.Name() != b.Name() || a.Kind() != b.Kind() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
 		return false
@@ -647,10 +525,7 @@ func couldEqual(a, b Relation) bool {
 	return n == len(own)
 }
 
-// couldMatch reports whether two edge properties of one name could be equal
-// once their parts not known are: one lost an argument the parser refused, the
-// two have one shape, and no argument both kept differs ([argumentsDiffer]), or one
-// is of unknown type and neither shape rules out the other ([shapeRulesOut]).
+// couldMatch reports whether two edge properties of one name could be equal if every unknown part were known.
 func couldMatch(p, q Property) bool {
 	if p.IsOptional() != q.IsOptional() {
 		return false
@@ -663,8 +538,8 @@ func couldMatch(p, q Property) bool {
 		!shapeRulesOut(p.Constraint(), q.Constraint()) && !shapeRulesOut(q.Constraint(), p.Constraint())
 }
 
-// sameShape reports whether two constraints have one kind once aliases are
-// resolved, and, for two Lists, elements of one shape.
+// sameShape reports whether two constraints have one kind once aliases are resolved, and Lists elements of
+// one shape.
 func sameShape(a, b Constraint) bool {
 	a, b = ResolveAlias(a), ResolveAlias(b)
 	if a == nil || b == nil || a.Kind() != b.Kind() {
@@ -678,15 +553,12 @@ func sameShape(a, b Constraint) bool {
 	return true
 }
 
-// narrows reports whether declaration a narrows declaration b: the two are
-// equal, or every value a accepts b accepts.
 func narrows(a, b Property) bool {
 	return a.equal(b) || a.canNarrowFrom(b)
 }
 
-// minimal returns a declaration of decls that no other narrows strictly, and
-// the first that narrows every other when one does; narrowing is a preorder,
-// so a candidate that moves only to a strictly narrower one ends there.
+// minimal returns a declaration that no other narrows strictly, and the one that narrows every other when one
+// does.
 func minimal(decls []Property) Property {
 	cand := decls[0]
 	for _, d := range decls[1:] {
@@ -697,28 +569,9 @@ func minimal(decls []Property) Property {
 	return cand
 }
 
-// resolveInheritedAnnotations settles the annotation set of every merged
-// property, once mergeProperties has decided which Property survives under each
-// name. The rule is one line:
-//
-//	effective(T, n) = T's own declaration's annotations, when T declares n
-//	                = union over T's DIRECT supertypes S of effective(S, n)
-//
-// It reads each direct supertype's already-merged view through [Type.Property]
-// (setAllProperties keys that index by the merged set), and supertypes complete
-// before their subtypes, so every view it reads is final.
-//
-// Reading direct supertypes rather than the linearized ancestor list is what
-// makes inheritance transitive in the ordinary sense. A direct supertype's view
-// already encodes ITS decisions about the property — including a deliberate
-// re-declaration that dropped an inherited annotation — so a grandparent's
-// annotation cannot reappear past a parent that shadowed it, while a union
-// across incomparable mixins still keeps every marker regardless of extends
-// order. The linearized list is transitively closed, so consulting it here would
-// re-admit that grandparent as though it were an independent sibling.
-//
-// Iteration is over result — a slice, in merged order — so every diagnostic this
-// emits is deterministically ordered.
+// resolveInheritedAnnotations settles the annotations of every merged property: a type's own declaration
+// decides, else the union over its direct supertypes. The linearized list would readmit an annotation a
+// direct supertype dropped.
 func (c *completer) resolveInheritedAnnotations(t Type, supers []Type, result []Property) {
 	if len(supers) == 0 {
 		return // Nothing to inherit; own annotations stand as declared.
@@ -729,13 +582,11 @@ func (c *completer) resolveInheritedAnnotations(t Type, supers []Type, result []
 		ownProps[p.Name()] = true
 	}
 
-	// One inherited-annotation conflict is one diagnostic, keyed by
-	// (property, annotation).
+	// Keyed by property and annotation.
 	reported := make(map[string]bool)
 
-	// Annotation names this type's inheritance DROPPED, per property. Carried
-	// forward to subtypes so a drop stays a decision rather than decaying into a
-	// plain absence — see [completer.inheritedAnnotations].
+	// suppressed holds the annotations this type drops, per property, so that a subtype can tell a drop from
+	// an absence.
 	var suppressed map[string]map[string]bool
 	suppress := func(prop string, names map[string]bool) {
 		if len(names) == 0 {
@@ -750,21 +601,11 @@ func (c *completer) resolveInheritedAnnotations(t Type, supers []Type, result []
 	for i, p := range result {
 		name := p.Name()
 		if ownProps[name] {
-			// A re-declaration the load REJECTED decides nothing. Letting it
-			// record a suppression would carry its opinion to every subtype,
-			// where an arm that still carries the annotation reads as
-			// disagreeing with it — a second error derived from a declaration
-			// that is already an error, pointing the user at a subtype when the
-			// only real fix is at the rejected declaration. The same set
-			// suppresses its shadow warning in
-			// [completer.flushShadowedAnnotations], for the same reason.
+			// A refused re-declaration suppresses nothing, or each subtype would report a second error for
+			// it.
 			if c.conflictedProperties[p] {
 				continue
 			}
-			// An own declaration's annotation set is authoritative; what it drops
-			// relative to its direct supertypes is what gets warned about — after
-			// validation, see [completer.recordShadowedAnnotations] — and is
-			// suppressed for every subtype.
 			suppress(name, c.recordShadowedAnnotations(p, supers))
 			continue
 		}
@@ -779,19 +620,8 @@ func (c *completer) resolveInheritedAnnotations(t Type, supers []Type, result []
 	t.setSuppressedAnnotations(suppressed)
 }
 
-// directSuperTypes resolves t's declared extends clause to the MAXIMAL direct
-// supertypes, in declaration order: those no other resolved supertype descends
-// from. A ref that does not resolve is skipped — the failure carries its own
-// diagnostic — and a type named twice is visited once.
-//
-// Maximality matters because an extends clause may be redundant: `extends Drop,
-// Base` where `Drop extends Base` is legal, and there Base is not a peer of Drop
-// but its ancestor. Drop's merged view already reflects Base with Drop's
-// decisions applied, so keeping Base would make the annotation resolver treat a
-// resolved chain as two rivals — a spurious disagreement. The reduction is over
-// the declared supertypes only, against the union of their transitively-closed
-// [Type.SuperTypes], so a long clause stays linear in those sets; it is NOT the
-// closure-wide maximal scan that made an earlier design superlinear.
+// directSuperTypes returns the direct supertypes that no other direct supertype descends from, in clause
+// order. In "extends Drop, Base" where Drop extends Base, Base is an ancestor of Drop and not its rival.
 func (c *completer) directSuperTypes(t Type) []Type {
 	var resolved []Type
 	var seen map[TypeID]bool
@@ -828,55 +658,14 @@ func (c *completer) directSuperTypes(t Type) []Type {
 	return out
 }
 
-// inheritedAnnotations returns the annotations an inherited property carries in
-// t's merged view: the union across t's direct supertypes' merged views, in
-// direct-supertype declaration order, first occurrence of each name winning.
-//
-// Within ONE supertype a repeated annotation name is skipped rather than treated
-// as a rival: that is a load error reported against the declaration itself
-// (validatePropertyAnnotations), and comparing an annotation with its own
-// duplicate here would add a second, self-contradictory "inherits conflicting @x
-// … from S and S".
-//
-// Two supertypes DISAGREE about an annotation in two ways, both reported as
-// E_INVALID_ANNOTATION and both resolved by re-stating the annotation on the
-// subtype:
-//
-//   - Same name, different arguments — only differing @vector similarity
-//     keywords in practice, since Property.equal excludes annotations and so
-//     lets two structurally equal ancestors disagree about them.
-//   - One supertype carries the annotation while another SUPPRESSED it: some
-//     type on that arm re-declared the property without it, and honouring
-//     either arm silently overrides the other's decision.
-//
-// The second is why a "drop" has to be tracked separately from an absence.
-// Never having declared an annotation is not an opinion — that is the ordinary
-// mixin case, where one ancestor contributes the marker, the other simply has
-// nothing to say, and the union is what stops extends order from deciding.
-// Dropping one IS an opinion, and two opinions in conflict have no correct
-// merge, so the loader refuses to pick.
-//
-// Both sides of a conflict are named by the CONTRIBUTING supertype, not by the
-// annotation's declaring scope: the conflict is about how the two reach t, and a
-// scope read off a merged clone can name the same ancestor twice. Related spans
-// point at each annotation's own declaration.
-//
-// reported holds the (property, annotation) pairs already blamed for this type,
-// so one conflict draws one diagnostic no matter how many supertypes carry the
-// property forward. It returns the merged set and the names t must itself
-// suppress for its own subtypes: the union of every arm's suppressions, not
-// filtered by what another arm carries. A name that one arm suppresses and
-// another carries is a disagreement, which this same pass reports and which
-// fails the load, so no sealed schema is ever observed with such a name in the
-// map. If that rule is ever relaxed so the carrying arm wins, this union must
-// be filtered here or the annotation would silently read as dropped for the
-// whole subtree.
+// inheritedAnnotations returns the union of the annotations that supers hold for a property, and the names
+// any of them dropped. One that keeps an annotation another drops, or gives it other arguments, is a
+// disagreement.
 func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, reported map[string]bool) ([]Annotation, map[string]bool) {
 	var merged []Annotation
 	var byName map[string]annotationSource
 	var suppressed map[string]bool
 
-	// A suppression on any arm is a decision the whole subtree inherits.
 	for _, s := range supers {
 		for ann := range s.suppressedAnnotations(name) {
 			if suppressed == nil {
@@ -918,7 +707,7 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 				byName[a.name] = annotationSource{from: s, ann: a}
 				merged = append(merged, a)
 			case prior.ann.identity() == a.identity():
-				// The same annotation reaching t by two routes; idempotent.
+				// One annotation reached t by two routes.
 			default:
 				c.reportAnnotationDisagreement(t, name, a, reported,
 					fmt.Sprintf("type %q inherits conflicting @%s annotations for property %q from %s and %s",
@@ -930,10 +719,8 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 	return merged, suppressed
 }
 
-// suppressingSuper returns the direct supertype that suppressed annotation ann
-// on property name — the arm whose decision to drop it contradicts the decision
-// of the arm that keeps it. No type both keeps and suppresses one name, so the
-// arm found is never the one that keeps it.
+// suppressingSuper returns the direct supertype that dropped annotation ann from property name, or the zero
+// Type.
 func suppressingSuper(supers []Type, name, ann string) Type {
 	for _, s := range supers {
 		if s.suppressedAnnotations(name)[ann] {
@@ -943,18 +730,8 @@ func suppressingSuper(supers []Type, name, ann string) Type {
 	return Type{}
 }
 
-// reportAnnotationDisagreement reports one inherited-annotation disagreement,
-// deduplicated per (property, annotation), with a related span at the other
-// side.
-//
-// It does NOT mark the annotation in diagnosedAnnotations. That set exists to
-// stop the shadow warning from advising re-statement of an annotation rejected
-// AT ITS DECLARATION; a disagreement is the opposite — the annotation is
-// perfectly valid, and re-stating it is the RESOLUTION the message recommends.
-// Marking it would also be completer-wide, silencing a legitimate shadow warning
-// for the same Annotation at an unrelated type. The disagreeing type re-declares
-// nothing (a re-declaration would resolve the disagreement), so it queues no
-// shadow warning of its own for the mark to suppress.
+// reportAnnotationDisagreement reports a disagreement once per property and annotation. It leaves
+// diagnosedAnnotations alone: the annotation is valid, and re-stating it is the fix.
 func (c *completer) reportAnnotationDisagreement(
 	t Type, prop string, a Annotation, reported map[string]bool,
 	msg string, otherSpan location.Span, otherLabel string,
@@ -970,51 +747,21 @@ func (c *completer) reportAnnotationDisagreement(
 	}, "%s", msg)
 }
 
-// shadowedAnnotation records one annotation that a type's own property
-// declaration dropped, together with the direct supertype it came through.
-// Queued during linearization and emitted after annotation validation — see
-// [completer.flushShadowedAnnotations].
+// shadowedAnnotation is an annotation that own dropped and the direct supertype it came through.
 type shadowedAnnotation struct {
 	own  Property
 	from Type
 	ann  Annotation
 }
 
-// shadowGroupKey groups queued shadow entries by (own declaration, contributing
-// supertype) for [completer.flushShadowedAnnotations].
 type shadowGroupKey struct {
 	own  Property
 	from Type
 }
 
-// recordShadowedAnnotations queues a W_ANNOTATION_SHADOWED for every annotation
-// an own declaration drops, one entry per (direct supertype, annotation).
-//
-// Per supertype, not per annotation name: two incomparable mixins that both
-// annotate the property are two independent declarations the re-declaration
-// dropped, and the user needs to be pointed at both — even when they happen to
-// use the SAME annotation name. Deduplication is by declared Annotation
-// identity, so one annotation reaching t through both arms of a diamond is one
-// entry, while two mixins declaring their own @index are two.
-//
-// Comparison against the own set is name-level: re-stating an annotation of the
-// same name (any args) suppresses the warning for it.
-//
-// An annotation that any direct supertype SUPPRESSED is CONTESTED, and a
-// re-declaration dropping a contested annotation is resolving a disagreement,
-// not making a silent slip — that is precisely what the disagreement diagnostic
-// told the user to do. The warning exists for the accidental drop of a
-// uniformly-inherited annotation, so a contested one draws no warning.
-//
-// It DOES still draw a suppression entry when this declaration does not
-// re-state it: the child's decision is now authoritative and has to bind its
-// own subtypes, or they would re-derive the annotation from the carrying arm
-// and re-raise the disagreement the child just settled.
-//
-// It returns the annotation names this declaration suppresses for its own
-// subtypes: the uncontested annotations it dropped, plus its supertypes' still-
-// live suppressions, minus anything it re-states. A re-declaration that re-states
-// an annotation revives it for the whole subtree.
+// recordShadowedAnnotations queues a warning for each annotation own drops, per direct supertype, and returns
+// the names it drops for its subtypes. Dropping one that a supertype already dropped settles a disagreement
+// and draws none.
 func (c *completer) recordShadowedAnnotations(own Property, supers []Type) map[string]bool {
 	var have map[string]bool
 	if len(own.annotations) > 0 {
@@ -1024,8 +771,6 @@ func (c *completer) recordShadowedAnnotations(own Property, supers []Type) map[s
 		}
 	}
 
-	// Annotation names some direct supertype dropped: contested, so this
-	// declaration settles them silently rather than warning.
 	var contested map[string]bool
 	for _, s := range supers {
 		for ann := range s.suppressedAnnotations(own.Name()) {
@@ -1074,29 +819,8 @@ func (c *completer) recordShadowedAnnotations(own Property, supers []Type) map[s
 	return suppressed
 }
 
-// flushShadowedAnnotations emits the queued W_ANNOTATION_SHADOWED warnings, one
-// per (own declaration, contributing supertype), naming every annotation that
-// supertype contributed and dropping a related span on each.
-//
-// It runs after annotation validation rather than inside linearization because
-// the warning's advice — "re-state them on this declaration to keep them" — is
-// actively wrong for an annotation the same load rejects: following it produces
-// a second copy of the same error. Linearization cannot know that; only [completer.validateAnnotations]
-// establishes which annotations are well-formed, known, correctly placed, and
-// eligible for their target. Any annotation that drew a diagnostic of its own is
-// therefore skipped here — as is any re-declaration the merge refused, whether
-// or not E_PROPERTY_CONFLICT reports the refusal, since a rejected declaration cannot usefully be told to re-state
-// anything.
-//
-// Re-statement is matched by NAME, so the advice stays followable even when two
-// supertypes contributed the same annotation name with different arguments:
-// re-stating either spelling settles it.
-//
-// Annotations inherited from another schema are always emitted: that schema
-// completed cleanly or the load already failed, so its annotations are valid.
-//
-// The queue is appended in type-completion order and then merged-property order,
-// so the emitted warnings are deterministically ordered.
+// flushShadowedAnnotations emits the queued warnings, one per own declaration and supertype. It runs after
+// annotation validation, since the advice to re-state an annotation is wrong for one the load refused.
 func (c *completer) flushShadowedAnnotations() {
 	type group struct {
 		own  Property
@@ -1104,9 +828,6 @@ func (c *completer) flushShadowedAnnotations() {
 		anns []Annotation
 	}
 	var groups []*group
-	// A typed key rather than [2]any: the pair is (own property, contributing
-	// supertype), both comparable handles, so boxing them into interfaces buys
-	// nothing and only risks an accidental type-mismatched lookup.
 	index := make(map[shadowGroupKey]*group)
 
 	for _, s := range c.pendingShadowed {
@@ -1136,10 +857,7 @@ func (c *completer) flushShadowedAnnotations() {
 				Message: "inherited annotation declared here",
 			}
 		}
-		// The contributing supertype is named because two incomparable mixins
-		// dropping the SAME annotation name otherwise produce two byte-identical
-		// warnings at one span, which reads as a duplicate rather than as two
-		// declarations the re-declaration shadowed.
+		// Two supertypes can drop one annotation name, so the message names the supertype.
 		msg := fmt.Sprintf(
 			"re-declaration of property %q drops annotation(s) %s inherited from %s; re-state them on this declaration to keep them",
 			g.own.Name(), strings.Join(display, ", "), c.typeRef(g.from),
@@ -1149,25 +867,9 @@ func (c *completer) flushShadowedAnnotations() {
 	}
 }
 
-// mergeInvariants merges own invariants with those each direct supertype has
-// already merged. An invariant's message is its identity: a subtype's
-// declaration overrides an inherited one of the same name, one definition
-// reached through two ancestors merges, and two inherited definitions of one
-// name that differ are a conflict, reported where it forms
-// ([completer.newInvariantConflict]).
-//
-// It reads the DIRECT supertypes' already-merged views, the rule
-// [completer.resolveInheritedAnnotations] documents at length: a direct
-// supertype's view already encodes ITS override, so a grandparent's invariant
-// cannot reappear past a parent that replaced it. The linearized list would
-// admit the grandparent as a peer. Properties judge that list, since an override
-// must narrow what it overrides, and take their record from the direct
-// supertypes; no such relation orders invariant expressions.
-//
-// A definition holding a literal with no value differs from another only when
-// no value would make the two one, so the definitions of a name are unified,
-// not compared with the first alone: a later definition conflicts when it
-// cannot be made one with every definition merged before it.
+// mergeInvariants merges t's own invariants with its direct supertypes' merged views; an own one replaces an
+// inherited one of its name. Definitions are unified, not compared, since one can hold a literal with no
+// value.
 func (c *completer) mergeInvariants(t Type) []Invariant {
 	result := slices.Collect(t.Invariants())
 	own := make(map[string]bool, len(result))
@@ -1175,8 +877,6 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 		own[inv.Name()] = true
 	}
 
-	// One conflict is one diagnostic naming every rival, as mergeRelations
-	// reports a relation clash: the walk collects, then reports once per name.
 	inherited := make(map[string]Invariant)
 	merged := make(map[string]Invariant)
 	at := make(map[string]int)
@@ -1210,16 +910,13 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 			rivals[name] = append(rivals[name], inv)
 		}
 	}
-	// A unification that gave a literal with no value the value another
-	// definition writes is what a subtype inherits, so a later merge is held
-	// to it too.
+	// A subtype inherits the unified definition, so a later merge is held to it.
 	for name, one := range merged {
 		result[at[name]] = one
 	}
 
-	// A pair a supertype judged stays judged below it, though its merged view
-	// keeps one definition of the pair: a type that meets the other again
-	// through another supertype does not report the pair twice.
+	// The view keeps one definition of a judged pair, so a subtype that meets the other would report it
+	// again.
 	for _, s := range direct {
 		for _, name := range c.failedInvariantNames[s] {
 			if !own[name] {
@@ -1248,8 +945,7 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 	return result
 }
 
-// definitionsOf returns each distinct definition of the invariant name that
-// supers carry, in the order the merge meets them.
+// definitionsOf returns the distinct definitions of the invariant name that supers hold, in merge order.
 func definitionsOf(supers []Type, name string) []Invariant {
 	var defs []Invariant
 	for _, s := range supers {
@@ -1262,9 +958,8 @@ func definitionsOf(supers []Type, name string) []Invariant {
 	return defs
 }
 
-// recordFailedInvariants adds defs to t's record for name. A first record is a
-// supertype's own list, shared with its length as capacity, so a later append
-// copies it and the supertype's record never changes.
+// recordFailedInvariants adds defs to t's record for name. A first record shares a supertype's list, clipped
+// so that an append copies it.
 func (c *completer) recordFailedInvariants(t Type, name string, defs []Invariant) {
 	key := invariantKey{t, name}
 	prior, ok := c.failedInvariants[key]
@@ -1281,26 +976,20 @@ func (c *completer) recordFailedInvariants(t Type, name string, defs []Invariant
 	c.failedInvariants[key] = prior
 }
 
-// invariantKey names one invariant message of one type.
 type invariantKey struct {
 	t    Type
 	name string
 }
 
-// newInvariantConflict returns the first two of defs that do not unify and that
-// no direct supertype of t already failed on, a definition that unifies with
-// one it judged counting as that one, and that no cycle group above t holds
-// ([completer.aCycleHolds]): the conflict on t's invariant name forms at
-// t when such a pair exists. Unification judges each position alone, so
-// definitions that fail to unify hold such a pair or one judged above.
+// newInvariantConflict returns the first two of defs that do not unify and that no direct supertype or cycle
+// group above t answers for.
 func (c *completer) newInvariantConflict(t Type, name string, defs []Invariant) (Invariant, Invariant, bool) {
 	unifies := func(a, b Invariant) bool {
 		_, ok := c.unifyInvariants(a, b)
 		return ok
 	}
 	apart := func(a, b Invariant) bool { return !unifies(a, b) }
-	// A member holds a definition its lineage declares, though its own may
-	// replace it: an edit can drop the declaring supertype from t's clause.
+	// An edit of the cycle can drop the replacing declaration, so the lineage's definitions count.
 	holds := func(m Type, x Invariant) bool {
 		declares := func(s Type) bool {
 			return slices.ContainsFunc(s.invariants, func(y Invariant) bool { return y.Name() == name && (y == x || unifies(y, x)) })
@@ -1317,9 +1006,7 @@ func (c *completer) newInvariantConflict(t Type, name string, defs []Invariant) 
 	return firstNewPair(defs, apart, above)
 }
 
-// sameExpression reports whether two expressions serialize to the same bytes
-// under the structural hash's encoding, which is the one canonical form the
-// package already defines for an expression.
+// sameExpression reports whether two expressions have one encoding under the structural hash.
 func sameExpression(a, b expr.Expression) bool {
 	var ba, bb bytes.Buffer
 	hashExpression(&ba, a)
@@ -1327,9 +1014,8 @@ func sameExpression(a, b expr.Expression) bool {
 	return bytes.Equal(ba.Bytes(), bb.Bytes())
 }
 
-// expressionForm returns inv's expression in the encoding [sameExpression]
-// compares, encoded once per definition: a conflict judged along a chain
-// compares one definition with every definition its supertypes judged.
+// expressionForm returns inv's expression in the encoding [sameExpression] compares, encoded once per
+// definition.
 func (c *completer) expressionForm(inv Invariant) string {
 	if form, ok := c.expressionForms[inv]; ok {
 		return form
@@ -1343,12 +1029,8 @@ func (c *completer) expressionForm(inv Invariant) string {
 	return c.expressionForms[inv]
 }
 
-// unifyInvariants returns the one definition a and b both are once each
-// literal with no value in either is given a value, and whether there is one.
-// A literal with no value is one with a literal of the kind the source wrote,
-// which it then becomes, or with another such literal of that kind. With no
-// such literal in either, a and b are one when their expressions are the same,
-// and the result is a.
+// unifyInvariants returns the one definition a and b can both be, if there is one. A literal with no value
+// can become any literal of the kind the source wrote.
 func (c *completer) unifyInvariants(a, b Invariant) (Invariant, bool) {
 	if len(c.noValue) == 0 {
 		return a, a == b || c.expressionForm(a) == c.expressionForm(b)
@@ -1410,8 +1092,7 @@ func unifyNode(a, b expr.Expression, noValue map[*expr.Literal]parse.LiteralKind
 	return a, sameExpression(a, b)
 }
 
-// literalKindOf is the kind of literal token that writes a value of v's Go
-// type, or zero for a value no string, integer, float or regex literal writes.
+// literalKindOf returns the kind of literal that writes a value of v's Go type, or zero.
 func literalKindOf(v any) parse.LiteralKind {
 	switch v.(type) {
 	case string:
@@ -1426,17 +1107,8 @@ func literalKindOf(v any) parse.LiteralKind {
 	return 0
 }
 
-// mergeAnnotations merges own type-level annotations with inherited ones.
-// Own annotations come first, then inherited (left-to-right supertype order),
-// deduplicated keep-first by exact identity: name plus the ordered argument
-// texts. Two type-level annotations differing only in argument list (two
-// distinct @@index composites) therefore both survive.
-//
-// It deduplicates inherited-against-existing ONLY: an own-vs-own duplicate is
-// deliberately left in place — exactly as mergeInvariants leaves own duplicates
-// — so the merged view the generators and the write path read reflects what the
-// type body actually declares. validateTypeAnnotations reports the duplicate independently, off the
-// raw own slice, so the two never interact.
+// mergeAnnotations returns t's own type-level annotations, then each inherited one whose name and arguments
+// are new. An own duplicate stays, for validateTypeAnnotations to report.
 func (c *completer) mergeAnnotations(t Type, supers []TypeID) []Annotation {
 	result := slices.Collect(t.Annotations())
 	seen := make(map[string]bool)
@@ -1460,16 +1132,13 @@ func (c *completer) mergeAnnotations(t Type, supers []TypeID) []Annotation {
 	return result
 }
 
-// typeUnknown reports whether p's type is not known: the schema parser could
-// not build it, or it reads a name that did not resolve to a constraint, itself
-// or in a List element. The cause of each is already reported.
+// typeUnknown reports whether p's type did not parse or did not resolve, a cause already reported.
 func typeUnknown(p Property) bool {
 	constraint := p.Constraint()
 	return constraint == nil || !constraint.isResolved()
 }
 
-// relationUnknown reports whether r's target did not resolve or r holds an edge
-// property of unknown type. The cause of each is already reported.
+// relationUnknown reports whether r's target or an edge property's type is unknown.
 func relationUnknown(r Relation) bool {
 	if r.TargetID().IsZero() {
 		return true
@@ -1482,27 +1151,18 @@ func relationUnknown(r Relation) bool {
 	return false
 }
 
-// relationUndecided reports whether a part of r that a collision could turn on
-// is not known: its target or an edge property's type, or an edge argument the
-// parser refused.
+// relationUndecided reports whether a part of r that can decide a collision is unknown or was refused.
 func (c *completer) relationUndecided(r Relation) bool {
 	return relationUnknown(r) || relationRefused(r)
 }
 
-// mergeRelations merges own relations with inherited relations of one kind,
-// keep-first under each field name: a type's own relation, which is one per
-// field ([completer.convertRelations]), then the first to arrive in
-// linearization order. Definitions of one field that differ draw
-// E_RELATION_COLLISION ([completer.relationClashes]), at the type where they
-// form: a type that does not declare the field draws nothing unless two of its
-// definitions that could not be equal meet there first, a pair no direct
-// supertype already failed on. Where one forms, the type judges the whole field,
-// so the count does not depend on the order of the extends clause.
+// mergeRelations merges t's own relations with the inherited ones of one kind, keeping the first per field. A
+// collision is reported at the type where it forms, as [firstNewPair] finds it.
 func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind RelationKind) []Relation {
 	result := own
 	kept := make(map[string]Relation)
-	// defs holds each field's definitions in arrival order, own first, and
-	// fields the order the fields first arrived in.
+	// defs holds each field's definitions in arrival order, own first, and fields the order the fields
+	// arrived.
 	defs := make(map[string][]Relation)
 	var fields []string
 	add := func(r Relation) {
@@ -1561,22 +1221,14 @@ func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind
 	return result
 }
 
-// relationKey names the relations of one kind and field of one type.
 type relationKey struct {
 	t     Type
 	kind  RelationKind
 	field string
 }
 
-// relationClashes judges the definitions of one field, in arrival order. One
-// collision is one diagnostic: ancestors that merely carry a relation forward
-// re-present the same Relation, and rivals that are structurally identical are
-// one collision, since one edit to the surviving definition clears them.
-//
-// When every definition is known in each part a collision could turn on, the
-// first is the survivor and each other is judged against it; rivals group by
-// [Relation.equal], a true equivalence, so a group's first rival decides it.
-// Otherwise they are judged pair by pair ([completer.undecidedClashes]).
+// relationClashes groups the definitions that differ from the first by [Relation.equal]: one group is one
+// collision, since one edit to the surviving definition clears it.
 func (c *completer) relationClashes(defs []Relation) []*relationClash {
 	if slices.ContainsFunc(defs, c.relationUndecided) {
 		return c.undecidedClashes(defs)
@@ -1595,8 +1247,7 @@ func (c *completer) relationClashes(defs []Relation) []*relationClash {
 	return clashes
 }
 
-// reportClash reports one collision on t. survives says whether cl.survivor is
-// the definition the merge kept.
+// reportClash reports one collision on t. survives says whether the merge kept cl.survivor.
 func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 	related := make([]diag.RelatedInfo, 0, len(cl.rivals)+1)
 	label := "definition declared here"
@@ -1615,15 +1266,8 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 		c.typeRef(t), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
 }
 
-// undecidedClashes judges the definitions of one field, one of which has a part
-// a collision could turn on that is not known ([completer.relationUndecided]),
-// pair by pair: two that could be equal once every such part is known draw
-// nothing ([couldEqual]). Each collision is against the first
-// definition that holds no such part, or, when each holds one, the first
-// declared. Rivals that hold none group by [Relation.equal]; a rival that holds
-// one joins each group it could equal, or else groups with its like in
-// declaration order, so the number of collisions does not depend on the order
-// of the extends clause.
+// undecidedClashes judges definitions with unknown parts pair by pair: two that could be equal draw nothing.
+// It orders by declaration, so the count does not depend on the extends clause.
 func (c *completer) undecidedClashes(defs []Relation) []*relationClash {
 	alike := func(a, b Relation) bool { return a.equal(b) || couldEqual(a, b) }
 	byDeclaration := func(a, b Relation) int { return a.Span().Compare(b.Span()) }
@@ -1648,8 +1292,7 @@ func (c *completer) undecidedClashes(defs []Relation) []*relationClash {
 			clashes = append(clashes, &relationClash{survivor: ref, rivals: []Relation{r}})
 		}
 	}
-	// could-equal is not transitive, so an undecided rival's place is fixed by
-	// what it could equal and by declaration order, never by arrival order.
+	// Could-equal is not transitive, so declaration order fixes an undecided rival's group.
 	slices.SortFunc(undecidedRivals, byDeclaration)
 	known := len(clashes)
 	for _, r := range undecidedRivals {
@@ -1672,8 +1315,7 @@ func (c *completer) undecidedClashes(defs []Relation) []*relationClash {
 	if len(clashes) > 0 {
 		return clashes
 	}
-	// Every definition could equal ref, which holds an undecided part too; two
-	// of the others may still differ where every part is known.
+	// Every definition could equal ref, and two of the others can still differ.
 	declared := slices.SortedFunc(slices.Values(defs), byDeclaration)
 	for i, a := range declared {
 		for _, b := range declared[i+1:] {
@@ -1685,8 +1327,6 @@ func (c *completer) undecidedClashes(defs []Relation) []*relationClash {
 	return nil
 }
 
-// relationRefused reports whether an edge property of r lost an argument the
-// parser refused.
 func relationRefused(r Relation) bool {
 	for p := range r.Properties() {
 		if argumentRefused(p) {
@@ -1696,19 +1336,12 @@ func relationRefused(r Relation) bool {
 	return false
 }
 
-// relationClash is one collision: the definition its rivals are judged
-// against, and the rivals that differ from it. The rivals are one group,
-// structurally identical or able to equal the group's first once their unknown
-// parts are known, so one edit clears them together; each is unique by
-// declaration, since the linearized closure re-presents a rival once per
-// carrying ancestor.
+// relationClash is one collision: a definition and the group of rivals that differ from it.
 type relationClash struct {
 	survivor Relation
 	rivals   []Relation
 }
 
-// appendUniqueRelation appends r to rivals unless the same declaration is
-// already recorded.
 func appendUniqueRelation(rivals []Relation, r Relation) []Relation {
 	if slices.Contains(rivals, r) {
 		return rivals
@@ -1716,7 +1349,6 @@ func appendUniqueRelation(rivals []Relation, r Relation) []Relation {
 	return append(rivals, r)
 }
 
-// typeKindName names t's kind as a message writes it.
 func typeKindName(t Type) string {
 	switch {
 	case t.IsAbstract():

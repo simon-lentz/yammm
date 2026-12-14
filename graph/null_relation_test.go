@@ -11,8 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A required association whose key holds null reaches Check as the absent case,
-// the issue the association left out draws, its message and its reason alike.
 func TestCheck_ARequiredAssociationSetToNullIsAbsent(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "n"

@@ -5,8 +5,8 @@ import "golang.org/x/sys/unix"
 // searchOnly opens a directory for search alone, which needs no read permission.
 const searchOnly = unix.O_SEARCH
 
-// ownName names d's directory when it is /dev/fd or /dev, the two directories
-// that hold darwin's descriptor paths, judged by the file d holds.
+// ownName names d's directory when it is /dev/fd or /dev, the two that hold darwin's descriptor paths, judged
+// by the file d holds.
 func (d stageDir) ownName() (string, bool) {
 	var held unix.Stat_t
 	if unix.Fstat(d.fd, &held) != nil {

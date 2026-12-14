@@ -10,9 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// An entry that imports a schema of its own name is refused at its schema
-// declaration, and the refusal keeps the related location of the import's
-// declaration, under the URI of the import's file when no document holds it.
+// An entry that imports a schema of its own name is refused at its schema declaration. No document holds the
+// import, so the related location has its file's URI.
 func TestAnalyze_AnImportOfTheEntrysNameKeepsItsRelatedLocation(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

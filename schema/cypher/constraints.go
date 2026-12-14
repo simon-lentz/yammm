@@ -10,23 +10,19 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// ConstraintKind enumerates the types of constraints that can be generated.
+// ConstraintKind is a kind of Neo4j constraint. The zero ConstraintKind names no kind.
 type ConstraintKind int
 
-// The zero ConstraintKind names no kind.
 const (
-	ConstraintUnique              ConstraintKind = iota + 1 // Uniqueness of a key: a primary key, or a part's composed key
-	ConstraintNotNull                                       // Presence: a required property, or a part's composed key
-	ConstraintType                                          // Property type (scalar or list)
-	ConstraintNodeKey                                       // Combined uniqueness + NOT NULL (NODE KEY)
-	ConstraintRelationshipNotNull                           // Presence of an edge property on every relationship of its type
-	ConstraintRelationshipType                              // Property type of an edge property
+	ConstraintUnique  ConstraintKind = iota + 1 // A primary key, or a part's composed key
+	ConstraintNotNull                           // A required property, or a part's composed key
+	ConstraintType
+	ConstraintNodeKey
+	ConstraintRelationshipNotNull
+	ConstraintRelationshipType
 )
 
-// String returns the constraint kind's Neo4j remote type name, so a
-// [Constraint] renders legibly wherever it is printed — a diagnostic, a test
-// failure, or a consumer's log — instead of showing the bare iota ordinal.
-// Matches [IndexKind.String].
+// String returns the kind's SHOW CONSTRAINTS type under CYPHER 5, and ConstraintKind(n) for any other value.
 func (k ConstraintKind) String() string {
 	if s := constraintKindToRemoteType(k); s != mapping.UnknownRemoteType {
 		return s
@@ -34,21 +30,19 @@ func (k ConstraintKind) String() string {
 	return fmt.Sprintf("ConstraintKind(%d)", int(k))
 }
 
-// Constraint is a structured representation of a single Neo4j constraint.
-// Construct via [Config.Constraints]; do not create directly.
+// Constraint is one Neo4j constraint that [Config.Constraints] returns.
 type Constraint struct {
-	Name        string         // Deterministic constraint name
-	Kind        ConstraintKind // Constraint category
-	LabelOrType string         // The node label ("book_catalog__Publisher"), or a relationship kind's relationship type ("WORKS_AT")
-	Properties  []string       // Property names involved in the constraint
-	TypeExpr    string         // Neo4j type expression (e.g., "STRING", "LIST<STRING NOT NULL>")
-	Statement   string         // Complete CREATE CONSTRAINT IF NOT EXISTS ... Cypher statement
+	Name        string
+	Kind        ConstraintKind
+	LabelOrType string // The node label, or a relationship kind's relationship type
+	Properties  []string
+	TypeExpr    string // The enforced type, as "LIST<STRING NOT NULL>"; empty for a kind that enforces none
+	Statement   string
 }
 
-// Constraints generates the Neo4j 5 constraint statements for s, in a
-// deterministic order; the package doc states which constraints each type gets.
-// A refused schema returns nil beside a *[diag.ResultError]. It takes
-// [WithWarnings], and panics on a zero s.
+// Constraints generates the Neo4j 5 constraint statements for s, in a deterministic order; the package doc
+// states which constraints each type gets. A refused schema returns nil beside a *[diag.ResultError]. It
+// takes [WithWarnings], and panics on a zero s.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Constraints: zero Schema")
@@ -63,9 +57,6 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 	collector := diag.NewCollector(diag.NoLimit)
 	collector.RouteWarnings(cfg.warnings)
 
-	// Reported once per call, not per type: the substitution is a fact about the
-	// configuration, and repeating it for every type would scale the
-	// noise with the schema while adding nothing.
 	c.warnNodeKeyDegraded(collector)
 
 	var constraints []Constraint
@@ -78,9 +69,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 
 	disambiguateConstraintNames(constraints)
 
-	// Edition gating, through the same list the neo4j package's diff decides
-	// declarability by, so the desired side of a diff and its actual side are
-	// filtered identically.
+	// The neo4j package's diff decides declarability by the same list.
 	if kinds := c.declarableConstraintKinds(); len(kinds) < len(allConstraintKinds) {
 		filtered := make([]Constraint, 0, len(constraints))
 		omitted := make(map[ConstraintKind]int, len(allConstraintKinds))
@@ -101,37 +90,20 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 	return constraints, nil
 }
 
-// constraintsForType generates all constraints for a single type.
-//
-// A part type keys its node on the composed path, never on its declared
-// primary key: sibling-scoped uniqueness is not a Neo4j constraint, so a
-// UNIQUE there would reject legal data. The declared key's NOT NULL and
-// TYPE constraints still emit through the ordinary walks below.
+// constraintsForType keys a part's node on its composed path, never on its declared primary key. That key is
+// unique among siblings alone, so a UNIQUE on it would reject legal data.
 func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 
-	// 1. PRIMARY KEY constraints (UNIQUE or NODE KEY); the composed-key
-	// pair for a part.
 	if t.IsPart() {
 		constraints = append(constraints, c.composedKeyConstraints(label)...)
 	} else {
 		constraints = append(constraints, c.primaryKeyConstraints(t, label)...)
 	}
 
-	// 2. NOT NULL constraints for required properties.
 	constraints = append(constraints, c.notNullConstraints(t, label)...)
 
-	// 3 and 4. PROPERTY-TYPE constraints — REQUIRE n.`p` IS :: T — for lists
-	// and for scalars alike, under one gate.
-	//
-	// One gate because they are one kind of statement. A `Vector[4]` and a
-	// `List<Float>` emit the SAME expression, `IS :: LIST<FLOAT NOT NULL>`, and
-	// gating them differently meant an option suppressed the constraint for one
-	// declaration and not for the other. The Community edition's gating also
-	// drops them all.
-	//
-	// The list walk runs under either setting: it is the pass that judges a
-	// list's element, and the gate is on emission, never on that judgement.
+	// Runs under every setting: it also judges each list's element.
 	constraints = append(constraints, c.listTypeConstraints(s, t, label, collector)...)
 	if c.TypeConstraints != NoProperties {
 		constraints = append(constraints, c.scalarTypeConstraints(t, label)...)
@@ -140,36 +112,13 @@ func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string,
 	return constraints
 }
 
-// useNodeKeyConstraints reports whether primary keys are encoded as NODE KEY.
-//
-// NODE KEY is Enterprise-only, so the request is honored only where the target
-// can hold it. This must be the SINGLE source of that decision: two emitters
-// consult it — [Config.primaryKeyConstraints] to choose the kind, and
-// [Config.notNullConstraints] to decide whether a primary key's NOT NULL is
-// already covered — and if they ever disagree, a primary key loses both its
-// uniqueness (filtered away as a kind the edition cannot declare) and its NOT
-// NULL (skipped as redundant), leaving it wholly unenforced.
-//
-// The edition cannot be consulted only in the post-emission filter. That filter
-// drops by kind, and by then the NODE KEY carries no record that it stood in for
-// UNIQUE + NOT NULL, so dropping it discards the UNIQUE half that Community
-// supports perfectly well. The substitution has to happen before the kind is
-// chosen, which is here. [TestConstraints_NodeKeyCommunity_MatchesPlainCommunity]
-// pins the resulting invariant.
+// useNodeKeyConstraints is the one source of whether a primary key is a NODE KEY. If the emitters that choose
+// the kind and skip the key's NOT NULL disagreed, a Community key would lose its UNIQUE too.
 func (c Config) useNodeKeyConstraints() bool {
 	return c.NodeKeys && !c.community()
 }
 
-// warnNodeKeyDegraded reports the NODE KEY → UNIQUE substitution when the
-// configuration asks for a kind the target edition cannot hold. Silence here
-// would reproduce the failure this fallback exists to fix, only one layer up:
-// the operator asked for stronger primary-key enforcement and must be told the
-// request was adjusted rather than honored.
 func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
-	// Expressed as "asked for, and declined" rather than by re-deriving the
-	// edition test: whatever reasons [Config.useNodeKeyConstraints] comes to
-	// decline for, the warning follows automatically instead of silently falling
-	// out of step with it.
 	if !c.NodeKeys || c.useNodeKeyConstraints() {
 		return
 	}
@@ -183,10 +132,7 @@ func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
 	collector.Collect(issue)
 }
 
-// warnEditionOmitted reports, once per call, how many constraints of each
-// kind the edition filter dropped out of total. Kinds are listed in
-// allConstraintKinds order so two runs render one message. Nothing is
-// reported when nothing was dropped.
+// warnEditionOmitted reports, once per call, how many constraints of each kind the edition filter dropped.
 func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]int, total int) {
 	var parts []string
 	dropped := 0
@@ -211,8 +157,7 @@ func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]in
 	collector.Collect(issue)
 }
 
-// constraintKindClause renders a kind in the DDL vocabulary the options and
-// docs use, rather than the SHOW CONSTRAINTS type name String returns.
+// constraintKindClause renders a kind in DDL vocabulary, not the SHOW CONSTRAINTS type String returns.
 func constraintKindClause(k ConstraintKind) string {
 	//exhaustive:enforce
 	switch k {
@@ -233,7 +178,6 @@ func constraintKindClause(k ConstraintKind) string {
 	}
 }
 
-// primaryKeyConstraints generates UNIQUE or NODE KEY constraints for primary keys.
 func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint {
 	pks := slices.Collect(t.PrimaryKeys())
 	if len(pks) == 0 {
@@ -275,8 +219,8 @@ func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint 
 	}}
 }
 
-// composedKeyConstraints emits the part-label identity pair: UNIQUE and
-// NOT NULL on the composed key the write path assigns to every part node.
+// composedKeyConstraints emits UNIQUE and NOT NULL on the composed key the write path assigns to every part
+// node.
 func (c Config) composedKeyConstraints(label string) []Constraint {
 	props := []string{mapping.ComposedKeyProp}
 	unique := c.buildStatement(label, props, ConstraintUnique,
@@ -301,16 +245,11 @@ func (c Config) composedKeyConstraints(label string) []Constraint {
 	}
 }
 
-// notNullConstraints generates NOT NULL constraints for required properties.
 func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
-	// Build set of PK property names for NODE KEY dedup. Gated on the same
-	// predicate that chooses the kind: skipping a primary key's NOT NULL is only
-	// safe where a NODE KEY is actually emitted to cover it — and never for a
-	// part, whose declared key gets no NODE KEY, so skipping would strip the
-	// one guarantee the key still has.
+	// A NODE KEY implies its key's NOT NULL, but a part's declared key gets no NODE KEY.
 	useNodeKey := c.useNodeKeyConstraints() && !t.IsPart()
 	pkNames := make(map[string]struct{})
 	if useNodeKey {
@@ -327,7 +266,6 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 		if _, exists := seen[propName]; exists {
 			continue
 		}
-		// Skip PK properties when NODE KEY is used (NODE KEY implies NOT NULL).
 		if useNodeKey {
 			if _, isPK := pkNames[propName]; isPK {
 				continue
@@ -350,10 +288,8 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	return constraints
 }
 
-// listTypeConstraints generates IS :: LIST<T> constraints for List properties,
-// and refuses a list whose element Neo4j cannot hold under every setting, the
-// ones that emit no such constraint included. The refusal names t as
-// [schema.TagForm] renders it for s.
+// listTypeConstraints generates IS :: LIST<T> constraints for List properties. It refuses a list whose
+// element Neo4j cannot hold under every setting, the ones that emit no such constraint included.
 func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
@@ -385,9 +321,6 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 			seen[propName] = struct{}{}
 			continue
 		}
-		// The options gate emission, never the element check above: docs/SPEC.md
-		// rejects a nested-collection property with E_NEO4J_UNSUPPORTED_TYPE
-		// unconditionally.
 		if !c.typeConstraintsFor(prop.IsRequired()) {
 			continue
 		}
@@ -410,7 +343,7 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 	return constraints
 }
 
-// scalarTypeConstraints generates IS :: TYPE constraints for scalar properties.
+// scalarTypeConstraints generates IS :: T constraints for every property that is no List.
 func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
@@ -429,7 +362,6 @@ func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint 
 
 		pc := schema.ResolveAlias(prop.Constraint())
 
-		// Skip lists — handled by listTypeConstraints.
 		if pc.Kind() == schema.KindList {
 			seen[propName] = struct{}{}
 			continue
@@ -459,8 +391,6 @@ func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint 
 	return constraints
 }
 
-// buildStatement constructs a complete CREATE CONSTRAINT ... Cypher statement,
-// the constraint's name and the label quoted.
 func (c Config) buildStatement(label string, properties []string, kind ConstraintKind, requireClause string) string {
 	var b strings.Builder
 	b.WriteString("CREATE CONSTRAINT ")
@@ -472,18 +402,12 @@ func (c Config) buildStatement(label string, properties []string, kind Constrain
 	return b.String()
 }
 
-// nodeProperty renders the property name of the statement's node n, quoted.
 func nodeProperty(name string) string {
 	return "n." + mapping.QuoteIdentifier(name)
 }
 
-// constraintName generates a deterministic constraint name:
-// {label or type}_{prop1}_{prop2}_{kind}.
+// constraintName joins names that can hold underscores, so [disambiguateConstraintNames] settles collisions.
 func constraintName(label string, properties []string, kind ConstraintKind) string {
-	// //exhaustive:enforce because there is no default arm to fall into: a kind
-	// added without a case here leaves suffix empty and silently emits a name
-	// ending in a bare underscore, which then collides with every other unnamed
-	// kind on the same label and properties.
 	var suffix string
 	//exhaustive:enforce
 	switch kind {
@@ -503,8 +427,8 @@ func constraintName(label string, properties []string, kind ConstraintKind) stri
 	return label + "_" + strings.Join(properties, "_") + "_" + suffix
 }
 
-// neo4jScalarType maps a yammm constraint to a Neo4j scalar type expression.
-// Returns ("", false) for constraints that cannot be expressed as Neo4j scalar types.
+// neo4jScalarType maps a yammm constraint to a Neo4j property type, or returns false where
+// [listTypeConstraints] owns the mapping.
 func neo4jScalarType(c schema.Constraint) (string, bool) {
 	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
@@ -528,64 +452,21 @@ func neo4jScalarType(c schema.Constraint) (string, bool) {
 	case schema.KindDate:
 		return "DATE", true
 	case schema.KindVector:
-		// A Vector maps to a list of floats, NOT to Neo4j's native vector
-		// property type, because a list of floats is what the write path actually
-		// writes: the neo4j write path types a []any Vector as []float64 and
-		// sends a []float64 as it is, and valueType() on the
-		// stored property returns exactly LIST<FLOAT NOT NULL>.
-		//
-		// Neo4j 5.x has no vector property type at all. Neo4j 2026.x does — spelled
-		// VECTOR(<dimension>, <coordinate type>) — but a plain list of floats does
-		// NOT satisfy it; only a value built with vector(...) does. Emitting it
-		// here would therefore declare a constraint the write path's own writes
-		// violate on every insert.
-		//
-		// The cost is that the declared dimension is not enforced by the
-		// constraint: a list of any length satisfies LIST<FLOAT NOT NULL>. The
-		// dimension still reaches the database through a @vector index's
-		// vector.dimensions, and instance validation rejects a wrong-length vector
-		// before it is ever written, so the store-level check is the redundant
-		// layer rather than the only one.
-		//
-		// Adopting the native type would need the write path to emit vector(...)
-		// values and version gating for the 5.x floor — and note that the type is
-		// WRITTEN as VECTOR(3, FLOAT32) but REPORTED by SHOW CONSTRAINTS as
-		// VECTOR<FLOAT32 NOT NULL>(3), so the diff's TypeExpr-to-propertyType
-		// comparison would need a normalizer, not just its member-set comparison.
+		// The write path sends a list of floats, which Neo4j 2026's native VECTOR type refuses. A list of any
+		// length satisfies this type, so the declared dimension is held by validation alone.
 		return "LIST<FLOAT NOT NULL>", true
 	case schema.KindList:
 		return "", false
 	case schema.KindAlias:
-		// Unreachable in a completed schema: c is alias-resolved above. Listed to
-		// satisfy the exhaustiveness guard; a List/Alias is not a Neo4j scalar type.
+		// Unreachable: c is alias-resolved.
 		return "", false
 	default:
 		return "", false
 	}
 }
 
-// disambiguateConstraintNames gives every emitted constraint a unique name,
-// appending a short digest of its identity to each member of any group that
-// would otherwise share one.
-//
-// [constraintName] joins the label and property names with underscores, and
-// property names may themselves contain underscores, so the encoding is not
-// injective ACROSS TYPES: a property `a_b` on type `Item` and a property `b` on
-// type `Item_a` both render `{schema}__Item_a_b_not_null`. Because every emitted
-// statement carries IF NOT EXISTS, the second CREATE is silently skipped and
-// that constraint is never enforced — a NOT NULL or TYPE guarantee the schema
-// declares and the database does not have.
-//
-// Mirrors [disambiguateIndexNames], including the reasons only colliding names
-// are suffixed, why the digest is taken over the identity rather than a
-// position, and the reservation of non-colliding names via [uniqueDigestName] —
-// a suffixed name landing on a name some other constraint already holds
-// unsuffixed would recreate the collision it exists to break.
-//
-// The rename is substituted into the rendered statement rather than re-rendering
-// it. The name is the first thing after CREATE CONSTRAINT, so the first
-// occurrence is always the name — the label, which the name embeds, appears
-// later in the FOR clause.
+// disambiguateConstraintNames adds a digest to each name two constraints share, as [disambiguateIndexNames]
+// does. The name is a statement's first quoted text, so one replacement renames it.
 func disambiguateConstraintNames(constraints []Constraint) {
 	counts := make(map[string]int, len(constraints))
 	for _, c := range constraints {
@@ -610,18 +491,10 @@ func disambiguateConstraintNames(constraints []Constraint) {
 	}
 }
 
-// desiredSemanticKey builds the semantic identity of a desired Constraint. A
-// constraint's members are a set, so they are sorted.
 func desiredSemanticKey(con Constraint) string {
 	return mapping.ConstraintKey(con.LabelOrType, constraintKindToRemoteType(con.Kind), con.Properties)
 }
 
-// constraintKindToRemoteType maps a ConstraintKind to the corresponding
-// Neo4j remote constraint type string. //exhaustive:enforce makes a newly added
-// kind a CI failure rather than a silent fall-through to
-// [mapping.UnknownRemoteType], which matches no remote constraint and would
-// make every constraint of that kind a perpetual Create paired with a
-// perpetual Drop.
 func constraintKindToRemoteType(kind ConstraintKind) string {
 	//exhaustive:enforce
 	switch kind {
@@ -642,9 +515,8 @@ func constraintKindToRemoteType(kind ConstraintKind) string {
 	}
 }
 
-// declarableConstraintKinds returns the kinds this configuration emits, which
-// is what a diff can own: the kinds whose remote type
-// [mapping.DeclarableConstraintTypes] lists for the edition.
+// declarableConstraintKinds returns the kinds whose remote type [mapping.DeclarableConstraintTypes] lists for
+// the edition.
 func (c Config) declarableConstraintKinds() []ConstraintKind {
 	types := mapping.DeclarableConstraintTypes(c.community())
 	var kinds []ConstraintKind
@@ -656,11 +528,7 @@ func (c Config) declarableConstraintKinds() []ConstraintKind {
 	return kinds
 }
 
-// allConstraintKinds lists every [ConstraintKind], for the code that must
-// enumerate the enum rather than switch on one value. A kind missing from this
-// list is never emitted under any edition.
-// [TestConstraintKind_EnumerationIsComplete] sweeps a numeric range wide enough
-// to find kinds this list omits, wherever they sit.
+// allConstraintKinds lists every [ConstraintKind]. A kind missing from it is never emitted.
 var allConstraintKinds = []ConstraintKind{
 	ConstraintUnique, ConstraintNotNull, ConstraintType, ConstraintNodeKey,
 	ConstraintRelationshipNotNull, ConstraintRelationshipType,

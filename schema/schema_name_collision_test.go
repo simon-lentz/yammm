@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Two files in one closure may declare the same schema name. The load refuses
-// the second, and that refusal is the guarantee the .ys types table and
-// StructuralHash are keyed on — so the diagnostic must name the clash, carry
-// the declaration it points at, and say which source already holds the name.
+// The types table of a .ys file and StructuralHash are keyed on the schema name, so a closure holds each name
+// once.
 func TestLoad_SchemaNameCollisionNamesBothSources(t *testing.T) {
 	t.Parallel()
 

@@ -10,12 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestGraph_EdgeResolvesAcrossKeySpellings pins the half the canonicalizer's
-// own doc warned about: "canonicalizing a caller-supplied key would move it in
-// the instance index and every edge endpoint would have to move with it."
-//
-// An edge written with one spelling of a Timestamp key must resolve against a
-// target instance written with another, because both denote one instant.
+// An edge resolves against a target whose Timestamp key is another spelling of the same instant.
 func TestGraph_EdgeResolvesAcrossKeySpellings(t *testing.T) {
 	s, loadErr := schema.LoadString(t.Context(), `schema "linked"
 
@@ -32,14 +27,12 @@ type Note {
 		t.Fatalf("schema: %s", loadErr)
 	}
 
-	// The target instance carries the instant as a time.Time.
 	parsed, err := time.Parse(time.RFC3339, "2020-01-02T03:04:05Z")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	event := instancetest.Valid(t, s, "Event", map[string]any{"observed_at": parsed})
 
-	// The edge addresses it with a DIFFERENT spelling of the same instant.
 	note := instancetest.Valid(t, s, "Note", map[string]any{
 		"id":    "n1",
 		"about": map[string]any{"_target_observed_at": "2020-01-02T03:04:05+00:00"},
@@ -65,10 +58,7 @@ type Note {
 	}
 }
 
-// TestAdd_HoldsTheStoredFormAtEveryPropertyPosition is the Add path's twin of
-// TestRebuild_CanonicalizesEveryPropertyPosition: a Timestamp reaches
-// Properties() as the text its constraint stores, whether it is a root's
-// property, a composed child's key property or a child's other property.
+// A Timestamp is stored as text on a root, on a composed child's key and on its other property.
 func TestAdd_HoldsTheStoredFormAtEveryPropertyPosition(t *testing.T) {
 	t.Parallel()
 	s := loadSchemaAt(t, `schema "composed_spelling"

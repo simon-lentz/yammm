@@ -4,8 +4,8 @@ import (
 	"bytes"
 )
 
-// nestingLimit is the depth both implementations of encoding/json refuse to
-// nest past; nestingFromRoot says where the running one counts it from.
+// nestingLimit is the depth both implementations of encoding/json refuse to nest past. [nestingFromRoot] says
+// where the running one counts it from.
 const nestingLimit = 10000
 
 // A faultState is what a container of the document accepts next.
@@ -19,8 +19,7 @@ const (
 	wantComma                   // after a value
 )
 
-// faultContainer is one open object or array of the document faultOffset
-// reads, with its nesting level as the running implementation counts it.
+// faultContainer is one open object or array, with its nesting level as the running implementation counts it.
 type faultContainer struct {
 	object    bool
 	state     faultState
@@ -37,11 +36,8 @@ const (
 	exhausted                     // the input ends where a continuation can go on
 )
 
-// faultOffset returns the offset of the first byte of src from which no
-// continuation gives a document [Parse] reads without a decoder fault, or
-// false when src ends, or its root closes, before such a byte. A root array is
-// refused by shape once its "[" reads, so it is not read; the package doc's
-// "Where a fault is placed" states the grammar.
+// faultOffset returns the offset of the first byte of src from which no continuation gives a document [Parse]
+// reads without a decoder fault. It is false when src ends, or its root closes, before such a byte.
 func faultOffset(src []byte) (int, bool) {
 	var stack []faultContainer
 	i := 0
@@ -60,7 +56,7 @@ func faultOffset(src []byte) (int, bool) {
 			case '[':
 				return 0, false
 			}
-			// A scalar root: the parse reads it whole with one Token call.
+			// The parse reads a scalar root whole with one Token call.
 			next, out = openOrScalar(src, i, &stack)
 			return next, out == faulted
 		}
@@ -108,8 +104,8 @@ func faultOffset(src []byte) (int, bool) {
 	}
 }
 
-// acceptsCloser reports whether a closing delimiter is judged by top's rules at
-// all: after a comma it is, because jsonc blanks that comma.
+// acceptsCloser reports whether a closing delimiter is judged by top's rules at all. After a comma it is,
+// because jsonc blanks that comma.
 func acceptsCloser(top *faultContainer) bool {
 	return top.state == wantFirst || top.state == wantComma ||
 		top.state == wantName || !top.object && top.state == wantValue
@@ -117,7 +113,6 @@ func acceptsCloser(top *faultContainer) bool {
 
 func isCloser(c byte) bool { return c == '}' || c == ']' }
 
-// closes reports whether c is the delimiter that closes top.
 func closes(top *faultContainer, c byte) faultOutcome {
 	if top.object && c == '}' || !top.object && c == ']' {
 		return readOn
@@ -125,9 +120,8 @@ func closes(top *faultContainer, c byte) faultOutcome {
 	return faulted
 }
 
-// comma reads a comma at src[i] against the container it stands in. jsonc
-// blanks a comma that a closing delimiter follows, and the delimiter is then
-// judged by the state before the comma.
+// comma reads a comma at src[i] against the container it stands in. jsonc blanks a comma that a closing
+// delimiter follows, and the delimiter is then judged by the state before the comma.
 func comma(src []byte, i int, stack *[]faultContainer) (int, faultOutcome) {
 	top := &(*stack)[len(*stack)-1]
 	switch top.state {
@@ -156,8 +150,8 @@ func comma(src []byte, i int, stack *[]faultContainer) (int, faultOutcome) {
 	return i, faulted
 }
 
-// openOrScalar reads the value that starts at src[i]: it opens a container,
-// checking the nesting limit, or reads a string, a number or a literal whole.
+// openOrScalar opens the container at src[i], checking the nesting limit, or reads a string, a number or a
+// literal whole.
 func openOrScalar(src []byte, i int, stack *[]faultContainer) (int, faultOutcome) {
 	c := src[i]
 	if c == '{' || c == '[' {
@@ -194,10 +188,8 @@ func openOrScalar(src []byte, i int, stack *[]faultContainer) (int, faultOutcome
 	return end, out
 }
 
-// nestingLevel returns the level a container opened inside stack takes. Where
-// encoding/json runs its own implementation, only a value read whole by Decode
-// counts, from its own opening delimiter: an element of an array of instances,
-// or the value of a refused name. Its v2 implementation counts from the root.
+// nestingLevel returns the level a container opened inside stack takes. Version 1 of encoding/json counts
+// only within a value Decode reads whole, and version 2 from the root.
 func nestingLevel(stack []faultContainer) int {
 	if nestingFromRoot {
 		return len(stack) + 1
@@ -215,9 +207,8 @@ func nestingLevel(stack []faultContainer) int {
 	return 0
 }
 
-// skipBlank returns the offset of the next byte past white space and jsonc's
-// comments. A "/" that no "/" or "*" follows faults at the byte after it,
-// since a "/" at the end of the input may yet start a comment.
+// skipBlank returns the offset of the next byte past white space and jsonc's comments. A "/" at the end of
+// the input may yet start a comment, so a stray one faults at the byte after it.
 func skipBlank(src []byte, i int) (int, faultOutcome) {
 	for i < len(src) {
 		switch src[i] {
@@ -249,9 +240,8 @@ func skipBlank(src []byte, i int) (int, faultOutcome) {
 	return 0, exhausted
 }
 
-// scanString reads the string that opens at src[i] and returns the offset past
-// its closing quote. A byte of an invalid UTF-8 sequence is read, as both
-// implementations of encoding/json read it; a control character is not.
+// scanString returns the offset past the closing quote of the string at src[i]. A byte of an invalid UTF-8
+// sequence is read, as encoding/json reads it, and a control character is not.
 func scanString(src []byte, i int) (int, faultOutcome) {
 	for j := i + 1; j < len(src); j++ {
 		switch c := src[j]; {
@@ -290,8 +280,8 @@ func isHex(c byte) bool {
 
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
-// scanNumber reads the number that starts at src[i] as RFC 8259 spells one,
-// and returns the offset of the first byte past it for the container to judge.
+// scanNumber reads the number at src[i] as RFC 8259 spells one, and returns the offset of the first byte past
+// it.
 func scanNumber(src []byte, i int) (int, faultOutcome) {
 	j := i
 	if src[j] == '-' {
@@ -345,7 +335,6 @@ func scanNumber(src []byte, i int) (int, faultOutcome) {
 	return j, readOn
 }
 
-// scanWord reads the literal word that starts at src[i].
 func scanWord(src []byte, i int, word string) (int, faultOutcome) {
 	for k := range len(word) {
 		if i+k == len(src) {

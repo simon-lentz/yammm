@@ -16,14 +16,12 @@ import (
 
 const raceskipPath = modulePath + "/internal/raceskip"
 
-// ratioFloorTest measures a ratio the race detector distorts, so its plain run
-// through raceskip.Skip is the only run that gates it.
+// ratioFloorTest measures a ratio the race detector distorts, so its plain run through raceskip.Skip is the
+// only run that gates it.
 const ratioFloorTest = "TestUpdateMetadataRatioFloor"
 
-// TestRaceSkips_GoThroughRaceskip holds every tracked Go file outside
-// internal/raceskip to skipping under the race detector through raceskip.Skip.
-// scripts/test.sh runs a test again without -race only when raceskip.Skip
-// skipped it, so a skip built another way never runs at all.
+// scripts/test.sh runs a test again without -race only when raceskip.Skip skipped it, so a skip built another
+// way never runs at all.
 func TestRaceSkips_GoThroughRaceskip(t *testing.T) {
 	t.Parallel()
 	goFiles := trackedFiles(t, repoRoot, func(rel string) bool { return strings.HasSuffix(rel, ".go") })
@@ -97,7 +95,6 @@ func selectorOf(n ast.Node, pkg string) (string, bool) {
 	return sel.Sel.Name, true
 }
 
-// callsSkip reports whether body calls raceskip.Skip through the package name pkg.
 func callsSkip(body *ast.BlockStmt, pkg string) bool {
 	if pkg == "" || pkg == "." {
 		return false
@@ -114,8 +111,7 @@ func callsSkip(body *ast.BlockStmt, pkg string) bool {
 	return found
 }
 
-// buildConstraint returns the file's //go:build expression, or else the
-// conjunction of its // +build lines, which the go command still honours.
+// buildConstraint returns the file's //go:build expression, or else the conjunction of its // +build lines.
 func buildConstraint(file *ast.File) constraint.Expr {
 	var plus constraint.Expr
 	for _, group := range file.Comments {
@@ -152,8 +148,7 @@ func mentionsTag(expr constraint.Expr, tag string) bool {
 	return false
 }
 
-// importName returns the name the file refers to path by, or "" when the file
-// does not import it.
+// importName returns the name the file refers to path by, or "" when the file does not import it.
 func importName(file *ast.File, path string) string {
 	for _, spec := range file.Imports {
 		if p, err := strconv.Unquote(spec.Path.Value); err != nil || p != path {

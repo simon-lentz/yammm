@@ -12,10 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// TestValidate_CancellationInsideAComposedBatchIsReportedOnce pins one
-// cancellation rule at every point that ends
-// work. A cancellation raised INSIDE a composed batch is exactly one E_CONTEXT_CANCELLED on the root row, not one per
-// nesting level.
+// A cancellation inside a composed batch is one E_CONTEXT_CANCELLED on the root row, and not one per nesting
+// level.
 func TestValidate_CancellationInsideAComposedBatchIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\npart type Line {\n\tid String primary\n}\n\ntype T {\n\tid String primary\n\t*-> LINES (many) Line\n}\n")
@@ -43,9 +41,7 @@ func TestValidate_CancellationInsideAComposedBatchIsReportedOnce(t *testing.T) {
 	}
 }
 
-// A cancelled row's partial diagnostics are not merged into a result returned
-// with a nil slice: the caller is told the batch did not run, and is not also
-// handed half of a row's errors.
+// The caller is told the batch did not run, so it gets no part of a row's errors.
 func TestValidate_ACancelledRowsPartialDiagnosticsAreDropped(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tn Integer\n}\n")
@@ -72,10 +68,7 @@ func TestValidate_ACancelledRowsPartialDiagnosticsAreDropped(t *testing.T) {
 	}
 }
 
-// TestListProperty_RefusesAUUIDAsSixteenIntegers pins that the one list
-// reader takes slices, not arrays — a fixed-size
-// array is how a scalar carrier is spelled in this module, and uuid.UUID is
-// [16]byte. A UUID at a List<Integer> property is E_TYPE_MISMATCH.
+// A fixed-size array is a scalar carrier here: uuid.UUID is [16]byte.
 func TestListProperty_RefusesAUUIDAsSixteenIntegers(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tnums List<Integer>\n}\n")

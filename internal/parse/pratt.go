@@ -13,29 +13,24 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// Binding powers for the invariant-expression grammar, tightest last. Two
-// of them contradict a C-family reading; see the package doc.
+// Binding powers for the invariant-expression grammar, tightest last.
 const (
-	precIf    = 7
-	precOr    = 8
-	precAnd   = 9
-	precEq    = 10
-	precMatch = 11
-	precIn    = 12
-	precCmp   = 13
-	precAdd   = 14
-	precMul   = 15
-	precNot   = 16
-	// Indexing, pipeline calls and property access are one postfix level and
-	// chain left to right: "$self.tags[0]" indexes the property, "$i.name ->
-	// Len" pipes it.
+	precIf      = 7
+	precOr      = 8
+	precAnd     = 9
+	precEq      = 10
+	precMatch   = 11
+	precIn      = 12
+	precCmp     = 13
+	precAdd     = 14
+	precMul     = 15
+	precNot     = 16
 	precPostfix = 17
 	precUminus  = 18
 )
 
-// binaryPrec maps operator token values to binding power for the plain
-// left-associative binary operators. "in" is matched by value because it lexes
-// as LC_WORD under the keywordless rule table.
+// binaryPrec holds the plain left-associative binary operators. "in" is matched by value because it lexes as
+// LC_WORD.
 var binaryPrec = map[string]int{
 	"*": precMul, "/": precMul, "%": precMul,
 	"+": precAdd, "-": precAdd,
@@ -47,15 +42,14 @@ var binaryPrec = map[string]int{
 	"||": precOr,
 }
 
-// exprError satisfies participle's Error interface so an expression failure
-// carries a real position out through ParseTypeWith into the member parser's
-// error path.
+// exprError satisfies participle's Error interface, so an expression failure carries a position out through
+// ParseTypeWith.
 type exprError struct {
 	pos lexer.Position
 	msg string
-	// reach is the byte recovery resumes at when the error owns more of the
-	// source than the token at pos, else zero. ends reports that the expression
-	// ends there, so the token at reach belongs to what follows it.
+	// reach is the byte recovery resumes at when the error owns more of the source than the token at pos,
+	// else zero. ends reports that the expression ends there, so the token at reach belongs to what follows
+	// it.
 	reach int
 	ends  bool
 }
@@ -64,10 +58,8 @@ func (e *exprError) Error() string            { return fmt.Sprintf("%s: %s", e.p
 func (e *exprError) Message() string          { return e.msg }
 func (e *exprError) Position() lexer.Position { return e.pos }
 
-// exprDiag records a literal that parsed as the right shape but could not be
-// converted — an unquotable string, an out-of-range integer, a regex that does
-// not compile. The expression itself is still well-formed, so these are
-// reported without failing the parse.
+// exprDiag records a literal that could not be converted. The expression around it is still well formed, so
+// the parse does not fail.
 type exprDiag struct {
 	Msg        string
 	Start, End int
@@ -78,14 +70,12 @@ type exprParser struct {
 	diags   *[]exprDiag
 	tok     tokenTypes
 	lastEnd int
-	// text is the expression's tokens as written. A gap of white space and
-	// comments between two of them is one line break when it holds one, else
+	// text is the expression's tokens as written, a gap with a line break as one line break and any other as
 	// one space: REGEXP cannot cross a line, so a joined line can lex otherwise.
 	text strings.Builder
-	// depth is the number of parse calls in progress. Each one's result sits a
-	// level below its caller's, so depth never exceeds the tree's height.
-	depth int
-	// noValue records each literal that has no value, see [exprResult.NoValue].
+	// depth is the number of parse calls in progress. Each one's result sits a level below its caller's, so
+	// depth never exceeds the tree's height.
+	depth   int
 	noValue []NoValueLiteral
 	// deep is the error that refused the expression for its depth, or nil.
 	deep *exprError
@@ -95,8 +85,6 @@ func newExprParser(lx *lexer.PeekingLexer, diags *[]exprDiag, tok tokenTypes) *e
 	return &exprParser{lx: lx, diags: diags, tok: tok}
 }
 
-// next consumes one token and records its text and end offset, so the caller
-// can recover the expression's text and exact byte extent after parsing.
 func (p *exprParser) next() {
 	gap := byte(' ')
 	if p.text.Len() > 0 && p.gapHoldsLineBreak() {
@@ -110,8 +98,8 @@ func (p *exprParser) next() {
 	p.lastEnd = t.Pos.Offset + len(t.Value)
 }
 
-// gapHoldsLineBreak reports whether the elided tokens before the next token
-// hold a line break. The lexer counts lines on "\n" alone, so it reads bytes.
+// gapHoldsLineBreak reports whether the elided tokens before the next token hold a line break. The lexer
+// counts lines on "\n" alone, so it reads bytes.
 func (p *exprParser) gapHoldsLineBreak() bool {
 	_, at := p.lx.PeekAny(func(lexer.Token) bool { return false })
 	for _, t := range p.lx.Range(p.lx.RawCursor(), at) {
@@ -130,8 +118,8 @@ func (p *exprParser) diagf(start, end int, format string, args ...any) {
 	*p.diags = append(*p.diags, exprDiag{Msg: fmt.Sprintf(format, args...), Start: start, End: end})
 }
 
-// level returns the height of a node over operands of the given heights, and
-// refuses one past MaxNesting at t, the token that adds the level.
+// level returns the height of a node over operands of the given heights, and refuses one past MaxNesting at
+// t, the token that adds the level.
 func (p *exprParser) level(t *lexer.Token, operands ...int) (int, error) {
 	h := 1
 	for _, o := range operands {
@@ -143,17 +131,16 @@ func (p *exprParser) level(t *lexer.Token, operands ...int) (int, error) {
 	return h, nil
 }
 
-// tooDeep refuses the level t adds. The error owns every token of the
-// expression, which [skipExpression] reads once the parse has returned.
+// tooDeep refuses the level t adds. The error owns every token of the expression, which [skipExpression]
+// reads once the parse has returned.
 func (p *exprParser) tooDeep(t *lexer.Token) error {
 	p.deep = &exprError{pos: t.Pos, msg: fmt.Sprintf("expression nests deeper than %d levels", MaxNesting)}
 	return p.deep
 }
 
-// parse parses one expression whose operators bind at least as tightly as
-// minPrec, and returns it with the height of its tree: a name or a literal is
-// one level, and an operator, a call, an index, a member read, a list and a
-// pair of parentheses each add one to the highest operand.
+// parse parses one expression whose operators bind at least as tightly as minPrec, and returns it with the
+// height of its tree. A name or a literal is one level, and a pair of parentheses adds one as an operator
+// does.
 func (p *exprParser) parse(minPrec int) (expr.Expression, int, error) {
 	// A chain of prefixes recurses before any height is known.
 	if p.depth == MaxNesting {
@@ -250,11 +237,9 @@ func (p *exprParser) operators(minPrec int) (expr.Expression, int, error) {
 	}
 }
 
-// conditional parses the "{ then : else }" tail of a conditional whose '?' the
-// caller has already consumed, and returns the higher branch's height. The else
-// branch is required: a two-operand conditional can never evaluate, so the
-// missing ':' is a syntax error here rather than a guaranteed evaluation error
-// later.
+// conditional parses the "{ then : else }" tail of a conditional whose question mark the caller has consumed,
+// and returns the higher branch's height. The else branch is required: a conditional without one could never
+// evaluate.
 func (p *exprParser) conditional(cond expr.Expression) (expr.Expression, int, error) {
 	if err := p.expect(p.tok.lbrace, "'{' after '?'"); err != nil {
 		return nil, 0, err
@@ -287,8 +272,7 @@ func (p *exprParser) prefix() (expr.Expression, int, error) {
 	switch t.Type {
 	case p.tok.minus:
 		p.next()
-		// A minus before a number is the literal's sign, as it is a bound's,
-		// so the lowest int64 can be written.
+		// A minus before a number is the literal's sign, so the lowest int64 can be written.
 		if n := p.lx.Peek(); n.Type == p.tok.integer || n.Type == p.tok.float {
 			return p.number(n, t), 1, nil
 		}
@@ -360,9 +344,8 @@ func (p *exprParser) prefix() (expr.Expression, int, error) {
 	return nil, 0, p.errf(t, "unexpected token %q in an expression", t.Value)
 }
 
-// number converts the number token t, which the caller has peeked, with the
-// minus token sign before it when the source wrote one. A text no int64 or
-// float64 holds is a literal with no value, reported over the sign and the
+// number converts the number token t, which the caller has peeked, with the minus token sign before it when
+// the source wrote one. A text out of range is a literal with no value, reported over the sign and the
 // digits.
 func (p *exprParser) number(t, sign *lexer.Token) expr.Expression {
 	p.next()
@@ -387,10 +370,8 @@ func (p *exprParser) number(t, sign *lexer.Token) expr.Expression {
 	return expr.NewLiteral(f)
 }
 
-// literal converts a string or a pattern token. When the conversion fails it
-// substitutes a nil literal and reports a diagnostic, save for text the source
-// rules refuse, which they report. The expression stays well-formed either
-// way, which is what keeps one bad literal from cascading.
+// literal converts a string or a pattern token. When the conversion fails it substitutes a nil literal, so
+// one bad literal does not cascade.
 func (p *exprParser) literal(t *lexer.Token) expr.Expression {
 	p.next()
 	start, end := t.Pos.Offset, t.Pos.Offset+len(t.Value)
@@ -398,22 +379,17 @@ func (p *exprParser) literal(t *lexer.Token) expr.Expression {
 		s, err := unquote(t.Value)
 		switch {
 		case errors.Is(err, errRefusedText):
-			// The source rules report the literal's bytes, and one break is
-			// one diagnostic.
+			// The source rules report the literal's bytes.
 			return p.literalWithNoValue(StringLiteral)
 		case err != nil:
-			// This site supplies its own context, so it reports the cause
-			// alone rather than double-prefixing a text consumers match.
+			// This site supplies its own context, and consumers match the text.
 			p.diagf(start, end, "invalid string literal: %s", strings.TrimPrefix(err.Error(), unquotePrefix))
 			return p.literalWithNoValue(StringLiteral)
 		}
 		return expr.NewLiteral(s)
 	}
-	// A pattern the source rules refuse has no value, and its bytes are
-	// reported where they stand. One holding a byte that is no part of a
-	// character has no text to compile. A NUL and a byte order mark are
-	// characters regexp reads, so a compile error beside one is the
-	// pattern's own and is reported.
+	// A byte that is no part of a character leaves no text to compile. regexp reads a NUL and a byte order
+	// mark as characters, so a compile error beside one is the pattern's own.
 	if !utf8.ValidString(t.Value) {
 		return p.literalWithNoValue(RegexLiteral)
 	}
@@ -428,19 +404,14 @@ func (p *exprParser) literal(t *lexer.Token) expr.Expression {
 	return expr.NewLiteral(re)
 }
 
-// literalWithNoValue stands in for a literal of kind that has no value, whose
-// own diagnostic is reported where it stands. The nil literal keeps the
-// expression well formed, and noValue names it with its kind, so no later
-// check judges a nil the source did not write.
+// literalWithNoValue stands in for a literal of kind that has no value. noValue names the nil literal, so no
+// later check judges a nil the source did not write.
 func (p *exprParser) literalWithNoValue(kind LiteralKind) expr.Expression {
 	lit := &expr.Literal{}
 	p.noValue = append(p.noValue, NoValueLiteral{Literal: lit, Kind: kind})
 	return lit
 }
 
-// lcWord resolves a lowercase word in operand position: the three literal
-// spellings become literals, the spellings that are not names anywhere are a
-// syntax error, and everything else is a property reference.
 func (p *exprParser) lcWord(t *lexer.Token) (expr.Expression, error) {
 	switch t.Value {
 	case "nil":
@@ -458,11 +429,9 @@ func (p *exprParser) lcWord(t *lexer.Token) (expr.Expression, error) {
 	return expr.SExpr{expr.Op("p"), expr.NewLiteral(t.Value)}, nil
 }
 
-// fcall parses the optional (args), |params| and { body } tail of a pipeline
-// call, producing the five-element shape and the height of its highest
-// argument or body. Absent args and params are empty lists; an absent body is
-// a nil Expression, so a body that is the nil literal — `{ nil }` or `{ _ }` —
-// stays a body.
+// fcall parses the optional (args), |params| and { body } tail of a pipeline call, and returns the height of
+// its highest argument or body. Absent args and params are empty lists, and an absent body is a nil
+// Expression, unlike the body `{ nil }`.
 func (p *exprParser) fcall(lhs expr.Expression, name string) (expr.Expression, int, error) {
 	var args, params, body expr.Expression
 	h := 0
@@ -501,8 +470,7 @@ func (p *exprParser) fcall(lhs expr.Expression, name string) (expr.Expression, i
 	return expr.SExpr{expr.Op(name), lhs, args, params, body}, h, nil
 }
 
-// lambdaParams parses the |$a, $b| parameter list, whose opening pipe the
-// caller has peeked but not consumed.
+// lambdaParams parses the |$a, $b| parameter list, whose opening pipe the caller has peeked but not consumed.
 func (p *exprParser) lambdaParams() ([]string, error) {
 	p.next()
 	var names []string
@@ -527,11 +495,9 @@ func (p *exprParser) lambdaParams() ([]string, error) {
 	return names, nil
 }
 
-// exprListUntil parses a possibly-empty, comma-separated, trailing-comma
-// tolerant expression list terminated by the named closing token, which it
-// consumes, and returns the height of its highest element. The empty list is
-// non-nil, because a consumer building its own through make and a nil slice
-// compares unequal to that under cmp and DeepEqual.
+// exprListUntil parses a comma-separated expression list, a trailing comma allowed, up to the closing token,
+// which it consumes, and returns the height of its highest element. An empty list is non-nil, since
+// reflect.DeepEqual tells the two apart.
 func (p *exprParser) exprListUntil(closer lexer.TokenType, bareComma bool) ([]expr.Expression, int, error) {
 	out := []expr.Expression{}
 	h := 0
@@ -541,10 +507,7 @@ func (p *exprParser) exprListUntil(closer lexer.TokenType, bareComma bool) ([]ex
 			p.next()
 			return out, h, nil
 		}
-		// A call's argument list admits one comma with no arguments at all:
-		// the grammar's optional trailing COMMA sits outside its argument
-		// group, so "f(,)" is legal. The list form puts the same COMMA
-		// inside its group, so "[,]" is not, and it passes false.
+		// A call admits one comma with no arguments: "f(,)" is legal, and "[,]" is not.
 		if bareComma && len(out) == 0 && t.Type == p.tok.comma {
 			p.next()
 			if p.lx.Peek().Type != closer {
@@ -579,26 +542,20 @@ func (p *exprParser) expect(want lexer.TokenType, what string) error {
 	return nil
 }
 
-// isWord reports whether t is a word of either case. The positions after '.'
-// and after '->' take any word: each admits nothing but a name, so a keyword's
-// spelling is a name there, and the type's members or the builtin catalogue
-// decide whether it resolves.
+// isWord reports whether t is a word of either case. After a dot or an arrow a keyword's spelling is a name.
 func (p *exprParser) isWord(t *lexer.Token) bool {
 	return t.Type == p.tok.ucWord || t.Type == p.tok.lcWord
 }
 
-// datatypeKeywords are the eleven built-in type names. One is no operand and
-// no declared name. After '->' and after '.' it is a name, as any word is.
+// datatypeKeywords are the built-in type names. One is no operand and no declared name.
 var datatypeKeywords = map[string]bool{
 	"Integer": true, "Float": true, "Boolean": true, "String": true,
 	"Enum": true, "Pattern": true, "Timestamp": true, "Date": true,
 	"UUID": true, "Vector": true, "List": true,
 }
 
-// reservedLC are the seventeen lowercase spellings the language treats as
-// keywords or literals rather than names. Positions that admit a contextual
-// keyword re-admit specific spellings explicitly; property and annotation name
-// positions exclude only the six that are not names anywhere.
+// reservedLC are the lowercase spellings the language treats as keywords or literals rather than names. A
+// property or annotation name excludes only propertyNameExclusions.
 var reservedLC = map[string]bool{
 	"schema": true, "type": true, "datatype": true, "required": true,
 	"primary": true, "extends": true, "includes": true, "abstract": true,
@@ -606,17 +563,15 @@ var reservedLC = map[string]bool{
 	"in": true, "nil": true, "true": true, "false": true,
 }
 
-// propertyNameExclusions are the six spellings that cannot be a property or
-// annotation name: three are grammar keywords in that position and three are
-// literals. Each lexes as LC_WORD, so the grammar refuses all six by name.
+// propertyNameExclusions are the spellings that cannot be a property or annotation name. Each lexes as
+// LC_WORD, so the grammar refuses them by name.
 var propertyNameExclusions = map[string]bool{
 	"as": true, "part": true, "in": true,
 	"nil": true, "true": true, "false": true,
 }
 
-// IsIdentifier reports whether name is an identifier: an ASCII letter, then
-// ASCII letters, digits and underscores. A schema name and an import alias are
-// identifiers. It does not check for a reserved spelling; [IsReserved] does.
+// IsIdentifier reports whether name is an identifier: an ASCII letter, then ASCII letters, digits and
+// underscores. It does not check for a reserved spelling; [IsReserved] does.
 func IsIdentifier(name string) bool {
 	if name == "" {
 		return false
@@ -631,15 +586,14 @@ func IsIdentifier(name string) bool {
 	return true
 }
 
-// IsReserved reports whether name is a spelling the language refuses in a
-// position that admits either case: an import alias or a relation name. It is
-// the union of the lowercase keywords and the built-in type names.
+// IsReserved reports whether name is a spelling the language refuses as an import alias or a relation name: a
+// lowercase keyword or a built-in type name.
 func IsReserved(name string) bool {
 	return reservedLC[name] || datatypeKeywords[name]
 }
 
-// IsDatatypeKeyword reports whether name is one of the eleven built-in type
-// names, which no type, datatype or relation name may spell.
+// IsDatatypeKeyword reports whether name is a built-in type name, which no type, datatype or relation name
+// may spell.
 func IsDatatypeKeyword(name string) bool {
 	return datatypeKeywords[name]
 }

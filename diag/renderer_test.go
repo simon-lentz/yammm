@@ -11,15 +11,13 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// formatIssue renders one issue as text — the per-issue shape
-// [Renderer.FormatResult] emits per line.
+// formatIssue renders one issue as text.
 func formatIssue(r *Renderer, issue Issue) string {
 	var sb strings.Builder
 	r.formatIssueToBuilder(&sb, issue)
 	return sb.String()
 }
 
-// mockSourceProvider is a test implementation of SourceProvider.
 type mockSourceProvider struct {
 	sources map[location.SourceID][]byte
 }
@@ -42,11 +40,9 @@ func (m *mockSourceProvider) Content(span location.Span) ([]byte, bool) {
 func TestNewRenderer_Defaults(t *testing.T) {
 	r := NewRenderer()
 
-	// Test default configuration via output behavior
 	issue := NewIssue(Error, E_SYNTAX, "test error").Build()
 	output := formatIssue(r, issue)
 
-	// Should have basic format without excerpts
 	if !strings.Contains(output, "error") {
 		t.Error("output should contain severity")
 	}
@@ -59,7 +55,6 @@ func TestNewRenderer_Defaults(t *testing.T) {
 }
 
 func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
-	// WithSourceProvider(nil) should be safe
 	r := NewRenderer(WithSourceProvider(nil), WithExcerpts(true))
 
 	source := sourcetest.ID("test://file.yammm")
@@ -67,7 +62,6 @@ func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
-	// Should not panic, just skip excerpts
 	output := formatIssue(r, issue)
 	if output == "" {
 		t.Error("output should not be empty")
@@ -94,7 +88,6 @@ func TestRenderer_WithExcerpts(t *testing.T) {
 
 	output := formatIssue(r, issue)
 
-	// Should contain excerpt
 	if !strings.Contains(output, "line two") {
 		t.Errorf("output should contain source line, got: %s", output)
 	}
@@ -110,7 +103,7 @@ func TestRenderer_WithExcerpts_Disabled(t *testing.T) {
 
 	r := NewRenderer(
 		WithSourceProvider(provider),
-		WithExcerpts(false), // Explicitly disabled
+		WithExcerpts(false),
 	)
 
 	issue := NewIssue(Error, E_SYNTAX, "error").
@@ -119,7 +112,6 @@ func TestRenderer_WithExcerpts_Disabled(t *testing.T) {
 
 	output := formatIssue(r, issue)
 
-	// Should NOT contain excerpt
 	if strings.Contains(output, "source content") {
 		t.Error("excerpts should be disabled")
 	}
@@ -132,11 +124,11 @@ func TestRenderer_WithColors(t *testing.T) {
 		severity Severity
 		ansi     string
 	}{
-		{Fatal, "\033[1;31m"},   // Bold red
-		{Error, "\033[1;31m"},   // Bold red
-		{Warning, "\033[1;33m"}, // Bold yellow
-		{Info, "\033[1;36m"},    // Bold cyan
-		{Hint, "\033[1;32m"},    // Bold green
+		{Fatal, "\033[1;31m"},
+		{Error, "\033[1;31m"},
+		{Warning, "\033[1;33m"},
+		{Info, "\033[1;36m"},
+		{Hint, "\033[1;32m"},
 	}
 
 	for _, tt := range tests {
@@ -168,14 +160,12 @@ func TestRenderer_WithColors_Disabled(t *testing.T) {
 func TestRenderer_WithDistinguishFatal(t *testing.T) {
 	issue := NewIssue(Fatal, E_INTERNAL, "internal fault").Build()
 
-	// Default: Fatal renders as "error"
 	r1 := NewRenderer()
 	output1 := formatIssue(r1, issue)
 	if !strings.HasPrefix(output1, "error[") {
 		t.Errorf("Fatal should render as 'error' by default, got: %s", output1)
 	}
 
-	// With distinguish: Fatal renders as "fatal"
 	r2 := NewRenderer(WithDistinguishFatal(true))
 	output2 := formatIssue(r2, issue)
 	if !strings.HasPrefix(output2, "fatal[") {
@@ -201,7 +191,7 @@ func TestRenderer_FormatIssue_Location(t *testing.T) {
 			issue: NewIssue(Error, E_SYNTAX, "msg").
 				WithPath("data.json", "$.items[0]").
 				Build(),
-			contains: "data.json", // path is shown, sourceName prefix comes first if present
+			contains: "data.json",
 		},
 	}
 
@@ -258,7 +248,6 @@ func TestRenderer_FormatResult(t *testing.T) {
 	r := NewRenderer()
 	output := r.FormatResult(c.Result())
 
-	// Should contain all issues separated by newlines
 	if !strings.Contains(output, "first error") {
 		t.Error("output should contain first error")
 	}
@@ -279,8 +268,7 @@ func TestRenderer_FormatResult_Empty(t *testing.T) {
 	}
 }
 
-// TestRenderer_extractLine holds a line's text and whether it exists apart: a
-// blank line and the line after a final line ending exist and are empty.
+// A blank line and the line after a final line ending exist and are empty.
 func TestRenderer_extractLine(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -348,7 +336,6 @@ func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	// Range span
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithSpan(location.Span{
 			Source: source,
@@ -359,7 +346,7 @@ func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
 
 	output := formatIssue(r, issue)
 
-	// Five carets, under columns 3 to 7; the end column is exclusive.
+	// Five carets, under columns 3 to 7. The end column is exclusive.
 	if want := "\n  |   ^^^^^"; !strings.HasSuffix(output, want) {
 		t.Errorf("range span excerpt\n got %q\nwant suffix %q", output, want)
 	}
@@ -375,14 +362,13 @@ func TestRenderer_Excerpt_UnknownPosition(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	// Span with unknown position
+	// The span's position is unknown.
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithSpan(location.Span{Source: source}).
 		Build()
 
 	output := formatIssue(r, issue)
 
-	// Should not contain excerpt (position unknown)
 	if strings.Contains(output, "content") {
 		t.Error("should not show excerpt when position is unknown")
 	}
@@ -390,7 +376,7 @@ func TestRenderer_Excerpt_UnknownPosition(t *testing.T) {
 
 func TestRenderer_Excerpt_SourceNotAvailable(t *testing.T) {
 	provider := newMockSourceProvider()
-	// Don't add source content
+	// The provider holds no content for the source.
 
 	r := NewRenderer(
 		WithSourceProvider(provider),
@@ -404,7 +390,6 @@ func TestRenderer_Excerpt_SourceNotAvailable(t *testing.T) {
 
 	output := formatIssue(r, issue)
 
-	// Should gracefully omit excerpt
 	if output == "" {
 		t.Error("should still produce basic output")
 	}
@@ -441,29 +426,22 @@ func TestRenderer_CompleteOutput(t *testing.T) {
 		}).
 		Build()
 
-	// The golden pins the complete rendered form: relativized location,
-	// severity, code, message, hint, related note, source excerpt, and the
-	// underline — including their exact layout and ordering.
+	// The golden pins the rendered form whole: its layout and its ordering.
 	yammmtest.Golden(t, "renderer_complete_output", []byte(formatIssue(r, issue)))
 }
 
-// TestRenderer_WriteLocation_SourceNameOnly verifies that issues with only
-// SourceName (no Span or Path) render the SourceName as their location.
 func TestRenderer_WriteLocation_SourceNameOnly(t *testing.T) {
 	r := NewRenderer()
 
-	// Issue with only SourceName (no span, no path)
 	issue := Issue{
 		severity:   Error,
 		code:       E_TYPE_MISMATCH,
 		message:    "type error",
 		sourceName: "data.json",
-		// No span or path
 	}
 
 	output := formatIssue(r, issue)
 
-	// Should use sourceName as location, not "<unknown>"
 	if !strings.HasPrefix(output, "data.json:") {
 		t.Errorf("output should start with SourceName 'data.json:', got:\n%s", output)
 	}
@@ -472,9 +450,8 @@ func TestRenderer_WriteLocation_SourceNameOnly(t *testing.T) {
 	}
 }
 
-// TestRenderer_WriteLocation_Precedence verifies location rendering precedence:
-// a span then its path, else a path after its source name, else a path, else a
-// source name, else nothing.
+// A location is a span then its path, else a path after its source name, else a path, else a source name,
+// else nothing.
 func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 	r := NewRenderer()
 	source := sourcetest.ID("test://schema.yammm")
@@ -485,8 +462,7 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 		expected string
 	}{
 		{
-			// The span locates the record and the path the field inside it; the
-			// source name names the span's document, so it is not repeated.
+			// A span names its document, so the source name is not repeated.
 			name: "span then path, for a hybrid issue",
 			issue: Issue{
 				severity:   Error,

@@ -37,9 +37,7 @@ func employers(targets ...map[string]any) instance.RawInstance {
 	return instance.RawInstance{Properties: map[string]any{"id": "p1", "employers": list}}
 }
 
-// A (many) listing that names one target twice is refused at the repeat, one
-// issue per repeat, whether the two listings agree, differ in their edge
-// properties, or spell the key two ways the target's key type stores as one.
+// One issue per repeat, whether the two listings agree, differ in edge properties or spell one key two ways.
 func TestValidateOne_ARepeatedTargetKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	s := mustLoadString(t, duplicateEdgeSchema, "dupedge.yammm")
@@ -112,9 +110,8 @@ func TestValidateOne_ARepeatedTargetKeyIsRefused(t *testing.T) {
 	}
 }
 
-// A listing another check refused is compared with no other listing, so its own
-// issue stands for the repeat, and the listings either side of it are still
-// compared with each other.
+// The refused listing's own issue stands for the repeat, and the listings either side of it are still
+// compared.
 func TestValidateOne_ARefusedListingIsComparedWithNoOther(t *testing.T) {
 	t.Parallel()
 	s := mustLoadString(t, duplicateEdgeSchema, "dupedge.yammm")
@@ -153,7 +150,6 @@ func TestValidateOne_ARefusedListingIsComparedWithNoOther(t *testing.T) {
 	}
 }
 
-// Distinct targets, however many, are accepted in listing order.
 func TestValidateOne_DistinctTargetsAreAccepted(t *testing.T) {
 	t.Parallel()
 	s := mustLoadString(t, duplicateEdgeSchema, "dupedge.yammm")

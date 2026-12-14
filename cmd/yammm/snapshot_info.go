@@ -60,7 +60,7 @@ func runSnapshotInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	if err := cli.CheckOperand("snapshot file", args[0]); err != nil {
 		return err
 	}
-	// What the read draws names the file relative to where info was run.
+	// A diagnostic names the file relative to where info was run.
 	if wd, err := os.Getwd(); err == nil {
 		sink.SetSource(nil, wd)
 	}
@@ -100,8 +100,7 @@ func runSnapshotInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		return cli.Runtimef("read file: %v", err)
 	}
 
-	// A document that decodes and fails a structural check has a summary
-	// beside its errors: the summary prints, and the result decides the exit.
+	// A document that decodes and fails a structural check has a summary beside its errors.
 	info, statErr := snapshot.Stat(cmd.Context(), data)
 	exit := sink.AddSnapshotRead(args[0], statErr)
 	if info == nil {
@@ -125,9 +124,8 @@ func runSnapshotInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	return exit
 }
 
-// statSize reports a regular file's size, or zero for any other handle: a
-// pipe's Size is the count of its unread bytes, not the document's. Every mode
-// reports this size, the one [snapshot.ScanEntry.FileSize] reports for --dir.
+// statSize reports a regular file's size, or zero for any other handle: a pipe's Size counts its unread
+// bytes.
 func statSize(f *os.File) int64 {
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() {
@@ -136,10 +134,8 @@ func statSize(f *os.File) int64 {
 	return stat.Size()
 }
 
-// printInfo and printHeader read the DTO the JSON mode marshals, so
-// a field one mode reports the other reports too. Every text read from the
-// document is written through [termtext.String], so no byte of a .ys acts on
-// the terminal.
+// Every text read from the document is written through [termtext.String], so no byte of a .ys acts on the
+// terminal.
 func printInfo(w interface{ Write([]byte) (int, error) }, info *infoDTO) {
 	fmt.Fprintf(w, "Snapshot: %s\n", termtext.String(info.SchemaName))
 	fmt.Fprintf(w, "  Version:    %d\n", info.Version)
@@ -204,8 +200,7 @@ func printHeader(w interface{ Write([]byte) (int, error) }, header *headerDTO) {
 	fmt.Fprintf(w, "\nFile size: %d bytes\n", header.FileSize)
 }
 
-// printAttestation renders the header's validity claim, or names its
-// absence: a document written from a snapshot that holds no claim states none.
+// printAttestation renders the header's validity claim, or names its absence.
 func printAttestation(w interface{ Write([]byte) (int, error) }, att *attestationDTO) {
 	if att == nil {
 		fmt.Fprintf(w, "  Attested:   not stated\n")
@@ -214,14 +209,11 @@ func printAttestation(w interface{ Write([]byte) (int, error) }, att *attestatio
 	fmt.Fprintf(w, "  Attested:   values=%t associations=%t\n", att.Values, att.Associations)
 }
 
-// modTimeLayout renders a modification time at fixed width, so the key sorts
-// as text in the order the times sort. RFC 3339 Nano trims trailing zeros,
-// which puts a whole-second stamp above one recorded microseconds later.
+// modTimeLayout renders a modification time at fixed width, so the key sorts as text in time order. RFC 3339
+// Nano trims trailing zeros, which breaks that order.
 const modTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-// formatMetadata renders annotation pairs in key order. Map iteration is
-// randomized, so an unsorted walk reports one file two ways on consecutive
-// runs and no diff of two reports means anything.
+// formatMetadata renders annotation pairs in key order, so two reports of one file are equal.
 func formatMetadata(metadata map[string]string) string {
 	pairs := make([]string, 0, len(metadata))
 	for _, k := range slices.Sorted(maps.Keys(metadata)) {
@@ -230,11 +222,8 @@ func formatMetadata(metadata map[string]string) string {
 	return strings.Join(pairs, ", ")
 }
 
-// The CLI owns the JSON shape of every `snapshot info` mode: the library's
-// Header and Info carry no json tags, so marshalling them directly
-// published Go field names as a wire contract. These types are the only thing
-// marshalled, snake_case in all three modes; a --dir entry's diagnostics is
-// diag's own wire, the object the diagnostic stream carries.
+// The CLI owns the JSON shape of every `snapshot info` mode, since the library's Header and Info carry no
+// json tags.
 type attestationDTO struct {
 	Values       bool `json:"values"`
 	Associations bool `json:"associations"`
@@ -272,8 +261,7 @@ type infoDTO struct {
 	IntegrityStatus     string                   `json:"integrity_status"`
 }
 
-// orEmptyMap writes absent metadata as an empty object, as types is written, so
-// one object never answers "none" two ways.
+// orEmptyMap writes absent metadata as an empty object, as types is written.
 func orEmptyMap(m map[string]string) map[string]string {
 	if m == nil {
 		return map[string]string{}
@@ -281,8 +269,8 @@ func orEmptyMap(m map[string]string) map[string]string {
 	return m
 }
 
-// createdAtText renders a header's created_at in RFC 3339 at the precision it
-// holds, and the zero time, which stands for none, as "".
+// createdAtText renders a header's created_at in RFC 3339 at the precision it holds, and the zero time, which
+// stands for none, as "".
 func createdAtText(t time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -297,7 +285,6 @@ func newAttestationDTO(att *graph.Attestation) *attestationDTO {
 	return &attestationDTO{Values: att.Values, Associations: att.Associations}
 }
 
-// newHeaderDTO takes the size from the caller, since a header carries none.
 func newHeaderDTO(header *snapshot.Header, fileSize int64) *headerDTO {
 	if header == nil {
 		return nil
@@ -340,25 +327,19 @@ func newInfoDTO(info *snapshot.Info, fileSize int64) *infoDTO {
 	}
 }
 
-// dirEntryDTO mirrors ScanEntry for JSON output: the per-file basename, the
-// header (nil on failure), and the entry's result.
+// dirEntryDTO mirrors ScanEntry for JSON output.
 type dirEntryDTO struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
-	// FileSize is the file's size on disk, whether or not its header parsed: a
-	// corrupt file still occupies disk.
+	// FileSize is the file's size on disk, whether or not its header parsed.
 	FileSize int64 `json:"file_size"`
-	// ModTime is RFC 3339 in UTC at fixed width, empty when the file could not
-	// be stat'd — a zero time would sort first and corrupt orderings.
+	// ModTime is RFC 3339 in UTC at fixed width, empty when the file could not be stat'd.
 	ModTime string     `json:"mod_time"`
 	Header  *headerDTO `json:"header"`
-	// Diagnostics is the entry's result in the wire every --json
-	// diagnostic document uses: every detail, and the truncation state.
+	// Diagnostics is the entry's result in the wire every --json diagnostic document uses.
 	Diagnostics json.RawMessage `json:"diagnostics"`
 }
 
-// diagnosticWire renders a result as the diagnostic stream's JSON wire, which
-// reads no renderer state beyond the format.
 func diagnosticWire(result diag.Result) json.RawMessage {
 	return cli.NewRenderer(cli.FormatJSON, false, true, nil, "").FormatResultJSON(result)
 }
@@ -389,10 +370,8 @@ func runSnapshotInfoDir(cmd *cobra.Command, sink *cli.DiagnosticSink, dirPath st
 	return dirEntriesExit(entries)
 }
 
-// scanDir collects [snapshot.ScanDir]'s entries, each holding what its file
-// drew. A scan that ends early returns no entries and one fatal issue with the
-// error as a detail: E_CONTEXT_CANCELLED for a cancelled or expired context,
-// E_SNAPSHOT_IO otherwise.
+// scanDir collects [snapshot.ScanDir]'s entries. A scan that ends early returns no entries and one fatal
+// issue: E_CONTEXT_CANCELLED for a cancelled or expired context, E_SNAPSHOT_IO otherwise.
 func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result) {
 	var entries []snapshot.ScanEntry
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
@@ -411,10 +390,8 @@ func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result
 	return entries, diag.Result{}
 }
 
-// hashAlgorithmWarning returns the warning a header earns whose schema hash
-// algorithm this build does not read, and false for any other header. A header
-// read accepts such a document, so the warning is what keeps a dispatch
-// workload from calling it healthy.
+// hashAlgorithmWarning returns the warning for a header whose schema hash algorithm this build does not read.
+// A header read accepts such a document.
 func hashAlgorithmWarning(h *snapshot.Header) (diag.Issue, bool) {
 	if h == nil || h.SchemaHashAlgorithm == schema.StructuralHashVersion {
 		return diag.Issue{}, false
@@ -425,10 +402,8 @@ func hashAlgorithmWarning(h *snapshot.Header) (diag.Issue, bool) {
 		Build(), true
 }
 
-// headerResult is what a header read drew: the failures err holds, or the
-// warning [hashAlgorithmWarning] builds from the header it returned. An err
-// that holds no [diag.ResultError] breaks [snapshot.ReadHeader]'s contract and
-// reads as an E_INTERNAL failure.
+// headerResult is what a header read drew: the failures err holds, or the warning [hashAlgorithmWarning]
+// builds.
 func headerResult(h *snapshot.Header, err error) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Merge(cli.FailureIssues(err))
@@ -438,19 +413,12 @@ func headerResult(h *snapshot.Header, err error) diag.Result {
 	return c.Result()
 }
 
-// entryResult is what a scanned file drew, as [headerResult] states it.
 func entryResult(entry snapshot.ScanEntry) diag.Result {
 	return headerResult(entry.Header, entry.Err)
 }
 
-// dirEntriesExit reports the failure a scanned directory earns.
-//
-// scanDir's own result covers reading the directory, not reading the files
-// in it, so gating on that alone exits 0 over a directory whose every entry is
-// malformed — while the same file named on its own exits 1. The entries'
-// results decide together, so an I/O failure outranks a malformed file as it
-// does everywhere else. The entries' issues are in the report alone, so the
-// exit states how many entries failed.
+// dirEntriesExit reports the failure a scanned directory's entries earn together. The entries' issues are in
+// the report alone, so the exit states how many failed.
 func dirEntriesExit(entries []snapshot.ScanEntry) error {
 	results := make([]diag.Result, 0, len(entries))
 	for _, entry := range entries {
@@ -471,7 +439,7 @@ func dirEntriesExit(entries []snapshot.ScanEntry) error {
 }
 
 func scanEntryToDTO(entry snapshot.ScanEntry) dirEntryDTO {
-	// Header is nil by contract on an error-severity result.
+	// Header is nil on an error-severity result.
 	dto := dirEntryDTO{
 		Name:        entry.Name,
 		Path:        entry.Path,
@@ -485,8 +453,7 @@ func scanEntryToDTO(entry snapshot.ScanEntry) dirEntryDTO {
 	return dto
 }
 
-// firstWarning names a warned entry's first warning for its row, and is empty
-// for an entry without one.
+// firstWarning returns an entry's first warning for its row, or "".
 func firstWarning(result diag.Result) string {
 	for iss := range result.Issues() {
 		if iss.Severity() == diag.Warning {
@@ -496,12 +463,8 @@ func firstWarning(result diag.Result) string {
 	return ""
 }
 
-// printDirEntries writes a tabular directory-scan summary.
-//
-// An entry carrying warnings alone reads "warn" rather than "ok": the header
-// parsed, so the row prints the same fields, but a scan that calls a file whose
-// schema identity could not be checked healthy is the one place a dispatch
-// workload would never look again.
+// printDirEntries writes a tabular directory-scan summary. An entry that carries warnings alone reads "warn"
+// and not "ok", since its schema identity could not be checked.
 func printDirEntries(w interface{ Write([]byte) (int, error) }, dirPath string, entries []snapshot.ScanEntry) {
 	fmt.Fprintf(w, "Directory: %s\n", termtext.String(dirPath))
 	if len(entries) == 0 {
@@ -527,7 +490,6 @@ func printDirEntries(w interface{ Write([]byte) (int, error) }, dirPath string, 
 				created, firstWarning(result))
 			continue
 		}
-		// Surface the first error code and message.
 		var code diag.Code
 		var msg string
 		for iss := range result.Errors() {

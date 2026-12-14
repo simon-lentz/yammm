@@ -17,8 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 )
 
-// testSources creates a minimal source registry for testing symbol structure.
-// UTF-16 conversion will fall back to naive rune column conversion.
+// testSources returns an empty registry, so positions fall back to rune columns.
 func testSources() *lsputil.Texts {
 	return lsputil.NewTexts()
 }
@@ -28,22 +27,16 @@ func TestBuildDocumentSymbols_Empty(t *testing.T) {
 
 	sources := testSources()
 
-	// Nil index
 	result := BuildDocumentSymbols(nil, sources)
 	assert.Nil(t, result, "expected nil for nil index")
 
-	// Empty index
 	idx := &SymbolIndex{Symbols: []Symbol{}}
 	result = BuildDocumentSymbols(idx, sources)
 	assert.Nil(t, result, "expected nil for empty index")
 }
 
-// TestBuildDocumentSymbols_Golden drives every tree-shaping scenario —
-// nesting under schema/type parents, relation and invariant kinds, the
-// synthetic "(schema)" root for parse-broken files, and the name-collision
-// regression where a schema and type share a name — and pins each complete
-// DocumentSymbol tree (names, kinds, details, converted ranges, children)
-// as a JSON golden.
+// The scenarios include a schema and a type that share a name, and a file whose schema declaration did not
+// parse.
 func TestBuildDocumentSymbols_Golden(t *testing.T) {
 	t.Parallel()
 
@@ -319,7 +312,7 @@ func TestBuildDocumentSymbols_Golden(t *testing.T) {
 							SourceID:   sourceID,
 							Range:      location.Span{Source: sourceID, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 							Selection:  location.Span{Source: sourceID, Start: location.Position{Line: 2, Column: 6}, End: location.Position{Line: 2, Column: 12}},
-							ParentName: "Person", // Parent is the schema
+							ParentName: "Person", // the schema
 							Detail:     "type Person",
 						},
 						{
@@ -328,7 +321,7 @@ func TestBuildDocumentSymbols_Golden(t *testing.T) {
 							SourceID:   sourceID,
 							Range:      location.Span{Source: sourceID, Start: location.Position{Line: 3, Column: 5}, End: location.Position{Line: 3, Column: 20}},
 							Selection:  location.Span{Source: sourceID, Start: location.Position{Line: 3, Column: 5}, End: location.Position{Line: 3, Column: 9}},
-							ParentName: "Person", // Parent is the type Person
+							ParentName: "Person", // the type
 							Detail:     "name String required",
 						},
 					},
@@ -361,7 +354,7 @@ func TestSymbolKindToLSP(t *testing.T) {
 		{SymbolAssociation, protocol.SymbolKindProperty},
 		{SymbolComposition, protocol.SymbolKindProperty},
 		{SymbolInvariant, protocol.SymbolKindEvent},
-		{SymbolKind(99), protocol.SymbolKindVariable}, // Unknown
+		{SymbolKind(99), protocol.SymbolKindVariable},
 	}
 
 	for _, tt := range tests {
@@ -400,7 +393,6 @@ func TestSymbolToDocumentSymbol(t *testing.T) {
 	require.NotNil(t, result.Detail)
 	assert.Equal(t, "type Person", *result.Detail)
 
-	// Check ranges are converted correctly (1-based to 0-based)
 	assert.Equal(t, uint32(0), result.Range.Start.Line, "Range.Start.Line")
 	assert.Equal(t, uint32(0), result.Range.Start.Character, "Range.Start.Character")
 
@@ -422,12 +414,11 @@ func TestSymbolToDocumentSymbol_NoDetail(t *testing.T) {
 		SourceID:  sourceID,
 		Range:     span,
 		Selection: span,
-		Detail:    "", // Empty detail
+		Detail:    "",
 	}
 
 	result := SymbolToDocumentSymbol(sym, sources)
 
-	// Should fall back to kind string
 	require.NotNil(t, result.Detail)
 	assert.Equal(t, "Type", *result.Detail)
 }

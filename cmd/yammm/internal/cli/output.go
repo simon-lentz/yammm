@@ -9,8 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// OutputFormat controls how diagnostic results are rendered: text, or under
-// --json one JSON document.
+// OutputFormat is how diagnostic results are rendered: text, or under --json one JSON document.
 type OutputFormat uint8
 
 const (
@@ -23,10 +22,8 @@ func IsTTY(fd uintptr) bool {
 	return term.IsTerminal(int(fd))
 }
 
-// NewRenderer creates a diag.Renderer configured for CLI output.
-//
-// When format is FormatJSON, colors and excerpts are disabled regardless
-// of TTY state. The provider parameter may be nil.
+// NewRenderer creates a diag.Renderer configured for CLI output. Colors and excerpts render only as text on a
+// terminal. provider may be nil.
 func NewRenderer(format OutputFormat, isTTY, noColor bool, provider diag.SourceProvider, moduleRoot string) *diag.Renderer {
 	colorize := isTTY && format == FormatText && !noColor
 	excerpts := isTTY && format == FormatText
@@ -46,25 +43,14 @@ func NewRenderer(format OutputFormat, isTTY, noColor bool, provider diag.SourceP
 	return diag.NewRenderer(opts...)
 }
 
-// RenderResult writes diagnostic output to w using the given renderer and format.
-//
-// Truncation at the collector's issue limit is surfaced in both formats even
-// when no errors render: the text format appends a summary line, and the JSON
-// format emits its wire object (which carries limitReached and droppedCount)
-// rather than nothing — otherwise a machine consumer could not
-// tell a truncated result from a clean one.
+// RenderResult writes result to w in format. JSON writes one document for every result, a clean one included.
+// Text writes every retained issue, warnings too, and a note when the collector dropped issues.
 func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, result diag.Result) error {
 	switch format {
 	case FormatJSON:
-		// One document for every result, a clean one included, so a consumer
-		// parses unconditionally: an empty stream would read the same for a
-		// clean run and for a process that died before it rendered. The wire
-		// object carries limitReached/droppedCount, the one truncation surface.
+		// An empty stream would read the same for a clean run and for a process that died before it rendered.
 		return writeResultJSON(w, renderer, result)
 	default:
-		// Every retained issue renders, not only failures: a Warning or Info is
-		// reported precisely because the loader chose not to reject, so gating on
-		// error severity would make it unreachable in every command.
 		if result.Len() > 0 {
 			if text := renderer.FormatResult(result); text != "" {
 				if _, err := fmt.Fprintln(w, text); err != nil {
@@ -72,8 +58,6 @@ func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, res
 				}
 			}
 		}
-		// Truncation is surfaced uniformly for text — after any errors render,
-		// or alone when a clean result was truncated.
 		if result.LimitReached() {
 			return writeTruncationNote(w, result)
 		}
@@ -81,7 +65,6 @@ func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, res
 	}
 }
 
-// writeResultJSON writes the result's JSON wire object followed by a newline.
 func writeResultJSON(w io.Writer, renderer *diag.Renderer, result diag.Result) error {
 	data := renderer.FormatResultJSON(result)
 	if _, err := w.Write(data); err != nil {
@@ -91,11 +74,6 @@ func writeResultJSON(w io.Writer, renderer *diag.Renderer, result diag.Result) e
 	return err
 }
 
-// writeTruncationNote reports how many issues were dropped after the
-// collector's limit was reached, using the canonical wording from
-// [diag.Result.TruncationNote] so the CLI text surface and any future text
-// consumer stay in sync (the JSON wire and the LSP log carry the same fact in
-// their own shapes).
 func writeTruncationNote(w io.Writer, result diag.Result) error {
 	_, err := fmt.Fprintf(w, "note: %s\n", result.TruncationNote())
 	return err

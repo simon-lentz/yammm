@@ -17,7 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// testSchema creates a simple schema for testing.
 func testSchema(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -83,7 +82,6 @@ func TestGraph_Add_NilInstance(t *testing.T) {
 }
 
 func TestGraph_Add_SchemaMismatch(t *testing.T) {
-	// Instance validated against a completely different schema should fail
 	schemaA, _ := schema.LoadString(t.Context(), `schema "schema_a"
 
 type TypeA {
@@ -101,7 +99,6 @@ type TypeB {
 	g := graph.New(schemaA)
 	ctx := t.Context()
 
-	// Create instance from schemaB
 	inst := instancetest.Valid(t, schemaB, "TypeB", map[string]any{"id": "x1"})
 
 	defer func() {
@@ -115,12 +112,10 @@ type TypeB {
 }
 
 func TestGraph_Add_ImportedSchemaAllowed(t *testing.T) {
-	// Instance from an imported schema should be allowed
 	mainSchema, importedSchema := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Create instance from the imported schema (common)
 	inst := instancetest.Valid(t, importedSchema, "Entity", map[string]any{"id": "e1", "name": "Test Entity"})
 
 	err := g.Add(ctx, inst)
@@ -133,7 +128,7 @@ func TestGraph_Add_ContextCancellation(t *testing.T) {
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel() // Cancel immediately
+	cancel()
 
 	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 
@@ -154,8 +149,6 @@ func TestGraph_Add_ContextCancellation(t *testing.T) {
 	}
 }
 
-// TestGraph_Check_ContextCancellation pins that Check under a cancelled
-// context returns one Fatal E_CONTEXT_CANCELLED and reads nothing else.
 func TestGraph_Check_ContextCancellation(t *testing.T) {
 	t.Parallel()
 	g := graph.New(testSchema(t))
@@ -179,7 +172,6 @@ func TestGraph_Add_Success(t *testing.T) {
 		t.Errorf("Add() should succeed: %v", err)
 	}
 
-	// Verify instance is in graph
 	snap := g.Snapshot()
 	types := snap.Types()
 	if len(types) != 1 || types[0] != mustTypeID(t, s, "Person") {
@@ -203,23 +195,19 @@ func TestGraph_Add_DuplicatePK(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add first instance
 	inst1 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 	if err := g.Add(ctx, inst1); err != nil {
 		t.Fatalf("First Add() failed: %s", err)
 	}
 
-	// Add duplicate
 	inst2 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
 	result := diagtest.Failures(t, g.Add(ctx, inst2))
 	if diagtest.Err(result) == nil {
 		t.Error("Add() with duplicate PK should fail")
 	}
 
-	// Check for E_DUPLICATE_PK
 	assertHasCode(t, result, diag.E_DUPLICATE_PK)
 
-	// Verify snapshot has duplicates
 	snap := g.Snapshot()
 	dups := slices.Collect(snap.Duplicates())
 	if len(dups) != 1 {
@@ -232,7 +220,6 @@ func TestGraph_Snapshot_DeterministicOrder(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add instances in non-sorted order
 	names := []string{"charlie", "alice", "bob"}
 	for _, name := range names {
 		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": name, "name": name})
@@ -241,7 +228,6 @@ func TestGraph_Snapshot_DeterministicOrder(t *testing.T) {
 		}
 	}
 
-	// Verify sorted order in snapshot
 	snap := g.Snapshot()
 	instances := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))
 	if len(instances) != 3 {
@@ -270,7 +256,6 @@ func TestGraph_InstanceByKey(t *testing.T) {
 
 	snap := g.Snapshot()
 
-	// Lookup by key
 	found, ok := snap.InstanceByKey(mustTypeID(t, s, "Person"), graph.FormatKey("alice"))
 	if !ok {
 		t.Fatal("InstanceByKey() should find the instance")
@@ -279,13 +264,11 @@ func TestGraph_InstanceByKey(t *testing.T) {
 		t.Errorf("Found instance TypeName() = %q, want \"Person\"", found.TypeName())
 	}
 
-	// Lookup non-existent
 	_, ok = snap.InstanceByKey(mustTypeID(t, s, "Person"), graph.FormatKey("bob"))
 	if ok {
 		t.Error("InstanceByKey() should not find non-existent instance")
 	}
 
-	// Lookup non-existent type
 	_, ok = snap.InstanceByKey(schema.TypeID{}, graph.FormatKey("alice"))
 	if ok {
 		t.Error("InstanceByKey() should not find instance of non-existent type")
@@ -300,7 +283,6 @@ func TestGraph_Check_NilReceiver(t *testing.T) {
 func TestSnapshot_NilReceiver(t *testing.T) {
 	var r graph.Snapshot
 
-	// All methods should handle nil gracefully
 	if r.Types() != nil {
 		t.Error("nil.Types() should return nil")
 	}
@@ -324,7 +306,6 @@ func TestSnapshot_NilReceiver(t *testing.T) {
 func TestInstance_NilReceiver(t *testing.T) {
 	var i graph.Instance
 
-	// All methods should handle nil gracefully
 	if i.TypeName() != "" {
 		t.Error("nil.TypeName() should return empty string")
 	}
@@ -351,7 +332,6 @@ func TestInstance_NilReceiver(t *testing.T) {
 func TestEdge_NilReceiver(t *testing.T) {
 	var e graph.Edge
 
-	// All methods should handle nil gracefully
 	if e.Relation() != "" {
 		t.Error("nil.Relation() should return empty string")
 	}
@@ -372,10 +352,7 @@ func TestEdge_NilReceiver(t *testing.T) {
 	}
 }
 
-// Part Type Tests
-
 func TestGraph_PartType_NoPK_Positional(t *testing.T) {
-	// PK-less parts have positional identity - multiple can coexist
 	s := testSchemaWithPKLessChild(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -390,7 +367,6 @@ func TestGraph_PartType_NoPK_Positional(t *testing.T) {
 		t.Errorf("Add should succeed: %v", err)
 	}
 
-	// Verify all 3 items are present
 	snap := g.Snapshot()
 	containers := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Container")))
 	if len(containers) != 1 {
@@ -421,7 +397,6 @@ func TestGraph_PartType_SameKeyUnderTwoParentsIsNoDuplicate(t *testing.T) {
 }
 
 func TestGraph_NestedComposition(t *testing.T) {
-	// Part containing part (multi-level nesting)
 	s := testSchemaWithNestedComposition(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -432,7 +407,6 @@ func TestGraph_NestedComposition(t *testing.T) {
 		t.Fatalf("Add failed: %s", err)
 	}
 
-	// Verify structure
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	if len(parents) != 1 {
@@ -449,15 +423,11 @@ func TestGraph_NestedComposition(t *testing.T) {
 	}
 }
 
-// Ordering and Edge Case Tests
-
 func TestGraph_Duplicates_Ordering(t *testing.T) {
-	// Duplicates should be sorted by (type, pk)
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add first instances
 	alice := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 	acme := instancetest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme"})
 
@@ -468,7 +438,6 @@ func TestGraph_Duplicates_Ordering(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Add duplicates in reverse order (Company before Person)
 	acmeDup := instancetest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme Dup"})
 	aliceDup := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice Dup"})
 
@@ -486,7 +455,6 @@ func TestGraph_Duplicates_Ordering(t *testing.T) {
 		t.Fatalf("Expected 2 duplicates, got %d", len(dups))
 	}
 
-	// Should be sorted: Company < Person lexicographically
 	if dups[0].Instance().TypeName() != "Company" {
 		t.Errorf("First duplicate should be Company, got %s", dups[0].Instance().TypeName())
 	}
@@ -496,18 +464,15 @@ func TestGraph_Duplicates_Ordering(t *testing.T) {
 }
 
 func TestGraph_Unresolved_Ordering(t *testing.T) {
-	// Unresolved edges should be sorted by (sourceType, sourceKey, relation, targetType, targetKey)
 	s := testSchemaWithChainedAssociations(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add instances with forward refs in non-sorted order
 	typeC := mustValidInstance(t, s, "TypeC", []any{"c1"}, map[string]any{"name": "C1"})
 	typeA2 := mustValidInstanceWithEdge(t, s, "TypeA", []any{"a2"}, map[string]any{"name": "A2"}, "REF_B", [][]any{{"b-missing"}})
 	typeA1 := mustValidInstanceWithEdge(t, s, "TypeA", []any{"a1"}, map[string]any{"name": "A1"}, "REF_B", [][]any{{"b-missing"}})
 	typeB := mustValidInstanceWithEdge(t, s, "TypeB", []any{"b1"}, map[string]any{"name": "B1"}, "REF_C", [][]any{{"c-missing"}})
 
-	// Add in scrambled order
 	if err := g.Add(ctx, typeC); err != nil {
 		t.Fatal(err)
 	}
@@ -528,8 +493,7 @@ func TestGraph_Unresolved_Ordering(t *testing.T) {
 		t.Fatalf("Expected at least 2 unresolved, got %d", len(unresolved))
 	}
 
-	// Every adjacent pair is ordered, so an inverted comparator anywhere in
-	// the list fails rather than only one that moves the smallest key.
+	// Every adjacent pair is checked, so an inverted comparator arm fails anywhere in the list.
 	if !slices.IsSortedFunc(unresolved, func(a, b graph.UnresolvedEdge) int {
 		return cmp.Or(
 			cmp.Compare(a.Source().TypeID().String(), b.Source().TypeID().String()),
@@ -554,14 +518,12 @@ func TestGraph_Unresolved_Ordering(t *testing.T) {
 }
 
 func TestGraph_LargeGraph_Performance(t *testing.T) {
-	// 1000+ instances, verify ordering is correct
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add 1000 instances in random order (using a pattern that's not sorted)
 	for i := range 1000 {
-		pk := fmt.Sprintf("person-%04d", (i*7+13)%1000) // Scrambled order
+		pk := fmt.Sprintf("person-%04d", (i*7+13)%1000)
 		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 		if err := g.Add(ctx, inst); err != nil {
@@ -576,7 +538,6 @@ func TestGraph_LargeGraph_Performance(t *testing.T) {
 		t.Fatalf("Expected 1000 instances, got %d", len(instances))
 	}
 
-	// Verify sorted order
 	for i := 1; i < len(instances); i++ {
 		prev := instances[i-1].PrimaryKey().String()
 		curr := instances[i].PrimaryKey().String()
@@ -588,24 +549,23 @@ func TestGraph_LargeGraph_Performance(t *testing.T) {
 }
 
 func TestGraph_SpecialChars_InKeys(t *testing.T) {
-	// Spaces, quotes, brackets in PK values
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
 	specialKeys := []string{
-		"hello world",       // space
-		"with\"quote",       // quote
-		"with'single",       // single quote
-		"with[bracket]",     // brackets
-		"path/to/thing",     // slashes
-		"email@example.com", // at sign
-		"special!@#$%",      // various special chars
-		"unicode-κόσμος",    // unicode
-		"tab\there",         // tab
-		"",                  // empty string
-		"  leading-space",   // leading spaces
-		"trailing-space  ",  // trailing spaces
+		"hello world",
+		"with\"quote",
+		"with'single",
+		"with[bracket]",
+		"path/to/thing",
+		"email@example.com",
+		"special!@#$%",
+		"unicode-κόσμος",
+		"tab\there",
+		"",
+		"  leading-space",
+		"trailing-space  ",
 	}
 
 	for _, key := range specialKeys {
@@ -622,7 +582,6 @@ func TestGraph_SpecialChars_InKeys(t *testing.T) {
 		t.Errorf("Expected %d instances, got %d", len(specialKeys), len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))))
 	}
 
-	// Verify lookup works for each key
 	for _, key := range specialKeys {
 		formatted := graph.FormatKey(key)
 		_, ok := snap.InstanceByKey(mustTypeID(t, s, "Person"), formatted)
@@ -633,21 +592,20 @@ func TestGraph_SpecialChars_InKeys(t *testing.T) {
 }
 
 func TestGraph_Unicode_InKeys(t *testing.T) {
-	// Unicode characters in key values
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
 	unicodeKeys := []string{
-		"日本語",            // Japanese
-		"한국어",            // Korean
-		"中文",             // Chinese
-		"العربية",        // Arabic
-		"עברית",          // Hebrew
-		"Ελληνικά",       // Greek
-		"Кириллица",      // Cyrillic
-		"🎉🚀🌍",            // Emoji
-		"مرحبا-世界-Hello", // Mixed
+		"日本語",
+		"한국어",
+		"中文",
+		"العربية",
+		"עברית",
+		"Ελληνικά",
+		"Кириллица",
+		"🎉🚀🌍",
+		"مرحبا-世界-Hello",
 	}
 
 	for _, key := range unicodeKeys {
@@ -665,14 +623,11 @@ func TestGraph_Unicode_InKeys(t *testing.T) {
 	}
 }
 
-// TestGraph_CompositeKey_TwoComponents pins composite-key indexing and lookup
-// over the fixture's own arity, which is two.
 func TestGraph_CompositeKey_TwoComponents(t *testing.T) {
 	s := testSchemaWithCompositeKey(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add records with different composite keys
 	regions := []string{"us-east", "us-west", "eu-west"}
 	for _, region := range regions {
 		for i := range 3 {
@@ -692,7 +647,6 @@ func TestGraph_CompositeKey_TwoComponents(t *testing.T) {
 		t.Fatalf("Expected 9 records, got %d", len(instances))
 	}
 
-	// Verify lookup by composite key works
 	key := graph.FormatKey("us-east", "id-0")
 	found, ok := snap.InstanceByKey(mustTypeID(t, s, "Record"), key)
 	if !ok {
@@ -707,7 +661,6 @@ func TestGraph_CompositeKey_TwoComponents(t *testing.T) {
 }
 
 func TestGraph_EmptyProperties(t *testing.T) {
-	// Instance with no properties beyond PK
 	ctx := t.Context()
 
 	s := loadSchemaAt(t, `schema "test"
@@ -731,7 +684,7 @@ type Person {
 		t.Fatalf("Expected 1 instance, got %d", len(instances))
 	}
 
-	// A keyed instance holds its key property, and nothing else here.
+	// A keyed instance holds its key property.
 	found := instances[0]
 	if found.Properties().Len() != 1 {
 		t.Errorf("Expected 1 property, got %d", found.Properties().Len())
@@ -739,7 +692,6 @@ type Person {
 }
 
 func TestGraph_ComposedRelations_Sorted(t *testing.T) {
-	// ComposedRelations() returns sorted relation names
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -766,7 +718,6 @@ func TestGraph_ComposedRelations_Sorted(t *testing.T) {
 		t.Fatalf("Expected 2 composition relations, got %d", len(relations))
 	}
 
-	// Should be sorted: "notes" < "TAGS"
 	if relations[0] != "NOTES" {
 		t.Errorf("First relation should be 'notes', got %s", relations[0])
 	}
@@ -775,8 +726,7 @@ func TestGraph_ComposedRelations_Sorted(t *testing.T) {
 	}
 }
 
-// Marshal and the Neo4j writer call ComposedRelations once per instance, so it
-// allocates its result alone.
+// Marshal and the Neo4j writer call ComposedRelations once per instance.
 func TestGraph_ComposedRelations_AllocatesItsSliceAlone(t *testing.T) {
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
@@ -793,8 +743,7 @@ func TestGraph_ComposedRelations_AllocatesItsSliceAlone(t *testing.T) {
 	}
 }
 
-// An instance with no composed children names none as nil, as the zero
-// Instance does, so it encodes and compares as the zero instance's list.
+// An instance with no composed children encodes and compares as the zero Instance does.
 func TestGraph_ComposedRelations_NilWithoutChildren(t *testing.T) {
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
@@ -812,7 +761,6 @@ func TestGraph_ComposedRelations_NilWithoutChildren(t *testing.T) {
 }
 
 func TestGraph_MultipleCompositions(t *testing.T) {
-	// Parent with multiple composition relations
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -840,26 +788,17 @@ func TestGraph_MultipleCompositions(t *testing.T) {
 	assertComposedCount(t, docs[0], "TAGS", 2)
 }
 
-// Verification Tests
-//
-// These tests verify compliance with behavioral contracts.
-
 func TestGraph_InstanceTagForm(t *testing.T) {
-	// All public APIs use instance tag form
-	// Local types: unqualified (e.g., "Person")
-	// Imported types: alias-qualified (e.g., "c.Entity")
 	mainSchema, _ := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add local User
 	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	if err := g.Add(ctx, user); err != nil {
 		t.Fatalf("Add user failed: %s", err)
 	}
 
-	// Add imported Entity
 	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
@@ -868,7 +807,6 @@ func TestGraph_InstanceTagForm(t *testing.T) {
 
 	snap := g.Snapshot()
 
-	// Verify Types() returns instance tag form
 	types := snap.Types()
 	hasUser := false
 	hasCEntity := false
@@ -884,7 +822,6 @@ func TestGraph_InstanceTagForm(t *testing.T) {
 		t.Errorf("Types() should return instance tag form, got %v", types)
 	}
 
-	// Verify InstancesOf() works with instance tag form
 	if slices.Collect(snap.InstancesOf(tagID(t, mainSchema, "User"))) == nil {
 		t.Error("InstancesOf(\"User\") should find local type")
 	}
@@ -892,7 +829,6 @@ func TestGraph_InstanceTagForm(t *testing.T) {
 		t.Error("InstancesOf(\"c.Entity\") should find imported type")
 	}
 
-	// Verify graph.Instance.TypeName() returns instance tag form
 	users := slices.Collect(snap.InstancesOf(tagID(t, mainSchema, "User")))
 	if users[0].TypeName() != "User" {
 		t.Errorf("Instance.TypeName() should be \"User\", got %q", users[0].TypeName())
@@ -904,8 +840,6 @@ func TestGraph_InstanceTagForm(t *testing.T) {
 }
 
 func TestGraph_TypeIDIndexing(t *testing.T) {
-	// TypeID-based indexing avoids collisions between same-named types
-	// Two imports with same type name should be kept separate
 	members := loadClosure(t, "main.yammm", map[string]string{
 		"b.yammm": `schema "schema_b"
 
@@ -936,14 +870,12 @@ type Container {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add b.Product with PK "p1"
 	instB := instancetest.Valid(t, mainSchema, "b.Product", map[string]any{"id": "p1", "sourceB": "from B"})
 
 	if err := g.Add(ctx, instB); err != nil {
 		t.Fatalf("Add b.Product failed: %s", err)
 	}
 
-	// Add c.Product with same PK - should NOT be a duplicate
 	instC := instancetest.Valid(t, mainSchema, "c.Product", map[string]any{"id": "p1", "sourceC": "from C"})
 
 	addErr := g.Add(ctx, instC)
@@ -951,7 +883,6 @@ type Container {
 		t.Errorf("Same PK with different TypeID should not be duplicate: %v", err)
 	}
 
-	// Verify both exist
 	snap := g.Snapshot()
 	if len(slices.Collect(snap.InstancesOf(tagID(t, mainSchema, "b.Product")))) != 1 {
 		t.Error("b.Product should exist")
@@ -962,13 +893,10 @@ type Container {
 }
 
 func TestGraph_FailureSemantics(t *testing.T) {
-	// Data issues → result with diagnostics; programmer errors → panic;
-	// context cancellation → Fatal diagnostic in result
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Test case 1: Data issue (duplicate PK) → result with diagnostic
 	inst1 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 	inst2 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
 
@@ -982,7 +910,6 @@ func TestGraph_FailureSemantics(t *testing.T) {
 		t.Errorf("Duplicate PK result reported %s, want %s", addErr, diag.E_DUPLICATE_PK)
 	}
 
-	// Test case 2: Nil instance → panic
 	panicked := false
 	func() {
 		defer func() {
@@ -998,7 +925,6 @@ func TestGraph_FailureSemantics(t *testing.T) {
 		t.Error("Nil instance should panic")
 	}
 
-	// Test case 3: Context cancellation → Fatal diagnostic in result
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
 
@@ -1024,7 +950,6 @@ func TestResult_Instances(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add some instances
 	for i := range 3 {
 		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": fmt.Sprintf("person-%d", i), "name": fmt.Sprintf("Name %d", i)})
 		if err := g.Add(ctx, inst); err != nil {
@@ -1034,7 +959,6 @@ func TestResult_Instances(t *testing.T) {
 
 	snap := g.Snapshot()
 
-	// Count all instances via the deterministic iterator.
 	total := 0
 	for range snap.Instances() {
 		total++
@@ -1047,7 +971,6 @@ func TestResult_Instances(t *testing.T) {
 // Tests for extractCompositions - inline composition handling
 
 func TestGraph_Add_InlineCompositions(t *testing.T) {
-	// Tests extractCompositions by adding parent with inline children
 	s := testSchemaWithComposition(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -1061,7 +984,6 @@ func TestGraph_Add_InlineCompositions(t *testing.T) {
 		t.Fatalf("Add parent should succeed: %v", err)
 	}
 
-	// Verify inline children were extracted
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	if len(parents) != 1 {
@@ -1072,7 +994,6 @@ func TestGraph_Add_InlineCompositions(t *testing.T) {
 }
 
 func TestGraph_Add_NestedInlineCompositions(t *testing.T) {
-	// Tests nested extractCompositions
 	s := testSchemaWithNestedComposition(t)
 	g := graph.New(s)
 	ctx := t.Context()
@@ -1092,7 +1013,6 @@ func TestGraph_Add_NestedInlineCompositions(t *testing.T) {
 		t.Fatalf("Add parent should succeed: %v", err)
 	}
 
-	// Verify nested structure
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	if len(parents) != 1 {
@@ -1101,7 +1021,6 @@ func TestGraph_Add_NestedInlineCompositions(t *testing.T) {
 
 	assertComposedCount(t, parents[0], "CHILDREN", 1)
 
-	// Verify grandchildren
 	children := slices.Collect(parents[0].Composed("CHILDREN"))
 	if len(children) != 1 {
 		t.Fatalf("Expected 1 child, got %d", len(children))
@@ -1111,7 +1030,6 @@ func TestGraph_Add_NestedInlineCompositions(t *testing.T) {
 }
 
 func TestGraph_Add_InlineComposition_EmptySlice(t *testing.T) {
-	// Tests extractCompositions with empty composition slice
 	ctx := t.Context()
 
 	// The composition is optional, which the validator takes empty.
@@ -1136,7 +1054,6 @@ type Parent {
 		t.Fatalf("Add parent should succeed: %v", err)
 	}
 
-	// Verify no children
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	assertComposedCount(t, parents[0], "CHILDREN", 0)
@@ -1160,14 +1077,12 @@ func TestAdd_NestedCompositionReachesTheGrandchild(t *testing.T) {
 		t.Fatalf("Add should succeed: %v", err)
 	}
 
-	// Verify nested structure
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	if len(parents) != 1 {
 		t.Fatalf("Expected 1 parent, got %d", len(parents))
 	}
 
-	// Parent should have child
 	children := slices.Collect(parents[0].Composed("CHILDREN"))
 	if len(children) != 1 {
 		t.Fatalf("Expected 1 child, got %d", len(children))
@@ -1178,7 +1093,6 @@ func TestAdd_NestedCompositionReachesTheGrandchild(t *testing.T) {
 		t.Fatalf("Expected 1 grandchild (nested composition should be extracted), got %d", len(grandchildren))
 	}
 
-	// Verify grandchild data
 	nameVal, ok := grandchildren[0].Property("name")
 	if !ok {
 		t.Error("Expected name property on grandchild")
@@ -1187,14 +1101,11 @@ func TestAdd_NestedCompositionReachesTheGrandchild(t *testing.T) {
 	}
 }
 
-// TestAdd_PerOperationDiagnostics verifies that Add() returns per-operation results,
-// not cumulative results. A successful Add after a failed Add should return OK.
 func TestAdd_PerOperationDiagnostics(t *testing.T) {
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// First add - use an invalid type to trigger an error
 	if err := g.Add(ctx, mustValidInstance(t, s, "Person", []any{"dup"}, map[string]any{"name": "Dup"})); err != nil {
 		t.Fatal(err)
 	}
@@ -1209,7 +1120,6 @@ func TestAdd_PerOperationDiagnostics(t *testing.T) {
 		t.Errorf("First Add should return 1 issue, got %d", issueCount1)
 	}
 
-	// Second add - valid instance should return OK (per-operation, not cumulative)
 	validInst := mustValidInstance(t, s, "Person", []any{"alice"}, map[string]any{"name": "Alice"})
 	result2 := diagtest.Failures(t, g.Add(ctx, validInst))
 	if diagtest.Err(result2) != nil {
@@ -1221,14 +1131,11 @@ func TestAdd_PerOperationDiagnostics(t *testing.T) {
 	}
 }
 
-// TestCheck_Idempotent_IssueCount verifies that Check() is idempotent:
-// multiple calls return identical results without accumulating issues.
 func TestCheck_Idempotent_IssueCount(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with reference to missing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing-company"}})
@@ -1237,7 +1144,6 @@ func TestCheck_Idempotent_IssueCount(t *testing.T) {
 		t.Fatalf("Add failed: %s", err)
 	}
 
-	// Call Check multiple times
 	result1 := diagtest.Failures(t, g.Check(ctx))
 	result2 := diagtest.Failures(t, g.Check(ctx))
 	result3 := diagtest.Failures(t, g.Check(ctx))
@@ -1246,26 +1152,21 @@ func TestCheck_Idempotent_IssueCount(t *testing.T) {
 	count2 := countIssues(result2)
 	count3 := countIssues(result3)
 
-	// All results should have identical issue counts (idempotent)
 	if count1 != count2 || count2 != count3 {
 		t.Errorf("Check should be idempotent: got %d, %d, %d issues",
 			count1, count2, count3)
 	}
 
-	// Should have exactly 1 unresolved issue
 	if count1 != 1 {
 		t.Errorf("Expected 1 unresolved issue, got %d", count1)
 	}
 }
 
-// TestCheck_UnresolvedRequired_TargetPK verifies that E_UNRESOLVED_REQUIRED
-// includes target_pk detail when the target key is known.
 func TestCheck_UnresolvedRequired_TargetPK(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with reference to specific missing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
@@ -1279,7 +1180,6 @@ func TestCheck_UnresolvedRequired_TargetPK(t *testing.T) {
 		t.Fatal("Check should fail with unresolved required association")
 	}
 
-	// Find the unresolved issue and verify target_pk
 	var issue diag.Issue
 	issueCount := 0
 	for i := range result.Issues() {
@@ -1294,7 +1194,6 @@ func TestCheck_UnresolvedRequired_TargetPK(t *testing.T) {
 		t.Fatalf("Expected E_UNRESOLVED_REQUIRED, got %s", issue.Code())
 	}
 
-	// Check for target_pk detail
 	var foundTargetPK bool
 	for _, d := range issue.Details() {
 		if d.Key == "target_pk" {
@@ -1310,14 +1209,11 @@ func TestCheck_UnresolvedRequired_TargetPK(t *testing.T) {
 	}
 }
 
-// TestCheck_UnresolvedRequired_TargetMissingReason verifies that E_UNRESOLVED_REQUIRED
-// uses "target_missing" as the reason token for missing target instances.
 func TestCheck_UnresolvedRequired_TargetMissingReason(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with reference to missing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing"}})
@@ -1338,7 +1234,6 @@ func TestCheck_UnresolvedRequired_TargetMissingReason(t *testing.T) {
 		t.Fatalf("Expected 1 issue, got %d", issueCount)
 	}
 
-	// Verify reason is "target_missing" per
 	var foundReason bool
 	for _, d := range issue.Details() {
 		if d.Key == "reason" {
@@ -1354,7 +1249,6 @@ func TestCheck_UnresolvedRequired_TargetMissingReason(t *testing.T) {
 	}
 }
 
-// countIssues counts the number of issues in a diag.Result.
 func countIssues(result diag.Result) int {
 	count := 0
 	for range result.Issues() {
@@ -1363,8 +1257,6 @@ func countIssues(result diag.Result) int {
 	return count
 }
 
-// TestNilContext_Panics verifies that all public APIs panic with helpful
-// messages when passed a nil context.
 func TestNilContext_Panics(t *testing.T) {
 	s := testSchema(t)
 	g := graph.New(s)

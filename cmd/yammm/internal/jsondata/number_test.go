@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// numberSchemaless parses a document with no schema, so every property value
-// reaches the caller as the parser normalized it.
+// numberSchemaless parses a document with no schema, so a value arrives as the parser normalized it.
 func numberSchemaless(t *testing.T, doc string) map[string]any {
 	t.Helper()
 	parsed, res := Parse(context.Background(), sourcetest.ID("numbers.json"), []byte(doc))
@@ -30,11 +29,8 @@ func numberSchemaless(t *testing.T, doc string) map[string]any {
 	return items.Elements[0].Properties
 }
 
-// The parser reads a number by the module's lexical rule,
-// value.IsIntegerLiteral: a float indicator means float64 and an integer
-// literal means int64. An integer literal no int64 holds, and -0, keep their
-// text, which the validator then judges; a literal with an indicator is a float
-// however long its digit run.
+// A literal with a float indicator is a float64, however long its digit run. An integer literal no int64
+// holds, and -0, keep their text.
 func TestParse_ReadsANumberByTheModuleRule(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -65,11 +61,7 @@ func TestParse_ReadsANumberByTheModuleRule(t *testing.T) {
 	}
 }
 
-// A number no float64 holds keeps its json.Number rather than becoming a
-// string. A string silently changes the value's kind: internal/value's
-// Classify reads one as StringKind, so nothing downstream can tell it from a
-// declared String, where it reads an unconvertible json.Number as
-// UnspecifiedKind.
+// [value.Classify] reads a string as StringKind, so a string here could not be told from a declared String.
 func TestParse_KeepsANumberNoFloatHolds(t *testing.T) {
 	t.Parallel()
 	got := numberSchemaless(t, `{"T":[{"v":1e400}]}`)["v"]
@@ -82,10 +74,7 @@ func TestParse_KeepsANumberNoFloatHolds(t *testing.T) {
 	}
 }
 
-// A number nested far below the decoder's own limit still normalizes. The
-// walk is uncapped because encoding/json refuses a document past 10,000
-// levels before the walk sees it; a 64-level cap here would leave a number
-// between those depths a json.Number with nothing saying so.
+// encoding/json refuses a document past 10,000 levels, so the walk needs no cap of its own.
 func TestParse_NormalizesANumberBelowTheDecodersNestingLimit(t *testing.T) {
 	t.Parallel()
 	const depth = 5000
@@ -104,8 +93,7 @@ func TestParse_NormalizesANumberBelowTheDecodersNestingLimit(t *testing.T) {
 	}
 }
 
-// The decoder refuses a document nested past its own limit, so the walk never
-// meets one deeper. This is the bound that makes the uncapped walk safe.
+// This bound makes the uncapped walk safe.
 func TestParse_RefusesWhatTheDecoderWillNotNest(t *testing.T) {
 	t.Parallel()
 	const depth = 10000
@@ -127,10 +115,8 @@ type T {
 }
 `
 
-// An integer literal outside int64 is refused at an Integer property, on both
-// sides of the range. The nearest float64 of a literal just below MinInt64 is
-// exactly -2^63, so reading the literal through float64 would store MinInt64,
-// a different integer from the one the document wrote.
+// The nearest float64 of a literal just below MinInt64 is exactly -2^63, so reading it through float64 would
+// store a different integer.
 func TestParse_IntegerLiteralOutsideInt64IsRefusedAtAnInteger(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -164,10 +150,7 @@ func TestParse_IntegerLiteralOutsideInt64IsRefusedAtAnInteger(t *testing.T) {
 	}
 }
 
-// A float literal is refused at an Integer property whatever its value: whole
-// (5.0, 1e2), made whole by an exponent after a long digit run, or rounding to
-// -2^63 from just below it. Each draws E_TYPE_MISMATCH naming a float, never
-// the int64 range.
+// Each refusal is an E_TYPE_MISMATCH that names a float, never the int64 range.
 func TestParse_AFloatLiteralIsRefusedAtAnInteger(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -201,8 +184,6 @@ func TestParse_AFloatLiteralIsRefusedAtAnInteger(t *testing.T) {
 	}
 }
 
-// At a Float property the same literal is read as its nearest float64, as any
-// number without a float indicator is.
 func TestParse_IntegerLiteralOutsideInt64IsAFloatAtAFloat(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -225,7 +206,6 @@ func TestParse_IntegerLiteralOutsideInt64IsAFloatAtAFloat(t *testing.T) {
 	}
 }
 
-// rawsOf returns the raw instances of elements, in order.
 func rawsOf(elements []Element) []instance.RawInstance {
 	raws := make([]instance.RawInstance, len(elements))
 	for i, e := range elements {

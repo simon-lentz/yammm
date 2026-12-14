@@ -37,10 +37,10 @@ func init() {
 // readTakes is the options [Unmarshal] and [Verify] take.
 var readTakes = []optionKind{optIssueLimit, optRevalidation, optIntegrityCheck, optWarnings}
 
-// Unmarshal reads a .ys document into a Snapshot of s, whose structural hash must
-// match the document's. It refuses a document that breaks the format or the
-// graph's structural facts, and trusts the writer for values and invariants
-// unless [WithRevalidation] is given. It panics if s is zero or ctx is nil.
+// Unmarshal reads a .ys document into a Snapshot of s, whose structural hash must match the document's. It
+// refuses a document that breaks the format or the graph's structural facts, and trusts the writer for values
+// and invariants unless [WithRevalidation] is given. It takes [WithIssueLimit], [WithRevalidation],
+// [WithIntegrityCheck] and [WithWarnings], and panics if s is zero or ctx is nil.
 func Unmarshal(ctx context.Context, data []byte, s schema.Schema, opts ...Option) (graph.Snapshot, error) {
 	checkUnmarshalArgs(ctx, s)
 	cfg := newConfig(opts)
@@ -59,9 +59,8 @@ func checkUnmarshalArgs(ctx context.Context, s schema.Schema) {
 	}
 }
 
-// unmarshal is [Unmarshal] after its argument and option checks. When header
-// is non-nil and the document is accepted, it stores the decoded header there,
-// which the snapshot does not carry.
+// unmarshal is [Unmarshal] after its argument and option checks. It stores an accepted document's header in
+// header when that is non-nil.
 func unmarshal(ctx context.Context, data []byte, s schema.Schema, cfg config, header *Header) (graph.Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return graph.Snapshot{}, cancelled(err)
@@ -79,16 +78,14 @@ func unmarshal(ctx context.Context, data []byte, s schema.Schema, cfg config, he
 	return snapparts.Rebuild[graph.Snapshot](s, sd.loadDocument(groups, diags)), nil
 }
 
-// readDocument runs every check [Unmarshal] and [Verify] run on a document, the
-// document's text and shape, its header and types table, then its body, and
-// returns the decoded body only when the document is clean.
+// readDocument runs every check [Unmarshal] and [Verify] run, and returns the decoded body only when the
+// document is clean.
 func (sd *streamDecoder) readDocument(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {
 	if err := checkDocument(sd.data); err != nil {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
 	}
 
-	// Steps 1-3: Decode and validate header, types, schema hash.
 	if err := sd.decodeHeader(); err != nil {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
@@ -104,7 +101,6 @@ func cancelled(err error) error {
 	return failure(diagbuild.Cancelled(err, err.Error()).Build())
 }
 
-// failure returns the error that holds issue alone.
 func failure(issue diag.Issue) error {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(issue)

@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// trackedTree holds the files git tracks at the repository root, to answer
-// whether a path a configuration names is one the tree holds.
+// trackedTree holds the files git tracks at the repository root.
 type trackedTree map[string]bool
 
 func newTrackedTree(t *testing.T) trackedTree {
@@ -24,11 +23,9 @@ func newTrackedTree(t *testing.T) trackedTree {
 	return tree
 }
 
-// holdsFile reports whether rel, slash-separated, is a tracked file.
 func (tr trackedTree) holdsFile(rel string) bool { return tr[rel] }
 
-// holdsDir reports whether rel, slash-separated, holds a tracked file. The
-// root, "." or "", holds every one.
+// holdsDir reports whether rel, slash-separated, holds a tracked file. An empty rel is the root.
 func (tr trackedTree) holdsDir(rel string) bool {
 	rel = strings.TrimSuffix(strings.TrimPrefix(rel, "./"), "/")
 	if rel == "" || rel == "." {
@@ -42,17 +39,14 @@ func (tr trackedTree) holdsDir(rel string) bool {
 	return false
 }
 
-// literalPath reports whether a workflow value is a repository path: one with no
-// expression, no home directory and no absolute root.
+// literalPath reports whether a workflow value is a repository path: one with no expression, no home
+// directory and no absolute root.
 func literalPath(v string) bool {
 	return v != "" && !strings.Contains(v, "${{") && !strings.HasPrefix(v, "~") && !strings.HasPrefix(v, "/")
 }
 
-// TestWorkflows_NamePathsTheTreeHolds holds every repository path a workflow
-// names to the tracked tree: each working directory, each go-version-file and
-// node-version-file, and the directory each upload-artifact path globs in. A
-// working directory the tree lacks fails its step in CI alone, and an upload
-// path it lacks uploads nothing with only a warning.
+// A working directory the tree lacks fails its step in CI alone, and an upload path it lacks uploads nothing
+// with only a warning.
 func TestWorkflows_NamePathsTheTreeHolds(t *testing.T) {
 	t.Parallel()
 	tree := newTrackedTree(t)
@@ -97,11 +91,8 @@ func TestWorkflows_NamePathsTheTreeHolds(t *testing.T) {
 // goBuildOutput matches the output path of a go build in a run step.
 var goBuildOutput = regexp.MustCompile(`go build\b[^\n]*?(?:\\\n[^\n]*?)*?-o\s+"?([^"\s\\]+)`)
 
-// TestExtensionBuilds_PutTheServerInThePackagedExtension holds each job that
-// packages the VS Code extension to build the language server under that
-// extension's bin directory. go build creates any directory it is given, and
-// vsce packages a directory without one, so a server built anywhere else ships
-// a VSIX with no server and fails no step.
+// go build creates any directory it is given, and vsce packages an extension without one. So a server built
+// elsewhere ships a VSIX with no server and fails no step.
 func TestExtensionBuilds_PutTheServerInThePackagedExtension(t *testing.T) {
 	t.Parallel()
 	jobs := 0
@@ -136,9 +127,7 @@ func TestExtensionBuilds_PutTheServerInThePackagedExtension(t *testing.T) {
 	}
 }
 
-// TestDependabot_NamesEachManifestsDirectory holds each dependabot update to a
-// directory that holds its ecosystem's manifest. Dependabot reports a directory
-// with no manifest in its own log and opens no pull request.
+// Dependabot reports a directory with no manifest in its own log and opens no pull request.
 func TestDependabot_NamesEachManifestsDirectory(t *testing.T) {
 	t.Parallel()
 	tree := newTrackedTree(t)
@@ -176,9 +165,7 @@ func TestDependabot_NamesEachManifestsDirectory(t *testing.T) {
 	}
 }
 
-// TestMakefile_NamesTheExtensionDirectory holds VSCODE_EXT to the directory of
-// the extension's tracked manifest: copy-to-vscode copies into it, and clean
-// removes its bin directory, which no one sees go missing.
+// copy-to-vscode copies into VSCODE_EXT, and clean removes its bin directory, so a wrong path fails nothing.
 func TestMakefile_NamesTheExtensionDirectory(t *testing.T) {
 	t.Parallel()
 	b, err := os.ReadFile(fromRoot("Makefile"))
@@ -194,10 +181,7 @@ func TestMakefile_NamesTheExtensionDirectory(t *testing.T) {
 	}
 }
 
-// TestGitignore_NamesDirectoriesTheTreeHolds holds each .gitignore pattern
-// below a directory to a directory the tree holds. A pattern under a moved
-// directory ignores nothing, and the build output it named reaches the gates
-// as untracked files. A pattern under a dot directory names a tool's own tree,
+// A pattern under a moved directory ignores nothing. A pattern under a dot directory names a tool's own tree,
 // which nothing tracks.
 func TestGitignore_NamesDirectoriesTheTreeHolds(t *testing.T) {
 	t.Parallel()
@@ -227,15 +211,10 @@ func TestGitignore_NamesDirectoriesTheTreeHolds(t *testing.T) {
 	}
 }
 
-// resolveCall matches a `const <name> = path.resolve(<base>, '..', ...)` line of
-// a Node script, its base and its '..' arguments.
+// resolveCall matches a Node script's path.resolve declaration: its name, its base and its '..' arguments.
 var resolveCall = regexp.MustCompile(`(?m)^const (\w+) = path\.resolve\((.+?)((?:, '\.\.')*)\);$`)
 
-// TestExtensionIntegration_BuildsTheServerFromTheRepositoryRoot resolves the
-// integration runner's extensionRoot and repoRoot from the script's own
-// directory: the first holds the extension's package.json, the second the
-// go.mod and cmd/yammm-lsp the runner builds. Only CI's integration job runs the
-// script, so a root one level off fails there alone.
+// Only CI's integration job runs the script, so a root one level off fails there alone.
 func TestExtensionIntegration_BuildsTheServerFromTheRepositoryRoot(t *testing.T) {
 	t.Parallel()
 	const script = "editors/vscode/tests/integration/runTest.mjs"
@@ -256,8 +235,7 @@ func TestExtensionIntegration_BuildsTheServerFromTheRepositoryRoot(t *testing.T)
 				continue
 			}
 		}
-		// path.Join keeps a ".." that climbs above the root, where path.Dir
-		// would stop at ".".
+		// path.Join keeps a ".." that climbs above the root, where path.Dir would stop at ".".
 		for range ups {
 			base = path.Join(base, "..")
 		}

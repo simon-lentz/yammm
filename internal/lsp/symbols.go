@@ -12,7 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
 )
 
-// handleDocumentSymbol returns a handler for textDocument/documentSymbol requests.
 func handleDocumentSymbol(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DocumentSymbolParams) ([]protocol.DocumentSymbol, error) {
 		uri := params.TextDocument.URI

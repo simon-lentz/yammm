@@ -12,9 +12,8 @@ import (
 	"time"
 )
 
-// supervised runs the runner, with limit, over this test binary acting as mode,
-// or over no binary for the mode "no such binary". It returns the runner's
-// status, its record, whether it wrote one, and what it printed.
+// supervised runs the runner over this test binary acting as mode, or over no binary for the mode "no such
+// binary".
 func supervised(t *testing.T, mode, limit string) (code int, rec record, found bool, stderr string) {
 	t.Helper()
 	self, err := os.Executable()
@@ -147,9 +146,7 @@ func TestReadRecords_RefusesTwoBinariesInOneDirectory(t *testing.T) {
 	}
 }
 
-// A benchmark binary's stdout and stderr reach go test in the order it wrote
-// them, as they do without the runner: go test gives a binary one file or pipe
-// for both.
+// go test gives a binary one file or pipe for both streams.
 func TestSupervise_KeepsTheOrderOfABenchmarkBinarysOutput(t *testing.T) {
 	t.Parallel()
 	self, err := os.Executable()
@@ -172,8 +169,6 @@ func TestSupervise_KeepsTheOrderOfABenchmarkBinarysOutput(t *testing.T) {
 	}
 }
 
-// A limits file holds a binary to the limit it names for the binary's
-// directory; a binary in a directory it does not name keeps the variable's.
 func TestSupervise_HoldsABinaryToItsDirectorysLimit(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -219,8 +214,6 @@ func TestSupervise_HoldsABinaryToItsDirectorysLimit(t *testing.T) {
 	}
 }
 
-// A limits file that refuses several directories is refused by the first in
-// order, so one file gives one message.
 func TestReadLimits_NamesTheFirstRefusedDirectory(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), limitsName)

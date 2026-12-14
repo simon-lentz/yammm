@@ -17,25 +17,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Ordering.
-//
-// Graph.Snapshot sorts edges, duplicates and unresolved records with an
-// unstable sort over input that arrives in map-iteration order for the
-// unresolved half, so any pair the comparator cannot separate has its position
-// decided by that order and the same graph writes different bytes. These tests
-// drive the pairs that two earlier attempts at "total" left equal. In-package
-// because the comparators are unexported and are the thing under test.
-
 func orderingTypeID(t *testing.T, name string) schema.TypeID {
 	t.Helper()
 	return instancetest.TypeID(t, "ordering.yammm", name)
 }
 
-// TestCompareProps_SeparatorsDoNotCollide drives the values a rendered
-// "name=value;" key could not tell apart. An edge property is an ordinary
-// String, so one holding ';' or '=' is not exotic, and while the rendering
-// collided those two edges tied and the document's byte order became
-// map-iteration order.
+// A rendered "name=value;" key could not tell these sets apart.
 func TestCompareProps_SeparatorsDoNotCollide(t *testing.T) {
 	t.Parallel()
 
@@ -79,8 +66,7 @@ func TestCompareProps_SeparatorsDoNotCollide(t *testing.T) {
 	}
 }
 
-// TestCompareProps_EqualSetsCompareEqual is the positive half. Without it the
-// test above passes on a comparator that calls everything distinct.
+// The test above passes on a comparator that calls everything distinct.
 func TestCompareProps_EqualSetsCompareEqual(t *testing.T) {
 	t.Parallel()
 	one := immutable.WrapProperties(map[string]any{"b": "2", "a": int64(1)})
@@ -90,14 +76,12 @@ func TestCompareProps_EqualSetsCompareEqual(t *testing.T) {
 	}
 }
 
-// TestCompareProps_OrdersCompositeValuesByContent drives property values that
-// hold a map or a slice. Their order must follow their content: two equal
-// values built apart tie, and never compare by where they were allocated.
+// Two equal values built apart tie, and never compare by where they were allocated.
 func TestCompareProps_OrdersCompositeValuesByContent(t *testing.T) {
 	t.Parallel()
 	props := func(v any) immutable.Properties { return immutable.WrapProperties(map[string]any{"p": v}) }
 
-	// A slice holding a map is the case a slice's own %v form cannot settle.
+	// A slice's own %v form cannot settle a slice that holds a map.
 	equal := []struct {
 		name string
 		v    func() any
@@ -112,8 +96,8 @@ func TestCompareProps_OrdersCompositeValuesByContent(t *testing.T) {
 			}
 		}
 	}
-	// Each pair is ordered by its content alone. An order that merges two strings
-	// into one, merges nil with empty, or leads with a length ties or reverses one.
+	// An order that merges two strings into one, merges nil with empty, or leads with a length ties or
+	// reverses one.
 	ordered := []struct {
 		name   string
 		lo, hi any
@@ -135,10 +119,7 @@ func TestCompareProps_OrdersCompositeValuesByContent(t *testing.T) {
 	}
 }
 
-// TestCompareDuplicates_PropertiesDiscriminate drives the properties arm: two
-// rejections of one key differing only in the rejected instance's payload. Every earlier arm ties, so nothing but
-// the properties can separate them and the wire order would otherwise be the
-// input order.
+// Two rejections of one key differ only in the rejected instance's properties.
 func TestCompareDuplicates_PropertiesDiscriminate(t *testing.T) {
 	t.Parallel()
 
@@ -165,9 +146,7 @@ func TestCompareDuplicates_PropertiesDiscriminate(t *testing.T) {
 	}
 }
 
-// TestCompareProps_LengthArm pins the arm that separates two property sets
-// where one is a prefix of the other. Without it they tie and slices.SortFunc
-// leaves their order to the input, which for edges and duplicates is map order.
+// One set is a prefix of the other.
 func TestCompareProps_LengthArm(t *testing.T) {
 	t.Parallel()
 
@@ -185,9 +164,7 @@ func TestCompareProps_LengthArm(t *testing.T) {
 	}
 }
 
-// TestCompareDuplicates_ProvenanceDiscriminates pins the final arm: two rows of
-// one file colliding with one instance, identical in every other field and in
-// their properties, separated only by where they came from.
+// Two rows of one file collide with one instance and differ only in where they came from.
 func TestCompareDuplicates_ProvenanceDiscriminates(t *testing.T) {
 	t.Parallel()
 
@@ -215,9 +192,7 @@ func TestCompareDuplicates_ProvenanceDiscriminates(t *testing.T) {
 	}
 }
 
-// TestCompareProps_NumbersOrderByValue holds the property order to the
-// module's one value order: two numbers rank by value whatever Go type holds
-// them, where a rendering of the type first put every float below every int64.
+// A rendering of the Go type first would put every float below every int64.
 func TestCompareProps_NumbersOrderByValue(t *testing.T) {
 	t.Parallel()
 	props := func(v any) immutable.Properties { return immutable.WrapProperties(map[string]any{"n": v}) }
@@ -227,10 +202,7 @@ func TestCompareProps_NumbersOrderByValue(t *testing.T) {
 	}
 }
 
-// TestCompareProps_ANilContainerTiesWithNil holds the order to what json
-// writes: a nil list or map is written as null, as nil is, so a set whose
-// order separated the two would order two sets apart that one document
-// writes the same.
+// A nil list or map is written as null, as nil is.
 func TestCompareProps_ANilContainerTiesWithNil(t *testing.T) {
 	t.Parallel()
 	props := func(v any) immutable.Properties { return immutable.WrapProperties(map[string]any{"p": v}) }
@@ -247,10 +219,7 @@ func TestCompareProps_ANilContainerTiesWithNil(t *testing.T) {
 	}
 }
 
-// TestCompareProps_SeparatesNumbersASnapshotWritesApart holds the arm to what a
-// snapshot writes: -0 and 0, and an integer and a float of one value, are
-// written apart, so a tie between them would let Add order decide which
-// record a document writes first.
+// A document writes -0 and 0 apart, and an integer and a float of one value.
 func TestCompareProps_SeparatesNumbersASnapshotWritesApart(t *testing.T) {
 	t.Parallel()
 	props := func(v any) immutable.Properties { return immutable.WrapProperties(map[string]any{"n": v}) }
@@ -274,8 +243,7 @@ func TestCompareProps_SeparatesNumbersASnapshotWritesApart(t *testing.T) {
 	}
 }
 
-// TestCompareProps_RanksAZeroSetBeforeAnEmptyOne holds the arm to what a
-// snapshot writes: a zero set as null, and an empty one as an empty object.
+// A document writes a zero set as null, and an empty one as an empty object.
 func TestCompareProps_RanksAZeroSetBeforeAnEmptyOne(t *testing.T) {
 	t.Parallel()
 	var zero immutable.Properties
@@ -294,8 +262,7 @@ func TestCompareProps_RanksAZeroSetBeforeAnEmptyOne(t *testing.T) {
 	}
 }
 
-// TestCompareDuplicates_ProvenanceOrdersByWhatADocumentWrites holds the arm to a
-// document's source name and path before any span, since a load's spans are zero.
+// A load's spans are zero.
 func TestCompareDuplicates_ProvenanceOrdersByWhatADocumentWrites(t *testing.T) {
 	t.Parallel()
 	dup := func(prov instance.Provenance) Duplicate {

@@ -15,9 +15,7 @@ import (
 
 const markdownWithAnError = "# Doc\n\n```yammm\nschema \"doc\"\n\ntype A {\n\tx Missing primary\n}\n```\n"
 
-// A block is a synthetic source and no file: a document whose name leaves no
-// room for a longer name beside it still has its block analysed, under the
-// synthetic identity, with its diagnostics in the document.
+// The document's name leaves no room for a longer name beside it, so a block written as a file would fail.
 func TestAnalyzeMarkdown_ABlockIsASyntheticSourceAndNoFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), strings.Repeat("d", 250)+".md")
@@ -43,8 +41,7 @@ func TestAnalyzeMarkdown_ABlockIsASyntheticSourceAndNoFile(t *testing.T) {
 	}
 }
 
-// A markdown document at a path the resolver refuses is shown the refusal, in
-// the resolver's words, and nothing of its blocks.
+// The refusal is in the resolver's words, and nothing of the blocks shows.
 func TestAnalyzeMarkdown_ARefusedDocumentShowsTheRefusal(t *testing.T) {
 	t.Parallel()
 	regular := filepath.Join(t.TempDir(), "regular")
@@ -79,7 +76,6 @@ func TestAnalyzeMarkdown_ARefusedDocumentShowsTheRefusal(t *testing.T) {
 	}
 }
 
-// lastPublishedVersion returns the version of the last publication under uri.
 func lastPublishedVersion(c *testutil.NotificationCollector, uri string) *protocol.Integer {
 	var version *protocol.Integer
 	for _, e := range c.Entries() {
@@ -90,8 +86,6 @@ func lastPublishedVersion(c *testutil.NotificationCollector, uri string) *protoc
 	return version
 }
 
-// A document refused after a publish loses the diagnostics published before:
-// the refusal replaces them.
 func TestAnalyzeMarkdown_ADocumentRefusedAfterAPublishLosesItsEarlierDiagnostics(t *testing.T) {
 	t.Parallel()
 	sub := filepath.Join(t.TempDir(), "sub")

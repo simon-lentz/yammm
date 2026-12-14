@@ -15,9 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// AtPosition returns hover info for the given position within a document.
-// The char parameter counts UTF-16 code units.
-// Returns nil, nil when no hover info is found.
+// AtPosition returns the hover for a position in doc, or nil when there is none. char counts UTF-16 code
+// units.
 //
 //nolint:nilnil // LSP protocol: nil result means "no hover info"
 func AtPosition(
@@ -26,10 +25,7 @@ func AtPosition(
 	line, char int,
 	logger *slog.Logger,
 ) (*protocol.Hover, error) {
-	// Annotation hover is parse-independent: an annotation name is not a symbol,
-	// so recognize @name / @@name under the cursor from the line text and return
-	// the catalogue's documentation directly, before any symbol lookup (which would
-	// otherwise resolve to the enclosing type symbol).
+	// An annotation name is not a symbol, and a symbol lookup would give the enclosing type.
 	if h := annotationHoverAt(doc, line, char); h != nil {
 		return h, nil
 	}
@@ -77,11 +73,8 @@ func AtPosition(
 	return BuildHoverForSymbolWithRange(sym, snapshot, nil)
 }
 
-// annotationHoverAt returns hover content for an annotation name under the
-// cursor, or nil if the cursor is not on one. It is a line heuristic — it reads
-// only the document text, so it works without a parsed schema. The LSP char is
-// UTF-16, so it is converted to a byte column before scanning; annotation names
-// remain ASCII but a preceding token on the line may be multi-byte.
+// annotationHoverAt returns the hover for the annotation name under the cursor, or nil. It reads the document
+// text alone, so it needs no parsed schema.
 func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if doc == nil {
 		return nil
@@ -104,11 +97,6 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if spec.ArgHint != "" {
 		value += "\n\n*Arguments:* " + spec.ArgHint
 	}
-	// start/end are byte columns; the protocol wants UTF-16 units, so they
-	// convert back out the same way SpanToLSPRange converts every other
-	// hover range. Annotation names are ASCII, but a preceding token on the line
-	// (a Pattern or Enum literal) may not be, and an un-converted byte column
-	// would put the client's highlight to the right of the token.
 	lineBytes := []byte(l)
 	return &protocol.Hover{
 		Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: value},
@@ -125,11 +113,8 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	}
 }
 
-// annotationTokenAt finds an @name / @@name token on the line spanning the byte
-// column, returning its placement, name, and start/end byte columns. An '@'
-// inside a string literal or comment is not an annotation token, so it is
-// skipped — startInBlockComment carries the block-comment state at the start of
-// the line.
+// annotationTokenAt finds the @name or @@name token that spans byte column col, with its start and end byte
+// columns. startInBlockComment is the block-comment state at the start of the line.
 func annotationTokenAt(line string, col int, startInBlockComment bool) (placement annotation.Placement, name string, start, end int, ok bool) {
 	for i := 0; i < len(line); {
 		if line[i] != '@' {
@@ -162,9 +147,8 @@ func isNameByte(b byte) bool {
 	return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
-// BuildHoverForSymbolWithRange generates hover content for a symbol.
-// If overrideRange is provided, it is used for the hover range instead of the symbol's span.
-// This is used when hovering a reference to use the reference's location, not the target's location.
+// BuildHoverForSymbolWithRange returns the hover for sym, or nil when sym or snapshot is nil. overrideRange,
+// when not nil, replaces the symbol's own span: a hover on a reference covers the reference.
 //
 //nolint:nilnil // nil result means no hover info for this symbol
 func BuildHoverForSymbolWithRange(
@@ -181,21 +165,15 @@ func BuildHoverForSymbolWithRange(
 		return nil, nil
 	}
 
-	// Always use Markdown: all hover renderers emit Markdown formatting (bold, backticks,
-	// fenced blocks, etc.). All mainstream LSP clients support Markdown.
 	contentKind := protocol.MarkupKindMarkdown
 
-	// Use override range if provided (e.g., when hovering a reference),
-	// otherwise use the symbol's own selection span.
 	rangeSpan := sym.Selection
 	if overrideRange != nil {
 		rangeSpan = *overrideRange
 	}
 
-	// Use proper UTF-16 conversion for the hover range
 	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, rangeSpan)
 	if !ok {
-		// Fallback to naive conversion if span conversion fails
 		return &protocol.Hover{
 			Contents: protocol.MarkupContent{
 				Kind:  contentKind,
@@ -226,9 +204,8 @@ func BuildHoverForSymbolWithRange(
 	}, nil
 }
 
-// sourceText returns how a hover names the source id: a file by its path under
-// the module root, and a source the load read from no file, a markdown block,
-// by the path of the open document that holds it.
+// sourceText returns how a hover names the source id: a file by its path under the module root, and a
+// markdown block by the path of the open document that holds it.
 func sourceText(snapshot *analysis.Snapshot, id location.SourceID) string {
 	if id.IsZero() {
 		return ""

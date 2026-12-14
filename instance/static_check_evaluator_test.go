@@ -19,17 +19,15 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// judged is one expression judged by both layers: what the load refuses it
-// for, and the error its evaluation draws on each scope.
+// judged is one expression, what the load refuses it for, and the error its evaluation draws on each scope.
 type judged struct {
 	source  string
 	refusal string
 	errs    []error
 }
 
-// judgeAll judges every source by the load and by its evaluation over each
-// scope. The sources load in batches, each one invariant of one schema, so a
-// batch's issues stay under the load's issue limit.
+// judgeAll judges every source by the load and by its evaluation over each scope. It loads them in batches,
+// so a batch's issues stay under the load's issue limit.
 func judgeAll(t *testing.T, sources []string, scopes []eval.Scope) []judged {
 	t.Helper()
 	var out []judged
@@ -87,8 +85,8 @@ func evaluations(ctx context.Context, ev *eval.Evaluator, e expr.Expression, sco
 	return errs
 }
 
-// contractScopes are the members of a full order, of one with its lists empty
-// and of one that holds its key alone.
+// contractScopes are the members of a full order, of one with its lists empty and of one that holds its key
+// alone.
 func contractScopes(t *testing.T) []eval.Scope {
 	t.Helper()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -117,9 +115,7 @@ func contractScopes(t *testing.T) []eval.Scope {
 	return scopes
 }
 
-// The check folds integer constants as the evaluator computes them, so an
-// expression of integer literals and integer operators is refused at load
-// exactly when its evaluation errs.
+// An expression of integer literals and operators is refused at load exactly when its evaluation errs.
 func TestStaticCheck_IntegerConstantsFoldAsTheyEvaluate(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()
@@ -142,13 +138,12 @@ func TestStaticCheck_IntegerConstantsFoldAsTheyEvaluate(t *testing.T) {
 				sources = append(sources, a+" "+op+" "+b+" == 0", b+" "+op+" "+a+" != 0")
 			}
 		}
-		// A comparison of two constants is a constant, so it decides whether
-		// the filter keeps the element Min then takes.
+		// A comparison of two constants decides whether the filter keeps the element Min then takes.
 		for _, op := range []string{"==", "!=", "<", "<=", ">", ">="} {
 			sources = append(sources, "(tags -> Filter { "+a+" "+op+" 1 } -> Min) != nil")
 		}
 	}
-	// One scope whose list holds an element, so a filter reads its body.
+	// The list holds an element, so a filter reads its body.
 	scope := eval.PropertyScopeOf(immutable.WrapProperties(map[string]any{"tags": []any{"a"}}))
 	refused := 0
 	for _, j := range judgeAll(t, sources, []eval.Scope{scope}) {
@@ -164,8 +159,7 @@ func TestStaticCheck_IntegerConstantsFoldAsTheyEvaluate(t *testing.T) {
 	}
 }
 
-// A chain of collection functions over literals of nil and lists is refused
-// before Min exactly when the list that reaches Min holds no element.
+// A chain is refused before Min exactly when the list that reaches Min holds no element.
 func TestStaticCheck_AListIsKnownEmptyExactlyWhenItIs(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()
@@ -203,9 +197,7 @@ func TestStaticCheck_AListIsKnownEmptyExactlyWhenItIs(t *testing.T) {
 	}
 }
 
-// What the check claims of a value holds on every instance: an expression that
-// loads alone, and is refused at a position every claim there makes an error,
-// errs there on each scope.
+// An expression refused at a position where every claim makes an error errs there on each scope.
 func TestStaticCheck_EveryClaimHoldsOnEveryInstance(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()
@@ -247,8 +239,7 @@ func TestStaticCheck_EveryClaimHoldsOnEveryInstance(t *testing.T) {
 			"("+v+") + [1] == nil", "("+v+") + \"a\" == nil", "("+v+") && true",
 			"(("+v+") -> Min) == nil", "(("+v+") -> Compact -> Min) == nil", "(("+v+") -> Flatten -> Min) == nil",
 			"(("+v+") -> Default([1]) -> Min) == nil", "(("+v+") -> First -> Upper) == nil",
-			// Every composed child has an id, so only a value that is no
-			// instance reads nil here.
+			// Every composed child has an id, so only a value that is no instance reads nil here.
 			"(("+v+").id -> Upper) == nil", "((("+v+") -> First).id -> Upper) == nil",
 			// Only a value that is never nil leaves this list empty.
 			"([1] -> Filter |$z| { (("+v+") -> Then { 0 }) != 0 } -> Min) == 1",
@@ -257,8 +248,8 @@ func TestStaticCheck_EveryClaimHoldsOnEveryInstance(t *testing.T) {
 	}
 	refused := 0
 	for _, j := range judgeAll(t, sources, scopes) {
-		// Two rules refuse by kind what an evaluation may answer: a guard's
-		// alternatives agree, and the order ranks no instance.
+		// Two rules refuse by kind what an evaluation may answer: a guard's alternatives agree, and the order
+		// ranks no instance.
 		if j.refusal == "" || strings.Contains(j.refusal, "of its receiver's kind") || strings.Contains(j.refusal, "the total order ranks") {
 			continue
 		}

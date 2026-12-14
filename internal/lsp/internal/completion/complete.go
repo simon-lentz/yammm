@@ -19,15 +19,13 @@ import (
 	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
-// Pre-allocated Detail strings for completion items to avoid per-item heap allocations.
-// Static strings that appear in many items share a single *string.
+// Shared by many items, so that each item allocates no string.
 var (
 	detailBuiltinType = new("Built-in type")
 	detailType        = new("Type")
 	detailDatatype    = new("Datatype")
 )
 
-// BuiltinTypes are the built-in type keywords available for property types.
 var BuiltinTypes = []string{
 	"Boolean",
 	"Date",
@@ -42,10 +40,8 @@ var BuiltinTypes = []string{
 	"Vector",
 }
 
-// Complete returns completion items for the given position.
-// snapshot may be nil -- graceful degradation provides keywords, snippets,
-// and built-in types without a schema.
-// The char parameter counts UTF-16 code units.
+// Complete returns completion items for the given position. char counts UTF-16 code units. A nil snapshot
+// gives only keywords, snippets and built-in types.
 func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char int, logger *slog.Logger) []protocol.CompletionItem {
 	if snapshot != nil && snapshot.EntryVersion != doc.Version {
 		logger.Debug(
@@ -121,18 +117,16 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	return items
 }
 
-// ComputeByteOffsetFromText computes a byte offset within a line from document text.
-// This is used when no source registry is available (before first analysis).
-// lspChar counts UTF-16 code units.
+// ComputeByteOffsetFromText returns the byte offset within a line of text, for a position with no analysed
+// source. lspChar counts UTF-16 code units.
 func ComputeByteOffsetFromText(text string, lspLine, lspChar int) int {
 	lines := strings.Split(text, "\n")
 	if lspLine >= len(lines) {
-		return lspChar // fallback
+		return lspChar
 	}
 	return lsputil.UTF16CharToByteOffset([]byte(lines[lspLine]), 0, lspChar)
 }
 
-// TopLevelCompletions returns completions for top-level context.
 func TopLevelCompletions() []protocol.CompletionItem {
 	items := []protocol.CompletionItem{
 		KeywordCompletion("schema", "schema \"${1:name}\"", "Schema declaration"),
@@ -142,30 +136,25 @@ func TopLevelCompletions() []protocol.CompletionItem {
 		KeywordCompletion("part type", "part type ${1:Name} {\n\t$0\n}", "Part type declaration"),
 	}
 
-	// Add datatype completions (3.6)
 	items = append(items, KeywordCompletion("datatype", "type ${1:Name} = ${2|String,Integer,Float,Boolean,UUID,Date,Timestamp,Enum,Pattern|}", "Datatype alias"))
 	items = append(items, KeywordCompletion("datatype with constraint", "type ${1:Name} = ${2|String,Integer|}[${3:min}, ${4:max}]", "Datatype alias with numeric constraints"))
 
 	return items
 }
 
-// TypeBodyCompletions returns completions for inside a type body.
 func TypeBodyCompletions() []protocol.CompletionItem {
 	items := []protocol.CompletionItem{
-		// Property snippets - modifiers are space-separated per grammar (only 'primary' or 'required')
-		// Format: ${N|, modifier1, modifier2|} - empty first option, space-prefixed subsequent
+		// Modifiers are space-separated. The empty first choice leaves them out, and each other choice starts
+		// with its space.
 		SnippetCompletion("property", "${1:name} ${2|String,Integer,Float,Boolean,UUID|}${3|, required, primary|}", "Property declaration"),
 		SnippetCompletion("property with constraint", "${1:name} ${2:String}[${3:1}, ${4:100}]${5|, required|}", "Property with constraint"),
 
-		// Relation snippets
 		SnippetCompletion("association", "--> ${1:NAME} (${2|one,many|}) ${3:TargetType}", "Association declaration"),
 		SnippetCompletion("composition", "*-> ${1:CONTAINS} (${2|one,many|}) ${3:PartType}", "Composition declaration"),
 
-		// Invariant snippet
 		SnippetCompletion("invariant", "! \"${1:message}\" ${2:expression}", "Invariant declaration"),
 	}
 
-	// Add built-in types for quick access
 	for _, t := range BuiltinTypes {
 		sortText := "2_" + t
 		kind := protocol.CompletionItemKindTypeParameter
@@ -180,8 +169,7 @@ func TypeBodyCompletions() []protocol.CompletionItem {
 	return items
 }
 
-// TypeCompletions returns the completions of the local and imported types
-// accept takes. sourceID is the analysis's identity of the entry,
+// TypeCompletions returns the completions of the local and imported types accept takes. sourceID is
 // [analysis.Snapshot.EntrySourceID].
 func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, accept func(schema.Type) bool) []protocol.CompletionItem {
 	items := make([]protocol.CompletionItem, 0)
@@ -189,13 +177,12 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 	if snapshot == nil || snapshot.Schema.IsZero() {
 		return items
 	}
-	// Add local types
 	for typ := range snapshot.Schema.Types() {
 		if !accept(typ) {
 			continue
 		}
 		name := typ.Name()
-		sortText := "0_" + name // Local types first
+		sortText := "0_" + name // local types first
 		kind := protocol.CompletionItemKindClass
 		items = append(items, protocol.CompletionItem{
 			Label:    name,
@@ -205,7 +192,6 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 		})
 	}
 
-	// Add imported types with qualifier
 	idx := snapshot.SymbolIndexAt(sourceID)
 	if idx != nil {
 		for i := range idx.Symbols {
@@ -217,7 +203,6 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 				}
 
 				alias := imp.Alias()
-				// Allocate detail string once per import alias, shared across all types from this import.
 				detail := "Imported type (" + alias + ")"
 				for typ := range imp.Schema().Types() {
 					if !accept(typ) {
@@ -225,7 +210,7 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 					}
 					typeName := typ.Name()
 					qualifiedName := alias + "." + typeName
-					sortText := "1_" + qualifiedName // Imported types second
+					sortText := "1_" + qualifiedName // imported types second
 					kind := protocol.CompletionItemKindClass
 					items = append(items, protocol.CompletionItem{
 						Label:    qualifiedName,
@@ -241,9 +226,8 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 	return items
 }
 
-// supertypeOf returns what an extends clause of site's declaring type may name,
-// as the load judges it: a type of a kind typekind.Extends takes, and neither
-// the declaring type nor a type below it, which would close a cycle.
+// supertypeOf returns what an extends clause of site's declaring type may name, as the load judges it: a type
+// of a kind typekind.Extends takes that is neither the declaring type nor below it.
 func supertypeOf(snapshot *analysis.Snapshot, site Site) func(schema.Type) bool {
 	var declaring schema.Type
 	if snapshot != nil && !snapshot.Schema.IsZero() && site.declaring != "" {
@@ -260,8 +244,8 @@ func supertypeOf(snapshot *analysis.Snapshot, site Site) func(schema.Type) bool 
 	}
 }
 
-// targetOf returns what site's relation may target, as the load judges it.
-// A part type carries no association, so it takes no association's target.
+// targetOf returns what site's relation may target, as the load judges it. A part type carries no
+// association, so it takes no association's target.
 func targetOf(site Site) func(schema.Type) bool {
 	return func(candidate schema.Type) bool {
 		return typekind.Holds(site.declaringKind, site.relation) && typekind.Targets(site.relation, kindOf(candidate))
@@ -272,12 +256,11 @@ func kindOf(t schema.Type) typekind.Kind {
 	return typekind.Of(t.IsAbstract(), t.IsPart())
 }
 
-// PropertyTypeCompletions returns completions for property type position.
-// sourceID is the analysis's identity of the entry, [analysis.Snapshot.EntrySourceID].
+// PropertyTypeCompletions returns completions for property type position. sourceID is
+// [analysis.Snapshot.EntrySourceID].
 func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
 
-	// Add built-in types first
 	for _, t := range BuiltinTypes {
 		sortText := "0_" + t
 		kind := protocol.CompletionItemKindTypeParameter
@@ -293,7 +276,6 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		return items
 	}
 
-	// Add local datatypes
 	for dt := range snapshot.Schema.DataTypes() {
 		name := dt.Name()
 		sortText := "1_" + name
@@ -306,7 +288,6 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		})
 	}
 
-	// Add imported datatypes with qualifier
 	idx := snapshot.SymbolIndexAt(sourceID)
 	if idx != nil {
 		for i := range idx.Symbols {
@@ -318,7 +299,6 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 				}
 
 				alias := imp.Alias()
-				// Allocate detail string once per import alias, shared across all datatypes from this import.
 				detail := "Imported datatype (" + alias + ")"
 				for dt := range imp.Schema().DataTypes() {
 					dtName := dt.Name()
@@ -339,18 +319,14 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 	return items
 }
 
-// ImportCompletions returns completions for import context.
 func ImportCompletions() []protocol.CompletionItem {
-	// Use optional alias form: ${2: as ${3:alias}} makes the " as alias" part optional.
-	// This matches the grammar (alias is optional) and topLevelCompletions().
+	// The nested placeholder makes " as alias" optional.
 	return []protocol.CompletionItem{
 		SnippetCompletion("import", "import \"${1:./path}\"${2: as ${3:alias}}", "Import statement"),
 	}
 }
 
-// AnnotationNameCompletions returns annotation-name completions for the given
-// placement, sourced from the annotation catalogue. A property context offers the
-// property-placement names; a @@ context offers the type-placement names.
+// AnnotationNameCompletions returns the names the annotation catalogue holds at placement.
 func AnnotationNameCompletions(placement annotation.Placement) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
 	for spec := range annotation.All() {
@@ -366,8 +342,7 @@ func AnnotationNameCompletions(placement annotation.Placement) []protocol.Comple
 			Detail:   &detail,
 			SortText: &sortText,
 		}
-		// Annotations that take arguments insert a "(...)" with the cursor
-		// inside, where the argument context (e.g. @vector keywords) takes over.
+		// The argument context takes over inside the parentheses.
 		if spec.ArgHint != "" {
 			insert := spec.Name + "($1)"
 			format := protocol.InsertTextFormatSnippet
@@ -379,11 +354,9 @@ func AnnotationNameCompletions(placement annotation.Placement) []protocol.Comple
 	return items
 }
 
-// AnnotationArgCompletions returns argument completions inside the parentheses
-// of the annotation named name at placement. Only @vector offers a fixed keyword
-// set, read from the catalogue's [annotation.VectorSimilarity], so a suggested
-// keyword cannot drift from what the loader accepts. @@vector is no annotation,
-// so its parentheses offer nothing.
+// AnnotationArgCompletions returns argument completions inside the parentheses of the annotation named name
+// at placement. Only @vector offers any, its similarity keywords. @@vector is no annotation, so it offers
+// none.
 func AnnotationArgCompletions(placement annotation.Placement, name string) []protocol.CompletionItem {
 	if placement != annotation.Property || name != "vector" {
 		return nil
@@ -403,7 +376,6 @@ func AnnotationArgCompletions(placement annotation.Placement, name string) []pro
 	return items
 }
 
-// KeywordCompletion creates a keyword completion item.
 func KeywordCompletion(label, insertText, detail string) protocol.CompletionItem {
 	kind := protocol.CompletionItemKindKeyword
 	format := protocol.InsertTextFormatSnippet
@@ -418,7 +390,6 @@ func KeywordCompletion(label, insertText, detail string) protocol.CompletionItem
 	}
 }
 
-// SnippetCompletion creates a snippet completion item.
 func SnippetCompletion(label, insertText, detail string) protocol.CompletionItem {
 	kind := protocol.CompletionItemKindSnippet
 	format := protocol.InsertTextFormatSnippet

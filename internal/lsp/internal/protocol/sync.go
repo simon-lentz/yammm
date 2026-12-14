@@ -2,7 +2,6 @@ package protocol
 
 import "slices"
 
-// TextDocumentSyncKind defines how the host (editor) should sync document changes.
 type TextDocumentSyncKind = Integer
 
 const (
@@ -11,41 +10,32 @@ const (
 	TextDocumentSyncKindIncremental TextDocumentSyncKind = 2
 )
 
-// TextDocumentSyncOptions describes text document sync capabilities.
 type TextDocumentSyncOptions struct {
 	OpenClose *bool                 `json:"openClose,omitempty"`
 	Change    *TextDocumentSyncKind `json:"change,omitempty"`
 }
 
-// DidOpenTextDocumentParams are the parameters of a textDocument/didOpen notification.
 type DidOpenTextDocumentParams struct {
 	TextDocument TextDocumentItem `json:"textDocument"`
 }
 
-// ContentChange represents a single content change event in a didChange notification.
-// For full-sync (Range == nil), Text contains the entire document.
-// For incremental sync (Range != nil), Text replaces the specified range.
+// ContentChange is one change of a didChange notification. Text is the whole document when Range is nil, and
+// replaces Range otherwise.
 type ContentChange struct {
 	Range *Range `json:"range,omitempty"`
 	Text  string `json:"text"`
 }
 
-// IsFullSync returns true if this is a full-document replacement (no range specified).
 func (c ContentChange) IsFullSync() bool {
 	return c.Range == nil
 }
 
-// DidChangeTextDocumentParams are the parameters of a textDocument/didChange notification.
 type DidChangeTextDocumentParams struct {
 	TextDocument   VersionedTextDocumentIdentifier `json:"textDocument"`
 	ContentChanges []ContentChange                 `json:"contentChanges"`
 }
 
-// Note: no custom UnmarshalJSON needed — the standard decoder handles
-// []ContentChange correctly, including nullable Range fields via *Range.
-
-// ExtractFullSyncText returns the text of the last full-document replacement
-// in a content changes slice. Returns ("", false) if no full-sync change exists.
+// ExtractFullSyncText returns the text of the last whole-document change, or false when there is none.
 func ExtractFullSyncText(changes []ContentChange) (string, bool) {
 	for _, change := range slices.Backward(changes) {
 		if change.IsFullSync() {
@@ -55,7 +45,6 @@ func ExtractFullSyncText(changes []ContentChange) (string, bool) {
 	return "", false
 }
 
-// DidCloseTextDocumentParams are the parameters of a textDocument/didClose notification.
 type DidCloseTextDocumentParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 }

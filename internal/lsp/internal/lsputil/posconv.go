@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// ToUInteger safely converts an int to protocol.UInteger (uint32).
-// Negative values are clamped to 0.
+// ToUInteger converts n, with a negative value as 0.
 func ToUInteger(n int) protocol.UInteger {
 	if n < 0 {
 		return 0
@@ -17,39 +16,31 @@ func ToUInteger(n int) protocol.UInteger {
 	return protocol.UInteger(n) //nolint:gosec // clamped to non-negative
 }
 
-// ByteOffsetFromLSP converts an LSP position, whose character counts UTF-16
-// code units, to a byte offset.
-//
-// Mid-surrogate positions: If char points to the second code unit of a
-// surrogate pair, we floor to the start of that rune.
-//
-// The character is counted in the text the client holds of the source, which
-// [Texts] defines.
-//
-// Returns (offset, false) if the source is not found or the line is invalid.
-// Callers should bail out when ok is false to avoid incorrect navigation.
+// ByteOffsetFromLSP converts a 0-based LSP line and character to a byte offset. The character counts UTF-16
+// code units in the text the client holds, which [Texts] defines, and one in the middle of a surrogate pair
+// gives the rune's start. It returns false when the source or the line is unknown.
 func ByteOffsetFromLSP(sources *Texts, id location.SourceID, line, char int) (int, bool) {
-	// Handle nil registry
 	if sources == nil {
 		return 0, false
 	}
 
-	// LSP line is 0-based; registry API is 1-based
+	// An LSP line is 0-based, and a registry line is 1-based.
 	lineStart, ok := sources.characterOrigin(id, line+1)
 	if !ok {
-		return 0, false // line not found or source unknown
+		return 0, false
 	}
 
-	// Create a span covering the entire source for content lookup
 	content, ok := sources.ContentBySource(id)
 	if !ok {
-		return 0, false // content unavailable
+		return 0, false
 	}
 
 	return UTF16CharToByteOffset(content, lineStart, char), true
 }
 
-// UTF16CharToByteOffset converts a UTF-16 character offset to a byte offset.
+// UTF16CharToByteOffset returns the byte offset that is charOffset UTF-16 code units after lineStart,
+// stopping at the line's end. An invalid UTF-8 byte counts as one unit, and an offset inside a surrogate pair
+// gives the rune's start.
 func UTF16CharToByteOffset(content []byte, lineStart, charOffset int) int {
 	if charOffset <= 0 {
 		return lineStart
@@ -61,24 +52,17 @@ func UTF16CharToByteOffset(content []byte, lineStart, charOffset int) int {
 	for pos < len(content) && utf16Units < charOffset {
 		r, size := utf8.DecodeRune(content[pos:])
 		if r == utf8.RuneError && size <= 1 {
-			// Invalid UTF-8 byte: count as 1 UTF-16 unit
 			utf16Units++
 			pos++
 			continue
 		}
 
-		// Stop at newline (line boundary)
 		if r == '\n' {
 			break
 		}
 
-		// Runes in the BMP (U+0000 to U+FFFF) take 1 UTF-16 code unit
-		// Runes above BMP (U+10000+) require 2 UTF-16 code units (surrogate pair)
 		if r > 0xFFFF {
-			// If we're asked for the second half of a surrogate pair,
-			// floor to the start of the rune
 			if utf16Units+2 > charOffset && utf16Units+1 == charOffset {
-				// Requesting mid-surrogate: return start of this rune
 				return pos
 			}
 			utf16Units += 2
@@ -91,41 +75,23 @@ func UTF16CharToByteOffset(content []byte, lineStart, charOffset int) int {
 	return pos
 }
 
-// PositionFromLSP converts an LSP position to an internal location.Position.
-// It converts the client's column, in UTF-16 units, to a rune column through
-// the text registered for the source, counting line 1 of a file read from disk
-// from after a leading byte order mark.
-//
-// This is the primary entry point for inbound LSP position conversion.
-// The hover and definition providers use it instead of naive column
-// arithmetic; completion takes a byte offset from [ByteOffsetFromLSP].
-//
-// Returns (position, false) if the source is not found or the line is invalid.
-// Callers should bail out when ok is false to avoid incorrect navigation.
+// PositionFromLSP converts an LSP position to a location.Position. It returns false when the source or the
+// line is unknown.
 func PositionFromLSP(
 	sources *Texts,
 	sourceID location.SourceID,
 	lspLine, lspChar int,
 ) (location.Position, bool) {
-	// Convert LSP position to byte offset
 	byteOffset, ok := ByteOffsetFromLSP(sources, sourceID, lspLine, lspChar)
 	if !ok {
 		return location.Position{}, false
 	}
 
-	// Use source registry's PositionAt for accurate line/column computation
 	return sources.PositionAt(sourceID, byteOffset), true
 }
 
-// ByteToUTF16Offset converts a byte offset on a line to UTF-16 code units.
-// This is the inverse of UTF16CharToByteOffset, used for outbound conversion.
-//
-// Parameters:
-//   - content: the full source content
-//   - lineStart: byte offset of the start of the line
-//   - targetByte: byte offset to convert (must be >= lineStart)
-//
-// Returns the number of UTF-16 code units from lineStart to targetByte.
+// ByteToUTF16Offset returns the number of UTF-16 code units from lineStart to targetByte, both byte offsets
+// in content. It is the inverse of [UTF16CharToByteOffset].
 func ByteToUTF16Offset(content []byte, lineStart, targetByte int) int {
 	if targetByte <= lineStart {
 		return 0
@@ -137,23 +103,19 @@ func ByteToUTF16Offset(content []byte, lineStart, targetByte int) int {
 	for pos < targetByte && pos < len(content) {
 		r, size := utf8.DecodeRune(content[pos:])
 		if r == utf8.RuneError && size <= 1 {
-			// Invalid UTF-8 byte: count as 1 UTF-16 unit
 			utf16Units++
 			pos++
 			continue
 		}
 
-		// Stop at newline (shouldn't happen if targetByte is on same line)
 		if r == '\n' {
 			break
 		}
 
-		// Check if we would go past targetByte
 		if pos+size > targetByte {
 			break
 		}
 
-		// Runes above BMP require 2 UTF-16 code units (surrogate pair)
 		if r > 0xFFFF {
 			utf16Units += 2
 		} else {
@@ -165,28 +127,21 @@ func ByteToUTF16Offset(content []byte, lineStart, targetByte int) int {
 	return utf16Units
 }
 
-// SpanToLSPRange converts a location.Span to an LSP Range. For a source that
-// sources holds, it converts each byte offset to UTF-16 units and counts each
-// character in the text the client holds of the source, which [Texts] defines.
-// For a source that sources does not hold, and for a line the held text does
-// not reach, it returns the rune column less one; an end that is not known
-// takes the start's position.
-// It returns zero positions and false for a nil sources, a zero span and a
-// span whose start is not known.
+// SpanToLSPRange converts span to 0-based line and character pairs, the characters in UTF-16 units of the
+// text the client holds, which [Texts] defines. A source or line sources does not hold gives the rune column
+// less one, and an unknown end takes the start's position. It returns false for a nil sources, a zero span
+// and an unknown start.
 func SpanToLSPRange(sources *Texts, span location.Span) (start, end [2]int, ok bool) {
 	if span.IsZero() || !span.Start.IsValid() {
 		return [2]int{}, [2]int{}, false
 	}
 
-	// Handle nil sources registry - return false to trigger fallback path
 	if sources == nil {
 		return [2]int{}, [2]int{}, false
 	}
 
-	// Get content for position conversion
 	content, hasContent := sources.ContentBySource(span.Source)
 
-	// Convert start position
 	startLine := max(span.Start.Line-1, 0)
 	var startChar int
 	if hasContent {
@@ -194,13 +149,12 @@ func SpanToLSPRange(sources *Texts, span location.Span) (start, end [2]int, ok b
 		if lineOk {
 			startChar = ByteToUTF16Offset(content, lineStartByte, span.Start.Offset)
 		} else {
-			startChar = span.Start.Column - 1 // fallback to rune column
+			startChar = span.Start.Column - 1
 		}
 	} else {
 		startChar = span.Start.Column - 1
 	}
 
-	// Convert end position
 	endLine := startLine
 	endChar := startChar
 	if span.End.IsValid() {
@@ -210,7 +164,7 @@ func SpanToLSPRange(sources *Texts, span location.Span) (start, end [2]int, ok b
 			if lineOk {
 				endChar = ByteToUTF16Offset(content, lineStartByte, span.End.Offset)
 			} else {
-				endChar = span.End.Column - 1 // fallback to rune column
+				endChar = span.End.Column - 1
 			}
 		} else {
 			endChar = span.End.Column - 1
@@ -220,10 +174,8 @@ func SpanToLSPRange(sources *Texts, span location.Span) (start, end [2]int, ok b
 	return [2]int{startLine, startChar}, [2]int{endLine, endChar}, true
 }
 
-// SpanToProtocolRange converts a yammm Span to an LSP protocol.Range through
-// [SpanToLSPRange]. When that gives no range (a zero span, an unknown start or
-// nil sources), the range is the span's own lines and columns, each less one
-// and at least zero.
+// SpanToProtocolRange is [SpanToLSPRange] as a protocol.Range. Where that gives no range, the result is the
+// span's own lines and columns, each less one and at least zero.
 func SpanToProtocolRange(sources *Texts, span location.Span) protocol.Range {
 	start, end, ok := SpanToLSPRange(sources, span)
 	if ok {
@@ -238,7 +190,6 @@ func SpanToProtocolRange(sources *Texts, span location.Span) protocol.Range {
 			},
 		}
 	}
-	// Fallback: column-based approximation (1-based to 0-based)
 	return protocol.Range{
 		Start: protocol.Position{
 			Line:      ToUInteger(max(span.Start.Line-1, 0)),

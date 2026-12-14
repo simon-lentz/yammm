@@ -6,17 +6,14 @@ import (
 	"runtime/debug"
 )
 
-// internalErrorKind names the pass that panicked. The zero value names none.
+// internalErrorKind names the pass that panicked.
 type internalErrorKind int
 
 const (
-	// kindInvariantPanic indicates a panic during invariant evaluation.
 	kindInvariantPanic internalErrorKind = iota + 1
-	// kindConstraintPanic indicates a panic during constraint checking.
 	kindConstraintPanic
 )
 
-// String returns a human-readable name for the error kind.
 func (k internalErrorKind) String() string {
 	switch k {
 	case kindInvariantPanic:
@@ -28,12 +25,11 @@ func (k internalErrorKind) String() string {
 	}
 }
 
-// internalError is a panic recovered inside the validator, which each check
-// site reports as a Fatal E_INTERNAL.
+// internalError is a panic recovered inside the validator, reported as a Fatal E_INTERNAL.
 type internalError struct {
 	Kind  internalErrorKind
 	Cause error
-	Stack string // Stack trace from panic recovery, empty otherwise
+	Stack string
 }
 
 func (e *internalError) Error() string {
@@ -48,8 +44,6 @@ func (e *internalError) Unwrap() error {
 	return e.Cause
 }
 
-// wrapPanicValue wraps a recovered panic value, which is not nil, with a stack
-// trace.
 func wrapPanicValue(r any, kind internalErrorKind) *internalError {
 	var cause error
 	switch v := r.(type) {

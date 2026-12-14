@@ -10,21 +10,15 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Every command that loads a schema takes --module-root with one meaning, on
-// the neo4j_flags.go precedent: a flag one command has and another lacks is a
-// schema that validates under `gen` and fails under `validate`.
+// Every command that loads a schema takes --module-root, so one schema cannot load under `gen` and fail under
+// `validate`.
 
-// registerModuleRootFlag adds the shared --module-root flag.
 func registerModuleRootFlag(cmd *cobra.Command) {
 	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding yammm.mod, else the schema's directory)")
 }
 
-// moduleRootOptions returns --module-root as an absolute root and the load
-// options for it, among them the sink's, which keep the load's sources and its
-// warnings for [cli.DiagnosticSink.AddSchemaLoad]. An unset flag yields "" and
-// no root option, so the loader discovers the root; a given root is judged as
-// a path operand is, and a working directory that cannot be read is a
-// filesystem answer.
+// moduleRootOptions returns --module-root as an absolute root and the load options for it, the sink's among
+// them. An unset flag yields "" and no root option, so the loader discovers the root.
 func moduleRootOptions(cmd *cobra.Command, sink *cli.DiagnosticSink) (string, []schema.Option, error) {
 	root, _ := cmd.Flags().GetString("module-root")
 	if !cmd.Flags().Changed("module-root") {
@@ -40,10 +34,8 @@ func moduleRootOptions(cmd *cobra.Command, sink *cli.DiagnosticSink) (string, []
 	return abs, append(sink.SchemaLoadOptions(), schema.WithModuleRoot(abs)), nil
 }
 
-// schemaOperand returns the absolute path of a schema operand, refusing one
-// [cli.CheckSourceOperand] refuses. A working directory that cannot be read is a
-// filesystem answer, so it exits 3. An operand that names a directory keeps a
-// trailing separator, so the loader refuses a regular file spelled that way.
+// schemaOperand returns the absolute path of a schema operand, refusing one [cli.CheckSourceOperand] refuses.
+// An operand that names a directory keeps its trailing separator, so the loader refuses it.
 func schemaOperand(path string) (string, error) {
 	if err := cli.CheckSourceOperand("schema file", path); err != nil {
 		return "", err

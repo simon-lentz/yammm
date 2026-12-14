@@ -14,10 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Neo4j has no nested collection property type, so the write path refuses a
-// value of a List<List<T>>, List<Vector[N]> or list-of-a-list-alias property,
-// as Constraints refuses the property itself. An empty list is refused
-// too: the property's type is what Neo4j cannot hold.
+// Neo4j has no nested collection property type, so an empty list is refused too.
 func TestNodeQueries_RefusesANestedCollectionValue(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -47,7 +44,6 @@ func TestNodeQueries_RefusesANestedCollectionValue(t *testing.T) {
 	}
 }
 
-// A composed part's nested collection property is refused as a root's is.
 func TestNodeQueries_RefusesAComposedPartsNestedCollectionValue(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -64,9 +60,6 @@ func TestNodeQueries_RefusesAComposedPartsNestedCollectionValue(t *testing.T) {
 	}
 }
 
-// A nested collection property is refused by its type before its value is read,
-// as coerceScalar refuses it, so an element of a held value that heldForm refuses
-// draws the same refusal.
 func TestNodeQueries_RefusesANestedCollectionBeforeItsElements(t *testing.T) {
 	t.Parallel()
 	for name, value := range map[string]any{
@@ -87,8 +80,6 @@ func TestNodeQueries_RefusesANestedCollectionBeforeItsElements(t *testing.T) {
 	}
 }
 
-// A nested collection property that holds no value writes as null, as every
-// absent property does.
 func TestNodeQueries_WritesAnAbsentNestedCollection(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -114,11 +105,7 @@ func TestNodeQueries_WritesAnAbsentNestedCollection(t *testing.T) {
 	}
 }
 
-// coerceScalar and CoerceParams refuse a present value at a nested collection
-// constraint whatever Go type carries it, a typed slice included, and a nil
-// inner list too, which the driver would pack as an empty one. The refusal wraps
-// mapping.ListElementType's reason, whatever Go type carries the value, and coerceScalar
-// returns the value with it, as its other refusals do.
+// The refusal holds for a typed slice, and for a nil inner list, which the driver would pack as an empty one.
 func TestCoerceScalar_RefusesANestedCollectionValue(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

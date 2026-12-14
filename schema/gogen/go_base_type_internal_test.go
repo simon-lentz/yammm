@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// nestedListConstraint loads a property typed as a List nested depth deep and
-// returns its constraint.
 func nestedListConstraint(t *testing.T, depth int) schema.Constraint {
 	t.Helper()
 	typ := strings.Repeat("List<", depth) + "Date" + strings.Repeat(">", depth)
@@ -28,9 +26,7 @@ func nestedListConstraint(t *testing.T, depth int) schema.Constraint {
 	return p.Constraint()
 }
 
-// TestGoBaseType_NestedListIsOnePrefixPerLevel pins the Go type of a nested
-// List and holds its cost linear in the depth: doubling the depth adds a few
-// allocations, where a string per level adds one per level.
+// Doubling the depth adds a few allocations, where a string per level would add one per level.
 func TestGoBaseType_NestedListIsOnePrefixPerLevel(t *testing.T) {
 	g := &generator{}
 	got, err := g.goBaseType(nestedListConstraint(t, 3))
@@ -50,9 +46,6 @@ func TestGoBaseType_NestedListIsOnePrefixPerLevel(t *testing.T) {
 	}
 }
 
-// TestGoBaseType_AListBehindAnAliasIsALevel counts a level a DataType alias
-// holds as a level of the List: each alias is resolved before its level is
-// counted.
 func TestGoBaseType_AListBehindAnAliasIsALevel(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"s\"\n\ntype Codes = List<String>\n\ntype T {\n\tid String primary\n\tcs Codes\n\tls List<Codes>\n\tll List<List<Codes>>\n}\n", "s.yammm")

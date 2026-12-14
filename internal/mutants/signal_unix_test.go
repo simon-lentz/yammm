@@ -18,16 +18,14 @@ import (
 	"time"
 )
 
-// sleepingTest writes its process ID to the directory FX_PIDS names and
-// sleeps. With FX_DEAF set it first ignores TERM, the signal a stopping run
-// sends each go command's process group.
+// sleepingTest writes its process ID to the directory FX_PIDS names and sleeps. With FX_DEAF set it ignores
+// TERM.
 const sleepingTest = "package m\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n\t\"path/filepath\"\n\t\"strconv\"\n\t\"syscall\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
 	"func TestAdd(t *testing.T) {\n\tif os.Getenv(\"FX_DEAF\") != \"\" {\n\t\tsignal.Ignore(syscall.SIGTERM)\n\t}\n" +
 	"\tif err := os.WriteFile(filepath.Join(os.Getenv(\"FX_PIDS\"), strconv.Itoa(os.Getpid())), nil, 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
 	"\ttime.Sleep(time.Hour)\n\t_ = Add(1, 2)\n}\n"
 
-// alive reports whether a process has the ID. A process that has exited and
-// that nothing has reaped does not count.
+// alive reports whether a process has the ID. One that has exited and that nothing has reaped does not count.
 func alive(pid int) bool {
 	if syscall.Kill(pid, 0) != nil {
 		return false
@@ -36,8 +34,7 @@ func alive(pid int) bool {
 	return len(bytes.TrimSpace(out)) > 0 && !bytes.HasPrefix(bytes.TrimSpace(out), []byte("Z"))
 }
 
-// writeFile gives a file its mode whatever the process's umask. Not parallel:
-// the umask is the process's.
+// Not parallel: the umask is the process's.
 func TestWriteFile_GivesTheModeWhateverTheUmask(t *testing.T) {
 	old := syscall.Umask(0o077)
 	defer syscall.Umask(old)
@@ -50,9 +47,7 @@ func TestWriteFile_GivesTheModeWhateverTheUmask(t *testing.T) {
 	}
 }
 
-// A file git lists untracked is read by the copy as a tracked one is, and is
-// refused before anything is copied when it cannot be. git lists no FIFO, so
-// one is no part of a copy and stops nothing.
+// git lists no FIFO, so one is no part of a copy and stops nothing.
 func TestRun_RefusesAnUntrackedFileTheCopyCannotRead(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -85,8 +80,7 @@ func TestRun_RefusesAnUntrackedFileTheCopyCannotRead(t *testing.T) {
 	r.wantVerdicts(t, map[string]string{"m01": verdictKilled})
 }
 
-// A tracked file the program cannot reach is refused as unreadable, not as a
-// submodule: git diff reads no change through a directory it cannot search.
+// git diff reads no change through a directory it cannot search.
 func TestRun_RefusesATrackedFileItCannotReach(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -109,8 +103,7 @@ func TestRun_RefusesATrackedFileItCannotReach(t *testing.T) {
 	r.wantNothingStarted(t)
 }
 
-// A copied file a test left unreadable through an access list, its mode as it
-// was, is removed and copied again.
+// An access list can deny a read and leave the mode as it was.
 func TestTree_RestoreCopiesAgainAFileAnAccessListLeftUnreadable(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" || os.Geteuid() == 0 {
@@ -129,9 +122,6 @@ func TestTree_RestoreCopiesAgainAFileAnAccessListLeftUnreadable(t *testing.T) {
 	}
 }
 
-// A copied file a test changed and made one the copy may not remove is
-// written back in place; one it may neither remove nor read cannot be put
-// back, and restore says why rather than blaming the checkout.
 func TestTree_RestoreWritesInPlaceAFileItCannotRemove(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" || os.Geteuid() == 0 {
@@ -177,9 +167,6 @@ func TestTree_RestoreWritesInPlaceAFileItCannotRemove(t *testing.T) {
 	}
 }
 
-// Each signal stops the run: every test binary ends, the trees and the cache
-// go, and the run exits with the signal's status. A binary that ignores the
-// stop is killed when the grace ends, and a second signal changes nothing.
 func TestProgram_StopsEveryWorkerAtASignal(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -292,8 +279,6 @@ func TestProgram_StopsEveryWorkerAtASignal(t *testing.T) {
 	}
 }
 
-// A go command a signal ended, which no stop of the program's sent, gives an
-// error, never an exit status a verdict could read.
 func TestGoCommand_ReportsASignalThatEndedTheCommand(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -305,15 +290,11 @@ func TestGoCommand_ReportsASignalThatEndedTheCommand(t *testing.T) {
 	}
 }
 
-// A test or benchmark binary a signal ends, and the runner did not stop, reads
-// ERROR from start to end, and an ERROR row names no tests, though a package
-// beside it failed.
 func TestRun_ReadsABinaryASignalEndedAsErrorWithNoTests(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	// Each file's function runs only when m.Add is wrong, and then fails or
-	// kills its own binary. kill can return before the signal lands, so the
-	// function then waits for it rather than return and let the binary pass.
+	// kill can return before the signal lands, so the function then waits for it and does not let the binary
+	// pass.
 	fails, kills := "\"testing\"", "\"os\"\n\t\"syscall\"\n\t\"testing\"\n\t\"time\""
 	for pkg, src := range map[string]string{
 		"tf": "func TestF(t *testing.T) {\n\tif m.Add(1, 2) != 3 {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",

@@ -12,18 +12,9 @@ import (
 	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
-// attemptCount reads the attempt total awaitReachable reports.
 var attemptCount = regexp.MustCompile(`after (\d+) attempts`)
 
-// TestAwaitReachable_RetriesUntilTheContextEnds pins the behaviour the harness
-// gained after one CI image failed the whole suite on
-// Neo.TransientError.General.DatabaseUnavailable: a single VerifyConnectivity
-// treats an open Bolt port as a ready database, and the window between the two
-// is where that error lives.
-//
-// The subject is a driver against a port nothing listens on, so every attempt
-// fails and the loop can only end at the deadline. A harness that did not retry
-// would return on the first attempt, well inside it.
+// Nothing listens on the port, so every attempt fails and the loop can end only at the deadline.
 func TestAwaitReachable_RetriesUntilTheContextEnds(t *testing.T) {
 	t.Parallel()
 
@@ -57,9 +48,6 @@ func TestAwaitReachable_RetriesUntilTheContextEnds(t *testing.T) {
 	}
 }
 
-// TestAwaitReachable_ReportsTheLastError pins that the wait does not swallow
-// what it was waiting on: the operator needs the driver's own message, not a
-// timeout with no subject.
 func TestAwaitReachable_ReportsTheLastError(t *testing.T) {
 	t.Parallel()
 

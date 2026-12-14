@@ -7,16 +7,12 @@ import (
 	"github.com/tidwall/jsonc"
 )
 
-// TestJsoncLengthPreservation verifies that jsonc.ToJSON writes as many bytes as
-// it reads for every line comment, closed block comment and trailing comma, so
-// an offset in its output addresses the same byte of its input.
-// [TestJsoncUnterminatedBlockComment] pins the inputs it lengthens.
+// [TestJsoncUnterminatedBlockComment] pins the inputs whose length changes.
 func TestJsoncLengthPreservation(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
 	}{
-		// Line comments
 		{
 			name:  "line comment only",
 			input: "// comment\n{}",
@@ -34,7 +30,6 @@ func TestJsoncLengthPreservation(t *testing.T) {
 			input: "{\"x\": 1}\n// trailing",
 		},
 
-		// Block comments
 		{
 			name:  "block comment only",
 			input: "/* c */{}",
@@ -56,7 +51,6 @@ func TestJsoncLengthPreservation(t *testing.T) {
 			input: "/* * * * */{\"x\": 1}",
 		},
 
-		// Trailing commas
 		{
 			name:  "trailing comma in object",
 			input: "{\"x\": 1,}",
@@ -74,7 +68,6 @@ func TestJsoncLengthPreservation(t *testing.T) {
 			input: "{\"x\": 1 , }",
 		},
 
-		// Combined
 		{
 			name:  "comment and trailing comma",
 			input: "// header\n{\"x\": 1, /* inline */ \"y\": 2,}",
@@ -84,7 +77,6 @@ func TestJsoncLengthPreservation(t *testing.T) {
 			input: "/* top */\n{\"arr\": [1, /* mid */ 2,], \"obj\": {\"k\": \"v\",},}\n// end",
 		},
 
-		// Edge cases
 		{
 			name:  "empty input",
 			input: "",
@@ -116,9 +108,6 @@ func TestJsoncLengthPreservation(t *testing.T) {
 	}
 }
 
-// TestJsoncNewlinePreservation verifies that newlines within block comments
-// are preserved at the same byte offsets. This ensures line number calculations
-// remain accurate after preprocessing.
 func TestJsoncNewlinePreservation(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -151,7 +140,6 @@ func TestJsoncNewlinePreservation(t *testing.T) {
 			input := []byte(tt.input)
 			output := jsonc.ToJSON(input)
 
-			// Find all newline positions in input
 			inputNewlines := findNewlineOffsets(input)
 			outputNewlines := findNewlineOffsets(output)
 
@@ -171,15 +159,13 @@ func TestJsoncNewlinePreservation(t *testing.T) {
 	}
 }
 
-// TestJsoncOffsetMapping verifies that byte offsets of JSON tokens remain
-// unchanged after preprocessing. This is critical for json.Decoder.InputOffset()
-// to map correctly back to original source positions.
+// json.Decoder.InputOffset must map back to the original source.
 func TestJsoncOffsetMapping(t *testing.T) {
 	tests := []struct {
 		name         string
 		input        string
-		markerByte   byte   // byte to find in the result
-		markerString string // context for error messages
+		markerByte   byte
+		markerString string
 	}{
 		{
 			name:         "object after line comment",
@@ -224,14 +210,12 @@ func TestJsoncOffsetMapping(t *testing.T) {
 			input := []byte(tt.input)
 			output := jsonc.ToJSON(input)
 
-			// Find first occurrence of marker in output (which should be JSON)
+			// The first marker in the output is the JSON one.
 			outputIdx := bytes.IndexByte(output, tt.markerByte)
 			if outputIdx == -1 {
 				t.Fatalf("marker byte %q not found in output", tt.markerByte)
 			}
 
-			// The same offset in input should have the same byte (since length is preserved
-			// and content before JSON tokens is replaced with spaces)
 			if outputIdx >= len(input) {
 				t.Fatalf("marker offset %d exceeds input length %d", outputIdx, len(input))
 			}
@@ -245,39 +229,30 @@ func TestJsoncOffsetMapping(t *testing.T) {
 	}
 }
 
-// TestJsoncCommentReplacement verifies the specific replacement behavior:
-// - Line comments (// ...) → spaces up to newline
-// - Block comments (/* ... */) → spaces preserving internal newlines
-// - Trailing commas → single space
 func TestJsoncCommentReplacement(t *testing.T) {
 	t.Run("line comment becomes spaces", func(t *testing.T) {
 		input := []byte("// abc\n{}")
 		output := jsonc.ToJSON(input)
 
-		// First 6 bytes should be spaces (replacing "// abc")
 		for i := range 6 {
 			if output[i] != ' ' {
 				t.Errorf("expected space at offset %d, got %q", i, output[i])
 			}
 		}
-		// Newline preserved
 		if output[6] != '\n' {
 			t.Errorf("expected newline at offset 6, got %q", output[6])
 		}
 	})
 
 	t.Run("block comment becomes spaces with preserved newlines", func(t *testing.T) {
-		// Input: "/* a\nb */{}" has newline at offset 4
 		// Offsets: 0:'/' 1:'*' 2:' ' 3:'a' 4:'\n' 5:'b' 6:' ' 7:'*' 8:'/' 9:'{' 10:'}'
 		input := []byte("/* a\nb */{}")
 		output := jsonc.ToJSON(input)
 
-		// Check that newline at offset 4 is preserved
 		if output[4] != '\n' {
 			t.Errorf("expected newline preserved at offset 4, got %q", output[4])
 		}
 
-		// Expected: 4 spaces + newline + 4 spaces + "{}"
 		for i, expected := range []byte("    \n    {}") {
 			if output[i] != expected {
 				t.Errorf("offset %d: expected %q, got %q", i, expected, output[i])
@@ -289,17 +264,13 @@ func TestJsoncCommentReplacement(t *testing.T) {
 		input := []byte("{\"x\": 1,}")
 		output := jsonc.ToJSON(input)
 
-		// The comma at offset 7 should become a space
 		if output[7] != ' ' {
 			t.Errorf("expected trailing comma replaced with space at offset 7, got %q", output[7])
 		}
 	})
 }
 
-// TestJsoncUnterminatedBlockComment pins how jsonc.ToJSON writes a block
-// comment the input never closes: the "/*" is kept and the rest is written as
-// spaces with its tabs and line breaks kept, so the output is as long as the
-// input.
+// The "/*" is kept and the rest is written as spaces, with its tabs and line breaks kept.
 func TestJsoncUnterminatedBlockComment(t *testing.T) {
 	tests := []struct{ input, want string }{
 		{`{"a": 1} /* abc`, `{"a": 1} /*    `},
@@ -319,9 +290,7 @@ func TestJsoncUnterminatedBlockComment(t *testing.T) {
 	}
 }
 
-// TestJsoncLineCommentEndsAtEitherLineBreak pins that a line comment ends at
-// a carriage return or a line feed, which jsonc.ToJSON keeps in place, so the
-// bytes after a lone carriage return are JSON.
+// The bytes after a lone carriage return are JSON.
 func TestJsoncLineCommentEndsAtEitherLineBreak(t *testing.T) {
 	tests := []struct{ input, want string }{
 		{"// c\r{}", "    \r{}"},
@@ -336,8 +305,6 @@ func TestJsoncLineCommentEndsAtEitherLineBreak(t *testing.T) {
 	}
 }
 
-// TestJsoncToJSONInPlace verifies that ToJSONInPlace has identical semantics
-// to ToJSON (same output for same input, just modifies in place).
 func TestJsoncToJSONInPlace(t *testing.T) {
 	inputs := []string{
 		"// comment\n{}",
@@ -348,10 +315,8 @@ func TestJsoncToJSONInPlace(t *testing.T) {
 
 	for _, input := range inputs {
 		t.Run(input, func(t *testing.T) {
-			// ToJSON (returns new slice)
 			toJSONResult := jsonc.ToJSON([]byte(input))
 
-			// ToJSONInPlace (modifies in place)
 			inPlaceInput := []byte(input)
 			inPlaceResult := jsonc.ToJSONInPlace(inPlaceInput)
 
@@ -363,14 +328,12 @@ func TestJsoncToJSONInPlace(t *testing.T) {
 	}
 }
 
-// findNewlineOffsets returns the byte offsets of all newline characters (\n, \r\n, \r).
 func findNewlineOffsets(data []byte) []int {
 	var offsets []int
 	for i, b := range data {
 		if b == '\n' || b == '\r' {
-			// For \r\n, only count the \n position
 			if b == '\r' && i+1 < len(data) && data[i+1] == '\n' {
-				continue // skip \r, will count \n next
+				continue // counted at the \n
 			}
 			offsets = append(offsets, i)
 		}

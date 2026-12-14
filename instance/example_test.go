@@ -9,7 +9,6 @@ import (
 )
 
 func ExampleValidator_ValidateOne() {
-	// Build a simple schema
 	s, err := schema.LoadString(context.Background(), `schema "example"
 
 type Person {
@@ -23,11 +22,9 @@ type Person {
 		return
 	}
 
-	// Create a validator
 	validator := instance.NewValidator(s)
 	ctx := context.Background()
 
-	// Validate a single instance
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":   "alice",
@@ -51,7 +48,6 @@ type Person {
 }
 
 func ExampleValidator_Validate() {
-	// Build schema
 	s, _ := schema.LoadString(context.Background(), `schema "example"
 
 type Product {
@@ -63,7 +59,6 @@ type Product {
 	validator := instance.NewValidator(s)
 	ctx := context.Background()
 
-	// Validate multiple instances at once
 	raws := []instance.RawInstance{
 		{Properties: map[string]any{"sku": "PROD-001", "name": "Widget"}},
 		{Properties: map[string]any{"sku": "PROD-002", "name": "Gadget"}},

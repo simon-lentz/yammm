@@ -15,8 +15,6 @@ func TestSlice_WrapSlice(t *testing.T) {
 	wantString(t, s.At(2), "c")
 }
 
-// A nil slice gives the zero Slice, which is a nil container; an empty slice
-// gives an empty one, which is not.
 func TestSlice_NilAndEmpty(t *testing.T) {
 	for name, tt := range map[string]struct {
 		s       Slice
@@ -43,7 +41,6 @@ func TestSlice_NilAndEmpty(t *testing.T) {
 	}
 }
 
-// At panics out of range, as a slice index does.
 func TestSlice_At_PanicsOutOfRange(t *testing.T) {
 	s := WrapSlice([]any{"a", "b"})
 

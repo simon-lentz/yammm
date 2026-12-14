@@ -42,8 +42,7 @@ type Thing {
 
 func TestStructuralHash_InvariantOrderIsIrrelevant(t *testing.T) {
 	t.Parallel()
-	// Two schemas differing only in invariant order accept the same data,
-	// so they must share a hash.
+	// Two schemas that differ only in invariant order accept the same data.
 	ab := loadHashSchema(t, `schema "h"
 
 type Thing {

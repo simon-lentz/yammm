@@ -12,13 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Two properties of the parse-to-decl adapter that every other test in this
-// package leaves free. Both were found by mutating the adapter and watching the
-// whole suite stay green, so both are here because nothing else sees them.
-
-// A datatype reference's span covers the whole reference, qualifier included.
-// The LSP navigates from it, so narrowing it to the name alone would move
-// go-to-definition off the qualifier without failing anything else.
+// The LSP navigates from the span, so a span of the name alone would move go-to-definition off the qualifier.
 func TestAdapter_DataTypeRefSpanCoversTheQualifier(t *testing.T) {
 	t.Parallel()
 
@@ -47,9 +41,7 @@ func TestAdapter_DataTypeRefSpanCoversTheQualifier(t *testing.T) {
 	}
 }
 
-// The qualified form is what distinguishes the whole reference from the name:
-// narrowing the span drops "types." and nothing else notices. It runs through
-// the parser rather than a load, because an import cannot resolve from a string.
+// This runs through the parser because an import cannot resolve from a string.
 func TestAdapter_DataTypeRefSpanCoversTheQualifier_Qualified(t *testing.T) {
 	t.Parallel()
 
@@ -76,13 +68,8 @@ func TestAdapter_DataTypeRefSpanCoversTheQualifier_Qualified(t *testing.T) {
 	}
 }
 
-// A source that names no usable schema stops before completion. Dropping that
-// short-circuit hands a nameless model to the completer, which reports its own
-// findings on top of the one defect the author has to fix first.
-//
-// The body below is deliberately incomplete — no primary key, an unknown
-// datatype — because a body that completes cleanly cannot tell a load that
-// stopped early from one that ran completion and found nothing.
+// The body is deliberately incomplete: one that completes cleanly cannot tell a load that stopped early from
+// one that ran completion and found nothing.
 func TestAdapter_NoSchemaNameStopsBeforeCompletion(t *testing.T) {
 	t.Parallel()
 

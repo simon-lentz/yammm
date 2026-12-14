@@ -11,49 +11,33 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// NewFileMode is the mode [WriteFile] gives a file that does not exist yet.
-//
-// Owner-only, because a snapshot the CLI writes carries every value the graph
-// held, and 0o644 publishes it to every account on the host.
+// NewFileMode is the mode [WriteFile] gives a file that does not exist yet. It is owner-only, because a
+// snapshot carries every value the graph held.
 const NewFileMode fs.FileMode = 0o600
 
-// stagingName is the name of a staging file for a random token. Its length does
-// not depend on the target's name, so a basename near the name limit can still
-// be replaced, and it ends in [snapshot.TmpSuffix], which [snapshot.ScanDir]
-// skips, so a staging file a crash leaves is never scanned.
+// stagingName names a staging file. Its length does not depend on the target's name, which can be near the
+// limit, and [snapshot.ScanDir] skips its suffix, so a file a crash leaves is never scanned.
 func stagingName(token string) string { return ".yammm-" + token + snapshot.TmpSuffix }
 
 // writeTarget is where a write to an operator-named path lands, and how.
 type writeTarget struct {
-	path    string             // the file a replacement lands on: the named path, its symlinks followed
-	mode    fs.FileMode        // the mode a replacement carries
-	through bool               // written through the named path in place rather than replaced
-	fd      int                // for a write through this process's descriptor, its number
-	ownFD   bool               // whether the write goes through descriptor fd
+	path    string      // the file a replacement lands on, symlinks followed
+	mode    fs.FileMode // the mode a replacement carries
+	through bool        // written through the named path, not replaced
+	fd      int         // the descriptor the write goes through, when ownFD
+	ownFD   bool
 	names   []string           // the named path, then each link destination the write follows
 	walk    *hostpath.LinkWalk // for a replacement, the walk that reached path, holding its directory
 }
 
-// close releases what the target holds.
 func (t writeTarget) close() {
 	if t.walk != nil {
 		t.walk.Close()
 	}
 }
 
-// resolveWriteTarget decides what a [WriteFile] of path reaches, for the write
-// and for every caller that judges it: [WrittenNames], [CheckOutput] and
-// [CheckRewrite]. It takes the path [HostPath] gives, refuses it in directory
-// form as [hostpath.RefusedWrite] refuses it, and follows its symlinks as
-// [hostpath.WalkLinks] follows them. Then it decides how the write lands: an
-// absent or regular file is replaced; a descriptor path, or any file that is
-// neither regular nor a directory, such as a FIFO or a device, is written
-// through; a directory, a chain the kernel refuses, a regular file it cannot
-// open for writing and a path it cannot stat or read as a link are refused, as
-// is a link target in directory form that [hostpath.RefusedWrite] refuses. A
-// descriptor path is decided by its name, because /dev/stdout stats as
-// whatever its descriptor holds; every other path by the file it reaches. The
-// caller closes the target.
+// resolveWriteTarget decides how a [WriteFile] of path lands: an absent or regular file is replaced, and a
+// descriptor path, a FIFO or a device is written through. The caller closes the target.
 func resolveWriteTarget(path string) (writeTarget, error) {
 	host, err := HostPath(path)
 	if err != nil {
@@ -73,7 +57,7 @@ func resolveWriteTarget(path string) (writeTarget, error) {
 	return t, err
 }
 
-// resolveWalk is [resolveWriteTarget] over the walk w; a replacement keeps w.
+// resolveWalk is [resolveWriteTarget] over the walk w. A replacement keeps w.
 func resolveWalk(w *hostpath.LinkWalk) (writeTarget, error) {
 	path := w.Name()
 	for {
@@ -97,12 +81,10 @@ func resolveWalk(w *hostpath.LinkWalk) (writeTarget, error) {
 		case info.IsDir():
 			return writeTarget{}, syscall.EISDIR
 		case !info.Mode().IsRegular():
-			// Opening a FIFO to test permission would block until a reader
-			// attaches, so the write itself is the test.
+			// Opening a FIFO to test permission would block until a reader attaches.
 			return writeTarget{path: path, through: true, names: w.Names()}, nil
 		default:
-			// A rename needs write permission on the directory and none on the
-			// file, so without this a read-only file would become replaceable.
+			// A rename needs no write permission on the file, so a read-only file would become replaceable.
 			f, err := w.OpenFile(os.O_WRONLY)
 			if err != nil {
 				return writeTarget{}, bare(err)
@@ -113,17 +95,10 @@ func resolveWalk(w *hostpath.LinkWalk) (writeTarget, error) {
 	}
 }
 
-// WriteFile writes data to path and never leaves a file it replaces half-written.
-//
-// It writes the file [HostPath] gives for path, the one `yammm check` reads.
-// It follows that path's symlinks, so a link survives and the file it names is
-// written. A regular file, or one that does not exist yet, is replaced: the
-// payload is staged beside it, synced, given its mode and renamed over it. A
-// FIFO, a device, /dev/stdin, /dev/stdout, /dev/stderr or /dev/fd/N is written through,
-// since no rename can stand in for one. Anything else is refused, and every
-// error names path once, as [Open] names it.
-// A path that ends in a separator or a "." element names a directory, so it is
-// refused whatever its last element is, before anything is staged.
+// WriteFile writes data to the file [HostPath] gives for path, its symlinks followed, and never leaves a file
+// it replaces half-written. A regular or absent file is replaced by a rename, and a FIFO, a device,
+// /dev/stdin, /dev/stdout, /dev/stderr or /dev/fd/N is written through. Anything else is refused, and so is a
+// path that ends in a separator or a dot element. Every error names path once, as [Open] names it.
 func WriteFile(path string, data []byte) error {
 	t, err := resolveWriteTarget(path)
 	if err == nil {
@@ -139,12 +114,9 @@ func WriteFile(path string, data []byte) error {
 	return nil
 }
 
-// CheckOutput refuses, under --json, an output path that writes through this
-// process's standard error, judged by name as [hostpath.DescriptorNumber]
-// judges it, where the write's links reach: /dev/stderr, /dev/fd/2, or a link
-// to either. Standard error carries the diagnostics document there, so the
-// payload would split it. A path that does not resolve, or that [WriteFile]
-// refuses first, is left to the write.
+// CheckOutput refuses, under --json, an output path whose write reaches this process's standard error, which
+// carries the diagnostics document. A path that does not resolve, or that [WriteFile] refuses, is left to the
+// write.
 func CheckOutput(path string, format OutputFormat) error {
 	if format != FormatJSON {
 		return nil
@@ -155,12 +127,9 @@ func CheckOutput(path string, format OutputFormat) error {
 	return nil
 }
 
-// WrittenNames returns the names a [WriteFile] of path reaches its file
-// through: the path [HostPath] gives, then each symlink destination it follows,
-// up to the file, or to the descriptor path, FIFO or device it writes through.
-// own reports that the write goes through one of this process's descriptors,
-// judged as [WriteFile] judges it, where its links reach. A path WriteFile
-// refuses is refused with the write's cause.
+// WrittenNames returns the names a [WriteFile] of path reaches its file through: the path [HostPath] gives,
+// then each symlink destination it follows. own reports that the write goes through one of this process's
+// descriptors. A path WriteFile refuses is refused with the write's cause.
 func WrittenNames(path string) (names []string, own bool, err error) {
 	t, err := resolveWriteTarget(path)
 	if err != nil {
@@ -170,9 +139,8 @@ func WrittenNames(path string) (names []string, own bool, err error) {
 	return t.names, t.ownFD, nil
 }
 
-// replace stages data beside t.path and renames it over t.path. A staging
-// failure is a refusal, never a cue to write in place: that would turn a full
-// disk into a truncated file.
+// replace stages data beside t.path and renames it over t.path. A staging failure is a refusal: a write in
+// place would turn a full disk into a truncated file.
 func replace(t writeTarget, data []byte) (retErr error) {
 	stage, err := t.walk.Stage(t.mode, stagingName)
 	if err != nil {
@@ -192,14 +160,8 @@ func replace(t writeTarget, data []byte) (retErr error) {
 	return nil
 }
 
-// writeThrough continues the stream t names, for a target no rename can
-// replace. A descriptor of this process is written through a duplicate, which
-// shares its offset: Linux reopens /dev/stdout's file as a new description, so
-// a write through the reopen lands at offset 0 of a file the shell opened
-// without O_APPEND, and output written to the descriptor later overwrites it.
-// Any other stream is opened to append and never truncated, so a `>>` log keeps
-// its history. A FIFO's open blocks until a reader attaches, as os.WriteFile's
-// does.
+// writeThrough continues the stream t names. This process's descriptor is written through a duplicate, which
+// shares its offset: Linux reopens /dev/stdout at offset 0, over what the file holds.
 func writeThrough(t writeTarget, data []byte) (retErr error) {
 	var f *os.File
 	var err error
@@ -222,9 +184,8 @@ func writeThrough(t writeTarget, data []byte) (retErr error) {
 	return nil
 }
 
-// bare strips the path an [fs.PathError] or [os.LinkError] names, so a cause
-// met on a staging file or a resolved link is reported against the operator's
-// path instead.
+// bare strips the path err names, so a cause met on a staging file or a resolved link is reported against the
+// operator's path.
 func bare(err error) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return pe.Err
@@ -235,11 +196,8 @@ func bare(err error) error {
 	return err
 }
 
-// writeSyncChmodClose writes, flushes, chmods and closes f, keeping the close
-// error a delayed-allocation filesystem reports a failed write through. f was
-// created at mode under the umask, so the bytes are never readable more widely
-// than mode; the chmod sets the bits the umask cleared, and it precedes the
-// rename, so the replacement lands with its whole mode.
+// writeSyncChmodClose writes, flushes, chmods and closes f, and keeps the close error. f was created at mode
+// under the umask, and the chmod sets the bits the umask cleared before the rename.
 func writeSyncChmodClose(f *os.File, data []byte, mode fs.FileMode) (retErr error) {
 	defer func() {
 		if err := f.Close(); err != nil && retErr == nil {

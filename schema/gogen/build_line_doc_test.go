@@ -14,11 +14,8 @@ import (
 	"testing"
 )
 
-// TestMarshal_ADocHoldingABuildLineStaysInEveryBuild pins that a schema doc
-// line Go would read as a "+build" constraint neither leaves the generated
-// file out of a build nor loses its text. go/build decides inclusion as the go
-// command does, go/parser reads the declaration's doc comment, and go vet runs
-// the checks a consumer's go test runs, so no judge is the generator's own.
+// A doc line Go would read as a "+build" constraint must neither leave the generated file out of a build nor
+// lose its text. go/build, go/parser and go vet judge it, so no judge is the generator's own.
 func TestMarshal_ADocHoldingABuildLineStaysInEveryBuild(t *testing.T) {
 	const body = "\tid String primary\n\tname String\n"
 	cases := map[string]struct {
@@ -110,8 +107,7 @@ func TestMarshal_ADocHoldingABuildLineStaysInEveryBuild(t *testing.T) {
 	assertHolds(t, out, []string{"// Car.\n// //go:build ignore\n/*+build linux*/\n"}, nil)
 }
 
-// unindented returns doc's lines without the indentation gofmt gives a block
-// comment inside a struct, and without its trailing line break.
+// unindented returns doc's lines without the indentation gofmt gives a block comment inside a struct.
 func unindented(doc string) string {
 	lines := strings.Split(strings.TrimSpace(doc), "\n")
 	for i, line := range lines {
@@ -120,7 +116,6 @@ func unindented(doc string) string {
 	return strings.Join(lines, "\n")
 }
 
-// docOf returns the doc comment text of the type or field named name.
 func docOf(f *ast.File, name string) string {
 	var doc string
 	ast.Inspect(f, func(n ast.Node) bool {

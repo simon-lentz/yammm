@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// An unknown type is reported at the name the reference writes, as
-// E_INVALID_SUPERTYPE is, never at the whole declaration that holds it.
 func TestLoad_AnUnknownTypeIsReportedAtItsName(t *testing.T) {
 	t.Parallel()
 	source := "schema \"main\"\n" +

@@ -6,27 +6,21 @@ import (
 	"strings"
 )
 
-// Link is one doc link, with where it was written and what it names.
 type Link struct {
 	// Pos is "file:line" of the comment group holding the link.
 	Pos string
-	// Text is the link as it appears between the brackets.
+	// Text is the link as written between the brackets.
 	Text string
-	// ImportPath is the target package, empty for the referencing package.
+	// ImportPath is empty for the referencing package.
 	ImportPath string
 	// Recv is the receiver or owning type, empty for a package-level name.
 	Recv string
-	// Name is the symbol name.
+	// Name is empty for a whole-package link.
 	Name string
 }
 
-// Dangling returns every link in m that names nothing, in walk order.
-//
-// A link whose target package is outside the module is not resolved and not
-// reported: the standard library and this module's dependencies keep their own
-// promises. A link under the module's own path that names no loaded package
-// dangles. Checked reports how many links were resolved, so a caller can tell
-// "nothing dangles" from "nothing was read".
+// Dangling returns every link in m that names nothing, in walk order, and how many links it resolved. A link
+// outside the module is neither resolved nor counted.
 func (m *Module) Dangling() (dangling []Link, checked int) {
 	for _, pkg := range m.Packages {
 		for _, f := range pkg.files {
@@ -49,10 +43,7 @@ func (m *Module) Dangling() (dangling []Link, checked int) {
 	return dangling, checked
 }
 
-// resolves reports whether a link names something in target.
-//
-// An empty Name is a whole-package link, written as a bare import path. Finding
-// the package is the whole of resolving it; there is no symbol to look up.
+// resolves reports whether a link names something in target. A link with no Name is the package itself.
 func resolves(target *Package, l Link) bool {
 	if l.Name == "" {
 		return true
@@ -64,7 +55,6 @@ func resolves(target *Package, l Link) bool {
 	return found
 }
 
-// key renders a link as the name-set key it must match.
 func key(l Link) string {
 	if l.Recv == "" {
 		return l.Name
@@ -72,9 +62,8 @@ func key(l Link) string {
 	return l.Recv + "." + l.Name
 }
 
-// resolve returns the package a link names, and false when its import path is
-// outside the module. A path under the module that no loaded package holds
-// returns nil and true.
+// resolve returns the package a link names, and false when its path is outside the module. A path under the
+// module that no package holds returns nil and true.
 func (m *Module) resolve(from *Package, l Link) (pkg *Package, inModule bool) {
 	if l.ImportPath == "" {
 		return from, true
@@ -85,10 +74,8 @@ func (m *Module) resolve(from *Package, l Link) (pkg *Package, inModule bool) {
 	return nil, m.contains(l.ImportPath)
 }
 
-// contains reports whether importPath is the module's path or under it, and
-// in no other module: not in a directory that carries its own go.mod, and not
-// under a major-version element such as v2 that names no directory here. The
-// go.mod files and the directories are those of the tree [gittree.Files] reads.
+// contains reports whether importPath is under the module's path and in no other module. A directory with its
+// own go.mod is another, and so is a major-version element that names no directory here.
 func (m *Module) contains(importPath string) bool {
 	rest, ok := strings.CutPrefix(importPath, m.Path)
 	if !ok || (rest != "" && !strings.HasPrefix(rest, "/")) {
@@ -107,8 +94,7 @@ func (m *Module) contains(importPath string) bool {
 	return true
 }
 
-// isMajorVersion reports whether elem is a major-version path element: v and
-// a number of 2 or more, without a leading zero.
+// isMajorVersion reports whether elem is v and a number of 2 or more, without a leading zero.
 func isMajorVersion(elem string) bool {
 	digits, ok := strings.CutPrefix(elem, "v")
 	if !ok || digits == "" || digits[0] == '0' || digits == "1" {
@@ -117,18 +103,9 @@ func isMajorVersion(elem string) bool {
 	return strings.Trim(digits, "0123456789") == ""
 }
 
-// parserFor builds a comment parser bound to one file's imports.
-//
-// LookupSym must accept, because resolution is this package's job, not the
-// parser's: with the default LookupSym the parser emits no link nodes at all,
-// so a package built to fail returns a clean zero. It rejects the empty name so
-// a bare "[]" in prose does not become a link to nothing.
-//
-// LookupPackage consults the file's own imports, then the package's own name,
-// as go/doc does, before falling back to a unique in-module package of that
-// name. Import-first is load-bearing: this module has an instance/path package,
-// so a name-only match would resolve a path-qualified link in a file importing
-// the standard library's path against the wrong package.
+// parserFor binds a comment parser to one file's imports, which come first, since an in-module package can
+// share a standard package's name. LookupSym accepts every name but the empty one, since the parser emits no
+// node for a refused one.
 func (m *Module) parserFor(pkg *Package, imports map[string]string) *comment.Parser {
 	return &comment.Parser{
 		LookupSym: func(_, name string) bool { return name != "" },
@@ -147,7 +124,6 @@ func (m *Module) parserFor(pkg *Package, imports map[string]string) *comment.Par
 	}
 }
 
-// links parses one comment group and returns the doc links it holds.
 func (m *Module) links(pkg *Package, p *comment.Parser, cg *ast.CommentGroup) []Link {
 	pos := pkg.fset.Position(cg.Pos())
 	doc := p.Parse(cg.Text())
@@ -192,7 +168,7 @@ func appendTextLinks(out []Link, texts []comment.Text, pos string) []Link {
 	return out
 }
 
-// linkText reassembles a link the way it was written, for the failure message.
+// linkText returns a link as it was written.
 func linkText(l *comment.DocLink) string {
 	var b strings.Builder
 	if l.ImportPath != "" {

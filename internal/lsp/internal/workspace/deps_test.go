@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newTestDepGraph returns a depGraph with initialized maps, ready for testing.
 func newTestDepGraph() depGraph {
 	return depGraph{
 		importsByEntry: make(map[string]map[location.SourceID]struct{}),
@@ -18,7 +17,6 @@ func newTestDepGraph() depGraph {
 	}
 }
 
-// idOf is the identity of a path that need not exist.
 func idOf(t *testing.T, path string) location.SourceID {
 	t.Helper()
 	id, err := location.SourceIDFromPath(path)
@@ -40,10 +38,8 @@ func TestDepGraph_TransitiveClosureTracking(t *testing.T) {
 	dg := newTestDepGraph()
 	log := testutil.DiscardLogger()
 
-	// Caller provides the full transitive closure for each entry.
-	// A imports B and C (caller says A's closure is {B, C}).
+	// The caller gives each entry's whole import closure.
 	dg.updateDependencies("file:///A.yammm", ids(t, "/B.yammm", "/C.yammm"), log)
-	// B imports C (caller says B's closure is {C}).
 	dg.updateDependencies("file:///B.yammm", ids(t, "/C.yammm"), log)
 
 	cURI := idOf(t, "/C.yammm")
@@ -54,7 +50,6 @@ func TestDepGraph_TransitiveClosureTracking(t *testing.T) {
 	assert.Contains(t, deps, "file:///A.yammm")
 	assert.Contains(t, deps, "file:///B.yammm")
 
-	// B should only be depended on by A.
 	bURI := idOf(t, "/B.yammm")
 	bDeps := dg.reverseDependents(bURI)
 	require.NotNil(t, bDeps)
@@ -67,8 +62,7 @@ func TestDepGraph_CascadeTrigger_ThreeLevelDAG(t *testing.T) {
 	dg := newTestDepGraph()
 	log := testutil.DiscardLogger()
 
-	// Simulate a 3-level import DAG:
-	// foundation.yammm is imported by 7 downstream entries.
+	// Seven entries import foundation.yammm.
 	foundation := "/schemas/foundation.yammm"
 	foundationURI := idOf(t, foundation)
 
@@ -100,31 +94,24 @@ func TestDepGraph_EdgeRemovalOnClose(t *testing.T) {
 	dg := newTestDepGraph()
 	log := testutil.DiscardLogger()
 
-	// A imports B and C.
 	dg.updateDependencies("file:///A.yammm", ids(t, "/B.yammm", "/C.yammm"), log)
-	// D imports C (so C has two dependents: A and D).
 	dg.updateDependencies("file:///D.yammm", ids(t, "/C.yammm"), log)
 
 	bURI := idOf(t, "/B.yammm")
 	cURI := idOf(t, "/C.yammm")
 
-	// Preconditions.
 	require.NotNil(t, dg.reverseDependents(bURI))
 	require.Len(t, dg.reverseDependents(cURI), 2)
 
-	// Close A by updating with nil imports.
 	dg.updateDependencies("file:///A.yammm", nil, log)
 
-	// A's edges should be removed: B should have no dependents.
 	assert.Nil(t, dg.reverseDependents(bURI), "B should have no dependents after A is closed")
 
-	// C should still have D as a dependent.
 	cDeps := dg.reverseDependents(cURI)
 	require.NotNil(t, cDeps, "C should still have a dependent (D)")
 	assert.Len(t, cDeps, 1)
 	assert.Contains(t, cDeps, "file:///D.yammm")
 
-	// A should be removed from importsByEntry.
 	_, exists := dg.importsByEntry["file:///A.yammm"]
 	assert.False(t, exists, "A should be removed from importsByEntry after close")
 }
@@ -134,29 +121,23 @@ func TestDepGraph_EdgeUpdateOnReAnalysis(t *testing.T) {
 	dg := newTestDepGraph()
 	log := testutil.DiscardLogger()
 
-	// Initial: entry imports B and C.
 	entryURI := "file:///entry.yammm"
 	dg.updateDependencies(entryURI, ids(t, "/B.yammm", "/C.yammm"), log)
 
 	bURI := idOf(t, "/B.yammm")
 	cURI := idOf(t, "/C.yammm")
 
-	// Preconditions: both B and C have entry as a dependent.
 	require.Contains(t, dg.reverseDependents(bURI), entryURI)
 	require.Contains(t, dg.reverseDependents(cURI), entryURI)
 
-	// Re-analysis: entry now only imports B (C was removed from import list).
 	dg.updateDependencies(entryURI, ids(t, "/B.yammm"), log)
 
-	// B should still have entry as dependent.
 	bDeps := dg.reverseDependents(bURI)
 	require.NotNil(t, bDeps)
 	assert.Contains(t, bDeps, entryURI)
 
-	// C should no longer have any dependents.
 	assert.Nil(t, dg.reverseDependents(cURI), "C should have no dependents after re-analysis removes the edge")
 
-	// Forward map should only contain B.
 	imports := dg.importsByEntry[entryURI]
 	assert.Len(t, imports, 1)
 	assert.Contains(t, imports, bURI)
@@ -173,25 +154,20 @@ func TestDepGraph_MultipleEntriesSharingImport(t *testing.T) {
 	entry1 := "file:///entry1.yammm"
 	entry2 := "file:///entry2.yammm"
 
-	// Both entries import the same file.
 	dg.updateDependencies(entry1, ids(t, sharedPath), log)
 	dg.updateDependencies(entry2, ids(t, sharedPath), log)
 
-	// Precondition: shared has both entries as dependents.
 	deps := dg.reverseDependents(sharedURI)
 	require.Len(t, deps, 2)
 
-	// Close entry1 (update with nil imports).
 	dg.updateDependencies(entry1, nil, log)
 
-	// Shared should still have entry2 as a dependent.
 	deps = dg.reverseDependents(sharedURI)
 	require.NotNil(t, deps, "shared import should still have a dependent after closing one entry")
 	assert.Len(t, deps, 1)
 	assert.Contains(t, deps, entry2)
 	assert.NotContains(t, deps, entry1)
 
-	// entry2's forward deps should be unaffected.
 	imports := dg.importsByEntry[entry2]
 	assert.Len(t, imports, 1)
 	assert.Contains(t, imports, sharedURI)

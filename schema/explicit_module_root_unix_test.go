@@ -17,10 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_RefusesAModuleRootItCannotOpenAsADirectory pins that Load refuses,
-// whatever the schema imports, an explicit root that is a FIFO, a device, a
-// directory it cannot open, or a directory named in bytes that are not valid
-// UTF-8. A FIFO root is refused without blocking.
 func TestLoad_RefusesAModuleRootItCannotOpenAsADirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -83,7 +79,6 @@ func TestLoad_RefusesAModuleRootItCannotOpenAsADirectory(t *testing.T) {
 	}
 }
 
-// holdsEntry reports whether entries holds one named name, byte for byte.
 func holdsEntry(entries []os.DirEntry, name string) bool {
 	for _, e := range entries {
 		if e.Name() == name {
@@ -93,10 +88,7 @@ func holdsEntry(entries []os.DirEntry, name string) bool {
 	return false
 }
 
-// TestLoadSourcesWithEntry_AFIFORootNeverBlocks pins that an in-memory load
-// under a root that is a FIFO is refused at the start, as any root that is not a
-// directory is, where opening the root waited for a writer forever. The refusal
-// is one Fatal E_LOAD_IO_FAILURE naming the root, before any source is read.
+// Opening a FIFO waits for a writer, so the load must refuse the root without blocking.
 func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -126,9 +118,7 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	}
 }
 
-// A root is judged after the ".." text rule, as every path the loader reads is:
-// x/link/../f names the directory x/f, though the link's target holds a regular
-// file of that name beside it.
+// x/link/../f names the directory x/f, though the link's target holds a regular file of that name beside it.
 func TestLoadSourcesWithEntry_JudgesARootAfterTheDotDotTextRule(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

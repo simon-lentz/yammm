@@ -16,7 +16,6 @@ func parseForProvenance(t *testing.T, id location.SourceID, doc string) (map[str
 	return Parse(t.Context(), id, []byte(doc))
 }
 
-// firstIssue returns the result's first issue in arrival order.
 func firstIssue(result diag.Result) (diag.Issue, bool) {
 	for issue := range result.Issues() {
 		return issue, true
@@ -24,9 +23,6 @@ func firstIssue(result diag.Result) (diag.Issue, bool) {
 	return diag.Issue{}, false
 }
 
-// TestParse_RecordsProvenancePerInstance pins the three parts of an
-// instance's provenance: the document's identity, its path inside that
-// document, and the span of its opening brace.
 func TestParse_RecordsProvenancePerInstance(t *testing.T) {
 	id := sourcetest.ID("test://data/people.json")
 	doc := "{\n  \"Person\": [\n    {\"name\": \"ada\"},\n    {\"name\": \"grace\"}\n  ],\n  \"Company\": [\n    {\"name\": \"acme\"}\n  ]\n}\n"
@@ -72,28 +68,21 @@ func TestParse_RecordsProvenancePerInstance(t *testing.T) {
 	}
 }
 
-// TestParse_ProvenanceStartsPastTheSeparator pins the offset correction
-// every element after the first needs: the decoder reports the comma, not the
-// element.
+// The decoder reports the offset of the comma, not of the element.
 func TestParse_ProvenanceStartsPastTheSeparator(t *testing.T) {
 	id := sourcetest.ID("test://data/sep.json")
 	doc := `{"Person": [{"a": 1}, {"b": 2}]}`
 
 	parsed, _ := parseForProvenance(t, id, doc)
 	second := parsed["Person"].Elements[1].Provenance.Span().Start
-	// Column 23 is the "{" of the second object; 22 is the comma before it.
+	// Column 23 is the "{" of the second object.
 	if second.Line != 1 || second.Column != 23 {
 		t.Errorf("second element at %d:%d, want 1:23", second.Line, second.Column)
 	}
 }
 
-// TestParse_ProvenanceCountsColumnsOverTheOriginalBytes pins that a
-// comment is not measured as jsonc rewrites it: jsonc writes one space per
-// comment BYTE, so a multibyte rune in a comment shifts every later column.
-//
-// The comment and the element share ONE LINE on purpose. With the element on a
-// later line the two measurements agree — jsonc preserves line breaks — and the
-// test cannot fail for the property it names.
+// jsonc writes one space per comment byte, so a multibyte rune in a comment would shift every later column on
+// its line. The element shares the comment's line, since on a later one the two measures agree.
 func TestParse_ProvenanceCountsColumnsOverTheOriginalBytes(t *testing.T) {
 	id := sourcetest.ID("test://data/comment.json")
 	doc := `{"Person": [/* naïve */ {"a": 1}]}`
@@ -103,16 +92,12 @@ func TestParse_ProvenanceCountsColumnsOverTheOriginalBytes(t *testing.T) {
 		t.Fatalf("parse: %s", result)
 	}
 	start := parsed["Person"].Elements[0].Provenance.Span().Start
-	// The comment is 13 runes and 14 bytes, so measuring over jsonc's buffer
-	// would report column 26.
+	// The comment is 13 runes and 14 bytes, so a measure over jsonc's buffer gives column 26.
 	if start.Line != 1 || start.Column != 25 {
 		t.Errorf("element after a comment holding a multibyte rune: %d:%d, want 1:25", start.Line, start.Column)
 	}
 }
 
-// TestParse_ProvenanceSkipsTheByteOrderMark pins that a leading mark
-// shifts no position: it is trimmed before the decoder runs and its length is
-// added back to every offset.
 func TestParse_ProvenanceSkipsTheByteOrderMark(t *testing.T) {
 	id := sourcetest.ID("test://data/bom.json")
 	doc := string(rune(0xFEFF)) + `{"Person": [{"a": 1}]}`
@@ -128,8 +113,6 @@ func TestParse_ProvenanceSkipsTheByteOrderMark(t *testing.T) {
 	}
 }
 
-// TestParse_DiagnosticsCarryASpan pins that every parse diagnostic
-// locates itself in the document the caller handed in.
 func TestParse_DiagnosticsCarryASpan(t *testing.T) {
 	id := sourcetest.ID("test://data/bad.json")
 	cases := []struct {
@@ -163,8 +146,6 @@ func TestParse_DiagnosticsCarryASpan(t *testing.T) {
 	}
 }
 
-// TestParse_DiagnosticCodesAreStable pins the code each parse refusal
-// reports, which no test asserted before.
 func TestParse_DiagnosticCodesAreStable(t *testing.T) {
 	id := sourcetest.ID("test://data/codes.json")
 	cases := []struct {
@@ -193,13 +174,9 @@ func TestParse_DiagnosticCodesAreStable(t *testing.T) {
 	}
 }
 
-// TestParse_PathIndexesTheDocumentNotTheResult pins the rule the package
-// doc states: a failed element consumes its index, so the path keeps addressing
-// the document.
 func TestParse_PathIndexesTheDocumentNotTheResult(t *testing.T) {
 	id := sourcetest.ID("test://data/gap.json")
-	// The middle element is a number, which fails to decode into a map without
-	// a syntax error, so the parser reports it and reads on.
+	// The decoder refuses a number without a syntax error, so the parse reads on.
 	doc := `{"Person": [{"a": 1}, 42, {"b": 2}]}`
 
 	parsed, result := parseForProvenance(t, id, doc)
@@ -218,10 +195,7 @@ func TestParse_PathIndexesTheDocumentNotTheResult(t *testing.T) {
 	}
 }
 
-// TestParse_DiagnosticSpansPinTheColumn pins the column of each parse
-// refusal, not only its line. Every document here puts the right answer and a
-// plausible wrong one on DIFFERENT lines or columns, which a line-only
-// assertion cannot separate.
+// Each document puts the right answer and a plausible wrong one in different places.
 func TestParse_DiagnosticSpansPinTheColumn(t *testing.T) {
 	id := sourcetest.ID("test://data/columns.json")
 	cases := []struct {
@@ -230,20 +204,19 @@ func TestParse_DiagnosticSpansPinTheColumn(t *testing.T) {
 		line   int
 		column int
 	}{
-		// The value, not the colon that precedes it on the line above.
+		// The value, not the colon on the line above.
 		{"value is not an array", "{\n  \"Person\":\n    42\n}\n", 3, 5},
 		// The element's start, not the end of the token the decoder rejected.
 		{"element of the wrong type", "{\n  \"Person\": [\n    42\n  ]\n}\n", 3, 5},
 		// The first byte no continuation repairs, not the element's start.
 		{"syntax error inside an element", "{\"A\": [{oops}]}", 1, 9},
-		// A line break inside a string is the fault, not the string's start.
+		// The line break, not the string's start.
 		{"syntax error at a line end", "{\"A\": \"abc\nx\"}", 1, 11},
 		// The trailing token's start, not its end.
 		{"trailing content", "{}\n12345\n", 2, 1},
-		// The root refusal points at the root value, past white space.
+		// The root value, past white space.
 		{"root is not an object", "  [\n]\n", 1, 3},
-		// A null element is reported where the element is, not where its array
-		// began.
+		// The element, not its array.
 		{"element is null", "{\n  \"Person\": [\n    null\n  ]\n}\n", 3, 5},
 	}
 	for _, c := range cases {

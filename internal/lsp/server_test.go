@@ -29,25 +29,18 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// newTestHarness creates a harness for integration testing with a real LSP server.
-// newTestHarnessWithServer is the single harness constructor: it wires a
-// fresh server to an in-process client, connects diagnostics notification
-// push, runs the LSP initialize handshake, and returns both the harness and
-// the server for tests that need direct workspace access.
+// newTestHarnessWithServer returns an initialized client of a new server whose diagnostics it records, and
+// the server.
 func newTestHarnessWithServer(t *testing.T, root string) (*testutil.Harness, *lsp.Server) {
 	t.Helper()
 	return newTestHarnessWithServerConfig(t, root, lsp.Config{ModuleRoot: root})
 }
 
-// newTestHarnessWithServerConfig is newTestHarnessWithServer with explicit
-// server configuration, for tests that tune Config knobs (e.g., a short
-// DebounceDelay for temporal tests). cfg.ModuleRoot should normally be root.
 func newTestHarnessWithServerConfig(t *testing.T, root string, cfg lsp.Config) (*testutil.Harness, *lsp.Server) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, cfg)
-	// Shut the server down at test end so workspace scheduler goroutines
-	// and debounce timers do not outlive the test. Close is idempotent.
+	// A debounce timer or an analysis must not outlive the test.
 	t.Cleanup(func() { _ = server.Close() })
 	ctx := t.Context()
 	h := testutil.NewHarness(t, server.Mux(), root)
@@ -58,8 +51,6 @@ func newTestHarnessWithServerConfig(t *testing.T, root string, cfg lsp.Config) (
 	return h, server
 }
 
-// newTestHarness returns just the initialized harness for tests that never
-// touch the server side.
 func newTestHarness(t *testing.T, root string) *testutil.Harness {
 	t.Helper()
 	h, _ := newTestHarnessWithServer(t, root)
@@ -97,7 +88,6 @@ func TestServer_Close_BeforeRunStdio(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, lsp.Config{})
 
-	// Close before RunStdio should not panic
 	_ = server.Close()
 }
 
@@ -107,13 +97,10 @@ func TestServer_Close(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, lsp.Config{})
 
-	// Close before RunStdio should be safe (GetStdio returns nil)
 	assert.NoError(t, server.Close())
 
-	// Close is idempotent: subsequent calls return the same result
 	assert.NoError(t, server.Close())
 
-	// Third close for good measure
 	assert.NoError(t, server.Close())
 }
 
@@ -126,7 +113,6 @@ func TestServer_WorkspaceCreated(t *testing.T) {
 
 	require.NotNil(t, server.Workspace())
 
-	// The workspace should inherit the config's module root
 	root, _, err := server.Workspace().FindModuleRoot(yammmtest.HostAbs("/any/path/file.yammm"))
 	require.NoError(t, err)
 	assert.Equal(t, configured, root)
@@ -283,10 +269,7 @@ func TestIntegration_OpenedImportOverridesDisk(t *testing.T) {
 	testutil.AssertDocumentSymbolExists(t, symbols, "OverlayWheel")
 }
 
-// A workspace folder is not a module root: with no yammm.mod above it, a
-// document's module-style import resolves against the document's own directory,
-// as the command line resolves it, and the editor reports what the command line
-// reports.
+// With no yammm.mod above it, a document's root is its own directory, as on the command line.
 func TestIntegration_AWorkspaceFolderIsNoModuleRoot(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -521,7 +504,6 @@ func TestCompletion_MultibyteDocument_Integration(t *testing.T) {
 			result, err := h.Completion(filePath, tt.line, tt.char)
 			require.NoError(t, err, "completion failed")
 
-			// A nil slice (no completions) is valid for some positions.
 			t.Logf("got %d completion items", len(result))
 		})
 	}
@@ -608,12 +590,7 @@ func TestTemporal_RapidEditsSettle(t *testing.T) {
 	}, analysisTimeout, 10*time.Millisecond, "expected Final symbol after rapid edits settle")
 }
 
-// TestTemporal_CloseCancelsPendingAnalysis pins the close-cancels contract
-// under synctest's fake clock: a change schedules a debounced re-analysis,
-// the close cancels it, and sleeping past the full debounce window proves
-// the cancelled analysis never fires — the stale snapshot and diagnostics
-// stay cleared. (Real-time sleeps cannot catch this: the default debounce
-// outlives any tolerable sleep.)
+// The clock is fake, since a real sleep past the default debounce is too long for a test.
 func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 	tmpDir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
@@ -630,13 +607,10 @@ func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 			return server.Workspace().LatestSnapshot(uri) != nil
 		}, time.Second, 10*time.Millisecond, "snapshot should exist after open")
 
-		// Schedule a re-analysis, then close before the debounce elapses.
 		require.NoError(t, h.ChangeDocument("test.yammm", "not valid!!!", 2))
 		require.NoError(t, h.CloseDocument("test.yammm"))
 		h.Sync()
 
-		// Sleep past the entire debounce window in fake time: a cancelled
-		// analysis must not resurrect the snapshot or publish diagnostics.
 		time.Sleep(2 * workspace.DefaultDebounceDelay)
 		synctest.Wait()
 
@@ -942,10 +916,8 @@ func TestMarkdownIntegration_ImportRejection(t *testing.T) {
 	require.NoError(t, err, "document symbols should not error despite import rejection")
 }
 
-// severityByCode indexes published diagnostics by their string code, keeping each
-// code's severity. Diagnostics without a code or severity are skipped. Used by the
-// markdown-integration tests to assert per-code severity (e.g. import-declaration
-// codes downgraded to Hint while the block's own errors keep Error).
+// severityByCode returns the severity of each published code, and skips a diagnostic without a code or
+// severity.
 func severityByCode(diags []protocol.Diagnostic) map[string]protocol.DiagnosticSeverity {
 	byCode := make(map[string]protocol.DiagnosticSeverity)
 	for _, d := range diags {
@@ -959,12 +931,8 @@ func severityByCode(diags []protocol.Diagnostic) map[string]protocol.DiagnosticS
 	return byCode
 }
 
-// TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics pins
-// that a code block declaring an import still publishes the block's own
-// independent findings: the structural rejection arrives as a Hint (the
-// markdown surface downgrades E_IMPORT_NOT_ALLOWED) while the block's
-// missing-primary-key error keeps Error severity, and references through
-// the rejected alias produce no unknown-type noise.
+// The rejected import is a hint, the block's own error keeps its severity, and a reference through the
+// rejected alias draws no unknown-type diagnostic.
 func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *testing.T) {
 	t.Parallel()
 
@@ -998,12 +966,7 @@ func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *t
 		"rejected imports are never probed")
 }
 
-// TestMarkdownIntegration_ImportDeclarationErrorsAreHints pins that the whole
-// import-declaration diagnostic family — not just E_IMPORT_NOT_ALLOWED — is
-// downgraded to Hint in markdown blocks. With continuation, a duplicate import
-// alias now reaches the editor as E_DUPLICATE_IMPORT; a snippet's imports are
-// categorically not processed, so that is informational here, like the
-// rejection itself. The block's own semantic error keeps Error severity.
+// A duplicate alias is a hint as the rejection is, and the block's own error keeps its severity.
 func TestMarkdownIntegration_ImportDeclarationErrorsAreHints(t *testing.T) {
 	t.Parallel()
 
@@ -1295,8 +1258,7 @@ func TestMarkdownIntegration_DefinitionRemapsURI(t *testing.T) {
 
 	tmpDir := t.TempDir()
 
-	// Lines (0-based): 5 = "type Foo {", 11 = "    --> OWNS (one) Foo"
-	// with the Foo reference starting at character 19.
+	// The Foo reference is on line 11 at character 19.
 	content := "# Test\n\n```yammm\nschema \"test\"\n\ntype Foo {\n    id String primary\n}\n\ntype Bar {\n    id String primary\n    --> OWNS (one) Foo\n}\n```\n"
 	mdPath := filepath.Join(tmpDir, "definition.md")
 	require.NoError(t, os.WriteFile(mdPath, []byte(content), 0o600))
@@ -1311,7 +1273,6 @@ func TestMarkdownIntegration_DefinitionRemapsURI(t *testing.T) {
 	require.NoError(t, h.OpenMarkdownDocument(mdPath, content))
 	h.Sync()
 
-	// Definition on the association target Foo inside the code block.
 	result, err := h.Definition(mdPath, 11, 19)
 	require.NoError(t, err)
 	require.NotNil(t, result, "definition on an association target inside a code block should resolve")
@@ -1351,10 +1312,6 @@ func TestMarkdownIntegration_DocumentSymbolsNilSnapshots(t *testing.T) {
 	assert.Nil(t, symbols, "expected nil when all snapshots are nil")
 }
 
-// TestIntegration_FulltextAnnotationsAnalyzeClean pins that a schema using both
-// fulltext placements analyzes with zero diagnostics end to end through the
-// server, and that the emptiness is not vacuous: replacing the target with an
-// ineligible kind draws a diagnostic through the same pipeline.
 func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	t.Parallel()
 
@@ -1373,8 +1330,7 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	}, analysisTimeout, 10*time.Millisecond, "snapshot should exist after open")
 	assert.Empty(t, h.Diagnostics(uri), "fulltext placements should produce zero diagnostics")
 
-	// Control: @fulltext on an Integer draws E_INVALID_ANNOTATION_TARGET, so an
-	// analyzer that silently stopped validating annotations cannot pass this test.
+	// An analyzer that validated no annotation would pass without this control.
 	invalid := "schema \"test\"\n\ntype Doc {\n\tid String primary\n\tviews Integer @fulltext\n}\n"
 	require.NoError(t, h.ChangeDocument("test.yammm", invalid, 2))
 	require.Eventually(t, func() bool {
@@ -1383,9 +1339,8 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	}, analysisTimeout, 10*time.Millisecond, "an ineligible @fulltext target should produce a diagnostic")
 }
 
-// stdioPipes points os.Stdin and os.Stdout at pipes for one test, since a running
-// server reads the one and closes the other. It returns the input's write end and the
-// output's read end, and a test that calls it cannot run in parallel.
+// stdioPipes points os.Stdin and os.Stdout at pipes, so a test that calls it cannot run in parallel. It
+// returns the input's write end and the output's read end.
 func stdioPipes(t *testing.T) (input, output *os.File) {
 	t.Helper()
 	inR, inW, err := os.Pipe()
@@ -1407,14 +1362,12 @@ func stdioPipes(t *testing.T) (input, output *os.File) {
 	return inW, outR
 }
 
-// writeFrame writes one framed request for a method no server handles, which draws a
-// response.
+// writeFrame writes a request for a method no server handles, which draws a response.
 func writeFrame(t *testing.T, w io.Writer, id int) {
 	t.Helper()
 	writeMessage(t, w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"no/such/method"}`, id))
 }
 
-// writeMessage writes one message under the LSP's framing.
 func writeMessage(t *testing.T, w io.Writer, body string) {
 	t.Helper()
 	if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
@@ -1422,7 +1375,6 @@ func writeMessage(t *testing.T, w io.Writer, body string) {
 	}
 }
 
-// awaitRunStdio fails the test unless RunStdio has returned nil within the deadline.
 func awaitRunStdio(t *testing.T, done <-chan error) {
 	t.Helper()
 	select {
@@ -1435,8 +1387,7 @@ func awaitRunStdio(t *testing.T, done <-chan error) {
 	}
 }
 
-// Close runs on the signal's goroutine and RunStdio on its own, so the race detector
-// judges this test too. The input stays open, so Close alone must end RunStdio.
+// The input stays open, so Close alone must end RunStdio. The race detector judges this test too.
 func TestServer_CloseBesideRunStdio(t *testing.T) {
 	stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1449,8 +1400,6 @@ func TestServer_CloseBesideRunStdio(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// Close ends a session that its input alone would hold open, and the session runs until
-// then.
 func TestServer_RunStdioRunsUntilClose(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1475,7 +1424,7 @@ func TestServer_RunStdioRunsUntilClose(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// The byte stays in the pipe for a later reader, and each later call returns too.
+// The byte stays in the pipe for a later reader.
 func TestServer_RunStdioAfterClose_ReadsNothing(t *testing.T) {
 	input, _ := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1507,8 +1456,7 @@ func TestServer_RunStdioAfterClose_ReadsNothing(t *testing.T) {
 	}
 }
 
-// RunStdio installs the notifier that carries a diagnostic from the workspace to the
-// client, and the in-process harness of the other tests installs its own.
+// The in-process harness of the other tests installs its own notifier.
 func TestServer_RunStdioDeliversDiagnostics(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{DebounceDelay: time.Millisecond})
@@ -1541,8 +1489,7 @@ func TestServer_RunStdioDeliversDiagnostics(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// A message can already be on its way when Close runs. It must draw nothing: the
-// reader that takes it after a stopped server panics inside jrpc2.
+// A message can already be on its way when Close runs. A stopped jrpc2 server that takes one panics.
 func TestServer_AMessageAfterCloseIsDropped(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})

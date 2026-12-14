@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// lit wraps a Go value as a literal expression.
 func lit(v any) expr.Expression { return expr.NewLiteral(v) }
 
 // sx builds an S-expression: sx("+", lit(1), lit(2)).
@@ -18,7 +17,7 @@ func sx(op string, children ...expr.Expression) expr.SExpr {
 	return append(s, children...)
 }
 
-// list builds a []-SExpr whose elements are the given values as literals.
+// list builds a list expression whose elements are the given values.
 func list(vals ...any) expr.SExpr {
 	s := expr.SExpr{expr.Op("[]")}
 	for _, v := range vals {
@@ -28,8 +27,6 @@ func list(vals ...any) expr.SExpr {
 }
 
 // evalEq evaluates e in an empty scope and reports any difference from want.
-// The evaluator is stateless, so a fresh one per call is equivalent to a
-// shared instance.
 func evalEq(t *testing.T, e expr.Expression, want any) {
 	t.Helper()
 	result, err := eval.NewEvaluator().Evaluate(t.Context(), e, eval.EmptyScope())
@@ -39,7 +36,7 @@ func evalEq(t *testing.T, e expr.Expression, want any) {
 	yammmtest.Diff(t, want, result)
 }
 
-// evalErrIs evaluates e and requires the error whose whole text is want.
+// evalErrIs requires an error whose whole text is want.
 func evalErrIs(t *testing.T, e expr.Expression, want string) {
 	t.Helper()
 	got, err := eval.NewEvaluator().Evaluate(t.Context(), e, eval.EmptyScope())
@@ -48,8 +45,7 @@ func evalErrIs(t *testing.T, e expr.Expression, want string) {
 	}
 }
 
-// evalErr evaluates e in an empty scope, requires an error, and — when substr
-// is non-empty — requires the error message to contain substr.
+// evalErr requires an error whose text holds substr.
 func evalErr(t *testing.T, e expr.Expression, substr string) {
 	t.Helper()
 	_, err := eval.NewEvaluator().Evaluate(t.Context(), e, eval.EmptyScope())

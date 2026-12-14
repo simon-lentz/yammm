@@ -7,9 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestCompare_SchemaNameThenTypeName pins the order over one closure whose
-// entry file's path sorts after the library's while its schema name sorts
-// before it, so neither a path order nor a type-name order passes.
+// The entry file's path sorts after the library's while its schema name sorts before it, so neither a path
+// order nor a type-name order passes.
 func TestCompare_SchemaNameThenTypeName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

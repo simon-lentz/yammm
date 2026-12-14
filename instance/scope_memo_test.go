@@ -9,12 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestScope_IsMemoisedAndLinearInDepth pins one scope per instance, built
-// once and shared upward. A chain
-// of composed instances with an invariant at every level costs linear work
-// in its depth, because a parent's scope holds each child's memoised scope
-// rather than rebuilding the whole subtree per level. Allocations stand in
-// for time: they are deterministic, and the quadratic shape shows in them.
+// A parent's scope holds each child's memo, and allocations stand in for time because they are deterministic.
 func TestScope_IsMemoisedAndLinearInDepth(t *testing.T) {
 	const n = 6
 	allocs := func(depth int) float64 {
@@ -27,27 +22,20 @@ func TestScope_IsMemoisedAndLinearInDepth(t *testing.T) {
 			_, _ = v.ValidateOne(t.Context(), "L0", RawInstance{Properties: raw})
 		})
 	}
-	// Linear growth means each equal step of depth costs the same: the DELTA
-	// between depths is constant, not merely bounded. A ratio of totals
-	// cannot say this — a memo-less validator rebuilding every ancestor's
-	// scope at every level grows quadratically and still doubles its total
-	// from depth 6 to 12, which a ratio bound admits.
+	// Under linear growth each equal step of depth costs the same. A bound on the ratio of totals would admit
+	// the quadratic shape, which still only doubles from depth 6 to 12.
 	a, b, c := allocs(n), allocs(2*n), allocs(3*n)
 	first, second := b-a, c-b
 	if first <= 0 {
 		t.Fatalf("allocations did not grow with depth: %.0f, %.0f, %.0f", a, b, c)
 	}
-	// Measured: 544 then 552 with the memo (1.5% apart), 1,090 then 1,458
-	// without it (34% apart).
+	// Measured: 544 then 552 with the memo, and 1,090 then 1,458 without it.
 	if growth := second / first; growth > 1.15 {
 		t.Errorf("allocations at depths %d, %d, %d are %.0f, %.0f, %.0f: deltas %.0f then %.0f (%.2fx), want equal deltas",
 			n, 2*n, 3*n, a, b, c, first, second, growth)
 	}
 }
 
-// The parent's scope holds the child's memo itself, not a copy: the entry
-// under the composition's field name and the child's own memo share one
-// entry map.
 func TestScope_ParentHoldsTheChildsMemo(t *testing.T) {
 	s, raw := chainSchemaAndInstance(t, 2)
 	v := NewValidator(s)
@@ -84,8 +72,8 @@ func entriesPointer(m any) uintptr {
 	return rv.FieldByName("entries").Pointer()
 }
 
-// chainSchemaAndInstance builds L0 -> NEXT (one) L1 -> ... -> L<depth>, each
-// level with an invariant that reads its child, and one instance of it.
+// chainSchemaAndInstance builds L0 -> NEXT (one) L1 and so on to L<depth>, each with an invariant that reads
+// its child, and one instance of it.
 func chainSchemaAndInstance(t *testing.T, depth int) (schema.Schema, map[string]any) {
 	t.Helper()
 	var sb strings.Builder

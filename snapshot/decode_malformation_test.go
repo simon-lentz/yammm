@@ -10,10 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestDecode_OneMalformationOneDiagnostic pins that a single defect is reported
-// once. The first-key arm was the only one in decodeHeader that both collected
-// an issue and returned an error, and every caller wraps a returned error into
-// a collected one — so one malformation produced two identical-code issues.
 func TestDecode_OneMalformationOneDiagnostic(t *testing.T) {
 	t.Parallel()
 	s, _ := attWireFixture(t)
@@ -35,10 +31,6 @@ func TestDecode_OneMalformationOneDiagnostic(t *testing.T) {
 	}
 }
 
-// TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero pins requireRow's own
-// promise — a nil or out-of-range reference "never binds to row 0". The
-// diagnostics that follow used the sentinel, so a record naming no type
-// reported the type sitting in row 0 instead.
 func TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)
@@ -69,9 +61,6 @@ func TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero(t *testing.T) {
 	}
 }
 
-// TestDecode_ARepeatedUnknownRowIsUnknownOnce pins that a repeated types row
-// is judged once: the repeat is malformed, and the identity no schema declares
-// draws one E_SNAPSHOT_UNKNOWN_TYPE, not one per row.
 func TestDecode_ARepeatedUnknownRowIsUnknownOnce(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)

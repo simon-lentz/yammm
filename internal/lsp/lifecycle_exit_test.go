@@ -8,8 +8,6 @@ import (
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 )
 
-// exit before shutdown ends the session with the protocol's exit code 1, which
-// RunStdio reports as ErrExitWithoutShutdown.
 func TestServer_ExitBeforeShutdownEndsRunStdioWithItsError(t *testing.T) {
 	input, next, done := startSession(t)
 	writeMessage(t, input, initializeBody)

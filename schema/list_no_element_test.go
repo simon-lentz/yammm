@@ -6,10 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A List with no element, which Build and CheckConstraint refuse, still answers
-// every method without a panic: it prints as List<> and its bounds, equals
-// another such List with the same bounds, narrows to nothing and is not
-// resolved, the last three alone or behind a reference.
+// CheckConstraint refuses such a List, and its methods must still not panic.
 func TestListConstraint_WithNoElementAnswersEveryMethod(t *testing.T) {
 	t.Parallel()
 	for name, build := range map[string]func() schema.ListConstraint{

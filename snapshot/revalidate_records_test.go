@@ -14,8 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// revalidationFindings returns the code and the validator's own message of
-// each issue res holds from the revalidation of the root named by prefix.
+// revalidationFindings returns the code and message of each issue the revalidation of the root named by
+// prefix drew.
 func revalidationFindings(res diag.Result, prefix string) []string {
 	var out []string
 	for issue := range res.Issues() {
@@ -26,9 +26,7 @@ func revalidationFindings(res diag.Result, prefix string) []string {
 	return out
 }
 
-// The warning belongs to a record no check refused, so a refused record's break
-// is one issue under the option too. A refused root is not a refused record: a
-// sound record stays reported, at that root and under its other associations.
+// A refused root is no refused record: a sound record there is still reported.
 func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -87,8 +85,6 @@ func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 	}
 }
 
-// The warnings precede every root's findings, so a capped read of warnings and
-// findings alike keeps the warnings.
 func TestLoad_RequiredWarningsPrecedeARootsFindings(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -116,8 +112,6 @@ func TestLoad_RequiredWarningsPrecedeARootsFindings(t *testing.T) {
 	}
 }
 
-// The warning names its relation in a detail and cuts a source key the document
-// wrote at any length.
 func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -144,9 +138,7 @@ func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 	}
 }
 
-// A target_missing record is an edge whose target the graph does not hold, so
-// the validator is the oracle: revalidation reports for the record what the
-// validator reports for the raw edge the record states.
+// The validator is the oracle: it judges the raw edge the record states.
 func TestLoad_RevalidationJudgesARecordAsTheValidatorJudgesItsEdge(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -212,9 +204,6 @@ func TestLoad_RevalidationJudgesARecordAsTheValidatorJudgesItsEdge(t *testing.T)
 	}
 }
 
-// A record a check refuses is no edge the validator is given: a
-// target_missing record that names a root draws its record fact alone, at every
-// revalidation severity, and its values are judged no further.
 func TestLoad_RevalidationJudgesNoRecordACheckRefuses(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -271,8 +260,7 @@ func gatedDoc(t *testing.T) (schema.Schema, string) {
 	return s, doc
 }
 
-// gatedHashedDoc is a document Graph.Add built under gatedSchema: B b1, and A
-// a1 whose one KNOWS edge and one BEST edge name b9, which no root holds, so
+// gatedHashedDoc is a document Graph.Add built: B b1, and A a1 whose KNOWS edge and BEST edge name b9, so
 // each is a target_missing record.
 func gatedHashedDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
@@ -307,10 +295,6 @@ func gatedHashedDoc(t *testing.T) (schema.Schema, string) {
 	return s, string(data)
 }
 
-// A root one of whose units a structural check refused is not run through the
-// validator: its records, its required associations and its (one) associations
-// are its units as its tree is, so the refusal is the one issue, whatever the
-// validator would read of what is left, and whatever order the records stand in.
 func TestLoad_RevalidationRunsNoRootACheckRefusedAUnitOf(t *testing.T) {
 	t.Parallel()
 	s, doc := gatedDoc(t)
@@ -383,10 +367,7 @@ func TestLoad_RevalidationRunsNoRootACheckRefusedAUnitOf(t *testing.T) {
 	}
 }
 
-// At an address two roots stand at, a record names the address and not a
-// root, so neither root's records are known and neither is run: the duplicate
-// is the one issue, whatever the validator would read of either root or of a
-// record there.
+// A record there names the address and not a root, so neither root's records are known.
 func TestLoad_RevalidationRunsNoRootAtAnAddressAnotherRootStandsAt(t *testing.T) {
 	t.Parallel()
 	s, doc := gatedDoc(t)
@@ -429,9 +410,7 @@ func TestLoad_RevalidationRunsNoRootAtAnAddressAnotherRootStandsAt(t *testing.T)
 	}
 }
 
-// The option's findings follow every structural issue, the integrity hash's
-// among them, so a refusal capped at one failure holds the mismatch over a
-// value the edit put outside its bounds.
+// A refusal capped at one failure holds the hash mismatch over the value's finding.
 func TestLoad_RevalidationFindingsFollowTheIntegrityCheck(t *testing.T) {
 	t.Parallel()
 	s, doc := gatedHashedDoc(t)
@@ -450,8 +429,6 @@ func TestLoad_RevalidationFindingsFollowTheIntegrityCheck(t *testing.T) {
 	}
 }
 
-// The option's findings follow every structural issue, its record warnings
-// among them, so a capped collector keeps the structural break.
 func TestLoad_RevalidationFindingsFollowEveryStructuralIssue(t *testing.T) {
 	t.Parallel()
 	s, doc := gatedDoc(t)
@@ -481,8 +458,6 @@ type Event {
 }
 `
 
-// A record reaches its root at the source key it states, and revalidation
-// judges it as one of the root's edges.
 func TestLoad_RevalidationFindsARecordAtItsSourceKey(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -524,8 +499,6 @@ func TestLoad_RevalidationFindsARecordAtItsSourceKey(t *testing.T) {
 	}
 }
 
-// Revalidation rebuilds a root's whole composed tree, so a value two levels
-// down, in a Box inside a Box, is judged as the validator judges it there.
 func TestLoad_RevalidationJudgesAGrandchildsValues(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)

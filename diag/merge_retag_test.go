@@ -5,10 +5,7 @@ import (
 	"testing"
 )
 
-// TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation merges a
-// result that dropped one of its issues through a retag that turns
-// E_CONSTRAINT_FAIL into a warning. The merged counts hold the dropped issue at
-// its declared severity, and the truncation facts carry over.
+// retag turns E_CONSTRAINT_FAIL into a warning, for an issue the source dropped too.
 func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testing.T) {
 	t.Parallel()
 
@@ -62,9 +59,7 @@ func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testi
 	}
 }
 
-// TestCollector_MergeRetag_DropsWhatTheDeclarationDoesNotKeep keeps only
-// E_INTERNAL. An issue of any other code is absent from the stored issues and
-// from every count, and one the source dropped does not truncate the merge.
+// An issue the source dropped, of a code the merge does not keep, does not truncate the merge.
 func TestCollector_MergeRetag_DropsWhatTheDeclarationDoesNotKeep(t *testing.T) {
 	t.Parallel()
 
@@ -99,9 +94,6 @@ func TestCollector_MergeRetag_DropsWhatTheDeclarationDoesNotKeep(t *testing.T) {
 	}
 }
 
-// TestCollector_MergeRetag_CountsEveryIssueOfACodeAtTheDeclaredSeverity
-// retags two same-code issues to each severity. The merged counts hold both at
-// that severity, and both are stored there.
 func TestCollector_MergeRetag_CountsEveryIssueOfACodeAtTheDeclaredSeverity(t *testing.T) {
 	t.Parallel()
 
@@ -147,9 +139,6 @@ func TestCollector_MergeRetag_CountsEveryIssueOfACodeAtTheDeclaredSeverity(t *te
 	}
 }
 
-// TestCollector_MergeRetag_PanicsWhenTheBuiltIssueIsZeroOrInvalid holds fn to
-// returning a valid issue, and names that fault rather than a declaration
-// mismatch.
 func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueIsZeroOrInvalid(t *testing.T) {
 	t.Parallel()
 
@@ -176,8 +165,6 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueIsZeroOrInvalid(t *testing.
 	}
 }
 
-// TestCollector_MergeRetag_PanicsWhenTheBuiltIssueDisagreesWithTheDeclaration
-// holds fn to the severity retag declared and to the issue's own code.
 func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueDisagreesWithTheDeclaration(t *testing.T) {
 	t.Parallel()
 
@@ -203,8 +190,7 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueDisagreesWithTheDeclaration
 	}
 }
 
-// A code the source only counted, dropped past its limit, reaches no built
-// issue, so a retag that declares it an invalid severity panics on the count.
+// A code the source only counted reaches no built issue.
 func TestCollector_MergeRetag_PanicsWhenACountedCodeIsDeclaredInvalid(t *testing.T) {
 	t.Parallel()
 

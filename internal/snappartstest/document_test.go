@@ -84,10 +84,6 @@ func documentShapes(t *testing.T) (schema.Schema, snapparts.Parts) {
 	}
 }
 
-// Document states each shape where Marshal writes it: a table row for every type
-// named or reached, a group for every root type and denoted type, an edge under the
-// root its source key spells, a composed child with its type, a whole float with
-// its indicator, and the integrity hash of its own bytes.
 func TestDocument_WritesEveryShapeWhereTheFormatHoldsIt(t *testing.T) {
 	t.Parallel()
 	s, parts := documentShapes(t)
@@ -118,7 +114,6 @@ func TestDocument_WritesEveryShapeWhereTheFormatHoldsIt(t *testing.T) {
 	}
 }
 
-// Loaded returns what the reader makes of the document Document writes.
 func TestLoaded_ReadsEveryShapeBack(t *testing.T) {
 	t.Parallel()
 	s, parts := documentShapes(t)
@@ -167,9 +162,7 @@ func TestLoaded_ReadsEveryShapeBack(t *testing.T) {
 	}
 }
 
-// A fixture that states what no document holds is a failed fixture, not a document
-// that reads as another: encoding/json would write U+FFFD for bad text and fail on
-// a NaN.
+// encoding/json would write U+FFFD for bad text and fail on a NaN.
 func TestDocument_FailsOnWhatNoDocumentHolds(t *testing.T) {
 	t.Parallel()
 	s, _ := documentShapes(t)
@@ -222,8 +215,6 @@ func typeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
 	return typ.ID()
 }
 
-// recordingTB records Fatalf instead of failing the test, so a helper's failure
-// can be asserted on.
 type recordingTB struct {
 	testing.TB
 	fatals []string
@@ -235,9 +226,6 @@ func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.fatals = append(r.fatals, fmt.Sprintf(format, args...))
 }
 
-// The types table holds a row for a type only an edge's target or a record's source
-// names, and each reference uses that row. A provenance's raw path is written as
-// held. The reader then judges the document these rows state.
 func TestDocument_WritesATableRowForATypeNoRootHolds(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "rows"
@@ -296,8 +284,6 @@ func TestDocument_WritesAProvenancePathAsHeld(t *testing.T) {
 	}
 }
 
-// A property named integrity_hash holding "" is the header's member's bytes
-// again: Document signs the header's member, and the reader verifies it.
 func TestDocument_SignsTheHeaderBesideAPropertyOfTheSameName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"named\"\n\ntype H {\n\tid String primary\n\tintegrity_hash String\n}\n", "named.yammm")
@@ -318,7 +304,6 @@ func TestDocument_SignsTheHeaderBesideAPropertyOfTheSameName(t *testing.T) {
 	}
 }
 
-// Loaded fails its test on a document the reader refuses, naming the refusal.
 func TestLoaded_FailsTheTestOnARefusedDocument(t *testing.T) {
 	t.Parallel()
 	s, _ := documentShapes(t)

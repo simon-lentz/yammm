@@ -11,9 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestCalls_RefuseAnOptionTheyDoNotTake holds each call to the options it takes:
-// any other is refused before anything is read, whatever its value, by an error
-// that names the first such option and the call and carries no diagnostic code.
 func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -107,9 +104,6 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	}
 }
 
-// TestCalls_RefuseAnOptionBeforeTheyReadTheContext pins that a refused option
-// is refused under a cancelled context too: the refusal comes before the call
-// reads anything, its context included.
 func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -136,8 +130,6 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 	}
 }
 
-// UpdateMetadata under WithIntegrityCheck(false) updates a document whose hash
-// does not verify, and seals the edited body under the new hash.
 func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -159,8 +151,6 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
 	}
 }
 
-// Stat returns its Info beside the error for a document whose body breaks a
-// check, and nil beside the error for one whose header it refuses.
 func TestStat_ReturnsAnInfoBesideABodyFailure(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

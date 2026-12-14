@@ -12,9 +12,8 @@ import (
 	"time"
 )
 
-// A client that stops reading fills the output pipe, and the session gate's write of
-// its refusals then blocks. A signal must still end the process at the bound, and the
-// bound's own length is what in-flight handlers get.
+// A client that stops reading fills the output pipe, and the session gate's write of its refusals then
+// blocks. A signal must still end the process at the bound.
 func TestRun_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
 	t.Parallel()
 
@@ -42,8 +41,8 @@ func TestRun_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
 	go func() { done <- cmd.Wait() }()
 	defer cmd.Process.Kill()
 
-	// Each request draws an error response, and nothing reads them. The writer stops
-	// when the server stops reading, so it runs apart from the test.
+	// Nothing reads the error responses. The writer stops when the server stops reading, so it runs apart
+	// from the test.
 	go func() {
 		for i := range 100000 {
 			body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"no/such/method"}`, i)

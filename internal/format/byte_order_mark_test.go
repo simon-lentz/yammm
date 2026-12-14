@@ -2,9 +2,7 @@ package format
 
 import "testing"
 
-// TestSource_DropsALeadingByteOrderMark pins that formatted output never
-// carries U+FEFF: a marked file formats to the unmarked text, so a canonical
-// file that starts with a mark reports as unformatted and a write removes it.
+// A marked file must report as unformatted, so `fmt --write` removes the mark.
 func TestSource_DropsALeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
 	canonical := "schema \"test\"\n\ntype Person {\n\tname String required\n}\n"

@@ -15,8 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// stampedDoc returns a signed document whose header states member as its
-// created_at.
 func stampedDoc(ctx context.Context, t *testing.T, member string) []byte {
 	t.Helper()
 	data := makeSnapshotBytes(ctx, t)
@@ -27,11 +25,7 @@ func stampedDoc(ctx context.Context, t *testing.T, member string) []byte {
 	return rehashDocument(t, stamped)
 }
 
-// Every reader refuses a created_at that RFC 3339's date-time production does
-// not accept, a leap second and the zero instant, none of which a reader can
-// return as a time Marshal writes, and reads a null one as none. time.Parse
-// accepts the one-digit hour, the comma and the offsets of 24 hours and of 60
-// minutes.
+// time.Parse accepts the one-digit hour, the comma and the offsets of 24 hours and of 60 minutes.
 func TestRead_RefusesACreatedAtThatIsNotRFC3339(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -89,8 +83,7 @@ func TestRead_RefusesACreatedAtThatIsNotRFC3339(t *testing.T) {
 		})
 	}
 
-	// time.Parse refuses a second of 60 too, but names no reason. A 60th second
-	// at 23:59 UTC is a leap second in any offset; at another time it is none.
+	// A 60th second at 23:59 UTC is a leap second in any offset, and at another time it is none.
 	for member, leap := range map[string]bool{
 		`"2016-12-31T23:59:60Z"`:      true,
 		`"2017-01-01T00:59:60+01:00"`: true,
@@ -124,8 +117,7 @@ func TestRead_RefusesACreatedAtThatIsNotRFC3339(t *testing.T) {
 	}
 }
 
-// The production allows a lower-case "t" and "z", any number of fraction
-// digits and the offset "-00:00", and every reader returns the time each names.
+// The production allows a lower-case "t" and "z", any number of fraction digits and the offset "-00:00".
 func TestRead_AcceptsEveryRFC3339FormOfATime(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -152,8 +144,6 @@ func TestRead_AcceptsEveryRFC3339FormOfATime(t *testing.T) {
 	}
 }
 
-// A version no reader accepts is refused for its version alone: the created_at
-// rule is the readable version's, so it never judges another version's header.
 func TestRead_RefusesAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -185,8 +175,6 @@ func TestRead_RefusesAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 	}
 }
 
-// Marshal writes WithCreatedAt's time as t.Format(time.RFC3339Nano), in the
-// time's own offset and at its own precision, and a reader returns that time.
 func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -210,9 +198,6 @@ func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
 	}
 }
 
-// A time with no RFC 3339 form would make a document no reader accepts, so
-// Marshal refuses it, with an error that names the option and the fault and
-// carries no diagnostic code.
 func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -251,8 +236,7 @@ func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 	}
 }
 
-// UpdateMetadata keeps the bytes of the header's created_at, which a parse and
-// a Format would rewrite: here an escape and a trailing zero.
+// A parse and a Format would rewrite the escape and the trailing zero.
 func TestUpdateMetadata_KeepsTheCreatedAtBytes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -273,8 +257,6 @@ func TestUpdateMetadata_KeepsTheCreatedAtBytes(t *testing.T) {
 	}
 }
 
-// A created_at fault is one fault of the header: the others are reported
-// beside it.
 func TestRead_ReportsACreatedAtFaultBesideTheHeadersOthers(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

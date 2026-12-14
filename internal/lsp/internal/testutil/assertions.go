@@ -7,7 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// AssertHoverContains checks that hover result contains expected text.
 func AssertHoverContains(t *testing.T, hover *protocol.Hover, expectedText string) {
 	t.Helper()
 
@@ -20,7 +19,7 @@ func AssertHoverContains(t *testing.T, hover *protocol.Hover, expectedText strin
 	}
 }
 
-// AssertLocationURI checks that a location has the expected URI suffix.
+// AssertLocationURI checks that loc's URI ends in expectedSuffix.
 func AssertLocationURI(t *testing.T, loc protocol.Location, expectedSuffix string) {
 	t.Helper()
 
@@ -29,8 +28,7 @@ func AssertLocationURI(t *testing.T, loc protocol.Location, expectedSuffix strin
 	}
 }
 
-// AssertDocumentSymbolExists checks that a symbol with the given name exists,
-// including recursively searching through nested children.
+// AssertDocumentSymbolExists checks that a symbol named name exists at any depth.
 func AssertDocumentSymbolExists(t *testing.T, result any, name string) {
 	t.Helper()
 
@@ -41,8 +39,7 @@ func AssertDocumentSymbolExists(t *testing.T, result any, name string) {
 	t.Errorf("document symbol %q not found", name)
 }
 
-// HasDocumentSymbol reports whether a symbol with the given name exists in the result.
-// Useful for polling-based test assertions.
+// HasDocumentSymbol reports whether a symbol named name exists in result at any depth.
 func HasDocumentSymbol(result any, name string) bool {
 	var symbols []protocol.DocumentSymbol
 	switch v := result.(type) {
@@ -56,7 +53,6 @@ func HasDocumentSymbol(result any, name string) bool {
 	return findSymbolRecursive(symbols, name)
 }
 
-// findSymbolRecursive recursively searches for a symbol by name in a symbol tree.
 func findSymbolRecursive(symbols []protocol.DocumentSymbol, name string) bool {
 	for _, sym := range symbols {
 		if sym.Name == name {
@@ -69,7 +65,6 @@ func findSymbolRecursive(symbols []protocol.DocumentSymbol, name string) bool {
 	return false
 }
 
-// extractDocumentSymbols extracts document symbols from a result.
 func extractDocumentSymbols(t *testing.T, result any) []protocol.DocumentSymbol {
 	t.Helper()
 
@@ -92,7 +87,6 @@ func extractDocumentSymbols(t *testing.T, result any) []protocol.DocumentSymbol 
 	}
 }
 
-// AssertFormattingApplied checks that formatting edits were returned.
 func AssertFormattingApplied(t *testing.T, edits []protocol.TextEdit) {
 	t.Helper()
 
@@ -101,7 +95,6 @@ func AssertFormattingApplied(t *testing.T, edits []protocol.TextEdit) {
 	}
 }
 
-// AssertNoFormattingNeeded checks that no formatting edits were needed.
 func AssertNoFormattingNeeded(t *testing.T, edits []protocol.TextEdit) {
 	t.Helper()
 

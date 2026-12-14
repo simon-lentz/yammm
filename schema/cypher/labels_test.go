@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// QuoteIdentifier quotes every name, a keyword and a backtick included, as the
-// statements this package writes quote theirs.
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, want string }{
@@ -31,8 +29,7 @@ func TestCheckLabels_NoCollision(t *testing.T) {
 	}
 }
 
-// Label composes the label from the name of the schema that declares the type,
-// under the configured prefix and separator.
+// The label takes the name of the schema that declares the type.
 func TestConfig_Label(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
@@ -54,8 +51,6 @@ func TestConfig_Label(t *testing.T) {
 	}
 }
 
-// A label setting that breaks the rule is one issue, however many types the
-// schema holds.
 func TestConstraints_ALabelSettingIsReportedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -68,10 +63,8 @@ func TestConstraints_ALabelSettingIsReportedOnce(t *testing.T) {
 	}
 }
 
-// Every generator refuses a schema whose labels break the rule, with
-// CheckLabels' issues alone: schema "a__B" writes a__B__C for its type C,
-// which schema "a" writes for its type B__C. The property match is refused by
-// every emitter, so a generator that judged on after CheckLabels would report it.
+// Schema "a__B" writes a__B__C for its type C, which schema "a" writes for its type B__C. Every emitter
+// refuses the property match too, so one that judged on after CheckLabels would report it.
 func TestGenerators_RefuseALabelThatDoesNotDecode(t *testing.T) {
 	t.Parallel()
 

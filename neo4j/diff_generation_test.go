@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// codeCounts counts r's issues by code.
 func codeCounts(r diag.Result) map[string]int {
 	m := map[string]int{}
 	for issue := range r.Issues() {
@@ -31,8 +30,7 @@ func asRemote(desired []cypher.Constraint) []RemoteConstraint {
 	return out
 }
 
-// A constraint error returns before the index generation runs, so an invalid
-// label both passes would refuse is reported once.
+// An invalid label both passes would refuse is reported once.
 func TestDiff_AConstraintErrorReturnsBeforeTheIndexes(t *testing.T) {
 	t.Parallel()
 
@@ -48,8 +46,6 @@ func TestDiff_AConstraintErrorReturnsBeforeTheIndexes(t *testing.T) {
 	}
 }
 
-// A constraint failure returns no plan, and the result holds the warnings the
-// constraint pass drew beside it.
 func TestDiff_AConstraintFailureKeepsTheConstraintWarnings(t *testing.T) {
 	t.Parallel()
 
@@ -71,9 +67,8 @@ func TestDiff_AConstraintFailureKeepsTheConstraintWarnings(t *testing.T) {
 	}
 }
 
-// A constraint failure of a property returns no plan, though the index
-// generation, which never reads that property, would succeed: a plan without
-// the type's constraints would drop the owned ones.
+// The index generation never reads the property and would succeed, but a plan without the type's constraints
+// would drop the owned ones.
 func TestDiff_AConstraintFailureOfAPropertyReturnsNoPlan(t *testing.T) {
 	t.Parallel()
 
@@ -89,7 +84,6 @@ func TestDiff_AConstraintFailureOfAPropertyReturnsNoPlan(t *testing.T) {
 	}
 }
 
-// A generation failure returns in one error with every refused remote row.
 func TestDiff_AGenerationFailureKeepsTheRemoteRowsFailures(t *testing.T) {
 	t.Parallel()
 
@@ -107,7 +101,6 @@ func TestDiff_AGenerationFailureKeepsTheRemoteRowsFailures(t *testing.T) {
 	}
 }
 
-// A plan comes back with the generation's warnings.
 func TestDiff_APlanKeepsTheGenerationsWarnings(t *testing.T) {
 	t.Parallel()
 
@@ -123,8 +116,6 @@ func TestDiff_APlanKeepsTheGenerationsWarnings(t *testing.T) {
 	}
 }
 
-// Diff owns the labels the Config composes: under a prefix every declared row
-// matches and an owned stale row is a Drop.
 func TestDiff_OwnsTheLabelsTheConfigComposes(t *testing.T) {
 	t.Parallel()
 
@@ -145,8 +136,6 @@ func TestDiff_OwnsTheLabelsTheConfigComposes(t *testing.T) {
 	}
 }
 
-// Diff judges a remote constraint's kind under the Config's edition: on
-// Community an owned NOT NULL is Excluded, never a Drop.
 func TestDiff_JudgesAKindUnderTheConfigsEdition(t *testing.T) {
 	t.Parallel()
 

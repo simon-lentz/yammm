@@ -38,8 +38,6 @@ func TestResolve_Matrix(t *testing.T) {
 	}
 }
 
-// Resolve never returns an empty string: every caller feeds the result into a
-// user-facing --version line, and "" there reads as a broken binary.
 func TestResolve_NeverEmpty(t *testing.T) {
 	t.Parallel()
 	if got := Resolve(""); got == "" {

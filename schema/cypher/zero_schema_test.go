@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Each Config method that takes a schema panics on a zero one before it reads
-// the Config, naming the method and the cause, as graph.New does.
 func TestConfig_PanicsOnAZeroSchema(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{LabelPrefix: "9"}

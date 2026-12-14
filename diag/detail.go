@@ -1,179 +1,131 @@
 package diag
 
-// Detail provides key-value context for diagnostic issues.
-//
-// Details are used to add structured information to issues that can be
-// programmatically inspected by tools. Use the standard detail key constants
-// to ensure consistent key naming across the codebase.
+// Detail is one key and value of an [Issue], for tools to read. [IssueBuilder.WithDetails] sets it.
 type Detail struct {
 	Key   string
 	Value string
 }
 
-// Standard detail keys. Each constant is named for its value:
-// DetailKeyTargetType is "target_type". A custom key uses lower_snake_case.
+// Standard detail keys. Each constant is named for its value: DetailKeyTargetType is "target_type". A custom
+// key uses lower_snake_case.
 const (
-	// DetailKeyExpected is the expected value or type.
 	DetailKeyExpected = "expected"
 
-	// DetailKeyGot is the actual value or type received.
 	DetailKeyGot = "got"
 
-	// DetailKeyType is the type name involved in the diagnostic.
 	DetailKeyType = "type"
 
-	// DetailKeyProperty is the property name involved.
 	DetailKeyProperty = "property"
 
-	// DetailKeyRelation is the relation name involved.
 	DetailKeyRelation = "relation"
 
-	// DetailKeyInvariant is the name of an invariant that failed or did not
-	// evaluate.
+	// DetailKeyInvariant is the name of an invariant that failed or did not evaluate.
 	DetailKeyInvariant = "invariant"
 
-	// DetailKeyPK is the primary key value.
 	DetailKeyPK = "pk"
 
-	// DetailKeyReason is the failure reason discriminant. Used with
-	// E_UNRESOLVED_REQUIRED ("absent", "empty", "target_missing") and
-	// E_UNRESOLVED_REQUIRED_COMPOSITION ("absent", "empty").
+	// DetailKeyReason is why a required relation is unresolved: "absent", "empty" or "target_missing".
 	DetailKeyReason = "reason"
 
-	// DetailKeyField is a field name of the instance data: the key as the data
-	// spells it for an unknown field, and the `_target_` field the association
-	// declares for a foreign-key field's refusal. A value that is not valid
-	// UTF-8 is quoted, as [IssueBuilder.WithDetails] holds every detail value.
+	// DetailKeyField is a field name of the instance data: the key as the data spells it for an unknown
+	// field, and the `_target_` field the association declares for a foreign-key field's refusal.
 	DetailKeyField = "field"
 
-	// DetailKeyJSONField is a relation's JSON field name in a path: the
-	// relation name in lower case.
+	// DetailKeyJSONField is a relation's JSON field name in a path: the relation name in lower case.
 	DetailKeyJSONField = "json_field"
 
-	// DetailKeyDetail is the specific error description (grammar violation,
-	// constraint reason, parse error).
 	DetailKeyDetail = "detail"
 
-	// DetailKeyFormat names the format an issue is about: "json" for a data
-	// file the CLI reads, "neo4j" for the Cypher the Neo4j packages write.
+	// DetailKeyFormat names the format an issue is about: "json" for a data file the CLI reads, "neo4j" for
+	// the Cypher the Neo4j packages write.
 	DetailKeyFormat = "format"
 
-	// DetailKeyTargetType is the target type name (for cross-reference errors).
 	DetailKeyTargetType = "target_type"
 
-	// DetailKeyTargetPK is the target PK (for cross-reference errors).
 	DetailKeyTargetPK = "target_pk"
 
-	// DetailKeyImportPath is the import path (for import resolution errors).
 	DetailKeyImportPath = "import_path"
 
 	// DetailKeyFilePath is a file's path on disk.
 	DetailKeyFilePath = "file_path"
 
-	// DetailKeyAlias is the alias an import declares, absent for one that
-	// declares none: an as clause that does not parse, or no as clause and a
-	// path that has no value, that the import-path rule refuses or that derives
-	// a reserved word. Used with E_IMPORT_RESOLVE, E_PATH_ESCAPE, E_IMPORT_CYCLE,
-	// E_UPSTREAM_FAIL, E_LOAD_SOURCE_TOO_LARGE and E_LOAD_IO_FAILURE raised at an
-	// import declaration, and with E_INTERNAL for an alias the load left
-	// unbound.
+	// DetailKeyAlias is an import's alias, written or derived from its path. It is absent when the import has
+	// none.
 	DetailKeyAlias = "alias"
 
-	// DetailKeyFirstAlias is the alias the first of two imports of one source
-	// declares, absent when it declares none.
+	// DetailKeyFirstAlias is the alias of the first of two imports of one source, absent when it has none.
 	DetailKeyFirstAlias = "first_alias"
 
 	// DetailKeyFirstLine is the line number of the first occurrence.
 	DetailKeyFirstLine = "first_line"
 
-	// DetailKeyDuplicateAlias is the alias the later of two imports of one
-	// source declares, absent when it declares none.
+	// DetailKeyDuplicateAlias is the alias of the later of two imports of one source, absent when it has
+	// none.
 	DetailKeyDuplicateAlias = "duplicate_alias"
 
 	// DetailKeyDuplicateLine is the line number of the duplicate occurrence.
 	DetailKeyDuplicateLine = "duplicate_line"
 
-	// DetailKeyImportCount is the count of imports (for limit diagnostics).
+	// DetailKeyImportCount is the count of imports a load that takes none was given.
 	DetailKeyImportCount = "import_count"
 
-	// DetailKeyInstanceIndex is the zero-based index of an instance in a batch
-	// validation call. Used to correlate diagnostics with specific instances
-	// in [instance.Validator.Validate].
+	// DetailKeyInstanceIndex is the zero-based index of an instance in a batch, as
+	// [instance.Validator.Validate] takes it.
 	DetailKeyInstanceIndex = "instance_index"
 
-	// DetailKeyStackTrace is a stack trace captured from a recovered panic.
-	// Used with E_INTERNAL diagnostics to provide debugging context.
+	// DetailKeyStackTrace is the stack trace of a recovered panic, beside E_INTERNAL.
 	DetailKeyStackTrace = "stack_trace"
 
-	// DetailKeyExpectedHash is the hash a check expects: the schema's structural
-	// hash at E_SNAPSHOT_INCOMPATIBLE_SCHEMA, and the hash the header states at
-	// E_SNAPSHOT_INTEGRITY_MISMATCH (empty where it holds none).
+	// DetailKeyExpectedHash is the hash a check expects: the schema's at E_SNAPSHOT_INCOMPATIBLE_SCHEMA, and
+	// the one the header states at E_SNAPSHOT_INTEGRITY_MISMATCH, empty where it holds none.
 	DetailKeyExpectedHash = "expected_hash"
 
-	// DetailKeyGotHash is the hash a check found: the one the header states, or
-	// the one computed over the document.
+	// DetailKeyGotHash is the hash a check found: the one the header states, or the one computed over the
+	// document.
 	DetailKeyGotHash = "got_hash"
 
 	// DetailKeySchemaName is a schema's declared name: the snapshot header's for
-	// E_SNAPSHOT_INCOMPATIBLE_SCHEMA, the colliding one for E_DUPLICATE_SCHEMA, and
-	// the one whose labels E_NEO4J_INVALID_IDENTIFIER refuses.
+	// E_SNAPSHOT_INCOMPATIBLE_SCHEMA, the colliding one for E_DUPLICATE_SCHEMA, and the one whose labels
+	// E_NEO4J_INVALID_IDENTIFIER refuses.
 	DetailKeySchemaName = "schema_name"
 
-	// DetailKeyVersion is the format version number.
-	// Used with E_SNAPSHOT_UNSUPPORTED_VERSION.
+	// DetailKeyVersion is the snapshot format version.
 	DetailKeyVersion = "version"
 
-	// DetailKeyFeature is the unrecognized feature flag name.
-	// Used with E_SNAPSHOT_UNSUPPORTED_FEATURE.
+	// DetailKeyFeature is the name of the snapshot feature flag the reader does not know.
 	DetailKeyFeature = "feature"
 
-	// DetailKeyDepth is the actual nesting depth that exceeded the limit.
-	// Used with E_SNAPSHOT_DEPTH_EXCEEDED and E_COMPOSITION_DEPTH_EXCEEDED.
+	// DetailKeyDepth is the nesting depth that exceeded the limit.
 	DetailKeyDepth = "depth"
 
-	// DetailKeyHashAlgorithm is the unrecognized hash algorithm version.
-	// Used with E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM.
+	// DetailKeyHashAlgorithm is the schema hash algorithm version the reader does not know.
 	DetailKeyHashAlgorithm = "hash_algorithm"
 
-	// DetailKeyModuleRoot is the module root the load resolved module-style
-	// imports against, written as an identity — NFC and "/"-separated, the form
-	// every span source beside it takes — or a synthetic root in the form the
-	// load normalizes it to (scheme in lower case, NFC, cleaned), and empty
-	// when the load had none. Carried by every issue in the import-resolution
-	// family (E_IMPORT_RESOLVE, E_IMPORT_CYCLE, E_PATH_ESCAPE) and by
-	// E_LOAD_MODULE_ROOT_MALFORMED.
+	// DetailKeyModuleRoot is the module root the load resolved module-style imports against, empty when it
+	// had none. A root on disk is written NFC and "/"-separated, as a span's source is, and a synthetic root
+	// as the load normalizes it: scheme in lower case, NFC, cleaned. Every import-resolution issue carries
+	// it, and so does E_LOAD_MODULE_ROOT_MALFORMED.
 	DetailKeyModuleRoot = "module_root"
 
-	// DetailKeyModuleRootOrigin names where the module root came from, over
-	// the five values [ModuleRootExplicit], [ModuleRootDiscovered],
-	// [ModuleRootSynthetic], [ModuleRootDefault] and [ModuleRootNone]. It is
-	// the machine-readable half of what the message states in words: a
-	// resolution failure under a defaulted root means something different
-	// from one under a root the caller named.
+	// DetailKeyModuleRootOrigin names where the module root came from: one of the ModuleRoot constants.
 	DetailKeyModuleRootOrigin = "module_root_origin"
 )
 
-// Module-root origin values for [DetailKeyModuleRootOrigin].
-//
-// The five are exhaustive: a load either was given a root, found one, stands
-// on a synthetic one, fell back to the entry schema's directory, or has no
-// root in play at all. The last is not the same as the fourth — a string
-// source has no directory to default to.
+// The origins [DetailKeyModuleRootOrigin] can name.
 const (
 	// ModuleRootExplicit means the caller supplied the root.
 	ModuleRootExplicit = "explicit"
 
-	// ModuleRootDiscovered means a yammm.mod marker in an ancestor directory
-	// supplied the root.
+	// ModuleRootDiscovered means a yammm.mod marker in an ancestor directory supplied the root.
 	ModuleRootDiscovered = "discovered"
 
 	// ModuleRootSynthetic means a synthetic root stands in for the module root.
 	ModuleRootSynthetic = "synthetic"
 
-	// ModuleRootDefault means the root defaulted to the entry schema's own
-	// directory because no marker was found and none was given.
+	// ModuleRootDefault means the root defaulted to the entry schema's own directory, because no marker was
+	// found and none was given.
 	ModuleRootDefault = "default"
 
-	// ModuleRootNone means the load had no module root at all.
+	// ModuleRootNone means the load had no module root.
 	ModuleRootNone = "none"
 )

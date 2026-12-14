@@ -15,8 +15,8 @@ import (
 
 const sandboxedZone = "schema \"dep\"\n\ntype Zone {\n\tcode String primary\n}\n"
 
-// importerOf returns a schema named name that imports each path and relates a
-// type to the type each import must supply.
+// importerOf returns a schema named name that imports each path and relates a type to the type each import
+// must supply.
 func importerOf(name string, imports ...[2]string) string {
 	var b strings.Builder
 	b.WriteString("schema \"" + name + "\"\n\n")
@@ -31,10 +31,8 @@ func importerOf(name string, imports ...[2]string) string {
 	return b.String()
 }
 
-// sandboxTree writes files under a new directory and returns the directory as
-// the kernel spells it. A key ending in "->" names a symbolic link whose
-// target is the value, with "<B>" standing for the directory; the test is
-// skipped where the host makes no link.
+// sandboxTree writes files under a new directory and returns the directory as the kernel spells it. A key
+// ending in "->" names a symbolic link to the value, with "<B>" standing for the directory.
 func sandboxTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -62,8 +60,8 @@ func sandboxTree(t *testing.T, files map[string]string) string {
 	return base
 }
 
-// wantEscapeAlone fails unless the load returned no schema and an
-// E_PATH_ESCAPE, and none of the codes in refused.
+// wantEscapeAlone fails unless the load returned no schema and an E_PATH_ESCAPE, and none of the codes in
+// refused.
 func wantEscapeAlone(t *testing.T, s schema.Schema, res diag.Result, refused ...diag.Code) {
 	t.Helper()
 	if !s.IsZero() || !res.HasCode(diag.E_PATH_ESCAPE) {
@@ -76,10 +74,7 @@ func wantEscapeAlone(t *testing.T, s schema.Schema, res diag.Result, refused ...
 	}
 }
 
-// TestLoad_ALinkTheSandboxRefusesIsRefusedInEitherOrder holds one import path
-// to one answer. Each row links to a file inside the module root by a link the
-// sandbox refuses, and the load reaches the file by its own path too, before
-// the link or after it.
+// The load reaches the link's file by its own path too, before the link or after it.
 func TestLoad_ALinkTheSandboxRefusesIsRefusedInEitherOrder(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -121,9 +116,8 @@ func TestLoad_ALinkTheSandboxRefusesIsRefusedInEitherOrder(t *testing.T) {
 	}
 }
 
-// TestLoad_ARefusedLinkIsAnEscapeWhateverTheLoadHolds puts the link's target in
-// each table a load keeps before the link is imported: a source still loading,
-// one whose compile failed, and one already imported by the same file.
+// The load holds the link's target before the link is imported: still loading, failed to compile, or already
+// imported by the same file.
 func TestLoad_ARefusedLinkIsAnEscapeWhateverTheLoadHolds(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -166,11 +160,7 @@ func TestLoad_ARefusedLinkIsAnEscapeWhateverTheLoadHolds(t *testing.T) {
 	}
 }
 
-// TestLoadSourcesWithEntry_ASourceOutsideTheRootSatisfiesNoImport gives a load
-// an in-memory source under an absolute key outside the module root. No import
-// path reaches it: through a link, by climbing out of the root, or by naming
-// its absolute path. The row that names an absolute path inside the root is
-// refused as the sandbox refuses every absolute path.
+// The row that names an absolute path inside the root is refused as the sandbox refuses every absolute path.
 func TestLoadSourcesWithEntry_ASourceOutsideTheRootSatisfiesNoImport(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -208,10 +198,8 @@ func TestLoadSourcesWithEntry_ASourceOutsideTheRootSatisfiesNoImport(t *testing.
 	}
 }
 
-// TestLoadSourcesWithEntry_ASourceUnderTheRootSatisfiesAnImport is the other
-// half of the sandbox's rule: a source the sandbox has no objection to binds
-// from memory, whether or not a file is at its path, and under a root that is
-// not on disk at all.
+// The source binds from memory whether or not a file is at its path, and under a root that is not on disk at
+// all.
 func TestLoadSourcesWithEntry_ASourceUnderTheRootSatisfiesAnImport(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -251,10 +239,8 @@ func TestLoadSourcesWithEntry_ASourceUnderTheRootSatisfiesAnImport(t *testing.T)
 	}
 }
 
-// TestLoad_AnImportThatClimbsOutOfTheRootAndBackLeavesIt judges an import's
-// text against the importer's place under the root, as os.Root and a synthetic
-// root judge it: a path that climbs above the root leaves it even when it comes
-// back in by the root's name, under every kind of module root.
+// An import's text is judged against the importer's place under the root, as os.Root and a synthetic root
+// judge it.
 func TestLoad_AnImportThatClimbsOutOfTheRootAndBackLeavesIt(t *testing.T) {
 	t.Parallel()
 	for name, row := range map[string]struct{ importer, path string }{
@@ -300,9 +286,6 @@ func TestLoad_AnImportThatClimbsOutOfTheRootAndBackLeavesIt(t *testing.T) {
 	}
 }
 
-// TestLoadSourcesWithEntry_AMissUnderARootNotOnDiskSaysSo holds the miss of an
-// import under a module root that is not on disk to E_IMPORT_RESOLVE naming
-// why no file answers it.
 func TestLoadSourcesWithEntry_AMissUnderARootNotOnDiskSaysSo(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "gone", "r")

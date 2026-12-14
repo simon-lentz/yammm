@@ -9,16 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/neo4j"
 )
 
-// A remote object that parsed a name but no type means the introspection
-// projection did not deliver its type column. The parsers deliberately tolerate
-// that — they accept records from any source, including a caller projecting
-// fewer columns — so the diff command is what has to notice, because it is the
-// only place that knows the full projection was requested.
-//
-// The cost of missing it is silence, not an error: an object with no type is
-// undeclarable, so it drops out of the comparison and the remaining objects
-// still print a confident plan. These tests pin the detection, not the message.
-
 func TestUntypedRemoteObjects_CountsOnlyMissingTypes(t *testing.T) {
 	t.Parallel()
 
@@ -26,7 +16,7 @@ func TestUntypedRemoteObjects_CountsOnlyMissingTypes(t *testing.T) {
 		{Name: "ok", Type: "UNIQUENESS"},
 		{Name: "missing"},                         // the column did not arrive
 		{Name: "also-missing", Type: ""},          // explicit, same thing
-		{Name: "unrecognised", Type: "SOMETHING"}, // a value change, NOT this failure
+		{Name: "unrecognised", Type: "SOMETHING"}, // a value change, not this failure
 	}
 
 	got := untypedRemoteObjects(len(constraints), func(i int) string { return constraints[i].Type })
@@ -38,8 +28,7 @@ func TestUntypedRemoteObjects_CountsOnlyMissingTypes(t *testing.T) {
 func TestUntypedRemoteObjects_HealthyRecordsCountZero(t *testing.T) {
 	t.Parallel()
 
-	// Every type string a current server reports for an index, including the
-	// kinds this schema can never declare. None is a projection failure.
+	// Every type a current server reports for an index. None is a projection failure.
 	indexes := []neo4j.RemoteIndex{
 		{Name: "a", Type: "RANGE"},
 		{Name: "b", Type: "VECTOR"},
@@ -54,8 +43,7 @@ func TestUntypedRemoteObjects_HealthyRecordsCountZero(t *testing.T) {
 	}
 }
 
-// An empty result set is the normal state of a database yammm has not
-// provisioned yet, and must not read as a broken projection.
+// A database not yet provisioned has no rows.
 func TestUntypedRemoteObjects_EmptyResultIsNotAFailure(t *testing.T) {
 	t.Parallel()
 
@@ -64,9 +52,6 @@ func TestUntypedRemoteObjects_EmptyResultIsNotAFailure(t *testing.T) {
 	}
 }
 
-// The message has to name the query, because the fix is to look at what that
-// projection asks for against the server actually running. The exit code has to
-// be a runtime failure, because the comparison did not run.
 func TestUnreadableProjection_NamesTheQueryAndTheCost(t *testing.T) {
 	t.Parallel()
 
@@ -82,8 +67,6 @@ func TestUnreadableProjection_NamesTheQueryAndTheCost(t *testing.T) {
 	}
 }
 
-// Each line of the message is reported on its own, so the explanation is not
-// indented under a prefix that belongs to the first line.
 func TestUnreadableProjection_ReportsEachLineSeparately(t *testing.T) {
 	t.Parallel()
 

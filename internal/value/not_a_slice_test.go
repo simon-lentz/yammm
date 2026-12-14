@@ -8,9 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// A Go array at a list or vector position is refused, as every value that is
-// no non-nil slice is, and the refusal says a slice is wanted: check and
-// coerce give one message.
 func TestCheckCoerce_AnArrayIsRefusedAsNoSlice(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {

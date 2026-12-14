@@ -14,8 +14,6 @@ func relSource(members string) string {
 		"\n}\npart type Wheel {\n\tid String primary\n}\n"
 }
 
-// TestRelation_MultiplicityTable states the meaning of every spelling the
-// grammar admits, and that an omitted multiplicity means optional and single.
 func TestRelation_MultiplicityTable(t *testing.T) {
 	tests := []struct {
 		spelling     string
@@ -55,9 +53,6 @@ func TestRelation_MultiplicityTable(t *testing.T) {
 	}
 }
 
-// TestRelation_MultiplicitySpellingsOutsideTheTableAreRejected pins that
-// "many" takes no tail, which the flattened reading of the pair would wrongly
-// admit.
 func TestRelation_MultiplicitySpellingsOutsideTheTableAreRejected(t *testing.T) {
 	for _, spelling := range []string{"(many:one)", "(many:many)", "(:one)", "(one:)", "(two)", "(_:two)"} {
 		t.Run(spelling, func(t *testing.T) {
@@ -70,9 +65,6 @@ func TestRelation_MultiplicitySpellingsOutsideTheTableAreRejected(t *testing.T) 
 	}
 }
 
-// TestRelation_AssociationShapes covers the parts an association can carry:
-// a reverse name with its own multiplicity, a body of edge properties, an
-// empty body, and no body at all.
 func TestRelation_AssociationShapes(t *testing.T) {
 	src := relSource(`/* Owns wheels. */
 	--> WHEELS (many) Wheel {
@@ -123,8 +115,6 @@ func TestRelation_AssociationShapes(t *testing.T) {
 	}
 }
 
-// TestRelation_CompositionTakesNoBody pins the one structural difference
-// between the two forms.
 func TestRelation_CompositionTakesNoBody(t *testing.T) {
 	file, issues := Parse([]byte(relSource("*-> WHEELS (many) Wheel")), sourcetest.ID("s.yammm"))
 	if len(issues) != 0 {
@@ -134,11 +124,7 @@ func TestRelation_CompositionTakesNoBody(t *testing.T) {
 	if len(rels) != 1 || rels[0].Kind != RelationComposition || rels[0].Name != "WHEELS" {
 		t.Fatalf("relations = %+v, want one composition named WHEELS", rels)
 	}
-	// The composition arm of multiplicityOf has no other reader. (one) is the
-	// spelling to assert: (many) is (true, true), which a hardcoded pair also
-	// satisfies, so it cannot tell a real read of c.Mult from a constant.
-	// An asymmetric spelling, so swapping the two fields is detectable: every
-	// symmetric pair survives a swap, and (many) is one.
+	// An asymmetric spelling: swapping the two fields, or a hardcoded pair, survives (many).
 	asym, issues := Parse([]byte(relSource("*-> PARTS (one:many) Wheel")), sourcetest.ID("s.yammm"))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
@@ -159,10 +145,7 @@ func TestRelation_CompositionTakesNoBody(t *testing.T) {
 	}
 }
 
-// TestRelation_EdgePropertyConstraintIsForwarded pins that an edge property
-// carries the constraint its datatype built. Nothing else reads it, so an
-// edge property that stopped forwarding would reach the graph model as an
-// Integer whatever the source declared.
+// Nothing else reads it: an edge property that stopped forwarding would reach the graph model as an Integer.
 func TestRelation_EdgePropertyConstraintIsForwarded(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t--> R B { note String[2, _] }\n}\n"
 
@@ -184,8 +167,6 @@ func TestRelation_EdgePropertyConstraintIsForwarded(t *testing.T) {
 	}
 }
 
-// TestRelation_EdgePropertiesRejectPrimary pins that an edge property admits
-// 'required' and nothing else.
 func TestRelation_EdgePropertiesRejectPrimary(t *testing.T) {
 	_, issues := Parse([]byte(relSource("--> WHEELS Wheel {\n\t\tnote String primary\n\t}")), sourcetest.ID("s.yammm"))
 	if len(issues) == 0 {
@@ -193,10 +174,7 @@ func TestRelation_EdgePropertiesRejectPrimary(t *testing.T) {
 	}
 }
 
-// TestRelation_NamesAreUpperSnake pins the relation-name production: an
-// uppercase letter, then uppercase letters, digits or underscores. The
-// lower-case spelling is the field name, so any other casing is refused at
-// the name's span and the declaration still projects.
+// The lower-case spelling is the field name. A name refused at its span still projects its declaration.
 func TestRelation_NamesAreUpperSnake(t *testing.T) {
 	for _, name := range []string{"WHEELS", "W2", "HAS_2_PARTS", "X"} {
 		t.Run("accepts_"+name, func(t *testing.T) {
@@ -227,8 +205,6 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 	}
 }
 
-// TestRelation_RecoveryTreatsArrowsAsMemberStarts pins that a broken member
-// before a relation does not swallow it.
 func TestRelation_RecoveryTreatsArrowsAsMemberStarts(t *testing.T) {
 	src := relSource("broken @\n\t--> WHEELS Wheel\n\t*-> PARTS Wheel")
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -244,8 +220,6 @@ func TestRelation_RecoveryTreatsArrowsAsMemberStarts(t *testing.T) {
 	}
 }
 
-// TestRelation_BrokenRelationCostsOnlyItself pins per-member recovery inside a
-// body that mixes relations and properties.
 func TestRelation_BrokenRelationCostsOnlyItself(t *testing.T) {
 	src := relSource("--> \n\t--> WHEELS Wheel\n\tname String")
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -261,7 +235,6 @@ func TestRelation_BrokenRelationCostsOnlyItself(t *testing.T) {
 	}
 }
 
-// TestRelation_SpansCoverTheWholeDeclaration pins the extents a consumer reads.
 func TestRelation_SpansCoverTheWholeDeclaration(t *testing.T) {
 	src := relSource("--> WHEELS (many) Wheel")
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))

@@ -11,9 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// TestMarshal_WithPackageNameRefusesAnInvalidName pins that a name no package
-// clause can hold is refused as the caller's input, with ErrInvalidPackageName
-// and the option named, before any source is generated.
 func TestMarshal_WithPackageNameRefusesAnInvalidName(t *testing.T) {
 	s := loadSchema(t, "scalars")
 	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b"} {
@@ -35,10 +32,7 @@ func TestMarshal_WithPackageNameRefusesAnInvalidName(t *testing.T) {
 	}
 }
 
-// TestMarshal_WithPackageNameAdmitsAValidName pins the other side of the
-// rule: an explicit "main" is legal, since a caller may generate into a
-// program's own directory, and so is any identifier that is not a keyword and
-// not "_".
+// An explicit "main" is legal, since a caller may generate into a program's own directory.
 func TestMarshal_WithPackageNameAdmitsAValidName(t *testing.T) {
 	s := loadSchema(t, "scalars")
 	for _, name := range []string{"main", "init", "gen", "Model", "model_v2", "ñame", "_x", "string"} {
@@ -54,8 +48,7 @@ func TestMarshal_WithPackageNameAdmitsAValidName(t *testing.T) {
 	}
 }
 
-// TestMarshal_DerivedPackageNameIsNeverMain pins that a schema named "Main"
-// derives "main_": a file of declarations alone cannot build as package main.
+// A file of declarations alone cannot build as package main.
 func TestMarshal_DerivedPackageNameIsNeverMain(t *testing.T) {
 	s, loadErr := schema.LoadString(context.Background(),
 		"schema \"Main\"\n\ntype County {\n\tid String primary\n}\n", "main.yammm")
@@ -71,9 +64,6 @@ func TestMarshal_DerivedPackageNameIsNeverMain(t *testing.T) {
 	}
 }
 
-// TestCheckPackageName_IsMarshalsRule pins that CheckPackageName answers each
-// name in its table as Marshal answers it through WithPackageName; the empty
-// name's refusal by both is TestMarshal_AnEmptyPackageNameIsRefused.
 func TestCheckPackageName_IsMarshalsRule(t *testing.T) {
 	s := loadSchema(t, "scalars")
 	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b", "main", "init", "gen", "ñame", "_x", "string"} {

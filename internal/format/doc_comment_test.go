@@ -9,10 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestFormatDocComment_RewritesOnlyWhatTheDocumentationLeavesOut pins the
-// white space a block comment is written with: the shared indentation as one
-// block of tabs and spaces, no blank ending a line, and every byte the
-// documentation holds as written.
 func TestFormatDocComment_RewritesOnlyWhatTheDocumentationLeavesOut(t *testing.T) {
 	t.Parallel()
 
@@ -37,10 +33,8 @@ func TestFormatDocComment_RewritesOnlyWhatTheDocumentationLeavesOut(t *testing.T
 	}
 }
 
-// TestSource_KeepsTheDocumentationOfEveryDocComment draws doc comments and
-// holds the formatter to the documentation a parse reads: the schema's, a
-// type's and a property's are the same before and after, and the output is a
-// fixed point.
+// TestSource_KeepsTheDocumentationOfEveryDocComment holds the formatter to the documentation a parse reads
+// from drawn doc comments, and the output to a fixed point.
 func TestSource_KeepsTheDocumentationOfEveryDocComment(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +60,6 @@ func TestSource_KeepsTheDocumentationOfEveryDocComment(t *testing.T) {
 	}
 }
 
-// docsOf returns the documentation of src's schema, type T and property id,
-// as the parser reads it.
 func docsOf(t *testing.T, src string) string {
 	t.Helper()
 	file, _, _ := parse.LexAndParse(src, location.SourceID{})

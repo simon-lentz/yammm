@@ -20,9 +20,6 @@ var notLiterals = []string{
 	"NaN", "Inf", "infinity", "0x1p5000", "1_0e400", "", " 5", "5 ", "1e", "-",
 }
 
-// A json.Number whose text is no JSON number literal is no number at an
-// Integer or a Float, and the refusal names it as such, whatever strconv would
-// read it as.
 func TestCheck_AJSONNumberThatIsNoLiteralIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, text := range notLiterals {
@@ -35,8 +32,6 @@ func TestCheck_AJSONNumberThatIsNoLiteralIsRefused(t *testing.T) {
 	}
 }
 
-// The Validator refuses such a json.Number at an Integer, at a Float and as a
-// list element, and accepts the literal a JSON reader would hand it instead.
 func TestValidateOne_AJSONNumberThatIsNoLiteralIsRefused(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tn Integer\n\tf Float\n\tns List<Integer>\n}\n")
@@ -64,8 +59,7 @@ func TestValidateOne_AJSONNumberThatIsNoLiteralIsRefused(t *testing.T) {
 	}
 }
 
-// A literal no finite float64 holds keeps its own words, and text that is no
-// literal is named as no literal even where no float64 would hold its value.
+// Text that is no literal is named so, even where no float64 would hold its value.
 func TestCheck_OnlyALiteralIsCalledANumberNoFloat64Holds(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ text, want string }{

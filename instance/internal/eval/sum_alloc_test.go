@@ -2,12 +2,8 @@ package eval
 
 import "testing"
 
-// TestSum_AllocatesNothingPerElement pins that Sum classifies in two passes
-// over the slice, not into two
-// slices, so nothing it allocates grows with its input — the boxed result is
-// the only allocation, and a small integer sum has none — while the float
-// rule holds: a list holding a float is float arithmetic, and the integer subtotal
-// it would discard cannot overflow it.
+// Sum classifies in one pass and adds in another, so it builds no slice. The boxed result is its only
+// allocation.
 func TestSum_AllocatesNothingPerElement(t *testing.T) {
 	big := make([]any, 300)
 	mixedBig := make([]any, 300)
@@ -15,7 +11,7 @@ func TestSum_AllocatesNothingPerElement(t *testing.T) {
 		big[i] = int64(0) // a small sum boxes without allocating, so only a per-element cost could show
 		mixedBig[i] = float64(i) + 0.5
 	}
-	// Boxed once here: converting a slice to any is the caller's allocation.
+	// Converting a slice to any is the caller's allocation.
 	var small, large, mixedSmall, mixedLarge any = []any{int64(1), int64(2), int64(3)}, big, []any{int64(1), 2.5, int64(3)}, mixedBig
 	allocs := func(in any) float64 {
 		return testing.AllocsPerRun(100, func() {

@@ -1,51 +1,23 @@
 #!/usr/bin/env bash
-# test.sh — run the module's test suite: the full gate's test definition.
+# test.sh — run the module's test suite: the full gate's test definition, which `make gate`, `make test` and
+# every CI test job run.
 #
-# The full gate (`make gate`), each CI host's test job, the test workflow's
-# jsonv2 job and `make test` run this script, and the release workflow runs
-# those jobs before it builds anything, so a suite that passes the full gate
-# locally ran under the flags CI runs it with. The commit gate's hook runs scripts/committest.sh instead.
-# CGO_ENABLED is set rather than inherited, so every host tests the build with
-# cgo on: with cgo off the go command refuses -race on Linux and Windows, and on
-# macOS, where the detector needs no cgo, it would test the build with cgo off.
-# -shuffle=on surfaces order coupling between tests, and -count=1 runs every
-# test rather than replaying a cached pass.
-# -timeout states Go's own default of ten minutes per test binary, so the CI
-# job's timeout can be held above it: a hung binary then prints its stack before
-# the job is killed, and the summary prints that stack.
+# The suite runs under -race, shuffled and uncached. Each package that only the plain build reads, and each test
+# raceskip.Skip skipped, then runs without -race. internal/testsummary judges each run: every package must report
+# a result, and a package over 70% of the -timeout is named.
 #
-# The suite is scripts/packages.sh's list for the race build, then, without
-# the race detector, each package only the plain build reads, as one whose every
-# file is behind !race. It runs through
-# `go test -json`, and internal/testsummary judges it: every package must
-# report a result, and the
-# summary names each package that ran no test and every skipped test with its
-# reason, and, for the run under -race, lists the five packages go test timed
-# longest. Each summary is handed its run's -timeout and names every package
-# that took over 70% of it; in a GitHub Actions run it also prints each as a
-# warning annotation. The list changes no exit status. A test skipped through
-# raceskip.Skip runs again without -race, and the run fails unless it passes;
-# that rerun, and the run of the packages only the plain build reads, print no
-# list of the slowest packages. When TEST_DURATIONS names a file, the summary
-# writes there the seconds of every package and of every test that
-# reported a result in the run under -race, a relative name read from the
-# repository root.
+# Last, every benchmark runs once, without -race and with no threshold, so that one that fails or passes
+# TEST_BENCH_LIMIT fails the run. The limit is whole seconds, minutes or hours, as 90s or 2m, from one second to
+# 24 hours; the default is two minutes.
 #
-# Last, every benchmark runs once, without the race detector and with no
-# threshold, so a benchmark that fails, or whose binary runs past
-# TEST_BENCH_LIMIT, fails the run: go test compiles a benchmark but runs none.
-# TEST_BENCH_LIMIT is a whole number of seconds, minutes or hours from one
-# second up to 24 hours, as 90s or 2m, and two minutes when unset or empty;
-# another value stops the run before any test. The race detector would slow snapshot's
-# benchmarks many times over. What a failing benchmark printed is printed.
+# TEST_DURATIONS names a file that takes the seconds of every package and test of the -race run, a relative name
+# read from the repository root.
 #
 # Usage: [TEST_DURATIONS=FILE] [TEST_BENCH_LIMIT=LIMIT] scripts/test.sh
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-# The module's toolchain, not the host's: the gate and CI must run one
-# standard library (scripts/toolchain.sh).
 . scripts/toolchain.sh
 
 export CGO_ENABLED=1
@@ -66,26 +38,22 @@ if [ "${seconds}" -lt 1 ] || [ "${seconds}" -gt 86400 ]; then
 	exit 2
 fi
 
-# A GitHub Actions run shows the summary's budget list as warning annotations.
 annotate=false
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
 	annotate=true
 fi
 
-# The work directory is named from TMPDIR on every host: macOS mktemp -d
-# takes the user's temporary directory whatever TMPDIR says.
+# macOS mktemp -d ignores TMPDIR without a template.
 work=$(mktemp -d "${TMPDIR:-/tmp}/test.XXXXXXXX")
 trap 'rm -rf "${work}"' EXIT
-# go test starts the -exec runner from each package's directory, so its path,
-# which names a file in the work directory, must not be relative.
+# go test starts the -exec runner from each package's directory, so its path must not be relative.
 case ${work} in
 /*) ;;
 *) work="$(pwd)/${work}" ;;
 esac
 
 runner="${work}/mutants$(go env GOEXE | tr -d '\r')"
-# go test splits -exec at white space, keeps a field that opens on a quote
-# whole to the same quote, and reads a quote inside an unquoted field as itself.
+# go test splits -exec at white space, and a field that opens on a quote runs to the same quote.
 case ${runner} in
 *[[:space:]]*"'"*'"'* | *[[:space:]]*'"'*"'"* | *"'"*[[:space:]]*'"'* | *'"'*[[:space:]]*"'"* | *"'"*'"'*[[:space:]]* | *'"'*"'"*[[:space:]]*) exec_value="" ;;
 *[[:space:]]*"'"* | *"'"*[[:space:]]*) exec_value="\"${runner}\" -supervise" ;;
@@ -97,10 +65,7 @@ if [ -z "${exec_value}" ]; then
 	exit 2
 fi
 
-# The suite runs under -race, which sets the race build tag, so its package
-# list is the race build's; the benchmarks run without it, over the plain list.
-# Each list's notes print once, a note being a line and the indented lines
-# under it, and the plain list's only where they differ from the race list's.
+# Each list's notes print once; a note is a line and the indented lines under it.
 status=0
 YAMMM_PACKAGES_TRACKED="${work}/tracked" scripts/packages.sh -race >"${work}/race" 2>"${work}/notes" || status=$?
 if [ "${status}" -eq 0 ]; then
@@ -121,7 +86,6 @@ plain=()
 while IFS= read -r pkg; do
 	plain+=("${pkg}")
 done <"${work}/plain"
-# The packages only the plain build reads, which no run under -race tests.
 only=()
 while IFS= read -r pkg; do
 	only+=("${pkg}")
@@ -139,8 +103,8 @@ if [ "${codes[0]}" -ne 0 ] || [ "${codes[1]}" -ne 0 ]; then
 	status=1
 fi
 
-# rerun <package> <test>... runs the package's named tests again without -race.
-# -run selects by top-level test, and the summary requires each named test.
+# rerun <package> <test>... runs the named tests again without -race. -run selects by top-level test, and the
+# summary requires each named one.
 rerun() {
 	local pkg=$1 name tops="" shown="" codes
 	local required=()
@@ -173,8 +137,7 @@ if [ "${#only[@]}" -gt 0 ]; then
 	fi
 fi
 
-# Each line of race-skips is a package, a tab and one test's name, and a
-# package's lines are together.
+# Each line is a package, a tab and a test's name, grouped by package.
 if [ -s "${work}/race-skips" ]; then
 	last=""
 	names=()
@@ -189,10 +152,8 @@ if [ -s "${work}/race-skips" ]; then
 	rerun "${last}" "${names[@]}"
 fi
 
-# go test's -timeout bounds no benchmark: a test binary stops its alarm before
-# its benchmarks, and go test sets no kill timeout under -bench. internal/mutants,
-# as go test's -exec runner, stops each binary at the limit, asking first for
-# its stacks where the host can.
+# go test's -timeout bounds no benchmark, so internal/mutants, as the -exec runner, stops each binary at the
+# limit.
 printf 'test: every benchmark, once, without the race detector\n'
 go build -o "${runner}" ./internal/mutants
 mkdir "${work}/bench-records"

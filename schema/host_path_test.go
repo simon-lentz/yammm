@@ -22,17 +22,13 @@ import (
 const (
 	hostPathDep   = "schema \"reldep\"\n\ntype Zone {\n\tcode String primary\n}\n"
 	hostPathEntry = "schema \"relmain\"\n\nimport \"./rel_dep\" as dep\n\ntype Site {\n\tid String primary\n\t--> IN_ZONE (one) dep.Zone\n}\n"
-	// hostPathDepImporting replaces hostPathDep where the import has a
-	// relative import of its own.
+	// hostPathDepImporting replaces hostPathDep where the import has a relative import of its own.
 	hostPathDepImporting = "schema \"reldep\"\n\nimport \"./rel_leaf\" as leaf\n\ntype Zone {\n\tcode String primary\n\t--> IN_REGION (one) leaf.Region\n}\n"
 	hostPathLeaf         = "schema \"relleaf\"\n\ntype Region {\n\tcode String primary\n}\n"
 )
 
-// TestHostPath_Loads holds the loader to the host's path rules: a schema is
-// read, and its imports resolved, by the name the host gives each file. The
-// decomposed-name rows hold every import to the host path its importer was
-// read from, since the identity spells that name in NFC and may name no file.
-// The backslash rows hold that a backslash is part of a file name on Unix.
+// An identity spells a decomposed name in NFC and may name no file, so every import resolves from the host
+// path its importer was read from. A backslash is part of a file name on Unix.
 func TestHostPath_Loads(t *testing.T) {
 	t.Parallel()
 
@@ -165,19 +161,15 @@ func TestHostPath_Loads(t *testing.T) {
 	}
 }
 
-// TestHostPath_LoadsWhenTheRootAndTheEntryAreSpelledDifferently holds the
-// loader to the FILE a path names rather than to the bytes it was typed with.
-// Where the filesystem finds one directory by two spellings, an import
-// resolves whichever spelling the root and the entry were given in, from disk
-// and from an in-memory source under an absolute key. The schema records the
-// root as its directory lists it.
+// The filesystem finds one directory by two spellings, so an import resolves whichever spelling the root and
+// the entry were given in.
 func TestHostPath_LoadsWhenTheRootAndTheEntryAreSpelledDifferently(t *testing.T) {
 	t.Parallel()
 
 	rows := []struct {
 		name string
-		// spell derives the pair (root, entry) handed to the loader from the
-		// created directory and the created entry path.
+		// spell derives the root and the entry path handed to the loader from the created directory and entry
+		// path.
 		spell func(dir, entry, lowerDir, lowerEntry string) (root, path string)
 	}{
 		{
@@ -240,10 +232,8 @@ func TestHostPath_LoadsWhenTheRootAndTheEntryAreSpelledDifferently(t *testing.T)
 	}
 }
 
-// TestHostPath_ImportThroughALinkedDirectoryResolvesFromItsTarget holds an
-// import's own relative imports to the directory its file was read from. The
-// import is reached through a link inside the module root, so its "../" climbs
-// out of the link's target, not out of the directory holding the link.
+// The import is reached through a link inside the module root, so its "../" climbs out of the link's target,
+// not out of the directory holding the link.
 func TestHostPath_ImportThroughALinkedDirectoryResolvesFromItsTarget(t *testing.T) {
 	t.Parallel()
 
@@ -281,8 +271,8 @@ func TestHostPath_ImportThroughALinkedDirectoryResolvesFromItsTarget(t *testing.
 	}
 }
 
-// writeHostPathModule writes a two-file module into dir — an entry named entry
-// that imports "./rel_dep", and the imported file — and returns the entry path.
+// writeHostPathModule writes an entry that imports "./rel_dep", and the imported file, into dir, and returns
+// the entry path.
 func writeHostPathModule(t *testing.T, dir, entry string) string {
 	t.Helper()
 	writeHostPathFile(t, filepath.Join(dir, "rel_dep.yammm"), hostPathDep)
@@ -301,9 +291,8 @@ func writeHostPathFile(t *testing.T, p, content string) {
 	}
 }
 
-// loadSourcesOutcome loads the entry from memory as the editor does: the
-// overlay is keyed by the entry's resolved host path, the same path names the
-// entry and its directory is the root, and the import is left on disk.
+// loadSourcesOutcome loads the entry from memory as the editor does: keyed by its resolved host path, with
+// its directory as the root and the import left on disk.
 func loadSourcesOutcome(t *testing.T, dir string) (bool, string) {
 	t.Helper()
 	entry, err := hostpath.Resolve(writeHostPathModule(t, dir, "rel_main.yammm"))
@@ -320,9 +309,7 @@ func loadOutcome(s schema.Schema, res diag.Result) (bool, string) {
 	return !s.IsZero() && diagtest.Err(res) == nil, fmt.Sprintf("schema loaded: %v, issues: %v", !s.IsZero(), issueCodes(res))
 }
 
-// TestHostPath_ModuleRootDetailIsTheRootsIdentity holds an import-resolution
-// diagnostic's module root to the form every span source beside it takes: the
-// root's identity, not the bytes the host gives its directory.
+// Every span source beside the detail is an identity, not the bytes the host gives its directory.
 func TestHostPath_ModuleRootDetailIsTheRootsIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -368,9 +355,6 @@ func TestHostPath_ModuleRootDetailIsTheRootsIdentity(t *testing.T) {
 	}
 }
 
-// TestHostPath_MalformedMarkerDetailIsTheRootsIdentity holds
-// E_LOAD_MODULE_ROOT_MALFORMED's module root to the same form: the marker
-// directory's identity.
 func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -419,11 +403,8 @@ func issueCodes(res diag.Result) []string {
 	return codes
 }
 
-// TestHostPath_LoadsThroughALinkToADescriptor holds Load to the bytes the
-// kernel reads for the typed path: through a link to a descriptor, the host's
-// name for the descriptor's file may reach no file (darwin's realpath answers
-// /dev/fd/<the file's base name>) or another file, so the entry is read through
-// the path as typed, and named by it.
+// Through a link to a descriptor, the host's name for the descriptor's file may reach no file or another one.
+// So the entry is read through the path as typed, and named by it.
 func TestHostPath_LoadsThroughALinkToADescriptor(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -459,11 +440,7 @@ func TestHostPath_LoadsThroughALinkToADescriptor(t *testing.T) {
 	}
 }
 
-// TestHostPath_AModuleRootThroughADirectorysDescriptorLoads holds a module
-// root given as a descriptor of a directory to that directory: Linux names it
-// through procfs, so an entry under it and its relative imports lie under the
-// root. darwin's host names it inside the descriptor table only, where the
-// typed path stands and the entry lies outside it.
+// Linux names the directory through procfs, so an entry under it and its relative imports lie under the root.
 func TestHostPath_AModuleRootThroughADirectorysDescriptorLoads(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -483,9 +460,6 @@ func TestHostPath_AModuleRootThroughADirectorysDescriptorLoads(t *testing.T) {
 	}
 }
 
-// TestHostPath_ARefusedEntryIsNamedOnceAsTyped holds a refused entry's message to
-// the path the caller passed, once: a missing file, a name that is not valid
-// UTF-8, and a relative path, which is named relative, as typed.
 func TestHostPath_ARefusedEntryIsNamedOnceAsTyped(t *testing.T) {
 	dir := t.TempDir()
 	for _, p := range []string{filepath.Join(dir, "missing.yammm"), filepath.Join(dir, "x\xffq.yammm")} {
@@ -509,10 +483,8 @@ func TestHostPath_ARefusedEntryIsNamedOnceAsTyped(t *testing.T) {
 	}
 }
 
-// TestHostPath_AnEntryIsReadAtTheFileItsIdentityNames holds the read and the
-// identity of an entry spelled through a link and a ".." to one file: the ".."
-// is evaluated on the text for both, so the file beside the link is read, not
-// the one the kernel reaches by climbing out of the link's target.
+// The dot-dot element is evaluated on the text for both the read and the identity, so the file beside the
+// link is read. The kernel would climb out of the link's target.
 func TestHostPath_AnEntryIsReadAtTheFileItsIdentityNames(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

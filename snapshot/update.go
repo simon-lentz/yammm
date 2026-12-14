@@ -10,16 +10,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// UpdateMetadata returns data with its header's metadata replaced by newMeta and
-// its integrity hash recomputed, and every byte outside the header kept as it
-// was. It updates every document [Unmarshal] accepts under its default options
-// but decodes no instance. It checks the document's shape and, unless
-// [WithIntegrityCheck](false) is given, its integrity hash, so with the check
-// on the new hash seals no body the verified one did not. It takes
-// [WithIntegrityCheck] alone, and returns nil and a *[diag.ResultError] for a
-// document it refuses. The package doc's
-// Updating Metadata section states the header it writes, its refusals and its
-// cost.
+// UpdateMetadata returns data with its header's metadata replaced by newMeta and its integrity hash
+// recomputed, and keeps every byte outside the header. It updates every document [Unmarshal] accepts under
+// its default options. It takes [WithIntegrityCheck] alone, and refuses a hash that does not verify and
+// metadata that is not valid UTF-8. It returns nil and a *[diag.ResultError] for a document it refuses, and
+// panics if ctx is nil.
 func UpdateMetadata(
 	ctx context.Context,
 	data []byte,
@@ -47,9 +42,7 @@ func UpdateMetadata(
 		return nil, failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("snapshot.UpdateMetadata: header parse failed: %v", err)).Build())
 	}
-	// decodeHeader reports a rejected version, feature or hash algorithm on the
-	// collector and returns nil, so the error alone would accept unreadable
-	// documents.
+	// decodeHeader reports a refused version, feature or hash algorithm on the collector and returns nil.
 	if sd.collector.HasErrors() {
 		return nil, sd.collector.Err()
 	}
@@ -57,7 +50,7 @@ func UpdateMetadata(
 		return nil, sd.collector.Err()
 	}
 
-	// Judged once the document is: a fault of the document is reported first.
+	// Judged once the document is, so a fault of the document is reported first.
 	if err := invalidMetadata(newMeta); err != nil {
 		return nil, failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("snapshot.UpdateMetadata: %v", err)).Build())
@@ -70,11 +63,9 @@ func UpdateMetadata(
 	hdr := marshalHeaderWire{
 		SchemaName: sd.header.SchemaName,
 		SchemaHash: sd.header.SchemaHash,
-		// Non-nil: decodeHeader refuses a nil features field.
-		Features: sd.header.Features,
-		Metadata: meta,
-		// Verbatim, nil included: fabricating a claim on a document that
-		// states none would attest to a body nothing here read.
+		Features:   sd.header.Features,
+		Metadata:   meta,
+		// Kept nil when the input states no claim: nothing here read the body.
 		Attestation: sd.header.Attestation,
 	}
 	if string(sd.header.CreatedAt) != "null" {
@@ -94,12 +85,8 @@ func UpdateMetadata(
 	return out, nil
 }
 
-// headerIndent returns the indent [Marshal] wrote data with: the whitespace
-// between the line feed that directly follows the document's opening brace
-// and the header's name, or "" when no line feed follows the brace. An indent
-// may hold a line feed itself, so the first one after the brace ends the
-// prefix, never the last. data has passed [checkDocument], so only whitespace
-// stands before the brace and between it and the name.
+// headerIndent returns the indent [Marshal] wrote data with, or "" when no line feed follows the opening
+// brace. An indent can hold a line feed, so the first one after the brace ends the prefix.
 func headerIndent(data []byte) string {
 	brace := bytes.IndexByte(data, '{')
 	name := brace + 1 + bytes.IndexByte(data[brace+1:], '"')

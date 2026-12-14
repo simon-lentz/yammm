@@ -20,39 +20,30 @@ import (
 
 // CommandRules is what [AssertInvocationsExist] checks invocations against.
 type CommandRules struct {
-	// Program is the word an invocation starts with, such as yammm.
 	Program string
-	// Commands holds every command the program accepts. The program itself
-	// is the command whose Path is "".
+	// Commands holds every command. The program itself is the command whose Path is "".
 	Commands []Command
 }
 
-// Command is one command of a program and the flags it accepts.
 type Command struct {
-	// Path is the command's words after the program, joined by single
-	// spaces, such as "snapshot save". The program itself is "".
+	// Path is the command's words after the program, joined by single spaces.
 	Path string
 	// Flags holds every flag the command accepts, inherited ones included.
 	Flags []Flag
 }
 
-// Flag is one flag a command accepts.
 type Flag struct {
-	// Name is the long name without its dashes, such as format.
 	Name string
-	// Shorthand is the one-byte name without its dash, or "", as pflag
-	// allows.
+	// Shorthand is the one-byte name without its dash, or "".
 	Shorthand string
-	// NoValue reports that the flag takes no separate value, as a boolean
-	// flag does: the word after it is never its value.
+	// NoValue reports that the word after the flag is never its value, as for a boolean flag.
 	NoValue bool
 }
 
-// AssertInvocationsExist reports every invocation of rules.Program in the
-// tracked Markdown under root that names a command the program lacks, or a
-// flag the command it names does not define, and returns how many invocations
-// it read. The package
-// documentation states what an invocation is and how it is read.
+// AssertInvocationsExist reports every invocation of rules.Program in the tracked Markdown under root that
+// names a command the program lacks, or a flag the command does not define, and returns how many it read. The
+// package documentation states how an invocation is read. A table entry that no invocation could spell, such
+// as a flag name holding "=", is refused before any file is read.
 func AssertInvocationsExist(t TB, root string, rules CommandRules) (checked int) {
 	t.Helper()
 	tree, problems := newCommandTree(rules)
@@ -91,8 +82,7 @@ func AssertInvocationsExist(t TB, root string, rules CommandRules) (checked int)
 	return checked
 }
 
-// commandTree is a program's commands indexed for resolution: each path's
-// flags by the spelling an invocation writes, "--name" or "-s".
+// commandTree indexes each path's flags by the spelling an invocation writes, "--name" or "-s".
 type commandTree struct {
 	program string
 	flags   map[string]map[string]Flag
@@ -100,9 +90,8 @@ type commandTree struct {
 	groups map[string]bool
 }
 
-// newCommandTree indexes rules and returns each entry that cannot describe a
-// program: a gap resolves an invocation against the wrong command, and an
-// entry the gate cannot read back from an invocation never matches one.
+// newCommandTree indexes rules and returns each entry that cannot describe a program. A gap would resolve an
+// invocation against the wrong command, and an unreadable entry never matches one.
 func newCommandTree(rules CommandRules) (commandTree, []string) {
 	tree := commandTree{
 		program: rules.Program,
@@ -175,24 +164,19 @@ func newCommandTree(rules CommandRules) (commandTree, []string) {
 	return tree, problems
 }
 
-// readsAsWord reports whether [commandTree.check] reads tok, written alone, as
-// the word tok: one field that ends no command and is not the end-of-options
-// marker --.
+// readsAsWord reports whether [commandTree.check] reads tok, written alone, as one word of the command.
 func readsAsWord(tok string) bool {
 	return slices.Equal(strings.Fields(tok), []string{tok}) && !strings.HasSuffix(tok, ";") && !endsCommand(tok) && tok != "--"
 }
 
-// readsAsCommand reports whether an invocation can name a command word w.
 func readsAsCommand(w string) bool { return readsAsWord(w) && !isFlagWord(w) }
 
-// readsAsFlag reports whether an invocation can spell a flag sp, "--name" or
-// "-s": the gate reads it back as that one flag.
+// readsAsFlag reports whether the gate reads sp, "--name" or "-s", back as that one flag.
 func readsAsFlag(sp string) bool {
 	return readsAsWord(sp) && !strings.Contains(sp, "=") && slices.Equal(flagAlternatives(sp), []string{sp})
 }
 
-// check returns what is wrong with one invocation, read by the rules the
-// package documentation's Invocations section states.
+// check returns what is wrong with one invocation.
 func (tree commandTree) check(text string) []string {
 	var problems []string
 	args := invocationArgs(text)
@@ -223,9 +207,8 @@ func (tree commandTree) check(text string) []string {
 	return problems
 }
 
-// invocationArgs returns the words after the program, up to the shell text
-// that ends the command; a word ending in ";" is kept without it and is the
-// last.
+// invocationArgs returns the words after the program, up to the shell text that ends the command. A word
+// ending in ";" is kept without it and is the last.
 func invocationArgs(text string) []string {
 	var args []string
 	for _, tok := range strings.Fields(text)[1:] {
@@ -241,8 +224,8 @@ func invocationArgs(text string) []string {
 	return args
 }
 
-// lookup returns the command args reach as cobra's Find reaches one, and the
-// first word that named no subcommand of it, or "".
+// lookup returns the command args reach, as cobra's Find does, and the first word that named no subcommand of
+// it, or "".
 func (tree commandTree) lookup(args []string) (path, stopped string) {
 	for {
 		words := tree.stripFlags(args, path)
@@ -258,8 +241,8 @@ func (tree commandTree) lookup(args []string) (path, stopped string) {
 	}
 }
 
-// stripFlags returns the words of args that cobra's stripFlags keeps as
-// command words at path, a synopsis word read as the flag it names.
+// stripFlags returns the words of args that cobra's stripFlags keeps as command words at path. It reads a
+// synopsis word as the flag it names, where cobra would read "[--output" as a word.
 func (tree commandTree) stripFlags(args []string, path string) []string {
 	var words []string
 	for i := 0; i < len(args); i++ {
@@ -277,8 +260,8 @@ func (tree commandTree) stripFlags(args []string, path string) []string {
 	return words
 }
 
-// argsMinusFirst returns args without the first command word x, as cobra's
-// argsMinusFirstX does before it looks x's subcommands up.
+// argsMinusFirst returns args without the command word x, as cobra's argsMinusFirstX does before it looks x's
+// subcommands up.
 func (tree commandTree) argsMinusFirst(args []string, x, path string) []string {
 	for i := 0; i < len(args); i++ {
 		switch tok := args[i]; {
@@ -295,9 +278,8 @@ func (tree commandTree) argsMinusFirst(args []string, x, path string) []string {
 	return args
 }
 
-// endsCommand reports whether tok is shell text that ends the command: a
-// comment, a pipe, a list operator or a redirection. "<" alone is a
-// redirection; "<schema>" is a placeholder.
+// endsCommand reports whether tok is shell text that ends the command. "<" alone is a redirection, and
+// "<schema>" is a placeholder.
 func endsCommand(tok string) bool {
 	switch tok {
 	case "|", "||", "&&", "&", "<":
@@ -310,13 +292,10 @@ func endsCommand(tok string) bool {
 	return len(digits) < len(tok) && strings.HasPrefix(digits, ">")
 }
 
-// isFlagWord reports whether tok is a flag once a synopsis's brackets are
-// removed, as in [--output <path>] and [-w|--check].
+// isFlagWord reports whether tok is a flag once a synopsis's brackets are removed.
 func isFlagWord(tok string) bool { return len(flagAlternatives(tok)) > 0 }
 
-// flagAlternatives returns the flags tok writes: one, or each alternative of a
-// synopsis such as [-w|--check]. An alternative that is not flag-shaped, such
-// as a value, is left out.
+// flagAlternatives returns the flags tok writes: one, or each alternative of a synopsis such as [-w|--check].
 func flagAlternatives(tok string) []string {
 	tok = strings.TrimLeft(tok, "[(")
 	tok = strings.TrimRight(tok, "]),.")
@@ -329,9 +308,8 @@ func flagAlternatives(tok string) []string {
 	return out
 }
 
-// takesNextWord reports whether a flag word consumes the word after it during
-// the lookup, by the rule of cobra's stripFlags: a flag the lookup does not
-// know takes one, and a synopsis word with alternatives takes none.
+// takesNextWord reports whether a flag word consumes the next word during the lookup, as in cobra's
+// stripFlags. A flag the lookup does not know takes one, and a synopsis word with alternatives takes none.
 func (tree commandTree) takesNextWord(path, tok string) bool {
 	alts := flagAlternatives(tok)
 	if len(alts) != 1 {
@@ -348,9 +326,8 @@ func (tree commandTree) takesNextWord(path, tok string) bool {
 	return !ok || !f.NoValue
 }
 
-// readFlag returns the flags one flag word names on path, each spelled
-// "--name" or "-s", read as pflag parses the word, and whether the flag takes
-// the next word as its value. The package documentation states pflag's rule.
+// readFlag returns the flags word names on path, each spelled "--name" or "-s", as pflag parses it, and
+// whether the flag takes the next word as its value. In -w= the "=" is a shorthand, since nothing follows it.
 func (tree commandTree) readFlag(path, word string) (names []string, takesNext bool) {
 	if strings.HasPrefix(word, "--") {
 		name, _, hasValue := strings.Cut(word, "=")
@@ -375,8 +352,7 @@ func (tree commandTree) readFlag(path, word string) (names []string, takesNext b
 	return names, false
 }
 
-// elsewhere names the commands that do define flag, so a report on a flag
-// written on the wrong command says where it belongs.
+// elsewhere names the commands that do define flag, for a report on a flag written on the wrong command.
 func (tree commandTree) elsewhere(flag string) string {
 	var owners []string
 	for p, fs := range tree.flags {
@@ -403,14 +379,12 @@ func joinPath(path, word string) string {
 	return path + " " + word
 }
 
-// invocation is one invocation and the 1-based line it starts on.
 type invocation struct {
 	line int
 	text string
 }
 
-// invocations returns every invocation of program in a Markdown document,
-// read by the rules the package documentation's Invocations section states.
+// invocations returns every invocation of program in a Markdown document.
 func invocations(doc []byte, program string) ([]invocation, error) {
 	// CommonMark reads CRLF and a lone CR as line endings; goldmark reads LF.
 	doc = bytes.ReplaceAll(bytes.ReplaceAll(doc, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n"))
@@ -445,10 +419,8 @@ func invocations(doc []byte, program string) ([]invocation, error) {
 	return out, nil
 }
 
-// fencedInvocations returns the invocations among a fenced code block's
-// lines. A line ending in a backslash is joined to the next without it; a
-// backslash ending the block's last line is dropped. An invocation's line is
-// where its text starts.
+// fencedInvocations returns the invocations of a fenced code block, each at the line where its text starts. A
+// line that ends in a backslash is joined to the next.
 func fencedInvocations(doc []byte, lines *text.Segments, program string) []invocation {
 	var out []invocation
 	var parts []string
@@ -481,8 +453,6 @@ func fencedInvocations(doc []byte, lines *text.Segments, program string) []invoc
 	return out
 }
 
-// cutPrompt removes a "$" shell prompt that opens a trimmed line: a "$" alone
-// or followed by white space.
 func cutPrompt(line string) string {
 	rest, ok := strings.CutPrefix(line, "$")
 	if r, _ := utf8.DecodeRuneInString(rest); !ok || (rest != "" && !unicode.IsSpace(r)) {
@@ -491,11 +461,9 @@ func cutPrompt(line string) string {
 	return strings.TrimSpace(rest)
 }
 
-// lineOf returns the 1-based line of the byte at offset in doc.
 func lineOf(doc []byte, offset int) int { return 1 + bytes.Count(doc[:offset], []byte("\n")) }
 
-// invokes reports whether text is program followed by white space, or, when
-// bare is set, program alone.
+// invokes reports whether text is program followed by white space, or program alone when bare is set.
 func invokes(text, program string, bare bool) bool {
 	rest, ok := strings.CutPrefix(text, program)
 	if !ok {

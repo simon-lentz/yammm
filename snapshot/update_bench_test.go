@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// benchInputs caches the generated ~15 MB Marshal output plus the
-// loaded schema so every benchmark invocation measures the primitive
-// under test rather than the setup cost.
+// benchInputs holds the setup once, so each benchmark measures the operation alone.
 type benchInputs struct {
 	schema  schema.Schema
 	data    []byte
@@ -26,10 +24,6 @@ var (
 	benchInputsVal  benchInputs
 )
 
-// loadBenchInputs materializes a realistic snapshot of about 14.7 MB once
-// and caches it. The instance count sets the size on the in-tree test
-// schema shape; the benchmarks measure the update primitive, not the
-// marshal setup.
 func loadBenchInputs(tb testing.TB) benchInputs {
 	tb.Helper()
 	benchInputsOnce.Do(func() {
@@ -79,7 +73,6 @@ type Person {
 	return benchInputsVal
 }
 
-// BenchmarkUpdateMetadata measures the metadata-rewrite fast path.
 func BenchmarkUpdateMetadata(b *testing.B) {
 	in := loadBenchInputs(b)
 	b.ReportAllocs()
@@ -96,10 +89,6 @@ func BenchmarkUpdateMetadata(b *testing.B) {
 	}
 }
 
-// BenchmarkLoadMarshalRoundTrip measures the slow-path equivalent:
-// Load the snapshot then Marshal it back with the new metadata. This is
-// the pre-v0.3.0 cost profile for SetSnapshotFlag / ForceComplete /
-// RecordVerifyMissing.
 func BenchmarkLoadMarshalRoundTrip(b *testing.B) {
 	in := loadBenchInputs(b)
 	ctx := context.Background()

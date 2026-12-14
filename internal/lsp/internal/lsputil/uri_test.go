@@ -108,7 +108,7 @@ func TestPathToURI(t *testing.T) {
 	}
 }
 
-// RFC 8089 read on each host's rules, so every host's test judges both.
+// Each host's rules are judged on every host.
 func TestURIToPath_ReadsAFileURIByRFC8089(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -180,7 +180,6 @@ func TestURIToPath_ReadsAFileURIByRFC8089(t *testing.T) {
 	}
 }
 
-// A UNC path is written with its server as the authority, never file:////server/....
 func TestPathToURI_WritesAFileURIByRFC8089(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ goos, path, want string }{
@@ -202,8 +201,7 @@ func TestPathToURI_WritesAFileURIByRFC8089(t *testing.T) {
 	}
 }
 
-// On Windows a raw backslash is refused as what it is: no URI holds one, and it
-// encodes nothing.
+// The refusal says what a raw backslash is, since it encodes nothing.
 func TestURIToPath_NamesARawBackslashOnWindows(t *testing.T) {
 	t.Parallel()
 	_, err := uriToPath(`file:///C:/p/a\b.yammm`, "windows")

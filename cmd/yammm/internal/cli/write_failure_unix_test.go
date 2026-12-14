@@ -13,10 +13,8 @@ import (
 
 const failedWriteDirEnv = "YAMMM_CLI_FAILED_WRITE_DIR"
 
-// TestWriteFile_AFailedWriteLeavesNoStagingFile holds a write that fails after
-// staging, here past the process's file size limit, to an empty directory: the
-// staging file is removed. The limit is set in a child process, so this test's
-// own output is never cut by it.
+// The write fails past the file size limit, which a child process sets so this test's own output is never cut
+// by it.
 func TestWriteFile_AFailedWriteLeavesNoStagingFile(t *testing.T) {
 	if dir, ok := os.LookupEnv(failedWriteDirEnv); ok {
 		signal.Ignore(syscall.SIGXFSZ)

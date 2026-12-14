@@ -7,8 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_ARelationNamedSelfLoads pins that self binds no relation: a relation
-// is read by its UPPER_SNAKE name, so SELF is a member and self the instance.
+// A relation is read by its UPPER_SNAKE name, so SELF is a member and self the instance.
 func TestLoad_ARelationNamedSelfLoads(t *testing.T) {
 	t.Parallel()
 
@@ -42,10 +41,7 @@ type Row {
 	}
 }
 
-// TestSelfVariable_LivesInOnePlace pins that the name the checker, the
-// completer and the evaluator all bind is one constant. It stood as a private
-// const in schema and a string literal at two evaluator sites, so the layers
-// agreed by coincidence.
+// The checker, the completer and the evaluator all bind this one constant.
 func TestSelfVariable_LivesInOnePlace(t *testing.T) {
 	t.Parallel()
 	if expr.SelfVariable != "self" {

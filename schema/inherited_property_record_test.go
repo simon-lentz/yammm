@@ -4,9 +4,7 @@ import (
 	"testing"
 )
 
-// TestInheritance_ARedeclarationStandsInPlaceOfWhatItRedeclares pins the
-// record a subtype holds for a property its supertype re-declares equal to an
-// ancestor's: the supertype's, with its documentation, scope and datatype.
+// The subtype holds its supertype's record, with its documentation, scope and datatype.
 func TestInheritance_ARedeclarationStandsInPlaceOfWhatItRedeclares(t *testing.T) {
 	t.Parallel()
 	s := mustLoad(t, `schema "s"

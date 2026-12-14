@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A bracket after Timestamp is no production, at a property, an alias, a List
-// element and an edge property alike, as it is none after Date.
+// Timestamp takes no bracket, as Date takes none.
 func TestParse_TimestampTakesNoFormat(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -50,7 +49,6 @@ func TestParse_TimestampTakesNoFormat(t *testing.T) {
 	}
 }
 
-// A bare Timestamp carries its kind and nothing else.
 func TestParse_TimestampIsBare(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tt Timestamp required\n}\n"

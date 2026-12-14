@@ -13,11 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// multiplicity renders the DSL multiplicity vocabulary for a relation's
-// forward direction: required-single "one", required-many "one:many",
-// optional-many "many", optional-single "_" (also the omitted-multiplicity
-// default). The accepted long spellings ("_:one", "one:one") normalize to
-// the same four canonical short forms.
+// multiplicity renders the DSL's canonical short multiplicity of a relation's forward direction.
 func multiplicity(optional, many bool) string {
 	switch {
 	case optional && many:
@@ -31,13 +27,9 @@ func multiplicity(optional, many bool) string {
 	}
 }
 
-// slug derives a heading's anchor as GitHub does: the text lowercased, every
-// character outside \p{Word}, the hyphen and the space removed, and each space
-// made a hyphen. \p{Word} here is letters and every other alphabetic
-// character, marks, decimal digits, connector punctuation and the two join
-// controls U+200C and U+200D, read from the Go release's Unicode tables;
-// GitHub keeps both join controls. Lowercasing maps U+0130 to "i" and a
-// combining dot, as GitHub's full case mapping does.
+// slug derives a heading's anchor as GitHub does: lowercased, every character outside \p{Word}, the hyphen
+// and the space removed, and each space made a hyphen. Lowercasing maps U+0130 to "i" and a combining dot, as
+// GitHub's full case mapping does.
 func slug(heading string) string {
 	var b strings.Builder
 	b.Grow(len(heading))
@@ -52,18 +44,13 @@ func slug(heading string) string {
 	return b.String()
 }
 
-// isWordRune reports whether r is a character GitHub keeps in an anchor.
+// isWordRune reports whether r is in GitHub's \p{Word}, the two join controls included.
 func isWordRune(r rune) bool {
 	return r == '\u200c' || r == '\u200d' || unicode.In(r, unicode.L, unicode.M, unicode.Nd, unicode.Nl, unicode.Pc, unicode.Other_Alphabetic)
 }
 
-// descriptionCell writes a doc comment as a table cell, which GitHub reads as
-// inline Markdown on one line. No line of a schema's documentation ends in a
-// space or a tab: the comment is read as the cell reads it
-// (foldLines), and a pipe after an even backslash run gains one backslash, so
-// the row keeps its cells. The table then drops one backslash before a pipe,
-// in a code span too, so foldLines writes a code span that holds a pipe as a
-// <code> element.
+// descriptionCell writes a doc comment as a table cell, which GitHub reads as inline Markdown on one line. A
+// pipe after an even backslash run gains one backslash, so the row keeps its cells.
 func descriptionCell(s string) string {
 	if strings.ContainsAny(s, "\n<`") {
 		s = foldLines(s)
@@ -90,51 +77,36 @@ func descriptionCell(s string) string {
 	return b.String()
 }
 
-// foldLines writes a doc comment as one cell line, reading the text as the
-// cell is read: as inline Markdown, never as a document of blocks. The "<" of
-// raw HTML is escaped, and the text after it is read on as Markdown. A line
-// break inside a code span, an autolink or an inline link's tail
-// (writeLinkTail) folds to a space, with the white space that starts the next
-// line dropped. Any other folds to <br> with the white space around it dropped,
-// save a space lineBreak keeps. A code span that holds a pipe is written as a
-// <code> element (writeCodeTag). A www link or URL is written as it is
-// (extendedAutolinkLength). The "(" after a link text whose tail does not form
-// is escaped (closeBracket). An unescaped backslash that ends a line before a
-// line of text is the hard break it writes and goes; one that ends a line
-// before a blank line is doubled before the <br>, so it stays a backslash. The
-// "<" of a declaration with no end is escaped, so no <br> ends it.
+// foldLines writes a doc comment as one cell line of inline Markdown, which reads as the comment does. The
+// package doc's Doc Comments section states the rules.
 func foldLines(s string) string {
-	// A line break adds at most five bytes, a "<" and a failed tail's "(" one
-	// each, and a code span's <code> element its tags and its entities.
+	// A line break adds at most five bytes, a "<" and a failed tail's "(" one each, and a code span's <code>
+	// element its tags and its entities.
 	grow := 5*strings.Count(s, "\n") + strings.Count(s, "<") + strings.Count(s, "](")
 	if strings.Contains(s, "|") {
 		grow += 7*strings.Count(s, "`") + codeTagGrowth(s)
 	}
 	f := lineFolder{inlineScanner: inlineScanner{src: s}, out: make([]byte, 0, len(s)+grow)}
 	f.fold()
-	// The table trims only ASCII white space from a cell, so a no-break space at
-	// either end is the author's text.
+	// The table trims only ASCII white space from a cell, so a no-break space at either end is the author's
+	// text.
 	return string(bytes.Trim(f.out, " \t"))
 }
 
-// lineFolder is foldLines' state over one doc comment.
 type lineFolder struct {
 	inlineScanner
 	out []byte
 	// span holds the code span writeCodeTag writes, reused from span to span.
 	span []byte
-	// brackets holds the link and image openers, "[" and "![", open at this
-	// point, innermost last, true for an image. linkFormed is set when a link
-	// formed after the last "[" was opened: cmark-gfm then reads no "[" before
-	// it as a link's start.
+	// brackets holds the open "[" and "![", innermost last, true for an image. linkFormed is set when a link
+	// formed after the last "[": cmark-gfm then reads no "[" before it as a link's start.
 	brackets   []bool
 	linkFormed bool
-	// autolinkEnd is the length of out after the last extended autolink: a
-	// backslash that ends one is the link's, never an escape or a hard break.
+	// autolinkEnd is the length of out after the last extended autolink: a backslash that ends one is the
+	// link's, never an escape or a hard break.
 	autolinkEnd int
 	parens      parenRun
-	// The title and end of the tail read after the destination that ends at
-	// lastDestTo.
+	// The title and end of the tail read after the destination that ends at lastDestTo.
 	lastDestTo, lastTitleFrom, lastTitleTo, lastEnd int
 }
 
@@ -166,8 +138,7 @@ func (f *lineFolder) fold() {
 				f.writeSpan(s[i:end])
 				i = end
 			case end >= 0, declarationNameLength(s[i+1:]) > 0:
-				// Raw HTML shows as its text. The ">" of a <br> written after a
-				// declaration with no end would end it.
+				// The ">" of a <br> written after a declaration with no end would end it.
 				text, n := escapeHTMLStart(f.out, s[i+1:i+2])
 				f.out = append(f.out, text...)
 				i += n
@@ -204,8 +175,8 @@ func (f *lineFolder) fold() {
 	}
 }
 
-// openBracket opens the link or image opener whose "[" is src[i]. The stack
-// is made once, to hold every "[" from the first.
+// openBracket opens the link or image opener whose "[" is src[i]. The stack is made once, to hold every "["
+// from the first.
 func (f *lineFolder) openBracket(i int, image bool) {
 	if f.brackets == nil {
 		f.brackets = make([]bool, 0, strings.Count(f.src[i:], "["))
@@ -213,10 +184,8 @@ func (f *lineFolder) openBracket(i int, image bool) {
 	f.brackets = append(f.brackets, image)
 }
 
-// closeBracket reads the "]" at src[i] that closes the innermost opener, and
-// returns where the text after it starts. A link or an image ends with the
-// inline tail after the "]" when cmark-gfm reads one there; when it reads
-// none, the "(" is written escaped.
+// closeBracket reads the "]" at src[i] that closes the innermost opener, and returns where the text after it
+// starts. When cmark-gfm reads no inline tail there, it writes the "(" escaped.
 func (f *lineFolder) closeBracket(i int) int {
 	image := f.brackets[len(f.brackets)-1]
 	f.brackets = f.brackets[:len(f.brackets)-1]
@@ -227,8 +196,8 @@ func (f *lineFolder) closeBracket(i int) int {
 	}
 	t, ok := f.linkTailAt(i)
 	if !ok {
-		// The fold can join what cmark-gfm reads apart, so the cell would
-		// read a tail here that the doc comment does not hold.
+		// The fold can join what cmark-gfm reads apart, so the cell would read a tail here that the doc
+		// comment does not hold.
 		f.out = append(f.out, '\\', '(')
 		return i + 1
 	}
@@ -239,12 +208,8 @@ func (f *lineFolder) closeBracket(i int) int {
 	return t.end
 }
 
-// writeCodeTag writes the content of a code span as a <code> element. The
-// table drops the backslash before a pipe in a code span, and an element's
-// content is written by appendCodeTagText, which keeps every character. A line
-// end in the span is a space, and one space that starts and one that ends the
-// content go, as CommonMark reads a code span: the content holds a pipe, so it
-// is never all spaces.
+// writeCodeTag writes the content of a code span as a <code> element, as CommonMark reads it: a line end is a
+// space, and one space at each end goes. The content holds a pipe, so it is never all spaces.
 func (f *lineFolder) writeCodeTag(content string) {
 	start := len(f.out)
 	f.writeSpan(content)
@@ -259,7 +224,6 @@ func (f *lineFolder) writeCodeTag(content string) {
 	f.out = append(f.out, "</code>"...)
 }
 
-// writeSpan writes a code span or an autolink on one line.
 func (f *lineFolder) writeSpan(span string) {
 	for {
 		line, rest, more := strings.Cut(span, "\n")
@@ -272,11 +236,9 @@ func (f *lineFolder) writeSpan(span string) {
 	}
 }
 
-// lineBreak folds the line break at src[i] that no code span and no autolink
-// holds, and returns where the next line's text starts. A <br> is punctuation
-// where the line break was white space, so a space beside it keeps an
-// emphasis delimiter's flanking and a www link's start as the doc comment
-// reads them.
+// lineBreak folds the line break at src[i] and returns where the next line's text starts. A <br> is
+// punctuation where the break was white space, so a space beside it keeps an emphasis delimiter's flanking
+// and a www link's start.
 func (f *lineFolder) lineBreak(i int) int {
 	next := i + 1
 	for next < len(f.src) && (f.src[next] == ' ' || f.src[next] == '\t') {
@@ -299,8 +261,8 @@ func (f *lineFolder) lineBreak(i int) int {
 	return next
 }
 
-// spaceAfterDelimiter writes a space when the text written so far ends in an
-// emphasis delimiter no backslash escapes.
+// spaceAfterDelimiter writes a space when the text written so far ends in an emphasis delimiter no backslash
+// escapes.
 func (f *lineFolder) spaceAfterDelimiter() {
 	if n := len(f.out); n > 0 && isEmphasisDelimiter(f.out[n-1]) && !endsInOddBackslashRun(f.out[:n-1]) {
 		f.out = append(f.out, ' ')
@@ -309,15 +271,13 @@ func (f *lineFolder) spaceAfterDelimiter() {
 
 func isEmphasisDelimiter(c byte) bool { return c == '*' || c == '_' || c == '~' }
 
-// endsInOddBackslashRun reports whether b ends in a backslash that no
-// backslash before it escapes.
+// endsInOddBackslashRun reports whether b ends in a backslash that no backslash before it escapes.
 func endsInOddBackslashRun(b []byte) bool {
 	return (len(b)-len(bytes.TrimRight(b, `\`)))%2 == 1
 }
 
-// lfLineEndings makes every CR LF and every lone CR of s an LF. CommonMark
-// ends a line at each, and the parser the self-check reads with ends one at
-// LF alone. Text with no CR is returned as it is, with no allocation.
+// lfLineEndings makes every CR LF and every lone CR of s an LF. CommonMark ends a line at each, and the
+// self-check's parser at LF alone.
 func lfLineEndings(s string) string {
 	if !strings.Contains(s, "\r") {
 		return s
@@ -327,15 +287,8 @@ func lfLineEndings(s string) string {
 
 var lineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-// codeCell renders s as code inside a Markdown table cell, byte for byte.
-// A code span processes no backslash escape, so its content is written as is
-// with one exception: the table layer splits on every pipe a backslash does
-// not precede and then drops that backslash, so each pipe is written \|.
-// Three inputs a code span cannot carry exactly — a backtick, a backslash
-// before a pipe, a line break — take a <code> element instead, whose content
-// Markdown does parse, so codeTagText neutralizes every character that
-// parse or the table layer reads. Empty input yields an empty cell, since a
-// code span with no content is not valid Markdown.
+// codeCell renders s as code inside a table cell, byte for byte. A code span cannot carry a backtick, a
+// backslash before a pipe or a line break exactly, so text holding one takes a <code> element.
 func codeCell(s string) string {
 	if s == "" {
 		return ""
@@ -346,17 +299,15 @@ func codeCell(s string) string {
 	return "<code>" + codeTagText(s) + "</code>"
 }
 
-// codeTagText makes text literal inside a raw HTML <code> element in a table
-// cell: HTML metacharacters and inline syntax become entities, a pipe the
-// table layer's \|, a line break <br>, and a linkBreak stops each autolink.
+// codeTagText makes text literal inside a raw HTML <code> element in a table cell, whose content Markdown
+// parses.
 func codeTagText(s string) string {
 	s = lfLineEndings(s)
 	return string(appendCodeTagText(make([]byte, 0, len(s)+codeTagGrowth(s)), s))
 }
 
-// appendCodeTagText appends s to dst as codeTagText writes it. Every character
-// it rewrites is ASCII, so it reads s byte by byte and copies every other
-// byte as it is.
+// appendCodeTagText appends s to dst as codeTagText writes it. Every character it rewrites is ASCII, so it
+// reads s byte by byte.
 func appendCodeTagText[T ~string | ~[]byte](dst []byte, s T) []byte {
 	for i := range len(s) {
 		c := s[i]
@@ -400,14 +351,12 @@ var codeTagEntities = [256]string{
 	'\n': "<br>",
 }
 
-// linkBreak is an empty HTML comment. Inside a word it ends the text GitHub's
-// autolink extension scans, and a browser shows nothing for it.
+// linkBreak is an empty HTML comment. Inside a word it ends the text GitHub's autolink extension scans, and a
+// browser shows nothing for it.
 const linkBreak = "<!---->"
 
-// breaksLinkAt reports whether a linkBreak goes before c, the byte after
-// before, where GitHub would read an autolink: a colon ends a URL scheme, an
-// at sign joins an email address, and a dot after "www", in any case, starts a
-// www link.
+// breaksLinkAt reports whether a linkBreak goes before c, the byte after before, where GitHub would read an
+// autolink: a colon, an at sign, or a dot after "www" in any case.
 func breaksLinkAt[T ~string | ~[]byte](before T, c byte) bool {
 	switch c {
 	case ':', '@':
@@ -419,17 +368,12 @@ func breaksLinkAt[T ~string | ~[]byte](before T, c byte) bool {
 	return false
 }
 
-// dollarSpan writes a dollar outside code. GitHub reads a pair of dollars as
-// math there, and a backslash does not stop it; its documentation gives a span
-// round the dollar as the escape.
+// dollarSpan writes a dollar outside code, where GitHub reads a pair as math and a backslash does not stop
+// it. GitHub's documentation gives this span as the escape.
 const dollarSpan = "<span>$</span>"
 
-// escapeInline backslash-escapes the ASCII punctuation Markdown reads as
-// inline syntax, a table cell's pipe included, writes a linkBreak where GitHub
-// would read an autolink and a dollarSpan for each dollar, so text such as a
-// schema name renders literally in a heading, a link or a table cell. An
-// underscore between two letters or digits opens no emphasis in GFM and is
-// left as is.
+// escapeInline makes text such as a schema name render literally in a heading, a link or a table cell. An
+// underscore between two letters or digits opens no emphasis in GFM and stays.
 func escapeInline(s string) string {
 	var b strings.Builder
 	for i, r := range s {
@@ -456,17 +400,9 @@ func escapeInline(s string) string {
 
 func isAlnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// mermaidID sanitizes a display name into a Mermaid class identifier: every
-// character outside ASCII letters, digits and underscores (notably the dots in
-// qualified type names) becomes an underscore. Mermaid's class-diagram lexer
-// reads an id as \w+, which is ASCII, and its table of other letters is partial,
-// so a non-ASCII letter or digit can fail to lex. Every "direction" becomes
-// "direc_tion": Mermaid reads a line ending in "direction", white space and a
-// direction keyword starting the next line as one direction statement, so an
-// id ending in "direction" would swallow the lines around it. uniqueMermaidID
-// makes the result unique. When the id differs from the display name, the
-// diagram emits the display-label form `class id["display"]` so the rendered
-// name keeps its original spelling.
+// mermaidID sanitizes a display name into a Mermaid class id, which Mermaid lexes as \w+ and so as ASCII.
+// "direction" becomes "direc_tion", since Mermaid reads a line ending in it and a direction keyword on the
+// next as one statement.
 func mermaidID(name string) string {
 	id := strings.Map(func(r rune) rune {
 		if r == '_' || isASCIIAlnum(r) {
@@ -481,10 +417,8 @@ func isASCIIAlnum(r rune) bool {
 	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
 }
 
-// mermaidLabel writes a class label with every character an entity code but
-// an ASCII letter or digit, a dot, and an underscore between two ASCII letters
-// or digits. Mermaid decodes each code when it renders, and Mermaid 11 reads a
-// label as Markdown, so no other character reaches a label as itself.
+// mermaidLabel writes a class label with every character an entity code but an ASCII letter or digit, a dot,
+// and an underscore between two of them. Mermaid 11 reads a label as Markdown.
 func mermaidLabel(s string) string {
 	rs := []rune(s)
 	var b strings.Builder
@@ -502,12 +436,8 @@ func mermaidLabel(s string) string {
 	return b.String()
 }
 
-// mermaidChars writes each character Mermaid reads as syntax in an edge label
-// or a member line as an entity code, which Mermaid decodes when it renders:
-// the quote, the colon and semicolon that end an edge label, the percent sign
-// that starts a comment or a directive, the number sign that starts an entity
-// code, and the characters a rendered label reads as HTML. Both hold schema
-// identifiers and the generator's own words, which carry no other syntax.
+// mermaidChars writes each character Mermaid reads as syntax in an edge label or a member line as an entity
+// code, which Mermaid decodes when it renders.
 func mermaidChars(s string) string {
 	return mermaidTextEscaper.Replace(s)
 }
@@ -523,18 +453,14 @@ var mermaidTextEscaper = strings.NewReplacer(
 	"&", "#38;",
 )
 
-// bulletMarker starts a list item whose content sits at column 4, a tab stop,
-// so a doc comment written there reads as at column 0, where closeAuthorText
-// judges it, and a tab in it never lands partly inside the indent.
+// bulletMarker starts a list item whose content sits at column 4, a tab stop, so a doc comment there reads as
+// at column 0, where closeAuthorText judges it.
 const bulletMarker = "-   "
 
-// bulletIndent is the continuation indent of a bulletMarker item: text
-// indented by it sits inside the item.
+// bulletIndent is the continuation indent of a bulletMarker item.
 const bulletIndent = len(bulletMarker)
 
-// indentUnderBullet indents every non-empty line of s by the list-item
-// continuation indent. Blank lines stay blank so nested blocks introduce no
-// trailing whitespace.
+// indentUnderBullet indents every line of s that is not empty by bulletIndent.
 func indentUnderBullet(s string) string {
 	prefix := strings.Repeat(" ", bulletIndent)
 	lines := strings.Split(s, "\n")
@@ -546,11 +472,8 @@ func indentUnderBullet(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// emitTypeSection writes one type's reference section: heading, badges
-// line, documentation, flattened property table, association and
-// composition lists, and invariants. Blocks are separated by single blank
-// lines; empty blocks are omitted entirely. The blocks are written straight
-// to the document so each doc comment's place in it is recorded.
+// emitTypeSection writes one type's reference section straight to the document, so each doc comment's place
+// in it is recorded.
 func (g *generator) emitTypeSection(t schema.Type) {
 	e := g.types[t.ID()]
 
@@ -569,8 +492,8 @@ func (g *generator) emitTypeSection(t schema.Type) {
 		block()
 		g.writePropertyTable(t, props)
 	}
-	// Associations and compositions share one relation namespace, so one
-	// resolver marks inherited relations of either kind.
+	// Associations and compositions share one relation namespace, so one resolver marks inherited relations
+	// of either kind.
 	relFrom := inheritedFrom(g, t, func(st schema.Type) iter.Seq[schema.Relation] {
 		return slices.Values(slices.Concat(slices.Collect(st.Associations()), slices.Collect(st.Compositions())))
 	})
@@ -592,13 +515,8 @@ func (g *generator) emitTypeSection(t schema.Type) {
 	}
 }
 
-// inheritedOwners maps every member a type inherits — keyed by record — to the
-// Markdown display name of the ancestor that declares it, for the "from <Owner>"
-// provenance marker. own extracts a type's own members of the relevant kind;
-// members the type declares itself belong to no ancestor and are absent from
-// the result. Merge only pulls inherited members from resolved, closure-present
-// ancestors, so every inherited member resolves to a display name here, and
-// each member has one declaring ancestor, which the linearization lists once.
+// inheritedOwners maps every member a type inherits, keyed by record, to the Markdown display name of the
+// ancestor that declares it. own extracts a type's own members of the relevant kind.
 func inheritedOwners[T comparable](g *generator, t schema.Type, own func(schema.Type) iter.Seq[T]) map[T]string {
 	owners := make(map[T]string)
 	for super := range t.SuperTypes() {
@@ -613,12 +531,8 @@ func inheritedOwners[T comparable](g *generator, t schema.Type, own func(schema.
 	return owners
 }
 
-// inheritedFrom builds the provenance-suffix resolver for one kind of type
-// member: it returns " — from <Owner>" for a member the type inherits, naming
-// the declaring ancestor by its Markdown display name (displayMD), and "" for a
-// member the type declares itself. This gives
-// relation bullets and invariant bullets the same provenance the property
-// table's "from <Owner>" modifier gives inherited rows.
+// inheritedFrom returns a function that gives " — from <Owner>" for a member the type inherits and "" for one
+// it declares itself.
 func inheritedFrom[T comparable](g *generator, t schema.Type, own func(schema.Type) iter.Seq[T]) func(T) string {
 	owners := inheritedOwners(g, t, own)
 	return func(m T) string {
@@ -629,9 +543,7 @@ func inheritedFrom[T comparable](g *generator, t schema.Type, own func(schema.Ty
 	}
 }
 
-// typeBadges renders the badges paragraph: the abstract or part marker and
-// the Extends links resolved from the declared inherits clauses. Returns
-// "" when the type has none.
+// typeBadges renders the abstract or part marker and the Extends links, or "" when the type has none.
 func (g *generator) typeBadges(t schema.Type) string {
 	var parts []string
 	if t.IsAbstract() {
@@ -650,9 +562,8 @@ func (g *generator) typeBadges(t schema.Type) string {
 	return strings.Join(parts, " ")
 }
 
-// superLink resolves a declared extends reference to a link on the parent
-// type's section, falling back to the reference's own spelling, escaped as
-// schema text, when the parent is absent from this document's type map.
+// superLink links an extends reference to the parent type's section. When the document lacks the parent, it
+// writes the reference's own spelling, escaped.
 func (g *generator) superLink(t schema.Type, ref schema.TypeRef) string {
 	if e, ok := g.resolveSuper(t, ref); ok {
 		return g.link(e)
@@ -660,19 +571,16 @@ func (g *generator) superLink(t schema.Type, ref schema.TypeRef) string {
 	return escapeInline(ref.String())
 }
 
-// writePropertyTable writes the flattened property table over all, the type's
-// full property set, own rows first. Inherited rows carry a "from <Owner>"
-// modifier naming the declaring ancestor as displayed in this document.
+// writePropertyTable writes the flattened property table over all, the type's full property set, own rows
+// first.
 func (g *generator) writePropertyTable(t schema.Type, all []schema.Property) {
 	ownProps := slices.Collect(t.Properties())
 	own := make(map[schema.Property]bool, len(ownProps))
 	for _, p := range ownProps {
 		own[p] = true
 	}
-	// Inherited rows reuse the declaring ancestor's own Property records, so
-	// the map keys each row to its declarer. A row whose annotations were
-	// merged across ancestors is a synthesized copy absent from every own slice,
-	// so an inherited row goes through Origin() to reach the declared property.
+	// A row whose annotations were merged across ancestors is a copy absent from every own slice, so the
+	// lookup goes through Origin().
 	ownerOf := inheritedOwners(g, t, schema.Type.Properties)
 
 	tw := g.newTable(0, "Property", "Type", "Modifiers", "Description")
@@ -691,8 +599,6 @@ func (g *generator) writePropertyTable(t schema.Type, all []schema.Property) {
 	}
 }
 
-// writeEdgePropertyTable writes the sub-table for a relation's edge properties
-// under its bullet, with the same columns as the type property table.
 func (g *generator) writeEdgePropertyTable(props []schema.Property) {
 	tw := g.newTable(bulletIndent, "Property", "Type", "Modifiers", "Description")
 	for _, p := range props {
@@ -704,17 +610,14 @@ func (g *generator) writeEdgePropertyTable(props []schema.Property) {
 	}
 }
 
-// writePropertyRow writes one property-table row; the Type cell renders
-// the constraint's DSL form (named DataTypes display their name). mods is
-// Markdown already, its owner names escaped by escapeInline.
+// writePropertyRow writes one property-table row. mods is Markdown already, its owner names escaped by
+// escapeInline.
 func writePropertyRow(tw *tableWriter, p schema.Property, mods string) {
 	tw.row(codeCellOf(p.Name()), codeCellOf(p.Constraint().String()), tableCell{md: mods}, tw.g.descriptionCellOf(p.Documentation()))
 }
 
-// writeRelationList writes a labeled bullet list of relations in DSL notation
-// with linked targets. An inherited relation carries a " — from <Owner>"
-// marker via origin, mirroring the property table. A relation's documentation
-// and edge-property sub-table nest under its bullet.
+// writeRelationList writes a labelled bullet list of relations in DSL notation, with each relation's
+// documentation and edge-property table under its bullet.
 func (g *generator) writeRelationList(label string, rels []schema.Relation, origin func(schema.Relation) string) {
 	g.buf.WriteString(label + "\n")
 	for _, rel := range rels {
@@ -737,9 +640,8 @@ func (g *generator) writeRelationList(label string, rels []schema.Relation, orig
 	}
 }
 
-// relationTarget links the relation's target type; when the target is absent
-// from this document's type map it degrades to the reference's own spelling,
-// unlinked and escaped as schema text.
+// relationTarget links the relation's target type. When the document lacks the target, it writes the
+// reference's own spelling, escaped.
 func (g *generator) relationTarget(rel schema.Relation) string {
 	if e, ok := g.types[rel.TargetID()]; ok {
 		return g.link(e)
@@ -747,10 +649,6 @@ func (g *generator) relationTarget(rel schema.Relation) string {
 	return escapeInline(rel.Target().String())
 }
 
-// writeInvariantList writes the type's invariants: the failure message as the
-// bullet (an inherited invariant carries a " — from <Owner>" marker, mirroring
-// the property table), the documentation indented beneath it, then the
-// declaration source in a yammm fence.
 func (g *generator) writeInvariantList(t schema.Type, invs []schema.Invariant) {
 	from := inheritedFrom(g, t, schema.Type.Invariants)
 	g.buf.WriteString("**Invariants**\n")
@@ -767,9 +665,8 @@ func (g *generator) writeInvariantList(t schema.Type, invs []schema.Invariant) {
 	}
 }
 
-// invariantSource extracts the invariant's declaration text from its source:
-// its span, which starts at the "!" and leaves out the doc comment, which
-// renders separately.
+// invariantSource returns the invariant's declaration text: its span starts at the "!" and leaves out the doc
+// comment.
 func (g *generator) invariantSource(inv schema.Invariant) string {
 	span := inv.Span()
 	content := g.sourceContent(span.Source)
@@ -777,9 +674,8 @@ func (g *generator) invariantSource(inv schema.Invariant) string {
 	return dedent(lfLineEndings(text), lineIndent(content, span.Start.Offset))
 }
 
-// lineIndent returns the source line holding pos up to pos, with every
-// character but a tab written as a space: the indent that holds the
-// declaration's column, whatever precedes it on its line.
+// lineIndent returns the source line holding pos up to pos, with every character but a tab written as a
+// space, whatever precedes the declaration on its line.
 func lineIndent(content []byte, pos int) string {
 	begin := bytes.LastIndexAny(content[:pos], "\r\n") + 1
 	return strings.Map(func(r rune) rune {
@@ -790,9 +686,7 @@ func lineIndent(content []byte, pos int) string {
 	}, string(content[begin:pos]))
 }
 
-// sourceContent returns a source's content, read from the schema once per
-// source: each read copies the whole source, and a source holds many
-// invariants.
+// sourceContent reads a source's content from the schema once, since each read copies the whole source.
 func (g *generator) sourceContent(id location.SourceID) []byte {
 	if content, ok := g.contents[id]; ok {
 		return content
@@ -802,10 +696,8 @@ func (g *generator) sourceContent(id location.SourceID) []byte {
 	return content
 }
 
-// dedent removes from each continuation line the part of indent, the
-// declaration line's own indentation, that the line starts with. The first
-// line starts at the declaration's token, so the fence shows the declaration
-// laid out as in its source.
+// dedent removes from each continuation line the part of indent, the declaration line's own indentation, that
+// the line starts with.
 func dedent(s, indent string) string {
 	if indent == "" {
 		return s
@@ -818,7 +710,6 @@ func dedent(s, indent string) string {
 	return strings.Join(lines, "\n")
 }
 
-// commonPrefix returns the longest common prefix of a and b.
 func commonPrefix(a, b string) string {
 	n := min(len(a), len(b))
 	for i := range n {
@@ -829,10 +720,7 @@ func commonPrefix(a, b string) string {
 	return a[:n]
 }
 
-// writeFence writes a fenced code block, sizing the fence one backtick
-// longer than the longest backtick run in body (minimum three) so embedded
-// backtick runs cannot terminate the block early. The body always ends
-// with exactly one trailing newline before the closing fence.
+// writeFence writes a fenced code block whose fence is longer than any backtick run in body.
 func writeFence(b *bytes.Buffer, lang, body string) {
 	fenceLen := 3
 	run := 0

@@ -11,11 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened opens a
-// document through a link, then points the link at a file in another directory.
-// The next analysis must load the file the link names now: its relative import
-// resolves beside that file, and its one diagnostic is published on the URI the
-// editor opened.
+// The link is pointed at a file in another directory. The relative import then resolves beside that file, and
+// the diagnostic keeps the URI the client opened.
 func TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened(t *testing.T) {
 	t.Parallel()
 
@@ -28,8 +25,7 @@ func TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened(t *testi
 	first := filepath.Join(base, "a", "a.yammm")
 	second := filepath.Join(base, "b", "b.yammm")
 	const plain = "schema \"a\"\n\ntype A {\n\tid String primary\n}\n"
-	// The import resolves only beside b/b.yammm, and the unknown type is the one
-	// diagnostic the load should report.
+	// The import resolves only beside b/b.yammm, and the unknown type is the one diagnostic.
 	const importing = "schema \"b\"\n\nimport \"./dep\" as dep\n\ntype B {\n\tid String primary\n\tname Strin\n\t--> USES (one) dep.D\n}\n"
 	files := map[string]string{
 		first:                                 plain,
@@ -58,8 +54,7 @@ func TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened(t *testi
 	if err := os.Symlink(filepath.Join("b", "b.yammm"), link); err != nil {
 		t.Fatal(err)
 	}
-	// Analysed in this goroutine, as OpenDocument analyses an open, so the snapshot
-	// and the publication are read after the analysis has stored them.
+	// This runs in the test's goroutine, so the snapshot and the publication are stored when it returns.
 	ws.documentChanged(uri, 2, importing)
 	ws.analyzeAndPublish(t.Context(), uri)
 

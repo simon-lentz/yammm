@@ -6,11 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_DocTextLosesTheIndentationItsContinuationLinesShare pins the text
-// docs/SPEC.md's Comments section states: the lines between the delimiters
-// joined by LF, each without the blanks that end it, the empty lines at both
-// ends dropped, and the spaces and tabs every continuation line holding text
-// shares, compared byte for byte, removed from each continuation line.
+// The Comments section of docs/SPEC.md states the rules.
 func TestLoad_DocTextLosesTheIndentationItsContinuationLinesShare(t *testing.T) {
 	t.Parallel()
 

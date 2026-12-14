@@ -12,16 +12,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestDiagnosticsRoot_Relativizes pins where rendered diagnostic locations
-// relativize: against the loaded schema's module root (or its canonicalized
-// fallback), the same for every subcommand and independent of symlinks in
-// the paths the user typed. Locations must render root-relative
-// ("bad.yammm:3:1"), never as "." or as absolute resolved paths.
+// A location renders relative to the module root ("bad.yammm:3:1") for every subcommand, whatever symlinks
+// the typed path holds, and never as "." or an absolute path.
 func TestDiagnosticsRoot_Relativizes(t *testing.T) {
 	t.Parallel()
 
-	// The only error is a missing primary key, anchored at the type
-	// declaration on line 3.
+	// The only error is a missing primary key, at the type declaration on line 3.
 	const badSchema = "schema \"bad\"\n\ntype Thing {\n\tname String\n}\n"
 
 	t.Run("neo4j diff renders schema-load locations relative", func(t *testing.T) {
@@ -80,11 +76,7 @@ func TestDiagnosticsRoot_Relativizes(t *testing.T) {
 	})
 }
 
-// TestDiagRootFor_NeverReturnsASchemeString pins the guard that keeps a
-// synthetic root out of the renderer. Schema.ModuleRoot now reports the
-// synthetic root a load resolved against, and a scheme string is not a
-// filesystem path: relativizing against it would produce nonsense locations.
-// The CLI never synthetic-loads, so this is defence rather than a live path.
+// [schema.Schema.ModuleRoot] can report a synthetic root, and a scheme string is not a filesystem path.
 func TestDiagRootFor_NeverReturnsASchemeString(t *testing.T) {
 	t.Parallel()
 
@@ -110,11 +102,7 @@ func TestDiagRootFor_NeverReturnsASchemeString(t *testing.T) {
 	}
 }
 
-// TestDiagRootFor_DiscoversOnTheFailurePath pins that a failed load's
-// diagnostics relativize against the same root the loader used. A successful
-// load inherits discovery through Schema.ModuleRoot; a failed one has no
-// schema, so the renderer must discover for itself or it relativizes against
-// a root the loader did not use.
+// A failed load returns no schema, so the renderer discovers the root itself and must find the loader's.
 func TestDiagRootFor_DiscoversOnTheFailurePath(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -131,8 +119,7 @@ func TestDiagRootFor_DiscoversOnTheFailurePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A load fails on a missing entry and on one that exists and does not
-	// parse; the walk starts from the entry's directory for both.
+	// The walk starts from the entry's directory when the entry is missing and when it does not parse.
 	existing := filepath.Join(sub, "bad.yammm")
 	if err := os.WriteFile(existing, []byte("not a schema\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,9 +131,7 @@ func TestDiagRootFor_DiscoversOnTheFailurePath(t *testing.T) {
 	}
 }
 
-// TestDiagRootFor_ResolvesAnExplicitRootOnTheFailurePath pins that a failed
-// load's explicit root is the directory the loader resolved it to: a root typed
-// through a link or in another case is returned as its directories list it.
+// A root typed through a link or in another case is returned as its directories list it.
 func TestDiagRootFor_ResolvesAnExplicitRootOnTheFailurePath(t *testing.T) {
 	t.Parallel()
 
@@ -199,10 +184,7 @@ func TestDiagRootFor_ResolvesAnExplicitRootOnTheFailurePath(t *testing.T) {
 	}
 }
 
-// TestDiagRootFor_ASchemaPathInDirectoryFormStartsFromTheFilesDirectory holds
-// a failed load of "s.yammm/" to the directory holding s.yammm: the resolver
-// refuses the directory form, and the fallback cleans it before taking the
-// parent, so the root is not the file itself.
+// The resolver refuses "s.yammm/", and the fallback must not take the file itself for the root.
 func TestDiagRootFor_ASchemaPathInDirectoryFormStartsFromTheFilesDirectory(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)

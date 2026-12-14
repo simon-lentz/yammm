@@ -9,20 +9,17 @@ import (
 	"os"
 )
 
-// objectSizes maps each object format git names to the size of its object
-// names.
+// objectSizes maps each object format git names to the size of its object names.
 var objectSizes = map[string]int{"sha1": 20, "sha256": 32}
 
-// indexCaches holds the index extensions git rewrites as caches, here on a
-// read: the cache tree, the untracked cache, the fsmonitor state and the
-// tables that let git read the entries in parallel.
+// indexCaches holds the index extensions git rewrites as caches, on a read too.
 var indexCaches = map[string]bool{"TREE": true, "UNTR": true, "FSMN": true, "EOIE": true, "IEOT": true}
 
 var errIndex = errors.New("not an index git writes")
 
-// readIndex returns the sum of each entry's mode, object name, flags and path
-// in gitformat-index's versions 2 to 4, and each extension but the caches. It
-// leaves out stat data, since go list's git status writes it again on a read.
+// readIndex returns the sum of each entry's mode, object name, flags and path in gitformat-index's versions 2
+// to 4, and each extension but the caches. It leaves out stat data, which go list's git status writes again
+// on a read.
 func readIndex(path string, objectSize int) ([sha256.Size]byte, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -46,8 +43,7 @@ func indexSum(b []byte, objectSize int) ([sha256.Size]byte, error) {
 	}
 	count := binary.BigEndian.Uint32(b[8:12])
 	h := sha256.New()
-	// Each entry is 40 bytes of stat data, the mode among them, then the
-	// object name and 16 bits of flags.
+	// Each entry is 40 bytes of stat data, the mode among them, then the object name and 16 bits of flags.
 	fixed := 40 + objectSize + 2
 	off := 12
 	var name []byte
@@ -68,8 +64,8 @@ func indexSum(b []byte, objectSize int) ([sha256.Size]byte, error) {
 			off += 2
 		}
 		if version == 4 {
-			// The path is the previous one less a count of its last bytes,
-			// then the bytes up to a NUL; no padding follows.
+			// The path is the previous one less a count of its last bytes, then the bytes up to a NUL; no
+			// padding follows.
 			strip, n := indexVarint(b[off:end])
 			kept := len(name) - int(min(strip, uint64(len(name)))) //nolint:gosec // at most len(name)
 			if n == 0 || strip > uint64(len(name)) {
@@ -118,9 +114,8 @@ func indexSum(b []byte, objectSize int) ([sha256.Size]byte, error) {
 	return [sha256.Size]byte(h.Sum(nil)), nil
 }
 
-// indexVarint decodes git's offset varint, the one index version 4 prefixes
-// each path with, and returns it with the bytes it took, or 0 bytes when b
-// does not hold one.
+// indexVarint decodes git's offset varint, which prefixes each path in index version 4, and returns it with
+// the bytes it took. It returns 0 bytes when b does not hold one.
 func indexVarint(b []byte) (uint64, int) {
 	if len(b) == 0 {
 		return 0, 0

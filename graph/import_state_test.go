@@ -29,8 +29,7 @@ type R {
 }
 `
 
-// An empty snapshot claims nothing about values, so an Add after importing one
-// attests what was added.
+// An empty snapshot claims nothing about values.
 func TestImport_AnEmptySnapshotLeavesTheNextAddsClaimStanding(t *testing.T) {
 	t.Parallel()
 	s := loadEntry(t, importStateSchema)
@@ -43,7 +42,6 @@ func TestImport_AnEmptySnapshotLeavesTheNextAddsClaimStanding(t *testing.T) {
 	}
 }
 
-// A document with no attestation claims nothing, and an Add does not claim for it.
 func TestImport_ADocumentWithNoAttestationKeepsValuesUnattested(t *testing.T) {
 	t.Parallel()
 	s := loadEntry(t, importStateSchema)
@@ -60,8 +58,7 @@ func TestImport_ADocumentWithNoAttestationKeepsValuesUnattested(t *testing.T) {
 	}
 }
 
-// A seeded graph holds a forward reference as a target, so a second target under
-// a (one) association is refused there as it is on the graph that wrote it.
+// A seeded graph holds a forward reference as a target.
 func TestImport_AHeldTargetCountsTowardAOneAssociation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -94,8 +91,6 @@ func TestImport_AHeldTargetCountsTowardAOneAssociation(t *testing.T) {
 	}
 }
 
-// The record Check reports for an absent association names the input field that
-// would have filled it.
 func TestCheck_AnAbsentRecordNamesItsField(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -118,8 +113,6 @@ func TestCheck_AnAbsentRecordNamesItsField(t *testing.T) {
 	}
 }
 
-// A duplicate came through the validator as the instance it conflicts with did, and
-// says so.
 func TestDuplicate_KeepsItsInstancesValidatedBit(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -137,9 +130,7 @@ func TestDuplicate_KeepsItsInstancesValidatedBit(t *testing.T) {
 	}
 }
 
-// A component no constraint renders stays as written, and a component after it
-// is still held to the text its kind stores: the reader refuses another
-// spelling of it.
+// A component after one its constraint cannot render is still held to the text its kind stores.
 func TestLoad_JudgesTheKeyComponentsAfterOneItCannotRender(t *testing.T) {
 	t.Parallel()
 	s := loadEntry(t, "schema \"m\"\ntype C {\n b Timestamp primary\n c UUID primary\n}\n")

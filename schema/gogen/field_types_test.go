@@ -12,7 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// marshalString loads src as one schema and generates it.
 func marshalString(t *testing.T, src string) string {
 	t.Helper()
 	s, loadErr := schema.LoadString(context.Background(), src, "gen.yammm")
@@ -26,7 +25,6 @@ func marshalString(t *testing.T, src string) string {
 	return string(got)
 }
 
-// assertHolds fails for every want the output lacks and every absent it holds.
 func assertHolds(t *testing.T, got string, want, absent []string) {
 	t.Helper()
 	for _, w := range want {
@@ -41,10 +39,6 @@ func assertHolds(t *testing.T, got string, want, absent []string) {
 	}
 }
 
-// TestMarshal_ListOfADataTypeKeepsItsNameAtEveryDepth pins that a List whose
-// innermost element names a DataType renders that DataType's Go name however
-// deep the List nests, in a property and in a DataType's own constraint, and
-// in a List of a List DataType.
 func TestMarshal_ListOfADataTypeKeepsItsNameAtEveryDepth(t *testing.T) {
 	t.Parallel()
 
@@ -74,9 +68,6 @@ type Doc {
 	}, []string{"[]string"})
 }
 
-// TestMarshal_ListOfAnImportedDataTypeKeepsItsName pins that a List DataType
-// whose element names a data type through an import alias resolves it in the
-// schema that declares the List.
 func TestMarshal_ListOfAnImportedDataTypeKeepsItsName(t *testing.T) {
 	t.Parallel()
 
@@ -94,9 +85,6 @@ func TestMarshal_ListOfAnImportedDataTypeKeepsItsName(t *testing.T) {
 	assertHolds(t, string(got), []string{"type Codes [][]Code\n", "type Code string\n"}, nil)
 }
 
-// TestMarshal_EdgePropertyInlineEnumIsNamed pins that an enum declared inline
-// on an edge property takes its own named type and value constants, as the
-// same constraint on a type property does, named for the EDGE_ struct.
 func TestMarshal_EdgePropertyInlineEnumIsNamed(t *testing.T) {
 	t.Parallel()
 
@@ -126,11 +114,8 @@ type Person {
 	}, []string{"Role     string"})
 }
 
-// TestMarshal_JSONTagsOmitOnlyWhatIsAbsent pins each field's json option, one
-// rule for a property and a relation: an optional pointer omits nil, an
-// optional slice omits only nil so a present empty list survives a re-encode,
-// and a required field carries none, so an unset one writes null, which
-// instance validation reads as absent.
+// An optional pointer omits nil, and an optional slice omits only nil, so a present empty list survives a
+// re-encode. An unset required field writes null, which instance validation reads as absent.
 func TestMarshal_JSONTagsOmitOnlyWhatIsAbsent(t *testing.T) {
 	t.Parallel()
 
@@ -174,10 +159,6 @@ type Doc {
 	}, nil)
 }
 
-// TestMarshal_DocCommentContinuationLinesAreDedented pins that the indentation
-// a block comment's continuation lines share is removed, so the doc-comment
-// formatter reads them as prose, and that a line indented deeper keeps the
-// difference.
 func TestMarshal_DocCommentContinuationLinesAreDedented(t *testing.T) {
 	t.Parallel()
 
@@ -200,9 +181,6 @@ func TestMarshal_DocCommentContinuationLinesAreDedented(t *testing.T) {
 	assertHolds(t, deeperFirst, []string{"// Usage\n//\n//\tcar.Drive()\n//\n// drives it.\ntype Car struct {"}, nil)
 }
 
-// TestMarshal_AContestedEnumConstTakesItsExactSpelling pins that an enum value
-// constant whose bare spelling a type's, or a sibling value's, also claims
-// takes its exact spelling, as every other claimant does.
 func TestMarshal_AContestedEnumConstTakesItsExactSpelling(t *testing.T) {
 	t.Parallel()
 
@@ -224,10 +202,7 @@ type TierGold {
 	}, []string{"TierGold2", "TierGoldVAB"})
 }
 
-// TestMarshal_FieldNamesTheTransformMergesTakeTheirWireKeys pins that members
-// the identifier transform maps to one Go name each take "Field_" and their
-// wire key, and that no member takes a name another member's spelling
-// suggests: foo_bar2 keeps its bare FooBar2 beside foo_bar and foo__bar.
+// foo_bar2 keeps its bare FooBar2 beside foo_bar and foo__bar.
 func TestMarshal_FieldNamesTheTransformMergesTakeTheirWireKeys(t *testing.T) {
 	t.Parallel()
 
@@ -251,9 +226,6 @@ type Doc {
 	}, []string{"Foo12", "FooBar22"})
 }
 
-// TestMarshal_EveryReservedNameIsAClaimant pins each identifier the generator
-// emits or once emitted but Date, a DSL keyword: a schema type of that name
-// takes its exact spelling, never the reserved one.
 func TestMarshal_EveryReservedNameIsAClaimant(t *testing.T) {
 	t.Parallel()
 
@@ -266,8 +238,6 @@ func TestMarshal_EveryReservedNameIsAClaimant(t *testing.T) {
 	}
 }
 
-// TestMarshal_OneSchemaSharingACandidateGenerates pins that two entities of one
-// schema mapping to one Go name generate, each under its exact spelling.
 func TestMarshal_OneSchemaSharingACandidateGenerates(t *testing.T) {
 	t.Parallel()
 
@@ -275,9 +245,6 @@ func TestMarshal_OneSchemaSharingACandidateGenerates(t *testing.T) {
 	assertHolds(t, got, []string{"type DataType_geo__Uri string", "type Type_geo__URI struct", "R  *DataType_geo__Uri "}, nil)
 }
 
-// TestMarshal_WithInitialismsIsScopedToItsCall pins that an injected acronym
-// changes only the call it is passed to: a later call without it, and calls
-// running concurrently, derive names from the default set alone.
 func TestMarshal_WithInitialismsIsScopedToItsCall(t *testing.T) {
 	s := loadSchema(t, "initialisms")
 	if got, err := gogen.Marshal(s, gogen.WithInitialisms("JWT")); err != nil || !bytes.Contains(got, []byte("JWTToken string")) {
@@ -304,10 +271,6 @@ func TestMarshal_WithInitialismsIsScopedToItsCall(t *testing.T) {
 	}
 }
 
-// A WithInitialisms acronym that no word of a name can equal, one empty or
-// holding a rune that is not a letter, is refused as the caller's input with
-// ErrInvalidInitialism, and the message names it. Letters alone, in any
-// script, are accepted.
 func TestMarshal_RefusesAnInitialismNoWordCanEqual(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "initialisms")
@@ -334,9 +297,6 @@ func TestMarshal_RefusesAnInitialismNoWordCanEqual(t *testing.T) {
 	}
 }
 
-// TestMarshal_ImportedListDataTypeResolvesInItsOwnSchema pins that a List
-// DataType's element is resolved in the schema declaring the List, not in the
-// entry: the imported Codes names its own schema's Code.
 func TestMarshal_ImportedListDataTypeResolvesInItsOwnSchema(t *testing.T) {
 	t.Parallel()
 
@@ -354,9 +314,6 @@ func TestMarshal_ImportedListDataTypeResolvesInItsOwnSchema(t *testing.T) {
 	assertHolds(t, string(got), []string{"type Codes [][]Code\n"}, nil)
 }
 
-// TestMarshal_EdgeInlineEnumsAreNamedPerAssociation pins that two associations
-// of one owner to one target, each with an inline enum edge property of one
-// name, take one named type each.
 func TestMarshal_EdgeInlineEnumsAreNamedPerAssociation(t *testing.T) {
 	t.Parallel()
 
@@ -384,9 +341,6 @@ type Person {
 	}, nil)
 }
 
-// TestMarshal_AnInheritedInlineEnumIsNamedPerOwner pins that an inline enum
-// a type inherits is its own named type, as the declaring type's is, with its
-// own constants.
 func TestMarshal_AnInheritedInlineEnumIsNamedPerOwner(t *testing.T) {
 	t.Parallel()
 
@@ -409,9 +363,7 @@ type Child extends Base {
 	}, nil)
 }
 
-// TestMarshal_InlineEnumIsNamedForItsOwnersBareSpelling pins that an inline
-// enum's bare spelling starts with its owner's, which the initialisms shape,
-// not with the owner's name as written.
+// The owner's bare spelling carries the initialisms; the owner's name as written does not.
 func TestMarshal_InlineEnumIsNamedForItsOwnersBareSpelling(t *testing.T) {
 	t.Parallel()
 
@@ -419,10 +371,6 @@ func TestMarshal_InlineEnumIsNamedForItsOwnersBareSpelling(t *testing.T) {
 	assertHolds(t, got, []string{"type APIKeyKind string", "Kind *APIKeyKind "}, []string{"Api_keyKind"})
 }
 
-// TestMarshal_ListInlineEnumIsNamedAtEveryDepth pins that an enum declared
-// inline inside a List takes the <Owner><Field> type a scalar inline enum
-// takes, at every depth, and that a List DataType's inline element is
-// <DataType>Element; a List of a named Enum keeps the DataType's name.
 func TestMarshal_ListInlineEnumIsNamedAtEveryDepth(t *testing.T) {
 	t.Parallel()
 
@@ -453,10 +401,6 @@ type Post {
 	}, []string{"[]string", "[][]string"})
 }
 
-// TestMarshal_ListEnumNamesAreClaimants pins that a List inline enum's name
-// and a List DataType's Element name claim their bare spellings as a type
-// does, so a type of that spelling and the enum both take their exact
-// spellings.
 func TestMarshal_ListEnumNamesAreClaimants(t *testing.T) {
 	t.Parallel()
 
@@ -499,9 +443,6 @@ type TagsElement {
 	})
 }
 
-// TestMarshal_ADatatypeBesideAnImportedTypeOfItsNameKeepsItsOwnGoName pins that a
-// property of a local datatype takes the datatype's Go name when an imported
-// schema declares a type of that name.
 func TestMarshal_ADatatypeBesideAnImportedTypeOfItsNameKeepsItsOwnGoName(t *testing.T) {
 	t.Parallel()
 
@@ -513,7 +454,6 @@ func TestMarshal_ADatatypeBesideAnImportedTypeOfItsNameKeepsItsOwnGoName(t *test
 		[]string{"R      *Type_lib__Region "})
 }
 
-// WithInitialisms copies its acronyms when the option is built.
 func TestWithInitialisms_CopiesItsNamesAtConstruction(t *testing.T) {
 	t.Parallel()
 	names := []string{"JWT"}

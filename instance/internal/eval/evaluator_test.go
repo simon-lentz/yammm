@@ -69,9 +69,7 @@ func TestEvaluator_ArithmeticErrors(t *testing.T) {
 		{"divide_by_zero_int", sx("/", lit(int64(10)), lit(int64(0))), "division by zero"},
 		{"mod_by_zero", sx("%", lit(int64(10)), lit(int64(0))), "modulo by zero"},
 		{"mod_with_float", sx("%", lit(5.5), lit(2.0)), "% takes two integers, and its operands are a float and a float"},
-		// The unary-minus op token is "-x" (the compiler's spelling); a
-		// non-numeric operand must fail in negate itself, not fall through
-		// to "unknown function".
+		// The operand must fail in negate, and not fall through to "unknown function".
 		{"negate_non_numeric", sx("-x", lit("not a number")), "unary - takes a number as its operand, and it is a string"},
 		{"sub_non_numeric", sx("-", lit("a"), lit("b")), "- takes two numbers, and its operands are a string and a string"},
 		{"mul_non_numeric", sx("*", lit("a"), lit("b")), "* takes two numbers, and its operands are a string and a string"},
@@ -85,8 +83,6 @@ func TestEvaluator_ArithmeticErrors(t *testing.T) {
 	}
 }
 
-// TestEvaluator_Comparison is the single comparison table: int, float,
-// string, and nil operands across all six operators.
 func TestEvaluator_Comparison(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -124,8 +120,7 @@ func TestEvaluator_Comparison(t *testing.T) {
 
 		{"nil_eq_nil", "==", nil, nil, true},
 		{"value_neq_nil", "!=", int64(5), nil, true},
-		// Equality with nil is nil-ness for every value kind: an instance,
-		// which the total order cannot rank, still answers the null guard.
+		// A map answers the null guard, although the total order cannot rank it.
 		{"map_neq_nil", "!=", map[string]any{"qty": int64(1)}, nil, true},
 		{"map_eq_nil", "==", map[string]any{"qty": int64(1)}, nil, false},
 		{"nil_neq_map", "!=", nil, map[string]any{"qty": int64(1)}, true},
@@ -179,13 +174,10 @@ func TestEvaluator_LogicalErrors(t *testing.T) {
 }
 
 func TestEvaluator_And_ShortCircuit(t *testing.T) {
-	// And short-circuits: if the first arg is false, the second is not
-	// evaluated. The second arg would error if reached.
 	evalEq(t, sx("&&", lit(false), sx("!", lit(int64(1)))), false)
 }
 
 func TestEvaluator_Or_ShortCircuit(t *testing.T) {
-	// Or short-circuits: if the first arg is true, the second is not evaluated.
 	evalEq(t, sx("||", lit(true), sx("!", lit(int64(1)))), true)
 }
 
@@ -223,13 +215,11 @@ func TestEvaluator_Variables(t *testing.T) {
 	})
 
 	t.Run("lookup_unbound", func(t *testing.T) {
-		// Load refuses a name nothing binds, so an unbound name at evaluation
-		// is an unset member, and it reads nil as a bare name does.
+		// Load refuses a name nothing binds, so an unbound name at evaluation is an unset member.
 		evalEq(t, sx("$", lit("undefined")), nil)
 	})
 
 	t.Run("numeric_var_unset", func(t *testing.T) {
-		// Unset numeric vars ($0, $1, ...) evaluate to nil, not an error.
 		evalEq(t, sx("$", lit("0")), nil)
 	})
 }
@@ -274,9 +264,6 @@ func TestEvaluator_Properties(t *testing.T) {
 	})
 
 	t.Run("undefined_property_returns_nil", func(t *testing.T) {
-		// Missing optional properties evaluate to nil, enabling patterns like:
-		//   age lest 0        (default value)
-		//   age then age > 18 (conditional validation)
 		result, err := ev.Evaluate(t.Context(), sx("p", lit("unknown")), scope)
 		require.NoError(t, err)
 		assert.Nil(t, result)
@@ -327,8 +314,8 @@ func TestEvaluator_Match(t *testing.T) {
 	})
 }
 
-// A match names its own operator in an error, and names a right operand that
-// is no pattern before a left operand that is no string.
+// The operator is named, and a right operand that is no pattern is reported before a left one that is no
+// string.
 func TestEvaluator_MatchErrors(t *testing.T) {
 	pattern := regexp.MustCompile(`a`)
 	for _, op := range []string{"=~", "!~"} {
@@ -340,14 +327,12 @@ func TestEvaluator_MatchErrors(t *testing.T) {
 	}
 }
 
-// The evaluator holds no exclusive or: a tree that names one is an unknown
-// function, reported before any operand is evaluated.
+// The refusal comes before any operand is evaluated.
 func TestEvaluator_CaretIsNoOperator(t *testing.T) {
 	evalErrIs(t, sx("^", lit(true), lit(false)), "unknown function: ^")
 	evalErrIs(t, sx("^", sx("$", lit("undefined")), lit(true)), "unknown function: ^")
 }
 
-// An index node holds a receiver and one index.
 func TestEvaluator_IndexTakesTwoOperands(t *testing.T) {
 	xs := lit([]any{"a", "b"})
 	for _, e := range []expr.Expression{sx("@"), sx("@", xs), sx("@", xs, lit(int64(0)), lit(int64(1)))} {
@@ -402,8 +387,6 @@ func TestEvaluator_SliceConcat(t *testing.T) {
 		[]any{int64(1), int64(2), int64(3), int64(4)})
 }
 
-// TestEvaluator_MemberAccess_EdgeCases is the canonical member-access table:
-// nil receiver, exact map keys, missing keys, and non-map receivers.
 func TestEvaluator_MemberAccess_EdgeCases(t *testing.T) {
 	t.Run("access_nil_returns_nil", func(t *testing.T) {
 		evalEq(t, sx(".", lit(nil), lit("field")), nil)
@@ -424,9 +407,6 @@ func TestEvaluator_MemberAccess_EdgeCases(t *testing.T) {
 	})
 }
 
-// TestEvaluator_SliceAccess_EdgeCases is the canonical @-indexing table:
-// slices, strings (rune-based), nil, out-of-bounds, negative, and bad
-// index/receiver types.
 func TestEvaluator_SliceAccess_EdgeCases(t *testing.T) {
 	t.Run("index_slice", func(t *testing.T) {
 		evalEq(t, sx("@", lit([]any{"a", "b", "c"}), lit(int64(1))), "b")
@@ -465,46 +445,37 @@ func TestEvaluator_SliceAccess_EdgeCases(t *testing.T) {
 	})
 }
 
-// TestEvaluator_StringIndexing_UTF8 verifies that string indexing operates on
-// runes (Unicode code points), not bytes, per the SPEC rule that string
-// positions count runes.
 func TestEvaluator_StringIndexing_UTF8(t *testing.T) {
 	tests := []struct {
 		name  string
 		str   string
 		index int64
-		want  any // string if valid, nil if out of bounds
+		want  any
 	}{
-		// ASCII strings (sanity check)
 		{"ascii_first", "hello", 0, "h"},
 		{"ascii_middle", "hello", 2, "l"},
 		{"ascii_last", "hello", 4, "o"},
 
-		// Multi-byte UTF-8: café has 4 runes, but 5 bytes (é is 2 bytes)
 		{"multibyte_ascii_part", "café", 0, "c"},
-		{"multibyte_accent", "café", 3, "é"}, // The accent character, not a truncated byte
+		{"multibyte_accent", "café", 3, "é"},
 
-		// Emoji (4 bytes each)
 		{"emoji_first", "🎉test", 0, "🎉"},
 		{"emoji_after", "🎉test", 1, "t"},
 		{"emoji_only", "🎉", 0, "🎉"},
 
-		// Kanji (3 bytes each)
 		{"kanji_first", "日本語", 0, "日"},
 		{"kanji_middle", "日本語", 1, "本"},
 		{"kanji_last", "日本語", 2, "語"},
 
-		// Mixed content
 		{"mixed_start", "A日B", 0, "A"},
 		{"mixed_kanji", "A日B", 1, "日"},
 		{"mixed_end", "A日B", 2, "B"},
 
-		// Out of bounds (using rune count, not byte count)
-		{"kanji_oob", "日本語", 3, nil},         // 3 runes, index 3 is OOB
-		{"emoji_oob", "🎉", 1, nil},           // 1 rune, index 1 is OOB
-		{"cafe_oob_rune", "café", 4, nil},    // 4 runes, index 4 is OOB
-		{"negative_index", "hello", -1, nil}, // Negative always OOB
-		{"empty_string", "", 0, nil},         // Empty string
+		{"kanji_oob", "日本語", 3, nil},
+		{"emoji_oob", "🎉", 1, nil},
+		{"cafe_oob_rune", "café", 4, nil},
+		{"negative_index", "hello", -1, nil},
+		{"empty_string", "", 0, nil},
 	}
 
 	for _, tt := range tests {
@@ -514,9 +485,7 @@ func TestEvaluator_StringIndexing_UTF8(t *testing.T) {
 	}
 }
 
-// TestEvaluator_IndexBoundsOverflow verifies that large int64 indices don't
-// cause incorrect behavior due to int64→int conversion overflow.
-// Regression: bounds checks must use int64 comparison, not int.
+// The bounds check runs in int64, before the index narrows to int.
 func TestEvaluator_IndexBoundsOverflow(t *testing.T) {
 	largeIndex := int64(1) << 40
 
@@ -529,10 +498,7 @@ func TestEvaluator_IndexBoundsOverflow(t *testing.T) {
 	})
 }
 
-// TestEvaluator_BuiltinCall covers the five-element call form the parser
-// emits for every DSL function call — receiver, args literal, params literal,
-// body, with an absent part as an empty literal or nil — through the name
-// the registry holds.
+// The parser emits this five-element form for every call.
 func TestEvaluator_BuiltinCall(t *testing.T) {
 	t.Run("len", func(t *testing.T) {
 		evalEq(t, makeBuiltinCall(lit("hello"), "Len", nil, nil, nil), int64(5))
@@ -555,7 +521,6 @@ func TestEvaluator_BuiltinCall(t *testing.T) {
 	})
 
 	t.Run("with_params_and_body", func(t *testing.T) {
-		// [1,2,3] -> Map(x => x + 1)
 		e := makeBuiltinCall(list(int64(1), int64(2), int64(3)), "Map", nil, []string{"x"},
 			sx("+", sx("$", lit("x")), lit(int64(1))))
 		evalEq(t, e, []any{int64(2), int64(3), int64(4)})
@@ -582,16 +547,12 @@ func TestEvaluator_BuiltinErrors(t *testing.T) {
 	})
 
 	t.Run("too_many_params", func(t *testing.T) {
-		// map only accepts 1 param
 		e := makeBuiltinCall(list(int64(1)), "Map", nil, []string{"x", "y", "z"}, lit(int64(1)))
 		evalErr(t, e, "accepts at most")
 	})
 }
 
-// TestEvaluator_MemberAccess_NameOnly pins that the member position holds a
-// name and nothing else. A builtin's name there is an ordinary member, an
-// S-expression there is an error, and a third operand is an error — the
-// pipeline is the only call form.
+// A builtin's name in the member position is an ordinary member.
 func TestEvaluator_MemberAccess_NameOnly(t *testing.T) {
 	t.Run("builtin_name_is_a_plain_member", func(t *testing.T) {
 		evalEq(t, sx(".", lit(immutable.WrapProperties(map[string]any{"len": int64(7)})), lit("len")), int64(7))
@@ -610,9 +571,6 @@ func TestEvaluator_MemberAccess_NameOnly(t *testing.T) {
 	})
 }
 
-// TestEvaluator_BuiltinLenReflectPaths covers len's reflect fallback for
-// receivers that are not []any: typed slices, maps, and their nil forms, plus
-// the unsupported-type error an array now draws with them.
 func TestEvaluator_BuiltinLenReflectPaths(t *testing.T) {
 	t.Run("typed_slice_int", func(t *testing.T) {
 		evalEq(t, makeBuiltinCall(lit([]int{1, 2, 3, 4, 5}), "Len", nil, nil, nil), int64(5))
@@ -627,8 +585,6 @@ func TestEvaluator_BuiltinLenReflectPaths(t *testing.T) {
 		evalEq(t, makeBuiltinCall(lit(nilSlice), "Len", nil, nil, nil), int64(0))
 	})
 
-	// An array is not a list, so Len refuses one as it refuses a number: the
-	// rule value.ListElems states, now at every reader.
 	t.Run("array_type_is_refused", func(t *testing.T) {
 		evalErr(t, makeBuiltinCall(lit([4]int{1, 2, 3, 4}), "Len", nil, nil, nil), "Len takes a string, a list or a map, and its receiver is")
 	})
@@ -647,8 +603,7 @@ func TestEvaluator_BuiltinLenReflectPaths(t *testing.T) {
 	})
 }
 
-// TestEvaluator_SliceConversion covers asSlice's reflect path: builtins that
-// consume sequences must accept typed slices, not just []any.
+// A builtin that takes a list accepts a typed slice.
 func TestEvaluator_SliceConversion(t *testing.T) {
 	t.Run("sum_typed_slice_int", func(t *testing.T) {
 		evalEq(t, makeBuiltinCall(lit([]int{1, 2, 3, 4, 5}), "Sum", nil, nil, nil), int64(15))

@@ -1,35 +1,23 @@
-// Package gittree reads the files of a tree as git tracks them, gives a test a
-// throwaway directory with a git index of its own, and makes the list of
-// tracked files an input of go test's result cache.
+// Package gittree reads the files of a tree as git tracks them, gives a test a throwaway directory with a git
+// index of its own, and makes the list of tracked files an input of go test's result cache.
 //
 // # The tree at a root
 //
-// [Files] decides on the filesystem whether a root has a tracked set. It
-// resolves the root's links, then finds the nearest .git at or above it: a
-// directory, or the file a linked worktree or a submodule holds. The root
-// belongs to that work tree when it is the work tree's top, or when the
-// repository tracks a file under it, and then its files are git's listing.
-// Any other root is a copy of a tree, as the module cache holds a release, or
-// a test's directory inside a repository that tracks none of it, and its files
-// on disk are the tree.
+// [Files] resolves the root's links and finds the nearest .git at or above it. The root belongs to that work
+// tree when it is the work tree's top, or when the repository tracks a file under it, and its files are then
+// git's listing. Any other root is a copy of a tree, as the module cache holds a release, and its files on
+// disk are the tree.
 //
-// The reader holds git to the .git it found and refuses the rest: git must
-// name the same work tree from the root (git rev-parse --show-toplevel), and
-// any git failure there is an error that carries git's message. git skips an
-// invalid .git, such as an empty directory, and would read the next repository
-// up. An exit status alone does not tell a refusing repository from no
-// repository, and git's messages are localized, so the reader reads neither to
-// choose the branch. What git computes from its configuration beyond those two
-// commands, such as a sparse checkout, is git's and is not modelled.
+// git skips an invalid .git, such as an empty directory, and would read the next repository up. So git must
+// name the same work tree from the root, and any git failure there is an error that carries git's message.
+// What git computes from its configuration, such as a sparse checkout, is not modelled.
 //
 // # The result cache
 //
-// go test replays a package's last pass when its test binary, and the files
-// and environment variables its tests read, are unchanged. A test that asks git
-// for the tracked files reads the index through a child process, which that
-// cache does not see: a pass would be replayed after a file was added to the
-// index. [Files] calls [MarkTrackedFiles], and so does any test that runs git
-// over an index of its own.
+// go test replays a package's last pass when its test binary, and the files and environment variables its
+// tests read, are unchanged. A test that asks git for the tracked files reads the index through a child
+// process, which that cache does not see. [Files] calls [MarkTrackedFiles], and so does any test that runs
+// git over an index of its own.
 package gittree
 
 import (
@@ -47,10 +35,8 @@ import (
 	"testing"
 )
 
-// repositoryVars returns the variables `git rev-parse --local-env-vars` names,
-// those local to one repository, GIT_DIR and GIT_INDEX_FILE among them. A
-// commit with -a gives its pre-commit hook GIT_INDEX_FILE, and a fixture's git
-// that inherits it locks, and can write, the real repository's index.
+// repositoryVars returns the variables local to one repository, such as GIT_INDEX_FILE, which a commit with
+// -a gives its hook. A fixture's git that inherits it can write the real repository's index.
 var repositoryVars = sync.OnceValues(localEnvVars)
 
 func localEnvVars() ([]string, error) {
@@ -61,8 +47,8 @@ func localEnvVars() ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// WithoutRepositoryVars returns env without the variables repositoryVars names.
-// It filters env in place.
+// WithoutRepositoryVars returns env without the variables that name a git repository. It filters env in
+// place.
 func WithoutRepositoryVars(t *testing.T, env []string) []string {
 	t.Helper()
 	vars, err := repositoryVars()
@@ -79,12 +65,9 @@ func without(env, vars []string) []string {
 	})
 }
 
-// Env returns the environment for a git command that reads root. Root keeps
-// the repository variables only when it is the top of the work tree this
-// process runs in, where a hook's variables name the tree being committed. Any
-// other root has a repository of its own or none, and an absolute GIT_DIR, as
-// a linked worktree's hook exports, points git at the enclosing repository
-// wherever it runs.
+// Env returns the environment for a git command that reads root. Only the top of the work tree this process
+// runs in keeps the repository variables, since a hook's variables name the tree being committed. An absolute
+// GIT_DIR would point git at that repository from any other root.
 func Env(root string) ([]string, error) {
 	vars, err := repositoryVars()
 	if err != nil {
@@ -101,8 +84,7 @@ func Env(root string) ([]string, error) {
 	return without(env, vars), nil
 }
 
-// enclosingTop is the top of the work tree git finds from this process's
-// working directory with the repository variables removed, or "" outside one.
+// enclosingTop is the top of the work tree around this process's working directory, or "" outside one.
 var enclosingTop = sync.OnceValues(func() (string, error) {
 	vars, err := repositoryVars()
 	if err != nil {
@@ -128,8 +110,8 @@ func sameDir(a, b string) bool {
 	return err == nil && os.SameFile(ai, bi)
 }
 
-// WriteFile writes content with mode to rel, a slash-separated path under dir,
-// and creates the directories above it.
+// WriteFile writes content with mode to rel, a slash-separated path under dir, and creates the directories
+// above it.
 func WriteFile(t *testing.T, dir, rel string, content []byte, mode os.FileMode) {
 	t.Helper()
 	path := filepath.Join(dir, filepath.FromSlash(rel))
@@ -141,8 +123,8 @@ func WriteFile(t *testing.T, dir, rel string, content []byte, mode os.FileMode) 
 	}
 }
 
-// Index creates dir's repository and adds paths to its index, or every file
-// when none are named. Nothing is committed: git ls-files reads the index.
+// Index creates dir's repository and adds paths to its index, or every file when none are named. Nothing is
+// committed: git ls-files reads the index.
 func Index(t *testing.T, dir string, paths ...string) {
 	t.Helper()
 	if len(paths) == 0 {
@@ -158,22 +140,19 @@ func Index(t *testing.T, dir string, paths ...string) {
 	}
 }
 
-// TrackedFilesVar names the variable scripts/committest.sh sets to a digest of
-// the tracked file names.
+// TrackedFilesVar names the variable scripts/committest.sh sets to a digest of the tracked file names.
 const TrackedFilesVar = "YAMMM_TRACKED_FILES"
 
-// MarkTrackedFiles makes the tracked file list an input of go test's result
-// cache, by reading [TrackedFilesVar]. In a run that sets no such variable, as
-// a plain go test, that input never changes, and go test may then replay a pass
-// after a file is added to the index.
+// MarkTrackedFiles makes the tracked file list an input of go test's result cache, by reading
+// [TrackedFilesVar]. Where nothing sets the variable, go test can replay a pass after a file is added to the
+// index.
 func MarkTrackedFiles() {
 	_ = os.Getenv(TrackedFilesVar)
 }
 
-// Files returns the files of the tree at root, slash-separated, relative to
-// root and sorted, as [os.ReadDir] returns a directory's entries. They are
-// git's tracked files when root belongs to a work tree, and the files on disk
-// otherwise; the package documentation states the rule.
+// Files returns the files of the tree at root, slash-separated, relative to root and sorted by path. They are
+// git's tracked files when root belongs to a work tree, and the files on disk otherwise. The package
+// documentation states the rule.
 func Files(root string) ([]string, error) {
 	MarkTrackedFiles()
 	dir, err := filepath.Abs(root)
@@ -203,8 +182,6 @@ func Files(root string) ([]string, error) {
 	return files, nil
 }
 
-// nearestWorkTree returns the nearest directory at or above dir that holds a
-// .git entry, or "" when none does.
 func nearestWorkTree(dir string) (string, error) {
 	for {
 		_, err := os.Lstat(filepath.Join(dir, ".git"))
@@ -222,9 +199,8 @@ func nearestWorkTree(dir string) (string, error) {
 	}
 }
 
-// trackedFiles lists the files git tracks under dir, whose nearest .git is in
-// top. The second result is false when dir is below top and the repository
-// tracks nothing under it, so dir is a copy.
+// trackedFiles lists the files git tracks under dir, whose nearest .git is in top. It returns false when dir
+// is below top and the repository tracks nothing under it, so dir is a copy.
 func trackedFiles(dir, top string) (files []string, tracked bool, err error) {
 	env, err := Env(dir)
 	if err != nil {
@@ -253,8 +229,6 @@ func trackedFiles(dir, top string) (files []string, tracked bool, err error) {
 	return files, true, nil
 }
 
-// git runs git with args in dir and returns its output. A failure carries
-// git's message.
 func git(dir string, env []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(context.Background(), "git", args...)
 	cmd.Dir = dir
@@ -268,9 +242,8 @@ func git(dir string, env []string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// walk lists every entry under dir that is not a directory. A copy holds the
-// tracked tree alone, so no directory is skipped: git's listing holds tracked
-// dot-directories such as .github too.
+// walk lists every entry under dir that is not a directory. It skips none, since git's listing holds tracked
+// dot-directories too.
 func walk(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {

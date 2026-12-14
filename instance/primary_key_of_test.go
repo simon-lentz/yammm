@@ -48,9 +48,6 @@ func loadPrimaryKeyOfSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// TestPrimaryKeyOf_ReadsTheKeyOfARefusedInstance pins that the key is read
-// whatever else the validator refuses about the instance, and that no key comes
-// back where a component cannot be read or the type holds no root.
 func TestPrimaryKeyOf_ReadsTheKeyOfARefusedInstance(t *testing.T) {
 	t.Parallel()
 	s := loadPrimaryKeyOfSchema(t)
@@ -104,8 +101,6 @@ func TestPrimaryKeyOf_ReadsTheKeyOfARefusedInstance(t *testing.T) {
 	}
 }
 
-// TestPrimaryKeyOf_ReadsAComponentByItsDeclaredNameAlone pins that a key
-// component is read only under its declared name, as Validate reads it.
 func TestPrimaryKeyOf_ReadsAComponentByItsDeclaredNameAlone(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadPrimaryKeyOfSchema(t))
@@ -117,10 +112,7 @@ func TestPrimaryKeyOf_ReadsAComponentByItsDeclaredNameAlone(t *testing.T) {
 	}
 }
 
-// TestPrimaryKeyOf_AgreesWithValidate is the second implementation. Every
-// instance here holds a valid label beside its key fields, so Validate refuses
-// one only for how its key is spelled or valued: the helper reads a key exactly
-// where Validate accepts, and reads the type and key Validate stores.
+// Every instance holds a valid label, so Validate refuses one for its key alone.
 func TestPrimaryKeyOf_AgreesWithValidate(t *testing.T) {
 	t.Parallel()
 	s := loadPrimaryKeyOfSchema(t)

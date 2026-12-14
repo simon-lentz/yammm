@@ -22,19 +22,17 @@ const (
 	noNULLinkOnWindows        = "a symlink cannot name NUL, Windows' null device"
 )
 
-// writeTargetCase is one kind of target a CLI write can be pointed at, with
-// the outcome the operator is owed: what the reader of the target receives,
-// what survives, and what an error names.
+// writeTargetCase is one kind of target a CLI write can be pointed at, and what its reader receives, what
+// survives and what an error names.
 type writeTargetCase struct {
 	name  string
 	setup func(dir string) (target string, err error)
 	check func(dir, target string, err error) string
-	// windowsSkip says why Windows cannot set the case up; empty when it can.
+	// windowsSkip says why Windows cannot set the case up, or is empty.
 	windowsSkip string
 }
 
-// writeTargetCases is the outcome table both write primitives are judged by.
-// It asserts what a reader of the target sees, never how the bytes got there.
+// writeTargetCases asserts what a reader of the target sees, never how the bytes got there.
 func writeTargetCases() []writeTargetCase {
 	cases := []writeTargetCase{
 		{
@@ -48,8 +46,7 @@ func writeTargetCases() []writeTargetCase {
 			name: "an existing file keeps its mode",
 			setup: func(dir string) (string, error) {
 				target := filepath.Join(dir, "existing.txt")
-				// 0o640 on purpose: the property under test is that a mode
-				// wider than the default survives the write untouched.
+				// A mode wider than the default must survive the write.
 				return target, writeFixture(target, 0o640)
 			},
 			check: func(_, target string, err error) string {
@@ -315,7 +312,6 @@ func writeTargetCases() []writeTargetCase {
 	return append(cases, platformTargetCases()...)
 }
 
-// TestWriteFile_TargetKinds judges WriteFile by the outcome table.
 func TestWriteFile_TargetKinds(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -340,8 +336,6 @@ func TestWriteFile_TargetKinds(t *testing.T) {
 	}
 }
 
-// expectWritten reports the target not holding the payload at mode after a
-// successful write.
 func expectWritten(target string, mode fs.FileMode, err error) string {
 	if err != nil {
 		return "write failed: " + err.Error()
@@ -354,7 +348,7 @@ func expectWritten(target string, mode fs.FileMode, err error) string {
 		return fmt.Sprintf("the target holds %q, want the payload", got)
 	}
 	if runtime.GOOS == "windows" {
-		return "" // noModeBitsOnWindows: the payload is the whole outcome there.
+		return "" // noModeBitsOnWindows
 	}
 	if info, _ := os.Stat(target); info != nil && info.Mode().Perm() != mode {
 		return fmt.Sprintf("mode %v, want %v", info.Mode().Perm(), mode)
@@ -362,7 +356,6 @@ func expectWritten(target string, mode fs.FileMode, err error) string {
 	return ""
 }
 
-// expectPayload reports path not holding the payload.
 func expectPayload(path string) string {
 	if got, _ := os.ReadFile(path); string(got) != targetPayload {
 		return fmt.Sprintf("%s holds %q, want the payload", filepath.Base(path), got)
@@ -370,7 +363,6 @@ func expectPayload(path string) string {
 	return ""
 }
 
-// expectDevice reports path no longer being a device.
 func expectDevice(path string) string {
 	if info, err := os.Stat(path); err != nil || info.Mode()&fs.ModeDevice == 0 {
 		return path + " is no longer a device"
@@ -381,19 +373,15 @@ func expectDevice(path string) string {
 // earlierOutput is what a held descriptor's file holds before a write reaches it.
 const earlierOutput = "earlier output\n"
 
-// heldDescriptor opens a regular file for appending, as a shell's ">>" opens
-// stdout, writes earlierOutput to it and returns it with the spellings of its
-// descriptor's path the tests judge: /dev/fd/N, the same through a link to /dev,
-// and those [procDescriptorPaths] returns. It skips where /dev/fd/N does not
-// exist.
+// heldDescriptor opens a regular file for appending, writes earlierOutput to it and returns it with the
+// spellings of its descriptor's path. It skips where /dev/fd/N does not exist.
 func heldDescriptor(t *testing.T) (f *os.File, spellings []string) {
 	t.Helper()
 	return heldDescriptorOpened(t, os.O_APPEND)
 }
 
-// heldDescriptorOpened is [heldDescriptor] for a file opened write-only with
-// the extra flag: O_APPEND, or O_TRUNC for a descriptor whose writes land at
-// its own offset, as a shell's `2>log` opens one.
+// heldDescriptorOpened is [heldDescriptor] for a file opened write-only with flag: O_APPEND, or O_TRUNC for a
+// descriptor whose writes land at its own offset, as `2>log` opens one.
 func heldDescriptorOpened(t *testing.T, flag int) (f *os.File, spellings []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -422,10 +410,8 @@ func heldDescriptorOpened(t *testing.T, flag int) (f *os.File, spellings []strin
 	return f, append(spellings, procDescriptorPaths(t, f.Fd())...)
 }
 
-// procDescriptorPaths returns every spelling of descriptor fd's path through a
-// procfs descriptor table that exists here: /proc/self/fd/N, /proc/<pid>/fd/N,
-// /proc/thread-self/fd/N and /proc/<pid>/task/<tid>/fd/N. It returns none
-// where there is no procfs.
+// procDescriptorPaths returns every procfs spelling of descriptor fd's path that exists here, none where
+// there is no procfs.
 func procDescriptorPaths(t *testing.T, fd uintptr) []string {
 	t.Helper()
 	if _, err := os.Stat("/proc/self/fd"); err != nil {
@@ -443,11 +429,8 @@ func procDescriptorPaths(t *testing.T, fd uintptr) []string {
 	return append(paths, filepath.Join("/proc/thread-self/fd", n), filepath.Join(thread, "fd", n))
 }
 
-// TestWriteFile_DescriptorPathContinuesItsStream pins the descriptor rule
-// where it is needed: /dev/fd/N stats as whatever the descriptor holds — a
-// regular file here, as /dev/stdout does under a shell redirect — and the bytes
-// must continue that stream, in the file the descriptor holds, after what it
-// already wrote, under each spelling [heldDescriptor] returns.
+// /dev/fd/N stats as the regular file the descriptor holds, as /dev/stdout does under a shell redirect. The
+// bytes must follow what that descriptor already wrote.
 func TestWriteFile_DescriptorPathContinuesItsStream(t *testing.T) {
 	t.Parallel()
 	for _, opened := range []struct {
@@ -483,9 +466,8 @@ func TestWriteFile_DescriptorPathContinuesItsStream(t *testing.T) {
 	}
 }
 
-// devDirectory returns a new directory under Linux's /dev/shm, a directory in
-// /dev that holds regular files, skipping where /dev/shm is missing or cannot be
-// written.
+// devDirectory returns a new directory under Linux's /dev/shm, the one directory in /dev that holds regular
+// files.
 func devDirectory(t *testing.T) string {
 	t.Helper()
 	info, err := os.Stat("/dev/shm")
@@ -504,9 +486,7 @@ func devDirectory(t *testing.T) string {
 	return dir
 }
 
-// TestWriteFile_ARegularFileUnderDevIsReplaced pins that a path under /dev is
-// decided by its file unless it names a descriptor: a regular file there is
-// replaced like any other, and a file that does not exist there is created.
+// A path under /dev is decided by its file unless it names a descriptor.
 func TestWriteFile_ARegularFileUnderDevIsReplaced(t *testing.T) {
 	t.Parallel()
 	dir := devDirectory(t)
@@ -530,8 +510,8 @@ func TestWriteFile_ARegularFileUnderDevIsReplaced(t *testing.T) {
 	}
 }
 
-// expectErrorNames reports a write that succeeded, or an error that does not
-// name path or that names a staging file.
+// expectErrorNames reports a write that succeeded, or an error that does not name path or that names a
+// staging file.
 func expectErrorNames(path string, err error) string {
 	if err == nil {
 		return "the write succeeded"
@@ -542,9 +522,8 @@ func expectErrorNames(path string, err error) string {
 	return ""
 }
 
-// expectErrorNamesOnce reports an error that does not name path exactly once,
-// or that names resolved, the file a link led the write to: the operator typed
-// path, and a second or resolved name is the host's spelling leaking through.
+// expectErrorNamesOnce reports an error that does not name path exactly once, or that names resolved, the
+// file a link led the write to.
 func expectErrorNamesOnce(path, resolved string, err error) string {
 	if err == nil {
 		return "the write succeeded"
@@ -559,8 +538,7 @@ func expectErrorNamesOnce(path, resolved string, err error) string {
 	return ""
 }
 
-// expectRefused reports a write that did not fail with want, or one that
-// changed the target.
+// expectRefused reports a write that did not fail with want, or one that changed the target.
 func expectRefused(target string, err, want error) string {
 	if err == nil {
 		return "the write succeeded"
@@ -574,7 +552,6 @@ func expectRefused(target string, err, want error) string {
 	return ""
 }
 
-// writeFixture writes the pre-existing content "old\n" at path with mode.
 func writeFixture(path string, mode fs.FileMode) error {
 	if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
 		return err
@@ -582,13 +559,11 @@ func writeFixture(path string, mode fs.FileMode) error {
 	return os.Chmod(path, mode)
 }
 
-// sealDir removes write permission from dir for the rest of the process.
 func sealDir(dir string) error {
 	return os.Chmod(dir, 0o550) //nolint:gosec // a directory the test must not be able to write
 }
 
-// unsealedTempDir is a TempDir whose sealed subdirectories are made writable
-// again before the directory is removed.
+// unsealedTempDir is a TempDir whose sealed subdirectories are made writable again before it is removed.
 func unsealedTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -608,9 +583,8 @@ func isSymlink(path string) bool {
 	return err == nil && info.Mode()&fs.ModeSymlink != 0
 }
 
-// drainFIFO attaches a reader to target when it is a FIFO and returns a
-// function reporting what the reader received; for any other target it
-// returns a no-op.
+// drainFIFO attaches a reader to target when it is a FIFO and returns a function reporting what the reader
+// received. For any other target that function is a no-op.
 func drainFIFO(target string) func(error) string {
 	info, err := os.Lstat(target)
 	if err != nil || info.Mode()&fs.ModeNamedPipe == 0 {

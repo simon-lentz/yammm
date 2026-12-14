@@ -40,9 +40,7 @@ type workflow struct {
 	Jobs     map[string]job      `yaml:"jobs"`
 }
 
-// runDefaults is a workflow's or a job's defaults block: a shell and a working
-// directory for each run step that sets none of its own, a job's overriding a
-// workflow's.
+// runDefaults is a workflow's or a job's defaults block, a job's overriding a workflow's.
 type runDefaults struct {
 	Run struct {
 		Shell            string `yaml:"shell"`
@@ -122,7 +120,6 @@ func (s *step) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// mappingKeys returns the keys of n when it is a mapping, in order.
 func mappingKeys(n *yaml.Node) []string {
 	if n.Kind != yaml.MappingNode {
 		return nil
@@ -150,8 +147,8 @@ func (s *stringList) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// runnerLabels decodes runs-on, which GitHub accepts as one label, a list of
-// labels, or a mapping whose labels key holds them.
+// runnerLabels decodes runs-on, which GitHub accepts as one label, a list of labels, or a mapping whose
+// labels key holds them.
 type runnerLabels []string
 
 func (r *runnerLabels) UnmarshalYAML(n *yaml.Node) error {
@@ -171,8 +168,7 @@ func (r *runnerLabels) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// matrix is a job's strategy.matrix. Dynamic marks one that GitHub fills from
-// an expression at run time, whose configurations cannot be known here.
+// matrix is a job's strategy.matrix. Dynamic marks one that GitHub fills from an expression at run time.
 type matrix struct {
 	Axes    map[string][]string
 	Include []map[string]string
@@ -228,10 +224,9 @@ func (m *matrix) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// combinations returns the configurations GitHub runs m as, by its documented
-// rules: the product of the axes less each one an exclude entry partly matches,
-// then each include entry merged into every such original whose axis values it
-// keeps, or run on its own when it keeps none. A dynamic matrix returns none.
+// combinations returns the configurations GitHub runs m as: the product of the axes less the excluded ones,
+// with each include entry merged into every original whose axis values it keeps, or run on its own when it
+// keeps none. A dynamic matrix returns none.
 func (m matrix) combinations() []map[string]string {
 	if m.Dynamic {
 		return nil
@@ -281,9 +276,8 @@ func (m matrix) combinations() []map[string]string {
 	return combos
 }
 
-// keepsAxisValues reports whether the include entry e names no key of the
-// original configuration axes with another value. An added value can be
-// overwritten; an original one cannot.
+// keepsAxisValues reports whether the include entry e gives no original axis another value. An added value
+// can be overwritten; an original one cannot.
 func keepsAxisValues(e, axes map[string]string) bool {
 	for k, v := range e {
 		if av, ok := axes[k]; ok && av != v {
@@ -304,9 +298,8 @@ func decodeYAML(t *testing.T, path string, into any) {
 	}
 }
 
-// dependabotPush is the branch filter of every workflow's push: `**` reaches a
-// branch whose name holds a slash, and a Dependabot branch, which always
-// carries a pull request, runs the suite on that pull request alone.
+// dependabotPush is the branch filter of every workflow's push: "**" reaches a branch whose name holds a
+// slash, and a Dependabot branch runs the suite on its pull request alone.
 var dependabotPush = []string{"**", "!dependabot/**"}
 
 func TestTestWorkflow_RunsOnEveryBranchAndWhenCalled(t *testing.T) {
@@ -337,13 +330,11 @@ func TestTestWorkflow_RunsOnEveryBranchAndWhenCalled(t *testing.T) {
 	}
 }
 
-// workflowFormFile is the test workflow less its comments, the form the
-// workflow is held to.
+// workflowFormFile is the test workflow less its comments, the form the workflow is held to.
 const workflowFormFile = "testdata/yammm_test.yaml"
 
-// parseOneDocument parses text as one YAML document and returns its root
-// value. yaml.Unmarshal reads the first of several documents and drops the
-// rest, where GitHub refuses the file.
+// parseOneDocument parses text as one YAML document and returns its root value. yaml.Unmarshal drops every
+// document after the first, and GitHub refuses such a file.
 func parseOneDocument(text string) (*yaml.Node, error) {
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var doc, next yaml.Node
@@ -359,8 +350,6 @@ func parseOneDocument(text string) (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
-// oneDocument returns the root value of the one YAML document the file at
-// path holds.
 func oneDocument(t *testing.T, path string) *yaml.Node {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -395,9 +384,8 @@ func TestParseOneDocument_RefusesAllButOneDocument(t *testing.T) {
 	}
 }
 
-// describe spells a YAML node for a finding: a scalar by its tag and its text
-// (a plain scalar's spelling, a quoted or block scalar's content), a mapping, a
-// list or an alias by its kind, and any other node as no value.
+// describe spells a YAML node for a finding: a scalar by its tag and its text, and any other node by its
+// kind.
 func describe(n *yaml.Node) string {
 	switch n.Kind {
 	case yaml.ScalarNode:
@@ -412,8 +400,7 @@ func describe(n *yaml.Node) string {
 	return "no value"
 }
 
-// entry returns the value m holds under key, or nil when m is no mapping or
-// holds no such key.
+// entry returns the value m holds under key, or nil when m is no mapping or holds no such key.
 func entry(m *yaml.Node, key string) *yaml.Node {
 	if m.Kind != yaml.MappingNode {
 		return nil
@@ -426,14 +413,9 @@ func entry(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// nodeFindings reports each place where the YAML value got departs from want:
-// a value of another kind, a scalar of another tag or text, a key one side
-// lacks or got sets twice, a list of another length, and a value that is an
-// alias or carries an anchor or a written tag other than "!". A scalar is
-// compared by its tag and its text, not by the value it decodes to, so 024 is
-// not 20: GitHub reads some spellings as another value than this decoder does.
-// Key order, quoting, block style and a key's own anchor or tag are not
-// compared. path names the place, a list's item by its index and want's name.
+// nodeFindings reports each place, named from path, where the YAML value got departs from want. It compares a
+// scalar by its tag and text, so 024 is not 20: GitHub reads some spellings as another value than this
+// decoder does.
 func nodeFindings(path string, got, want *yaml.Node) []string {
 	if got.Kind == yaml.AliasNode || got.Anchor != "" || got.Style&yaml.TaggedStyle != 0 {
 		return []string{path + " is an alias, or carries an anchor or a tag, which the form does not hold"}
@@ -490,9 +472,7 @@ func nodeFindings(path string, got, want *yaml.Node) []string {
 	return findings
 }
 
-// The test workflow holds its form: the keys, values, tags and scalar text of
-// testdata/yammm_test.yaml, with key order, quoting, layout and comments aside.
-// So a change to what the workflow holds is a change to that file too.
+// A change to what the workflow holds is a change to testdata/yammm_test.yaml too.
 func TestTestWorkflow_IsItsKnownForm(t *testing.T) {
 	t.Parallel()
 	got := oneDocument(t, fromRoot(".github/workflows/yammm_test.yml"))
@@ -501,7 +481,6 @@ func TestTestWorkflow_IsItsKnownForm(t *testing.T) {
 	}
 }
 
-// The comparison itself, against each kind of edit to the form.
 func TestNodeFindings_RefusesEachDeparture(t *testing.T) {
 	t.Parallel()
 	scalar := func(tag, value string) *yaml.Node {
@@ -695,18 +674,12 @@ func TestNodeFindings_RefusesEachDeparture(t *testing.T) {
 // testHosts are the images the check job and the test job each run on.
 var testHosts = []string{"macos-26", "ubuntu-24.04", "windows-2025"}
 
-// isCacheSave reports whether s does nothing but save a cache entry.
 func isCacheSave(s step) bool {
 	return strings.HasPrefix(s.Uses, "actions/cache/save@")
 }
 
-// gateFindings reports each way wf lets a failure pass or leaves a host
-// unchecked: a job that is conditional, waits for another or may fail; a step
-// that may fail or carries a condition other than the one that runs it after
-// an earlier failure (a cache save may carry any); and a check job or a test
-// job that does not run on each of testHosts, its config check with no
-// condition and its lint, vet or suite after an earlier step fails. The form holds these today, and this check holds them against a
-// change made to the workflow and the form together.
+// gateFindings reports each way wf lets a failure pass or leaves a host unchecked. The form holds none today,
+// and this check holds the workflow and the form changed together.
 func gateFindings(wf workflow) []string {
 	var findings []string
 	for _, name := range slices.Sorted(maps.Keys(wf.Jobs)) {
@@ -777,8 +750,7 @@ func gateFindings(wf workflow) []string {
 	return findings
 }
 
-// No job or step of the test workflow lets a failure pass, and each host runs
-// every check: the release builds once this workflow has passed.
+// The release builds once this workflow has passed.
 func TestTestWorkflow_HoldsTheGate(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -788,7 +760,6 @@ func TestTestWorkflow_HoldsTheGate(t *testing.T) {
 	}
 }
 
-// The check itself, against each weakening of the form's jobs.
 func TestGateFindings_RefusesEachWeakening(t *testing.T) {
 	t.Parallel()
 	form := func() workflow {
@@ -876,18 +847,17 @@ func TestGateFindings_RefusesEachWeakening(t *testing.T) {
 	}
 }
 
-// knownEnv names the environment variables the test workflow may set at each
-// level. Any other could change what a step runs, as GOFLAGS or BASH_ENV can.
+// knownEnv names the environment variables the test workflow may set at each level. Any other could change
+// what a step runs, as GOFLAGS or BASH_ENV can.
 var knownEnv = map[string][]string{
 	"workflow": nil,
 	"job":      {"GOEXPERIMENT"},
 	"step":     {"TEST_DURATIONS", "YAMMM_GOLANGCI_LINT", "YAMMM_NEO4J_TEST_IMAGE"},
 }
 
-// runFindings reports what can run a step's script other than as written: a
-// default shell other than bash, or none on a Windows image, any step shell,
-// an env variable knownEnv does not name, a job in a container, and run text
-// naming GITHUB_ENV. A working directory and a GITHUB_PATH write are not read.
+// runFindings reports what can run a step's script other than as written, such as another shell, an env
+// variable knownEnv does not name, or a container. It reads neither a working directory nor a GITHUB_PATH
+// write.
 func runFindings(wf workflow) []string {
 	var findings []string
 	unknown := func(env map[string]string, level string) []string {
@@ -935,7 +905,6 @@ func runFindings(wf workflow) []string {
 	return findings
 }
 
-// The test workflow draws no finding from runFindings.
 func TestTestWorkflow_SetsNothingRunFindingsRefuses(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -945,7 +914,6 @@ func TestTestWorkflow_SetsNothingRunFindingsRefuses(t *testing.T) {
 	}
 }
 
-// The check itself, against each finding it can make.
 func TestRunFindings_RefusesEachChange(t *testing.T) {
 	t.Parallel()
 	form := func() workflow {
@@ -998,14 +966,11 @@ func TestRunFindings_RefusesEachChange(t *testing.T) {
 	}
 }
 
-// experimentTagPrefix starts the build tag go sets for each experiment a build
-// runs under.
+// experimentTagPrefix starts the build tag go sets for each experiment a build runs under.
 const experimentTagPrefix = "goexperiment."
 
-// experimentSettings maps each GOEXPERIMENT value that reverses one experiment
-// a file of srcs names, and under which runner (a build that sets none) builds
-// that file where it did not, to those files. A file go/build reads that names
-// an experiment and that neither runner nor any such value builds is an error.
+// experimentSettings maps each GOEXPERIMENT value that reverses one experiment to the files of srcs that
+// runner builds only under it. A file that names an experiment and that no such value builds is an error.
 func experimentSettings(runner build.Context, srcs map[string]string) (map[string][]string, error) {
 	ctx := runner
 	ctx.OpenFile = func(p string) (io.ReadCloser, error) {
@@ -1072,16 +1037,12 @@ func experimentSettings(runner build.Context, srcs map[string]string) (map[strin
 	return settings, nil
 }
 
-// experimentChecks are the commands a job runs under an experiment: lint and
-// vet of the host's build, and the suite. For each, some step's run text,
-// trimmed, is the command, and the first such step's if is
-// `${{ !cancelled() }}`.
+// experimentChecks are the commands a job runs under an experiment. For each, the first step whose run text
+// is the command must run after an earlier failure too.
 var experimentChecks = []string{"scripts/lint.sh --host", "scripts/vet.sh --host", "scripts/test.sh"}
 
-// experimentFindings reports each setting of want no job's env sets, each job
-// that sets one on labels other than mermaidRunner alone or that breaks the
-// rule experimentChecks states, and GOEXPERIMENT in the workflow's env, a
-// job's env with another value, or a step's env or run text.
+// experimentFindings reports each setting of want that no job runs [experimentChecks] under on mermaidRunner,
+// and each place but a job's env that names GOEXPERIMENT.
 func experimentFindings(wf workflow, want map[string][]string) []string {
 	var findings []string
 	if _, sets := wf.Env["GOEXPERIMENT"]; sets {
@@ -1090,8 +1051,8 @@ func experimentFindings(wf workflow, want map[string][]string) []string {
 	ran := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		j := wf.Jobs[name]
-		// Only env and run are read: a shell, an action's inputs, a container's
-		// env and what a script or an action sets are outside the check.
+		// Only env and run are read: a shell, an action's inputs, a container's env and what a script or an
+		// action sets are outside the check.
 		for i, s := range j.Steps {
 			if _, sets := s.Env["GOEXPERIMENT"]; sets || strings.Contains(s.Run, "GOEXPERIMENT") {
 				findings = append(findings, fmt.Sprintf("jobs.%s step %d (%s) names GOEXPERIMENT, which the check reads from a job's env alone", name, i+1, s.Name))
@@ -1127,9 +1088,8 @@ func experimentFindings(wf workflow, want map[string][]string) []string {
 	return findings
 }
 
-// Each GOEXPERIMENT value that reverses one experiment and makes the Linux
-// runner build a tracked Go file outside testdata it leaves out has a job that
-// lints, vets and tests the module under it, as experimentFindings holds.
+// A GOEXPERIMENT value that makes the Linux runner build a tracked Go file it leaves out needs a job of its
+// own.
 func TestTestWorkflow_RunsTheGateUnderEachExperiment(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -1200,7 +1160,6 @@ func TestExperimentSettings_ReadEachConstraint(t *testing.T) {
 	}
 }
 
-// The check itself, against each finding it can make.
 func TestExperimentFindings_RefusesEachBrokenLink(t *testing.T) {
 	t.Parallel()
 	const after = "${{ !cancelled() }}"
@@ -1277,9 +1236,8 @@ func TestExperimentFindings_RefusesEachBrokenLink(t *testing.T) {
 	}
 }
 
-// vetCommands returns the run text of each step of j that starts with
-// scripts/vet.sh, once per matrix configuration, or once as written when the
-// check knows none: no matrix, or one GitHub fills at run time.
+// vetCommands returns the run text of each step of j that starts with scripts/vet.sh, once per matrix
+// configuration, or once as written when the check knows none.
 func vetCommands(j job) []string {
 	var cmds []string
 	for _, st := range j.Steps {
@@ -1313,13 +1271,8 @@ func TestVetCommands_OnePerConfiguration(t *testing.T) {
 	}
 }
 
-// Every target scripts/vet.sh lists is vetted, in a job of its own. On a
-// Linux host scripts/vet.sh makes fifteen vet runs over fourteen targets where
-// --host makes two over one; at twelve over eleven they took the Vet step of a
-// host job 255 to 382 s against the other hosts' under 30 s and made that job
-// the longest of the workflow in two of three measured runs. One job runs it, because a
-// second would pay the cost twice, and the release calls this workflow whole,
-// so a tag still waits for it.
+// The full vet makes fifteen runs over fourteen targets, which took a host job 255 to 382 s. A second job
+// would pay the cost twice.
 func TestTestWorkflow_VetsEveryTargetInAJobOfItsOwn(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -1339,52 +1292,37 @@ func TestTestWorkflow_VetsEveryTargetInAJobOfItsOwn(t *testing.T) {
 	}
 }
 
-// jobMargins holds, per job of the test workflow, how far every go test
-// timeout the job runs must stay below the job's own timeout: at least as long
-// as the job takes to start its last test binary, so a hung binary prints its
-// stack before the job is killed. Measured on CI with no cache entry to
-// restore, a passing test job ended at most 862 s in, one that built the pinned
-// linter for 103 s before its tests ended 859 s in, and one whose two packages
-// ran to their -timeout ended 1,000 s in; the integration job's test
-// step started at most 23 s in. The mermaid job's test binary starts after npm
-// ci, which took 37 s from an empty npm cache, and a build, which took under
-// 6 s with a cold build cache. Each margin adds headroom to its measurement.
+// jobMargins holds, per job, how far each go test timeout must stay below the job's own, so a hung binary
+// prints its stack before the job is killed. Each is how late the job was measured to start its last test
+// binary on CI, with headroom.
 var jobMargins = map[string]time.Duration{
 	"test":        20 * time.Minute,
 	"integration": 5 * time.Minute,
 	"mermaid":     5 * time.Minute,
-	// It lints and vets before its suite: with no cache entry a Linux check
-	// job has taken 202 s and a Linux test job 517 s, 719 s together.
+	// It lints and vets before its suite: with no cache entry a Linux check job has taken 202 s and a Linux
+	// test job 517 s.
 	"jsonv2": 15 * time.Minute,
 }
 
-// testlessJobs names, per job of the test workflow that runs no go test, what
-// it runs instead. A job is declared here or carries a margin, never both and
-// never neither: the check cannot tell a job that runs no test from one whose
-// test command it failed to read, so the distinction is stated rather than
-// inferred.
+// testlessJobs names, per job that runs no go test, what it runs instead. A job is declared here or carries a
+// margin, since the check cannot tell a job with no test from one whose command it failed to read.
 var testlessJobs = map[string]string{
 	"check":     "it lints and vets one host's build",
 	"cross-vet": "it vets every target scripts/vet.sh lists",
 }
 
-// goTestCall matches go test written in text: the mermaid check classifies a
-// step by it, and goTestRuns holds every match outside a comment to a run it
-// judges.
+// goTestCall matches go test written in text.
 var goTestCall = regexp.MustCompile(`\bgo\s+test\b`)
 
-// githubExpression matches a ${{ }} expression in a step's run text, which
-// GitHub replaces before bash reads the text. githubStandIn replaces it for
-// the check, and goTestRuns reads any word holding it as a value only a run
-// knows, in quotes too.
+// githubExpression matches a ${{ }} expression, which GitHub replaces before bash reads the text.
+// githubStandIn replaces it here, and goTestRuns reads a word holding it as a value only a run knows.
 var (
 	githubExpression = regexp.MustCompile(`(?s)\$\{\{.*?\}\}`)
 	githubStandIn    = "${GITHUB_EXPRESSION}"
 )
 
-// staticWord returns w's value as bash passes it to a command, quotes and
-// escapes removed, and false when a run can change it: w holds an expansion,
-// a glob (globs), or a tilde bash expands (tildes).
+// staticWord returns w's value as bash passes it to a command, quotes and escapes removed, and false when a
+// run can change it.
 func staticWord(w *syntax.Word) (string, bool) {
 	static := true
 	syntax.Walk(w, func(n syntax.Node) bool {
@@ -1400,10 +1338,8 @@ func staticWord(w *syntax.Word) (string, bool) {
 	if globs(w) || tildes(w) {
 		return "", false
 	}
-	// With no ReadDir, Fields removes quotes and escapes as bash does and
-	// globs nothing; a brace expansion yields more than one field. A nil
-	// Config would share expand's package-level one, which each call writes,
-	// so parallel tests take one each.
+	// With no ReadDir, Fields globs nothing. A nil Config would share expand's package-level one, which each
+	// call writes, so parallel tests take one each.
 	fields, err := expand.Fields(&expand.Config{}, w)
 	if err != nil || len(fields) != 1 {
 		return "", false
@@ -1411,9 +1347,8 @@ func staticWord(w *syntax.Word) (string, bool) {
 	return fields[0], true
 }
 
-// globs reports whether w holds a glob character outside quotes that no
-// backslash escapes: a * or ?, or a [ that an unescaped ] outside quotes closes
-// later in the word, in the same part or another.
+// globs reports whether w holds a glob character that is neither quoted nor escaped. A [ is one when an
+// unescaped ] closes it later in the word, in the same part or another.
 func globs(w *syntax.Word) bool {
 	open := false
 	for _, p := range w.Parts {
@@ -1439,9 +1374,8 @@ func globs(w *syntax.Word) bool {
 	return false
 }
 
-// tildes reports whether w holds a ~ bash may expand: one that opens the word,
-// or one after an unescaped = or : outside quotes. Bash expands the second
-// only in a word shaped like an assignment; tildes reads every such ~ as one.
+// tildes reports whether w holds a ~ bash may expand: one that opens the word, or one after an unescaped = or
+// : outside quotes. Bash expands the second only in a word shaped like an assignment.
 func tildes(w *syntax.Word) bool {
 	for i, p := range w.Parts {
 		lit, ok := p.(*syntax.Lit)
@@ -1465,10 +1399,8 @@ func tildes(w *syntax.Word) bool {
 	return false
 }
 
-// splits reports whether w holds a parameter, command or arithmetic expansion
-// outside double quotes or a glob, whose fields a run decides, or a brace
-// expansion. A quoted list such as "$@" is none of them, and goTestTimeouts
-// reads it as one word.
+// splits reports whether a run can split w into several fields. A quoted list such as "$@" is read as one
+// word.
 func splits(w *syntax.Word) bool {
 	if globs(w) || slices.ContainsFunc(w.Parts, func(p syntax.WordPart) bool {
 		switch p.(type) {
@@ -1491,9 +1423,8 @@ func splits(w *syntax.Word) bool {
 	return syntax.SplitBraces(c)
 }
 
-// goTestRun is one go test command a script runs: the command as written, and
-// for each word after test, the word as written, its value as bash passes it
-// when a run cannot change it, and whether a run splits it.
+// goTestRun is one go test command a script runs. For each word after test it holds the word as written, its
+// value when a run cannot change it, and whether a run splits it.
 type goTestRun struct {
 	text    string
 	written []string
@@ -1502,21 +1433,12 @@ type goTestRun struct {
 	splits  []bool
 }
 
-// shellCommands are the commands that run a script given as an argument:
-// eval its arguments, a shell its -c operand.
+// shellCommands are the commands that run a script given as an argument: eval its arguments, a shell its -c
+// operand.
 var shellCommands = map[string]bool{"eval": true, "sh": true, "bash": true, "dash": true, "zsh": true}
 
-// goTestRuns parses text as bash and returns every go test command the text
-// fixes, wherever bash runs one: a pipeline, a list, a subshell, a command or
-// process substitution, a loop or a function body. A command runs go test when
-// a word fixed to go, or to a path whose last element is go, after any words
-// before it (env, timeout, xargs and the like), is followed by test, with go's
-// -C flag between them. The check reads what the text fixes. Its findings are
-// go test written anywhere outside a comment and outside a run it judges (a
-// string, a here-document, a here-string, an argument to eval or a shell); a
-// command word a run splits; a word only a run can know followed by test, or
-// after go where the subcommand goes; and a script only a run can know handed
-// to eval or a shell. A go test a run assembles some other way, such as through
+// goTestRuns parses text as bash and returns every go test command the text fixes, after any words before it
+// such as env or timeout. Its findings are each go test it cannot judge; one a run assembles, such as through
 // an alias, is outside the check.
 func goTestRuns(text string) (runs []goTestRun, findings []string, err error) {
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(text), "")
@@ -1526,8 +1448,8 @@ func goTestRuns(text string) (runs []goTestRun, findings []string, err error) {
 	source := func(n syntax.Node) string {
 		return strings.TrimSpace(text[n.Pos().Offset():n.End().Offset()])
 	}
-	// judged holds each call the check judged or reported, so a go test written
-	// there draws no second finding.
+	// judged holds each call the check judged or reported, so a go test written there draws no second
+	// finding.
 	var judged, comments [][2]uint
 	report := func(n syntax.Node, what string) {
 		findings = append(findings, what+source(n))
@@ -1614,12 +1536,8 @@ func goTestRuns(text string) (runs []goTestRun, findings []string, err error) {
 	return runs, findings, nil
 }
 
-// goTestFlags are the flags go test reads, each with whether it takes a value,
-// and goTestPassed those it also reads spelled with a test. prefix and hands
-// the test binary, which reads them so spelled after -args. Both are the
-// toolchain's: TestGoTestFlags_MatchTheToolchain reads them from cmd/go's
-// source. A flag outside goTestFlags, written without =, may take the next
-// word, so goTestTimeouts cannot place what follows it.
+// goTestFlags are the flags go test reads, each with whether it takes a value, and goTestPassed those it also
+// reads in their -test.v form. A flag outside goTestFlags, written without =, may take the next word.
 var (
 	goTestFlags = map[string]bool{
 		"C": true, "a": false, "artifacts": false, "asan": false, "asmflags": true, "bench": true,
@@ -1644,23 +1562,9 @@ var (
 	}
 )
 
-// goTestTimeouts returns the timeout every go test command goTestRuns finds
-// runs under, and its findings. It reads the words as go test does: its flags
-// and packages until --, -args, or a word no flag takes after the package list
-// closed (a flag after it, or an unknown flag with =, closes it). After -args
-// the test binary reads its own test.-spelled flags until -- or a word that is
-// no flag; after -- or such a word it reads none. The last -timeout go reads,
-// or a later -test.timeout the binary reads, applies. A command with none, or
-// with one that is not positive, which switches Go's timeout off, is a
-// finding. So is a word it cannot place: one a run splits (splits), one only a
-// run can know written to open with a dash, a -timeout value only a run can
-// know, a flag that takes a value with no word after it, and a flag written
-// without = that the reader of the moment does not know: for go, one outside
-// goTestFlags or spelled test. outside goTestPassed; for the binary, one not
-// spelled test. or outside goTestPassed. Any other word only a run can know, such as a quoted variable or
-// array, is read as a plain word: a package while go reads its package list, a
-// flag's value after a flag that takes one, and otherwise the end of every
-// flag; a -timeout it supplies is outside the check.
+// goTestTimeouts returns the timeout each go test command in text runs under, reading the words as go test
+// and then the test binary do. Its findings are a command with no positive timeout and each word it cannot
+// place.
 func goTestTimeouts(where, text string) (timeouts []time.Duration, findings []string) {
 	runs, found, err := goTestRuns(text)
 	if err != nil {
@@ -1677,8 +1581,8 @@ func goTestTimeouts(where, text string) (timeouts []time.Duration, findings []st
 	for _, r := range runs {
 		last, set, readable := "", false, true
 		mode, inPkgs, closed := goReads, false, false
-		// word reads a word no flag takes: a package while go reads, the end of
-		// every flag once the package list closed or the binary reads.
+		// word reads a word no flag takes: a package while go reads, the end of every flag once the package
+		// list closed or the binary reads.
 		word := func() {
 			switch {
 			case mode == binaryReads || mode == goReads && closed:
@@ -1756,10 +1660,8 @@ func goTestTimeouts(where, text string) (timeouts []time.Duration, findings []st
 	return timeouts, findings
 }
 
-// timeoutFindings reports every way wf's jobs fail to time out after the go
-// test runs they hold, scripts/test.sh's text being script. A step's own
-// timeout bounds its go test runs too, and is held to the same margin. A job
-// testless names runs no go test, and is held to its timeout alone.
+// timeoutFindings reports every way wf's jobs fail to time out after the go test runs they hold,
+// scripts/test.sh's text being script. A step's own timeout is held to the same margin.
 func timeoutFindings(wf workflow, script string, margins map[string]time.Duration, testless map[string]string) []string {
 	if len(wf.Jobs) == 0 {
 		return []string{"the workflow holds no job"}
@@ -1783,8 +1685,7 @@ func timeoutFindings(wf workflow, script string, margins map[string]time.Duratio
 		}
 		ran := false
 		for _, st := range j.Steps {
-			// Every invocation yields a timeout or a finding, so either one
-			// means the step runs go test.
+			// Every invocation yields a timeout or a finding, so either one means the step runs go test.
 			var timeouts []time.Duration
 			var found []string
 			if strings.Contains(st.Run, "scripts/test.sh") {
@@ -1823,10 +1724,7 @@ func timeoutFindings(wf workflow, script string, margins map[string]time.Duratio
 	return findings
 }
 
-// Every job of the test workflow carries a timeout, so a hung runner costs
-// minutes rather than GitHub's six-hour default, and every go test it runs
-// times out at least the job's measured margin earlier, so a hung test binary
-// reports its own stack first.
+// A hung runner would otherwise cost GitHub's six-hour default.
 func TestTestWorkflow_EveryJobTimesOutAfterItsTests(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -1840,39 +1738,31 @@ func TestTestWorkflow_EveryJobTimesOutAfterItsTests(t *testing.T) {
 	}
 }
 
-// mermaidPkg is the Go package the mermaid job tests, and mermaidPkgDir the
-// npm package it installs, which that package's mermaid-tagged test reads.
+// mermaidPkg is the Go package the mermaid job tests, and mermaidPkgDir the npm package it installs.
 const (
 	mermaidPkg    = "schema/markdown"
 	mermaidPkgDir = mermaidPkg + "/testdata/mermaid"
 )
 
-// mermaidInstall is the mermaid job's install command. npm ci runs a package's
-// lifecycle scripts, which could write GITHUB_ENV, unless told not to; the
-// lock-filed package needs none.
+// mermaidInstall is the mermaid job's install command. A package's lifecycle scripts could write GITHUB_ENV,
+// and the lock-filed package needs none.
 const mermaidInstall = "npm ci --ignore-scripts"
 
-// mermaidRunner is the one runner the mermaid job may run on: linux/amd64,
-// with cgo on because its image carries a C compiler. runnerBuild takes that
-// build from the toolchain.
+// mermaidRunner is the one runner the mermaid job may run on, since runnerBuild reads the toolchain's build
+// for it: linux/amd64, with cgo on because its image carries a C compiler.
 const mermaidRunner = "ubuntu-24.04"
 
-// mermaidActions are the actions a step of the mermaid job may use, each with
-// the inputs it may take and the value each must hold, "" admitting any.
+// mermaidActions are the actions a step of the mermaid job may use, each with the inputs it may take and the
+// value each must hold, "" admitting any.
 var mermaidActions = map[string]map[string]string{
 	"actions/checkout":   {},
 	"actions/setup-go":   {"go-version-file": "go.mod"},
 	"actions/setup-node": {"node-version": ""},
 }
 
-// mermaidJobFindings reports each link of the mermaid job's chain that does
-// not hold: mermaidInstall installs the lock-filed package; schema/markdown
-// holds a test the mermaid build tag admits on the job's runner, and none that
-// needs the tag and the runner does not build (tagged and unbuilt, from
-// taggedTestFiles); one step runs every test of the package under that tag; the
-// linter reads the tag; and git ignores the installed package. The job is held
-// to one known form, key by key and step by step, since anything the check
-// does not know could leave a tagged test unrun while CI stays green.
+// mermaidJobFindings reports each link of the mermaid job's chain that does not hold, from the npm install to
+// the tagged test run. It holds the job to one known form, since anything the check does not know could leave
+// a tagged test unrun while CI stays green.
 func mermaidJobFindings(wf workflow, tagged, unbuilt, lintTags []string, gitignore string) []string {
 	j, ok := wf.Jobs["mermaid"]
 	if !ok {
@@ -1935,8 +1825,8 @@ func mermaidJobFindings(wf workflow, tagged, unbuilt, lintTags []string, gitigno
 	return findings
 }
 
-// jobKeys returns, once each and sorted, the keys j's mapping holds and the
-// key of each field set in j, so a job built in a test reads as its YAML would.
+// jobKeys returns, sorted, the keys j's mapping holds and the key of each field set in j, so a job built in a
+// test reads as its YAML would.
 func jobKeys(j job) []string {
 	m := j.Strategy.Matrix
 	keys := slices.Clone(j.keys)
@@ -1960,8 +1850,7 @@ func jobKeys(j job) []string {
 	return slices.Compact(keys)
 }
 
-// stepKeyFindings reports each key s sets beyond allowed, where naming s. A
-// key is set when s's mapping holds it or a field of s names it.
+// stepKeyFindings reports each key s sets beyond allowed, where naming s.
 func stepKeyFindings(where string, s step, allowed ...string) []string {
 	keys := slices.Clone(s.keys)
 	for k, set := range map[string]bool{
@@ -1991,8 +1880,7 @@ func stepKeyFindings(where string, s step, allowed ...string) []string {
 	return findings
 }
 
-// actionStepFindings holds a mermaid job step that neither installs Mermaid
-// nor runs go test to one of mermaidActions and its inputs. Any other step
+// actionStepFindings holds any other mermaid job step to one of mermaidActions and its inputs. Any other step
 // could change what go test runs, through GITHUB_ENV, GITHUB_PATH or the tree.
 func actionStepFindings(s step) []string {
 	where := fmt.Sprintf("jobs.mermaid step %q", cmp.Or(s.Name, s.Uses, s.Run))
@@ -2010,26 +1898,17 @@ func actionStepFindings(s step) []string {
 	return findings
 }
 
-// mermaidGoTestFlags are the flags the mermaid job's go test may carry, each
-// with whether it takes a value. None names or skips a test: -count must be
-// present, since without it go test may report a result from the cache
-// actions/setup-go restores; -count, -tags and -v are held to values that run
-// every test; and an expired -timeout fails the job.
+// mermaidGoTestFlags are the flags the mermaid job's go test may carry, each with whether it takes a value.
+// None names or skips a test, and without -count go test may report a result from the restored cache.
 var mermaidGoTestFlags = map[string]bool{"count": true, "tags": true, "timeout": true, "v": false}
 
-// unplainChar matches every character but ASCII letters and digits, space,
-// tab and . _ / = , -: a set that holds each character bash may read as more
-// than text (a quote, an expansion, a glob, an operator or a redirection) and
-// some it reads as text. Bash splits a command line without one into exactly
-// its white-space-separated fields.
+// unplainChar matches each character bash may read as more than text. Bash splits a command line without one
+// into exactly its white-space-separated fields.
 var unplainChar = regexp.MustCompile(`[^A-Za-z0-9 \t._/=,-]`)
 
-// mermaidStepFindings holds the mermaid job's go test step to the one form that
-// runs every test of schema/markdown under the mermaid tag: a run of one line
-// of plain text, so no comment, continuation or second line reaches bash; go
-// test first; only mermaidGoTestFlags, with -count present and positive, -tags
-// mermaid alone and -v true; the one package ./schema/markdown/; and no step
-// key beyond name, run and timeout-minutes.
+// mermaidStepFindings holds the mermaid job's go test step to the one form that runs every test of
+// schema/markdown under the mermaid tag. The step is one line of plain text, so no comment or continuation
+// reaches bash.
 func mermaidStepFindings(s step) []string {
 	findings := stepKeyFindings("the go test step", s, "name", "run", "timeout-minutes")
 	line := strings.TrimSuffix(s.Run, "\n")
@@ -2092,16 +1971,12 @@ func mermaidStepFindings(s step) []string {
 	return findings
 }
 
-// runnerEnvRefused are the environment variables that choose the toolchain or
-// change a field of the build context runnerBuild reads from go list; it sets
-// the runner's own value of each or clears it.
+// runnerEnvRefused are the environment variables that choose the toolchain or change the build context
+// runnerBuild reads from go list.
 var runnerEnvRefused = []string{"GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "CGO_ENABLED", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GOROOT"}
 
-// runnerBuild returns the build context go test takes on mermaidRunner: the
-// one the toolchain go.mod's go directive names, which actions/setup-go
-// installs there, reports for linux/amd64 with cgo on. Its tool tags hold
-// GOAMD64's level and the experiments that toolchain turns on for that target,
-// which can differ from this host's.
+// runnerBuild returns the build context go test takes on mermaidRunner: the one go.mod's toolchain reports
+// for linux/amd64 with cgo on. Its tool tags can differ from this host's.
 func runnerBuild(t *testing.T) build.Context {
 	t.Helper()
 	mod, err := os.ReadFile(fromRoot("go.mod"))
@@ -2149,14 +2024,9 @@ func runnerBuild(t *testing.T) build.Context {
 	return ctx
 }
 
-// taggedTestFiles reads srcs, schema/markdown's test files by name, in the
-// runner's build context. tagged holds each file that declares a test and that
-// runner compiles with the mermaid tag and not without it. unbuilt holds each
-// file that declares a test, whose build constraint needs the tag, and that
-// runner does not compile even with it: a test the mermaid job never runs. Both
-// are sorted. The build decision is go/build's, the one go test makes, so a
-// //go:build or +build line, a GOOS or GOARCH file name and a leading "_" or
-// "." each decide as go test decides on the runner.
+// taggedTestFiles splits srcs, test files by name, as go/build decides in the runner's context. tagged files
+// hold a test the runner compiles only with tag, and unbuilt ones a test that needs tag and that the runner
+// never compiles.
 func taggedTestFiles(runner build.Context, srcs map[string]string, tag string) (tagged, unbuilt []string, err error) {
 	ctx := runner
 	ctx.OpenFile = func(path string) (io.ReadCloser, error) {
@@ -2210,12 +2080,8 @@ func taggedTestFiles(runner build.Context, srcs map[string]string, tag string) (
 	return tagged, unbuilt, nil
 }
 
-// needsTag reports whether go/build admits src with tag and refuses it
-// without, for some setting of the other tags src's constraint lines name.
-// Each setting is a context in which those tags alone hold, go/build's
-// boringcrypto alias included, so go/build's own header rules decide which
-// lines count. Past 16 other tags it answers true
-// without looking, which reports the file rather than hiding it.
+// needsTag reports whether go/build admits src with tag and refuses it without, for some setting of the other
+// tags src names. Past 16 other tags it answers true without looking, which reports the file.
 func needsTag(src, tag string) (bool, error) {
 	var others []string
 	var collect func(constraint.Expr)
@@ -2246,10 +2112,8 @@ func needsTag(src, tag string) (bool, error) {
 	if len(others) > 16 {
 		return true, nil
 	}
-	// No GOOS, GOARCH, compiler, cgo, tool or release tag holds here, so a
-	// tag holds exactly when BuildTags names it, boringcrypto by its
-	// experiment's name. The file name is neutral, so only the constraint
-	// lines decide.
+	// No other tag holds here, so a tag holds exactly when BuildTags names it. The file name is neutral, so
+	// only the constraint lines decide.
 	const probe = "needstag_test.go"
 	ctx := build.Context{OpenFile: func(string) (io.ReadCloser, error) {
 		return io.NopCloser(strings.NewReader(src)), nil
@@ -2281,11 +2145,8 @@ func needsTag(src, tag string) (bool, error) {
 	return false, nil
 }
 
-// isGoTestFunc reports whether fn is one go test runs as a test, by cmd/go's
-// rule: a top-level function named Test, or Test and a rune that is not lower
-// case, with no result and one parameter, a pointer to a type named T, and no
-// type parameter unless it is TestMain. cmd/go refuses the package when a
-// function so named breaks the rest, save a TestMain taking a pointer to M.
+// isGoTestFunc reports whether fn is one go test runs as a test, by cmd/go's rule. cmd/go refuses the package
+// when a function so named has another signature.
 func isGoTestFunc(fn *ast.FuncDecl) bool {
 	name := fn.Name.Name
 	if fn.Recv != nil || !strings.HasPrefix(name, "Test") {
@@ -2316,8 +2177,6 @@ func isGoTestFunc(fn *ast.FuncDecl) bool {
 	return false
 }
 
-// The mermaid job parses schema/markdown's diagrams with real Mermaid only
-// when every link of its chain holds.
 func TestTestWorkflow_TheMermaidJobParsesTheDiagrams(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -2351,16 +2210,13 @@ func TestTestWorkflow_TheMermaidJobParsesTheDiagrams(t *testing.T) {
 	for _, f := range mermaidJobFindings(wf, tagged, unbuilt, lint.Run.BuildTags, string(ignore)) {
 		t.Error(f)
 	}
-	// The job's install step runs npm ci in mermaidPkgDir, which needs the
-	// lock-filed package there; the workflow check compares spellings alone.
+	// npm ci needs the lock-filed package in mermaidPkgDir; the workflow check compares spellings alone.
 	lockFiled := func(rel string) bool { return rel == "package.json" || rel == "package-lock.json" }
 	if got := trackedFiles(t, fromRoot(mermaidPkgDir), lockFiled); len(got) != 2 {
 		t.Errorf("%s tracks %q, want package.json and package-lock.json, which the mermaid job's %s installs", mermaidPkgDir, got, mermaidInstall)
 	}
 }
 
-// The check itself: each form it refuses draws one finding naming the break,
-// and each form it accepts draws none.
 func TestMermaidJobFindings_RefusesEachBrokenLink(t *testing.T) {
 	t.Parallel()
 	const (
@@ -2489,7 +2345,6 @@ func TestMermaidJobFindings_RefusesEachBrokenLink(t *testing.T) {
 	}
 }
 
-// A test file the runner never builds is a finding even beside one it builds.
 func TestMermaidJobFindings_RefusesAnUnbuiltTaggedTest(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -2500,9 +2355,7 @@ func TestMermaidJobFindings_RefusesAnUnbuiltTaggedTest(t *testing.T) {
 	}
 }
 
-// runnerBuild reports the runner's context whatever go environment the caller
-// has, a user go env file included. It sets the environment, so it runs
-// before the package's parallel tests.
+// Not parallel: it sets the environment.
 func TestRunnerBuild_IgnoresTheCallersGoEnvironment(t *testing.T) {
 	want := runnerBuild(t)
 	out, err := exec.CommandContext(t.Context(), "go", "env", "GOMODCACHE", "GOCACHE", "GOPATH").Output()
@@ -2516,8 +2369,8 @@ func TestRunnerBuild_IgnoresTheCallersGoEnvironment(t *testing.T) {
 	home := t.TempDir()
 	configDirs := []string{filepath.Join(home, "Library", "Application Support", "go"), filepath.Join(home, "go")}
 	for _, dir := range configDirs {
-		// The go command's telemetry child outlives it and holds its counter
-		// files open, which on Windows fails the TempDir's removal.
+		// The go command's telemetry child outlives it and holds its counter files open, which on Windows
+		// fails the TempDir's removal.
 		if err := os.MkdirAll(filepath.Join(dir, "telemetry"), 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -2553,9 +2406,6 @@ func TestRunnerBuild_IgnoresTheCallersGoEnvironment(t *testing.T) {
 	}
 }
 
-// taggedTestFiles reads a file as go test reads it on the mermaid job's
-// runner: the build constraint, the file name and the test declarations each
-// decide whether the file holds a test only the mermaid tag runs.
 func TestTaggedTestFiles_ReadsWhatGoTestBuildsOnTheRunner(t *testing.T) {
 	t.Parallel()
 	runner := runnerBuild(t)
@@ -2626,8 +2476,6 @@ func TestTaggedTestFiles_ReadsWhatGoTestBuildsOnTheRunner(t *testing.T) {
 	}
 }
 
-// A decoded job or step reports each key its YAML sets, one that decodes to
-// a zero value or into no field included.
 func TestJobKeys_ReadEveryKeyTheYAMLSets(t *testing.T) {
 	t.Parallel()
 	j := decodeJob(t, "name: x\nruns-on: ubuntu-24.04\nstrategy:\n  max-parallel: 2\ntimeout-minutes: 0\nenv: {}\ncontainer: golang\nsteps:\n  - id: s\n    run: go test\n    timeout-minutes: 0\n")
@@ -2644,9 +2492,8 @@ func TestJobKeys_ReadEveryKeyTheYAMLSets(t *testing.T) {
 	}
 }
 
-// goTestFlags and goTestPassed hold the flags the toolchain's cmd/go source
-// registers for go test, each with its kind, so a toolchain that adds or
-// changes one fails here rather than misleading the timeout check.
+// goTestFlags and goTestPassed mirror cmd/go's source, so a toolchain that changes a flag fails here and does
+// not mislead the timeout check.
 func TestGoTestFlags_MatchTheToolchain(t *testing.T) {
 	t.Parallel()
 	out, err := exec.CommandContext(t.Context(), "go", "env", "GOROOT").Output()
@@ -2706,8 +2553,8 @@ func TestGoTestFlags_MatchTheToolchain(t *testing.T) {
 			}
 		}
 	}
-	// The functions that register go test's flags: cmd/go's test package init
-	// and the helpers it and work.AddBuildFlags call.
+	// The functions that register go test's flags: cmd/go's test package init and the helpers it and
+	// work.AddBuildFlags call.
 	registrars := []string{"AddBuildFlags", "AddBuildFlagsNX", "AddChdirFlag", "AddModFlag", "AddModCommonFlags", "AddCoverFlags", "init"}
 	got := map[string]bool{}
 	var passed []string
@@ -2785,8 +2632,6 @@ func TestGoTestFlags_MatchTheToolchain(t *testing.T) {
 	}
 }
 
-// goTestTimeouts reads every go test the text fixes, as bash parses it, with
-// the findings goTestRuns and goTestTimeouts document.
 func TestGoTestTimeouts_ReadEveryGoTestBashRuns(t *testing.T) {
 	t.Parallel()
 	m := func(n int) time.Duration { return time.Duration(n) * time.Minute }
@@ -2876,16 +2721,13 @@ func TestGoTestTimeouts_ReadEveryGoTestBashRuns(t *testing.T) {
 	}
 }
 
-// uploadArtifactOverwrite is the first major tag of actions/upload-artifact
-// whose release declares the overwrite input, which v4.2.0 added. The check
-// reads a major tag alone, so a pinned release or commit is refused.
+// uploadArtifactOverwrite is the first major tag of actions/upload-artifact with the overwrite input. The
+// check reads a major tag alone, so a pinned release or commit is refused.
 const uploadArtifactOverwrite = 4
 
-// durationsFindings reports each link of the test job's durations chain that
-// does not hold: the test step names a file in TEST_DURATIONS, and a later
-// step of an upload-artifact release that can overwrite uploads that file after
-// a failure too, once per host, replacing an earlier attempt's upload and
-// failing the job when the file is missing.
+// durationsFindings reports each link of the test job's durations chain that does not hold: the test step
+// writes a TEST_DURATIONS file, and a later step uploads it once per host, after a failure too, replacing an
+// earlier attempt's.
 func durationsFindings(wf workflow) []string {
 	j, ok := wf.Jobs["test"]
 	if !ok {
@@ -2936,7 +2778,6 @@ func durationsFindings(wf workflow) []string {
 	return findings
 }
 
-// Each host's test job keeps its durations file.
 func TestTestWorkflow_KeepsEachHostsTestDurations(t *testing.T) {
 	t.Parallel()
 	var wf workflow
@@ -2946,7 +2787,6 @@ func TestTestWorkflow_KeepsEachHostsTestDurations(t *testing.T) {
 	}
 }
 
-// The check itself, against each way the chain can break.
 func TestDurationsFindings_RefusesEachBrokenLink(t *testing.T) {
 	t.Parallel()
 	const file = "${{ runner.temp }}/test-durations.tsv"
@@ -3010,7 +2850,6 @@ func TestDurationsFindings_RefusesEachBrokenLink(t *testing.T) {
 	}
 }
 
-// The check itself, against the inputs it exists to refuse.
 func TestTimeoutFindings_RefusesEachWayAJobCanOutliveItsTests(t *testing.T) {
 	t.Parallel()
 	margins := map[string]time.Duration{"test": 15 * time.Minute}
@@ -3073,15 +2912,12 @@ func TestTimeoutFindings_RefusesEachWayAJobCanOutliveItsTests(t *testing.T) {
 	}
 }
 
-// knownWorkflows are the workflows the tracked tree must yield, so a pathspec
-// that stops matching one fails rather than checking less. The CI workflow is
-// the one spelled .yaml.
+// knownWorkflows are the workflows the tracked tree must yield, so a pathspec that stops matching one fails.
+// The CI workflow is the one spelled .yaml.
 var knownWorkflows = []string{"ci.yaml", "publish_vscode.yml", "release.yml", "yammm_test.yml"}
 
-// untimedJobs reports every job of workflows, keyed by file name, that runs
-// steps with no positive timeout-minutes. A job that calls a reusable workflow
-// cannot set one, which actionlint refuses as a syntax error; the called
-// workflow's own jobs carry theirs.
+// untimedJobs reports every job of workflows, keyed by file name, that runs steps with no positive
+// timeout-minutes. A job that calls a reusable workflow cannot set one.
 func untimedJobs(workflows map[string]workflow) []string {
 	if len(workflows) == 0 {
 		return []string{"no workflow was read"}
@@ -3103,8 +2939,7 @@ func untimedJobs(workflows map[string]workflow) []string {
 	return findings
 }
 
-// trackedWorkflows decodes, keyed by file name, every workflow GitHub reads
-// from root's tracked tree: the .yml and .yaml files directly under
+// trackedWorkflows decodes, keyed by file name, the .yml and .yaml files directly under root's
 // .github/workflows. GitHub runs no file in a subdirectory.
 func trackedWorkflows(t *testing.T, root string) map[string]workflow {
 	t.Helper()
@@ -3154,8 +2989,7 @@ func TestTrackedWorkflows_ReadsWhatGitHubRuns(t *testing.T) {
 	}
 }
 
-// In a copy, as the module cache holds a release, the files on disk are the
-// tracked tree, and the same workflows are read.
+// The module cache holds a release as such a copy.
 func TestTrackedWorkflows_ReadsTheFilesOfACopy(t *testing.T) {
 	t.Parallel()
 	f := newTree(t)
@@ -3178,8 +3012,7 @@ func TestTrackedWorkflows_ReadsTheFilesOfACopy(t *testing.T) {
 	}
 }
 
-// Every job of every tracked workflow carries a timeout, so a hung runner
-// costs minutes rather than GitHub's six-hour default.
+// A hung runner would otherwise cost GitHub's six-hour default.
 func TestWorkflows_EveryJobTimesOut(t *testing.T) {
 	t.Parallel()
 	workflows := trackedWorkflows(t, repoRoot)
@@ -3193,7 +3026,6 @@ func TestWorkflows_EveryJobTimesOut(t *testing.T) {
 	}
 }
 
-// The check itself, against the inputs it exists to refuse.
 func TestUntimedJobs_RefusesEachWayAJobCanRunUnbounded(t *testing.T) {
 	t.Parallel()
 	timed := job{TimeoutMinutes: 15, Steps: []step{{Run: "make"}}}
@@ -3230,9 +3062,8 @@ func TestUntimedJobs_RefusesEachWayAJobCanRunUnbounded(t *testing.T) {
 
 var matrixRef = regexp.MustCompile(`\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}`)
 
-// perCombination returns text once per matrix configuration, each matrix
-// reference to a key the configuration holds replaced by its value and any
-// other left as written, or text alone when there is no configuration.
+// perCombination returns text once per matrix configuration, each matrix reference the configuration holds
+// replaced by its value, or text alone when there is no configuration.
 func perCombination(text string, combos []map[string]string) []string {
 	if len(combos) == 0 {
 		return []string{text}
@@ -3249,10 +3080,9 @@ func perCombination(text string, combos []map[string]string) []string {
 	return out
 }
 
-// floatingRunners reports each job of workflows, other than one that calls a
-// reusable workflow, that names no runner label, can run on a label GitHub moves
-// to a new image on its own schedule, such as ubuntu-latest, or runs on an
-// expression the check cannot resolve to a label.
+// floatingRunners reports each job of workflows that names no runner label, or can run on a label GitHub
+// moves to a new image on its own schedule, such as ubuntu-latest. A job that calls a reusable workflow names
+// none.
 func floatingRunners(workflows map[string]workflow) []string {
 	if len(workflows) == 0 {
 		return []string{"no workflow was read"}
@@ -3293,26 +3123,18 @@ func floatingRunners(workflows map[string]workflow) []string {
 	return findings
 }
 
-// fullVetRun finds each scripts/vet.sh call, its group set when --host follows
-// it; toFullVetOrCommitTest finds the calls that reach the full vet.sh run or
-// scripts/committest.sh by another route: committest.sh itself, make gate,
-// whose manual stage runs the full vet.sh, and pre-commit run, whose hooks run
-// committest.sh at the pre-commit stage, a plain run's default, and the full
-// vet.sh at the manual stage. mutationHarness finds a step that names the
-// mutation harness's package, which scripts/test.sh runs only as its benchmark
-// runner, out of any step's sight.
+// fullVetRun finds each scripts/vet.sh call, its group set when --host follows it. toFullVetOrCommitTest
+// finds the other routes to the full vet.sh run or scripts/committest.sh, and mutationHarness a step that
+// names the mutation harness.
 var (
 	fullVetRun            = regexp.MustCompile(`scripts/vet\.sh([ \t]+--host\b)?`)
 	toFullVetOrCommitTest = regexp.MustCompile(`scripts/committest\.sh|\bmake\b[^\n]*\bgate\b|\bpre-commit[ \t]+run\b`)
 	mutationHarness       = regexp.MustCompile(`internal/mutants\b`)
 )
 
-// windowsUntestedModes reports each step of a job of workflows that can run on
-// a Windows image and runs the full scripts/vet.sh or scripts/committest.sh,
-// or a route to either, or names internal/mutants, whose judging run no Windows
-// job makes. internal/scripttest and internal/mutants skip those modes' tests
-// on Windows, so such a step needs its tests back there.
-// A job that calls a reusable workflow is read in that workflow's own file.
+// windowsUntestedModes reports each step that can run on a Windows image and runs a mode whose tests
+// internal/scripttest and internal/mutants skip there. A job that calls a reusable workflow is read in that
+// workflow's own file.
 func windowsUntestedModes(workflows map[string]workflow) []string {
 	var findings []string
 	for _, file := range slices.Sorted(maps.Keys(workflows)) {
@@ -3344,8 +3166,6 @@ func windowsUntestedModes(workflows map[string]workflow) []string {
 	return findings
 }
 
-// No Windows job runs a script mode internal/scripttest leaves untested on
-// Windows.
 func TestWorkflows_RunNoModeUntestedOnWindows(t *testing.T) {
 	t.Parallel()
 	for _, f := range windowsUntestedModes(trackedWorkflows(t, repoRoot)) {
@@ -3353,7 +3173,6 @@ func TestWorkflows_RunNoModeUntestedOnWindows(t *testing.T) {
 	}
 }
 
-// The check itself, against each route to an untested mode.
 func TestWindowsUntestedModes_FindsEachRoute(t *testing.T) {
 	t.Parallel()
 	on := func(runsOn []string, matrixOS []string, run string) map[string]workflow {
@@ -3400,9 +3219,7 @@ func TestWindowsUntestedModes_FindsEachRoute(t *testing.T) {
 	}
 }
 
-// Every job names its image's OS release, so the gate moves to a new release
-// only in a commit that says so. GitHub's weekly rebuilds of one release still
-// change its preinstalled tools.
+// A floating label would move the gate to a new OS release with no commit.
 func TestWorkflows_EveryJobNamesItsImage(t *testing.T) {
 	t.Parallel()
 	for _, f := range floatingRunners(trackedWorkflows(t, repoRoot)) {
@@ -3440,7 +3257,6 @@ func TestRunnerLabels_DecodesEveryFormGitHubAccepts(t *testing.T) {
 	}
 }
 
-// decodeJob decodes one job from its YAML text.
 func decodeJob(t *testing.T, text string) job {
 	t.Helper()
 	var j job
@@ -3450,8 +3266,8 @@ func decodeJob(t *testing.T, text string) job {
 	return j
 }
 
-// GitHub's two worked examples with the configurations its documentation lists,
-// a case of its documented exclude rules, and matrices GitHub fills at run time.
+// GitHub's two worked examples with the configurations its documentation lists, a case of its exclude rules,
+// and matrices GitHub fills at run time.
 func TestMatrixCombinations_ExpandsAsGitHubDocuments(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -3503,7 +3319,6 @@ func TestMatrixCombinations_ExpandsAsGitHubDocuments(t *testing.T) {
 	}
 }
 
-// The check itself, against the inputs it exists to refuse.
 func TestFloatingRunners_RefusesEachWayAJobCanFloat(t *testing.T) {
 	t.Parallel()
 	on := func(labels ...string) job { return job{RunsOn: labels, Steps: []step{{Run: "make"}}} }
@@ -3567,12 +3382,8 @@ func TestFloatingRunners_RefusesEachWayAJobCanFloat(t *testing.T) {
 // publishWorkflow is the workflow that publishes the VS Code extension.
 const publishWorkflow = "./.github/workflows/publish_vscode.yml"
 
-// releaseFindings reports each way release lets an asset or the extension
-// ship without the test workflow: no job calls it, the publish workflow is not
-// called, a job that is conditional or needs no job that calls it, a job that
-// calls another workflow among them, and a publish workflow that runs on any
-// event but a call, or cannot be called. It also reports each way a tag
-// package.json does not carry can ship, by [versionFindings].
+// releaseFindings reports each way release lets an asset or the extension ship without the test workflow, or
+// at a tag package.json does not carry ([versionFindings]).
 func releaseFindings(release, publish workflow) []string {
 	var findings []string
 	var callers []string
@@ -3628,20 +3439,16 @@ func releaseFindings(release, publish workflow) []string {
 // versionJob is the release's job that refuses a tag package.json does not carry.
 const versionJob = "version"
 
-// versionCheckRun is the whole text of versionJob's check. A part of it proves
-// nothing: exit 0 in place of exit 1, or && in place of ||, leaves every other
-// word in place and refuses no tag.
+// versionCheckRun is the whole text of versionJob's check. A part of it proves nothing: && in place of ||
+// leaves every other word in place and refuses no tag.
 const versionCheckRun = `VERSION="v$(jq -r .version editors/vscode/package.json)"
 if [ "${GITHUB_REF_TYPE}" != tag ] || [ "${GITHUB_REF_NAME}" != "${VERSION}" ]; then
   echo "::error::package.json's version is ${VERSION}, and this run is ${GITHUB_REF_TYPE} ${GITHUB_REF_NAME}: a release ships only from the tag package.json carries"
   exit 1
 fi`
 
-// versionFindings reports a release that can ship at a tag package.json does
-// not carry. It holds [versionJob] to one form, a checkout and then
-// [versionCheckRun], on one Linux runner with nothing that changes the shell,
-// the directory or the outcome, and it reports a job other than the test
-// callers that does not need the check.
+// versionFindings reports a release that can ship at a tag package.json does not carry. It holds [versionJob]
+// to one form, and every other job but the test callers to needing it.
 func versionFindings(release workflow, callers []string) []string {
 	var findings []string
 	if len(release.Env) > 0 {
@@ -3671,17 +3478,16 @@ func versionFindings(release workflow, callers []string) []string {
 	return findings
 }
 
-// isVersionCheck reports whether steps are a bare checkout and then a step that
-// sets nothing but its name and [versionCheckRun].
+// isVersionCheck reports whether steps are a bare checkout and then a step that sets nothing but its name and
+// [versionCheckRun].
 func isVersionCheck(steps []step) bool {
 	return len(steps) == 2 &&
 		strings.HasPrefix(steps[0].Uses, "actions/checkout@") && len(stepKeyFindings("", steps[0], "uses")) == 0 &&
 		strings.TrimSpace(steps[1].Run) == versionCheckRun && len(stepKeyFindings("", steps[1], "name", "run")) == 0
 }
 
-// publishFindings reports a publish workflow whose bundled server is stamped
-// with something other than the tag's name, or stamped only conditionally. It
-// reads the steps' text.
+// publishFindings reports a publish workflow whose bundled server is stamped with something other than the
+// tag's name, or stamped only conditionally.
 func publishFindings(publish workflow) []string {
 	for _, s := range publish.Jobs["build"].Steps {
 		if s.If == "" && strings.Contains(s.Run, "-X main.version=${GITHUB_REF_NAME}") {
@@ -3691,9 +3497,8 @@ func publishFindings(publish workflow) []string {
 	return []string{publishWorkflow + "'s build job does not stamp the server with the tag's name"}
 }
 
-// publishCallers reports each job outside the release workflow that calls the
-// publish workflow. The publish workflow holds no check of its own: the release
-// workflow's version job is what keeps a branch from publishing.
+// publishCallers reports each job outside the release workflow that calls the publish workflow, which holds
+// no version check of its own.
 func publishCallers(workflows map[string]workflow) []string {
 	var findings []string
 	for _, file := range slices.Sorted(maps.Keys(workflows)) {
@@ -3706,7 +3511,6 @@ func publishCallers(workflows map[string]workflow) []string {
 	return findings
 }
 
-// Nothing but the release workflow, and its version job, reaches a publish.
 func TestWorkflows_OnlyTheReleaseCallsThePublish(t *testing.T) {
 	t.Parallel()
 	for _, f := range publishCallers(trackedWorkflows(t, repoRoot)) {
@@ -3741,8 +3545,6 @@ func TestPublishCallers_RefusesEveryOtherCaller(t *testing.T) {
 	}
 }
 
-// The release builds no asset and publishes no extension before every job of
-// the test workflow has passed at the tag.
 func TestReleaseWorkflow_BuildsOnlyAfterTheTestWorkflow(t *testing.T) {
 	t.Parallel()
 	var release, publish workflow
@@ -3753,7 +3555,6 @@ func TestReleaseWorkflow_BuildsOnlyAfterTheTestWorkflow(t *testing.T) {
 	}
 }
 
-// The check itself, against each way to ship before the tests.
 func TestReleaseFindings_RefusesEachWayToShipBeforeTheTests(t *testing.T) {
 	t.Parallel()
 	read := func() (workflow, workflow) {
@@ -3858,8 +3659,8 @@ func TestReleaseFindings_RefusesEachWayToShipBeforeTheTests(t *testing.T) {
 	}
 }
 
-// preCommitConfig is .pre-commit-config.yaml as the hook check reads it: every
-// top-level key, and each hook's whole mapping.
+// preCommitConfig is .pre-commit-config.yaml as the hook check reads it: every top-level key, and each hook's
+// whole mapping.
 type preCommitConfig struct {
 	keys  []string
 	Repos []struct {
@@ -3877,17 +3678,15 @@ func (c *preCommitConfig) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// The files patterns of the gate hooks: pre-commit searches each staged path
-// with a hook's pattern, and runs the hook when one matches.
+// The files patterns of the gate hooks: pre-commit runs a hook when its pattern matches a staged path.
 const (
 	lintConfigFiles = `(^\.golangci\.yml$)|(^go\.(mod|sum)$)`
 	goFiles         = `\.go$`
 	goBuildFiles    = `(\.go$)|(\bgo\.mod$)|(\bgo\.sum$)`
 )
 
-// gateHooks holds each lint, vet and test hook to one form: every key its
-// mapping sets beside id and name, with its value. Any other key is a finding,
-// since args, types and exclude each change what a hook runs or when it runs.
+// gateHooks holds each lint, vet and test hook to one form: every key its mapping sets beside id and name,
+// with its value. Any other key is a finding, since args, types and exclude each change what a hook runs.
 var gateHooks = map[string]map[string]any{
 	"golangci-lint-config": {"language": "system", "pass_filenames": false, "files": lintConfigFiles, "entry": "scripts/lintconfig.sh"},
 	"golangci-lint":        {"language": "system", "stages": []any{"pre-commit"}, "pass_filenames": false, "files": goFiles, "entry": "scripts/lint.sh --host"},
@@ -3898,12 +3697,8 @@ var gateHooks = map[string]map[string]any{
 	"go-test-full":         {"language": "system", "stages": []any{"manual"}, "pass_filenames": false, "always_run": true, "entry": "scripts/test.sh"},
 }
 
-// hookFindings reports each way config departs from the two gates: a top-level
-// key beside repos, two hooks of one id, a gate hook that is missing, not local
-// or outside its one form, any other hook that names stages, and a hook that
-// runs `go tool` over pre-commit's file batches without require_serial: true,
-// whose parallel batches can execute the tool's cached binary while another
-// writes it. A hook that names no stages runs at those its own manifest gives it.
+// hookFindings reports each way config departs from the two gates. A hook that runs go tool needs
+// require_serial: true, since a parallel batch can execute the tool's cached binary while another writes it.
 func hookFindings(config preCommitConfig) []string {
 	var findings []string
 	for _, k := range config.keys {
@@ -3959,10 +3754,6 @@ func hookFindings(config preCommitConfig) []string {
 	return findings
 }
 
-// A commit runs the commit gate: the linter config check, the linter and vet for
-// this host's build, and scripts/committest.sh. The full gate's three hooks run
-// at the manual stage alone, which `make gate` names, and no other hook names a
-// stage.
 func TestPreCommitHooks_RunTheGateScripts(t *testing.T) {
 	t.Parallel()
 	var config preCommitConfig
@@ -3984,8 +3775,6 @@ func TestPreCommitHooks_RunTheGateScripts(t *testing.T) {
 	}
 }
 
-// The check itself: the repository's configuration draws no finding, and each
-// departure from the two gates draws the findings that name it.
 func TestHookFindings_RefusesEachDepartureFromTheTwoGates(t *testing.T) {
 	t.Parallel()
 	// Each row edits its own decoding of the repository's configuration.
@@ -4095,16 +3884,13 @@ func TestHookFindings_RefusesEachDepartureFromTheTwoGates(t *testing.T) {
 	}
 }
 
-// gateCommand is the one command that runs the full gate: scripts/stagedtree.sh
-// refuses a working tree that is not the index, then --hook-stage manual
-// selects the three hooks no commit runs, beside every hook that names no stage.
+// gateCommand is the one command that runs the full gate. --hook-stage manual selects the three hooks no
+// commit runs, beside every hook that names no stage.
 const gateCommand = "scripts/stagedtree.sh && pre-commit run --all-files --hook-stage manual"
 
-// ruleFindings holds target's rule in the makefile text to one form: a .PHONY
-// line naming it alone, the line "target:", one recipe line holding command,
-// and no other line that names the target before a colon. It does not read a
-// conditional, an included file, a target named through a variable, or an
-// assignment to SHELL or .RECIPEPREFIX.
+// ruleFindings holds target's rule in the makefile text to one form: a .PHONY line naming it alone, its
+// target line, and one recipe line holding command. It does not read a conditional, an included file, a
+// target named through a variable, or an assignment to SHELL or .RECIPEPREFIX.
 func ruleFindings(makefile, target, command string) []string {
 	lines := strings.Split(makefile, "\n")
 	var rules []int
@@ -4148,7 +3934,6 @@ func ruleFindings(makefile, target, command string) []string {
 	return findings
 }
 
-// `make gate` is the full gate's command, and `make test` its test definition.
 func TestMakefile_GateRunsTheFullGate(t *testing.T) {
 	t.Parallel()
 	b, err := os.ReadFile(fromRoot("Makefile"))
@@ -4162,8 +3947,6 @@ func TestMakefile_GateRunsTheFullGate(t *testing.T) {
 	}
 }
 
-// The check itself: the one form draws no finding, and each other form in the
-// table draws one.
 func TestRuleFindings_RefusesEachOtherForm(t *testing.T) {
 	t.Parallel()
 	const rule = ".PHONY: gate\ngate:\n\tgo\n"
@@ -4205,8 +3988,7 @@ func TestRuleFindings_RefusesEachOtherForm(t *testing.T) {
 	}
 }
 
-// CI's pre-commit job runs the commit stage and skips the commit gate's four
-// lint, vet and test hooks, whose checks the test workflow's jobs run.
+// The test workflow's jobs run the skipped hooks' checks.
 func TestCIWorkflow_PreCommitJobSkipsTheGateHooks(t *testing.T) {
 	t.Parallel()
 	var ci workflow
@@ -4234,9 +4016,6 @@ func TestCIWorkflow_PreCommitJobSkipsTheGateHooks(t *testing.T) {
 	}
 }
 
-// shellcheck reads every file under scripts/ and every shell script of the
-// Claude plugin's hooks, at commit and in CI's pre-commit job, which skips only
-// the hooks whose checks the host jobs run.
 func TestPreCommitHooks_ShellcheckReadsEveryScript(t *testing.T) {
 	t.Parallel()
 	var config struct {
@@ -4316,10 +4095,8 @@ func TestPreCommitHooks_ShellcheckReadsEveryScript(t *testing.T) {
 	}
 }
 
-// actionlint checks each run: block with the shellcheck on its PATH, so its
-// hook installs shellcheck-py at the shellcheck hook's rev and runs the
-// actionlint go.mod pins: the host's shellcheck decides nothing, and CI's
-// pre-commit job runs both.
+// actionlint checks each run: block with the shellcheck on its PATH, so its hook installs shellcheck-py at
+// the shellcheck hook's rev.
 func TestPreCommitHooks_ActionlintRunsThePinnedShellcheck(t *testing.T) {
 	t.Parallel()
 	var config struct {
@@ -4375,9 +4152,7 @@ func TestPreCommitHooks_ActionlintRunsThePinnedShellcheck(t *testing.T) {
 	}
 }
 
-// skippedHooks returns the hook ids a SKIP value names, read as pre-commit
-// reads it: split on commas, each entry stripped of spaces, empty entries
-// dropped.
+// skippedHooks returns the hook ids a SKIP value names, split on commas as pre-commit reads it.
 func skippedHooks(skip string) []string {
 	var ids []string
 	for id := range strings.SplitSeq(skip, ",") {
@@ -4402,16 +4177,14 @@ func TestSkippedHooks(t *testing.T) {
 	}
 }
 
-// extensionCachePath matches the line that builds the directory runTest.mjs
-// downloads VS Code to, and extensionRunTests the call that hands it on.
+// extensionCachePath matches the line that builds the directory runTest.mjs downloads VS Code to, and
+// extensionRunTests the call that hands it on.
 var (
 	extensionCachePath = regexp.MustCompile(`const cachePath = path\.join\(os\.homedir\(\), '([^']+)', '([^']+)'\);`)
 	extensionRunTests  = regexp.MustCompile(`runTests\(\{\s*cachePath,`)
 )
 
-// TestCIWorkflow_CachesWhereTheExtensionTestsDownload holds the VS Code
-// integration job's cache to the directory runTest.mjs downloads VS Code to:
-// a cache anywhere else restores nothing the harness reads.
+// A cache anywhere else restores nothing the harness reads.
 func TestCIWorkflow_CachesWhereTheExtensionTestsDownload(t *testing.T) {
 	t.Parallel()
 	var wf workflow

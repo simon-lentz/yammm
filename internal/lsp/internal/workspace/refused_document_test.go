@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// TestOpenDocument_PublishesARefusedPathsDiagnosticUnderTheClientsURI holds a
-// document at a path the resolver refuses — under a regular file — to one
-// diagnostic, published under the URI the client opened it with, however that
-// URI spells its escapes.
+// The path runs through a regular file, and the client's URI spells its escapes its own way.
 func TestOpenDocument_PublishesARefusedPathsDiagnosticUnderTheClientsURI(t *testing.T) {
 	t.Parallel()
 

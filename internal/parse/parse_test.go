@@ -16,9 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestParsersBuild proves the grammar and rule table compile, which is the
-// failure Parse and Lex panic on rather than return. It reads the shared build
-// state directly, so the panic-free path costs the package no accessor.
+// Parse and Lex panic when the grammar or the rule table does not compile.
 func TestParsersBuild(t *testing.T) {
 	lexerOnce.Do(buildParsers)
 	if sharedErr != nil {
@@ -166,10 +164,8 @@ func assertVehicle(t *testing.T, ty *TypeDecl) {
 	}
 }
 
-// TestParse_AnnotationArgumentsKeepBothIdentifierSpellings covers the two
-// identifier branches of arg. ArgIdentifier is the zero Kind, so a branch that
-// stops recording its text yields an argument that still reads as an
-// identifier and carries "" — which only the text assertion catches.
+// ArgIdentifier is the zero Kind, so a branch that stops recording its text still reads as an identifier, and
+// only the text assertion catches it.
 func TestParse_AnnotationArgumentsKeepBothIdentifierSpellings(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @audit(Owner, owner)\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -190,10 +186,8 @@ func TestParse_AnnotationArgumentsKeepBothIdentifierSpellings(t *testing.T) {
 	}
 }
 
-// TestParse_DiscardedInvariantReportsOnlyItsMessage pins the order the two
-// checks run in. An invariant whose message will not unquote is dropped, so
-// reporting its expression's literal errors first asks the author to fix a
-// construct that is being thrown away — a diagnostic the oracle never emits.
+// The invariant is dropped, so reporting its expression's literals would ask the author to fix a construct
+// that is thrown away.
 func TestParse_DiscardedInvariantReportsOnlyItsMessage(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\x\" id == 99999999999999999999999999\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -208,10 +202,7 @@ func TestParse_DiscardedInvariantReportsOnlyItsMessage(t *testing.T) {
 	}
 }
 
-// TestParse_CallArgumentsMatchTheGrammarsCommaRule pins both directions of the
-// argument-list relaxation. The generated grammar admits one trailing comma
-// anywhere in the list, so f(x,) is legal and f(x,,) is not; every row here was
-// measured against schema.LoadString.
+// One trailing comma is legal, so f(x,) parses and f(x,,) does not.
 func TestParse_CallArgumentsMatchTheGrammarsCommaRule(t *testing.T) {
 	for _, tc := range []struct {
 		call   string
@@ -231,9 +222,7 @@ func TestParse_CallArgumentsMatchTheGrammarsCommaRule(t *testing.T) {
 	}
 }
 
-// TestParse_BareCommaCallHasNonNilArguments covers the third spelling that
-// reaches an empty argument list. A consumer building its own through make, and a
-// nil slice compares unequal to that, so the differential fails on the call.
+// "lower(,)" is the third spelling that reaches an empty argument list.
 func TestParse_BareCommaCallHasNonNilArguments(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id -> lower(,)\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -249,9 +238,8 @@ func TestParse_BareCommaCallHasNonNilArguments(t *testing.T) {
 	}
 }
 
-// sexprString renders an expression as a parenthesized S-expression so a test
-// can assert the parsed shape in one string: (op child...) for an SExpr, the
-// Go value for a literal, args[...] and params[...] for a call's lists.
+// sexprString renders an SExpr as its operator and children in parentheses, a literal as its Go value, and a
+// call's lists as args and params in brackets.
 func sexprString(e expr.Expression) string {
 	switch v := e.(type) {
 	case nil:
@@ -279,10 +267,6 @@ func sexprString(e expr.Expression) string {
 	return fmt.Sprintf("<%T>", e)
 }
 
-// TestParse_PostfixOperatorsChainLeftToRight pins that indexing, pipeline calls
-// and property access are one postfix level: "$self.tags[0]" indexes the
-// property and "$i.name -> Len" pipes it. Unary minus stays tighter than all
-// three, as the package doc states.
 func TestParse_PostfixOperatorsChainLeftToRight(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"$self.tags[0]", `(@ (. ($ "self") "tags") 0)`},
@@ -308,10 +292,8 @@ func TestParse_PostfixOperatorsChainLeftToRight(t *testing.T) {
 	}
 }
 
-// TestParse_ASchemaNameIsAnIdentifier pins that the grammar's STRING may hold
-// any text but the language's schema name is an identifier: a name that is
-// not one is refused at the name's span and no usable name is produced, so the
-// loader stops there. A reserved word and a run of underscores are identifiers.
+// The grammar takes any STRING there. A name that is no identifier is refused at its span and no usable name
+// is produced, while a reserved word and a run of underscores are identifiers.
 func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 	for _, name := range []string{"", " ", "\\t", "my-schema", "a.b", "3d", "my schema", "caf\u00e9", "_x"} {
 		src := "schema \"" + name + "\"\ntype T {\n\tid String primary\n}\n"
@@ -338,10 +320,6 @@ func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 	}
 }
 
-// TestParse_MemberPositionHoldsOneName pins that the token after '.' is one
-// word and nothing else: the end of the expression, a parenthesis or a number
-// there is a syntax error rather than a member the evaluator would have to
-// interpret.
 func TestParse_MemberPositionHoldsOneName(t *testing.T) {
 	for _, src := range []string{"$self.", "$self.(name)", "$self.5", "$self.\"x\""} {
 		full := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + src + " == nil\n}\n"
@@ -352,10 +330,7 @@ func TestParse_MemberPositionHoldsOneName(t *testing.T) {
 	}
 }
 
-// TestParse_MemberPositionTakesAnyWord pins that the member position admits
-// every word, keywords included: a property may be named type and a relation
-// IN, so their field names must be writable after '.'. The position admits
-// nothing but a name, and the type's members decide whether it resolves.
+// A property may be named type and a relation IN, so their field names must be writable after '.'.
 func TestParse_MemberPositionTakesAnyWord(t *testing.T) {
 	for _, name := range []string{
 		"type", "schema", "datatype", "required", "primary", "extends",
@@ -421,10 +396,8 @@ func TestParse_ZeroSourceIDIsSupported(t *testing.T) {
 	}
 }
 
-// TestParse_DiagnosticsNameNoGrammarTypes pins that user-facing text stays in
-// the DSL's vocabulary. participle renders its expected-set as the EBNF of
-// this package's own node structs, which names nothing in the language and
-// changes shape whenever a struct or a tag is edited.
+// participle renders its expected-set as the EBNF of this package's node structs, which names nothing in the
+// language.
 func TestParse_DiagnosticsNameNoGrammarTypes(t *testing.T) {
 	sources := []string{
 		"type A {\n\tid String primary\n}\n",
@@ -436,9 +409,8 @@ func TestParse_DiagnosticsNameNoGrammarTypes(t *testing.T) {
 		"schema \"s\"\ntype T {\n\t--> REL 123\n}\n",
 		"schema \"s\"\nimport \"a.yammm\" as one\n",
 		"schema \"s\"\ntype T {\n\tn Integer[99999999999999999999, 5]\n}\n",
-		// The Pratt parser's failures are the only ones that reach syntaxErr's
-		// participle.Error branch, which passes a message through untouched —
-		// the one channel by which a Go type name can leak.
+		// The Pratt parser's failures reach syntaxErr's participle.Error branch, which passes a message
+		// through untouched.
 		"schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" +\n}\n",
 		"schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id ->\n}\n",
 		"schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" 1 +* 2\n}\n",
@@ -468,10 +440,8 @@ func TestParse_DiagnosticsNameNoGrammarTypes(t *testing.T) {
 	}
 }
 
-// TestParse_DataTypeConstraintIsForwarded pins that a datatype declaration
-// carries the constraint its right-hand side built. The promoted checks run
-// inside builtin, so a declaration that stopped forwarding would ship
-// String[1, 8] as an unbounded Integer and report no inverted bounds at all.
+// A declaration that stopped forwarding would turn String[1, 8] into an unbounded Integer and report no
+// inverted bounds.
 func TestParse_DataTypeConstraintIsForwarded(t *testing.T) {
 	src := "schema \"s\"\ntype Code = String[1, 8]\ntype Bad = Integer[9, 2]\n"
 
@@ -492,11 +462,7 @@ func TestParse_DataTypeConstraintIsForwarded(t *testing.T) {
 	}
 }
 
-// TestParse_AnnotationWithArgumentsRecordsItsParens pins Annotation.HasParens
-// on the true side. node.go defines false as "no argument list was parsed", so
-// a consumer that tells @name from @name(args) reads a wrong flag as bare.
-// This package has no annotation registry, so the name here is arbitrary and
-// carries no claim that the layer above accepts it.
+// A consumer that tells @name from @name(args) reads a wrong flag as bare.
 func TestParse_AnnotationWithArgumentsRecordsItsParens(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @a(1)\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -521,9 +487,7 @@ func TestParse_AnnotationWithArgumentsRecordsItsParens(t *testing.T) {
 	}
 }
 
-// TestParse_ImportAliasSpanCoversTheAlias pins AliasSpan to the identifier
-// alone. Its other readers check only self-consistency, so a widened span
-// would make an LSP rename replace the whole import statement.
+// A widened span would make an LSP rename replace the whole import statement.
 func TestParse_ImportAliasSpanCoversTheAlias(t *testing.T) {
 	src := "schema \"s\"\nimport \"x.yammm\" as alpha\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -539,10 +503,8 @@ func TestParse_ImportAliasSpanCoversTheAlias(t *testing.T) {
 	}
 }
 
-// TestParse_DetachedAnnotationRecordsItsPropertyLine pins the mechanism that
-// reports an annotation whose written position and grammatical binding
-// disagree: a trailing annotation binds to the property above it even across a
-// line break, and the tree records which property it left.
+// A trailing annotation binds to the property above it even across a line break, and the tree records which
+// property it left.
 func TestParse_DetachedAnnotationRecordsItsPropertyLine(t *testing.T) {
 	tests := []struct {
 		name string
@@ -570,8 +532,7 @@ func TestParse_DetachedAnnotationRecordsItsPropertyLine(t *testing.T) {
 			3,
 		},
 		{
-			// A bare CR is a line break to internal/source and to the LSP, but
-			// not to the lexer, so reading the lexer's own line misses it.
+			// A bare CR is a line break to internal/source and to the LSP, but not to the lexer.
 			"on its own line, bare CR",
 			"schema \"s\"\rtype T {\r\tid String primary\r\t@index\r}\r",
 			3,
@@ -594,8 +555,7 @@ func TestParse_DetachedAnnotationRecordsItsPropertyLine(t *testing.T) {
 	}
 }
 
-// An annotation that shares a line with a detached one is detached too: it does
-// not follow the property's last token, though another annotation precedes it.
+// The second annotation does not follow the property's last token, though another annotation precedes it.
 func TestParse_DetachedAnnotationDetachesTheRestOfItsLine(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -622,12 +582,8 @@ func TestParse_DetachedAnnotationDetachesTheRestOfItsLine(t *testing.T) {
 	}
 }
 
-// TestParse_ExpressionsPairWithTheTreesInvariants pins the extents a formatter
-// reads to leave an invariant's own spacing untouched, against the tree: a
-// clean source's Expressions holds one extent for each invariant, in the order
-// the tree's types and their invariants stand, and each lies inside its
-// invariant's Span, after the message. A collapsed extent covers no token, so
-// the formatter would respace the expression it should leave as written.
+// A clean source's Expressions holds one extent for each invariant, in the tree's order, inside the
+// invariant's Span and after its message. A collapsed extent would let the formatter respace the expression.
 func TestParse_ExpressionsPairWithTheTreesInvariants(t *testing.T) {
 	src := "schema \"s\"\n" +
 		"type T {\n\tn Integer primary\n\t! \"m\" n > 0\n\t! \"two\"  n  <  9\n}\n" +
@@ -658,15 +614,10 @@ func TestParse_ExpressionsPairWithTheTreesInvariants(t *testing.T) {
 	}
 }
 
-// TestParse_EmptyCallArgumentsAreNonNil pins that a zero-argument call carries
-// an empty argument slice rather than a nil one, which is what
-// a VisitArguments-style builder produces. cmp and reflect.DeepEqual report the two as
-// unequal, so a nil here makes the A/B differential mismatch on every
-// zero-argument call and buries the real mismatches.
+// cmp and reflect.DeepEqual tell a nil argument slice from an empty one.
 func TestParse_EmptyCallArgumentsAreNonNil(t *testing.T) {
-	// Two sites build the empty list, and only one is reached per spelling:
-	// exprListUntil when the parentheses are written, fcall's own fallback
-	// when they are not.
+	// Two sites build the empty list: exprListUntil when the parentheses are written, and fcall when they are
+	// not.
 	tests := []struct{ name, call string }{
 		{"empty parentheses", "id->lower()"},
 		{"no parentheses", "id->lower"},
@@ -694,8 +645,7 @@ func TestParse_EmptyCallArgumentsAreNonNil(t *testing.T) {
 	}
 }
 
-// argsLiterals collects every call-argument slice in an expression tree, in
-// the order the walk reaches them.
+// argsLiterals collects every call-argument slice in an expression tree, in walk order.
 func argsLiterals(e expr.Expression) [][]expr.Expression {
 	var out [][]expr.Expression
 	var walk func(expr.Expression)
@@ -720,11 +670,8 @@ func argsLiterals(e expr.Expression) [][]expr.Expression {
 	return out
 }
 
-// TestParse_PositionsMatchTheSourceRegistry pins this package's line rule to
-// internal/source, which is where every other yammm position comes from and
-// what lsputil.SpanToLSPRange ultimately reports. The participle lexer breaks
-// lines on "\n" alone, so without normalisation a bare "\r" puts every span on
-// line 1 and an editor underlines the wrong line.
+// Every other yammm position comes from internal/source. The participle lexer breaks lines on "\n" alone, so
+// a bare "\r" read by it puts every span on line 1.
 func TestParse_PositionsMatchTheSourceRegistry(t *testing.T) {
 	sources := []struct{ name, src string }{
 		{"LF", "schema \"s\"\ntype T {\n\tid String primary\n}\n"},
@@ -755,16 +702,14 @@ func TestParse_PositionsMatchTheSourceRegistry(t *testing.T) {
 				{"property name", prop.NameSpan},
 				{"property extent end", prop.Span},
 			}
-			// Enum literals put a multi-byte rune before a later span on the
-			// same line, which is what makes the column math rune-counted.
+			// Enum literals put a multi-byte rune before a later span on the same line.
 			for i, lit := range prop.Constraint.EnumLits {
 				spans = append(spans, struct {
 					what string
 					span location.Span
 				}{fmt.Sprintf("enum literal %d", i), lit.Span})
 			}
-			// Both ends, not only starts: an end taking the start's own line
-			// and column agrees with the registry on any span within one line.
+			// Both ends, since an end taking the start's line and column agrees on any span within one line.
 			for _, s := range spans {
 				for _, end := range []struct {
 					which string
@@ -782,10 +727,8 @@ func TestParse_PositionsMatchTheSourceRegistry(t *testing.T) {
 	}
 }
 
-// TestParse_ElidedTokensNeverReachTheGrammar covers the live elide path. The
-// PeekingLexer Parse builds is where participle reads its elide set, so a kind
-// missing from it arrives at the grammar and is rejected as an unexpected
-// token — and nothing else in this package parses a line comment.
+// participle reads its elide set off the PeekingLexer Parse builds, so a kind missing there reaches the
+// grammar as an unexpected token.
 func TestParse_ElidedTokensNeverReachTheGrammar(t *testing.T) {
 	src := "// leading\nschema \"s\"\n// between\ntype T {\n\tid String primary // trailing\n}\n"
 
@@ -799,10 +742,8 @@ func TestParse_ElidedTokensNeverReachTheGrammar(t *testing.T) {
 	}
 }
 
-// TestParse_SyntaxDiagnosticsPinTheirComposedText pins the text syntaxErr
-// builds and the construct name each of the four recovery sites supplies. The
-// guard above is negative and stays true for text that is empty, constant, or
-// labelled with the wrong construct.
+// The guard on grammar type names is negative, and stays true for text that is empty or names the wrong
+// construct.
 func TestParse_SyntaxDiagnosticsPinTheirComposedText(t *testing.T) {
 	cases := []struct{ name, src, want string }{
 		{
@@ -841,28 +782,23 @@ func TestParse_SyntaxDiagnosticsPinTheirComposedText(t *testing.T) {
 	}
 }
 
-// TestParse_GrammarTypeNamesReachesInterfaces pins that the extractor sees
-// exprCapture. It is the one grammar type participle renders into an
-// expected-set, and a struct-only walk never reaches it.
+// exprCapture is the one grammar type participle renders into an expected-set, and a struct-only walk never
+// reaches it.
 func TestParse_GrammarTypeNamesReachesInterfaces(t *testing.T) {
 	if !slices.Contains(grammarTypeNames(), "exprCapture") {
 		t.Error("grammarTypeNames omits exprCapture, so an expected-set naming it would pass")
 	}
 }
 
-// identifierWords splits text into lowercased runs of letters and digits, which
-// is how participle renders a type name inside an expected-set. Matching whole
-// words rather than substrings keeps strC from matching a reported strconv
-// error, which no check diagnostic could otherwise carry.
+// identifierWords splits text into lowercased runs of letters and digits. Matching whole words keeps strC
+// from matching a reported strconv error.
 func identifierWords(text string) []string {
 	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 }
 
-// grammarTypeNames returns every node type reachable from the parser roots.
-// Interfaces count: exprCapture is the one grammar type participle renders into
-// an expected-set, through its custom node.
+// grammarTypeNames returns every node type reachable from the parser roots, interfaces included.
 func grammarTypeNames() []string {
 	seen := map[reflect.Type]bool{}
 	var names []string
@@ -891,11 +827,6 @@ func grammarTypeNames() []string {
 	return names
 }
 
-// TestParse_SyntaxCodeSeparatesSyntaxFromConstraints pins the contract the
-// package doc states for callers: a caller wanting syntax errors alone keeps
-// E_SYNTAX, which yields the text-level errors and excludes the constraint
-// errors. The source below carries one of each, so the filter has something to
-// separate.
 func TestParse_SyntaxCodeSeparatesSyntaxFromConstraints(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tn Integer[9, 2]\n\t@\n}\n"
 	_, issues := Parse([]byte(src), location.SourceID{})
@@ -916,10 +847,6 @@ func TestParse_SyntaxCodeSeparatesSyntaxFromConstraints(t *testing.T) {
 	}
 }
 
-// TestParse_ReportsEveryDocumentedCode pins the third code the package doc
-// names. E_INVALID_INVARIANT survives neither the syntax filter above nor a
-// caller enumerating the other two codes, so an adapter written to a two-code
-// contract drops every malformed literal inside an invariant expression.
 func TestParse_ReportsEveryDocumentedCode(t *testing.T) {
 	tests := []struct {
 		name string
@@ -937,8 +864,8 @@ func TestParse_ReportsEveryDocumentedCode(t *testing.T) {
 			diag.E_INVALID_CONSTRAINT,
 		},
 		{
-			// A hex escape short of its two digits: the lexer's STRING class
-			// admits it, the unquoter rejects it.
+			// The lexer's STRING rule admits a hex escape short of its two digits, and the unquoter rejects
+			// it.
 			"E_INVALID_INVARIANT",
 			"schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id != \"\\x4\"\n}\n",
 			diag.E_INVALID_INVARIANT,
@@ -954,10 +881,7 @@ func TestParse_ReportsEveryDocumentedCode(t *testing.T) {
 	}
 }
 
-// TestParse_CallArgumentsAcceptOneBareComma pins the shape the grammar's
-// arguments production admits and the list and index forms do not: its optional
-// trailing COMMA sits outside the argument group, so "f(,)" is a legal empty
-// argument list. Rejecting it stopped a schema that loads today from loading.
+// "f(,)" is a legal empty argument list, and the list and index forms admit no bare comma.
 func TestParse_CallArgumentsAcceptOneBareComma(t *testing.T) {
 	body := func(e string) string {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + e + "\n}\n"
@@ -969,9 +893,7 @@ func TestParse_CallArgumentsAcceptOneBareComma(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, expr, want string }{
-		// The message is pinned because the expression parser's own rejection
-		// anchors inside the call, where the member loop's fallback anchors on
-		// the closing paren a token later.
+		// The message is pinned because the member loop's fallback anchors a token later.
 		{"two commas in a call", "id -> f(,,)", "expected a closing delimiter after ','"},
 		{"a bare comma in a list literal", "[,] != nil", ""},
 		{"a bare comma in an index", "id[,] != nil", ""},
@@ -988,10 +910,8 @@ func TestParse_CallArgumentsAcceptOneBareComma(t *testing.T) {
 	}
 }
 
-// malformedStreamSources are syntactically broken inputs the tracked corpus
-// does not contain. Lex is total, so the equivalence below must hold on them
-// too — and it is on a failed parse that the two producers could most easily
-// diverge, since the parse view is the one that gives up.
+// malformedStreamSources are broken inputs, where the parse view is the one that gives up and the two token
+// streams could most easily diverge.
 var malformedStreamSources = []string{
 	"schema \"s\"\ntype T {\n\tid String primary\n",
 	"schema \"s\"\ntype T {\n\tid String[\n}\n",
@@ -1002,11 +922,7 @@ var malformedStreamSources = []string{
 	"",
 }
 
-// TestLexAndParse_StreamEqualsLex pins the equivalence the formatter's
-// correctness rides on: the token view LexAndParse returns from its
-// single lex is exactly what Lex returns from its own. The tracked corpus is
-// entirely well-formed, so malformed sources are supplied separately —
-// without them the "valid and malformed alike" claim was prose, not coverage.
+// The formatter's correctness rests on the tokens of LexAndParse being exactly those of Lex.
 func TestLexAndParse_StreamEqualsLex(t *testing.T) {
 	entries := walkCorpus(t)
 	if len(entries) < 100 {
@@ -1039,9 +955,7 @@ func TestLexAndParse_StreamEqualsLex(t *testing.T) {
 	}
 }
 
-// TestParse_ConditionalRequiresElse pins the ternary arity at the grammar: a
-// two-operand conditional can never evaluate, so "cond ? { x }" is a load-time
-// syntax error rather than a guaranteed evaluation error.
+// A two-operand conditional could never evaluate.
 func TestParse_ConditionalRequiresElse(t *testing.T) {
 	body := func(e string) string {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + e + "\n}\n"
@@ -1067,11 +981,7 @@ func TestParse_ConditionalRequiresElse(t *testing.T) {
 	})
 }
 
-// TestParse_IntegerBoundsRejectAFloat pins the split between the two numeric
-// bound sets. An Integer bound is INTEGER or '_'; a Float bound also takes
-// FLOAT. Sharing one set let Integer[1.5, 3] parse and then fail a constraint
-// check, which turns the E_SYNTAX the package doc tells callers to filter on
-// into another code.
+// An Integer bound that took FLOAT would parse and then fail a constraint check under another code.
 func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 	prop := func(p string) string {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t" + p + "\n}\n"
@@ -1100,10 +1010,7 @@ func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 	}
 }
 
-// TestParse_InvariantWithAnUnquotableMessageIsNotKept pins that an invariant
-// whose message will not unquote is dropped rather than recorded with an empty
-// one. The message is what the invariant shows when it fails, so keeping it put
-// blank text in front of the user; production drops it here too.
+// The message is what the invariant shows when it fails, so keeping it would put blank text before the user.
 func TestParse_InvariantWithAnUnquotableMessageIsNotKept(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\x\" id != nil\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -1118,10 +1025,7 @@ func TestParse_InvariantWithAnUnquotableMessageIsNotKept(t *testing.T) {
 	}
 }
 
-// TestParse_ExpressionFailuresCarryAnExtent pins that a Pratt-parser failure
-// underlines the token it stopped on. Every such failure reaches syntaxErr's
-// participle.Error branch, which reported the bare position — a zero-width
-// range highlights no character, so an editor showed nothing at all.
+// An editor shows nothing for a zero-width range.
 func TestParse_ExpressionFailuresCarryAnExtent(t *testing.T) {
 	for _, tc := range []struct{ name, src string }{
 		{"a binary operator with no right operand", "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id >\n}\n"},
@@ -1146,9 +1050,6 @@ func TestParse_ExpressionFailuresCarryAnExtent(t *testing.T) {
 	}
 }
 
-// TestParse_ARelationTakesNoClauseAfterItsTarget pins that a "/" after a
-// relation's target, the removed reverse clause's spelling among its forms, is
-// one syntax error at the "/".
 func TestParse_ARelationTakesNoClauseAfterItsTarget(t *testing.T) {
 	for _, rel := range []string{"--> R (one) B / back", "--> R B / back (one)", "*-> R (one) B / back", "--> R B /"} {
 		src := "schema \"s\"\ntype A {\n\tid String primary\n\t" + rel + "\n}\n"

@@ -11,23 +11,17 @@ import (
 )
 
 // schemaParser adapts the parser's node tree onto this package's decl model.
-// Spans, constraint values and recovery are settled before a node arrives, so
-// this layer re-parses no spelling; it owns only the loading decisions the
-// parser leaves out, which is alias derivation and the reserved-word refusal.
 type schemaParser struct {
 	sourceID  location.SourceID
 	collector *diag.Collector
 }
 
-// newParser creates a new schemaParser for the given source.
 func newParser(sourceID location.SourceID, collector *diag.Collector) *schemaParser {
 	return &schemaParser{sourceID: sourceID, collector: collector}
 }
 
-// Parse parses the source content and returns an AST model, collecting parse
-// errors in the provided collector. It returns nil when no usable schema name
-// was produced, which stops the loader before completion: a nameless model
-// draws a cascade of diagnostics that all restate the one real defect.
+// Parse returns nil when no usable schema name was produced, since a nameless model draws a cascade of
+// diagnostics that all restate the one real defect.
 func (p *schemaParser) Parse(source []byte) *model {
 	file, issues := parse.Parse(source, p.sourceID)
 	p.collector.CollectAll(issues)
@@ -61,20 +55,15 @@ func (p *schemaParser) Parse(source []byte) *model {
 	return m
 }
 
-// importDecl resolves an import's alias. A path that derives a reserved one
-// draws E_INVALID_ALIAS, and the import is kept for its path with no alias, as
-// one whose written alias the parser refused is. The parser records only an
-// alias the source wrote, so a derived alias's refusal belongs here.
+// importDecl resolves an import's alias. An import whose alias is refused is kept for its path, with no
+// alias.
 func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 	alias := imp.Alias
 	if imp.AliasRefused {
 		return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Span: imp.Span}
 	}
 	if !imp.HasAlias {
-		// A path with no value derives no alias, and nor does one the
-		// import-path rule refuses: the loader refuses that path at its
-		// declaration, and an alias derived from it would draw a duplicate the
-		// source never wrote.
+		// An alias derived from a refused path would draw a duplicate the source never wrote.
 		if imp.PathRefused {
 			return &importDecl{PathRefused: true, Span: imp.Span}
 		}
@@ -116,7 +105,6 @@ func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {
 		out.Relations = append(out.Relations, p.relationDecl(rel))
 	}
 	for _, inv := range t.Invariants {
-		// The decl layer calls the invariant's message string its name.
 		out.Invariants = append(out.Invariants, &invariantDecl{
 			Name:          inv.Message,
 			Expr:          inv.Expr,
@@ -132,9 +120,6 @@ func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {
 	return out
 }
 
-// property maps a type-body property. A primary key is required by definition,
-// which is why Optional reads both modifiers where the edge-property form below
-// reads one.
 func (p *schemaParser) property(prop *parse.Property) *propertyDecl {
 	constraint, ref := p.constraint(prop.Constraint)
 	out := &propertyDecl{
@@ -152,8 +137,7 @@ func (p *schemaParser) property(prop *parse.Property) *propertyDecl {
 	return out
 }
 
-// edgeProperty maps a relation's edge property, which carries no annotations
-// and never a primary key — the grammar admits neither in that position.
+// edgeProperty maps a relation's edge property. The grammar admits no annotation and no primary key there.
 func (p *schemaParser) edgeProperty(prop *parse.Property) *propertyDecl {
 	constraint, ref := p.constraint(prop.Constraint)
 	return &propertyDecl{
@@ -228,13 +212,11 @@ func annotationToken(k parse.ArgKind) annotationTokenKind {
 	case parse.ArgString:
 		return tokenString
 	}
-	return tokenIdentifier // unreachable: ArgKind has exactly the three forms above
+	return tokenIdentifier // unreachable
 }
 
-// constraint builds the decl layer's constraint from a parsed one, plus the
-// data-type reference an alias carries for go-to-definition. A constraint whose
-// argument the parser refused is built with its kind; nil means no constraint
-// was parsed.
+// constraint returns the decl layer's constraint and the data-type reference an alias carries. One whose
+// argument the parser refused keeps its kind, and nil means no constraint was parsed.
 func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	if c == nil {
 		return nil, DataTypeRef{}
@@ -262,8 +244,7 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 		return newUUIDConstraint(), DataTypeRef{}
 	case parse.ConstraintVector:
 		if c.VectorDims == nil {
-			// The parser refused the dimension: the constraint keeps its kind,
-			// and no rule reads the dimension.
+			// No rule reads a refused dimension.
 			return VectorConstraint{refused: true}, DataTypeRef{}
 		}
 		return newVectorConstraint(*c.VectorDims), DataTypeRef{}
@@ -272,13 +253,11 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 	case parse.ConstraintAlias:
 		return aliasConstraint(c)
 	}
-	return nil, DataTypeRef{} // unreachable: ConstraintKind has exactly the twelve forms above
+	return nil, DataTypeRef{} // unreachable
 }
 
-// aliasConstraint is the one form yielding two outputs from one node: the
-// constraint resolved during completion, and the reference the LSP navigates
-// from. The span covers the whole reference, qualifier included, so
-// go-to-definition selects what the author wrote.
+// aliasConstraint returns the constraint completion resolves and the reference the LSP navigates from. The
+// reference's span covers the qualifier.
 func aliasConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	ref := c.Alias
 	if ref == nil {
@@ -291,11 +270,8 @@ func aliasConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	return newAliasConstraint(fullName, nil), DataTypeRef{qualifier: ref.Qualifier, name: ref.Name, span: ref.Span}
 }
 
-// within returns bound, or nil when it equals edge: a bound at its domain's
-// edge admits every value of the domain, so a constraint that holds it is the
-// unbounded one, and keeping it would give one set two values that print, hash
-// and narrow apart. [completer.resolveConstraint] keeps the bounds of a List
-// these functions built, so it needs no rule of its own.
+// within returns bound, or nil when it equals edge. A bound at its domain's edge admits every value of the
+// domain, so keeping it would give one set two constraints.
 func within[T comparable](bound *T, edge T) *T {
 	if bound != nil && *bound == edge {
 		return nil
@@ -318,14 +294,11 @@ func integerConstraint(c *parse.Constraint) Constraint {
 	return out
 }
 
-// refusalOf returns the bounds of c the parser refused. A bound the load drops
-// at its domain's edge is no bound, and not refused.
 func refusalOf(c *parse.Constraint) refusal {
 	return refusal{minRefused: c.MinRefused, maxRefused: c.MaxRefused}
 }
 
-// floatConstraint drops a bound of ±MaxFloat64: a Float value is finite, so
-// those are its domain's edges.
+// floatConstraint drops a bound of ±MaxFloat64: a Float value is finite, so those are its domain's edges.
 func floatConstraint(c *parse.Constraint) Constraint {
 	lo, hi := unsignedZero(within(c.FloatMin, -math.MaxFloat64)), unsignedZero(within(c.FloatMax, math.MaxFloat64))
 	out := newFloatConstraint()
@@ -341,8 +314,7 @@ func floatConstraint(c *parse.Constraint) Constraint {
 	return out
 }
 
-// unsignedZero returns bound with -0 read as 0: the two admit one set, so a
-// constraint holds one value for it and prints it one way.
+// unsignedZero returns bound with -0 read as 0, since the two admit one set.
 func unsignedZero(bound *float64) *float64 {
 	if bound != nil && *bound == 0 {
 		return new(0.0)
@@ -365,16 +337,12 @@ func stringConstraint(c *parse.Constraint) Constraint {
 	return out
 }
 
-// lengthBounds returns a String's or a List's length bounds, less a bound at
-// the edge of a length's domain, 0 and MaxInt64.
 func lengthBounds(c *parse.Constraint) (lo, hi *int64) {
 	return within(c.LenMin, 0), within(c.LenMax, math.MaxInt64)
 }
 
-// listConstraint returns nil when the element type is unusable, because a list
-// of nothing is not a datatype the layer above can validate against. The
-// element's data-type reference passes through: List<Alias> is a property whose
-// declared type names that alias, and go-to-definition on it must land there.
+// listConstraint returns nil when the element type is unusable. The element's data-type reference passes
+// through, so go-to-definition on List<Alias> lands on the alias.
 func (p *schemaParser) listConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	elem, ref := p.constraint(c.Elem)
 	if elem == nil {

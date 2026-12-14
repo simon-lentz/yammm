@@ -14,45 +14,26 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// CodeCitations counts the diagnostic code names [AssertCitedCodesExist] read,
-// by where they were written.
+// CodeCitations counts the code names [AssertCitedCodesExist] read, by where they were written.
 type CodeCitations struct {
-	// Comments counts the names read in Go comments.
 	Comments int
-	// Markdown counts the names read in Markdown files.
 	Markdown int
-	// Shell counts the names read in shell scripts' comment lines.
-	Shell int
+	Shell    int
 }
 
 // CodeRules is what [AssertCitedCodesExist] checks citations against.
 type CodeRules struct {
-	// Codes holds every registered code name.
 	Codes []string
-	// Exclude holds path.Match patterns over slash-separated paths from the
-	// root. A tracked file matching one is not read.
+	// Exclude holds path.Match patterns over slash-separated paths from the root.
 	Exclude []string
-	// Placeholders holds names that stand for a code that does not exist by
-	// design, such as the name an example passes to diag.NewCode.
+	// Placeholders holds names that stand for no code by design, such as one an example passes to
+	// diag.NewCode.
 	Placeholders []string
 }
 
-// AssertCitedCodesExist reports every diagnostic code name cited under root
-// that names no code in rules, and returns how many names it read.
-//
-// A code name is an E_ or W_ word in capitals, bare or qualified as
-// diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, or the capitals that open a longer word, as
-// in E_TYPE_MISMATCHes. A name that ends in an underscore and is followed by
-// an asterisk, as in E_SNAPSHOT_*, cites a family and must be the prefix of at
-// least one code. The names are
-// read in every comment of every tracked Go file, whatever its build
-// constraint, in every tracked Markdown file, and in every tracked shell
-// script's lines that open on "#", a heredoc's included. A Go string literal is not read, and neither is
-// a path under a testdata directory: both hold fixtures, not claims.
-//
-// An exclusion that matches no file the gate reads and a placeholder that is
-// registered or cited nowhere are reported too, so neither can outlive what it
-// names.
+// AssertCitedCodesExist reports every diagnostic code name cited under root that names no code in rules, and
+// returns how many it read. The package documentation states what it reads. It also reports an exclusion that
+// matches no file the gate reads, and a placeholder that is registered or cited nowhere.
 func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 	t.Helper()
 	var n CodeCitations
@@ -141,14 +122,12 @@ func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 	return n
 }
 
-// sortedUnique returns names sorted and each once, so a rule the caller lists
-// twice draws one report.
 func sortedUnique(names []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(names)))
 }
 
-// matchingPatterns returns every pattern that matches rel, so an exclusion
-// shadowed by another one is still counted as used.
+// matchingPatterns returns every pattern that matches, so an exclusion shadowed by another still counts as
+// used.
 func matchingPatterns(patterns []string, rel string) []string {
 	var matched []string
 	for _, p := range patterns {
@@ -159,24 +138,18 @@ func matchingPatterns(patterns []string, rel string) []string {
 	return matched
 }
 
-// codeCitation is one code name and the 1-based line it was written on.
 type codeCitation struct {
 	name string
 	line int
 }
 
-// wordPattern matches a whole identifier-shaped word, so a code name is never
-// read out of the middle of a longer one such as NODE_PROPERTY_UNIQUENESS.
+// A whole word, so no code name is read out of NODE_PROPERTY_UNIQUENESS.
 var wordPattern = regexp.MustCompile(`[A-Za-z0-9_]+`)
 
-// markdownEscapes undoes the backslash escapes Markdown prose puts inside a
-// code name, as in E\_DUPLICATE\_PK and the family W\_SNAPSHOT\_\*. No
-// replacement moves a newline.
+// markdownEscapes undoes the escapes inside a name such as E\_DUPLICATE\_PK. No replacement moves a newline.
 var markdownEscapes = strings.NewReplacer(`\_`, "_", `\*`, "*")
 
-// citationsIn returns the code names in text, whose first line is line. A name
-// wrapped in emphasis underscores, as in _E_DUPLICATE_PK_, __E_DUPLICATE_PK__
-// or the unbalanced _E_DUPLICATE_PK__, is read without them.
+// citationsIn returns the code names in text, whose first line is line, read without emphasis underscores.
 func citationsIn(text string, line int) []codeCitation {
 	text = markdownEscapes.Replace(text)
 	var out []codeCitation
@@ -189,9 +162,8 @@ func citationsIn(text string, line int) []codeCitation {
 	return out
 }
 
-// stripEmphasis removes the underscores that open word and those that close
-// it. A family name keeps its closing underscores, which are part of the name;
-// without the asterisk that marks a family, a closing underscore is emphasis.
+// stripEmphasis removes the underscores that open and close word. A family name keeps its closing ones, which
+// are part of it.
 func stripEmphasis(word string, family bool) string {
 	inner := strings.TrimLeft(word, "_")
 	if family {
@@ -200,11 +172,9 @@ func stripEmphasis(word string, family bool) string {
 	return strings.TrimRight(inner, "_")
 }
 
-// codeName returns the code name word cites: E_ or W_, a capital, then
-// capitals, digits and underscores, up to the first lowercase letter. A word
-// that goes on in lowercase cites the name before it only when that name has
-// two characters or more after the prefix, as in E_TYPE_MISMATCHes: E_Known
-// and W_Foo_bar are capitalized words, not codes.
+// codeName returns the code name word cites: the capitals, digits and underscores before any lowercase
+// letter. A word that goes on in lowercase needs two characters after the prefix, since E_Known is a
+// capitalized word and not a code.
 func codeName(word string) (string, bool) {
 	if !strings.HasPrefix(word, "E_") && !strings.HasPrefix(word, "W_") {
 		return "", false
@@ -244,9 +214,7 @@ func goCommentCitations(fset *token.FileSet, rel string, src []byte) ([]codeCita
 	return out, nil
 }
 
-// shellCitations reads every line of a shell script whose first non-blank
-// character is "#", a heredoc's lines included, except a shebang: "#!" at the
-// very start of the first line.
+// shellCitations reads each line that opens on "#", a heredoc's included, except a first line's "#!".
 func shellCitations(data []byte) []codeCitation {
 	var out []codeCitation
 	for i, l := range strings.Split(string(data), "\n") {
@@ -259,15 +227,12 @@ func shellCitations(data []byte) []codeCitation {
 	return out
 }
 
-// isMarkdownFile reports whether rel names a Markdown file: the extension .md
-// or .markdown, in any letter case.
 func isMarkdownFile(rel string) bool {
 	ext := strings.ToLower(path.Ext(rel))
 	return ext == ".md" || ext == ".markdown"
 }
 
-// codeSet answers whether a cited name exists: a whole name by equality, a
-// family name ending in an underscore by prefix.
+// codeSet holds whole names, and families, whose names end in an underscore and match by prefix.
 type codeSet struct {
 	exact  map[string]bool
 	sorted []string
@@ -289,7 +254,6 @@ func (s codeSet) has(name string) bool {
 	return i < len(s.sorted) && strings.HasPrefix(s.sorted[i], name)
 }
 
-// miss completes the failure message for a name that s does not hold.
 func (s codeSet) miss(name string) string {
 	if strings.HasSuffix(name, "_") {
 		return "is the prefix of no registered code"

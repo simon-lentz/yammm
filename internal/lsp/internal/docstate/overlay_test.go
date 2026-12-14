@@ -6,8 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// An analysis reads the text of the first opened of the documents that name
-// one source, so the order is the open order, whatever order the map yields.
+// An analysis reads the text of the first opened of the documents that name one source.
 func TestInOpenOrder_ListsTheFirstOpenedFirst(t *testing.T) {
 	t.Parallel()
 	d := &Overlay{}

@@ -6,8 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// detailInputs holds text a detail can carry: valid text held as given, and
-// each way a byte sequence fails to be UTF-8.
+// detailInputs holds valid text, and each way a byte sequence fails to be UTF-8.
 var detailInputs = []string{
 	"amount",
 	"",
@@ -25,8 +24,7 @@ var detailInputs = []string{
 	"ok\x00nul",
 }
 
-// wantDetail is the detail rule restated: valid text as given, any other as
-// strconv.Quote spells it.
+// wantDetail restates the detail rule without the library's own check.
 func wantDetail(v string) string {
 	for i := 0; i < len(v); {
 		r, size := utf8.DecodeRuneInString(v[i:])
@@ -38,8 +36,6 @@ func wantDetail(v string) string {
 	return v
 }
 
-// Every way a detail reaches an issue holds its value to valid UTF-8: a value
-// that is not is held quoted, and any other as given.
 func TestIssueBuilder_HoldsEveryDetailValueToValidUTF8(t *testing.T) {
 	t.Parallel()
 	base := NewIssue(Error, E_UNKNOWN_FIELD, "m").Build()

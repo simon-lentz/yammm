@@ -24,8 +24,7 @@ type Person {
 }
 `
 
-// verdictFixture writes the manager schema and each named document, one
-// instance per line, into a fresh directory.
+// verdictFixture writes the manager schema and each named document, one instance per line.
 func verdictFixture(t *testing.T, docs map[string]string) (dir, schemaPath string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -41,8 +40,8 @@ func verdictFixture(t *testing.T, docs map[string]string) (dir, schemaPath strin
 	return dir, schemaPath
 }
 
-// dataCommands returns, for each command the one data pipeline serves, its
-// argument list over schemaPath and dataPath under --json.
+// dataCommands returns, for each command that reads data, its arguments over schemaPath and dataPath under
+// --json.
 func dataCommands(t *testing.T, schemaPath, dataPath string) map[string][]string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "out.ys")
@@ -52,7 +51,7 @@ func dataCommands(t *testing.T, schemaPath, dataPath string) map[string][]string
 	}
 }
 
-// issueLines returns the span line of every issue of the document carrying code.
+// issueLines returns the span line of every issue carrying code.
 func issueLines(doc diagnosticDocument, code string) []int {
 	var lines []int
 	for _, iss := range doc.Issues {
@@ -64,7 +63,6 @@ func issueLines(doc diagnosticDocument, code string) []int {
 	return lines
 }
 
-// codesOf returns the document's issue codes, sorted.
 func codesOf(doc diagnosticDocument) []string {
 	var codes []string
 	for _, iss := range doc.Issues {
@@ -74,9 +72,7 @@ func codesOf(doc diagnosticDocument) []string {
 	return codes
 }
 
-// TestDataCommands_ReportNoMissingTargetTheDocumentHolds pins the verdict every
-// data command gives: an association whose target the document states and the
-// validator refuses draws the target's refusal alone, while a target the
+// A target the document states and the validator refuses draws the target's refusal alone. A target the
 // document never states is still reported missing.
 func TestDataCommands_ReportNoMissingTargetTheDocumentHolds(t *testing.T) {
 	t.Parallel()
@@ -130,9 +126,7 @@ func TestDataCommands_ReportNoMissingTargetTheDocumentHolds(t *testing.T) {
 	}
 }
 
-// TestDataCommands_ReportADuplicateKeyARefusedInstanceHides pins that a key the
-// document states twice is a duplicate whether or not the validator refused one
-// of its holders: every holder after the first draws E_DUPLICATE_PK once.
+// Every holder of a key after the first draws E_DUPLICATE_PK once, whichever holders the validator refused.
 func TestDataCommands_ReportADuplicateKeyARefusedInstanceHides(t *testing.T) {
 	t.Parallel()
 
@@ -189,10 +183,8 @@ func TestDataCommands_ReportADuplicateKeyARefusedInstanceHides(t *testing.T) {
 	}
 }
 
-// TestDataCommands_ADuplicateKeyNamesItsEarlierHolder pins that every
-// E_DUPLICATE_PK names the key's first holder as a related location, whether
-// the graph refused the later holder, the validator refused the first one or
-// every one, or the holders sit in two files, so one key names one first holder.
+// One key names one first holder, whether the graph or the validator refused a holder, or two files hold
+// them.
 func TestDataCommands_ADuplicateKeyNamesItsEarlierHolder(t *testing.T) {
 	t.Parallel()
 
@@ -281,9 +273,8 @@ func TestDataCommands_ADuplicateKeyNamesItsEarlierHolder(t *testing.T) {
 	}
 }
 
-// TestSnapshotSave_TheDataFilesAreOneDocument pins that snapshot save judges
-// its data files together: a target one file refuses explains the missing target
-// another file names, and a key two files state is a duplicate.
+// A target one file refuses explains the missing target another file names, and a key two files state is a
+// duplicate.
 func TestSnapshotSave_TheDataFilesAreOneDocument(t *testing.T) {
 	t.Parallel()
 
@@ -312,10 +303,8 @@ func TestSnapshotSave_TheDataFilesAreOneDocument(t *testing.T) {
 	}
 }
 
-// TestSnapshotSaveInto_TheMergedFileHoldsItsKeys pins that under --into the
-// imported instances are earlier holders of their keys: a refused new instance
-// at an imported key is a duplicate, and a target refused in the new data still
-// explains a missing target.
+// Imported instances are earlier holders of their keys. A target refused in the new data still explains a
+// missing target.
 func TestSnapshotSaveInto_TheMergedFileHoldsItsKeys(t *testing.T) {
 	t.Parallel()
 
@@ -345,8 +334,7 @@ func TestSnapshotSaveInto_TheMergedFileHoldsItsKeys(t *testing.T) {
 	}
 }
 
-// Under --into, a key the merged file holds draws E_DUPLICATE_PK at each new holder.
-// Its related location is the path the merged file records.
+// The related location is the path the merged file records.
 func TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesItsDocumentPath(t *testing.T) {
 	t.Parallel()
 
@@ -383,9 +371,6 @@ func TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesItsDocumentPath(t *testing.
 	}
 }
 
-// TestSnapshotSave_KeepsEarlierFilesFindingsWhenALaterFileCannotBeRead pins
-// that a data file that cannot be read ends the command without dropping what
-// the files read before it diagnosed.
 func TestSnapshotSave_KeepsEarlierFilesFindingsWhenALaterFileCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -403,9 +388,7 @@ func TestSnapshotSave_KeepsEarlierFilesFindingsWhenALaterFileCannotBeRead(t *tes
 	}
 }
 
-// TestSnapshotSave_RefusesAUsageErrorBeforeReadingAnyFile pins that every data
-// operand a read could not answer is refused before the first data file is read,
-// so it reports nothing an earlier file would have drawn.
+// Every data operand is judged before the first data file is read.
 func TestSnapshotSave_RefusesAUsageErrorBeforeReadingAnyFile(t *testing.T) {
 	t.Parallel()
 
@@ -430,10 +413,7 @@ func TestSnapshotSave_RefusesAUsageErrorBeforeReadingAnyFile(t *testing.T) {
 	}
 }
 
-// TestDataCommands_RefuseAUsageErrorBeforeAnyRead pins that check and snapshot
-// save judge every data operand before they read the schema or a merged
-// file: a schema that does not load and a merged file that does not exist draw
-// nothing beside the usage error.
+// A schema that does not load and a merged file that does not exist draw nothing beside the usage error.
 func TestDataCommands_RefuseAUsageErrorBeforeAnyRead(t *testing.T) {
 	t.Parallel()
 
@@ -462,10 +442,8 @@ func TestDataCommands_RefuseAUsageErrorBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// TestSnapshotSaveInto_ReportsAMissingTargetOfARootTheEntryCannotName pins that
-// a base snapshot's root of a type the entry schema reaches only through another
-// import keeps its E_UNRESOLVED_REQUIRED when the document refuses an entry type
-// of the target's name and key: the refused root is another type.
+// The document refuses an entry type of the missing target's name and key. The refused root is another type,
+// so E_UNRESOLVED_REQUIRED stays.
 func TestSnapshotSaveInto_ReportsAMissingTargetOfARootTheEntryCannotName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -1,13 +1,6 @@
-// Substrate contract for the spans this package hands to every consumer.
-//
-// These tests state yammm's own rules — offsets are bytes, columns are runes,
-// ends are exclusive, and the lexical stream elides nothing — rather than any
-// property of the parser underneath. Spans need no coordinate conversion,
-// because the parser reads bytes.
-//
-// A failure here means a span no longer slices back to the text it names, which
-// is the invariant the LSP's position conversion and every diagnostic renderer
-// rest on.
+// The spans this package hands to every consumer: offsets are bytes, columns are runes, ends are exclusive,
+// and the lexical stream elides nothing. A failure here means a span no longer slices back to the text it
+// names, which the LSP's position conversion and every diagnostic renderer rest on.
 package schema_test
 
 import (
@@ -24,10 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// multibyteSource exercises every width UTF-8 has: ASCII, two-byte Greek,
-// three-byte kanji and a four-byte emoji. Names stay ASCII because the
-// language admits no others; the wide runes live where the language allows
-// them — a comment and string values.
+// multibyteSource holds ASCII, two-byte Greek, three-byte kanji and a four-byte emoji. Names stay ASCII,
+// since the language admits no others.
 const multibyteSource = "schema \"nihongo\"\n" +
 	"// αβγ comment 🎉\n" +
 	"type Doc = String[1, 10]\n" +
@@ -46,8 +37,8 @@ func TestSpans_TokenOffsetsAreBytes(t *testing.T) {
 	}
 }
 
-// Every token after the wide runes must sit at a byte offset the rune index
-// does not reach, or the test above would pass on a byte-blind lexer too.
+// Every token after the wide runes must sit at a byte offset the rune index does not reach, or the test above
+// would pass on a byte-blind lexer too.
 func TestSpans_ByteOffsetsAreNotRuneIndices(t *testing.T) {
 	t.Parallel()
 	toks := parse.Lex(multibyteSource)
@@ -77,10 +68,8 @@ func TestSpans_EndIsExclusive(t *testing.T) {
 	}
 }
 
-// Offsets count bytes and columns count runes, which is what internal/source's
-// own line mapper does — so an editor and a diagnostic agree on where a span is.
-// The second enum value is the subject because a three-byte rune precedes it on
-// its own line, which is the only shape where the two counts disagree.
+// A three-byte rune precedes the second enum value on its own line, the only shape where the byte and rune
+// counts disagree.
 func TestSpans_ColumnsCountRunes(t *testing.T) {
 	t.Parallel()
 	file, issues := parse.Parse([]byte(multibyteSource), sourcetest.ID("m.yammm"))
@@ -114,8 +103,7 @@ func TestSpans_ColumnsCountRunes(t *testing.T) {
 	}
 }
 
-// The lexical stream elides nothing: a formatter reads whitespace and comments
-// from it, which the node tree deliberately does not carry.
+// A formatter reads whitespace and comments from the lexical stream, since the node tree does not carry them.
 func TestSpans_LexElidesNothing(t *testing.T) {
 	t.Parallel()
 	seen := make(map[string]bool)
@@ -132,8 +120,7 @@ func TestSpans_LexElidesNothing(t *testing.T) {
 	}
 }
 
-// A line comment stops before its newline, so the newline belongs to the
-// whitespace that follows and a formatter can re-indent without eating it.
+// The newline belongs to the whitespace that follows, so a formatter can re-indent without eating it.
 func TestSpans_LineCommentExcludesItsNewline(t *testing.T) {
 	t.Parallel()
 	var found bool
@@ -151,8 +138,7 @@ func TestSpans_LineCommentExcludesItsNewline(t *testing.T) {
 	}
 }
 
-// Every diagnostic a load reports carries a byte offset that slices back into
-// the source, which is what the LSP converts to an editor range.
+// The LSP converts the byte offset to an editor range.
 func TestSpans_DiagnosticSpansSliceBackToSource(t *testing.T) {
 	t.Parallel()
 	src := multibyteSource + "type Broken {\n\tx Vector[0]\n}\n"
@@ -185,7 +171,6 @@ func TestSpans_DiagnosticSpansSliceBackToSource(t *testing.T) {
 	}
 }
 
-// lineOf returns the 1-based line, without its terminator.
 func lineOf(src string, line int) string {
 	lines := strings.Split(src, "\n")
 	if line < 1 || line > len(lines) {

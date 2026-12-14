@@ -262,8 +262,7 @@ func TestRun_PassesAJSONLineWithNoActionThrough(t *testing.T) {
 	assertContains(t, "stdout", stdout, `{"Output":"stray"}`+"\n")
 }
 
-// A go command error can arrive as one plain-text line far longer than a
-// scanner's default 64 KB token.
+// A go command error can be one line longer than a scanner's default 64 KB token.
 func TestRun_PassesALongPlainTextLineThrough(t *testing.T) {
 	long := "go: " + strings.Repeat("x", 200_000)
 	code, stdout, stderr := runSummary(t, append([]string{long}, passingTest(t, "a", "TestA")...), "a")
@@ -273,9 +272,8 @@ func TestRun_PassesALongPlainTextLineThrough(t *testing.T) {
 	assertContains(t, "stdout", stdout, long+"\n")
 }
 
-// timeoutEvents replays the events go test -json writes when a binary times out
-// while TestHangs/r runs: the panic follows TestHangs/e's result line, so
-// test2json gives it to TestHangs/e and reports that test's result after it.
+// timeoutEvents replays the events of a binary that times out while TestHangs/r runs. The panic follows
+// TestHangs/e's result line, so go test -json gives it to TestHangs/e.
 func timeoutEvents(t *testing.T, result string) []string {
 	t.Helper()
 	return []string{
@@ -353,9 +351,6 @@ func TestRun_PrintsNoLineAfterAResultWhenItsPackagePasses(t *testing.T) {
 	}
 }
 
-// A package whose binary died before it printed a line of its own is still
-// judged unfinished, whether a kept line or an unfinished test's line is all it
-// left, and those lines print.
 func TestRun_PrintsAPackageThatEndedBeforeItsOwnOutput(t *testing.T) {
 	passed := []string{
 		ev(t, "run", "a", "TestA", ""),
@@ -389,9 +384,7 @@ func TestRun_PrintsAPackageThatEndedBeforeItsOwnOutput(t *testing.T) {
 	}
 }
 
-// A benchmark's lines stay pending, since it reports no result event of its
-// own; its package's pass ends them, so they neither print nor make the
-// package unfinished.
+// A benchmark reports no result event of its own, so its lines stay pending until its package passes.
 func TestRun_DropsAPassedPackagesLeftoverLines(t *testing.T) {
 	lines := []string{
 		ev(t, "output", "a", "BenchmarkX", "=== RUN   BenchmarkX\n"),
@@ -408,9 +401,7 @@ func TestRun_DropsAPassedPackagesLeftoverLines(t *testing.T) {
 	}
 }
 
-// The split is at the last line reporting this test's own result: a line
-// naming another test, or an earlier copy of its own result line, is a kept
-// line like any other.
+// A line naming another test, or an earlier copy of its own result line, is a kept line like any other.
 func TestRun_SplitsAtTheTestsOwnLastResultLine(t *testing.T) {
 	lines := []string{
 		ev(t, "run", "a", "TestA", ""),
@@ -429,8 +420,7 @@ func TestRun_SplitsAtTheTestsOwnLastResultLine(t *testing.T) {
 	}
 }
 
-// go test -json cuts a line longer than its 1024-byte output buffer into
-// several events; a long test name's result line arrives that way.
+// go test -json cuts a line longer than its 1024-byte output buffer into several events.
 func TestRun_FindsAResultLineCutAcrossEvents(t *testing.T) {
 	name := "TestLong/" + strings.Repeat("x", 1100)
 	result := "--- PASS: " + name + " (1.50s)\n"
@@ -461,10 +451,8 @@ func TestRun_FailsWhenItCannotWriteAFile(t *testing.T) {
 	}
 }
 
-// The premise of the timeout rule, measured on the running toolchain: go test
-// -json gives a timed-out binary's panic to a test that then passes, and the
-// summary prints it with the test that was still running. The passing test's
-// name is long enough that go test -json cuts its result line in two.
+// go test -json gives a timed-out binary's panic to a test that then passes. The passing test's name is long
+// enough that its result line is cut in two.
 func TestRun_PrintsARealTimeoutsTrace(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

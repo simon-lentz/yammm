@@ -6,11 +6,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Read returns v with each json.Number in it read as [Classify] reads it, at any
-// depth of its lists and string-keyed maps: an integer literal an int64 holds is
-// that int64, a float literal a finite float64 holds is that float64, and any
-// other number stays the json.Number. It rewrites each list and map in place, so
-// a caller must own what it passes.
+// Read returns v with each json.Number in it read as [Classify] reads it, at any depth of its lists and
+// string-keyed maps. A number neither int64 nor a finite float64 holds stays the json.Number. It rewrites
+// each list and map in place, so a caller must own what it passes.
 func Read(v any) any {
 	switch t := v.(type) {
 	case json.Number:
@@ -33,11 +31,9 @@ func Read(v any) any {
 	return v
 }
 
-// ReadAt is [Read] at a position c describes. At a Float, and at each element of
-// a Vector, a number literal or an int64 is its nearest float64, as the
-// validator stores it: an integer past 2^53 rounds, and -0 keeps its sign. A
-// List reads each element at its element constraint. A literal no finite
-// float64 holds stays the json.Number.
+// ReadAt is [Read] at a position c describes. At a Float, and at each element of a Vector, a number literal
+// or an int64 is its nearest float64: an integer past 2^53 rounds, and -0 keeps its sign. A List reads each
+// element at its element constraint. A literal no finite float64 holds stays the json.Number.
 func ReadAt(v any, c schema.Constraint) any {
 	switch rc := schema.ResolveAlias(c).(type) {
 	case schema.FloatConstraint:
@@ -60,7 +56,6 @@ func ReadAt(v any, c schema.Constraint) any {
 	return Read(v)
 }
 
-// readFloat reads v at a Float.
 func readFloat(v any) any {
 	switch t := v.(type) {
 	case int64:

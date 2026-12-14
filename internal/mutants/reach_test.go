@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// A test binary go list reports it cannot load, as one whose test file names
-// no package, still compiles the file: the mutant is judged, and reads NOBUILD.
-// The entries are go list's at go1.26.10 for such a test file.
+// The entries are go list's at go1.26.10 for a test file that names no package.
 func TestWorker_CompiledHoldsAFileATestBinaryThatFailsToLoadCompiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -34,9 +32,8 @@ func TestWorker_CompiledHoldsAFileATestBinaryThatFailsToLoadCompiles(t *testing.
 	}
 }
 
-// A package the run builds holds the file, and no test binary links it: a
-// named package with no test files, its import, a command in a directory named
-// like a test binary, and a main package named for a package with no test files.
+// The entries hold a named package with no test files, its import, and two main packages named like a test
+// binary.
 func TestWorker_CompiledTellsABuiltFileFromATestedOne(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -14,17 +14,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// judgeTarget is the validator a root's type is judged by and the name that
-// validator resolves the type by.
+// judgeTarget is the validator a root's type is judged by and the name it resolves the type by.
 type judgeTarget struct {
 	v    *instance.Validator
 	name string
 }
 
-// noteMerged records held, a root a merge grew, for [Graph.Check] to judge when
-// its type declares an invariant: a validator judged each listing of the root
-// alone, and no invariant has seen the records they hold together. Called
-// under g.mu.
+// noteMerged records held, a root a merge grew, for [Graph.Check] to judge when its type has an
+// invariant. The caller holds g.mu.
 func (g *Graph) noteMerged(typ schema.Type, held Instance) {
 	if !hasInvariant(typ) {
 		return
@@ -46,12 +43,8 @@ func hasInvariant(typ schema.Type) bool {
 	return false
 }
 
-// judgeFor returns the validator that judges a root of t, and the name it
-// resolves t by, as the snapshot reader's revalidation chooses them. A type the
-// graph's schema can name is judged under that name by a validator over that
-// schema. Any other is judged under its declared name by a validator over its
-// declaring schema: the graph's schema resolves no name to it. Like the
-// reader's, the validator caps no root's issues. Called under g.mu.
+// judgeFor returns the validator and name that judge a root of t, as the snapshot reader's revalidation
+// chooses them. A type the graph's schema cannot name is judged over its declaring schema.
 func (g *Graph) judgeFor(t schema.Type) judgeTarget {
 	id := t.ID()
 	if tag, ok := schema.AddressableTag(g.schema, id); ok {
@@ -65,16 +58,14 @@ func (g *Graph) judgeFor(t schema.Type) judgeTarget {
 			return judgeTarget{v: instance.NewValidator(s, instance.WithIssueLimit(diag.NoLimit)), name: id.Name()}
 		}
 	}
-	// TypeByID found t in the closure, so its declaring schema is there.
+	// The closure holds t, so it holds t's declaring schema.
 	panic("graph: no schema of the closure declares " + g.tagForm(id))
 }
 
-// mergedRoot leads the message of each issue drawn on a root a merge grew.
 const mergedRoot = "merged root"
 
-// judgeMerged runs each merged root's held form through its type's validator,
-// in (type name, key) order, and adds what it finds to c. It reports false when
-// ctx is cancelled, having added the cancellation. Called under g.mu's read lock.
+// judgeMerged validates each merged root's held form, in (type name, key) order, and adds what it finds to c.
+// It reports false when ctx is cancelled, having added the cancellation.
 func (g *Graph) judgeMerged(ctx context.Context, c *diag.Collector) bool {
 	if len(g.merged) == 0 {
 		return true
@@ -110,12 +101,9 @@ func (g *Graph) judgeMerged(ctx context.Context, c *diag.Collector) bool {
 	return true
 }
 
-// heldForm returns inst's raw form as the snapshot reader rebuilds a root it
-// revalidates: its properties; each association's edges, then its
-// "target_missing" records, as _target_-keyed objects; and its composed children
-// as arrays of their own held forms. An edge's key is a [value.Resolved], since a
-// held target stands at it; a "target_missing" record's key is judged as held,
-// which a graph seeded from an unrevalidated document may hold unjudged.
+// heldForm returns inst as raw input, in the form the snapshot reader rebuilds a root it revalidates. An
+// edge's key is taken as judged, and a "target_missing" record's is judged, since an unrevalidated document
+// may have seeded it.
 func (g *Graph) heldForm(typ schema.Type, inst Instance) map[string]any {
 	props := inst.properties.Clone()
 	if props == nil {
@@ -162,9 +150,7 @@ func (g *Graph) heldForm(typ schema.Type, inst Instance) map[string]any {
 	return props
 }
 
-// targetObject returns one listing of an association: obj, a fresh map or nil,
-// with each key component under its key property's name and the target prefix
-// the validator reads a target key by.
+// targetObject adds each key component to obj under the name the validator reads a target key by.
 func targetObject(pks []schema.Property, components []any, obj map[string]any) map[string]any {
 	if obj == nil {
 		obj = make(map[string]any, len(pks))
@@ -175,8 +161,7 @@ func targetObject(pks []schema.Property, components []any, obj map[string]any) m
 	return obj
 }
 
-// resolved returns components, each a [value.Resolved] the validator takes as
-// judged.
+// resolved wraps each component as one the validator takes as judged.
 func resolved(components []any) []any {
 	for i, comp := range components {
 		components[i] = value.Resolved{Value: comp}

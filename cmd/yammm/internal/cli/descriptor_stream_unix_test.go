@@ -19,11 +19,8 @@ import (
 
 const stderrStreamEnv = "YAMMM_CLI_STDERR_STREAM"
 
-// TestWriteFile_StandardErrorContinuesItsStream holds a write to /dev/stderr,
-// whose descriptor a shell opened with `2>log` and so without O_APPEND, to the
-// descriptor's own offset: output written to standard error before and after
-// the payload keeps its order and loses nothing. The child process owns the
-// redirected descriptor, so this test's own output is never in the file.
+// A shell opens `2>log` without O_APPEND, so output before and after the payload keeps its order only at the
+// descriptor's own offset. A child process owns the redirected descriptor.
 func TestWriteFile_StandardErrorContinuesItsStream(t *testing.T) {
 	if _, ok := os.LookupEnv(stderrStreamEnv); ok {
 		if _, err := os.Stderr.WriteString(earlierOutput); err != nil {
@@ -59,9 +56,6 @@ func TestWriteFile_StandardErrorContinuesItsStream(t *testing.T) {
 	}
 }
 
-// TestCheckOutput_HoldsNoDescriptor holds CheckOutput and CheckRewrite to
-// closing what their walk opens: many calls leave the process's descriptor
-// count where it was.
 func TestCheckOutput_HoldsNoDescriptor(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out.json")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
@@ -77,7 +71,6 @@ func TestCheckOutput_HoldsNoDescriptor(t *testing.T) {
 	}
 }
 
-// openDescriptors counts the process's open descriptors.
 func openDescriptors(t *testing.T) int {
 	t.Helper()
 	entries, err := os.ReadDir("/dev/fd")
@@ -89,10 +82,7 @@ func openDescriptors(t *testing.T) int {
 
 const otherTableEnv = "YAMMM_CLI_OTHER_TABLE"
 
-// TestWriteFile_AnotherProcessesDescriptorIsAppendedTo holds a write through
-// another process's descriptor table, Linux's /proc/<pid>/fd/N, to appending:
-// that descriptor is not this process's to write at its offset, so the file
-// keeps what the other process wrote.
+// Another process's descriptor, Linux's /proc/<pid>/fd/N, is not this process's to write at its offset.
 func TestWriteFile_AnotherProcessesDescriptorIsAppendedTo(t *testing.T) {
 	if _, ok := os.LookupEnv(otherTableEnv); ok {
 		held := os.NewFile(3, "held")
@@ -150,10 +140,8 @@ func TestWriteFile_AnotherProcessesDescriptorIsAppendedTo(t *testing.T) {
 	}
 }
 
-// TestWriteFile_HoldsNoDescriptor holds every route of WriteFile and
-// WrittenNames to closing what its walk opens: a write through a device, a
-// chain of links, a link into a missing directory, a loop and, where the host
-// makes one, an empty link leave the descriptor count where it was.
+// Each route closes what its walk opens: a device, a chain of links, a link into a missing directory, a loop
+// and, where the host makes one, an empty link.
 func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	dir := t.TempDir()
 	links := map[string]string{"null": "/dev/null", "chain": "chain2", "chain2": "x.ys", "absent": filepath.Join(dir, "absent", "x.ys"), "loop": "loop"}
@@ -178,8 +166,7 @@ func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	}
 }
 
-// TestWriteFile_AnEmptyLinkNamesThePathOnce holds a link whose target is
-// empty, which darwin makes, to a refusal that names the operand once.
+// darwin makes a link whose target is empty.
 func TestWriteFile_AnEmptyLinkNamesThePathOnce(t *testing.T) {
 	t.Parallel()
 	link := filepath.Join(t.TempDir(), "E.ys")
@@ -195,8 +182,7 @@ func TestWriteFile_AnEmptyLinkNamesThePathOnce(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ASocketIsWrittenThrough holds a socket to a write through,
-// like a FIFO: no rename can stand in for it.
+// No rename can stand in for a socket, as for a FIFO.
 func TestWriteFile_ASocketIsWrittenThrough(t *testing.T) {
 	t.Parallel()
 	dir, err := os.MkdirTemp("", "s") //nolint:usetesting // a socket's path must fit sun_path (104 bytes on darwin), and a t.TempDir path can be longer
@@ -219,9 +205,7 @@ func TestWriteFile_ASocketIsWrittenThrough(t *testing.T) {
 	}
 }
 
-// TestCheckOutput_AnotherProcessesStandardErrorPasses holds CheckOutput to this
-// process's standard error: another process's /proc/<pid>/fd/2 is a file that
-// process holds, which the write appends to.
+// Another process's /proc/<pid>/fd/2 is a file that process holds, which the write appends to.
 func TestCheckOutput_AnotherProcessesStandardErrorPasses(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -233,9 +217,6 @@ func TestCheckOutput_AnotherProcessesStandardErrorPasses(t *testing.T) {
 	}
 }
 
-// TestCheckRewrite_QuotesAStreamThatIsNotUTF8 holds the stream-rewrite
-// refusal to the operand as [Open] names it: quoted when it is not valid
-// UTF-8.
 func TestCheckRewrite_QuotesAStreamThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	fifo := filepath.Join(t.TempDir(), "f\xff.ys")

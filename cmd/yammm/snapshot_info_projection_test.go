@@ -12,12 +12,9 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// overflowFixture carries more header issues than the reader's limit stores,
-// so its result is truncated and its diagnostics carry the truncation state.
+// overflowFixture carries more header issues than the reader's limit stores.
 const overflowFixture = "testdata/header_issues_overflow.ys"
 
-// TestSnapshotInfo_TextAndJSONRenderOneProjection: the two modes render one
-// structure, so a field one carries the other carries too.
 func TestSnapshotInfo_TextAndJSONRenderOneProjection(t *testing.T) {
 	t.Parallel()
 
@@ -57,9 +54,7 @@ func TestSnapshotInfo_TextAndJSONRenderOneProjection(t *testing.T) {
 	})
 }
 
-// TestSnapshotInfo_DirEntriesCarryTheDiagnosticWire: a directory entry's
-// result is the same wire object stderr carries — every detail and the
-// truncation state — and a warned row in text names its warning.
+// The wire object holds every detail and the truncation state, and a warned row in text names its warning.
 func TestSnapshotInfo_DirEntriesCarryTheDiagnosticWire(t *testing.T) {
 	t.Parallel()
 
@@ -89,8 +84,8 @@ func TestSnapshotInfo_DirEntriesCarryTheDiagnosticWire(t *testing.T) {
 	})
 }
 
-// dirEntryWireGaps reports how the entry named name departs from the diagnostic
-// wire, or that no entry is named name; it is empty when the entry carries the wire.
+// dirEntryWireGaps reports how the entry named name departs from the diagnostic wire, or that there is none,
+// and is "" when it carries the wire.
 func dirEntryWireGaps(entries []map[string]any, name, out string) string {
 	i := slices.IndexFunc(entries, func(entry map[string]any) bool { return entry["name"] == name })
 	if i < 0 {

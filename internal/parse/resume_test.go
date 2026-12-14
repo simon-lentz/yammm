@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// outline lists each import and declaration the tree kept, with a type's span
-// and whether it lost a member, each member it kept, and each name it recorded
-// as lost.
+// outline lists each import and declaration the tree kept, with a type's span and whether it lost a member,
+// each member it kept, and each name it recorded as lost.
 func outline(file *File) []string {
 	var out []string
 	for _, imp := range file.Imports {
@@ -44,9 +43,8 @@ func outline(file *File) []string {
 	return out
 }
 
-// Parsing resumes after a failure only where a construct alone begins, and the
-// construct it resumes at, the declaration before it, and the group it skips
-// are each kept as written.
+// The construct parsing resumes at, the declaration before it, and the group it skips are each kept as
+// written.
 func TestRecovery_WhereParsingResumes(t *testing.T) {
 	t.Parallel()
 	const head = "schema \"s\"\n\n"

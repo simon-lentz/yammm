@@ -11,13 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Internal tests for the deferred-symbolization capture path. They live in
-// package instance because one of the two symbolization sites is not reachable
-// through the public API — see TestEdgeStateFor_ShapeMismatch_NamesFirstUse.
-
-// pcTestSchema is the in-package fixture for these tests. The external suite's
-// personSchema is not visible from package instance, and these tests need
-// unexported access.
+// pcTestSchema is the fixture of the tests that need unexported access.
 func pcTestSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "pctest"
@@ -46,15 +40,8 @@ func TestSymbolizePC_ZeroIsEmpty(t *testing.T) {
 	}
 }
 
-// TestSymbolizePC_MatchesEagerResolution is the correctness proof for deferring
-// symbolization: a PC resolved later must name exactly the line an immediate
-// resolution would have named. Both are taken from the SAME call site, so any
-// disagreement is the deferral's fault.
-//
-// It also guards the pc-1 adjustment. runtime.Callers records return addresses;
-// runtime.CallersFrames maps one back to the calling instruction and
-// runtime.FuncForPC does not, so a switch to the latter would show up here as an
-// off-by-one rather than passing silently.
+// Both locators are of one call site. runtime.CallersFrames maps the return address back to the calling
+// instruction, which runtime.FuncForPC does not.
 func TestSymbolizePC_MatchesEagerResolution(t *testing.T) {
 	t.Parallel()
 	var pcs [1]uintptr
@@ -73,11 +60,8 @@ func TestSymbolizePC_MatchesEagerResolution(t *testing.T) {
 	}
 }
 
-// TestCapturePC_SucceedsFromABuilderMethod pins that capturePC's frame skip is
-// satisfiable at its real call depth: a non-zero PC that resolves to this file.
-// The public-API equivalents (TestSchemaBuilder_CallerLocator_SameFile /
-// _CrossFile in schema_builder_test.go) pin the exact line and the cross-file
-// attribution; this one guards the primitive itself.
+// The exact lines are pinned by TestSchemaBuilder_CallerLocator_SameFile and
+// TestSchemaBuilder_CallerLocator_CrossFile.
 func TestCapturePC_SucceedsFromABuilderMethod(t *testing.T) {
 	t.Parallel()
 	s := pcTestSchema(t)
@@ -98,11 +82,7 @@ func TestCapturePC_SucceedsFromABuilderMethod(t *testing.T) {
 	}
 }
 
-// TestSchemaBuilder_SuccessPath_IsAllocationFree is the ratchet for this change.
-// The whole point of storing a PC is that a successful builder call allocates
-// nothing for a locator it will never render; re-introducing eager symbolization
-// would restore three allocations per call and pass every other test in the
-// package.
+// A successful call must allocate nothing for a locator it never renders.
 func TestSchemaBuilder_SuccessPath_IsAllocationFree(t *testing.T) {
 	s := pcTestSchema(t)
 	b, err := BuilderFor(s, "Person")
@@ -118,10 +98,7 @@ func TestSchemaBuilder_SuccessPath_IsAllocationFree(t *testing.T) {
 	}
 }
 
-// TestSchemaBuilder_EdgeTo_AllocatesOnlyItsEdge pins EdgeTo's per-call cost on
-// an association: the edge object and its key field's name, and nothing for
-// the edge-property check when there are no edge properties. Under -race the
-// runtime adds an allocation of its own.
+// The edge object and its key field's name are all that an association's edge costs.
 func TestSchemaBuilder_EdgeTo_AllocatesOnlyItsEdge(t *testing.T) {
 	raceskip.Skip(t)
 	b, err := BuilderFor(pcTestSchema(t), "Person")
@@ -145,8 +122,6 @@ func TestSchemaBuilder_EdgeTo_AllocatesOnlyItsEdge(t *testing.T) {
 // edgeSink keeps the measured map on the heap, as the builder's edge object is.
 var edgeSink map[string]any
 
-// A fault whose call site was not captured renders with the type's name alone
-// in front, and no stray locator.
 func TestBuildFault_Render_OmitsLocatorForZeroPC(t *testing.T) {
 	t.Parallel()
 	issue := unknownField("Person", "nope", Provenance{}, path.Root)

@@ -55,8 +55,6 @@ type T {
 }
 `
 
-// A nil slice or a nil map is the absent value at every null-rule site, as an
-// interface nil is.
 func TestValidateOne_ANilSliceOrMapIsAbsentAtEveryNullRuleSite(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nullRuleSchema))
@@ -103,10 +101,8 @@ func TestValidateOne_ANilSliceOrMapIsAbsentAtEveryNullRuleSite(t *testing.T) {
 	})
 }
 
-// A nil pointer is a value of no form at every null-rule site, where an
-// interface nil is the absent value: each site refuses it by its Go type and
-// none reads it as null or as missing. The edge-property and composition sites
-// are [TestValidateOne_APointerIsNoValueAtAnEdgePropertyOrAComposition]'s.
+// Each site refuses it by its Go type. [TestValidateOne_APointerIsNoValueAtAnEdgePropertyOrAComposition]
+// holds the edge-property and composition sites.
 func TestValidateOne_ANilPointerIsNoAbsentValueAtAnyNullRuleSite(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nullRuleSchema))
@@ -153,9 +149,7 @@ func TestValidateOne_ANilPointerIsNoAbsentValueAtAnyNullRuleSite(t *testing.T) {
 	})
 }
 
-// A pointer is a value of no form at an edge property, a composition's value
-// and a composed child too, nil or not: each site refuses it by its Go type, and
-// none reads a nil one as null or as missing.
+// Each site refuses it by its Go type, and none reads a nil one as null or as missing.
 func TestValidateOne_APointerIsNoValueAtAnEdgePropertyOrAComposition(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, `schema "p"
@@ -211,9 +205,6 @@ type T {
 	}
 }
 
-// A cancelled batch returns no partial slice: the documented "one entry per
-// input instance" holds for a completed batch, and a cancelled one returns
-// nil beside the cancellation, as the pre-loop check does.
 func TestValidate_CancellationReturnsNoPartialSlice(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
@@ -223,7 +214,7 @@ func TestValidate_CancellationReturnsNoPartialSlice(t *testing.T) {
 		raws[i] = instance.RawInstance{Properties: map[string]any{"id": string(rune('a' + i))}}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	// Cancel after the first instance validates: the second ctx.Err() check trips.
+	// The second row's check trips.
 	valids, res := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
 		return v.Validate(ctx, "T", raws)
 	})
@@ -242,8 +233,6 @@ func TestValidate_CancellationReturnsNoPartialSlice(t *testing.T) {
 	}
 }
 
-// An unknown type name is a failure whatever the batch: Validate resolves
-// the name before it answers a nil or empty batch, as docs/API.md states.
 func TestValidate_UnknownTypeFailsOnAnEmptyBatch(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
@@ -264,9 +253,7 @@ func TestValidate_UnknownTypeFailsOnAnEmptyBatch(t *testing.T) {
 	}
 }
 
-// An abstract or a part type's name cannot hold a root, and an empty batch is
-// refused under it as a row would be, with no instance index: the batch names
-// no row. Without it a writer's empty group under such a name read back OK.
+// A writer's empty group under such a name must not read back as valid.
 func TestValidate_AnAbstractOrPartNameFailsOnAnEmptyBatch(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\nabstract type A {\n\tid String primary\n}\n\npart type P {\n\tid String primary\n}\n\ntype T {\n\tid String primary\n\t*-> PS (many) P\n}\n")
@@ -296,9 +283,7 @@ func TestValidate_AnAbstractOrPartNameFailsOnAnEmptyBatch(t *testing.T) {
 	}
 }
 
-// An abstract or a part type's name is refused once for the batch, at its
-// root, as an unknown name is: the name is at fault, not a row, so no row's
-// path, span or index is named.
+// The name is at fault, so no row's path, span or index is named.
 func TestValidate_AnAbstractOrPartNameIsRefusedOnceAtTheBatchRoot(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\nabstract type A {\n\tid String primary\n}\n\npart type P {\n\tid String primary\n}\n\ntype T {\n\tid String primary\n\t*-> PS (many) P\n}\n")
@@ -336,8 +321,7 @@ func TestValidate_AnAbstractOrPartNameIsRefusedOnceAtTheBatchRoot(t *testing.T) 
 	}
 }
 
-// A batch-wide resolution error names the source and no row: the type name,
-// not raws[0], is at fault.
+// The type name is at fault, and not raws[0].
 func TestValidate_BatchWideErrorBlamesNoRow(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
@@ -367,8 +351,7 @@ func TestValidate_BatchWideErrorBlamesNoRow(t *testing.T) {
 	}
 }
 
-// A nil ValidInstance — the documented shape of a failed entry in Validate's
-// slice — answers its accessors as ValidEdgeData does, instead of panicking.
+// A refused row's entry in Validate's slice is the zero handle.
 func TestValidInstance_ZeroHandleIsSafe(t *testing.T) {
 	t.Parallel()
 	var vi instance.ValidInstance
@@ -396,8 +379,6 @@ func TestValidInstance_ZeroHandleIsSafe(t *testing.T) {
 	}
 }
 
-// A grandchild's diagnostic carries the relation that reached it once — the
-// innermost — not one entry per nesting level under the same keys.
 func TestComposition_RelationDetailIsInnermostOnly(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "p"
@@ -441,9 +422,6 @@ type P {
 	}
 }
 
-// An inherited invariant is evaluated on a subtype's instance, as SPEC's
-// invariant merging states; a subtype instance that violates its parent's
-// rule fails.
 func TestInheritedInvariant_IsEvaluated(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "p"
@@ -467,8 +445,7 @@ type Sub extends Base {
 	}
 }
 
-// A json.Number — what an encoding/json decode with UseNumber emits for every
-// number — is a number at a String property, not a string of digits.
+// encoding/json gives a json.Number for every number under UseNumber.
 func TestValidateOne_JSONNumberIsNotAString(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\ts String\n\tn Integer\n}\n")

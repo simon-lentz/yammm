@@ -12,28 +12,16 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// Golden set 1 — the valid corpus. Every tracked .yammm fixture that parses
-// without a failure diagnostic has its projection frozen here, so a
-// regression in what this parser accepts shows up as a golden diff.
-//
-// This set and the casebook in golden_casebook_test.go are the two halves of
-// the parity contract. They exist because the differential harness that used
-// to check both against a second implementation is untracked, so retiring it
-// removes its corpora from the repository entirely: whatever is not frozen
-// here has no regression test at all.
-
-// skipDirs are trees the fixture walk never descends into: not tracked
-// fixture corpus, or owned by golden set 2.
+// skipDirs are trees the fixture walk never descends into.
 var skipDirs = map[string]bool{
 	".git":         true,
 	".claude":      true,
 	"node_modules": true,
 	".vscode-test": true,
 	"bin":          true,
-	"casebook":     true, // golden set 2's sources are malformed by design
+	"casebook":     true, // its sources are malformed by design
 }
 
-// corpusEntry is one fixture and the verdict that partitions it.
 type corpusEntry struct {
 	Path  string   // repo-relative, slash-separated
 	Src   string   // not frozen; the fixture file is the record
@@ -57,9 +45,7 @@ func TestGoldenValidCorpus(t *testing.T) {
 	}
 }
 
-// TestGoldenValidCorpusPartition freezes which fixtures parse clean and which
-// do not, with the codes that excluded each. Without it a fixture could stop
-// parsing and silently leave set 1 instead of failing its own golden.
+// Without this golden a fixture could stop parsing and silently leave the valid corpus.
 func TestGoldenValidCorpusPartition(t *testing.T) {
 	entries := walkCorpus(t)
 	var b strings.Builder
@@ -89,8 +75,8 @@ func TestGoldenValidCorpusPartition(t *testing.T) {
 	t.Logf("corpus: %d fixtures, %d clean, %d excluded", len(entries), clean, excluded)
 }
 
-// walkCorpus reads every tracked .yammm fixture under the repo root and
-// partitions it by whether the parse reports a failure.
+// walkCorpus reads every tracked .yammm fixture under the repo root and partitions it by whether the parse
+// reports a failure.
 func walkCorpus(tb testing.TB) []corpusEntry {
 	tb.Helper()
 	root := repoRoot(tb)
@@ -147,9 +133,7 @@ func dedupeSorted(s []string) []string {
 	return out
 }
 
-// repoRoot derives the yammm checkout from this file's own path rather than
-// from the working directory, which a benchmark once resolved wrongly and
-// measured a corpus nobody intended.
+// repoRoot derives the checkout from this file's own path, since a working directory can be another tree.
 func repoRoot(tb testing.TB) string {
 	tb.Helper()
 	_, self, _, ok := runtime.Caller(0)
@@ -158,8 +142,8 @@ func repoRoot(tb testing.TB) string {
 	}
 	for dir := filepath.Dir(self); ; {
 		if isModuleRoot(dir) {
-			// WalkDir does not descend a root that is a link, and a checkout can
-			// lie below one, as /var does on macOS.
+			// WalkDir does not descend a root that is a link, and a checkout can lie below one, as /var does
+			// on macOS.
 			resolved, err := filepath.EvalSymlinks(dir)
 			if err != nil {
 				tb.Fatal(err)
@@ -174,8 +158,8 @@ func repoRoot(tb testing.TB) string {
 	}
 }
 
-// isModuleRoot reports whether dir holds yammm's own go.mod. Nested modules
-// exist in this tree, so only the module path distinguishes them.
+// isModuleRoot reports whether dir holds yammm's own go.mod. Nested modules exist in this tree, so only the
+// module path distinguishes them.
 func isModuleRoot(dir string) bool {
 	content, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {

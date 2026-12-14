@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The verdict's duplicate and the graph's repeat a long key alike: cut to its
-// head, by the rule every message that repeats a value follows.
+// The verdict's duplicate and the graph's both cut a long key to its head.
 func TestBuildGraph_ReportsALongDuplicateKeyAsTheGraphDoes(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), teamSchema, "t.yammm")

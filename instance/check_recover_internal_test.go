@@ -7,10 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestCheckValueRecovering_RecoversAPanicIntoAnInternalError pins the recovery
-// the validator runs the checker under. A loaded schema holds no constraint
-// that makes the checker panic; the lever is a List with no element handed to
-// the recovery directly, whose element check dereferences it.
+// A loaded schema holds no constraint that makes the checker panic, so a List with no element is handed to
+// the recovery directly.
 func TestCheckValueRecovering_RecoversAPanicIntoAnInternalError(t *testing.T) {
 	t.Parallel()
 	for name, run := range map[string]func() error{

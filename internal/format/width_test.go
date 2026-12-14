@@ -5,11 +5,7 @@ import (
 	"unicode/utf8"
 )
 
-// TestDisplayWidth_ThreeUnitsForOneQuantity measures each string three ways —
-// bytes, runes, cells — with the cell count written by hand rather than
-// computed. The three disagreeing is the defect this function exists to end: the
-// wrap threshold once counted runes, the alignment columns counted bytes, and
-// the thing being measured was always cells.
+// The cell counts are written by hand rather than computed.
 func TestDisplayWidth_ThreeUnitsForOneQuantity(t *testing.T) {
 	t.Parallel()
 
@@ -45,9 +41,6 @@ func TestDisplayWidth_ThreeUnitsForOneQuantity(t *testing.T) {
 	}
 }
 
-// TestDisplayWidth_WideRunesAreNotCountedAsOne pins the property the old
-// implementation got wrong, independently of any table: a wide rune must not
-// measure the same as an ASCII one.
 func TestDisplayWidth_WideRunesAreNotCountedAsOne(t *testing.T) {
 	t.Parallel()
 

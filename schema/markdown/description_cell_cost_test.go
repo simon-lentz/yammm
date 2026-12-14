@@ -10,8 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// foldBytes returns how many bytes one descriptionCell call over doc allocates,
-// as the least of five calls. It must run with no parallel test beside it.
+// foldBytes returns how many bytes one descriptionCell call over doc allocates, as the least of five calls.
+// It must run with no parallel test beside it.
 func foldBytes(doc string) uint64 {
 	least := ^uint64(0)
 	for range 5 {
@@ -25,16 +25,8 @@ func foldBytes(doc string) uint64 {
 	return least
 }
 
-// TestDescriptionCell_CostIsLinearInItsLines pins the fold's cost by exact
-// counts. It allocates the same number of times for a cell of 1,000 lines and
-// one of 16,000: the folded line and its string, the escaped copy when the
-// cell holds a pipe, the code span a code element is written from, one table
-// when it reads a quoted attribute value, the stack of link openers when it
-// reads a "[" that opens one, and the two parenthesis tables when it reads a
-// link destination not in angle brackets. Its
-// bytes grow with the text and no faster, and so do the bytes its searches for
-// a closer read. It is not parallel: it reads the process's allocation
-// counters, and it runs with the collector off.
+// The fold allocates the same number of times for a cell of 1,000 lines and one of 16,000. The test is not
+// parallel, since it reads the process's allocation counters.
 func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 	// The detector's instrumentation allocates and multiplies each read of the text.
 	raceskip.Skip(t)
@@ -99,14 +91,10 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 	}
 }
 
-// searchBound is how many times the text's length the fold's searches for a
-// closer may read: the backtick runs twice, each of the four closers once, the
-// two quote tables once each, and the start tags, each up to the next "<".
+// searchBound is how many times the text's length the fold's searches for a closer may read: the backtick
+// runs twice, the four closers and the two quote tables once each, and the start tags once.
 const searchBound = 9
 
-// TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes pins the bound
-// over texts made of the pieces the searches look for: 20,000 drawn units,
-// each repeated 200 times.
 func TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes(t *testing.T) {
 	t.Parallel()
 	// The texts are read on one goroutine, and the detector multiplies each read.
@@ -128,9 +116,8 @@ func TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes(t *testing.T) 
 	}
 }
 
-// TestDescriptionCell_SearchesReadClusteredOpenersOnce pins the bound on a
-// text of many openers of raw HTML that one closer at its end ends: each
-// opener's search for the closer reads past the others once, not again.
+// One closer at the end ends many openers of raw HTML, so each opener's search must not read past the others
+// again.
 func TestDescriptionCell_SearchesReadClusteredOpenersOnce(t *testing.T) {
 	t.Parallel()
 
@@ -151,10 +138,7 @@ func TestDescriptionCell_SearchesReadClusteredOpenersOnce(t *testing.T) {
 	}
 }
 
-// TestDescriptionCell_SearchesReadEachRunLengthOnce pins the bound on a text
-// that holds one backtick run of each length a code span can open, each
-// followed by text: a search for a closing run of a length already searched to
-// the end reads nothing more.
+// The text holds one backtick run of each length a code span can open, so no run closes another.
 func TestDescriptionCell_SearchesReadEachRunLengthOnce(t *testing.T) {
 	t.Parallel()
 
@@ -170,9 +154,6 @@ func TestDescriptionCell_SearchesReadEachRunLengthOnce(t *testing.T) {
 	}
 }
 
-// TestInlineScanner_CountsWhatAStartTagReads pins that the count the bound is
-// held to takes in a start tag's own read: a tag with no end is read to the
-// end of the text, once.
 func TestInlineScanner_CountsWhatAStartTagReads(t *testing.T) {
 	t.Parallel()
 
@@ -184,9 +165,6 @@ func TestInlineScanner_CountsWhatAStartTagReads(t *testing.T) {
 	}
 }
 
-// TestCodeTagText_AllocatesItsTextOnce pins that a code cell's text is built
-// in one buffer sized for every entity and link break it can take, and then
-// copied once into its string.
 func TestCodeTagText_AllocatesItsTextOnce(t *testing.T) {
 	for _, s := range []string{"x`y\n", "&<>|*_[]~\\$:@.", strings.Repeat("www.a@b:c&d|", 500)} {
 		if got := testing.AllocsPerRun(5, func() { codeTagText(s) }); got > 2 {

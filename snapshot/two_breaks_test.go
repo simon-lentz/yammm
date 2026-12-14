@@ -15,8 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// sbUnderCount names why a document holding the breaks of a row of a and a row
-// of b draws fewer issues than the two rows draw apart.
+// sbUnderCount names why a document holding a break of a and one of b draws fewer issues than the two draw
+// apart.
 type sbUnderCount struct {
 	cause string
 	a, b  []string
@@ -227,8 +227,8 @@ func sbUnderCause(a, b string) (string, bool) {
 	return "", false
 }
 
-// sbJudged counts the failures of a read beside the required record's warning,
-// which each record draws alone under revalidation.
+// sbJudged counts the failures of a read beside the required record's warning, which each record draws alone
+// under revalidation.
 func sbJudged(res diag.Result) int {
 	n := 0
 	for issue := range res.Issues() {
@@ -239,8 +239,8 @@ func sbJudged(res diag.Result) int {
 	return n
 }
 
-// sbApply applies each list of edits, and reports false where an edit no longer
-// matches once: the two rows then write to one place.
+// sbApply applies each list of edits, and reports false where an edit no longer matches once: the two rows
+// then write to one place.
 func sbApply(doc string, edits ...[][2]string) (string, bool) {
 	for _, list := range edits {
 		for _, e := range list {
@@ -263,14 +263,11 @@ func sbRevalidated(row sbRow) int {
 	return n
 }
 
-// Two breaks draw the issues of each, so a document holding the breaks of two
-// rows draws the sum of what the rows draw apart. It draws no more in any mode.
-// It draws less only for a cause [sbUnderCounts] names, or where a revalidation
-// finding is lost because a check refused its root, so revalidation does not run
-// it. The table is exact: every pair it names draws less.
+// The pair draws the sum, or less for a cause [sbUnderCounts] names or where a refused root is not
+// revalidated. The table is exact: every pair it names draws less.
 func TestRead_TwoBreaksDrawTheIssuesOfEach(t *testing.T) {
 	t.Parallel()
-	// Each pair is read on one goroutine, and the detector multiplies each Verify.
+	// The race detector multiplies the cost of each Verify.
 	raceskip.Skip(t)
 	s, doc := singleBreakDoc(t)
 	rows := sbRows()
@@ -317,13 +314,12 @@ func TestRead_TwoBreaksDrawTheIssuesOfEach(t *testing.T) {
 	}
 }
 
-// sbLostToRevalidation reports whether a pair's count under revalidation holds
-// every issue its plain read draws and at most revalued findings beside them.
+// sbLostToRevalidation reports whether a pair's count holds every issue its plain read draws and at most
+// revalued findings beside them.
 func sbLostToRevalidation(mode sbMode, plain, n, revalued int) bool {
 	return mode.reval && revalued > 0 && n >= plain && n <= plain+revalued
 }
 
-// An element that states a value for one field is held to its facts.
 func TestRead_AnElementOfOneFieldStatesSomething(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -352,7 +348,6 @@ func TestRead_AnElementOfOneFieldStatesSomething(t *testing.T) {
 	}
 }
 
-// An element of empty values states nothing, as a null does.
 func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -374,8 +369,7 @@ func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
 	}
 }
 
-// Under a cap, the document's reference checks arrive after the record checks, so
-// the record's issue is the one kept.
+// The document's reference checks arrive after the record checks.
 func TestRead_ACapKeepsARecordsIssueOverAnEdges(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -388,9 +382,8 @@ func TestRead_ACapKeepsARecordsIssueOverAnEdges(t *testing.T) {
 	}
 }
 
-// An edge that names no root beside another record under a (one) association
-// leaves two records the validator reads as one, whichever the document writes
-// first, so the root is not revalidated. A lone one is read as the data it is.
+// It leaves two records the validator reads as one, whichever the document writes first. A lone one is read
+// as the data it is.
 func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 	t.Parallel()
 	const (
@@ -433,8 +426,6 @@ func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 	}
 }
 
-// A break of a record's key or conflict leaves every other fact of that record
-// judged.
 func TestRead_EachBreakOfARecordDrawsItsOwnIssue(t *testing.T) {
 	t.Parallel()
 	const (
@@ -519,12 +510,8 @@ part type K {
 }
 `
 
-// A key property holds its number however the document spells it, so a reference to
-// that number is a reference to the address the refused root states. A negative zero
-// and an integer past int64 do not read back, so each states no address and a
-// reference spelled so is its own break: a duplicate's stored key and its
-// conflict key are two. A duplicate stored under a number is refused by kind,
-// since its key property stores text.
+// A negative zero and an integer past int64 do not read back, so each states no address and a reference
+// spelled so is its own break.
 func TestRead_AKeyPropertyStatesItsNumberInAnySpelling(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -607,8 +594,7 @@ func TestRead_AKeyPropertyStatesItsNumberInAnySpelling(t *testing.T) {
 	}
 }
 
-// A record a row check refused names no reference, so its source is judged no
-// further, whichever row the check refused.
+// Its source is judged no further, whichever row the check refused.
 func TestRead_ARecordOfARefusedRowNamesNoReference(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -649,9 +635,8 @@ func TestRead_ARecordOfTwoRefusedRowsDrawsTheIssueOfEach(t *testing.T) {
 	}
 }
 
-// A root of a type that cannot hold one is its entry's one refusal, so it owes no
-// required association and is in no (one) count. A break its records show by
-// themselves stays its own.
+// It owes no required association and is in no (one) count. A break its records show by themselves stays its
+// own.
 func TestRead_ARootOfATypeThatCannotHoldOneHoldsNoAddress(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -710,8 +695,7 @@ func TestRead_ARootOfATypeThatCannotHoldOneHoldsNoAddress(t *testing.T) {
 	}
 }
 
-// A refusal of a key names the key as the document spells it: the number it reads
-// as can read back, where the literal does not.
+// The number it reads as can read back where the literal does not.
 func TestRead_ARefusedKeyIsNamedAsSpelled(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
@@ -779,8 +763,7 @@ func TestRead_ARefusedKeyIsNamedAsSpelled(t *testing.T) {
 	}
 }
 
-// A root of a type that cannot hold one has its key read for its address before
-// the key rule refuses it, and the refusal still names it as spelled.
+// Its key is read for its address before the key rule refuses it.
 func TestRead_ARootOfATypeThatCannotHoldOneNamesItsKeyAsSpelled(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -807,8 +790,7 @@ func TestRead_ARootOfATypeThatCannotHoldOneNamesItsKeyAsSpelled(t *testing.T) {
 	}
 }
 
-// Every root asks whether a record of no source row could stand at it, so the
-// records are read once per relation, never once per root.
+// The records are read once per relation, never once per root.
 func TestRead_RecordsOfNoSourceRowCostLinearly(t *testing.T) {
 	s, doc := singleBreakDoc(t)
 	allocations := func(k int) float64 {
@@ -829,10 +811,6 @@ func TestRead_RecordsOfNoSourceRowCostLinearly(t *testing.T) {
 	}
 }
 
-// A reference check runs before the (one) count and the record facts, so an edge
-// to no root under a (one) association draws the dangling reference alone, and the
-// edge is no count: a (one) association with an edge to p2 and an edge to p7 holds
-// one record.
 func TestRead_AReferenceCheckRunsBeforeTheOneCount(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)

@@ -17,9 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The refusal of a string that is not valid UTF-8 quotes at most the string's
-// first 32 bytes, in whole characters, and states the string's length when it
-// is longer.
+// The head is at most 32 bytes in whole characters, and the length is stated when the string is longer.
 func TestCheck_ARefusedStringIsQuotedCutToItsHead(t *testing.T) {
 	t.Parallel()
 	thirtyOne := strings.Repeat("a", 31)
@@ -64,8 +62,7 @@ func TestCheck_ARefusedStringIsQuotedCutToItsHead(t *testing.T) {
 	}
 }
 
-// The message's length does not follow the string's: the longest head is 32
-// bytes of four characters each when quoted.
+// The longest head is 32 bytes of four characters each when quoted.
 func TestCheck_ARefusedStringsMessageIsBounded(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{
@@ -83,7 +80,6 @@ func TestCheck_ARefusedStringsMessageIsBounded(t *testing.T) {
 	}
 }
 
-// A value that is no string is named by its Go type at every text kind.
 func TestCheck_AValueThatIsNoStringIsNamedByItsType(t *testing.T) {
 	t.Parallel()
 	for _, k := range []struct {
@@ -101,11 +97,7 @@ func TestCheck_AValueThatIsNoStringIsNamedByItsType(t *testing.T) {
 	}
 }
 
-// A struct whose one field is an embedded time.Time, a generated Date or
-// Timestamp data type's shape, is refused at a Date or Timestamp position with
-// a message that says to pass its .Time. A struct that holds a time.Time under
-// a name (Time included), under an alias's name or beside another field, and a nil pointer,
-// are not told so: none of them has a .Time to pass.
+// A struct that holds a time.Time in any other way has no .Time to pass, so its refusal gives no such advice.
 func TestCheck_AGeneratedTimeTypeIsToldToPassItsTime(t *testing.T) {
 	t.Parallel()
 	type generatedDate struct{ time.Time }
@@ -145,12 +137,8 @@ func TestCheck_AGeneratedTimeTypeIsToldToPassItsTime(t *testing.T) {
 	}
 }
 
-// A refusal at a Date or Timestamp position allocates no more than the same
-// refusal at a UUID position, whose message names no generated type: the check
-// for a generated time type's shape costs a refusal nothing, however many
-// fields the refused struct has, and a hinted refusal is built in place of the
-// plain one. The detector makes sync.Pool drop a quarter of what fmt returns to
-// it, so a refusal's count varies under -race alone.
+// A UUID refusal names no generated type, so it is the measure of a refusal with no extra cost. Under -race
+// sync.Pool drops a quarter of what fmt returns to it, so the count varies.
 func TestCheck_ATimeRefusalAllocatesNoMoreThanAUUIDRefusal(t *testing.T) {
 	raceskip.Skip(t)
 	type wide struct{ A, B, C, D, E, F, G, H int }
@@ -187,8 +175,6 @@ func TestCheck_ATimeRefusalAllocatesNoMoreThanAUUIDRefusal(t *testing.T) {
 	}
 }
 
-// A number literal in a message is cut to whole characters, so the message is
-// valid UTF-8 whatever the literal holds.
 func TestCoerce_ACutLiteralKeepsWholeCharacters(t *testing.T) {
 	t.Parallel()
 	lit := json.Number("a" + strings.Repeat("é", 20))
@@ -201,9 +187,7 @@ func TestCoerce_ACutLiteralKeepsWholeCharacters(t *testing.T) {
 	}
 }
 
-// A checker that quotes the value it refuses quotes it as strconv.Quote does,
-// and cuts a long one to its head. An enum member and a pattern are schema
-// text, quoted whole.
+// An enum member and a pattern are schema text, quoted whole; the refused value is cut.
 func TestCheck_ARefusedValueIsQuoted(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 100)

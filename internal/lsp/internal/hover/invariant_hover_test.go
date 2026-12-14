@@ -8,9 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestRenderInvariant_WritesTheExpression holds the invariant hover to the
-// declaration as written, and to a fence that a backtick run in the expression
-// cannot close.
+// The expression shows as written, in a fence its backticks cannot close.
 func TestRenderInvariant_WritesTheExpression(t *testing.T) {
 	t.Parallel()
 
@@ -41,8 +39,7 @@ func TestRenderInvariant_WritesTheExpression(t *testing.T) {
 	}
 }
 
-// The hover's declaration loads back to the invariant it shows: its message is
-// written as a literal, escapes and all.
+// The message is written as a literal, escapes and all.
 func TestRenderInvariant_TheDeclarationLoadsBack(t *testing.T) {
 	t.Parallel()
 	for _, msg := range []string{`"say \"hi\""`, `"a\\b"`, `"a\nb"`, `'it\'s'`, `"nul\0"`} {

@@ -26,8 +26,7 @@ At least one --set or --unset is required.
 
 A document whose integrity hash does not verify, or that a reader refuses
 for its shape, is refused and the file is not written. The command does not
-check the instances of the body: the verified hash seals the body a writer
-wrote, and snapshot info checks it whole.
+check the instances of the body: snapshot verify checks them against a schema.
 
 A regular file is replaced atomically (tmp+fsync+rename) and keeps its
 permission bits, and loses setuid, setgid and sticky. A FIFO, a device or a descriptor path such as /dev/fd/3 is
@@ -60,10 +59,7 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 		if !utf8.ValidString(k) {
 			return cli.Usagef("invalid --unset %q: key is not valid UTF-8", k)
 		}
-		// Applying --set then --unset on one key deleted it, exited 0, and
-		// reported the count as if nothing had been asked. Documenting a
-		// precedence would turn a silent contradiction into a documented one,
-		// so it is refused.
+		// Applied in turn, the two would delete the key and exit 0.
 		if _, both := setPairs[k]; both {
 			return cli.Usagef("--set and --unset both name %q; pass one or the other", k)
 		}
@@ -73,7 +69,7 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 	if err := cli.CheckOperand("snapshot file", path); err != nil {
 		return err
 	}
-	// What the read draws names the file relative to where the command was run.
+	// A diagnostic names the file relative to where the command was run.
 	if wd, err := os.Getwd(); err == nil {
 		sink.SetSource(nil, wd)
 	}
@@ -87,17 +83,13 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 
 	ctx := cmd.Context()
 
-	// A header read accepts an unknown hash algorithm, which UpdateMetadata
-	// then refuses. The read takes no size cap, since UpdateMetadata updates a
-	// header of any size.
+	// UpdateMetadata updates a header of any size, so the read takes no size cap.
 	read, headerErr := snapread.HeaderOf(ctx, data)
 	if headerErr != nil {
 		return sink.AddSnapshotRead(path, headerErr)
 	}
 	header := read.(*snapshot.Header)
 
-	// Build the new metadata map from the existing header.Metadata, apply
-	// --set overrides, then remove --unset keys.
 	newMeta := maps.Clone(header.Metadata)
 	if newMeta == nil {
 		newMeta = make(map[string]string, len(setPairs))
@@ -107,8 +99,8 @@ func runSnapshotUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.Diag
 		delete(newMeta, k)
 	}
 
-	// UpdateMetadata refuses a document whose hash does not verify, so a
-	// tampered file is never sealed under a fresh hash.
+	// UpdateMetadata refuses a document whose hash does not verify, so a tampered file never gets a fresh
+	// hash.
 	out, updateErr := snapshot.UpdateMetadata(ctx, data, newMeta)
 	if err := sink.AddSnapshotRead(path, updateErr); err != nil {
 		return err

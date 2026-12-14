@@ -48,7 +48,6 @@ func runSnapshotVerify(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 		return err
 	}
 
-	// Load schema.
 	moduleRoot, loadOpts, err := moduleRootOptions(cmd, sink)
 	if err != nil {
 		return err
@@ -58,13 +57,11 @@ func runSnapshotVerify(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 		return err
 	}
 
-	// Read snapshot file.
 	data, err := cli.ReadFile(snapshotPath)
 	if err != nil {
 		return cli.Runtimef("read snapshot file: %v", err)
 	}
 
-	// Build options.
 	opts := []snapshot.Option{
 		snapshot.WithIntegrityCheck(!skipIntegrity),
 		sink.SnapshotWarnings(),
@@ -73,8 +70,7 @@ func runSnapshotVerify(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 		opts = append(opts, snapshot.WithRevalidation(diag.Warning))
 	}
 
-	// The exit answers for everything the sink holds, the schema load's
-	// warnings among it.
+	// The exit answers for everything the sink holds, the schema load's warnings among it.
 	verifyErr := sink.AddSnapshotRead(snapshotPath, snapshot.Verify(cmd.Context(), data, s, opts...))
 	return cli.JoinExitErrors(verifyErr, cli.Exit(cli.ExitForResult(sink.Result())))
 }

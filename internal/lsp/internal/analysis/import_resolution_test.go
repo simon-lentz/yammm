@@ -24,8 +24,7 @@ func assertImportsResolved(t *testing.T, s schema.Schema, seen map[location.Sour
 	}
 }
 
-// The language server's readers of an import rely on this: a snapshot's schema
-// holds no unresolved import, whatever the document says.
+// The language server's readers of an import rely on this.
 func TestAnalyze_ASnapshotSchemaHoldsOnlyResolvedImports(t *testing.T) {
 	const dep = "schema \"dep\"\ntype Wheel {\n  id String primary\n}\n"
 	cases := []struct {

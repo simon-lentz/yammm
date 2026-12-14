@@ -34,8 +34,8 @@ func loadCarSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// A validator refuses a part type at a root, so the one route to Add is a child
-// read out of [instance.ValidInstance.Composed].
+// A validator refuses a part type at a root, so the one route to Add is a child read out of
+// [instance.ValidInstance.Composed].
 func TestAdd_ComposedChildAtARoot_Keyed(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -49,7 +49,6 @@ func TestAdd_ComposedChildAtARoot_Keyed(t *testing.T) {
 	assertHasCode(t, result, diag.E_GRAPH_INVALID_COMPOSITION)
 }
 
-// A keyless part type has no address for a root.
 func TestAdd_ComposedChildAtARoot_Keyless(t *testing.T) {
 	t.Parallel()
 	s := loadCarSchema(t)
@@ -64,7 +63,6 @@ func TestAdd_ComposedChildAtARoot_Keyless(t *testing.T) {
 	}
 }
 
-// firstChild reads a validated child out of the one composition inst holds.
 func firstChild(t *testing.T, inst instance.ValidInstance) instance.ValidInstance {
 	t.Helper()
 	for rel := range inst.Type().AllCompositions() {
@@ -76,11 +74,7 @@ func firstChild(t *testing.T, inst instance.ValidInstance) instance.ValidInstanc
 	return instance.ValidInstance{}
 }
 
-// TestComposedChild_TransitivelyImportedType_Resolves pins that a composed
-// child is resolved by IDENTITY across the whole import closure, not by the
-// name-oriented direct-imports-only rule. A schema where B composes a part type
-// from C loads clean and validates clean from a graph bound to A, so the graph
-// has to serve it.
+// The entry's import declares no name for the part type, so only its identity resolves it.
 func TestComposedChild_TransitivelyImportedType_Resolves(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -128,8 +122,7 @@ type Top {
 	}
 }
 
-// TestComposedChild_KeylessSiblings_AreNotDuplicates pins that keyless children
-// do not collide: each renders "[]", a key neither child holds.
+// Each renders "[]", a key neither child holds.
 func TestComposedChild_KeylessSiblings_AreNotDuplicates(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

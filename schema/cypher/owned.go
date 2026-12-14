@@ -7,20 +7,16 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Ownership is the set of Neo4j labels and relationship types one schema owns.
-// Construct via [Config.Ownership]; the zero value and a nil pointer own
-// nothing. The package doc's Ownership section says why a diff reads
-// membership and never a rule applied to a label string.
+// Ownership is the set of Neo4j labels and relationship types one schema owns, which [Config.Ownership]
+// returns. The zero value and a nil pointer own nothing.
 type Ownership struct {
 	labels map[string]struct{}
 	types  map[string]struct{}
 }
 
-// Ownership returns what s owns under c: the label of every non-abstract type
-// in the import closure of s, and every relationship type those types write,
-// from the walk [Config.Constraints] and [Config.Indexes] take. It judges no
-// label, so where [Config.CheckLabels] refuses s it still names every label. A
-// zero Schema is a programmer error, and Ownership panics on one.
+// Ownership returns what s owns under c: the label of every non-abstract type in the import closure of s, and
+// every relationship type those types write. It judges no label, so where [Config.CheckLabels] refuses s it
+// still names every label. It panics on a zero s.
 func (c Config) Ownership(s schema.Schema) *Ownership {
 	if s.IsZero() {
 		panic("cypher.Config.Ownership: zero Schema")
@@ -35,11 +31,9 @@ func (c Config) Ownership(s schema.Schema) *Ownership {
 	return o
 }
 
-// Lookup returns the first of a remote object's labelsOrTypes that the set
-// owns in the namespace its entityType names, and whether there is one.
-// entityType is the SHOW CONSTRAINTS and SHOW INDEXES column, "NODE" or
-// "RELATIONSHIP" in any case; any other value owns nothing. neo4j.Diff
-// resolves each remote row it pairs this way.
+// Lookup returns the first of a remote object's labelsOrTypes that the set owns in the namespace its
+// entityType names, and whether there is one. entityType is "NODE" or "RELATIONSHIP" in any case; any other
+// value owns nothing.
 func (o *Ownership) Lookup(entityType string, labelsOrTypes []string) (string, bool) {
 	if o == nil {
 		return "", false

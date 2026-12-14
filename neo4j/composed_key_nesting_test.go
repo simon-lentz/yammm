@@ -8,20 +8,12 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// TestNodeQueries_NestedComposedKeysUnderACanonicalRoot pins the composed
-// key at depth two and depth three, under a root whose key canonicalizes.
-//
-// The corpus reached one level before this: a (one) slot directly under a root.
-// Three shapes only appear deeper — a keyed (_:many) segment, a (one) segment
-// nested under it, and a keyless (_:many) segment under that — and the root's
-// canonical rendering is the writer-side second implementation for the rule
-// that every address the graph holds is the spelling the instance carries.
+// The tree nests a (one) segment under a keyed (_:many) segment, and a keyless (_:many) segment under that.
+// The root's key is written in a non-canonical spelling, and every address carries the canonical one.
 func TestNodeQueries_NestedComposedKeysUnderACanonicalRoot(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
 	s, v := loadSchemaAndValidator(t, "composed_nested.yammm")
-	// The root's key is written in a NON-canonical spelling; every address
-	// below must carry the canonical one.
 	snap := buildGraphResult(t, s, v, map[string][]map[string]any{
 		"Run": {{
 			"at": "2020-01-02T03:04:05+00:00",
@@ -49,10 +41,7 @@ func TestNodeQueries_NestedComposedKeysUnderACanonicalRoot(t *testing.T) {
 		}
 	}
 
-	// LITERALS, not a second call to the renderer under test. Depth one carries
-	// the keyed child's own key; depth two carries the relation NAME ALONE,
-	// because a (one) slot holds exactly one child — the premise the reader
-	// enforces; depth three indexes, the part being keyless.
+	// Literals, so the renderer under test does not judge itself.
 	want := []string{
 		`["nested_test__Run",["2020-01-02T03:04:05Z"],["STEPS",["s1"]]]`,
 		`["nested_test__Run",["2020-01-02T03:04:05Z"],["STEPS",["s1"]],["SUMMARY"]]`,

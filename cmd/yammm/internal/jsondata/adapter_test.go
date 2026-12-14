@@ -16,7 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// parseOne parses data as the one instance of a document and returns it.
 func parseOne(t *testing.T, source location.SourceID, data []byte) (instance.RawInstance, diag.Result) {
 	t.Helper()
 	const typeName = "Test"
@@ -91,10 +90,8 @@ func TestParse(t *testing.T) {
 	})
 }
 
-// TestParse_Errors is the consolidated Parse error table. The
-// wantTypes column pins the parse-continues-after-error contract: valid types
-// must still be parsed after an invalid entry, and the decoder must stay
-// synchronized after skipping a non-array value.
+// wantTypes pins that valid types still parse after an invalid entry, with the decoder in step after a value
+// that is not an array.
 func TestParse_Errors(t *testing.T) {
 	source := sourcetest.ID("test://object-errors")
 
@@ -130,9 +127,7 @@ func TestParse_Errors(t *testing.T) {
 	}
 }
 
-// Regression tests for Parse desync when a type value is not an array:
-// the decoder must skip the entire value to stay synchronized for subsequent
-// type names.
+// The decoder must skip the entire value to stay in step for the type names after it.
 func TestParse_NonArrayValues(t *testing.T) {
 	source := sourcetest.ID("test://non-array")
 
@@ -158,8 +153,7 @@ func TestParse_NonArrayValues(t *testing.T) {
 	}
 }
 
-// Regression test: null array elements must be rejected as invalid objects
-// while sibling valid elements still parse.
+// Valid sibling elements still parse.
 func TestNullRejection(t *testing.T) {
 	source := sourcetest.ID("test://null")
 
@@ -172,7 +166,6 @@ func TestNullRejection(t *testing.T) {
 	})
 }
 
-// Regression tests: trailing content after the root value must be rejected.
 func TestTrailingContent(t *testing.T) {
 	source := sourcetest.ID("test://trailing")
 

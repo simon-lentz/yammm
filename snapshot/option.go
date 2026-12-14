@@ -10,13 +10,11 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// Option configures a call of this package. Each call's doc names the options
-// it takes, and a call refuses any other with an error, with no diagnostic
-// code, that names the option and the call.
+// Option configures a call of this package. Each call's doc names the options it takes, and a call refuses
+// any other.
 type Option func(*config)
 
-// optionKind names the constructor that built an [Option], so a call can refuse
-// one it does not take.
+// optionKind names the constructor that built an [Option], so a call can refuse one it does not take.
 type optionKind uint8
 
 const (
@@ -51,9 +49,8 @@ type config struct {
 
 	skipIntegrityCheck bool
 
-	// headerOnly marks the surfaces that read a header without trusting a
-	// body. They accept an unrecognized hash algorithm, so dispatch can
-	// classify a stale document by its header instead of receiving nil.
+	// headerOnly marks a read of the header alone. It accepts an unrecognized hash algorithm, so a caller can
+	// classify a stale document.
 	headerOnly bool
 
 	revalidate         bool
@@ -61,17 +58,12 @@ type config struct {
 
 	issueLimit int
 
-	// warnings receives each issue below failure severity a read draws; nil
-	// discards them.
+	// nil discards them
 	warnings func(diag.Issue)
 }
 
-// defaultIssueLimit equals the cap schema.Load holds.
 const defaultIssueLimit = 100
 
-// newConfig applies opts to the state every call starts from. A surface that
-// takes no option starts from it too, so its error holds at most
-// defaultIssueLimit failures.
 func newConfig(opts []Option) config {
 	cfg := config{issueLimit: defaultIssueLimit}
 	for _, o := range opts {
@@ -80,8 +72,8 @@ func newConfig(opts []Option) config {
 	return cfg
 }
 
-// refuse returns an error naming the first option call does not take, else the
-// first whose value is outside its domain, or nil.
+// refuse returns an error naming the first option call does not take, else the first whose value is outside
+// its domain.
 func (c *config) refuse(call string, takes ...optionKind) error {
 	for _, g := range c.given {
 		taken := false
@@ -95,8 +87,6 @@ func (c *config) refuse(call string, takes ...optionKind) error {
 	return c.refuseValue(call)
 }
 
-// refuseValue returns an error naming call and the first option whose value is
-// outside its domain, or nil.
 func (c *config) refuseValue(call string) error {
 	for _, g := range c.given {
 		switch {
@@ -117,8 +107,8 @@ func (c *config) refuseValue(call string) error {
 	return nil
 }
 
-// WithIndent sets the indentation of [Marshal]'s output: JSON white space, or
-// "" for compact output, the default.
+// WithIndent sets the indentation of [Marshal]'s output: JSON white space, or "" for compact output, the
+// default.
 func WithIndent(indent string) Option {
 	return func(c *config) {
 		c.given = append(c.given, optIndent)
@@ -126,9 +116,8 @@ func WithIndent(indent string) Option {
 	}
 }
 
-// WithCreatedAt sets the header's created_at, which [Marshal] writes in RFC
-// 3339 in t's own offset and precision, and refuses a t that has no such form.
-// A zero t writes none.
+// WithCreatedAt sets the header's created_at, which [Marshal] writes in RFC 3339 in t's own offset and
+// precision. Marshal refuses a t that has no such form, and writes none for a zero t.
 func WithCreatedAt(t time.Time) Option {
 	return func(c *config) {
 		c.given = append(c.given, optCreatedAt)
@@ -137,8 +126,8 @@ func WithCreatedAt(t time.Time) Option {
 	}
 }
 
-// WithMetadata sets the header's metadata, which [Marshal] refuses when a key
-// or a value is not valid UTF-8. It copies m.
+// WithMetadata sets the header's metadata. It copies m, and [Marshal] refuses a key or a value that is not
+// valid UTF-8.
 func WithMetadata(m map[string]string) Option {
 	m = maps.Clone(m)
 	return func(c *config) {
@@ -147,9 +136,8 @@ func WithMetadata(m map[string]string) Option {
 	}
 }
 
-// WithIssueLimit sets how many failures the error of [Unmarshal] and [Verify]
-// holds: 100 by default, 0 for no limit, and never negative. The most severe
-// are kept and the rest counted, and the read does not stop early.
+// WithIssueLimit sets how many failures the error of [Unmarshal] and [Verify] holds: 100 by default, 0 for no
+// limit, and never negative. The most severe are kept and the rest counted, and the read does not stop early.
 func WithIssueLimit(limit int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optIssueLimit)
@@ -157,10 +145,9 @@ func WithIssueLimit(limit int) Option {
 	}
 }
 
-// WithRevalidation makes [Unmarshal] and [Verify] run the validator over each
-// root the structural checks left whole, and report what it finds at severity,
-// one of [diag.Fatal] to [diag.Hint]. At Fatal or Error a finding refuses the
-// document; below, it goes to [WithWarnings].
+// WithRevalidation makes [Unmarshal] and [Verify] run the validator over each root the structural checks left
+// whole, and report what it finds at severity, one of [diag.Fatal] to [diag.Hint]. At Fatal or Error a
+// finding refuses the document. Below Error it goes to [WithWarnings].
 func WithRevalidation(severity diag.Severity) Option {
 	return func(c *config) {
 		c.given = append(c.given, optRevalidation)
@@ -169,15 +156,9 @@ func WithRevalidation(severity diag.Severity) Option {
 	}
 }
 
-// WithIntegrityCheck selects whether [Unmarshal], [Verify] and
-// [UpdateMetadata] verify the integrity hash. With false, the hash is not
-// checked; all other structural validation still runs and produces diagnostics
-// with the standard snapshot codes. This follows etcd's SkipHashCheck pattern and
-// supports debugging workflows where .ys files have been hand-edited for
-// inspection; [UpdateMetadata] then seals under a new hash any body whose shape
-// and text it accepts. With true — the default — a mismatch, or a header that
-// holds no hash (an empty, null or absent integrity_hash), draws
-// E_SNAPSHOT_INTEGRITY_MISMATCH.
+// WithIntegrityCheck selects whether [Unmarshal], [Verify] and [UpdateMetadata] verify the integrity hash, as
+// they do by default. A mismatch, or a header that holds no hash, draws E_SNAPSHOT_INTEGRITY_MISMATCH. With
+// false every other check still runs, and [UpdateMetadata] seals a body it did not verify under a new hash.
 func WithIntegrityCheck(check bool) Option {
 	return func(c *config) {
 		c.given = append(c.given, optIntegrityCheck)
@@ -185,13 +166,9 @@ func WithIntegrityCheck(check bool) Option {
 	}
 }
 
-// WithWarnings sets fn to receive every issue below failure severity that
-// [Unmarshal] or [Verify] draws: a Warning, Info or Hint, which only
-// [WithRevalidation] below failure severity produces. fn is called for each in
-// the order found, a row's findings when its run ends, on the goroutine that
-// made the call, never concurrently and before the call returns; no such issue
-// is ever in the call's error, and none is capped. Without the option, and with
-// a nil fn, such issues are discarded.
+// WithWarnings sets fn to receive each issue below failure severity that [Unmarshal] or [Verify] draws, which
+// only [WithRevalidation] produces. fn runs on the caller's goroutine, in the order found, before the call
+// returns. No limit caps these issues, and a nil fn discards them.
 func WithWarnings(fn func(diag.Issue)) Option {
 	return func(c *config) {
 		c.given = append(c.given, optWarnings)

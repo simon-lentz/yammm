@@ -6,10 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestPrimaryKey_AKeyOfUnknownKindStaysInItsTypesKey pins that a primary
-// property of unknown kind, or one the key rule refuses, is still a key: an
-// invariant that reads an association's target key reads the composite key
-// the target declares, and draws no issue of its own.
+// An invariant that reads an association's target key must read the composite key the target declares, and
+// draw no issue of its own.
 func TestPrimaryKey_AKeyOfUnknownKindStaysInItsTypesKey(t *testing.T) {
 	t.Parallel()
 	for _, key := range []struct {

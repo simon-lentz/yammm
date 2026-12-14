@@ -26,10 +26,7 @@ func crossDeclaredConstraint(name string, kind cypher.ConstraintKind, props ...s
 	return cypher.Constraint{Name: name, Kind: kind, LabelOrType: crossLabel, Properties: props}
 }
 
-// TestDiff_AConstraintDropServingAnIndexLeavesItACreate creates a declared index
-// whose only server is the backing index of a constraint the plan drops: the
-// create is a no-op while the constraint stands and realises the index once a
-// Drop removes it.
+// The create is a no-op while the constraint stands, and realises the index once the Drop removes it.
 func TestDiff_AConstraintDropServingAnIndexLeavesItACreate(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{}, nil, []cypher.Index{crossDeclaredIndex("px__Doc_body_idx", "body")},
@@ -43,9 +40,6 @@ func TestDiff_AConstraintDropServingAnIndexLeavesItACreate(t *testing.T) {
 	}
 }
 
-// TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate creates a
-// declared index whose server is the backing index of a constraint another
-// declaration's drift drops.
 func TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate(t *testing.T) {
 	t.Parallel()
 	z := crossDeclaredConstraint("px__Doc_z_type", cypher.ConstraintType, "z")
@@ -61,8 +55,6 @@ func TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate(t *testing.T
 	}
 }
 
-// TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift moves a
-// matched index to Drift when its row holds a declared constraint's name.
 func TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{},
@@ -82,10 +74,6 @@ func TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift moves a
-// matched constraint to Drift when it holds a declared index's name, whether it
-// has a backing index or not, and names a constraint and its backing index as
-// one blocker.
 func TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -130,9 +118,7 @@ func TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// TestDiff_AFailedBackingIndexRecreatesItsConstraint drifts both a declared
-// index served by a FAILED backing index and the constraint that index backs:
-// dropping the index means dropping the constraint, which must be created again.
+// Dropping the index means dropping the constraint, which must be created again.
 func TestDiff_AFailedBackingIndexRecreatesItsConstraint(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{},
@@ -151,9 +137,7 @@ func TestDiff_AFailedBackingIndexRecreatesItsConstraint(t *testing.T) {
 	}
 }
 
-// TestDiff_ARowEitherSideNamesIsNeverADrop holds an owned index out of the
-// index side's Drop when a constraint drift names it: dropped twice, the late
-// drop would remove what the plan created under that name.
+// Dropped twice, the late drop would remove what the plan created under that name.
 func TestDiff_ARowEitherSideNamesIsNeverADrop(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{},
@@ -171,9 +155,6 @@ func TestDiff_ARowEitherSideNamesIsNeverADrop(t *testing.T) {
 	}
 }
 
-// TestDiff_AConstraintAndItsBackingIndexAreOneBlocker names a UNIQUE holding a
-// declaration's name once, on either side, beside the backing index row that
-// carries the same name.
 func TestDiff_AConstraintAndItsBackingIndexAreOneBlocker(t *testing.T) {
 	t.Parallel()
 	holder := RemoteConstraint{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}}
@@ -199,9 +180,6 @@ func constraintNames(rcs []RemoteConstraint) []string {
 	return names
 }
 
-// TestDiff_ADroppedConstraintsBackingIndexIsNotExcluded accounts for the
-// backing index of a constraint the plan drops through that Drop, and leaves an
-// unowned constraint's backing index in Excluded.
 func TestDiff_ADroppedConstraintsBackingIndexIsNotExcluded(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{}, nil, nil,

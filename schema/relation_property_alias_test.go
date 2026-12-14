@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// mustEdgeProperty digs an association's edge property out of a loaded schema.
 func mustEdgeProperty(t *testing.T, s schema.Schema, typeName, relName, propName string) schema.Property {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -28,8 +27,6 @@ func mustEdgeProperty(t *testing.T, s schema.Schema, typeName, relName, propName
 	return prop
 }
 
-// A DataType-typed edge property must leave completion with a resolved
-// AliasConstraint, exactly like a DataType-typed type property.
 func TestLoad_EdgePropertyDataTypeAliasResolved(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), `schema "geo"
 
@@ -60,8 +57,6 @@ type County {
 	}
 }
 
-// A qualified (imported) datatype reference on an edge property resolves
-// against the declaring schema's import bindings.
 func TestLoadSources_EdgePropertyImportedDataTypeResolved(t *testing.T) {
 	sources := map[string][]byte{
 		"main.yammm": []byte(`schema "geo"
@@ -99,8 +94,6 @@ type Anchor {
 	}
 }
 
-// An edge property naming an undeclared datatype is rejected at load with
-// E_UNKNOWN_TYPE, matching the type-property contract.
 func TestLoad_EdgePropertyUnknownDataTypeRejected(t *testing.T) {
 	_, err := schema.LoadString(t.Context(), `schema "geo"
 
@@ -123,8 +116,6 @@ type County {
 	}
 }
 
-// A datatype alias that resolves to Vector cannot appear on an edge property:
-// the Vector-on-edge ban applies through aliases.
 func TestLoad_EdgePropertyVectorAliasRejected(t *testing.T) {
 	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), `schema "geo"
@@ -158,8 +149,6 @@ type County {
 	}
 }
 
-// A datatype alias that resolves to List cannot appear on an edge property:
-// the List-on-edge ban applies through aliases.
 func TestLoad_EdgePropertyListAliasRejected(t *testing.T) {
 	_, err := schema.LoadString(t.Context(), `schema "geo"
 

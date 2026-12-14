@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// memberSchema declares HAS_MEMBER's funding as funding, with the
-// relationship's run_id required beside it.
+// memberSchema declares HAS_MEMBER's funding as funding, with a required run_id beside it.
 func memberSchema(t *testing.T, funding string) string {
 	t.Helper()
 	return `schema "m"
@@ -25,7 +24,6 @@ type Program {
 `
 }
 
-// remoteRows renders constraints as the rows SHOW CONSTRAINTS reports for them.
 func remoteRows(constraints []cypher.Constraint) []RemoteConstraint {
 	rows := make([]RemoteConstraint, 0, len(constraints))
 	for _, c := range constraints {
@@ -41,7 +39,6 @@ func remoteRows(constraints []cypher.Constraint) []RemoteConstraint {
 	return rows
 }
 
-// planFor plans the schema src under c against rows, failing on a refusal.
 func planFor(t *testing.T, c cypher.Config, src string, rows []RemoteConstraint) ConstraintDiff {
 	t.Helper()
 	plan, err := Diff(c, loadInline(t, src), rows, nil)
@@ -60,10 +57,8 @@ func names(rows []RemoteConstraint) []string {
 	return out
 }
 
-// A database the schema's own DDL built matches it, the relationship kinds
-// included; making a required edge property optional leaves its NOT NULL as a
-// Drop, and removing the property leaves its type constraint as one too, so
-// either order of a schema's moves converges.
+// Making a required edge property optional leaves its NOT NULL as a Drop, and removing the property its type
+// constraint.
 func TestDiff_ARelationshipConstraintFollowsItsProperty(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{}
@@ -100,8 +95,6 @@ func TestDiff_ARelationshipConstraintFollowsItsProperty(t *testing.T) {
 	}
 }
 
-// A relationship type constraint enforcing another type drifts, as a node one
-// does.
 func TestDiff_ARelationshipTypeConstraintOfAnotherTypeDrifts(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{}
@@ -122,9 +115,6 @@ func TestDiff_ARelationshipTypeConstraintOfAnotherTypeDrifts(t *testing.T) {
 	}
 }
 
-// A relationship row is owned in the relationship namespace alone, and only
-// when its kind is one the configuration declares on a relationship: every
-// other row is left out of the plan and counted.
 func TestDiff_ARelationshipRowIsOwnedByItsTypeAndKind(t *testing.T) {
 	t.Parallel()
 	src := memberSchema(t, "")
@@ -163,9 +153,6 @@ func TestDiff_ARelationshipRowIsOwnedByItsTypeAndKind(t *testing.T) {
 	}
 }
 
-// A reason that names a relationship row says its names are relationship
-// types, never writing one as a label, whatever the case of its entity type;
-// a row with no type says so.
 func TestDiff_ARelationshipBlockerIsNamedAsARelationshipType(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{}
@@ -200,8 +187,7 @@ func TestDiff_ARelationshipBlockerIsNamedAsARelationshipType(t *testing.T) {
 	}
 }
 
-// A union type constraint matches the server's row whatever order and case the
-// row writes its members in, and drifts when the row admits other types.
+// The server writes a union's members in its own order.
 func TestDiff_AUnionTypeConstraintComparesItsMembers(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{}
@@ -252,8 +238,6 @@ type Bank {
 	}
 }
 
-// An index whose name a relationship constraint or a relationship index holds
-// drifts, and its reason names the holder's relationship type.
 func TestDiff_AnIndexNameHeldOnARelationshipTypeIsNamedSo(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{}

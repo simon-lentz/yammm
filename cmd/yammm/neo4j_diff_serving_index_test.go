@@ -10,12 +10,9 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// A composite key's uniqueness constraint is backed by an index that already
-// serves a `@@index` declared over the same properties, so the server creates
-// no second index and the diff reads the backing index as the declaration's.
-// While that index does not serve queries the report says so once: the index
-// is the declaration's drift or its unverified, and the note that counts the
-// indexes the diff did not compare does not count it again.
+// A composite key's constraint is backed by an index that already serves a `@@index` over the same
+// properties. While that index does not serve queries it is the declaration's drift or its unverified, and
+// the note of indexes not compared leaves it out.
 func TestNeo4jDiff_ABackingIndexThatServesADeclarationIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(),

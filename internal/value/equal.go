@@ -6,14 +6,10 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 )
 
-// Equal reports whether a and b are the same value. It is structural and
-// never errors, which is what `==`, `!=`, `in`, `Contains` and `Unique` need:
-// two values [Order] can rank are equal when it ranks them together (so
-// 1 == 1.0 and NaN == NaN); two maps — an instance among them — are equal
-// when they hold the same keys and each value is equal by this rule; two
-// lists when their elements are pairwise equal; and values of different
-// kinds, or of a kind nothing here can read, are not equal. A value that holds
-// none ([Absent]) is equal to such a value alone.
+// Equal reports whether a and b are the same value, and never errors. Two values [Order] ranks are equal when
+// it ranks them together, so 1 == 1.0 and NaN == NaN. Two maps are equal when they hold the same keys with
+// equal values, and two lists when their elements are pairwise equal. A value that holds none ([Absent])
+// equals only another such value, and a value nothing here can read equals nothing.
 func Equal(a, b any) bool {
 	if a == nil || b == nil {
 		return Absent(a) && Absent(b)
@@ -39,8 +35,6 @@ func Equal(a, b any) bool {
 		cmp, err := Order(a, b)
 		return err == nil && cmp == 0
 	}
-	// Only a value the order cannot rank reaches here: a map compares in
-	// place, entry by entry, and builds no Go map.
 	if !isMap(a) || !isMap(b) || mapLen(a) != mapLen(b) {
 		return false
 	}
@@ -56,8 +50,7 @@ func Equal(a, b any) bool {
 	return equal
 }
 
-// isMap reports whether v is a map shape [Equal] reads: an
-// [immutable.Properties] or a string-keyed Go map.
+// isMap reports whether v is a map shape [Equal] reads: an [immutable.Properties] or a string-keyed Go map.
 func isMap(v any) bool {
 	switch v.(type) {
 	case immutable.Properties, map[string]any:
@@ -77,7 +70,6 @@ func mapLen(v any) int {
 	return reflect.ValueOf(v).Len()
 }
 
-// mapLookup reads one entry of a map shape, unwrapped.
 func mapLookup(v any, key string) (any, bool) {
 	switch m := v.(type) {
 	case immutable.Properties:
@@ -87,9 +79,7 @@ func mapLookup(v any, key string) (any, bool) {
 		val, ok := m[key]
 		return val, ok
 	}
-	// The key is built in the map's own key type: isMap admits any map whose
-	// key KIND is string, and MapIndex refuses a plain string against a named
-	// key type.
+	// MapIndex refuses a plain string against a named key type.
 	m := reflect.ValueOf(v)
 	rv := m.MapIndex(reflect.ValueOf(key).Convert(m.Type().Key()))
 	if !rv.IsValid() {
@@ -98,8 +88,6 @@ func mapLookup(v any, key string) (any, bool) {
 	return rv.Interface(), true
 }
 
-// rangeMap visits every entry of a map shape, unwrapped, until yield returns
-// false.
 func rangeMap(v any, yield func(string, any) bool) {
 	switch m := v.(type) {
 	case immutable.Properties:

@@ -1,9 +1,7 @@
 // Package yammm provides schema definition and instance validation for Go applications.
 //
-// YAMMM is a library for defining schemas in a
-// small DSL (.yammm files) and validating Go data against them at runtime.
-// It provides post-validation services including snapshot persistence and
-// integrity checking.
+// Schemas are written in a small DSL (.yammm files) and validate Go data at runtime.
+// Validated instances assemble into a graph that is checked and persisted.
 //
 // # Package Structure
 //
@@ -35,13 +33,9 @@
 // are the binaries: the yammm CLI's fmt command and yammm-lsp.
 //
 // Test helpers: [github.com/simon-lentz/yammm/snapshot/snapshottest] builds
-// snapshot fixtures. In-module suites also use packages under internal/, among
-// them internal/instancetest, which builds instance fixtures, and
-// internal/yammmtest, the repo-wide support for golden files, structural diffs
-// and a context that counts its cancellation checks.
+// snapshot fixtures.
 //
-// The neo4j package depends on library packages; no library package depends
-// on neo4j, and only neo4j and the CLI import the Neo4j driver.
+// Only the neo4j tree and the CLI import the Neo4j driver.
 //
 // # Entry Points
 //

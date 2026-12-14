@@ -9,9 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestAnchorIssue_RewritesTheIndexAlone pins that the rewrite of an instance
-// index keeps every other field of the issue, and returns an issue whose index
-// is its element's own unchanged.
 func TestAnchorIssue_RewritesTheIndexAlone(t *testing.T) {
 	t.Parallel()
 	source := sourcetest.ID("d.json")
@@ -37,9 +34,6 @@ func TestAnchorIssue_RewritesTheIndexAlone(t *testing.T) {
 	}
 }
 
-// TestAnchorIssue_PlacesATypeIssueAtTheSourceRoot pins that an issue naming no
-// element keeps its code, message and details, and stands at the root of the
-// file that states the type, with no span.
 func TestAnchorIssue_PlacesATypeIssueAtTheSourceRoot(t *testing.T) {
 	t.Parallel()
 	source := sourcetest.ID("d.json")

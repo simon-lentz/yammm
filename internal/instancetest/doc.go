@@ -1,16 +1,3 @@
-// Package instancetest provides importable test support for constructing
-// instance-layer values in tests across packages.
-//
-// It exists because test helpers that multiple test packages need — the
-// graph, snapshot, and neo4j test suites all construct
-// [github.com/simon-lentz/yammm/instance] values — require an importable
-// home visible module-wide, and the generic test toolkit
-// (internal/yammmtest) stays domain-free by design. Every instance it builds
-// comes from a [github.com/simon-lentz/yammm/instance.Validator].
-//
-// Like snapshottest, this is test support: it may import "testing" and
-// accept testing.TB, and it must never be imported by non-test code.
-// Helpers follow the conventions documented in internal/yammmtest: builders
-// return values, never store the testing.T, and keep the scenario under
-// test visible at the call site.
+// Package instancetest builds instance-layer values for the tests of several packages, each through a
+// [github.com/simon-lentz/yammm/instance.Validator]. Only test code imports it.
 package instancetest

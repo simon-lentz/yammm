@@ -15,8 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// linkedFixture builds dir/link -> real/deep/x and returns dir. A ".." after
-// link names dir on the text and dir/real/deep on disk.
+// linkedFixture builds dir/link -> real/deep/x and returns dir, so link/../f names dir/f on the text and
+// dir/real/deep/f on disk.
 func linkedFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -38,8 +38,6 @@ func readOrMissing(path string) string {
 	return string(b)
 }
 
-// A symbolic link at the path survives, and the file it names is written,
-// through a chain of links and through a dangling one.
 func TestWriteFile_FollowsALinkAtThePath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -77,9 +75,6 @@ func TestWriteFile_FollowsALinkAtThePath(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A ".." in the path cancels the element before it, so a ".." after a linked
-// directory names the file beside the link, and the staging file is made in
-// that file's directory.
 func TestWriteFile_EvaluatesADotDotOnThePathsText(t *testing.T) {
 	t.Parallel()
 	dir := linkedFixture(t)
@@ -96,11 +91,8 @@ func TestWriteFile_EvaluatesADotDotOnThePathsText(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A link whose target climbs out of a linked directory is written where the
-// kernel reaches it, and staged beside that file. On Unix the directory the
-// target's text names is sealed, so a staging file made there fails. Windows
-// evaluates the target's ".." on its text, so there the file the text names is
-// the one written, with no staging file left beside either.
+// On Unix the directory the link target's text names is sealed, so a staging file made there fails. Windows
+// resolves the target on its text, so there the file the text names is the one written.
 func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
 	t.Parallel()
 	dir := linkedFixture(t)
@@ -132,7 +124,6 @@ func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A cycle of links is refused rather than followed, and nothing is written.
 func TestWriteFile_RefusesALinkCycle(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -157,9 +148,7 @@ func TestWriteFile_RefusesALinkCycle(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A chain of as many links as the kernel follows is written through, and one
-// link more is refused, as the kernel refuses it: darwin and Linux set different
-// bounds, so the bound is measured on the host, never assumed.
+// darwin and Linux set different bounds, so the bound is measured on the host.
 func TestWriteFile_FollowsAsManyLinksAsTheKernel(t *testing.T) {
 	t.Parallel()
 	const chain = 300
@@ -201,9 +190,6 @@ func TestWriteFile_FollowsAsManyLinksAsTheKernel(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// ScanDir reads the directory its yielded paths name: a ".." after a linked
-// directory cancels the element before it, so the scan lists the directory
-// beside the link and opens each file it lists.
 func TestScanDir_ReadsTheDirectoryItsPathsName(t *testing.T) {
 	t.Parallel()
 	dir := linkedFixture(t)
@@ -233,9 +219,7 @@ func TestScanDir_ReadsTheDirectoryItsPathsName(t *testing.T) {
 	}
 }
 
-// A relative path that climbs out of a working directory entered through a
-// symbolic link is written where the loader reads it, beside the link's own
-// directory, and not beside the directory the link reached.
+// The working directory is entered through a symbolic link, and ".." climbs to the link's own directory.
 func TestWriteFile_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "phys", "inner"), 0o750); err != nil {
@@ -260,9 +244,8 @@ func TestWriteFile_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	}
 }
 
-// A climbing dir is listed where WriteFile writes and the loader reads, beside
-// the link's own directory, and each yielded Path is absolute, so a caller that
-// opens or writes it reaches the file listed from any working directory.
+// The scan lists where WriteFile writes, and each yielded Path is absolute, so it opens from any working
+// directory.
 func TestScanDir_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	root := t.TempDir()
 	for _, d := range []string{filepath.Join("phys", "inner"), filepath.Join("phys", "snaps"), filepath.Join("logical", "snaps")} {
@@ -294,7 +277,6 @@ func TestScanDir_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	}
 }
 
-// sameFile reports whether a and b name one file.
 func sameFile(t *testing.T, a, b string) bool {
 	t.Helper()
 	ai, err := os.Stat(a)
@@ -308,10 +290,8 @@ func sameFile(t *testing.T, a, b string) bool {
 	return os.SameFile(ai, bi)
 }
 
-// TestWriteFile_ReplacesAFileReachedThroughALongLink holds a replacement to
-// the file the kernel writes for the path: darwin counts a link's body and the
-// rest of the path against MAXPATHLEN, so through a link of 1,014 bytes
-// "/x.ys" fits and the staging name, longer, spelled through the link does not.
+// darwin counts a link's body and the rest of the path against MAXPATHLEN, so through a link of 1,014 bytes
+// "/x.ys" fits and the longer staging name does not.
 func TestWriteFile_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -337,9 +317,7 @@ func TestWriteFile_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	}
 }
 
-// A final link whose target, joined to the link's directory, passes the host's
-// path limit is written as the kernel opens it: the kernel reads the target
-// from the link's directory, so only the target counts against the limit.
+// The kernel reads the target from the link's directory, so only the target counts against the path limit.
 func TestWriteFile_ReplacesTheFileALongFinalLinkNames(t *testing.T) {
 	t.Parallel()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]
@@ -373,10 +351,6 @@ func TestWriteFile_ReplacesTheFileALongFinalLinkNames(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A cycle of links in a directory of the path is refused before anything is
-// staged, as the kernel refuses to follow it: a path one level or two below
-// it, a final link to one, a path through a link into the cycle, and the
-// cycle's directories in directory form.
 func TestWriteFile_ACycleInADirectoryIsRefusedBeforeStaging(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -407,8 +381,6 @@ func TestWriteFile_ACycleInADirectoryIsRefusedBeforeStaging(t *testing.T) {
 	assertNoStagingFiles(t, dir)
 }
 
-// A long final link into a missing directory or under a regular file is
-// refused with the kernel's cause, ENOENT or ENOTDIR.
 func TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause(t *testing.T) {
 	t.Parallel()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]
@@ -431,8 +403,6 @@ func TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause(t *testing.T) {
 	}
 }
 
-// A write through a chain of links, or one that fails at an empty link, leaves
-// the process's descriptor count where it was.
 func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no descriptor table to count")
@@ -465,9 +435,7 @@ func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	}
 }
 
-// TestWriteFile_AnOperandPastThePathLimitIsRefused holds WriteFile to
-// ENAMETOOLONG, tagged with the resolve step, for a path past the host's limit
-// whose directory fits it, as a read of it through hostpath.OpenFile is refused.
+// The directory fits the limit, and the path does not.
 func TestWriteFile_AnOperandPastThePathLimitIsRefused(t *testing.T) {
 	t.Parallel()
 	limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]

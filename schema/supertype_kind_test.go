@@ -10,10 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestExtends_ASupertypeIsAbstractOrOfTheSubtypesKind pins the rule over the
-// nine pairs of kinds: a supertype is abstract, or of the subtype's own kind,
-// so an abstract type extends abstract types alone. A refused pair draws one
-// E_INVALID_SUPERTYPE at the supertype's name in the extends clause.
+// The rows are the nine pairs of kinds.
 func TestExtends_ASupertypeIsAbstractOrOfTheSubtypesKind(t *testing.T) {
 	t.Parallel()
 	modifier := map[string]string{"abstract": "abstract ", "concrete": "", "part": "part "}
@@ -59,9 +56,6 @@ func TestExtends_ASupertypeIsAbstractOrOfTheSubtypesKind(t *testing.T) {
 	}
 }
 
-// TestExtends_AnAbstractTypeDoesNotCarryAKindAcross pins that no chain through
-// an abstract type joins two kinds, and that an imported supertype is judged
-// by its kind as a local one is.
 func TestExtends_AnAbstractTypeDoesNotCarryAKindAcross(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "s"
@@ -98,9 +92,7 @@ type Car extends lib.Wheel {
 	}
 }
 
-// TestExtends_EachRefusedNameInAClauseIsReported pins that the rule judges
-// every name an extends clause writes, one an earlier name already reached
-// too.
+// A name that an earlier one already reached is judged too.
 func TestExtends_EachRefusedNameInAClauseIsReported(t *testing.T) {
 	t.Parallel()
 	const src = `schema "s"

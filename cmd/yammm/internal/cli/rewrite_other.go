@@ -8,10 +8,9 @@ import (
 	"os"
 )
 
-// descriptorInfo reports false: off Unix no path names a descriptor of the
-// process ([hostpath.DescriptorNumber]).
+// descriptorInfo reports false: off Unix no path names a descriptor of the process
+// ([hostpath.DescriptorNumber]).
 func descriptorInfo(int) (fs.FileInfo, bool) { return nil, false }
 
-// dupDescriptor is never called: off Unix no path names a descriptor of the
-// process.
+// dupDescriptor is never called off Unix.
 func dupDescriptor(int) (*os.File, error) { return nil, errors.ErrUnsupported }

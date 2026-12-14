@@ -14,10 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestModuleRoot_TextLocations holds text locations over file-backed sources
-// to one rule: the root a caller passes is a host path, and a source under it
-// is written relative to it, whatever bytes the host gives the root, whether a
-// span or a source name names it.
+// A source under the root is written relative to it, whatever bytes the host gives the root, whether a span
+// or a source name names it.
 func TestModuleRoot_TextLocations(t *testing.T) {
 	t.Parallel()
 
@@ -189,8 +187,7 @@ func TestModuleRoot_TextLocations(t *testing.T) {
 			if got != want+":1:1" {
 				t.Errorf("location under root %q\n got %q\nwant %q", root, got, want+":1:1")
 			}
-			// A source named without a span, as an issue about a whole data
-			// file is, is written by the same rule.
+			// An issue about a whole data file has a source name and no span.
 			out = formatIssue(NewRenderer(WithModuleRoot(root)),
 				NewIssue(Error, E_SYNTAX, "msg").WithPath(src.String(), "$").Build())
 			got, _, _ = strings.Cut(out, ": error[")
@@ -201,10 +198,7 @@ func TestModuleRoot_TextLocations(t *testing.T) {
 	}
 }
 
-// TestModuleRoot_ASourceNameIsReadAsText holds a span-less source name to a
-// text rule: a name under the root and a separator is written relative to it,
-// a label spelled under the root among them, and the root itself is written
-// whole, since no file of the run is named by nothing.
+// A label spelled under the root is written relative to it, and the root itself is written whole.
 func TestModuleRoot_ASourceNameIsReadAsText(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -229,9 +223,6 @@ func TestModuleRoot_ASourceNameIsReadAsText(t *testing.T) {
 	}
 }
 
-// TestRenderContracts holds what diag hands a caller: a JSON document keeps
-// each span's identity whatever module root the renderer holds, an error
-// string ends at its last issue, and an issue with no location renders none.
 func TestRenderContracts(t *testing.T) {
 	t.Parallel()
 

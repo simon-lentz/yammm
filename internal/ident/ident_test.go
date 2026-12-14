@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/ident"
 )
 
-// IsInitialism accepts letters alone, in any script, and refuses any other
-// string; ToUpperCamelInitialisms upper-cases a word equal to an accepted one.
 func TestIsInitialism(t *testing.T) {
 	for s, want := range map[string]bool{
 		"jwt": true, "JWT": true, "Ünï": true, "ДНК": true, "中x": true,
@@ -49,7 +47,6 @@ func TestToUpperCamelInitialisms_NilSetCapitalizes(t *testing.T) {
 	}
 }
 
-// TestToUpperCamelInitialisms_NilSetSplitsSegments states the tokenizer over a nil set.
 func TestToUpperCamelInitialisms_NilSetSplitsSegments(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -70,8 +67,6 @@ func TestToUpperCamelInitialisms_NilSetSplitsSegments(t *testing.T) {
 	}
 }
 
-// TestToUpperCamelInitialisms tests caller-supplied initialism-aware UpperCamel
-// conversion: only segments present in the supplied set are upper-cased wholesale.
 func TestToUpperCamelInitialisms(t *testing.T) {
 	inits := map[string]bool{"id": true, "url": true, "http": true, "json": true}
 	tests := []struct {
@@ -100,10 +95,7 @@ func TestToUpperCamelInitialisms(t *testing.T) {
 	}
 }
 
-// TestCamelTransforms_NumericSegmentsSeparated tests numeric segment handling.
 func TestCamelTransforms_NumericSegmentsSeparated(t *testing.T) {
-	// Adjacent numeric segments should always be separated by "_" including 0 and 9.
-
 	if got := ident.ToUpperCamelInitialisms("foo 1 2 bar", nil); got != "Foo1_2Bar" {
 		t.Errorf("ToUpperCamelInitialisms(\"foo 1 2 bar\") = %q, want \"Foo1_2Bar\"", got)
 	}
@@ -115,7 +107,6 @@ func TestCamelTransforms_NumericSegmentsSeparated(t *testing.T) {
 	}
 }
 
-// TestCamelTransforms_PreservesAcronymRuns tests acronym preservation.
 func TestCamelTransforms_PreservesAcronymRuns(t *testing.T) {
 	if got := ident.ToUpperCamelInitialisms("ID_number", nil); got != "IDNumber" {
 		t.Errorf("ToUpperCamelInitialisms(\"ID_number\") = %q, want \"IDNumber\"", got)
@@ -128,8 +119,6 @@ func TestToUpperCamelInitialisms_EmptyString(t *testing.T) {
 	}
 }
 
-// TestCamelTransforms_LeadingDigits tests that identifiers starting with digits
-// get prefixed with underscore to ensure valid Go identifiers.
 func TestCamelTransforms_LeadingDigits(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -154,7 +143,6 @@ func TestCamelTransforms_LeadingDigits(t *testing.T) {
 	}
 }
 
-// TestCamelTransforms_IdempotentOnOutput tests idempotency of camel transforms.
 func TestCamelTransforms_IdempotentOnOutput(t *testing.T) {
 	r := rand.New(rand.NewSource(99)) //nolint:gosec // deterministic pseudo-randomness is fine in tests
 	alphabet := []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -178,8 +166,6 @@ func TestCamelTransforms_IdempotentOnOutput(t *testing.T) {
 	}
 }
 
-// TestToUpperCamelInitialisms_SplitsAtCaseBreaks holds the two case boundaries
-// through what they decide: which segment an initialism matches.
 func TestToUpperCamelInitialisms_SplitsAtCaseBreaks(t *testing.T) {
 	inits := map[string]bool{"id": true, "server": true}
 	tests := []struct {
@@ -200,8 +186,6 @@ func TestToUpperCamelInitialisms_SplitsAtCaseBreaks(t *testing.T) {
 	}
 }
 
-// TestToUpperCamelInitialisms_KeepsLettersWithNoCase holds that a letter with no
-// case, or in title case, stays in the identifier and is no separator.
 func TestToUpperCamelInitialisms_KeepsLettersWithNoCase(t *testing.T) {
 	tests := []struct {
 		name  string

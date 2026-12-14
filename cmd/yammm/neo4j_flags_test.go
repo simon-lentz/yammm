@@ -10,10 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestRun_LabelFlagsAreJudgedOverTheLoadedSchema: a --prefix or --separator
-// whose labels break the label rule is refused by [cypher.Config.CheckLabels]
-// over the loaded schema, with E_NEO4J_INVALID_IDENTIFIER, before gen writes a
-// statement and before neo4j diff connects.
+// [cypher.Config.CheckLabels] refuses the labels before gen writes a statement and before neo4j diff
+// connects.
 func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 	commands := map[string][]string{
 		"gen --to cypher": {"gen", "--to", "cypher", "testdata/valid.yammm"},
@@ -31,7 +29,7 @@ func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 				if code != cli.ExitValidation {
 					t.Errorf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitValidation, stderr)
 				}
-				// Both generators judge the labels; the setting is reported once.
+				// Both generators judge the labels, and the setting is reported once.
 				if strings.Count(stderr, "E_NEO4J_INVALID_IDENTIFIER") != 1 || !strings.Contains(stderr, "compose no node label") {
 					t.Errorf("stderr does not report the label setting once:\n%s", stderr)
 				}
@@ -46,8 +44,6 @@ func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 	}
 }
 
-// An empty --separator is the default separator, as an empty
-// cypher.Config.LabelSeparator is.
 func TestRun_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--separator", "", "testdata/valid.yammm")
 	if code != cli.ExitOK {
@@ -58,9 +54,7 @@ func TestRun_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	}
 }
 
-// TestRun_OnlyDiffTakesTheConnectionFlags: gen opens no connection, so it
-// refuses a connection flag as unknown rather than accepting a value it would
-// ignore.
+// gen opens no connection, so it refuses a connection flag as unknown.
 func TestRun_OnlyDiffTakesTheConnectionFlags(t *testing.T) {
 	for _, flag := range []string{"--uri", "--username", "--password", "--database"} {
 		t.Run(flag, func(t *testing.T) {
@@ -78,9 +72,7 @@ func TestRun_OnlyDiffTakesTheConnectionFlags(t *testing.T) {
 	}
 }
 
-// TestRun_DiffRefusesAMissingURIBeforeLoading: without --uri or
-// YAMMM_NEO4J_URI, `neo4j diff` says so as a usage error before it loads the
-// schema, whose load warning would otherwise reach stderr.
+// The schema's load warning would otherwise reach stderr.
 func TestRun_DiffRefusesAMissingURIBeforeLoading(t *testing.T) {
 	t.Setenv("YAMMM_NEO4J_URI", "")
 	code, stdout, stderr := runCLI(t, "neo4j", "diff", shadowedSchema)
@@ -95,9 +87,7 @@ func TestRun_DiffRefusesAMissingURIBeforeLoading(t *testing.T) {
 	}
 }
 
-// TestRun_DiffJudgesTheURIBeforeAnyRead: a --uri that names no server on its
-// text is a usage error judged right after the required check, so the exit is
-// 2 whatever the schema holds, and nothing dials.
+// The exit is 2 whatever the schema holds, and nothing dials.
 func TestRun_DiffJudgesTheURIBeforeAnyRead(t *testing.T) {
 	uris := []string{"bogus://127.0.0.1", "bolt://", "bolt://127.0.0.1:", "bolt://127.0.0.1:99999", "bolt+unix://"}
 	schemas := map[string]string{
@@ -126,9 +116,7 @@ func TestRun_DiffJudgesTheURIBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// TestRun_DiffVerifiesTheServerBeforeItQueries pins that `neo4j diff` asks
-// the server whether it answers before its first query, so an unreachable one
-// fails at once, naming the check, and not after the driver's retry window.
+// An unreachable server fails at once, not after the driver's retry window.
 func TestRun_DiffVerifiesTheServerBeforeItQueries(t *testing.T) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -152,8 +140,6 @@ func TestRun_DiffVerifiesTheServerBeforeItQueries(t *testing.T) {
 	}
 }
 
-// TestRun_TypeConstraintsIsReadInAnyCase: --type-constraints none emits no
-// type constraint, in any case, and keeps every other constraint.
 func TestRun_TypeConstraintsIsReadInAnyCase(t *testing.T) {
 	for _, value := range []string{"none", "NONE"} {
 		code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--type-constraints", value, "testdata/valid.yammm")
@@ -169,7 +155,6 @@ func TestRun_TypeConstraintsIsReadInAnyCase(t *testing.T) {
 	}
 }
 
-// TestRun_EditionIsReadInAnyCase: --edition takes its value in any case.
 func TestRun_EditionIsReadInAnyCase(t *testing.T) {
 	lower, wantOut, stderr := runCLI(t, "gen", "--to", "cypher", "--edition", "community", "testdata/valid.yammm")
 	if lower != cli.ExitOK {

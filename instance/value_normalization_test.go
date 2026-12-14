@@ -2,9 +2,7 @@ package instance_test
 
 import "testing"
 
-// == nil and -> IsNil answer the same question about a List property. An
-// absent property, an explicit null and a nil slice are nil; a present empty
-// list is not, because an empty list is a list.
+// An absent property, an explicit null and a nil slice are nil, and a present empty list is not.
 func TestNormalization_NilIdiomsAgreeOnAList(t *testing.T) {
 	var typedNil []any
 	for _, tc := range []struct {

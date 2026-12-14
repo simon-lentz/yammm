@@ -11,18 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// FuzzUpdateMetadata exercises UpdateMetadata against arbitrary byte
-// inputs and metadata maps. The fuzzer asserts two contracts: the
-// function must never panic, and on success the output must parse as a
-// valid .ys header.
-//
-// Seed corpus covers the four Marshal-produced shapes UpdateMetadata is
-// expected to handle natively: compact × {empty, populated metadata} ×
-// indented × {empty, populated metadata}. Go's persistent corpus at
-// testdata/fuzz/FuzzUpdateMetadata/ captures any discovered inputs that
-// surface new panic or wrong-output cases across fuzz sessions.
+// It must never panic, and on success its output must parse as a valid .ys header.
 func FuzzUpdateMetadata(f *testing.F) {
-	// Seed shapes — four canonical Marshal outputs.
 	shapes := []struct {
 		name string
 		opts []snapshot.Option
@@ -63,9 +53,6 @@ func FuzzUpdateMetadata(f *testing.F) {
 	})
 }
 
-// buildFuzzSeed returns a Marshal-produced .ys byte slice for use as a
-// fuzz seed. Takes testing.TB (satisfied by *testing.F) so the same
-// helper shape as the T-suite applies.
 func buildFuzzSeed(tb testing.TB, opts ...snapshot.Option) []byte {
 	tb.Helper()
 	s, err := schema.LoadString(tb.Context(), `schema "test"

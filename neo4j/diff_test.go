@@ -38,7 +38,6 @@ func TestConstraintDiff_CreateNew(t *testing.T) {
 		{Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
 	}
 
-	// Database only has the UNIQUENESS constraint.
 	actual := []RemoteConstraint{
 		{Name: "c1", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"}},
 	}
@@ -57,7 +56,6 @@ func TestConstraintDiff_DropOrphaned(t *testing.T) {
 		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 
-	// Database has an extra constraint not in schema.
 	actual := []RemoteConstraint{
 		{Name: "c1", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"}},
 		{Name: "c2", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"old_field"}},
@@ -77,7 +75,6 @@ func TestConstraintDiff_TypeDrift(t *testing.T) {
 		{Kind: cypher.ConstraintType, LabelOrType: "test__Entity", Properties: []string{"name"}, TypeExpr: "STRING"},
 	}
 
-	// Database has the constraint but with a different type.
 	actual := []RemoteConstraint{
 		{Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"name"}, PropertyType: "INTEGER"},
 	}
@@ -98,7 +95,6 @@ func TestConstraintDiff_FiltersNonOwnedConstraints(t *testing.T) {
 		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"id"}},
 	}
 
-	// Database has constraints from another schema — should be ignored.
 	actual := []RemoteConstraint{
 		{Name: "c1", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"}},
 		{Name: "other", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"other_schema__Foo"}, Properties: []string{"id"}},
@@ -106,7 +102,7 @@ func TestConstraintDiff_FiltersNonOwnedConstraints(t *testing.T) {
 
 	result := diff(a, desired, nil, actual, nil, testOwned()).Constraints
 	assert.Len(t, result.Match, 1)
-	assert.Empty(t, result.Drop) // other_schema constraints not reported as drops
+	assert.Empty(t, result.Drop)
 }
 
 func TestConstraintDiff_Empty(t *testing.T) {
@@ -127,7 +123,6 @@ func TestConstraintDiff_CompositeKeys(t *testing.T) {
 		{Kind: cypher.ConstraintUnique, LabelOrType: "test__Record", Properties: []string{"schema_id", "record_id"}},
 	}
 
-	// Properties in different order — should still match (sorted comparison).
 	actual := []RemoteConstraint{
 		{Name: "c1", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"test__Record"}, Properties: []string{"record_id", "schema_id"}},
 	}

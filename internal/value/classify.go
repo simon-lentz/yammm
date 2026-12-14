@@ -4,23 +4,22 @@ import (
 	"encoding/json"
 )
 
-// Kind identifies the semantic type of a runtime value.
+// Kind is the semantic kind of a runtime value.
 type Kind int
 
 const (
-	// UnspecifiedKind indicates an unknown or unsupported type.
+	// UnspecifiedKind is a value of no scalar kind.
 	UnspecifiedKind Kind = iota
-	// StringKind indicates a string value.
+	// StringKind is a string.
 	StringKind
-	// IntKind indicates an integer value.
+	// IntKind is an integer.
 	IntKind
-	// FloatKind indicates a floating-point value.
+	// FloatKind is a float, whole or not.
 	FloatKind
-	// BoolKind indicates a boolean value.
+	// BoolKind is a boolean.
 	BoolKind
 )
 
-// String returns the string representation of a Kind.
 func (k Kind) String() string {
 	switch k {
 	case UnspecifiedKind:
@@ -38,20 +37,11 @@ func (k Kind) String() string {
 	}
 }
 
-// Classify normalizes a runtime scalar into a Kind and possibly transformed
-// value. The value checks of this package, TypeOf and the snapshot decoder's
-// value comparison read a scalar's kind by it.
-//
-// A predeclared type is answered by its type, and every other value by the
-// form [Scalar] reads it in: a named type as its base value. A json.Number is classified by its spelling: an integer
-// literal is IntKind, any other JSON number literal a finite float64 holds is
-// FloatKind, whole-valued or not, and the rest is UnspecifiedKind, text that is
-// no JSON number literal included. An integer literal outside the int64 range
-// is IntKind and stays the json.Number: it is an integer no int64 holds, and
-// its nearest float64 can be a different integer. A slice of any element type
-// is UnspecifiedKind: a list's shape is the constraint's to judge, elementwise.
-// So is a value of no form, a pointer among them, a time.Time and a uuid.UUID;
-// a value that holds none is UnspecifiedKind with a nil value.
+// Classify returns a scalar's [Kind] and its value as [Scalar] reads it. A json.Number is judged by its
+// spelling: an integer literal is an IntKind int64, or the json.Number itself when no int64 holds it, and any
+// other literal a finite float64 holds is a FloatKind float64, whole or not. Every other value is
+// UnspecifiedKind, a time.Time, a uuid.UUID and a list of any element type among them, with a nil value when
+// it holds none ([Absent]).
 func Classify(val any) (Kind, any) {
 	switch v := val.(type) {
 	case nil:

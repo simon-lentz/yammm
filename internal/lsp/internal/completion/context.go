@@ -11,26 +11,24 @@ import (
 	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
-// Context represents the context for completion.
+// Context is where the cursor stands, for completion.
 type Context int
 
 const (
 	Unknown        Context = iota
-	TopLevel               // Top-level (schema, type, import declarations)
-	TypeBody               // Inside a type body
-	Extends                // After "extends" keyword
-	PropertyType           // At property type position
-	RelationTarget         // After --> or *-> relation arrow
-	ImportPath             // In an import statement's path portion
-	AnnotationName         // After @ / @@ — an annotation name is being typed
-	AnnotationArgs         // Inside a recognized annotation's argument list
+	TopLevel               // outside every body
+	TypeBody               // inside a type body
+	Extends                // after the extends keyword
+	PropertyType           // at a property's type
+	RelationTarget         // after a --> or *-> arrow
+	ImportPath             // in an import statement's path
+	AnnotationName         // after @ or @@
+	AnnotationArgs         // inside an annotation's argument list
 )
 
-// Site is what DetectContext recovers about the cursor's context, so Complete
-// parses it once. For an AnnotationName or AnnotationArgs context it is the
-// annotation head. For an Extends or RelationTarget context it is the
-// relation's kind and the declaring type's name and kind, each zero where the
-// text does not state it.
+// Site is what DetectContext recovers about the context. An annotation context sets the annotation head, and
+// an Extends or RelationTarget context the relation's kind and the declaring type's name and kind, each zero
+// where the text does not state it.
 type Site struct {
 	placement annotation.Placement
 	name      string
@@ -40,10 +38,8 @@ type Site struct {
 	declaringKind typekind.Kind
 }
 
-// DetectContext analyzes text around cursor to determine context, returning the
-// context and the [Site] that context reads: an annotation's parsed head, or a
-// type position's relation and declaring type. It accepts a documentSnapshot to
-// leverage cached lineState for O(1) type body detection.
+// DetectContext returns the context of the cursor and the [Site] it read. character is a byte offset in the
+// line. doc's LineState, when current, makes the type-body test constant time.
 func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) {
 	lines := strings.Split(doc.Text, "\n")
 	if line < 0 || line >= len(lines) {
@@ -52,13 +48,12 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) 
 
 	currentLine := lines[line]
 
-	// Get text before cursor on current line
 	if character > len(currentLine) {
 		character = len(currentLine)
 	}
 	beforeCursor := currentLine[:character]
 
-	// Check for import path context (before property type to avoid "import " matching)
+	// Before the property-type check, which would match "import ".
 	if isImportContext(beforeCursor) {
 		return ImportPath, Site{}
 	}
@@ -68,22 +63,17 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) 
 		cursor += len(l) + 1
 	}
 
-	// Check for extends context
 	if isExtendsContext(beforeCursor, lines, line) {
 		name, kind := declaringType(doc.Text, cursor)
 		return Extends, Site{declaring: name, declaringKind: kind}
 	}
 
-	// Check for relation target context (after --> or *->)
 	if rel, ok := relationTarget(beforeCursor); ok {
 		name, kind := declaringType(doc.Text, cursor)
 		return RelationTarget, Site{relation: rel, declaring: name, declaringKind: kind}
 	}
 
-	// Check for annotation contexts (after @ / @@, or inside a recognized
-	// annotation's argument list). Before the property-type check because
-	// @-prefixed text is not a bare identifier and would otherwise fall through
-	// to the generic type-body member completions.
+	// Before the property-type check, since @-prefixed text is no bare identifier.
 	if placement, name, inArgs, ok := annotationHead(beforeCursor, doc.LineStartsInBlockComment(line)); ok {
 		ann := Site{placement: placement, name: name}
 		if inArgs {
@@ -92,27 +82,19 @@ func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) 
 		return AnnotationName, ann
 	}
 
-	// Check for property type context (identifier followed by space)
 	if isPropertyTypeContext(beforeCursor) {
 		return PropertyType, Site{}
 	}
 
-	// Check if we're inside a type body using cached lineState (O(1))
-	// Falls back to direct computation if lineState is unavailable.
-	// Pass character offset to handle cursor before closing brace on same line.
 	if IsInsideTypeBody(doc, lines, line, character) {
 		return TypeBody, Site{}
 	}
 
-	// Default to top-level
 	return TopLevel, Site{}
 }
 
-// declaringType returns the name and kind of the type whose declaration holds
-// the cursor at offset in text: the last type head before it outside every
-// body, unless that type's body has closed. It reads the token stream, so a head
-// after a doc comment or another declaration on its line counts, and a brace in
-// a string or comment does not. It returns "" and the zero Kind when no head does.
+// declaringType returns the name and kind of the type whose declaration holds the cursor at offset in text,
+// or "" and the zero Kind. It reads tokens, so a brace in a string or comment does not count.
 func declaringType(text string, offset int) (string, typekind.Kind) {
 	var significant []parse.Token
 	for _, tok := range parse.Lex(text[:offset]) {
@@ -140,19 +122,15 @@ func declaringType(text string, offset int) (string, typekind.Kind) {
 	return name, kind
 }
 
-// isExtendsContext checks if cursor is after "extends" keyword.
 func isExtendsContext(beforeCursor string, lines []string, currentLine int) bool {
 	trimmed := strings.TrimSpace(beforeCursor)
 
-	// Direct match on current line
 	if strings.HasSuffix(trimmed, "extends") ||
 		strings.Contains(trimmed, "extends ") {
 		return true
 	}
 
-	// Check if we're on a continuation of extends (after comma)
 	if strings.HasSuffix(trimmed, ",") || trimmed == "" {
-		// Look backwards for extends on previous lines
 		for i := currentLine; i >= 0 && i > currentLine-3; i-- {
 			prevLine := strings.TrimSpace(lines[i])
 			if strings.Contains(prevLine, "extends") && !strings.HasSuffix(prevLine, "{") {
@@ -167,10 +145,8 @@ func isExtendsContext(beforeCursor string, lines []string, currentLine int) bool
 	return false
 }
 
-// relationTarget reports whether the cursor is at a relation's target, and the
-// relation's kind: after the arrow, the relation's name and its optional
-// multiplicity in parentheses, before the target or while its one word is
-// typed.
+// relationTarget reports whether the cursor is at a relation's target, and the relation's kind. The target
+// follows the arrow, the relation's name and its optional multiplicity.
 func relationTarget(beforeCursor string) (typekind.Relation, bool) {
 	assoc, comp := strings.LastIndex(beforeCursor, "-->"), strings.LastIndex(beforeCursor, "*->")
 	rel, at := typekind.Association, assoc
@@ -201,15 +177,11 @@ func relationTarget(beforeCursor string) (typekind.Relation, bool) {
 	return rel, words == 0 || (words == 1 && typing)
 }
 
-// isPropertyTypeContext checks if cursor is at property type position.
 func isPropertyTypeContext(beforeCursor string) bool {
 	trimmed := strings.TrimSpace(beforeCursor)
 
-	// Check if line starts with an identifier followed by space (property name position)
-	// Pattern: "identifier " where we need to provide type
 	parts := strings.Fields(trimmed)
 	if len(parts) == 1 && isIdentifier(parts[0]) {
-		// Just an identifier - might be property name waiting for type
 		if strings.HasSuffix(beforeCursor, " ") {
 			return true
 		}
@@ -218,25 +190,9 @@ func isPropertyTypeContext(beforeCursor string) bool {
 	return false
 }
 
-// annotationHead parses the annotation being typed from the text before the
-// cursor: the sigil placement, the partial name, and whether the cursor is
-// inside the argument list. startInBlockComment carries the block-comment state
-// at the start of the line. ok is false when the cursor is not on an annotation
-// head.
-//
-// It anchors on the LAST '@' that starts a sigil. Two conditions define that:
-//
-//   - It is not preceded by another '@', so the second '@' of a '@@' cannot
-//     anchor and mis-report a type-level annotation as property-level.
-//   - It is not inside a string literal or a comment, so an '@' in a value
-//     (`Pattern[" @x"]`) or in commented-out text is ignored. This is the whole
-//     of the protection: yammm's WS is on the hidden channel, so an annotation
-//     needs no whitespace before it — `state String@index` is valid — and
-//     requiring whitespace would silently withhold completions from it while
-//     anchoring `@a@b` on the wrong sigil.
-//
-// An argument list containing spaces ("@vector( ") is still recognized, because
-// the "cursor moved past the head" test only applies once the list is closed.
+// annotationHead parses the annotation being typed, anchored on the last '@' that is outside a string or
+// comment and is not the second of a '@@'. An annotation needs no whitespace before it, as in `state
+// String@index`.
 func annotationHead(beforeCursor string, startInBlockComment bool) (placement annotation.Placement, name string, inArgs, ok bool) {
 	at := -1
 	for i := range len(beforeCursor) {
@@ -255,103 +211,77 @@ func annotationHead(beforeCursor string, startInBlockComment bool) (placement an
 		placement = annotation.Type
 		body = body[1:]
 	}
-	// An open paren with no matching close means the cursor is inside the
-	// argument list; the annotation name is the text before the paren.
+	// An open paren with no close means the cursor is inside the argument list.
 	if open := strings.IndexByte(body, '('); open >= 0 {
 		if strings.IndexByte(body[open:], ')') >= 0 {
 			return 0, "", false, false // the argument list is already closed
 		}
 		return placement, body[:open], true, true
 	}
-	// Otherwise the name is the remaining run; whitespace after it means the
-	// cursor has moved past the annotation head.
+	// Whitespace after the name means the cursor has moved past the head.
 	if strings.ContainsAny(body, " \t") {
 		return 0, "", false, false
 	}
 	return placement, body, false, true
 }
 
-// isImportContext checks if cursor is in an import statement's path portion.
-// Returns true only when the cursor is positioned where import path completion
-// would be helpful:
-//   - After "import" keyword (before or inside quoted path)
-//   - Not after the closing quote of a complete path
-//   - Not in the alias portion (after "as" keyword)
-//
-// Requires word boundary after "import" to avoid false positives on identifiers
-// like "imported_name" or "importFrom".
+// isImportContext reports whether the cursor is in an import statement's path: after the "import" keyword,
+// and before the closing quote or an alias.
 func isImportContext(beforeCursor string) bool {
 	trimmed := strings.TrimSpace(beforeCursor)
 
-	// Not import context if we haven't typed "import" yet
 	if !strings.HasPrefix(trimmed, "import") {
 		return false
 	}
 
-	// Check for word boundary after "import"
-	rest := trimmed[6:] // len("import") = 6
+	rest := trimmed[6:]
 	if len(rest) == 0 {
-		return true // Just "import"
+		return true
 	}
 	if rest[0] != ' ' && rest[0] != '\t' {
 		return false // e.g., "imported_name"
 	}
 
-	// Cursor is after "import " - check if we're in the path portion
 	afterImport := strings.TrimLeft(rest, " \t")
 
-	// If we see "as" keyword, cursor is in alias section - not import context.
-	// Check for "as" with whitespace (space or tab) on both sides.
 	if containsAsKeyword(afterImport) {
 		return false
 	}
 
-	// Check if we have a complete quoted path (supports both single and double quotes).
-	// Scan for opening quote, then look for matching closing quote respecting escapes.
 	if isQuotedStringComplete(afterImport) {
-		return false // Path is already complete
+		return false
 	}
 
 	return true
 }
 
-// isQuotedStringComplete checks if a string contains a complete quoted string literal.
-// Supports both single and double quotes, and respects escape sequences.
-// Returns true if there's a complete quoted string (opening and closing quote of same type).
+// isQuotedStringComplete reports whether s holds a closed string literal in single or double quotes.
 func isQuotedStringComplete(s string) bool {
 	i := 0
 	for i < len(s) {
-		// Find opening quote
 		if s[i] == '"' || s[i] == '\'' {
 			quoteChar := s[i]
 			i++
-			// Scan for matching closing quote
 			for i < len(s) {
 				if s[i] == '\\' && i+1 < len(s) {
-					// Skip escaped character
 					i += 2
 					continue
 				}
 				if s[i] == quoteChar {
-					// Found matching closing quote
 					return true
 				}
 				i++
 			}
-			// Reached end without finding closing quote
 			return false
 		}
 		i++
 	}
-	// No opening quote found
 	return false
 }
 
-// containsAsKeyword checks if the string contains "as" as a keyword (with whitespace boundaries).
-// Returns true if "as" is preceded by whitespace and followed by whitespace or end of string.
-// This handles both spaces and tabs uniformly.
+// containsAsKeyword reports whether s holds "as" after whitespace or at its start, and before whitespace or
+// at its end.
 func containsAsKeyword(s string) bool {
-	// Search for "as" and verify word boundaries
 	idx := 0
 	for {
 		pos := strings.Index(s[idx:], "as")
@@ -360,47 +290,35 @@ func containsAsKeyword(s string) bool {
 		}
 		absPos := idx + pos
 
-		// Check preceding character (must be whitespace or start of string).
-		// Quote characters are NOT word boundaries—"as at path start (e.g., `import "as`)
-		// should not be detected as the `as` keyword.
+		// A quote is no boundary: in `import "as` the path starts with "as".
 		if absPos > 0 {
 			prevChar := s[absPos-1]
 			if prevChar != ' ' && prevChar != '\t' {
-				// "as" is part of another word (e.g., "class") or inside a quoted path
 				idx = absPos + 2
 				continue
 			}
 		}
 
-		// Check following character (must be whitespace or end of string)
 		afterAs := absPos + 2
 		if afterAs < len(s) {
 			nextChar := s[afterAs]
 			if nextChar != ' ' && nextChar != '\t' {
-				// "as" is part of another word (e.g., "assets")
 				idx = absPos + 2
 				continue
 			}
 		}
 
-		// Found "as" as a standalone keyword
 		return true
 	}
 }
 
-// IsInsideTypeBody checks if cursor is inside a type body using cached brace depth (O(1)).
-//
-// When lineState is available and valid, this uses the cached depth at the start of the
-// current line, then scans up to the cursor position to compute the exact depth.
-// Falls back to direct computation if lineState is unavailable or stale.
-//
-// The cursorCol parameter is the byte offset within the current line.
+// IsInsideTypeBody reports whether the cursor is inside a type body. It reads doc's cached brace depth when
+// LineState matches the document's version, and scans lines otherwise. cursorCol is a byte offset in the
+// current line.
 func IsInsideTypeBody(doc *docstate.Snapshot, lines []string, currentLine, cursorCol int) bool {
-	// Use cached brace depth if available and matches current document version
 	if doc != nil && doc.LineState != nil && doc.LineState.Version == doc.Version {
 		if currentLine < len(doc.LineState.BraceDepth) {
-			// Get depth and block comment state at start of current line
-			// (these are the values at the END of the previous line)
+			// The state at the start of this line is the state at the end of the previous one.
 			startDepth := 0
 			startInBlockComment := false
 			if currentLine > 0 && currentLine-1 < len(doc.LineState.BraceDepth) {
@@ -410,37 +328,25 @@ func IsInsideTypeBody(doc *docstate.Snapshot, lines []string, currentLine, curso
 				}
 			}
 
-			// If start depth is 0 or negative, definitely outside
 			if startDepth <= 0 {
-				// But check if there's an opening brace before cursor on this line
 				if currentLine < len(lines) {
 					return hasNetPositiveDepthUpToColumn(lines[currentLine], cursorCol, startInBlockComment)
 				}
 				return false
 			}
 
-			// Start depth > 0, so we're potentially inside.
-			// Scan current line up to cursor to check if we're still inside.
 			if currentLine < len(lines) {
 				return depthAtColumn(lines[currentLine], cursorCol, startDepth, startInBlockComment) > 0
 			}
 			return startDepth > 0
 		}
-		// Line out of range - shouldn't happen but be defensive
 		return false
 	}
 
-	// Fallback: compute directly (O(n) where n = currentLine)
 	return isInsideTypeBodyDirect(lines, currentLine, cursorCol)
 }
 
-// isInsideTypeBodyDirect checks if cursor is inside a type body using token-aware brace counting.
-//
-// This heuristic counts '{' and '}' characters to determine nesting depth while properly
-// skipping braces inside comments (// and /* */) and string literals (" and ').
-// This prevents false positives from braces in comments like `// TODO: refactor { this }`.
-//
-// The cursorCol parameter is the byte offset within the current line.
+// isInsideTypeBodyDirect is [IsInsideTypeBody] computed from the lines alone.
 func isInsideTypeBodyDirect(lines []string, currentLine, cursorCol int) bool {
 	var bs docstate.BraceScanner
 	for i := range min(currentLine+1, len(lines)) {
@@ -453,22 +359,18 @@ func isInsideTypeBodyDirect(lines []string, currentLine, cursorCol int) bool {
 	return bs.Depth > 0
 }
 
-// hasNetPositiveDepthUpToColumn checks if there are more opening braces than closing braces
-// up to the cursor position on a single line, starting from depth 0.
-// startInBlockComment indicates whether the line starts inside a multi-line block comment.
+// hasNetPositiveDepthUpToColumn reports whether a line that starts at depth 0 is inside a brace at cursorCol.
 func hasNetPositiveDepthUpToColumn(line string, cursorCol int, startInBlockComment bool) bool {
 	return depthAtColumn(line, cursorCol, 0, startInBlockComment) > 0
 }
 
-// depthAtColumn computes brace depth at a given column position, starting from startDepth.
-// This properly skips braces in comments and string literals.
-// startInBlockComment indicates whether the line starts inside a multi-line block comment.
+// depthAtColumn returns the brace depth at cursorCol of a line that starts at startDepth, skipping braces in
+// comments and string literals.
 func depthAtColumn(line string, cursorCol, startDepth int, startInBlockComment bool) int {
 	bs := docstate.BraceScanner{Depth: startDepth, InBlockComment: startInBlockComment}
 	return bs.ScanLine(line, cursorCol)
 }
 
-// isIdentifier checks if a string is a valid identifier.
 func isIdentifier(s string) bool {
 	if s == "" {
 		return false

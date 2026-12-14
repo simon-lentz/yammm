@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// oneSlotReaderSchema declares a (one) ADDRESS composition beside a (_:many)
-// LINES, so the reader's cardinality guard has both the shape it refuses and
-// the shape it must leave alone.
+// oneSlotReaderSchema declares a (one) ADDRESS composition beside a (_:many) LINES.
 func oneSlotReaderSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "one_slot_reader"
@@ -41,15 +39,9 @@ part type Line {
 	return s
 }
 
-// oneSlotDocument writes a document whose (one) ADDRESS slot holds a
-// sole occupant, and returns it beside a copy carrying a second one.
-//
-// The second occupant is spliced into the composed array rather than written:
-// every writer refuses the shape, and a schema whose cardinality differs is
-// refused at the schema-hash gate before the structural walk runs, so a
-// foreign document is the only way to present it to the reader. The splice is
-// byte-level because the reader requires yammm_snapshot to be the object's
-// first key, which a JSON round trip through a Go map does not preserve.
+// oneSlotDocument returns a document whose (one) ADDRESS slot holds one child, and a copy with a second one
+// spliced in. Every writer refuses the shape, and the reader requires yammm_snapshot first, so the splice is
+// on the bytes.
 func oneSlotDocument(t *testing.T, s schema.Schema) (sole, twoOccupants []byte) {
 	t.Helper()
 	order := instancetest.Valid(t, s, "Order", map[string]any{
@@ -76,9 +68,7 @@ func oneSlotDocument(t *testing.T, s schema.Schema) (sole, twoOccupants []byte) 
 	return data, rehashDocument(t, spliced)
 }
 
-// soleArrayElement returns the single JSON object of the array opening at
-// marker, matched by brace depth so a nested array or object does not end it.
-// It reports false when the array holds anything but one object.
+// soleArrayElement returns the one JSON object of the array opening at marker, and false for any other array.
 func soleArrayElement(data []byte, marker string) (string, bool) {
 	at := bytes.Index(data, []byte(marker))
 	if at < 0 {
@@ -93,7 +83,6 @@ func soleArrayElement(data []byte, marker string) (string, bool) {
 		case '}', ']':
 			depth--
 			if depth == 0 {
-				// The element ends here; the array must end immediately after.
 				return string(body[:i+1]), i+1 < len(body) && body[i+1] == ']'
 			}
 			if depth < 0 {
@@ -104,19 +93,13 @@ func soleArrayElement(data []byte, marker string) (string, bool) {
 	return "", false
 }
 
-// TestLoad_RefusesASecondOccupantInAOneSlot pins the reader's half of the
-// (one) composed key's premise. The composed key segment carries no
-// discriminating element for a (one) hop because such a slot holds exactly one
-// child, and nothing on the load path enforced that: a document carrying two
-// occupants loaded clean and the adapter then minted one byte-identical
-// _composed_key for both. Removing the guard turns this red.
+// Two occupants would take one byte-identical _composed_key, since a (one) hop's segment names no child.
 func TestLoad_RefusesASecondOccupantInAOneSlot(t *testing.T) {
 	t.Parallel()
 	s := oneSlotReaderSchema(t)
 	sole, twoOccupants := oneSlotDocument(t, s)
 
-	// The control runs first: a sole occupant must still load, or the guard
-	// would pass by refusing everything.
+	// The control: a sole occupant loads.
 	if _, err := snapshot.Unmarshal(t.Context(), sole, s); err != nil {
 		t.Fatalf("a sole occupant of a (one) composition was refused: %s", err)
 	}
@@ -130,7 +113,6 @@ func TestLoad_RefusesASecondOccupantInAOneSlot(t *testing.T) {
 	if !hasCode(res, diag.E_DUPLICATE_COMPOSED_PK) {
 		t.Errorf("want E_DUPLICATE_COMPOSED_PK; got %s", res)
 	}
-	// Verify reads the same walk, so it must agree.
 	if !hasCode(diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
 		return snapshot.Verify(t.Context(), twoOccupants, s, snapshot.WithWarnings(warn))
 	}), diag.E_DUPLICATE_COMPOSED_PK) {

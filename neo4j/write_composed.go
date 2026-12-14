@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// compositionClosure returns the transitive composition relation names and
-// part-type identities reachable from rootType, both sorted. The visited
-// set bounds a composition cycle.
+// compositionClosure returns the sorted composition relation names and part types reachable from rootType.
 func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.Type) (relNames []string, partIDs []schema.TypeID) {
 	visited := make(map[schema.TypeID]bool)
 	relSeen := make(map[string]bool)
@@ -45,16 +43,8 @@ func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.
 	return relNames, partIDs
 }
 
-// buildCompositionReplaceQuery renders the subtree delete for one root
-// label. The quantified path pattern anchors EVERY hop: the relationship
-// must carry one of the closure's composition names, and the node it lands
-// on must carry one of the closure's part labels. That anchoring is what
-// makes the union safe — an association can neither be declared by a part
-// nor target one (schema/collision.go's validateAssociationTargets), so no
-// association edge ever lands on a part label, and the path cannot escape
-// the subtree whatever names other types reuse. Every part at depth k is
-// the endpoint of the k-hop path, so one statement deletes the whole
-// subtree with nothing orphaned.
+// buildCompositionReplaceQuery renders the delete of one root label's whole composed subtree. No association
+// starts at or targets a part, so the path, held to part labels at every hop, cannot leave the subtree.
 func buildCompositionReplaceQuery(rootLabel string, rootKeys, relNames, partLabels []string) string {
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
@@ -64,15 +54,12 @@ func buildCompositionReplaceQuery(rootLabel string, rootKeys, relNames, partLabe
 	fmt.Fprintf(&b, "MATCH (p) (()-[:%s]->(:%s)){1,} (c)\n",
 		quotedUnion(relNames), quotedUnion(partLabels))
 	b.WriteString("DETACH DELETE c\n")
-	// Reports what it deleted, for the same reason the create statement reports
-	// what it matched: both are MATCH-anchored, and a root the MATCH misses is
-	// a silent no-op that leaves the previous subtree in place.
+	// A root the MATCH misses is a silent no-op; the count is its only signal.
 	b.WriteString("RETURN count(*) AS matched_rows")
 	return b.String()
 }
 
-// quotedUnion writes names as a label or relationship-type union, `A|B`, each
-// name quoted.
+// quotedUnion writes names as a label or relationship-type union, `A|B`, each name quoted.
 func quotedUnion(names []string) string {
 	quoted := make([]string, len(names))
 	for i, name := range names {
@@ -81,12 +68,8 @@ func quotedUnion(names []string) string {
 	return strings.Join(quoted, "|")
 }
 
-// buildCompositionCreateQuery renders one create statement for a
-// (parent, relation, part) group. A depth-1 parent is a root, matched on
-// its primary keys; a deeper parent is itself a part, matched on its own
-// composed key. SET c = row.props assigns the whole property map, composed
-// key included — never +=, because a part is created fresh after the
-// replace phase deleted its predecessor.
+// buildCompositionCreateQuery renders the create for one (parent, relation, part) group. A root parent is
+// matched on its primary keys, and a part parent on its own composed key.
 func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relName, partLabel string, parentByCK bool) string {
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
@@ -100,15 +83,11 @@ func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relNam
 	b.WriteString(")\n")
 	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", mapping.QuoteIdentifier(relName), mapping.QuoteIdentifier(partLabel))
 	b.WriteString("SET c = row.props\n")
-	// The statement is MATCH-anchored, so a parent the MATCH does not find
-	// silently creates nothing and the whole composed subtree is dropped with
-	// no error. The count is the only signal that says so, and it is the same
-	// always-on RETURN the relationship template carries for the same reason.
+	// A parent the MATCH misses creates nothing with no error; the count is its only signal.
 	b.WriteString("RETURN count(*) AS matched_rows")
 	return b.String()
 }
 
-// composedGroupKey identifies one create statement's group.
 type composedGroupKey struct {
 	depth       int
 	parentLabel string
@@ -117,17 +96,13 @@ type composedGroupKey struct {
 	parentByCK  bool
 }
 
-// createGroup accumulates one group's rows.
 type createGroup struct {
 	key  composedGroupKey
 	rows []map[string]any
 }
 
-// composedQueries builds the CompositionReplace and CompositionCreate
-// phases. Replace rows come from the SCHEMA, not from the instances'
-// children: every instance of a root type whose composition closure is
-// non-empty emits a replace row, so a write with zero children still
-// deletes stale ones. Create groups run parent-first (depth ascending).
+// composedQueries builds the CompositionReplace and CompositionCreate phases. Every instance of a root type
+// that declares compositions gets a replace row, so a write with no children still deletes stale ones.
 func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphShape, cfg *config) ([]NodeQuery, error) {
 	s := result.Schema()
 	order := typeorder.New(s)
@@ -136,9 +111,6 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 	groups := make(map[composedGroupKey]*createGroup)
 
 	for _, typeID := range result.Types() {
-		// Checked per type, as the node and edge loops are: the composition
-		// phases walk every root's whole subtree, and a caller that cancelled
-		// should not wait for that.
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("composed queries: %w", err)
 		}
@@ -171,7 +143,6 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 			}
 			replaceRows = append(replaceRows, row)
 
-			// Descend the instance tree collecting create rows.
 			if err := collectCreateRows(s, shapes, &rootShape, rootType, inst, keyProps, groups); err != nil {
 				return nil, err
 			}
@@ -187,8 +158,7 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 		}
 	}
 
-	// Deterministic create order: depth ascending (a parent exists before
-	// its children), then by group identity.
+	// Depth first, since a parent must exist before its children.
 	keys := make([]composedGroupKey, 0, len(groups))
 	for k := range groups {
 		keys = append(keys, k)
@@ -211,9 +181,7 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 		g := groups[k]
 		var parentKeys []string
 		if !k.parentByCK {
-			// Depth-1 groups share the root type's key names; they rode in
-			// on the rows, so recover them from the group's parent shape by
-			// label. The row keys are already coerced.
+			// A depth-1 group's rows carry the root's key names in a bookkeeping entry.
 			pk, ok := g.rows[0]["_parent_keys"].([]string)
 			if !ok {
 				return nil, fmt.Errorf("depth-1 create group %s/%s lost its parent key names", k.parentLabel, k.relName)
@@ -222,7 +190,7 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 		}
 		stmt := buildCompositionCreateQuery(k.parentLabel, parentKeys, k.relName, k.partLabel, k.parentByCK)
 		for _, chunk := range chunkSlice(g.rows, cfg.nodeChunkSize) {
-			// The bookkeeping entry never reaches the driver.
+			// The bookkeeping entry must not reach the driver.
 			for _, row := range chunk {
 				delete(row, "_parent_keys")
 			}
@@ -237,8 +205,7 @@ func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphSh
 	return append(replace, creates...), nil
 }
 
-// collectCreateRows walks one root instance's composition tree, appending a
-// create row per child into its (depth, parent, relation, part) group.
+// collectCreateRows walks one root's composition tree, appending a create row per child into its group.
 func collectCreateRows(
 	s schema.Schema,
 	shapes *graphShape,
@@ -250,12 +217,9 @@ func collectCreateRows(
 ) error {
 	rootKeyValues := root.PrimaryKey().Clone()
 
-	// The walk carries the PATH from the root, so each level appends one hop
-	// rather than nesting the level above inside itself.
 	var walk func(parent graph.Instance, parentType schema.Type, path []composedStep, depth int) error
 	walk = func(parent graph.Instance, parentType schema.Type, path []composedStep, depth int) error {
-		// Below the root, the rows MATCH their parent by its own composed key,
-		// which is this walk's path — the child's minus its last hop.
+		// Below the root, a row matches its parent by the parent's own composed key.
 		var parentCK string
 		if depth > 1 {
 			var err error
@@ -277,12 +241,8 @@ func collectCreateRows(
 			i := -1
 			for child := range parent.Composed(relName) {
 				i++
-				// A (one) slot holds exactly one child, so its segment is the
-				// relation alone: an index would always be 0 and the child's
-				// own key would identify nothing the name does not. Under
-				// (many), a keyed child's segment carries its key values and a
-				// keyless child's is positional — documented as NOT a stable
-				// identity across writes, which replace semantics make safe.
+				// A (one) slot's child needs no key or index. A keyless (many) child's position is no stable
+				// identity across writes, which the replace phase makes safe.
 				var keyOrIndex any
 				switch {
 				case !rel.IsMany():
@@ -303,8 +263,6 @@ func collectCreateRows(
 					return fmt.Errorf("part %s: %w", partShape.label, err)
 				}
 				if props == nil {
-					// The zero Properties clone to a nil map, and the composed key
-					// still has to go somewhere.
 					props = make(map[string]any, 1)
 				}
 				props[mapping.ComposedKeyProp] = ck

@@ -5,15 +5,8 @@ import (
 	"testing"
 )
 
-// TestMerge_StoresSurvivorsInArrivalOrder holds a merged result's issues to the
-// order they were collected in, not the order they sort in. The collector
-// evicts the LATEST-ARRIVED of the least severe, so storing in sort order makes
-// the victim depend on how the merged messages happen to compare.
-//
-// The merged warnings arrive A, B, C and sort C, B, A. Two evictions must drop
-// C then B, the two latest-arrived; storing in sort order drops A then B, so
-// the survivor names which order was stored. Merge, MergeFunc and MergeRetag
-// each store by this rule.
+// The merged warnings arrive A, B, C and sort C, B, A. Two evictions drop C then B, the latest to arrive,
+// where a store in sort order would drop A then B.
 func TestMerge_StoresSurvivorsInArrivalOrder(t *testing.T) {
 	t.Parallel()
 
@@ -40,8 +33,6 @@ func TestMerge_StoresSurvivorsInArrivalOrder(t *testing.T) {
 			t.Parallel()
 			c := NewCollector(3)
 			m.merge(c)
-			// Two issues past the limit, each more severe than every warning, so two
-			// warnings yield their slots and the one that arrived first survives.
 			c.Collect(NewIssue(Error, E_INTERNAL, "first error").Build())
 			c.Collect(NewIssue(Error, E_INTERNAL, "second error").Build())
 
@@ -54,9 +45,7 @@ func TestMerge_StoresSurvivorsInArrivalOrder(t *testing.T) {
 	}
 }
 
-// TestResult_KeepsArrivalOrderAcrossMerge holds one merged result's issues to
-// arrival order twice over: a second merge of the same result must evict the
-// same issues, whatever the messages sort like.
+// A second merge of one result evicts the same issues.
 func TestResult_KeepsArrivalOrderAcrossMerge(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +55,6 @@ func TestResult_KeepsArrivalOrderAcrossMerge(t *testing.T) {
 	src.Collect(NewIssue(Warning, E_SYNTAX, "x third").Build())
 	res := src.Result()
 
-	// A merge of a merge keeps the order the first one stored.
 	relay := NewCollector(NoLimit)
 	relay.Merge(res)
 

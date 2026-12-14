@@ -19,7 +19,6 @@ import (
 )
 
 func TestCheck_Nil(t *testing.T) {
-	// nil is always valid (required check is done separately)
 	err := value.Check(nil, schematest.Constraint(t, "String"))
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
@@ -58,11 +57,8 @@ func TestCheck_String(t *testing.T) {
 	}
 }
 
-// TestCheckCoerce_Integer drives Check and Coerce through one
-// table. Check enforces kind AND bounds; Coerce converts kind only
-// (it documents itself as running after a successful Check), so a
-// bounds-violating whole number still coerces — wantCoerced pins that split.
-// A nil wantCoerced with wantCoerceErr=false skips the coercion assertions.
+// A bounds violation fails Check and still coerces. A nil wantCoerced with wantCoerceErr=false skips the
+// coercion assertions.
 func TestCheckCoerce_Integer(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -86,8 +82,6 @@ func TestCheckCoerce_Integer(t *testing.T) {
 		{"no_min", int64(-1000), schematest.Constraint(t, "Integer[_, 100]"), false, int64(-1000), false},
 		{"no_max", int64(1000), schematest.Constraint(t, "Integer[0, _]"), false, int64(1000), false},
 
-		// A float fails both checking and coercion, whole or not and in bounds
-		// or not: a float is never an integer.
 		{"float64_whole_zero", float64(0.0), schematest.Constraint(t, "Integer"), true, nil, true},
 		{"float64_whole_positive", float64(42.0), schematest.Constraint(t, "Integer"), true, nil, true},
 		{"float64_whole_negative", float64(-42.0), schematest.Constraint(t, "Integer"), true, nil, true},
@@ -133,9 +127,6 @@ func TestCheckCoerce_Integer(t *testing.T) {
 	}
 }
 
-// TestCheckCoerce_Float drives Check and Coerce through one table;
-// non-finite values fail both, and coercion converts every accepted numeric
-// representation to float64 exactly.
 func TestCheckCoerce_Float(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -158,7 +149,6 @@ func TestCheckCoerce_Float(t *testing.T) {
 		{"max_ok", 1.0, schematest.Constraint(t, "Float[0.0, 1.0]"), false, "", float64(1), false},
 		{"max_fail", 1.1, schematest.Constraint(t, "Float[0.0, 1.0]"), true, "", float64(1.1), false},
 
-		// Non-finite floats are rejected before bounds by both paths.
 		{"reject_nan", math.NaN(), schematest.Constraint(t, "Float"), true, "not finite", nil, true},
 		{"reject_pos_inf", math.Inf(1), schematest.Constraint(t, "Float"), true, "not finite", nil, true},
 		{"reject_neg_inf", math.Inf(-1), schematest.Constraint(t, "Float"), true, "not finite", nil, true},
@@ -231,9 +221,6 @@ func TestCheck_Boolean(t *testing.T) {
 	}
 }
 
-// TestCheckCoerce_Timestamp covers the string and time.Time forms. Coerce
-// renders both forms to the one stored spelling through value.Canonical, and
-// rejects what Check rejects.
 func TestCheckCoerce_Timestamp(t *testing.T) {
 	defaultC := schematest.Constraint(t, "Timestamp")
 
@@ -253,7 +240,6 @@ func TestCheckCoerce_Timestamp(t *testing.T) {
 		{"wrong_type", 12345, defaultC, true},
 		{"float", 3.14, defaultC, true},
 
-		// time.Time values are accepted directly.
 		{"time_now", time.Now(), defaultC, false},
 		{"time_utc", time.Now().UTC(), defaultC, false},
 		{"time_zero", time.Time{}, defaultC, false},
@@ -274,8 +260,7 @@ func TestCheckCoerce_Timestamp(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			// The stored text is RFC 3339 with fractional seconds and names
-			// the instant the caller submitted.
+			// The stored text is RFC 3339 with fractional seconds and names the instant the caller submitted.
 			coerced, coerceErr := value.Coerce(tt.val, tt.constraint)
 			if coerceErr != nil {
 				t.Fatalf("unexpected error: %v", coerceErr)
@@ -325,9 +310,6 @@ func TestCheck_Date(t *testing.T) {
 	}
 }
 
-// TestCheckCoerce_UUID covers string and uuid.UUID forms. Coerce renders
-// both to the one lowercase spelling through value.Canonical, and rejects
-// what Check rejects.
 func TestCheckCoerce_UUID(t *testing.T) {
 	constraint := schematest.Constraint(t, "UUID")
 
@@ -342,7 +324,6 @@ func TestCheckCoerce_UUID(t *testing.T) {
 		{"wrong_type", 12345, true},
 		{"float", 3.14, true},
 
-		// uuid.UUID values are accepted directly.
 		{"uuid_type_valid", uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"), false},
 		{"uuid_type_nil", uuid.Nil, false},
 		{"uuid_type_new", uuid.New(), false},
@@ -361,9 +342,7 @@ func TestCheckCoerce_UUID(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			// Every accepted spelling coerces to the one canonical lowercase
-			// form, which is what stops two spellings of one UUID producing
-			// two primary keys.
+			// Two spellings of one UUID must not be two primary keys.
 			coerced, coerceErr := value.Coerce(tt.val, constraint)
 			if coerceErr != nil {
 				t.Fatalf("unexpected error: %v", coerceErr)
@@ -375,8 +354,7 @@ func TestCheckCoerce_UUID(t *testing.T) {
 	}
 }
 
-// canonicalUUIDText renders val the way uuid.UUID itself does, independently of
-// the coercer under test.
+// canonicalUUIDText renders val the way uuid.UUID does, independently of the coercer under test.
 func canonicalUUIDText(t *testing.T, val any) string {
 	t.Helper()
 	var u uuid.UUID
@@ -460,10 +438,6 @@ func TestCheck_Pattern(t *testing.T) {
 	}
 }
 
-// TestCheckCoerce_Vector drives Check and Coerce through one
-// table: dimension and element-kind violations (with their element-index
-// error anchors), non-finite element rejection, and coercion of every
-// accepted representation to []float64.
 func TestCheckCoerce_Vector(t *testing.T) {
 	constraint := schematest.Constraint(t, "Vector[3]")
 
@@ -483,7 +457,6 @@ func TestCheckCoerce_Vector(t *testing.T) {
 		{"wrong_element_type", []any{"a", "b", "c"}, true, "", nil, true},
 		{"wrong_type", "not a vector", true, "", nil, true},
 
-		// Non-finite elements are rejected with their index in the message.
 		{"reject_nan_element", []any{1.0, math.NaN(), 3.0}, true, "element [1]", nil, true},
 		{"reject_inf_element", []any{1.0, math.Inf(1), 3.0}, true, "element [1]", nil, true},
 		{"reject_neg_inf_element", []any{math.Inf(-1), 2.0, 3.0}, true, "element [0]", nil, true},
@@ -528,7 +501,6 @@ func TestCheckCoerce_Vector(t *testing.T) {
 }
 
 func TestCheck_Alias(t *testing.T) {
-	// Alias that resolves to integer
 	constraint := schematest.Constraint(t, "PositiveInt", "type PositiveInt = Integer[1, _]")
 
 	tests := []struct {
@@ -570,7 +542,6 @@ func TestCheck_UnresolvedAlias(t *testing.T) {
 }
 
 func TestCoerce_AliasConstraint(t *testing.T) {
-	// Test alias that resolves to integer
 	intAlias := schematest.Constraint(t, "MyInt", "type MyInt = Integer")
 
 	t.Run("alias_to_integer_coerce_int32", func(t *testing.T) {
@@ -593,7 +564,6 @@ func TestCoerce_AliasConstraint(t *testing.T) {
 		}
 	})
 
-	// Test alias that resolves to float
 	floatAlias := schematest.Constraint(t, "MyFloat", "type MyFloat = Float")
 
 	t.Run("alias_to_float_coerce_int", func(t *testing.T) {
@@ -616,7 +586,6 @@ func TestCoerce_AliasConstraint(t *testing.T) {
 		}
 	})
 
-	// Test alias that resolves to string (no coercion needed)
 	stringAlias := schematest.Constraint(t, "MyString", "type MyString = String")
 
 	t.Run("alias_to_string_passthrough", func(t *testing.T) {
@@ -629,7 +598,6 @@ func TestCoerce_AliasConstraint(t *testing.T) {
 		}
 	})
 
-	// Test nil value
 	t.Run("nil_value_returns_nil", func(t *testing.T) {
 		result, err := value.Coerce(nil, intAlias)
 		if err != nil {
@@ -655,11 +623,7 @@ func TestCheck_List(t *testing.T) {
 		{"valid string list", []any{"a", "b"}, stringList, false},
 		{"empty list unbounded", []any{}, stringList, false},
 		{"nil value passthrough", nil, stringList, false},
-		// A nil ELEMENT is not the nil VALUE above. Check short-circuits
-		// nil for the optional-property slot; no element position is optional,
-		// so the element constraint applies and the null is rejected.
-		//
-		// Mutation: removing checkList's nil guard turns these three green.
+		// Check passes nil for an optional property's absence. No element position is optional.
 		{"nil element among strings", []any{"a", nil}, stringList, true},
 		{"nil as the only element", []any{nil}, stringList, true},
 		{"nil element within bounds", []any{"a", nil}, boundedList, true},
@@ -692,7 +656,6 @@ func TestCheck_List(t *testing.T) {
 
 func TestCheck_List_ElementConstraintViolation(t *testing.T) {
 	t.Parallel()
-	// String with max length 3
 	constraint := schematest.Constraint(t, "List<String[_, 3]>")
 
 	t.Run("element within constraint", func(t *testing.T) {
@@ -749,8 +712,6 @@ func TestCoerce_List(t *testing.T) {
 	t.Run("coerce integer elements", func(t *testing.T) {
 		t.Parallel()
 		constraint := schematest.Constraint(t, "List<Integer>")
-		// Integer literals from a JSON document coerce to int64; a float
-		// element is refused, whole or not.
 		result, err := value.Coerce([]any{json.Number("1"), int32(2), int64(3)}, constraint)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -777,12 +738,7 @@ func TestCoerce_List(t *testing.T) {
 		}
 	})
 
-	// The check side rejects a null element, so the coercer only meets one when
-	// a caller coerces without checking. It refuses rather than writing a nil
-	// into the coerced list, which is the invariant a validated List carries.
-	//
-	// Mutation: removing coerceList's nil guard turns this green and the
-	// returned slice holds a nil at index 1.
+	// Check refuses a null element, so only a caller that coerces without checking gets here.
 	t.Run("nil element is refused", func(t *testing.T) {
 		t.Parallel()
 		constraint := schematest.Constraint(t, "List<String>")
@@ -874,15 +830,6 @@ func TestCoerce_List(t *testing.T) {
 	})
 }
 
-// TestCoerce_CanonicalPassthrough pins the canonical-passthrough decision that
-// Coerce's exhaustiveness guard does not check: the already-canonical kinds
-// (String, Boolean, Timestamp, Date, UUID, Enum, Pattern) must return the value
-// unchanged with no error. A future kind added to the explicit canonical group is
-// thereby forced to be a genuine passthrough, not merely listed.
-// TestCoerce_CanonicalFormsAreStable covers both halves of the coercer's
-// string-valued arm: the kinds that pass a string through untouched, and the
-// three that render one — whose already-canonical input must come back
-// identical, or coercion would not be idempotent.
 func TestCoerce_CanonicalFormsAreStable(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -912,8 +859,6 @@ func TestCoerce_CanonicalFormsAreStable(t *testing.T) {
 	}
 }
 
-// A pattern searches the text, a miss names the pattern, and a constraint that
-// holds no pattern refuses every value.
 func TestCheck_APatternSearchesAndAMissNamesIt(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, `Pattern["b+"]`)
@@ -930,8 +875,7 @@ func TestCheck_APatternSearchesAndAMissNamesIt(t *testing.T) {
 	}
 }
 
-// The validator judges a pattern once per value. The detector makes regexp's sync.Pool
-// drop what it holds, so a match allocates under -race alone.
+// Under -race regexp's sync.Pool drops what it holds, so a match allocates.
 func TestCheck_APatternAllocatesNothing(t *testing.T) {
 	raceskip.Skip(t)
 	c := schematest.Constraint(t, `Pattern["^a"]`)
@@ -945,9 +889,7 @@ func TestCheck_APatternAllocatesNothing(t *testing.T) {
 	}
 }
 
-// A []float64 is the form a Vector is stored in. The check reads it in place
-// and the coercion copies it once, whatever its length, and each answers as it
-// answers the same elements in a []any.
+// A []float64 is the form a Vector is stored in: the check reads it in place and the coercion copies it once.
 func TestCheckAndCoerce_AStoredVectorCostsOneCopy(t *testing.T) {
 	raceskip.Skip(t)
 	c := schematest.Constraint(t, "Vector[1536]")
@@ -978,9 +920,6 @@ func TestCheckAndCoerce_AStoredVectorCostsOneCopy(t *testing.T) {
 	}
 }
 
-// The check and the coercion answer a []float64 at a Vector as they answer the
-// same elements in a []any: a wrong dimension and an element that is not finite
-// are refused in the same words.
 func TestCheckAndCoerce_AStoredVectorIsJudgedAsAList(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Vector[3]")
@@ -1010,9 +949,6 @@ func TestCheckAndCoerce_AStoredVectorIsJudgedAsAList(t *testing.T) {
 	}
 }
 
-// A value of the kind that breaks a bound, a length, a member set, a pattern or
-// finiteness is a constraint failure, at a property and at an element. A value
-// of another kind is a type mismatch.
 func TestCheck_ARefusalCarriesItsKind(t *testing.T) {
 	t.Parallel()
 	list := func(element string, decls ...string) schema.Constraint {
@@ -1065,8 +1001,7 @@ func TestCheck_ARefusalCarriesItsKind(t *testing.T) {
 	}
 }
 
-// An alias that resolves to nothing, the zero AliasConstraint, is refused by
-// the check and by the coercion.
+// The zero AliasConstraint resolves to nothing.
 func TestCheckAndCoerce_RefuseWhatHasNoRule(t *testing.T) {
 	t.Parallel()
 	gone := schema.AliasConstraint{}
@@ -1079,8 +1014,6 @@ func TestCheckAndCoerce_RefuseWhatHasNoRule(t *testing.T) {
 	}
 }
 
-// The vector coercion names the element it refuses in the Float rule's words,
-// and an element that holds none as a null.
 func TestCoerce_AVectorNamesTheElementItRefuses(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Vector[2]")
@@ -1100,8 +1033,7 @@ func TestCoerce_AVectorNamesTheElementItRefuses(t *testing.T) {
 	}
 }
 
-// A constraint that reports a kind and is not that kind's type is refused, so
-// no value passes it with its bounds unread. A pointer to a constraint is one.
+// A value must not pass with its bounds unread. A pointer to a constraint is one such constraint.
 func TestCheck_AConstraintOfAnotherTypeIsRefused(t *testing.T) {
 	t.Parallel()
 	str := schematest.Constraint(t, "String[1, 2]").(schema.StringConstraint)

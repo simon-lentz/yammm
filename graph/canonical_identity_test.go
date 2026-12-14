@@ -16,8 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// identitySchema loads a one-type schema whose sole primary key carries the
-// given declaration, so the test submits one value under one key.
+// identitySchema loads a one-type schema whose primary key has the given declaration.
 func identitySchema(t *testing.T, keyDecl string) schema.Schema {
 	t.Helper()
 	src := "schema \"identity\"\n\ntype Item {\n\tid " + keyDecl + " primary\n}\n"
@@ -28,8 +27,7 @@ func identitySchema(t *testing.T, keyDecl string) schema.Schema {
 	return s
 }
 
-// addSpellings validates each value as an Item and adds it to one graph,
-// returning the distinct rendered keys and the resulting snapshot.
+// addSpellings adds each value as an Item to one graph, and returns the distinct rendered keys.
 func addSpellings(t *testing.T, s schema.Schema, vals []any) ([]string, graph.Snapshot) {
 	t.Helper()
 	v := instance.NewValidator(s)
@@ -56,10 +54,7 @@ func addSpellings(t *testing.T, s schema.Schema, vals []any) ([]string, graph.Sn
 	return keys, g.Snapshot()
 }
 
-// assertOneIdentity holds the property the whole canonicalization family
-// exists for: every accepted spelling of one value is one instance under one
-// key. Before it, each spelling produced its own key and the graph reported no
-// duplicate — two rows for one entity, silently.
+// assertOneIdentity holds every spelling of one value to one instance under one key.
 func assertOneIdentity(t *testing.T, s schema.Schema, vals []any) {
 	t.Helper()
 	keys, snap := addSpellings(t, s, vals)
@@ -75,8 +70,7 @@ func assertOneIdentity(t *testing.T, s schema.Schema, vals []any) {
 	}
 }
 
-// TestIdentity_UUIDKeyCollapsesEverySpelling is the sharper half of the key
-// split: uuid.Parse accepts five spellings and checkUUID accepts all of them.
+// uuid.Parse accepts five spellings.
 func TestIdentity_UUIDKeyCollapsesEverySpelling(t *testing.T) {
 	t.Parallel()
 	const id = "0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b"
@@ -90,8 +84,6 @@ func TestIdentity_UUIDKeyCollapsesEverySpelling(t *testing.T) {
 	})
 }
 
-// TestIdentity_TimestampKeyCollapsesEverySpelling covers the three RFC 3339
-// spellings whose rendered key differed from the canonical one.
 func TestIdentity_TimestampKeyCollapsesEverySpelling(t *testing.T) {
 	t.Parallel()
 	assertOneIdentity(t, identitySchema(t, "Timestamp"), []any{
@@ -102,8 +94,6 @@ func TestIdentity_TimestampKeyCollapsesEverySpelling(t *testing.T) {
 	})
 }
 
-// TestIdentity_DateKeyAcceptsBothRepresentations is the Date half. It could
-// not be written before this release: the validator rejected a time.Time.
 func TestIdentity_DateKeyAcceptsBothRepresentations(t *testing.T) {
 	t.Parallel()
 	assertOneIdentity(t, identitySchema(t, "Date"), []any{
@@ -112,8 +102,7 @@ func TestIdentity_DateKeyAcceptsBothRepresentations(t *testing.T) {
 	})
 }
 
-// TestIdentity_DistinctValuesStayDistinct is the control: the assertions above
-// must not pass by collapsing every value onto one key.
+// The assertions above must not pass by collapsing every value onto one key.
 func TestIdentity_DistinctValuesStayDistinct(t *testing.T) {
 	t.Parallel()
 	keys, snap := addSpellings(t, identitySchema(t, "UUID"), []any{
@@ -128,8 +117,7 @@ func TestIdentity_DistinctValuesStayDistinct(t *testing.T) {
 	}
 }
 
-// rebuildSchema declares a canonicalizing kind in every position a rebuild
-// fills: instance property, composed-child property and edge property.
+// rebuildSchema declares a canonicalizing kind on an instance property, a composed child's and an edge's.
 func rebuildSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "rebuild_canonical"
@@ -160,10 +148,7 @@ type Sensor {
 	return s
 }
 
-// TestRebuild_CanonicalizesEveryPropertyPosition pins that a rebuild stores what
-// a validator stores: a rebuild runs no validation, so a document's raw spelling
-// would otherwise reach Properties() untouched and the graph would not equal one
-// built through validation.
+// A rebuild runs no validation, so the canonicalizer is what rewrites a document's raw spelling.
 func TestRebuild_CanonicalizesEveryPropertyPosition(t *testing.T) {
 	t.Parallel()
 	s := rebuildSchema(t)
@@ -238,10 +223,7 @@ func assertProp(t *testing.T, props immutable.Properties, name, want string) {
 	}
 }
 
-// TestRebuild_KeepsWhatItCannotRender is the other half of the contract. A value
-// the constraint cannot render survives, because a rebuild reconstructs a document
-// rather than validating one, and a document written before the rule existed has
-// to keep loading.
+// A rebuild reconstructs a document and does not validate it, so the document must load.
 func TestRebuild_KeepsWhatItCannotRender(t *testing.T) {
 	t.Parallel()
 	s := rebuildSchema(t)

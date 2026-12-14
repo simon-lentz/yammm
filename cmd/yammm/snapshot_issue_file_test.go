@@ -8,9 +8,7 @@ import (
 	"testing"
 )
 
-// Every command that reads a .ys file places what the read drew in that file:
-// a snapshot read names no source, as a JSON decoder names none, so the command
-// names the operand, relative to where it ran.
+// A snapshot read names no source, so the command names the operand, relative to where it ran.
 func TestSnapshotRead_NamesTheFileItRead(t *testing.T) {
 	schemaPath, err := filepath.Abs(filepath.Join("testdata", "valid.yammm"))
 	if err != nil {
@@ -26,8 +24,8 @@ func TestSnapshotRead_NamesTheFileItRead(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A command that loads a schema names a file relative to the schema's
-	// module root, as check does, and bad.ys lies outside it.
+	// A command that loads a schema names a file relative to the schema's module root, and bad.ys lies
+	// outside it.
 	for _, c := range []struct {
 		args     []string
 		relative bool
@@ -71,8 +69,7 @@ func TestSnapshotRead_NamesTheFileItRead(t *testing.T) {
 	}
 }
 
-// A refusal past the header read, a tampered integrity hash, names the file
-// too: update-metadata's own check and info's read each place it.
+// A tampered integrity hash is refused past the header read.
 func TestSnapshotRead_NamesTheFileWhoseHashItRefuses(t *testing.T) {
 	fixture, err := os.ReadFile(filepath.Join("testdata", "valid_snapshot.ys"))
 	if err != nil {
@@ -101,7 +98,6 @@ func TestSnapshotRead_NamesTheFileWhoseHashItRefuses(t *testing.T) {
 	}
 }
 
-// lineStartsWith reports whether a line of text starts with prefix.
 func lineStartsWith(text, prefix string) bool {
 	for line := range strings.Lines(text) {
 		if strings.HasPrefix(line, prefix) {

@@ -14,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// wantNothingStarted fails when the refused run wrote into its out directory.
 func (r result) wantNothingStarted(t *testing.T) {
 	t.Helper()
 	if entries, _ := os.ReadDir(r.out); len(entries) != 0 {
@@ -22,8 +21,6 @@ func (r result) wantNothingStarted(t *testing.T) {
 	}
 }
 
-// Every mutant that breaks a rule is refused by name in one report, before
-// anything is copied.
 func TestRun_RefusesEveryMalformedMutantByName(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -34,7 +31,7 @@ func TestRun_RefusesEveryMalformedMutantByName(t *testing.T) {
 	f.index()
 	f.write("ignored.txt", "x\n")
 	f.mutant("good", "m/m.go", "a + b", "a - b", "./m/")
-	// A package every file of which the host's build leaves out is a package.
+	// The host's build leaves out every file of ./tagonly/.
 	f.mutant("good-tag-only-package", "m/m.go", "a + b", "a - b", "./m/ ./tagonly/")
 	edit := func(id, part, content string) {
 		gittree.WriteFile(t, f.mutant(id, "m/m.go", "a + b", "a - b", "./m/"), part, []byte(content), 0o600)
@@ -243,8 +240,6 @@ func TestParseLimit(t *testing.T) {
 	}
 }
 
-// TEST_BENCH_LIMIT is read by the rule of MUTATE_FLOOR, and a refusal names
-// the variable that holds the value.
 func TestNewRun_ReadsTheBenchmarkLimitScriptsTestShReads(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -288,8 +283,6 @@ func TestWords_SplitsAtASCIIWhiteSpace(t *testing.T) {
 	}
 }
 
-// A caller that chose no toolchain gets the module's, by name, so the go
-// command runs it wherever the run's commands start.
 func TestPinToolchain_NamesTheModulesToolchainWhenTheCallerChoseNone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -306,8 +299,7 @@ func TestPinToolchain_NamesTheModulesToolchainWhenTheCallerChoseNone(t *testing.
 	}
 }
 
-// With gotestjsonbuildtext=1 the go command names no failed build in its
-// events, so the run sets it to 0 over a caller's own setting.
+// With gotestjsonbuildtext=1 the go command names no failed build in its events.
 func TestCleanEnv_DropsWhatBindsARunAndKeepsBuildFailuresInTheEvents(t *testing.T) {
 	t.Parallel()
 	env, err := cleanEnv(t.Context(), []string{

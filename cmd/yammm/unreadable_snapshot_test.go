@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestRun_SnapshotThatOpensAndCannotBeReadExitsRuntime pins one exit code for
-// a snapshot path that opens and fails to read: a directory, which os.Open
-// accepts on unix and whose first read fails. The body read reports it as an
-// error return and the header-only read as a diagnostic, and both exit 3.
+// On Unix a directory opens and fails at its first read. The body read reports an error and the header-only
+// read a diagnostic.
 func TestRun_SnapshotThatOpensAndCannotBeReadExitsRuntime(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -27,8 +25,6 @@ func TestRun_SnapshotThatOpensAndCannotBeReadExitsRuntime(t *testing.T) {
 	}
 }
 
-// A command whose snapshot read is cancelled exits 3: the cancellation is a
-// failure outside the input, whichever read site reports it.
 func TestRun_ACancelledSnapshotReadExitsRuntime(t *testing.T) {
 	t.Parallel()
 	snap := filepath.Join(t.TempDir(), "s.ys")
@@ -54,9 +50,7 @@ func TestRun_ACancelledSnapshotReadExitsRuntime(t *testing.T) {
 	}
 }
 
-// snapshot info --dir takes the worst of its entries whatever order they
-// list in: a malformed entry listed first still fails a directory whose other
-// entry is clean, and an entry that cannot be read outranks a malformed one.
+// The order the entries list in must not matter, and an entry that cannot be read outranks a malformed one.
 func TestRun_SnapshotDirTakesTheWorstEntry(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

@@ -9,8 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// documentedGenerator returns a generator that has emitted a schema holding
-// doc at every position a schema holds a doc comment.
+// documentedGenerator returns a generator that has emitted a schema holding doc at every position a schema
+// holds a doc comment.
 func documentedGenerator(t *testing.T, doc string) *generator {
 	t.Helper()
 	docs := map[string]string{}
@@ -26,10 +26,6 @@ func documentedGenerator(t *testing.T, doc string) *generator {
 	return g
 }
 
-// TestOwnText_HoldsTheGeneratorsTextAtItsOffsets pins what the self-check
-// reads: the document with every doc comment replaced, a block by a paragraph
-// at the block's column and a cell by an empty cell, and each offset of the
-// generator's text mapped to where that text is there.
 func TestOwnText_HoldsTheGeneratorsTextAtItsOffsets(t *testing.T) {
 	t.Parallel()
 
@@ -80,11 +76,8 @@ func firstLine(b []byte) string {
 	return string(line)
 }
 
-// TestSelfCheck_FindsAGeneratorFaultBesideDocComments pins that the check
-// still reads everything the generator wrote when doc comments surround it,
-// here ones that leave a list item, a tag and a fence of tildes open: each
-// fault in the generator's own text is refused, and the document without the
-// fault is not.
+// The doc comments leave a list item, a tag and a fence of tildes open around each fault in the generator's
+// own text.
 func TestSelfCheck_FindsAGeneratorFaultBesideDocComments(t *testing.T) {
 	t.Parallel()
 
@@ -128,10 +121,6 @@ func TestSelfCheck_FindsAGeneratorFaultBesideDocComments(t *testing.T) {
 	}
 }
 
-// TestSelfCheck_ReadsTheGeneratorsOwnTagsAsItsOwn pins that the check accepts
-// every tag the generator writes: the code element of a code cell that a code
-// span cannot hold, the <br> of a line break in it, and the empty comment
-// that splits what GitHub would read as a link.
 func TestSelfCheck_ReadsTheGeneratorsOwnTagsAsItsOwn(t *testing.T) {
 	t.Parallel()
 
@@ -147,9 +136,6 @@ func TestSelfCheck_ReadsTheGeneratorsOwnTagsAsItsOwn(t *testing.T) {
 	}
 }
 
-// TestSelfCheck_AnchorsAreTheOutlinesOwn pins the anchor rule the check holds
-// the outline to: an anchor is its heading's slug or a numbered form of it,
-// and no two headings take one.
 func TestSelfCheck_AnchorsAreTheOutlinesOwn(t *testing.T) {
 	t.Parallel()
 
@@ -188,9 +174,7 @@ func TestSelfCheck_AnchorsAreTheOutlinesOwn(t *testing.T) {
 	}
 }
 
-// TestMarshal_ADocCommentHeadingBesideHTMLTakesItsAnchor pins that a doc
-// comment's HTML moves no heading's anchor: the comment's Markdown heading
-// "B" takes "b" before or after the HTML, however deep the HTML nests, and
+// The comment's Markdown heading "B" takes "b" before or after the HTML, however deep the HTML nests, and
 // type B's heading takes the next.
 func TestMarshal_ADocCommentHeadingBesideHTMLTakesItsAnchor(t *testing.T) {
 	t.Parallel()

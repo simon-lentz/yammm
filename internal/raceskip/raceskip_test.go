@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// TestEnabled_MatchesTheBuild holds Enabled to the -race setting the go command
-// records in the test binary, which the constant cannot influence.
+// The go command records the -race setting in the test binary, which the constant cannot influence.
 func TestEnabled_MatchesTheBuild(t *testing.T) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

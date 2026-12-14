@@ -6,14 +6,9 @@ import (
 	"testing"
 )
 
-// TestFormatToFixedPoint_FormatsUntilATextComesBackUnchanged pins the loop by
-// the calls it makes, with formatters that settle after a known number of
-// passes: one call more than the passes that change the text, the text of the
-// last pass returned, and an error at the bound for one that never settles.
 func TestFormatToFixedPoint_FormatsUntilATextComesBackUnchanged(t *testing.T) {
 	t.Parallel()
-	// settlesAfter returns a formatter that appends a byte on each of its
-	// first n calls and then writes its input back, and its call count.
+	// settlesAfter returns a formatter that changes the text on its first n calls, and its call count.
 	settlesAfter := func(n int) (func([]byte) ([]byte, error), *int) {
 		calls := 0
 		return func(src []byte) ([]byte, error) {

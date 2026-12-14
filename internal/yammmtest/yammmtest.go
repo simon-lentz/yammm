@@ -11,19 +11,14 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// update gates golden-file regeneration. See the package documentation for
-// the per-package invocation requirement.
 var update = flag.Bool("update", false, "rewrite testdata/*.golden files with current output")
 
-// Update reports whether the test binary was invoked with -update. Exposed
-// so other regeneration mechanisms (e.g. testscript's UpdateScripts) can
-// share the one flag.
+// Update reports whether the test binary was invoked with -update, so another regeneration mechanism can
+// share the flag.
 func Update() bool { return *update }
 
-// Golden compares got against testdata/<name>.golden in the calling
-// package's directory, rewriting the file first when -update is set.
-// The comparison is byte-exact; a mismatch reports a (-want +got) diff of
-// the contents as text.
+// Golden compares got byte for byte against testdata/<name>.golden in the calling package's directory, after
+// rewriting the file when -update is set. A mismatch reports a (-want +got) diff.
 func Golden(tb testing.TB, name string, got []byte) {
 	tb.Helper()
 	path := filepath.Join("testdata", name+".golden")
@@ -47,11 +42,8 @@ func Golden(tb testing.TB, name string, got []byte) {
 	}
 }
 
-// GoldenJSON marshals got as indented JSON with a trailing newline and
-// compares it against testdata/<name>.golden via [Golden]. Marshaling must
-// be deterministic: pass values whose iteration order is already canonical,
-// or a test-only projection that emits a stable shape with only the
-// behaviorally meaningful fields.
+// GoldenJSON marshals got as indented JSON with a trailing newline and compares it by [Golden]. got must
+// marshal in a stable order.
 func GoldenJSON(tb testing.TB, name string, got any) {
 	tb.Helper()
 	b, err := json.MarshalIndent(got, "", "  ")
@@ -62,9 +54,7 @@ func GoldenJSON(tb testing.TB, name string, got any) {
 	Golden(tb, name, append(b, '\n'))
 }
 
-// Diff compares want and got with go-cmp and reports any difference as a
-// test error. Options are forwarded to cmp.Diff (comparers, transformers,
-// cmpopts helpers).
+// Diff reports any go-cmp difference between want and got as a test error.
 func Diff(tb testing.TB, want, got any, opts ...cmp.Option) {
 	tb.Helper()
 	if d := cmp.Diff(want, got, opts...); d != "" {
@@ -72,10 +62,7 @@ func Diff(tb testing.TB, want, got any, opts ...cmp.Option) {
 	}
 }
 
-// RunConcurrent runs body from n goroutines, iters times each, and waits
-// for all of them — the scaffold for concurrent-read-safety tests over
-// immutable structures. Assertions belong after it returns (or in
-// thread-safe collectors captured by body).
+// RunConcurrent runs body from n goroutines, iters times each, and waits for all of them.
 func RunConcurrent(n, iters int, body func()) {
 	var wg sync.WaitGroup
 	for range n {
@@ -88,8 +75,7 @@ func RunConcurrent(n, iters int, body func()) {
 	wg.Wait()
 }
 
-// AssertPanics runs fn and reports a test error unless it panicked.
-// Returns the recovered value for callers that assert on its content.
+// AssertPanics runs fn, reports a test error unless it panicked, and returns the recovered value.
 func AssertPanics(tb testing.TB, fn func()) (recovered any) {
 	tb.Helper()
 	defer func() {

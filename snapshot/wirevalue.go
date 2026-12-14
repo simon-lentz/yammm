@@ -6,32 +6,17 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// wireFloat marks a float so it emits with a float indicator (".", "e", or "E"),
-// the set [value.IsIntegerLiteral] reads. Without it, a whole float emits
-// int-shaped and reads back as an int64 at every position but a Float or a
-// Vector element.
+// wireFloat marks a float so it is written with a float indicator (".", "e" or "E"). Without it a whole float
+// reads back as an int64 at every position but a Float or a Vector element.
 type wireFloat float64
 
-// MarshalJSON emits the value as [value.AppendWrittenFloat] writes it, the text
-// the stored-value order ranks. A held float is finite: the validator refuses
-// another, and a document spells none. [TestWireFloat_MatchesEncodingJSON]
-// holds the text to encoding/json's float encoder.
+// MarshalJSON writes the text the stored-value order ranks. A held float is finite.
 func (f wireFloat) MarshalJSON() ([]byte, error) {
 	return value.AppendWrittenFloat(nil, float64(f)), nil
 }
 
-// typeByWireID resolves a persisted identity — the declaring schema's name and
-// the type's name together — against the entry schema's import closure.
-// Matching the schema as well as the type is what keeps two same-named types
-// in different schemas apart; a type-name-only lookup silently rebinds one to
-// the other.
-//
-// The schema NAME is the match key rather than its source path, because the
-// name is what travels: one schema text loaded from two directories declares
-// one name and two paths, and a path-keyed document written under the first
-// does not load under the second.
-//
-// s is not zero: a schema-less read binds no row.
+// typeByWireID resolves a schema name and a type name in the closure of s, which is not zero. A lookup by
+// type name alone would bind one of two same-named types to the other.
 func typeByWireID(s schema.Schema, schemaName, name string) (schema.Type, bool) {
 	for cs := range s.Closure() {
 		if cs.Name() != schemaName {
@@ -44,8 +29,8 @@ func typeByWireID(s schema.Schema, schemaName, name string) (schema.Type, bool) 
 	return schema.Type{}, false
 }
 
-// wireProps clones props and rewrites each value under its schema constraint
-// ([wireValue]). A nil clone stays nil (the wire's "properties":null shape).
+// wireProps clones props and rewrites each value under its constraint. A nil map stays nil, which is written
+// as null.
 func wireProps(props immutable.Properties, t schema.Type) map[string]any {
 	m := props.Clone()
 	for name, v := range m {
@@ -56,10 +41,7 @@ func wireProps(props immutable.Properties, t schema.Type) map[string]any {
 	return m
 }
 
-// wireEdgeProps is wireProps for edge properties, whose constraints hang off
-// the source type's relation rather than any target type. The resolved and
-// unresolved paths agree because both derive rel from the source instance's
-// own TypeID — the shared input, not the shared body.
+// wireEdgeProps is wireProps for edge properties, whose constraints hang off the relation.
 func wireEdgeProps(props immutable.Properties, rel schema.Relation) map[string]any {
 	m := props.Clone()
 	for name, v := range m {
@@ -70,13 +52,8 @@ func wireEdgeProps(props immutable.Properties, rel schema.Relation) map[string]a
 	return m
 }
 
-// wireValue rewrites one cloned value under its resolved constraint kind.
-// Timestamp, Date and UUID render to their canonical text, and a List rewrites
-// each element under its element constraint. Anywhere else, a value that is not
-// the kind's shape included, every float in it keeps its indicator at any depth
-// of its lists and string-keyed maps ([wireUnconstrained]), and every other value
-// passes through untouched: an integer or a json.Number at a Float is written as
-// held, and the reader reads every number literal there as its nearest float64.
+// wireValue rewrites one cloned value under its constraint: a temporal or UUID value to its canonical text,
+// and a List element by element. Any other value passes through, its floats marked.
 func wireValue(v any, c schema.Constraint) any {
 	if v == nil {
 		return v
@@ -110,10 +87,8 @@ func wireValue(v any, c schema.Constraint) any {
 	return wireUnconstrained(v)
 }
 
-// wireCanonical renders a temporal or UUID value in the one form the kind
-// stores. A shape the constraint cannot render, which only a document can hold,
-// passes through, its floats keeping their indicator: Unmarshal re-validates
-// only when the caller asks, and what it reads stays writable.
+// wireCanonical renders a temporal or UUID value in the one form its kind stores. A value the constraint
+// cannot render, which only a document can hold, passes through, so what Unmarshal reads stays writable.
 func wireCanonical(v any, c schema.Constraint) any {
 	canonical, err := value.Canonical(v, c)
 	if err != nil {
@@ -122,10 +97,8 @@ func wireCanonical(v any, c schema.Constraint) any {
 	return canonical
 }
 
-// wireUnconstrained marks every float in v, at any depth of its lists and
-// string-keyed maps, so the document states the Go type the snapshot holds: a whole float under an Integer is written 5.0 and read
-// back as the float it is, which the Integer check refuses, rather than as the
-// integer 5.
+// wireUnconstrained marks every float in v, so the document states the Go type the snapshot holds: a whole
+// float under an Integer is written 5.0, and the Integer check refuses it when read.
 func wireUnconstrained(v any) any {
 	switch t := v.(type) {
 	case map[string]any:

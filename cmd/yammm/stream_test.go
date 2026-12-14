@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// TestRun_StderrIsOneJSONDocument reads the byte stream a shell redirect
-// captures: under --json a failing invocation's stderr is exactly one
-// JSON document or nothing, with the failure inside the document rather than
-// printed beside it. It drives run(), so what run() itself writes is in scope.
+// The failure must be inside the document, not printed beside it. The test drives run, so what run itself
+// writes is in scope.
 func TestRun_StderrIsOneJSONDocument(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "nonexistent")
@@ -21,7 +19,7 @@ func TestRun_StderrIsOneJSONDocument(t *testing.T) {
 	if err := os.WriteFile(corrupt, []byte(`{"yammm_snapshot":{`), 0o600); err != nil {
 		t.Fatalf("write corrupt fixture: %v", err)
 	}
-	// update-metadata rewrites its operand in place, so it is given a copy.
+	// update-metadata rewrites its operand in place.
 	hashAlgoCopy := filepath.Join(dir, "hash_algo_unsupported.ys")
 	copyFile(t, hashAlgoFixture, hashAlgoCopy)
 	broken := filepath.Join(dir, "broken.yammm")
@@ -70,8 +68,7 @@ func TestRun_StderrIsOneJSONDocument(t *testing.T) {
 	}
 }
 
-// oneJSONDocumentOutcome reports stderr that is neither empty nor exactly one
-// JSON document.
+// oneJSONDocumentOutcome reports stderr that is neither empty nor exactly one JSON document.
 func oneJSONDocumentOutcome(stderr string) string {
 	if strings.TrimSpace(stderr) == "" {
 		return ""

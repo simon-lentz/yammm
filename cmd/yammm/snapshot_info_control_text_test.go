@@ -11,11 +11,8 @@ import (
 	"testing"
 )
 
-// TestSnapshotInfo_WritesNoControlCharacterFromTheDocument holds the text
-// report to one rule: no byte of the document's own text reaches the terminal
-// as a control. A header-only read and a directory scan print a header the
-// integrity check never reads, and a full read prints metadata that
-// update-metadata sealed, so each mode is shown a forged text it prints.
+// A header-only read and a directory scan print a header the integrity check never reads, and a full read
+// prints metadata that update-metadata sealed.
 func TestSnapshotInfo_WritesNoControlCharacterFromTheDocument(t *testing.T) {
 	t.Parallel()
 
@@ -61,16 +58,15 @@ func TestSnapshotInfo_WritesNoControlCharacterFromTheDocument(t *testing.T) {
 	}
 }
 
-// forgedJSON is a JSON string body that decodes to an ESC and a newline that
-// would start a forged line; forgedRaw is the same text as a file name holds it.
+// forgedJSON is a JSON string body that decodes to an ESC and a newline that would start a forged line.
+// forgedRaw is the same text as a file name holds it.
 const (
 	forgedJSON = `X\u001b[31mY\nForged`
 	forgedRaw  = "X\x1b[31mY\nForged"
 )
 
-// forgeEveryField returns the fixture with each header text the report prints,
-// and the type's name, set to forgedJSON. The report prints created_at as the
-// time it reads, which holds no text of the document.
+// forgeEveryField returns the fixture with each header text the report prints, and the type's name, set to
+// forgedJSON. The report prints created_at as a time, so it holds no text of the document.
 func forgeEveryField(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile("testdata/valid_snapshot.ys")
@@ -94,15 +90,15 @@ func forgeEveryField(t *testing.T) string {
 
 var integrityMember = regexp.MustCompile(`"integrity_hash":"[^"]*"`)
 
-// seal sets doc's integrity_hash to the hash of doc with that member empty,
-// the form the snapshot reader hashes.
+// seal sets doc's integrity_hash to the hash of doc with that member empty, the form the snapshot reader
+// hashes.
 func seal(doc string) string {
 	blank := integrityMember.ReplaceAllLiteralString(doc, `"integrity_hash":""`)
 	return strings.Replace(blank, `"integrity_hash":""`, fmt.Sprintf(`"integrity_hash":"sha256:%x"`, sha256.Sum256([]byte(blank))), 1)
 }
 
-// checkNoControl fails when out holds a raw ESC or a forged line, or does not
-// show the forged text with its control pictures.
+// checkNoControl fails when out holds a raw ESC or a forged line, or does not show the forged text with its
+// control pictures.
 func checkNoControl(t *testing.T, what, out string) {
 	t.Helper()
 	if strings.Contains(out, "\x1b") {
@@ -116,10 +112,8 @@ func checkNoControl(t *testing.T, what, out string) {
 	}
 }
 
-// TestSnapshotInfo_EscapesEveryFieldItPrints forges every header text and the
-// type's name, so each text the report prints is shown a control: a full read
-// of the sealed document, and a header-only read whose integrity hash is
-// forged too, since that read never verifies it.
+// The full read is of the sealed document. The header-only read's integrity hash is forged too, since that
+// read never verifies it.
 func TestSnapshotInfo_EscapesEveryFieldItPrints(t *testing.T) {
 	t.Parallel()
 
@@ -162,10 +156,8 @@ func TestSnapshotInfo_EscapesEveryFieldItPrints(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_DirEscapesEveryRow holds a directory scan to the rule for
-// every text it prints: the directory's path, each entry's name in an ok, a
-// malformed, an unreadable and a refused row, and an error message, which
-// carries the host path.
+// The texts are the directory's path, each entry's name in an ok, a malformed, an unreadable and a refused
+// row, and an error message.
 func TestSnapshotInfo_DirEscapesEveryRow(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

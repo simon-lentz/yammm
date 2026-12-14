@@ -48,9 +48,6 @@ abstract type A {
 }
 `
 
-// Every message the graph and snapshot paths write about a key, a relation or
-// another name the data writes repeats its head alone, whichever rule draws
-// it, and a short one is shown as the rule's form shows it.
 func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -85,7 +82,6 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		}
 		return b.String()
 	}
-	// head is the cut form of a key over one longText component.
 	head := `["` + strings.Repeat("Z", 30) + `… (4100 bytes)`
 
 	valid := func(typeName string, props map[string]any) instance.ValidInstance {
@@ -144,8 +140,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		return strings.Replace(header, old, replacement, 1)
 	}
 	const typesTable = `,"types":[{"schema":"keys","name":"P"},{"schema":"keys","name":"T"},{"schema":"keys","name":"U"}]`
-	// docWith signs what it writes: the hash of the document whose
-	// integrity_hash is empty, as Marshal computes it.
+	// docWith signs what it writes, as Marshal does: the hash of the document whose integrity_hash is empty.
 	docWith := func(hdr, instances, duplicates, unresolved string) []byte {
 		unsigned := `{"yammm_snapshot":` + hdr + typesTable + `,"instances":[` + instances +
 			`],"diagnostics":{"duplicates":[` + duplicates + `],"unresolved":[` + unresolved + `]}}`

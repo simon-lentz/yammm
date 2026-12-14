@@ -12,9 +12,8 @@ const (
 	maxFloat = "1.7976931348623157e308"
 )
 
-// A bound equal to its domain's edge admits every value the unbounded
-// constraint admits, so the two are one constraint: each narrows the other,
-// both print and hash alike, and the edge bound reads as absent.
+// A bound equal to its domain's edge admits every value the unbounded constraint admits, so the two are one
+// constraint.
 func TestLoad_ABoundAtItsDomainsEdgeIsNoBound(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct{ edge, plain, printed string }{
@@ -59,8 +58,7 @@ func TestLoad_ABoundAtItsDomainsEdgeIsNoBound(t *testing.T) {
 	}
 }
 
-// An edge bound reads as absent through the accessors, so a caller that reads
-// a bound never meets one that constrains nothing.
+// A caller that reads a bound never meets one that constrains nothing.
 func TestLoad_ABoundAtItsDomainsEdgeReadsAsAbsent(t *testing.T) {
 	t.Parallel()
 	s := mustLoad(t, "schema \"e\"\ntype C {\n    id String primary\n"+

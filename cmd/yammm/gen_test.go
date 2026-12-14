@@ -11,9 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestGen_InvalidPackageExitsUsage pins that a --package value no package
-// clause can hold is a usage error naming the flag, not a generator failure
-// naming the library option the flag feeds.
+// The usage error names the flag, not the library option it feeds.
 func TestGen_InvalidPackageExitsUsage(t *testing.T) {
 	for _, name := range []string{"my-pkg", "type", "_"} {
 		t.Run(name, func(t *testing.T) {
@@ -34,8 +32,7 @@ func TestGen_InvalidPackageExitsUsage(t *testing.T) {
 	}
 }
 
-// An --initialisms acronym no word of a name can equal is a usage error naming
-// the flag, judged before the schema is read, as a bad --package is.
+// The flag is judged before the schema is read.
 func TestGen_InvalidInitialismExitsUsage(t *testing.T) {
 	for _, tc := range []struct {
 		flags          []string
@@ -76,8 +73,6 @@ func TestGen_InvalidInitialismExitsUsage(t *testing.T) {
 	}
 }
 
-// Shell completion offers --initialisms again once it is given, as it offers
-// every flag that may repeat.
 func TestGen_CompletionOffersInitialismsAgain(t *testing.T) {
 	code, stdout, errOut := runCLI(t, "__complete", "gen", "testdata/valid.yammm", "--to", "go", "--initialisms", "JWT", "--i")
 	if code != 0 {
@@ -90,8 +85,6 @@ func TestGen_CompletionOffersInitialismsAgain(t *testing.T) {
 	}
 }
 
-// gen's help prints --initialisms with no default, as it prints every flag
-// whose default is empty.
 func TestGen_InitialismsHelpPrintsNoDefault(t *testing.T) {
 	code, stdout, errOut := runCLI(t, "gen", "--help")
 	if code != 0 {
@@ -111,10 +104,8 @@ func TestGen_InitialismsHelpPrintsNoDefault(t *testing.T) {
 	}
 }
 
-// TestGen_GeneratorFailureExitsRuntime pins that only the flag refusals become
-// usage errors: a schema gogen refuses is still a generation failure.
-// One source reached by two import paths, through a symlinked directory, has
-// no embedded store the re-load can read.
+// One source reached by two import paths, through a symlinked directory, has no embedded store the re-load
+// can read.
 func TestGen_GeneratorFailureExitsRuntime(t *testing.T) {
 	root := t.TempDir()
 	for name, body := range map[string]string{
@@ -143,8 +134,6 @@ func TestGen_GeneratorFailureExitsRuntime(t *testing.T) {
 	}
 }
 
-// TestGen_AnEmptyOutputIsRefused pins that -o "" names no file: it is a usage
-// error, where an omitted -o writes to stdout.
 func TestGen_AnEmptyOutputIsRefused(t *testing.T) {
 	// The schema does not exist, so a refusal judged after the read would exit 3.
 	missing := filepath.Join(t.TempDir(), "missing.yammm")
@@ -162,9 +151,7 @@ func TestGen_AnEmptyOutputIsRefused(t *testing.T) {
 	}
 }
 
-// TestGen_CypherReportsEveryRefusedProperty pins that gen --to cypher keeps no
-// issue limit: 150 types that each declare a nested-collection property draw
-// 150 errors and no dropped-issue note.
+// gen --to cypher keeps no issue limit, so no dropped-issue note appears.
 func TestGen_CypherReportsEveryRefusedProperty(t *testing.T) {
 	t.Parallel()
 

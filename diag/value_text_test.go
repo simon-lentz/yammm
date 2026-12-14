@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// Text of at most 32 bytes is rendered whole; longer text is cut to whole
-// characters within 32 bytes, with its length in bytes beside the head.
 func TestQuoteValue_CutsLongTextToWholeCharacters(t *testing.T) {
 	t.Parallel()
 	thirtyTwo := strings.Repeat("a", 32)

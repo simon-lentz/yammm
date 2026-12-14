@@ -17,27 +17,16 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// defaultImage is a current calendar-versioned release, past the supported
-// floor of Neo4j 5.26. Pinned
-// rather than floating on `latest` so a suite failure is attributable to a code
-// change and not to whatever the registry served that morning; the pin is
-// expected to be bumped deliberately.
-//
-// Enterprise, because Enterprise is what the library targets by default:
-// NOT NULL, TYPE, and NODE KEY constraints are Enterprise-only, and so is the
-// propertyType value the constraint diff compares. On Community the library's edition gating emits UNIQUE alone, so
-// five of its six constraint kinds would never execute. The container accepts the evaluation licence below.
+// defaultImage is pinned, so a suite failure follows a code change and not a registry's. It is Enterprise,
+// since NOT NULL, TYPE and NODE KEY constraints are Enterprise-only.
 const defaultImage = "neo4j:2026.05.0-enterprise"
 
 const adminPassword = "yammm-integration"
 
-// shared is the one container every test in this package uses. Starting Neo4j
-// costs tens of seconds, and nothing here mutates state another test reads —
-// each test namespaces its own labels — so one container is started in TestMain
-// and torn down after.
+// shared is the one container every test in this package uses, since starting Neo4j costs tens of seconds.
 var shared struct {
 	driver  neo4jdriver.Driver
-	uri     string // the container's Bolt URL, for a test that needs its own pool
+	uri     string // the container's Bolt URL
 	cleanup func()
 }
 
@@ -63,11 +52,10 @@ func start() error {
 		image = custom
 	}
 
-	// Generous: the first run pulls the image, which dominates.
+	// Generous: the first run pulls the image.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 
-	// The evaluation licence is accepted unconditionally: it is what the default
-	// Enterprise image requires to start, and it is inert for a Community image.
+	// The default Enterprise image needs the evaluation licence to start, and a Community image ignores it.
 	opts := []testcontainers.ContainerCustomizer{
 		tcneo4j.WithAdminPassword(adminPassword),
 		tcneo4j.WithAcceptEvaluationLicenseAgreement(),
@@ -76,15 +64,11 @@ func start() error {
 	container, err := tcneo4j.Run(ctx, image, opts...)
 	if err != nil {
 		cancel()
-		// The build tag means the operator asked for these tests, so a harness
-		// that cannot start its subject fails rather than skipping: a skipped
-		// suite exits 0 and is indistinguishable from one that ran and passed.
+		// The build tag asks for these tests, so a harness that cannot start fails: a skipped suite exits 0.
 		return fmt.Errorf("cannot start %s (is Docker running?): %w", image, err)
 	}
 
-	// Registered the moment the container exists, so every failure below tears it
-	// down. A ~1-2 GB Neo4j left running with no owner survives the test binary,
-	// and the next run starts another; the only recovery is a manual docker rm.
+	// Registered the moment the container exists, so every failure below tears it down.
 	var closeDriver func(context.Context)
 	shared.cleanup = func() {
 		closeCtx, closeCancel := context.WithTimeout(context.Background(), time.Minute)
@@ -116,25 +100,12 @@ func start() error {
 	return nil
 }
 
-// readyTimeout bounds the wait for a started container to become a database
-// that can answer. It is not the container's start budget, which the caller's
-// context holds: this is the window between an open Bolt port and a served
-// routing table.
+// readyTimeout bounds the wait between an open Bolt port and a database that can answer.
 const readyTimeout = 2 * time.Minute
 
-// awaitReachable retries VerifyConnectivity until the driver answers or
-// readyTimeout passes, and reports the last error.
-//
-// One call is not enough. The container is ready when its Bolt port accepts a
-// connection, and the `neo4j` database can still be assembling behind it: the
-// driver then returns Neo.TransientError.General.DatabaseUnavailable — "unable
-// to get a routing table" — which is retryable by its own class and which
-// failed one CI image for the whole suite.
-//
-// Every error is retried rather than only that one. A misconfiguration this
-// cannot fix, an unusable password among them, exhausts the window and is
-// reported with the same message a single call gave, which costs the operator
-// readyTimeout and tells them no less.
+// awaitReachable retries VerifyConnectivity until the driver answers or readyTimeout passes, and reports the
+// last error. The Bolt port opens before the database answers, and the driver returns DatabaseUnavailable in
+// between.
 func awaitReachable(ctx context.Context, driver neo4jdriver.Driver) error {
 	deadline := time.Now().Add(readyTimeout)
 	for attempt := 1; ; attempt++ {
@@ -153,16 +124,8 @@ func awaitReachable(ctx context.Context, driver neo4jdriver.Driver) error {
 	}
 }
 
-// isolatedDriver returns a driver with its own connection pool, closed when the
-// test ends.
-//
-// A query that the server rejects leaves its connection in the Bolt "failed"
-// state, which needs a RESET before the connection serves another query. The
-// shared driver hands that connection to whatever runs next: on some server
-// versions the next query recovers, and on others it fails with
-// "invalid state 4, expected: [0]". A test that provokes a server error
-// therefore takes its own pool and throws it away, rather than leaving the
-// recovery to chance and to test order.
+// isolatedDriver returns a driver with its own connection pool, closed when the test ends. A test that
+// provokes a server error takes one; the package doc says why.
 func isolatedDriver(t *testing.T) neo4jdriver.Driver {
 	t.Helper()
 	d, err := neo4jdriver.NewDriver(shared.uri, neo4jdriver.BasicAuth("neo4j", adminPassword, ""))
@@ -173,15 +136,11 @@ func isolatedDriver(t *testing.T) neo4jdriver.Driver {
 	return d
 }
 
-// driver returns the shared driver. It is always non-nil: [TestMain] exits
-// non-zero when the harness could not reach a server, so no test runs without
-// one.
 func driver(t *testing.T) neo4jdriver.Driver {
 	t.Helper()
 	return shared.driver
 }
 
-// run executes one statement and discards its result. Used for DDL.
 func run(t *testing.T, ctx context.Context, stmt string) {
 	t.Helper()
 	if _, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt, nil,
@@ -190,10 +149,8 @@ func run(t *testing.T, ctx context.Context, stmt string) {
 	}
 }
 
-// query executes one statement and returns its records as the plain maps
-// [github.com/simon-lentz/yammm/neo4j.ParseIndexes] and its
-// siblings consume. This is the seam the whole package exists to test: the maps
-// are whatever the driver actually produces, never hand-written.
+// query executes one statement and returns its records as the maps the driver produces, which
+// [github.com/simon-lentz/yammm/neo4j.ParseIndexes] and its siblings read.
 func query(t *testing.T, ctx context.Context, stmt string) []map[string]any {
 	t.Helper()
 	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt, nil,
@@ -208,8 +165,7 @@ func query(t *testing.T, ctx context.Context, stmt string) []map[string]any {
 	return records
 }
 
-// dropAll removes every constraint and index in the database, so each test
-// starts from a known state whatever ran before it.
+// dropAll removes every constraint and index in the database, LOOKUP indexes excepted.
 func dropAll(t *testing.T, ctx context.Context) {
 	t.Helper()
 	for _, show := range []string{"SHOW CONSTRAINTS YIELD name", "SHOW INDEXES YIELD name, type"} {
@@ -234,8 +190,7 @@ func dropAll(t *testing.T, ctx context.Context) {
 	}
 }
 
-// awaitIndexes blocks until no index is left POPULATING, so a test asserting on
-// steady-state introspection is not racing index population.
+// awaitIndexes blocks until no index is left POPULATING.
 func awaitIndexes(t *testing.T, ctx context.Context) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Minute)
@@ -256,10 +211,6 @@ func awaitIndexes(t *testing.T, ctx context.Context) {
 	}
 }
 
-// single returns the sole record of a query, failing when there is not exactly
-// one. The count is the whole diagnosis — zero means the fixture never landed,
-// more than one means it landed twice — so the message states it and nothing
-// else.
 func single(t *testing.T, ctx context.Context, stmt string) map[string]any {
 	t.Helper()
 	records := query(t, ctx, stmt)

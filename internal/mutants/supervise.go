@@ -16,21 +16,18 @@ import (
 	"time"
 )
 
-// The variables a test run gives its -exec runner. The runner keeps them from
-// the test binary, so a test that runs this program starts from none.
+// The variables a test run gives its -exec runner. The runner keeps them from the test binary, so a test that
+// runs this program starts from none.
 const (
 	recordVar         = "YAMMM_MUTANTS_RECORD" // the directory the runner writes its record in
 	superviseLimitVar = "YAMMM_MUTANTS_LIMIT"  // how long the test binary may run
 )
 
-// limitsName names the optional file, in the record directory, of limits by
-// the directory a binary runs in. A directory it does not name takes
-// superviseLimitVar's limit, and a fresh record directory, as scripts/test.sh
-// makes, holds none.
+// limitsName names the optional file, in the record directory, of limits by the directory a binary runs in. A
+// directory it does not name takes superviseLimitVar's limit.
 const limitsName = "limits"
 
-// A record is what the runner saw of one test binary: facts no output of the
-// binary can change.
+// A record is what the runner saw of one test binary: facts no output of the binary can change.
 type record struct {
 	Dir        string        // the binary's working directory, its package's
 	StartError string        // why the binary did not start; empty when it did
@@ -42,14 +39,9 @@ type record struct {
 	Limit      time.Duration // the limit the runner held the binary to
 }
 
-// supervise runs the test binary args name, as go test's -exec runner. It
-// stops a binary that reaches the limit, records what happened, and exits with
-// the binary's status, so go test reports the package as it would without it;
-// a binary it stopped fails, whatever its status. The limit is the one the
-// limits file names for the binary's directory, or superviseLimitVar's.
-// Under -bench go test waits for a binary's output with no bound, so for a
-// benchmark run the runner bounds that wait itself and fails a binary whose
-// output stays open, as go test fails a test binary's.
+// supervise runs the test binary args name, as go test's -exec runner, records what happened and exits with
+// the binary's status. It fails a binary it stops at the limit, and a benchmark binary whose output stays
+// open past [outputWait].
 func supervise(args, environ []string, stderr io.Writer) int {
 	dir, limit := envValue(environ, recordVar), envValue(environ, superviseLimitVar)
 	allowed, err := time.ParseDuration(limit)
@@ -118,8 +110,6 @@ func supervise(args, environ []string, stderr io.Writer) int {
 	return rec.Exit
 }
 
-// benchmarks reports whether go test's arguments to a test binary run a
-// benchmark.
 func benchmarks(args []string) bool {
 	return slices.ContainsFunc(args, func(arg string) bool {
 		pattern, ok := strings.CutPrefix(arg, "-test.bench=")
@@ -127,17 +117,14 @@ func benchmarks(args []string) bool {
 	})
 }
 
-// outputWait is how long the runner waits for a benchmark binary's output to
-// close after it exits: what go test waits for a test binary's under a
-// -timeout of the limit, a tenth of it and at least 5 seconds.
+// outputWait is how long the runner waits for a benchmark binary's output to close after it exits. go test
+// sets no such bound under -bench, and waits a tenth of the -timeout otherwise.
 func outputWait(limit time.Duration) time.Duration {
 	return max(limit/10, 5*time.Second)
 }
 
-// relayed is a command's output, both streams on one pipe of the runner's own,
-// copied to the runner's stdout, so they keep the order the binary wrote them
-// in, as on the one file or pipe go test gives a binary for both. A process
-// the binary leaves holding it holds the runner's pipe and not go test's.
+// relayed is a command's output, both streams on one pipe of the runner's own, so they keep the order they
+// were written in. A process the binary leaves holding it does not hold go test's.
 type relayed struct {
 	reader, writer *os.File
 	copied         chan struct{} // closed when the copy ends: at end of file, or a read or write error
@@ -157,15 +144,13 @@ func relay(cmd *exec.Cmd) (*relayed, error) {
 	return r, nil
 }
 
-// started closes the runner's copy of the pipe's write end, so the reader
-// reaches end of file when the binary and what it started close theirs.
+// started closes the runner's copy of the pipe's write end, so the reader reaches end of file when the binary
+// and what it started close theirs.
 func (r *relayed) started() {
 	_ = r.writer.Close()
 }
 
-// closedWithin reports whether the copy ended within wait, and closes the
-// reader when it did not. A copy also ends when a write to the runner's stdout
-// fails.
+// closedWithin reports whether the copy ended within wait, and closes the reader when it did not.
 func (r *relayed) closedWithin(wait time.Duration) bool {
 	select {
 	case <-r.copied:
@@ -176,10 +161,8 @@ func (r *relayed) closedWithin(wait time.Duration) bool {
 	}
 }
 
-// waitWithin waits for cmd, and stops it when it has run for allowed: it asks
-// for the stacks, or kills it on a host with no such request, then kills what
-// has not exited stopGrace later. elapsed runs from began to the exit, or to
-// the stop. ended is set when no exit status ended cmd.
+// waitWithin waits for cmd, and once it has run for allowed, asks for its stacks and kills it stopGrace
+// later. ended is set when no exit status ended cmd.
 func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int, ended string, timedOut bool, elapsed time.Duration) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -210,8 +193,7 @@ func waitWithin(cmd *exec.Cmd, allowed time.Duration, began time.Time) (exit int
 	}
 }
 
-// writeLimits writes a record directory's limits file: each test binary's
-// limit by the directory it runs in.
+// writeLimits writes each test binary's limit by the directory it runs in.
 func writeLimits(file string, limits map[string]time.Duration) error {
 	content, err := json.Marshal(limits) //nolint:errchkjson // a map of strings to integers always encodes
 	if err != nil {
@@ -223,9 +205,8 @@ func writeLimits(file string, limits map[string]time.Duration) error {
 	return nil
 }
 
-// readLimits reads a file writeLimits wrote, and returns no limits when there
-// is no file. A limit below a millisecond is refused: it stops every binary before
-// its first test. A refusal names the first such directory in order.
+// readLimits reads a file writeLimits wrote, and returns no limits when there is none. It refuses a limit
+// below a millisecond, which stops every binary before its first test.
 func readLimits(file string) (map[string]time.Duration, error) {
 	content, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -262,8 +243,8 @@ func writeRecord(dir string, rec record) error {
 	return nil
 }
 
-// readRecords returns the records of dir by the directory each binary ran in.
-// Two binaries in one directory are an error: go test runs one for a package.
+// readRecords returns the records of dir by the directory each binary ran in. Two binaries in one directory
+// are an error: go test runs one for a package.
 func readRecords(dir string) (map[string]record, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

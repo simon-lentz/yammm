@@ -19,9 +19,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// temporalTestSchema puts a canonicalizing kind in every wire position the
-// rule has to reach: node property, declared-format node property, aliased
-// timestamp, list element, edge property and composed child.
+// temporalTestSchema puts a canonicalizing kind in every wire position the rule reaches.
 const temporalTestSchema = `schema "temporaltest"
 
 type EventTime = Timestamp
@@ -59,8 +57,7 @@ func loadTemporalSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// canonicalText is the one spelling every position must reach, whichever
-// representation the caller submitted.
+// canonicalText is the one spelling every position reaches, whichever form the caller submitted.
 const (
 	canonicalCreated   = "2026-08-19T12:00:00.5Z"
 	canonicalLogged    = "2026-08-19T12:00:00+02:00"
@@ -94,8 +91,6 @@ func temporalProps(id string, native bool) map[string]any {
 	}
 }
 
-// buildTemporalSnapshot validates every instance, so the graph holds what the
-// validation arm produced.
 func buildTemporalSnapshot(t *testing.T, s schema.Schema, native bool) graph.Snapshot {
 	t.Helper()
 	ctx := t.Context()
@@ -143,9 +138,7 @@ func mustValidate(t *testing.T, v *instance.Validator, typeName string, props ma
 	return vi
 }
 
-// TestMarshal_TemporalKindsReachOneFixpoint is the assertion the defect fails:
-// a document holding all three kinds in either representation marshals to one
-// byte sequence, and re-marshalling what it loads changes nothing.
+// Both representations of the three kinds marshal to one byte sequence.
 func TestMarshal_TemporalKindsReachOneFixpoint(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -194,8 +187,6 @@ func TestMarshal_TemporalKindsReachOneFixpoint(t *testing.T) {
 	}
 }
 
-// loadedSensor loads a document holding Sensor s1 with props, text no validator
-// stored.
 func loadedSensor(t *testing.T, s schema.Schema, props map[string]any) graph.Snapshot {
 	t.Helper()
 	return snappartstest.Loaded(t, s, snapparts.Parts{Instances: []snapparts.Instance{{
@@ -204,9 +195,6 @@ func loadedSensor(t *testing.T, s schema.Schema, props map[string]any) graph.Sna
 	}}})
 }
 
-// TestMarshal_CanonicalizesALoadedValue holds text a document spells another way
-// to the canonical form on the wire: a Timestamp at the offset +00:00 and with
-// trailing zeros, a UUID in upper case, and a list element.
 func TestMarshal_CanonicalizesALoadedValue(t *testing.T) {
 	t.Parallel()
 	s := loadTemporalSchema(t)
@@ -239,20 +227,16 @@ func TestMarshal_CanonicalizesALoadedValue(t *testing.T) {
 	}
 }
 
-// TestMarshal_HealsOrPassesThroughNonConformingText pins the write contract on
-// Timestamp, Date and UUID: the write arm heals what it can, preserves what it
-// cannot, and never fails a write.
 func TestMarshal_HealsOrPassesThroughNonConformingText(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := loadTemporalSchema(t)
 
 	snap := loadedSensor(t, s, map[string]any{
-		"id": "s1",
-		// Healable: a non-canonical spelling of a valid instant.
+		"id":         "s1",
 		"created_at": "2026-08-19T12:00:00.500+00:00",
-		// Unhealable: wall-clock text, which is not RFC 3339. A stored
-		// document can hold it, so erroring here would make it unwritable.
+		// Wall-clock text is not RFC 3339. A stored document can hold it, so an error here would make it
+		// unwritable.
 		"logged_at": "2026-08-19 12:00:00",
 		"run_id":    "not-a-uuid",
 	})
@@ -273,7 +257,6 @@ func TestMarshal_HealsOrPassesThroughNonConformingText(t *testing.T) {
 		t.Errorf("the unparseable UUID was not preserved byte-for-byte\ngot: %s", doc)
 	}
 
-	// Healing is idempotent, so the healed document is the fixpoint.
 	loaded, readErr2 := snapshot.Unmarshal(ctx, data, s)
 	if err := readErr2; err != nil {
 		t.Fatalf("Load: %v", err)
@@ -287,13 +270,7 @@ func TestMarshal_HealsOrPassesThroughNonConformingText(t *testing.T) {
 	}
 }
 
-// TestLoad_CanonicalizesNonConformingWireText proves the load path renders what
-// it reads. A .ys can hold a non-canonical spelling — this library wrote
-// such documents before the rule existed, and nothing re-validates on load —
-// so the graph a Load produces has to render it rather than carry it forward.
-//
-// The bytes are edited after marshalling, which is why the load skips the
-// integrity check: the point is the value, not the hash.
+// The bytes are edited after the marshal, so the load skips the integrity check.
 func TestLoad_CanonicalizesNonConformingWireText(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -326,11 +303,7 @@ func TestLoad_CanonicalizesNonConformingWireText(t *testing.T) {
 	}
 }
 
-// TestMarshal_TemporalGoldenBytes pins the wire bytes of every canonical
-// spelling the validator produces for Timestamp, UUID and Date — node
-// property, alias, list element, edge property
-// and composed child — so a change to a stored form is a reviewed golden
-// diff rather than a silent move of every persisted key.
+// A change to a stored form is a move of every persisted key.
 func TestMarshal_TemporalGoldenBytes(t *testing.T) {
 	t.Parallel()
 	s := loadTemporalSchema(t)

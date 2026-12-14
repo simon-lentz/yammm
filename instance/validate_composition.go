@@ -12,16 +12,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// MaxComposedDepth is the deepest composed nesting a validated instance may
-// hold: a root is depth 0, its composed children depth 1, and a child at a
-// depth past this bound draws [diag.E_COMPOSITION_DEPTH_EXCEEDED]. The .ys reader
-// refuses a document nested past the same number, so no validated instance is
-// nested deeper than a snapshot can carry.
+// MaxComposedDepth is the deepest composed nesting an instance may hold: a root is at depth 0 and its
+// composed children at depth 1. A child past it draws [diag.E_COMPOSITION_DEPTH_EXCEEDED], and the .ys reader
+// refuses a document nested past it.
 const MaxComposedDepth = 32
 
-// validateCompositions validates all composition relations for an instance
-// at the given composed depth. Returns each relation's composed children by
-// relation name.
+// validateCompositions returns each relation's composed children by the relation's declared name.
 func (v *Validator) validateCompositions(
 	ctx context.Context,
 	typ schema.Type,
@@ -40,9 +36,6 @@ func (v *Validator) validateCompositions(
 
 		raw := props[rel.FieldName()]
 		if value.Absent(raw) {
-			// An absent required composition is reported here, beside an unknown
-			// field or another composition's error; a property or edge error
-			// ends the row before this pass.
 			if !rel.IsOptional() {
 				issue := diag.NewIssue(
 					diag.Error,
@@ -68,9 +61,8 @@ func (v *Validator) validateCompositions(
 	return composed
 }
 
-// validateComposition validates a present composition value at relPath, whose
-// children sit at depth+1, and returns them: nil when it fails, and non-nil but
-// empty for an empty composition.
+// validateComposition validates a present composition value at relPath, whose children sit at depth+1. It
+// returns nil when it fails, and a non-nil empty slice for an empty composition.
 func (v *Validator) validateComposition(
 	ctx context.Context,
 	rel schema.Relation,
@@ -80,7 +72,6 @@ func (v *Validator) validateComposition(
 	relPath path.Path,
 	depth int,
 ) []ValidInstance {
-	// Compositions always expect an array (accept typed slices via reflection)
 	arr, ok := toSliceOfAny(rawValue)
 	if !ok {
 		collector.Collect(shapeMismatch(rel, fmt.Sprintf("composition %q: expected array, got %s", rel.Name(), kindOf(rawValue)),
@@ -88,7 +79,6 @@ func (v *Validator) validateComposition(
 		return nil
 	}
 
-	// Empty array is valid for optional, error for required
 	if len(arr) == 0 {
 		if !rel.IsOptional() {
 			issue := diag.NewIssue(
@@ -105,10 +95,7 @@ func (v *Validator) validateComposition(
 		return []ValidInstance{}
 	}
 
-	// A composition always arrives as an array, so its multiplicity is not
-	// settled by the shape the way a (one) association's object form is. A
-	// slot given more children than it holds draws the code the .ys reader
-	// raises for the same fact.
+	// A composition always arrives as an array, so its shape does not settle its multiplicity.
 	if !rel.IsMany() && len(arr) > 1 {
 		issue := diag.NewIssue(
 			diag.Error,
@@ -136,9 +123,7 @@ func (v *Validator) validateComposition(
 		return nil
 	}
 
-	// Build raw instances for the children, each remembering its position in
-	// the caller's array so a later diagnostic names that position and not
-	// its position among the survivors of the shape filter.
+	// Each child keeps its position in the caller's array, since the shape filter below drops some.
 	childRaws := make([]RawInstance, 0, len(arr))
 	childBases := make([]path.Path, 0, len(arr))
 	inputIndex := make([]int, 0, len(arr))
@@ -160,11 +145,7 @@ func (v *Validator) validateComposition(
 		inputIndex = append(inputIndex, i)
 	}
 
-	// Recursively validate children against the relation already in hand, so
-	// no name round-trips through public tag resolution.
-	// The relation detail is the innermost one — the relation that reached
-	// the faulty child; an outer level must not stack a second entry under
-	// the same keys.
+	// The relation detail is the innermost one, so an outer level adds no second entry under the same keys.
 	relationDetails := pathRelation(rel.Name(), rel.FieldName())
 	validChildren, childType := v.validateComposedBatch(ctx, rel, childRaws, childBases, childDepth, func(res diag.Result) {
 		collector.MergeFunc(res, func(issue diag.Issue) diag.Issue {
@@ -175,15 +156,13 @@ func (v *Validator) validateComposition(
 		})
 	})
 
-	// Check for duplicate PKs among children - only for types that have PKs.
-	// PK-less composed children use structural position (array index) for identity,
-	// so no duplicate check is needed for them.
+	// A composed child of a type with no primary key is identified by its index.
 	if len(validChildren) > 0 {
 		if childType.HasPrimaryKey() {
-			seenPKs := make(map[string]int) // pk string -> first occurrence's input index
+			seenPKs := make(map[string]int)
 			for i, child := range validChildren {
 				if child.IsZero() {
-					continue // failed validation: nothing to compare
+					continue
 				}
 				pkStr := child.PrimaryKey().String()
 				if firstIdx, exists := seenPKs[pkStr]; exists {
@@ -209,7 +188,6 @@ func (v *Validator) validateComposition(
 	return validChildren
 }
 
-// hasDetailKey reports whether issue already carries a detail under key.
 func hasDetailKey(issue diag.Issue, key string) bool {
 	for _, d := range issue.Details() {
 		if d.Key == key {

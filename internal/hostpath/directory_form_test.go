@@ -13,9 +13,6 @@ import (
 	"testing"
 )
 
-// TestErrNotDirectory_MatchesENOTDIRAndNoMissingPath holds the refusal's two
-// readings on every host: errors.Is finds syscall.ENOTDIR in it, never
-// fs.ErrNotExist, and its text is Unix's ENOTDIR text, wrapped or not.
 func TestErrNotDirectory_MatchesENOTDIRAndNoMissingPath(t *testing.T) {
 	t.Parallel()
 	wrapped := &fs.PathError{Op: "stat", Path: "f/", Err: ErrNotDirectory}
@@ -32,12 +29,8 @@ func TestErrNotDirectory_MatchesENOTDIRAndNoMissingPath(t *testing.T) {
 	}
 }
 
-// TestRefused_JudgesTheElementADirectoryFormNames holds Stat, OpenFile and
-// RefusedWrite to one rule on every host: a path that ends in a separator or a
-// "." element is refused as not a directory when its last element is a file or
-// sits under one, and a write also where it would create a file in an existing
-// directory. A write under a missing directory is refused as missing; a read
-// is refused as not a directory nowhere else.
+// A write is also refused as not a directory where it would create a file in an existing directory, and as
+// missing under a missing one.
 func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -121,8 +114,7 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 			row{underFileLink + sep, notDirectory, notDirectory},
 			row{loop + sep, allowed, failed})
 
-		// Each hop's own directory-form ending is judged away, so a chain
-		// lands where the kernel lands; an empty target is no link.
+		// Each hop's own directory-form ending is judged away, and an empty target is no link.
 		toMissingDirForm, toAbsentDot, empty := filepath.Join(base, "to-missing-dir-form"), filepath.Join(base, "to-absent-dot"), filepath.Join(base, "empty")
 		symlink(t, "to-missing"+sep, toMissingDirForm)
 		symlink(t, "n.ys"+sep+".", toAbsentDot)
@@ -159,7 +151,6 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 					t.Errorf("%s(%q) = %v; want ErrNotDirectory", door.name, tc.path, err)
 				}
 			case door.read:
-				// A read's other answers are the host's: only the refusal is ruled.
 				if errors.Is(err, ErrNotDirectory) {
 					t.Errorf("%s(%q) = %v; want no ErrNotDirectory", door.name, tc.path, err)
 				}
@@ -180,9 +171,6 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 	}
 }
 
-// TestResolve_ADirectoryFormRefusalIsNoMissingPath holds Resolve's refusal of a
-// file named as a directory to ErrNotDirectory, which no caller that asks
-// fs.ErrNotExist reads as a missing file on any host.
 func TestResolve_ADirectoryFormRefusalIsNoMissingPath(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "f.json")
@@ -198,9 +186,6 @@ func TestResolve_ADirectoryFormRefusalIsNoMissingPath(t *testing.T) {
 	}
 }
 
-// TestDirectoryElement_RemovesTheDirectoryFormEndingAlone holds the element a
-// directory-form path is judged at: its trailing separators and "." elements
-// go, and a ".." stays for the kernel to take.
 func TestDirectoryElement_RemovesTheDirectoryFormEndingAlone(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -222,10 +207,9 @@ func TestDirectoryElement_RemovesTheDirectoryFormEndingAlone(t *testing.T) {
 	}
 }
 
-// chainLookups is a filesystem of one existing directory, dir, holding a chain
-// of dangling links l0 to l(n-1), each to the next, the last to end, which is a
-// regular file when file is set and otherwise absent. A stat of a link answers
-// ENOENT, as a kernel's does within its own link bound.
+// chainLookups is one existing directory, dir, holding a chain of n dangling links l0, l1 and so on to end, a
+// regular file when file is set. A stat of a link answers ENOENT, as a kernel's does within its own link
+// bound.
 type chainLookups struct {
 	dir  string
 	n    int
@@ -272,11 +256,7 @@ type symlinkInfo struct{ fs.FileInfo }
 
 func (symlinkInfo) Mode() fs.FileMode { return fs.ModeSymlink }
 
-// TestLinkHops_FollowsTheBoundAndRefusesTheNext holds both judgements that
-// follow dangling links by hand to one bound: a chain of maxLinkHops links is
-// judged where it lands, and one link more is refused. No tree on disk can
-// show it, since the kernel answers ELOOP to a stat of a chain past its own
-// bound of 32 or 40.
+// No tree on disk can show the bound, since the kernel answers ELOOP past its own of 32 or 40.
 func TestLinkHops_FollowsTheBoundAndRefusesTheNext(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "c")
@@ -299,8 +279,6 @@ func TestLinkHops_FollowsTheBoundAndRefusesTheNext(t *testing.T) {
 	}
 }
 
-// TestRefusedWrite_NamesNoPath holds a refusal for a stat that fails to the
-// host's bare cause, which the caller names the path with once.
 func TestRefusedWrite_NamesNoPath(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -316,8 +294,6 @@ func TestRefusedWrite_NamesNoPath(t *testing.T) {
 	}
 }
 
-// TestOpenFile_NamesThePathOnce holds an open's refusal to one path error that
-// names the path once.
 func TestOpenFile_NamesThePathOnce(t *testing.T) {
 	t.Parallel()
 	p := filepath.Join(t.TempDir(), "missing.yammm")
@@ -327,8 +303,7 @@ func TestOpenFile_NamesThePathOnce(t *testing.T) {
 	}
 }
 
-// TestHop_AnEmptyTargetReachesNothing holds a link whose target is empty to
-// ENOENT, as darwin's kernel answers it, never an index past its end.
+// darwin's kernel answers an empty target with ENOENT.
 func TestHop_AnEmptyTargetReachesNothing(t *testing.T) {
 	t.Parallel()
 	link := filepath.Join(t.TempDir(), "empty")
@@ -340,9 +315,8 @@ func TestHop_AnEmptyTargetReachesNothing(t *testing.T) {
 	}
 }
 
-// TestStat_UnderADanglingLinkWithALongTargetIsMissing holds a path under a
-// dangling link to the kernel's answer, missing, when the climb's hand-built
-// path through the link's target passes PATH_MAX and fails on its length.
+// The climb's hand-built path through the link's target passes PATH_MAX and fails on its length, where the
+// kernel answers missing.
 func TestStat_UnderADanglingLinkWithALongTargetIsMissing(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -362,10 +336,7 @@ func TestStat_UnderADanglingLinkWithALongTargetIsMissing(t *testing.T) {
 	}
 }
 
-// TestOpenFile_RefusesALinkInDirectoryFormToAFile holds OpenFile to
-// ErrNotDirectory for a link in directory form whose target is a regular file
-// or a device: macOS 26 opens a device through "x/", so the refusal cannot be
-// left to a Unix kernel.
+// macOS 26 opens a device through "x/", so the refusal cannot be left to a Unix kernel.
 func TestOpenFile_RefusesALinkInDirectoryFormToAFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -394,10 +365,8 @@ func TestOpenFile_RefusesALinkInDirectoryFormToAFile(t *testing.T) {
 	}
 }
 
-// TestRefusedWrite_ACycleIsRefusedWithELOOP holds RefusedWrite to ELOOP for a
-// path in directory form at a cycle of links, one level under it, or through a
-// link into it, as the kernel refuses each: Windows answers the last two as
-// missing and the first with its own error, ERROR_CANT_RESOLVE_FILENAME.
+// Windows answers the cycle with ERROR_CANT_RESOLVE_FILENAME, and a path under it or a link into it as
+// missing.
 func TestRefusedWrite_ACycleIsRefusedWithELOOP(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

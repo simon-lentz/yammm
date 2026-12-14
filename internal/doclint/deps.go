@@ -16,34 +16,14 @@ import (
 )
 
 const (
-	// depArrow introduces the import list in a package doc's Dependencies
-	// block. It is the ONE spelling the gate reads; an ASCII variant is a row
-	// the gate does not see, under a heading that says it does.
-	depArrow = "──imports──▶"
-	// depHeading is the section a dependency claim lives under. A file carrying
-	// it owes at least one depArrow row.
+	// depArrow opens the import list of a dependency row, in the one spelling the gate reads.
+	depArrow   = "──imports──▶"
 	depHeading = "# Dependencies"
 )
 
-// AssertDependencyLines reports every dependency ROW in the module that
-// disagrees with the imports of the package its subject names, and returns how
-// many rows it read and how many package docs carry a "# Dependencies" heading
-// or a row. It reads the package doc of every non-test file the go command
-// reads under some build: whatever its build constraints save "ignore", and
-// never one whose name starts with "_" or ".".
-//
-// A row's subject names a package, which need not be the one whose doc
-// carries it: a doc.go can tabulate a whole family, one row per sibling, and
-// each row is read against that sibling's own imports. A directory whose
-// only Go file is doc.go imports nothing itself, which says nothing about the
-// rows it publishes, so there is no doc-only skip.
-//
-// A heading with no row this gate can read is an ERROR: it is prose where the
-// module states a machine-checked claim everywhere else, and the gate that
-// cannot read it reports nothing about it. The one spelling is [depArrow].
-//
-// Both counts are returned rather than asserted internally so the caller keeps
-// its own floor visible, and so it can require that every heading was read.
+// AssertDependencyLines reports every dependency row in the module that disagrees with the imports of the
+// package its subject names, and each "# Dependencies" heading with no row. It returns how many rows it read,
+// and how many package docs carry a heading or a row, so a caller can require that every heading was read.
 func AssertDependencyLines(t TB, root string) (checked, headings int) {
 	t.Helper()
 	m, err := Load(root)
@@ -60,8 +40,6 @@ func AssertDependencyLines(t TB, root string) (checked, headings int) {
 	return checked, headings
 }
 
-// checkClaim reports each row of claim that disagrees with its subject's
-// imports and returns how many rows it read.
 func (m *Module) checkClaim(t TB, root string, p *Package, claim depClaim) (checked int) {
 	t.Helper()
 	file, rows := claim.file, claim.rows
@@ -91,8 +69,7 @@ func (m *Module) checkClaim(t TB, root string, p *Package, claim depClaim) (chec
 	return checked
 }
 
-// packageForSubject resolves a row's subject to a package: the module-relative
-// directory it spells, or the doc's own directory for a row that names it.
+// packageForSubject returns the package at the module-relative directory subject spells.
 func (m *Module) packageForSubject(subject, own string) (*Package, bool) {
 	if subject == own {
 		for _, p := range m.Packages {
@@ -109,12 +86,8 @@ func (m *Module) packageForSubject(subject, own string) (*Package, bool) {
 	return nil, false
 }
 
-// nonStdImports returns the non-test imports outside the standard library of
-// the Go files in dir, whatever their build constraints save the bare
-// "ignore", since a row states what a directory imports on every host. It
-// reads only the files tracked holds, keyed by rel, dir's path from the root,
-// as [Load] does. An in-module path is spelled relative to the module, any
-// other in full.
+// nonStdImports returns the imports outside the standard library of dir's tracked non-test files, whatever
+// their build constraints save "ignore". An in-module path is relative to the module.
 func nonStdImports(dir, rel, modulePath string, tracked map[string]bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -142,8 +115,7 @@ func nonStdImports(dir, rel, modulePath string, tracked map[string]bool) ([]stri
 			if err != nil {
 				return nil, fmt.Errorf("reading imports of %s: %s: %w", dir, name, err)
 			}
-			// The module prefix is tested before the dot rule, so a module path
-			// with no dot is not classified as standard library.
+			// A module path with no dot in it would read as standard library below.
 			rel, inModule := strings.CutPrefix(ip, modulePath+"/")
 			if !inModule {
 				// A standard-library path has no dot in its first element.
@@ -159,20 +131,16 @@ func nonStdImports(dir, rel, modulePath string, tracked map[string]bool) ([]stri
 	return slices.Compact(out), nil
 }
 
-// isSourceFile reports whether name is a Go file go/build would read for a
-// package's imports: not a test, and not a name it hides by its prefix.
 func isSourceFile(name string) bool {
 	return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !hiddenByPrefix(name)
 }
 
-// hiddenByPrefix reports whether the go command ignores a file named name
-// under every build: one that starts with "_" or ".".
+// hiddenByPrefix reports whether the go command ignores a file of that name under every build.
 func hiddenByPrefix(name string) bool {
 	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
 }
 
-// isIgnored reports whether f carries the bare build constraint "ignore", the
-// convention for a generator no host builds into its package.
+// isIgnored reports whether f carries the bare build constraint "ignore".
 func isIgnored(f *ast.File) bool {
 	for _, group := range f.Comments {
 		if group.Pos() > f.Package {
@@ -188,30 +156,22 @@ func isIgnored(f *ast.File) bool {
 	return false
 }
 
-// depRow is one arrow line: the package its subject names, and the import paths
-// the line claims for it.
 type depRow struct {
 	subject string
 	paths   []string
 }
 
-// depClaim is the rows one file's package doc publishes.
 type depClaim struct {
 	file string
 	rows []depRow
 }
 
-// dependencyClaims returns the rows of each package doc in the directory that
-// carries a row or a # Dependencies heading. A test file's doc is not read: a
-// row describes a directory's non-test imports.
+// dependencyClaims returns the rows of each non-test package doc that carries a row or a # Dependencies
+// heading.
 func (p *Package) dependencyClaims() []depClaim {
 	var claims []depClaim
 	for _, d := range p.docs {
 		rows := dependencyRowsIn(d.text)
-		// Rows are the claim, and a heading is how a file announces it carries
-		// them. Either alone is enough to read the file: a family table under
-		// another heading owes its rows just the same, and a heading with no
-		// row is an error of its own.
 		if len(rows) == 0 && !strings.Contains(d.text, depHeading) {
 			continue
 		}
@@ -220,8 +180,7 @@ func (p *Package) dependencyClaims() []depClaim {
 	return claims
 }
 
-// dependencyRowsIn returns one row per arrow line in a doc comment, in the
-// order written, merging the paths of two rows naming one subject.
+// dependencyRowsIn returns the rows of a doc in the order written, merging two rows of one subject.
 func dependencyRowsIn(doc string) []depRow {
 	var rows []depRow
 	index := make(map[string]int)
@@ -246,9 +205,8 @@ func dependencyRowsIn(doc string) []depRow {
 	return rows
 }
 
-// depLogicalLines joins a dependency list wrapped across several comment lines
-// into one line, so each arrow is read with its whole list. A wrapped line ends
-// with a comma and its continuation is indented.
+// depLogicalLines joins a wrapped dependency list into one line. A wrapped line ends with a comma, and its
+// continuation is indented.
 func depLogicalLines(doc string) []string {
 	var out []string
 	for line := range strings.SplitSeq(doc, "\n") {
@@ -267,10 +225,8 @@ func isIndented(line string) bool {
 	return line != "" && (line[0] == '\t' || line[0] == ' ')
 }
 
-// depFields splits a dependency list into import paths. The separators are the
-// comma of a plain list and the plus of the parenthesised "stdlib + x" form;
-// "stdlib" and "only" are how those forms say "and the standard library", which
-// names no import path.
+// depFields splits a dependency list into import paths. In the form "(stdlib + x)", "stdlib" and "only" name
+// no path.
 func depFields(list string) []string {
 	list = strings.NewReplacer("(", " ", ")", " ").Replace(list)
 	fields := strings.FieldsFunc(list, func(r rune) bool {
@@ -286,7 +242,6 @@ func depFields(list string) []string {
 	return out
 }
 
-// notIn returns the elements of from that in does not hold.
 func notIn(from, in []string) []string {
 	var out []string
 	for _, v := range from {

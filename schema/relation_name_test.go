@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A relation name is UPPER_SNAKE and its field name is that name in lower
-// case, so the two spellings differ only by case — including a name that
-// carries digits, which is where a word-splitting derivation would diverge.
+// A name that carries digits is where a word-splitting derivation would diverge.
 func TestRelation_FieldNameIsTheLowerCaseName(t *testing.T) {
 	t.Parallel()
 

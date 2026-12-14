@@ -43,9 +43,6 @@ func TestValue_Wrap_Scalars(t *testing.T) {
 	}
 }
 
-// Each As method reads its one stored form and nothing else: an Integer is
-// stored as an int64 and a Float as a float64, so AsInt and AsFloat neither
-// widen another integer type nor convert between the two.
 func TestValue_AsReadsItsOneFormExactly(t *testing.T) {
 	type reads struct{ boolean, integer, float, str, slice bool }
 	tests := []struct {
@@ -93,10 +90,8 @@ func TestValue_AsReadsItsOneFormExactly(t *testing.T) {
 	}
 }
 
-// label is a named string type, which AsString does not read.
 type label string
 
-// A miss returns the zero value with false.
 func TestValue_AsMissReturnsZero(t *testing.T) {
 	v := Wrap(map[string]any{"a": 1})
 	if b, ok := v.AsBool(); b || ok {
@@ -116,8 +111,6 @@ func TestValue_AsMissReturnsZero(t *testing.T) {
 	}
 }
 
-// String formats what Clone returns, as fmt.Sprint does, so Value is a
-// fmt.Stringer whose output shows a container as Go data.
 func TestValue_String(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -161,7 +154,6 @@ func TestValue_Wrap_Map(t *testing.T) {
 	wantInt(t, age, 30)
 }
 
-// A map with any string key kind is a Properties: a named string key type too.
 func TestValue_Wrap_NamedStringKeyIsProperties(t *testing.T) {
 	v := Wrap(map[label]int{"a": 1})
 	m, ok := v.Any().(Properties)
@@ -215,7 +207,6 @@ func TestValue_NestedStructures(t *testing.T) {
 	wantString(t, s.At(0), "deep")
 }
 
-// A map with a non-string key is deep-copied as its own type.
 func TestWrap_NonStringKeyedMapIsDeepCopied(t *testing.T) {
 	inner := []any{"x"}
 	in := map[int]any{1: "one", 2: inner, 3: map[string]any{"k": "v"}}
@@ -236,8 +227,7 @@ func TestWrap_NonStringKeyedMapIsDeepCopied(t *testing.T) {
 	}
 }
 
-// A deep copy keeps the element types it was given: a nil map or slice element
-// stays that typed nil, and a nil interface element stays nil.
+// A nil map or slice element stays that typed nil, and a nil interface element stays nil.
 func TestWrap_NonStringKeyedMapKeepsNilElements(t *testing.T) {
 	m, ok := Wrap(map[int]any{
 		1: map[string]any(nil),
@@ -291,9 +281,6 @@ func TestWrap_NilInSlice(t *testing.T) {
 	wantInt(t, s.At(3), 42)
 }
 
-// A nil map or slice is wrapped as a nil container, so it stays apart both from
-// literal nil, which is no container, and from an empty one. A nil pointer, a
-// nil channel and a nil function are stored as given.
 func TestWrap_NilForms(t *testing.T) {
 	var nilPtr *int
 	var nilChan chan int
@@ -337,8 +324,6 @@ func TestWrap_NilForms(t *testing.T) {
 	}
 }
 
-// Wrap copies every map and slice it reaches, at every depth, so the caller
-// can change its value afterwards.
 func TestWrap_CopiesNestedContainers(t *testing.T) {
 	level5 := map[string]any{"deepValue": "leaf"}
 	level4 := map[string]any{"level5": level5}
@@ -362,8 +347,6 @@ func TestWrap_CopiesNestedContainers(t *testing.T) {
 	}
 }
 
-// A struct, a pointer or an array is stored as given, so what it refers to
-// stays shared with the caller.
 func TestWrap_StoresAPointerAsGiven(t *testing.T) {
 	type holder struct{ M map[string]any }
 	h := &holder{M: map[string]any{"k": "v"}}
@@ -485,7 +468,6 @@ func TestConcurrent_Key_Read(t *testing.T) {
 	})
 }
 
-// Every goroutine's iteration sees the whole, sorted name list.
 func TestConcurrent_IteratorConsistency(t *testing.T) {
 	p := WrapProperties(map[string]any{"c": 3, "a": 1, "b": 2})
 
@@ -502,8 +484,6 @@ func TestConcurrent_IteratorConsistency(t *testing.T) {
 	}
 }
 
-// A range over any of the iterators allocates nothing once a Properties has
-// computed its sorted names.
 func TestIterators_RangeAllocatesNothing(t *testing.T) {
 	p := WrapProperties(map[string]any{"b": int64(2), "a": int64(1)})
 	s := WrapSlice([]any{"x", "y"})

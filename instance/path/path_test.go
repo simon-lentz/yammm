@@ -11,9 +11,7 @@ func TestRoot(t *testing.T) {
 	}
 }
 
-// TestPath_KeepsItsTextAsWritten holds the verbatim rule: a path's String is
-// its text, including text the methods would spell another way and the empty
-// text, and a method appends to that text as it is.
+// The text may be one the methods would spell another way, or empty.
 func TestPath_KeepsItsTextAsWritten(t *testing.T) {
 	for _, text := range []string{"", "$", "$.a", `$["a"]`, "$[ 0 ]", "not a path", "$\xff"} {
 		if got, want := Path(text).String(), text; got != want {
@@ -157,7 +155,7 @@ func TestPath_Key(t *testing.T) {
 // refusesNegativeIndex names the refusal in Path.Index's panic message.
 const refusesNegativeIndex = "Index: negative index"
 
-// wantPanic runs call and asserts it panicked with a string message naming what.
+// wantPanic asserts that call panics with a string message naming what.
 func wantPanic(t *testing.T, what string, call func()) {
 	t.Helper()
 	defer func() {
@@ -178,8 +176,6 @@ func wantPanic(t *testing.T, what string, call func()) {
 	call()
 }
 
-// TestPath_IndexRefusesANegativeIndex holds Index to the grammar its own
-// output must satisfy, which spells no negative index.
 func TestPath_IndexRefusesANegativeIndex(t *testing.T) {
 	wantPanic(t, refusesNegativeIndex, func() { _ = Root.Index(-1) })
 }
@@ -224,7 +220,6 @@ func TestPath_Chaining(t *testing.T) {
 }
 
 func TestPath_Immutability(t *testing.T) {
-	// Verify that each method returns a new path without modifying the original
 	root := Root
 	child1 := root.Key("a")
 	child2 := root.Key("b")
@@ -239,7 +234,6 @@ func TestPath_Immutability(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 
-	// Further verify with Index
 	grandchild := child1.Index(0)
 	if got, want := child1.String(), "$.a"; got != want {
 		t.Errorf("got %v, want %v", got, want)
@@ -251,7 +245,6 @@ func TestPath_Immutability(t *testing.T) {
 
 func TestPath_EdgeCases(t *testing.T) {
 	t.Run("control characters", func(t *testing.T) {
-		// Test control character escaping
 		b := Root.Key("\x00\x01\x1f")
 		s := b.String()
 		if !strings.Contains(s, `\u0000`) {

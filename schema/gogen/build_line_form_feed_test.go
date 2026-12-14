@@ -13,13 +13,8 @@ import (
 	"testing"
 )
 
-// TestMarshal_ABuildLineHoldingAFormFeedIsGofmtFormatted pins the generated
-// comment for a doc line that Go would read as a build line and that holds a
-// form feed. go/printer counts a form feed in a comment as a line end, so a
-// "/* */" comment holding one draws the next comment, or the field it
-// documents, onto its own line; the form feed is written as a space there.
-// gofmt, go/build, go/parser and go vet judge each file, and a form feed in a
-// line that is no build line stays as written.
+// go/printer counts a form feed in a comment as a line end, so a block comment holding one draws the next
+// comment or the documented field onto its own line.
 func TestMarshal_ABuildLineHoldingAFormFeedIsGofmtFormatted(t *testing.T) {
 	const body = "\tid String primary\n\tname String\n"
 	typeDoc := func(content string) string {
@@ -30,8 +25,7 @@ func TestMarshal_ABuildLineHoldingAFormFeedIsGofmtFormatted(t *testing.T) {
 	}
 	cases := map[string]struct {
 		src, holder string
-		// written is a run of the generated file, from the comment group into
-		// the declaration it documents, as written, and text the doc go/ast
+		// written is the generated text from the comment group into the declaration. text is the doc go/ast
 		// reads from it, each line without its indentation.
 		written, text string
 	}{
@@ -121,7 +115,6 @@ func TestMarshal_ABuildLineHoldingAFormFeedIsGofmtFormatted(t *testing.T) {
 	}
 }
 
-// assertGofmtLeaves fails unless gofmt writes src back byte for byte.
 func assertGofmtLeaves(t *testing.T, src string) {
 	t.Helper()
 	formatted, err := format.Source([]byte(src))

@@ -6,7 +6,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The zero Config is the default mapping.
 func TestConfig_TheZeroValueIsTheDefaultMapping(t *testing.T) {
 	t.Parallel()
 

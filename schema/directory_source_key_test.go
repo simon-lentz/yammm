@@ -9,11 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoadSources_AKeyThatNamesADirectoryIsRefused holds an in-memory source
-// key that ends in a separator or a "." or ".." element to one refusal, relative or
-// absolute, under a module root on disk or a synthetic root: a key names a
-// file, so the key is refused whatever the disk holds at its element, where
-// the same key without the ending loads.
+// A key names a file, so one that names a directory is refused whatever the disk holds at its element.
 func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 	t.Parallel()
 

@@ -8,14 +8,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// docPositions names every place a schema holds a doc comment that Marshal
-// writes: three blocks at column 0, two blocks under a bullet, and three
-// description cells.
+// docPositions names every place a schema holds a doc comment that Marshal writes.
 var docPositions = []string{"schema", "type", "relation", "invariant", "property", "edge", "datatype", "imported"}
 
-// schemaWithDocs returns the sources of a schema that holds docs[position] as
-// the doc comment at each position named in docs, with a type, a table and a
-// heading after every one of them.
+// schemaWithDocs returns the sources of a schema that holds docs[position] as the doc comment at each
+// position, with a type, a table and a heading after every one of them.
 func schemaWithDocs(docs map[string]string) map[string][]byte {
 	d := func(position string) string {
 		doc, ok := docs[position]
@@ -36,9 +33,8 @@ func schemaWithDocs(docs map[string]string) map[string][]byte {
 	return map[string][]byte{"entry.yammm": []byte(entry), "far.yammm": []byte(far)}
 }
 
-// refusedDocs are doc comments that made Marshal refuse a schema that loads,
-// at one position or more, and their controls. No doc comment is written with
-// the two characters that end a block comment.
+// refusedDocs are doc comments whose constructs could decide Marshal's verdict at one position or more, and
+// their controls.
 var refusedDocs = []struct{ name, doc string }{
 	// A table under a bullet after a list item with no content.
 	{"an empty bullet item", "-"},
@@ -153,9 +149,6 @@ var refusedDocs = []struct{ name, doc string }{
 	{"a table element left open", "<table><tr><td>"},
 }
 
-// TestMarshal_NoDocCommentIsRefused pins that a doc comment's text never
-// decides Marshal's verdict: each of these comments, at every position a
-// schema holds one, yields a document, and so do two of them at once.
 func TestMarshal_NoDocCommentIsRefused(t *testing.T) {
 	t.Parallel()
 

@@ -95,9 +95,6 @@ func TestCodeCell(t *testing.T) {
 	}
 }
 
-// TestEscapeInline pins every character escapeInline escapes, and the
-// underscore rule: an underscore between two letters or digits opens no
-// emphasis and is left alone; any other underscore is escaped.
 func TestEscapeInline(t *testing.T) {
 	t.Parallel()
 
@@ -132,9 +129,6 @@ func TestEscapeInline(t *testing.T) {
 	}
 }
 
-// TestAnchorAllocator pins GitHub's allocation: a repeated slug takes the next
-// free suffix, skipping a suffixed form an earlier heading holds as its own
-// slug.
 func TestAnchorAllocator(t *testing.T) {
 	t.Parallel()
 
@@ -152,8 +146,6 @@ func TestAnchorAllocator(t *testing.T) {
 	}
 }
 
-// TestUniqueMermaidID pins that a taken id takes the first free _N suffix of
-// its own base.
 func TestUniqueMermaidID(t *testing.T) {
 	t.Parallel()
 
@@ -247,10 +239,6 @@ func TestWriteFence(t *testing.T) {
 	}
 }
 
-// TestMermaidChars pins the characters an edge label or a member line writes
-// as entity codes: the quote, the colon and semicolon that end an edge label,
-// the percent sign that opens a comment or directive, the number sign that
-// opens an entity, and the characters a rendered label reads as HTML.
 func TestMermaidChars(t *testing.T) {
 	t.Parallel()
 
@@ -268,9 +256,6 @@ func TestMermaidChars(t *testing.T) {
 	}
 }
 
-// TestMermaidLabel pins the class label's allowlist: ASCII letters and
-// digits, a dot and an underscore between two ASCII letters or digits stay,
-// and every other character is its decimal entity code.
 func TestMermaidLabel(t *testing.T) {
 	t.Parallel()
 
@@ -291,8 +276,6 @@ func TestMermaidLabel(t *testing.T) {
 	}
 }
 
-// TestCommonPrefix pins the shared leading bytes of two indents, empty when
-// they differ from the first byte.
 func TestCommonPrefix(t *testing.T) {
 	t.Parallel()
 

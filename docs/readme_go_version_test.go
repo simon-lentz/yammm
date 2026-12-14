@@ -13,11 +13,8 @@ var (
 	readmeBadge       = regexp.MustCompile(`img\.shields\.io/badge/go-([0-9.]+)\+-`)
 )
 
-// TestReadme_StatesGoModsGoDirective holds the README's Go requirement, its
-// sentence and its badge, to go.mod's go directive. The directive is the
-// module's minimum and the toolchain the gate and CI run, so a README that
-// names another version states the wrong minimum. Each form must occur exactly
-// once, so a rewritten sentence fails here rather than passing unread.
+// TestReadme_StatesGoModsGoDirective holds the README's sentence and badge to go.mod's go directive. Each
+// form must occur exactly once, so a rewritten sentence fails here and does not pass unread.
 func TestReadme_StatesGoModsGoDirective(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile("../go.mod")

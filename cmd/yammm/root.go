@@ -48,16 +48,9 @@ yammm --version prints the version; the flag is the program's alone.`,
 	return cmd
 }
 
-// initHelpAndCompletion adds cobra's help and completion commands to root and
-// makes each refuse what it cannot answer: cobra's help exits 0 for a topic no
-// command answers, printing the usage or the nearest command's help, and its
-// completion parent prints help and exits 0. A shell command that cannot
-// write its script is a runtime failure. [executeC] calls it once the caller has set root's streams, since each shell command
-// binds its output when it is created.
-//
-// It also refuses an unknown subcommand on the help and flag-error paths, through
-// [unknownSubcommand], and returns the help path's refusal, which cobra's Execute
-// cannot return: it calls the help function and returns nil.
+// initHelpAndCompletion adds cobra's help and completion commands to root and makes each refuse what it
+// cannot answer, where cobra exits 0. It returns the help path's refusal, and root's streams must be set
+// first, since a shell command binds its output when it is created.
 func initHelpAndCompletion(root *cobra.Command) (helpRefusal func() error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
@@ -74,8 +67,7 @@ func initHelpAndCompletion(root *cobra.Command) (helpRefusal func() error) {
 			}
 		case "completion":
 			c.RunE = requireSubcommand
-			// A shell's script fails only as its write fails, which is no
-			// usage error.
+			// A shell's script fails only as its write fails, which is no usage error.
 			for _, shell := range c.Commands() {
 				write := shell.RunE
 				shell.RunE = func(c *cobra.Command, args []string) error { return cli.Runtime(write(c, args)) }
@@ -105,9 +97,8 @@ func initHelpAndCompletion(root *cobra.Command) (helpRefusal func() error) {
 	return func() error { return refused }
 }
 
-// initHelpFlags adds the help flag to c and every command under it. cobra adds
-// it only to the command it runs, after it has found that command, so without
-// it "yammm neo4j --help diff" reads "diff" as an unknown --help's value.
+// initHelpFlags adds the help flag to c and every command under it. cobra adds it only to the command it
+// runs, so "yammm neo4j --help diff" would read "diff" as the value of an unknown --help.
 func initHelpFlags(c *cobra.Command) {
 	c.InitDefaultHelpFlag()
 	for _, sub := range c.Commands() {
@@ -115,10 +106,8 @@ func initHelpFlags(c *cobra.Command) {
 	}
 }
 
-// unknownSubcommand refuses the first word c's flags left when c holds
-// subcommands, in cobra.NoArgs's words. cobra parses flags and answers --help
-// before it judges a command's words, so without it "yammm neo4j bogus --help"
-// prints neo4j's help at exit 0 and "yammm neo4j bogus --schema x" names the flag.
+// unknownSubcommand refuses the first word c's flags left when c holds subcommands. cobra answers --help
+// before it judges a command's words, so "yammm neo4j bogus --help" would print help at exit 0.
 func unknownSubcommand(c *cobra.Command) error {
 	if !c.HasSubCommands() {
 		return nil
@@ -126,16 +115,9 @@ func unknownSubcommand(c *cobra.Command) error {
 	return cobra.NoArgs(c, c.Flags().Args())
 }
 
-// withDiagnostics adapts a command that diagnoses to cobra's RunE. It closes
-// the sink with the command's error after the command returns, so no return
-// path leaves a diagnostic unwritten, and under --json the failure is inside
-// the one document.
-//
-// Every error it returns carries an exit code: one the command did not classify
-// is a runtime failure here ([cli.Runtime]), so [run] can tell a command's
-// failure from one cobra raised before any command ran. A command that panics
-// is a defect, reported as an E_INTERNAL issue at exit 3 ([cli.DiagnosticSink.ClosePanic]),
-// so under --json the panic is inside the document.
+// withDiagnostics adapts a command that diagnoses to cobra's RunE and closes the sink with the command's
+// error, so no return path leaves a diagnostic unwritten. A failure the command did not classify exits 3, and
+// a panic is an E_INTERNAL issue.
 func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) (err error) {
 		format := cli.FormatText
@@ -143,8 +125,7 @@ func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) err
 			format = cli.FormatJSON
 		}
 		noColor, _ := cmd.Flags().GetBool("no-color")
-		// The terminal test reads the process stream while the writer is
-		// cobra's, as it was when every render built its own renderer.
+		// cobra's writer can be a buffer, so the terminal test reads the process stream.
 		sink := cli.NewDiagnosticSink(cmd.ErrOrStderr(), format, noColor, cli.IsTTY(os.Stderr.Fd()))
 		defer func() {
 			if r := recover(); r != nil {
@@ -155,11 +136,8 @@ func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) err
 	}
 }
 
-// requireSubcommand is the RunE of a command that only groups others.
-//
-// A grouping command with no RunE is run by cobra as a success: it prints help
-// and exits 0, so `yammm snapshot` in a script reports that the snapshot was
-// taken. --help is handled before RunE and still prints help.
+// requireSubcommand is the RunE of a command that only groups others. Without a RunE, cobra prints help and
+// exits 0.
 func requireSubcommand(cmd *cobra.Command, _ []string) error {
 	return cli.Usagef("%q requires a subcommand; run %q to list them", cmd.CommandPath(), cmd.CommandPath()+" --help")
 }

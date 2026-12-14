@@ -16,9 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// dropReasonSchema declares a required association, so a graph can hold an
-// unresolved record whose reason is "absent" — the shape whose stated target
-// key and edge properties the wire cannot carry.
+// dropReasonSchema declares a required association, so a graph can hold an "absent" record.
 func dropReasonSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "drop_reason"
@@ -41,9 +39,6 @@ type Source {
 	return s
 }
 
-// TestMarshal_ADuplicateDrawsNoDropWarning pins that the wire carries a
-// duplicate's record whole: its issue is in the result of the Add that drew it,
-// so marshalling loses nothing a warning would name.
 func TestMarshal_ADuplicateDrawsNoDropWarning(t *testing.T) {
 	t.Parallel()
 	s := dropReasonSchema(t)
@@ -76,9 +71,6 @@ func TestMarshal_ADuplicateDrawsNoDropWarning(t *testing.T) {
 	}
 }
 
-// TestLoad_ProvenanceSurvivesOnlyWhenTheDocumentHadOne pins what graph's
-// compareProvenance rests on: a loaded instance has a provenance only when the
-// document's instance had one, and the span of that provenance is zero.
 func TestLoad_ProvenanceSurvivesOnlyWhenTheDocumentHadOne(t *testing.T) {
 	t.Parallel()
 	s := dropReasonSchema(t)
@@ -112,7 +104,6 @@ func TestLoad_ProvenanceSurvivesOnlyWhenTheDocumentHadOne(t *testing.T) {
 		return slices.Collect(loaded.InstancesOf(targetType.ID()))[0]
 	}
 
-	// With a provenance in the document: one comes back, and its span is zero.
 	written := instance.NewProvenance("a.json", path.Root, location.Span{Start: location.Position{Line: 7, Column: 3}})
 	got := roundTrip(build(written)).Provenance()
 	if got.IsZero() {
@@ -125,7 +116,6 @@ func TestLoad_ProvenanceSurvivesOnlyWhenTheDocumentHadOne(t *testing.T) {
 		t.Errorf("span = %d:%d, want the zero span the decoder builds", span.Start.Line, span.Start.Column)
 	}
 
-	// With none: none comes back, which the unconditional claim denied.
 	if p := roundTrip(build(instance.Provenance{})).Provenance(); !p.IsZero() {
 		t.Errorf("a document whose instance carried no provenance loaded with %v", p)
 	}

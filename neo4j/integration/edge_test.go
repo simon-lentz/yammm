@@ -10,8 +10,7 @@ import (
 	n4j "github.com/simon-lentz/yammm/neo4j"
 )
 
-// mergeRows runs a relationship-merge template over $rows and returns the
-// matched_rows the template's always-on RETURN produces.
+// mergeRows runs a relationship-merge template over $rows and returns its matched_rows.
 func mergeRows(t *testing.T, ctx context.Context, stmt string, rows []map[string]any) int64 {
 	t.Helper()
 	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt,
@@ -39,20 +38,14 @@ func countRels(t *testing.T, ctx context.Context, relType string) int64 {
 	return n
 }
 
-// seedEndpoints creates one node per label with the given key value.
 func seedEndpoints(t *testing.T, ctx context.Context, fromLabel, toLabel string) {
 	t.Helper()
 	run(t, ctx, "CREATE (:"+fromLabel+" {order_id: 'o1'})")
 	run(t, ctx, "CREATE (:"+toLabel+" {sku: 's1'})")
 }
 
-// The batch relationship template MATCHes its endpoints through the row's
-// from_/to_ entries, so the template and the row assembler have to agree on
-// those prefixes. They are exported as [n4j.RelFromRowPrefix] and
-// [n4j.RelToRowPrefix] because a disagreement is silent: the MATCH binds
-// nothing, the MERGE never runs, and the driver reports no error. Only a real
-// server distinguishes "merged" from "matched nothing" — a string comparison
-// against the template cannot.
+// Only a server distinguishes "merged" from "matched nothing": a wrong prefix binds nothing and draws no
+// error.
 func TestBatchRelationshipMerge_RowPrefixesMatchTemplate(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -95,7 +88,7 @@ func TestBatchRelationshipMerge_RowPrefixesMatchTemplate(t *testing.T) {
 		t.Errorf("r.quantity = %v (%T), want int64 3 — rel_props did not reach the relationship", rec["q"], rec["q"])
 	}
 
-	// MERGE, not CREATE: a second ingestion of the same edge updates in place.
+	// MERGE, not CREATE: a second write of the same edge updates in place.
 	if got := mergeRows(t, ctx, stmt, []map[string]any{row}); got != 1 {
 		t.Errorf("second merge matched_rows = %d, want 1", got)
 	}
@@ -104,11 +97,7 @@ func TestBatchRelationshipMerge_RowPrefixesMatchTemplate(t *testing.T) {
 	}
 }
 
-// A row whose endpoint keys do not carry the template's prefixes merges nothing
-// and reports no error. This is the silent failure the exported prefix
-// constants exist to prevent, and matched_rows = 0 is the only signal a
-// consumer's safety net can read. Pinned against a real server so the signal
-// itself is known to work.
+// matched_rows = 0 is the only signal a consumer can read.
 func TestBatchRelationshipMerge_WrongPrefixIsSilentAndReportsZero(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -134,8 +123,6 @@ func TestBatchRelationshipMerge_WrongPrefixIsSilentAndReportsZero(t *testing.T) 
 		false,
 	)
 
-	// The values are right and the prefixes are wrong, which is exactly what a
-	// consumer spelling the prefixes as literals gets when they drift.
 	wrong := map[string]any{
 		"src_order_id": "o1",
 		"dst_sku":      "s1",

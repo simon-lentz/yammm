@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A source that writes a format after Timestamp does not load: the bracket
-// draws E_SYNTAX at each position a Timestamp is written. It is the one
-// diagnostic here, where no later check reads what the parser drops with the
-// bracket.
+// The E_SYNTAX is the one diagnostic, since no later check reads what the parser drops with the bracket.
 func TestLoad_TimestampTakesNoFormat(t *testing.T) {
 	t.Parallel()
 	for name, src := range map[string]string{
@@ -42,8 +39,6 @@ func TestLoad_TimestampTakesNoFormat(t *testing.T) {
 	}
 }
 
-// A Timestamp is one constraint: the loader's, the constructor's and the zero
-// value are equal, print alike, and CheckConstraint accepts each.
 func TestTimestampConstraint_IsOneValue(t *testing.T) {
 	t.Parallel()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -75,8 +70,7 @@ func TestTimestampConstraint_IsOneValue(t *testing.T) {
 	}
 }
 
-// A schema that holds a Timestamp keeps the structural hash it had while a
-// Timestamp could hold a format and it declared none.
+// A Timestamp takes no format, and a .ys file stored when it could hold one must not go stale.
 func TestStructuralHash_ATimestampKeepsItsHash(t *testing.T) {
 	t.Parallel()
 	const src = "schema \"s\"\n\ntype At = Timestamp\n\ntype T {\n\tid String primary\n\tat Timestamp required\n\twhen At\n\tall List<Timestamp>\n}\n"

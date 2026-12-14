@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// listForm is one declaration whose list phase 3 lays out, as a source around
-// a list holding one item of n bytes: on one line, with or without a trailing
-// comma, or wrapped one item a line.
+// listForm is one declaration whose list phase 3 lays out: each field writes it around a list of one item,
+// with or without a trailing comma where comma says so.
 type listForm struct {
 	name     string
 	single   func(item string, comma bool) string
@@ -48,7 +47,6 @@ var listForms = []listForm{
 	},
 }
 
-// joinedWidth is the width of a one-line form's line.
 func joinedWidth(single string) int { return displayWidth(strings.TrimSuffix(single, "\n")) }
 
 func trailing(comma bool) string {
@@ -58,11 +56,8 @@ func trailing(comma bool) string {
 	return ""
 }
 
-// TestSource_LaysOutAListByItsJoinedWidth pins the one rule phase 3 lays an
-// Enum type or an extends clause out by, for each declaration that holds one:
-// the list is on one line when that line, the values or parents joined without
-// a trailing comma, fits 100 cells, and is wrapped one item a line otherwise.
-// Every form of a list is laid out alike, so the output is a fixed point.
+// A list is on one line when that line, without a trailing comma, fits the width, and one item a line
+// otherwise.
 func TestSource_LaysOutAListByItsJoinedWidth(t *testing.T) {
 	t.Parallel()
 
@@ -93,11 +88,8 @@ func TestSource_LaysOutAListByItsJoinedWidth(t *testing.T) {
 	}
 }
 
-// TestLexicalLines_IndentsAWrappedListAsPhaseThreeWritesIt pins that phases 1
-// and 3 agree on a wrapped list's lines: each declaration's list written one
-// item a line passes phase 1 unchanged, and phase 3 then changes nothing, so a
-// formatted file takes no second parse. A list of another constraint keeps the
-// line its author gave it.
+// A wrapped list passes phases 1 and 3 unchanged, so a formatted file takes no second parse. A list of
+// another constraint keeps the line its author gave it.
 func TestLexicalLines_IndentsAWrappedListAsPhaseThreeWritesIt(t *testing.T) {
 	t.Parallel()
 
@@ -129,9 +121,6 @@ func TestLexicalLines_IndentsAWrappedListAsPhaseThreeWritesIt(t *testing.T) {
 	}
 }
 
-// TestSource_LaysOutAnEnumOnALaterLineThanItsDeclaration pins that an Enum type
-// whose "Enum" stands on a later line than its declaration's first token, after
-// a line comment, is laid out by its joined width as any other.
 func TestSource_LaysOutAnEnumOnALaterLineThanItsDeclaration(t *testing.T) {
 	t.Parallel()
 
@@ -171,10 +160,8 @@ func TestSource_LaysOutAnEnumOnALaterLineThanItsDeclaration(t *testing.T) {
 	}
 }
 
-// TestSource_WritesAListOnTheLineOfItsKeyword pins that "Enum" and its "[", and
-// a type's head through "extends", stand on one line, so phase 3 lays out the
-// list they open; a comment between them keeps its line, and an Enum's values
-// stand one level deeper after it too.
+// A comment between a keyword and its list keeps its line, and an Enum's values stand one level deeper after
+// it too.
 func TestSource_WritesAListOnTheLineOfItsKeyword(t *testing.T) {
 	t.Parallel()
 

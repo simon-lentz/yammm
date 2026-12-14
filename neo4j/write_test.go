@@ -29,8 +29,6 @@ func TestNodeQueries_DerivedPerType(t *testing.T) {
 		"Plain":  {{"id": "p1", "name": "n"}},
 	})
 
-	// No option: @writeOnce drives the shape per type. Entity → immutable split;
-	// Plain → mutable.
 	queries, err := NodeQueries(context.Background(), a, graphResult)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +64,6 @@ func TestNodeQueries_DerivedPerType(t *testing.T) {
 		t.Errorf("Plain statement = %q; want mutable %q", plainQ.Statement, want)
 	}
 
-	// Entity rows exclude the derived keys from update_props.
 	for _, row := range entityQ.Params["rows"].([]map[string]any) {
 		up, ok := row["update_props"].(map[string]any)
 		if !ok {
@@ -78,7 +75,6 @@ func TestNodeQueries_DerivedPerType(t *testing.T) {
 			}
 		}
 	}
-	// Plain rows carry no update_props (mutable shape).
 	for _, row := range plainQ.Params["rows"].([]map[string]any) {
 		if _, has := row["update_props"]; has {
 			t.Error("Plain row should have no update_props")
@@ -127,7 +123,6 @@ func TestNodeQueries_Chunking(t *testing.T) {
 	a := cypher.Config{}
 	s, v := loadSchemaAndValidator(t, "basic.yammm")
 
-	// Create 5 instances.
 	var instances []map[string]any
 	for i := range 5 {
 		instances = append(instances, map[string]any{
@@ -145,7 +140,6 @@ func TestNodeQueries_Chunking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 5 instances / chunk size 2 = 3 chunks (2+2+1).
 	if len(queries) != 3 {
 		t.Errorf("expected 3 queries for 5 instances with chunk size 2, got %d", len(queries))
 	}
@@ -172,8 +166,7 @@ func TestEdgeQueries_GroupBySignature(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Both edges share the (Book, BY_PUBLISHER, Publisher) signature, so they
-	// group into a single batch query carrying one row per edge.
+	// Both edges share one signature, so they group into one query.
 	if len(queries) != 1 {
 		t.Fatalf("expected 1 batch query for one signature, got %d", len(queries))
 	}
@@ -195,7 +188,6 @@ func TestEdgeQueries_Chunking(t *testing.T) {
 	a := cypher.Config{}
 	s, v := loadSchemaAndValidator(t, "write_basic.yammm")
 
-	// Create enough edges to trigger chunking.
 	var publishers []map[string]any
 	var issues []map[string]any
 	for i := range 5 {
@@ -212,7 +204,6 @@ func TestEdgeQueries_Chunking(t *testing.T) {
 		"Book":      issues,
 	})
 
-	// Precondition guard against fixture drift: one BY_PUBLISHER edge per Book.
 	if totalEdges := len(slices.Collect(graphResult.Edges())); totalEdges != 5 {
 		t.Fatalf("fixture should produce 5 edges, got %d", totalEdges)
 	}
@@ -222,8 +213,6 @@ func TestEdgeQueries_Chunking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 5 edges in one (Book, BY_PUBLISHER, Publisher) signature with chunk
-	// size 2 → sequential chunks of 2 + 2 + 1, one query per chunk.
 	if len(queries) != 3 {
 		t.Fatalf("expected 3 chunked queries for 5 edges with chunk size 2, got %d", len(queries))
 	}
@@ -247,27 +236,22 @@ func TestEdgeQueries_Chunking(t *testing.T) {
 	}
 }
 
-// TestNodeQueries_PropertyCoercion pins that propsToParamMap's
-// driver-type coercion is applied on the batch write path: validated values
-// reach the row props as their driver types, not as raw strings or []any.
-// The element-level coercion semantics themselves are unit-tested in the
-// TestCoerceSlice_* and coerce_test.go cases.
 func TestNodeQueries_PropertyCoercion(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name      string
 		fixture   string
 		instance  map[string]any
-		wantTypes map[string]string // prop name -> reflect type string
+		wantTypes map[string]string
 	}{
 		{
 			name:    "scalars",
 			fixture: "basic.yammm",
 			instance: map[string]any{
 				"id": "e1", "name": "test", "count": int64(42), "active": true,
-				"created_at": "2024-01-01T00:00:00Z", // Timestamp string -> time.Time
-				"birth_date": "2024-06-15",           // Date string -> dbtype.Date
-				"score":      int64(42),              // int under Float constraint -> float64
+				"created_at": "2024-01-01T00:00:00Z",
+				"birth_date": "2024-06-15",
+				"score":      int64(42), // int under a Float
 			},
 			wantTypes: map[string]string{
 				"id":         "string",
@@ -327,7 +311,6 @@ func TestNodeQueries_PropertyCoercion(t *testing.T) {
 					t.Errorf("prop %q coerced to %s; want %s", prop, gotType, wantType)
 				}
 			}
-			// Value-preservation spot check for the int→Float repair.
 			if tc.name == "scalars" {
 				if f, _ := props["score"].(float64); f != 42.0 {
 					t.Errorf("score = %v; want 42.0 preserved through int→Float repair", props["score"])
@@ -432,15 +415,12 @@ func TestCoerceSlice_TemporalParseFailure(t *testing.T) {
 
 func TestCoerceSlice_ListValueUnderScalarConstraintErrors(t *testing.T) {
 	t.Parallel()
-	// A []any value under a scalar (non-List, non-Vector) constraint is a shape
-	// mismatch — a scalar property cannot hold a list. coerceSlice fails fast
-	// rather than returning the raw []any for the driver to reject.
 	s := loadSchema(t, "basic.yammm")
 	st, ok := s.Type("Entity")
 	if !ok {
 		t.Fatal("Entity not found")
 	}
-	prop, ok := st.Property("score") // scalar Float
+	prop, ok := st.Property("score")
 	if !ok {
 		t.Fatal("score property not found")
 	}
@@ -451,10 +431,7 @@ func TestCoerceSlice_ListValueUnderScalarConstraintErrors(t *testing.T) {
 
 func TestCoerceSlice_AliasedElementCoercesAsItsResolvedKind(t *testing.T) {
 	t.Parallel()
-	// coerceSlice resolves the element's DataType reference before it picks a
-	// slice type. Read unresolved, the element's kind is Alias, whose arm passes
-	// the []any through, and the dates would reach the driver as strings under a
-	// DATE property.
+	// Read unresolved, the element's kind is Alias, and the dates would reach the driver as strings.
 	s := loadInline(t, `schema "aliased_element"
 
 type Day = Date
@@ -487,8 +464,7 @@ type Calendar {
 
 func TestCoerceParams_RefusesAListWithoutAnElementConstraint(t *testing.T) {
 	t.Parallel()
-	// The zero ListConstraint holds no element, and CoerceParams judges the
-	// caller's constraints before any value.
+	// The zero ListConstraint holds no element, and the constraints are judged before any value.
 	_, err := CoerceParams(
 		map[string]any{"tags": []any{"a"}},
 		ParamTypes{"tags": schema.ListConstraint{}},
@@ -506,19 +482,15 @@ func TestCoerceParams_RefusesAListWithoutAnElementConstraint(t *testing.T) {
 
 func TestPropsToParamMap_DeterministicError(t *testing.T) {
 	t.Parallel()
-	// When multiple node properties fail coercion — reachable when a .ys snapshot
-	// is loaded under a schema whose constraints its values no longer satisfy —
-	// the error names the lexicographically-first failing property on every run,
-	// matching CoerceParams, so a coercion failure is reproducible rather than
-	// dependent on map iteration order.
+	// The error names the first failing property in name order, whatever order the map iterates in.
 	s := loadSchema(t, "basic.yammm")
 	st, ok := s.Type("Entity")
 	if !ok {
 		t.Fatal("Entity not found")
 	}
 	props := immutable.WrapProperties(map[string]any{
-		"birth_date": "not-a-date",      // Date → coercion error
-		"created_at": "not-a-timestamp", // Timestamp → coercion error
+		"birth_date": "not-a-date",
+		"created_at": "not-a-timestamp",
 	})
 	var first string
 	for i := range 64 {
@@ -541,9 +513,6 @@ func TestPropsToParamMap_DeterministicError(t *testing.T) {
 
 func TestCoerceRelProps_DeterministicError(t *testing.T) {
 	t.Parallel()
-	// Edge-property counterpart of TestPropsToParamMap_DeterministicError: with
-	// multiple typed rel-props failing, the reported error is the
-	// lexicographically-first key on every run.
 	s := loadSchema(t, "edge_typed_props.yammm")
 	src, ok := s.Type("Source")
 	if !ok {
@@ -555,10 +524,9 @@ func TestCoerceRelProps_DeterministicError(t *testing.T) {
 	}
 	var first string
 	for i := range 64 {
-		// coerceRelProps mutates props in place, so build a fresh map per run.
 		props := map[string]any{
-			"observed_at": "not-a-timestamp", // Timestamp → coercion error
-			"weight":      "not-a-number",    // Float → coercion error (strict)
+			"observed_at": "not-a-timestamp",
+			"weight":      "not-a-number",
 		}
 		_, err := coerceRelProps(props, rel)
 		if err == nil {
@@ -585,9 +553,6 @@ func TestPropsToParamMap_TemporalErrorPropagates(t *testing.T) {
 		t.Fatal("Entity not found")
 	}
 
-	// A value no validator judged (e.g. injected at a direct param
-	// boundary) and is not a parseable Timestamp must surface as an error from
-	// propsToParamMap rather than silently reaching the driver.
 	props := immutable.WrapProperties(map[string]any{
 		"id":         "e1",
 		"created_at": "not-a-timestamp",
@@ -596,7 +561,6 @@ func TestPropsToParamMap_TemporalErrorPropagates(t *testing.T) {
 		t.Fatal("want error from propsToParamMap on an unparseable Timestamp, got nil")
 	}
 
-	// A nil schema type short-circuits with no coercion and no error.
 	clean, err := propsToParamMap(immutable.WrapProperties(map[string]any{"x": "y"}), schema.Type{})
 	if err != nil || clean["x"] != "y" {
 		t.Fatalf("nil schemaType should pass through unchanged: clean=%v err=%v", clean, err)
@@ -608,12 +572,8 @@ func TestEdgeQueries_MixedProperties(t *testing.T) {
 	a := cypher.Config{}
 	s, v := loadSchemaAndValidator(t, "edge_mixed.yammm")
 
-	// Employee e1 provides the optional edge property "note";
-	// Employee e2 does not. Both produce WORKS_AT edges with the
-	// same (Employee, WORKS_AT, Company) signature but different
-	// HasProperties() results. Before the fix, the edge without
-	// properties would omit rel_props from its row, causing
-	// SET r += row.rel_props to evaluate to null (Neo4j TypeError).
+	// e1 provides the optional edge property and e2 does not. A row without rel_props would make the server
+	// read `SET r += null`, a TypeError.
 	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
 		"Company": {
 			{"company_id": "c1", "name": "Acme"},
@@ -629,7 +589,6 @@ func TestEdgeQueries_MixedProperties(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Find the WORKS_AT batch query.
 	var worksAtQuery *EdgeQuery
 	for i, q := range queries {
 		if q.RelationType == "WORKS_AT" {
@@ -641,7 +600,6 @@ func TestEdgeQueries_MixedProperties(t *testing.T) {
 		t.Fatal("expected a WORKS_AT batch edge query")
 	}
 
-	// If the statement references rel_props, every row must contain the key.
 	if strings.Contains(worksAtQuery.Statement, "rel_props") {
 		rows, ok := worksAtQuery.Params["rows"].([]map[string]any)
 		if !ok {
@@ -691,13 +649,10 @@ func TestCoerceRelProps(t *testing.T) {
 		t.Errorf("undeclared property should pass through, got %#v", out["undeclared"])
 	}
 
-	// A bad temporal string on a typed edge property surfaces an error.
 	if _, err := coerceRelProps(map[string]any{"observed_at": "not-a-timestamp"}, rel); err == nil {
 		t.Error("want error on unparseable Timestamp edge property, got nil")
 	}
 
-	// A json.Number is coerced as the driver's number heldForm reads, as on the
-	// node path, declared or not.
 	read, err := coerceRelProps(map[string]any{"weight": json.Number("5"), "undeclared": json.Number("7")}, rel)
 	if err != nil {
 		t.Fatalf("unexpected error over json.Number values: %v", err)
@@ -706,14 +661,12 @@ func TestCoerceRelProps(t *testing.T) {
 		t.Errorf("json.Number values coerced to %#v and %#v, want float64(5) and int64(7)", read["weight"], read["undeclared"])
 	}
 
-	// A slice that holds none becomes nil, whatever its element type: the driver
-	// packs a nil slice as an empty list.
+	// The driver packs a nil slice as an empty list, so it becomes nil.
 	none, err := coerceRelProps(map[string]any{"weight": []float64(nil), "undeclared": []string(nil)}, rel)
 	if err != nil || none["weight"] != nil || none["undeclared"] != nil {
 		t.Errorf("nil slices coerced to %#v, %v; want nil at each key", none, err)
 	}
 
-	// A nil relation passes through unchanged.
 	clean, err := coerceRelProps(map[string]any{"x": "y"}, schema.Relation{})
 	if err != nil || clean["x"] != "y" {
 		t.Fatalf("nil relation should pass through: clean=%v err=%v", clean, err)
@@ -761,9 +714,6 @@ func TestEdgeQueries_CoercesTypedRelProps(t *testing.T) {
 
 func TestCoerceSlice_TypeMismatchErrors(t *testing.T) {
 	t.Parallel()
-	// A list element whose Go type cannot be coerced to the element type cannot
-	// build a homogeneous typed slice; coerceSlice must error (naming the
-	// element) rather than silently returning the raw []any to the driver.
 	cases := []struct {
 		name string
 		c    schema.Constraint
@@ -786,9 +736,6 @@ func TestCoerceSlice_TypeMismatchErrors(t *testing.T) {
 	}
 }
 
-// An INHERITED primary key is the value the MERGE matches on just as an own one
-// is, and an inherited property is as present in a param map as an own one, so
-// both helpers must see the merged view rather than the type's own declarations.
 func TestParamTypes_CoverInheritedMembers(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(context.Background(), `schema "inh"
@@ -840,7 +787,6 @@ func TestNodeQueries_RowCarriesTheKeyTheTemplateReads(t *testing.T) {
 			continue
 		}
 		for _, pk := range ns.primaryKeys {
-			// The template must read exactly the entry the row writes.
 			want := "row.`" + batchKeyParamPrefix + pk + "`"
 			if !strings.Contains(q.Statement, want) {
 				t.Errorf("statement does not read %q:\n%s", want, q.Statement)
@@ -862,8 +808,6 @@ func TestNodeQueries_RowCarriesTheKeyTheTemplateReads(t *testing.T) {
 	}
 }
 
-// The batch path carries the same guarantee as the single-node path: both read
-// the key out of the same instance, so both must coerce it.
 func TestNodeQueries_CoercesMergeKey(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -897,7 +841,6 @@ func TestNodeQueries_CoercesMergeKey(t *testing.T) {
 	}
 }
 
-// The batch edge path must coerce both endpoint keys.
 func TestEdgeQueries_CoerceEndpointKeysFromAGraph(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -931,11 +874,6 @@ func isDateValue(v any) bool {
 	return ok
 }
 
-// ParamTypesForType is nil-guarded like its sibling immutableKeysFor. Both take
-// a schema type a caller may not hold, and one panicking where the other
-// returns an empty answer is a difference no caller can predict.
-//
-// Mutation: removing the nil guard turns this red with a nil dereference.
 func TestParamTypesForType_NilTypeIsEmptyNotPanic(t *testing.T) {
 	t.Parallel()
 	if got := ParamTypesForType(schema.Type{}); len(got) != 0 {
@@ -943,9 +881,6 @@ func TestParamTypesForType_NilTypeIsEmptyNotPanic(t *testing.T) {
 	}
 }
 
-// Every key that fails coercion is reported in one error, not the first alone.
-//
-// Mutation: returning on the first coercion error turns this red.
 func TestExtractKeyProps_ReportsEveryProblemInOnePass(t *testing.T) {
 	t.Parallel()
 	shape := &nodeShape{
@@ -969,7 +904,6 @@ func TestExtractKeyProps_ReportsEveryProblemInOnePass(t *testing.T) {
 	}
 }
 
-// The zero NodeQueryKind names no phase.
 func TestNodeQueryKind_TheZeroValueNamesNoPhase(t *testing.T) {
 	t.Parallel()
 

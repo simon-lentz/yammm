@@ -1,14 +1,8 @@
 package schema
 
-// AddressableTag returns the name s addresses id by and reports whether s can
-// address it at all: the bare name for a type s declares, "alias.Name" for one
-// s imports directly, and no tag for any other, such as one s reaches only through
-// an intermediate import. It is the write half of [Schema.ResolveTypeName]'s
-// contract — an accepted id's tag resolves back to that same identity, and no
-// entry-relative name denotes a refused one — held together over a closure by
-// [TestAddressableTag_IsResolveTypeNameInverse]. [TagForm] renders every
-// identity, a type s reaches only through an intermediate import as
-// "schema#Name".
+// AddressableTag returns the name that [Schema.ResolveTypeName] resolves to id: the bare name for a type s
+// declares, "alias.Name" for one s imports directly. It returns false for any other id, such as one s reaches
+// only through an intermediate import. [TagForm] renders every identity.
 func AddressableTag(s Schema, id TypeID) (string, bool) {
 	if s.IsZero() || id.IsZero() {
 		return "", false
@@ -27,8 +21,7 @@ func AddressableTag(s Schema, id TypeID) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	// An id from another load can name a type this import lacks, so the name is
-	// checked against the schema the alias resolves to.
+	// An id from another load can name a type this import lacks.
 	if _, ok := imp.Schema().Type(id.Name()); !ok {
 		return "", false
 	}

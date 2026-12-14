@@ -8,22 +8,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The LoadString benchmarks measure the whole public loading path — parse,
-// completion and validation — over a fixture set that lives beside them.
-//
-// The set is self-contained on purpose. A benchmark that walked the repository
-// root would depend on five other packages' testdata and would have a root to
-// resolve, which is the defect class that once made a corpus benchmark report a
-// real number for a fraction of the intended work. A test binary's working
-// directory is its own package directory, so the relative path below cannot
-// resolve anywhere else.
-
-// benchCorpusDir holds the fixtures both benchmarks read.
+// benchCorpusDir holds the fixtures. They live beside the benchmarks, so the figures depend on no other
+// package's testdata.
 const benchCorpusDir = "testdata/bench"
 
-// minBenchCorpus is the floor below which the directory cannot be the intended
-// set, so an emptied or renamed directory fails loudly instead of benchmarking
-// nothing.
+// minBenchCorpus makes an emptied or renamed directory fail instead of benchmarking nothing.
 const minBenchCorpus = 5
 
 type benchInput struct {
@@ -31,9 +20,8 @@ type benchInput struct {
 	src  string
 }
 
-// benchCorpus reads the fixture set and loads each file once, failing the
-// benchmark if any reports a diagnostic: every fixture must exercise the
-// success path, or the number describes error handling instead of loading.
+// benchCorpus loads each fixture once and fails if any reports a diagnostic, or the number would describe
+// error handling instead of loading.
 func benchCorpus(b *testing.B) []benchInput {
 	b.Helper()
 
@@ -68,8 +56,7 @@ func benchCorpus(b *testing.B) []benchInput {
 	return out
 }
 
-// benchLargest picks the largest fixture by source size at run time and names
-// it, so the recorded figure says which file it describes.
+// benchLargest names the fixture it picks, so the recorded figure says which file it describes.
 func benchLargest(b *testing.B, ins []benchInput) benchInput {
 	b.Helper()
 	best := ins[0]
@@ -82,9 +69,7 @@ func benchLargest(b *testing.B, ins []benchInput) benchInput {
 	return best
 }
 
-// BenchmarkLoadStringCorpus loads every fixture once per iteration. Batch
-// loading is what a pipeline consumer does, so this figure matters as much as
-// the largest-fixture one.
+// Batch loading is what a pipeline consumer does.
 func BenchmarkLoadStringCorpus(b *testing.B) {
 	ins := benchCorpus(b)
 	ctx := b.Context()
@@ -96,8 +81,7 @@ func BenchmarkLoadStringCorpus(b *testing.B) {
 	}
 }
 
-// BenchmarkLoadStringLargest loads the largest fixture, which is the figure a
-// single-file consumer — an editor saving a schema — feels directly.
+// An editor saving a schema loads one file.
 func BenchmarkLoadStringLargest(b *testing.B) {
 	in := benchLargest(b, benchCorpus(b))
 	ctx := b.Context()

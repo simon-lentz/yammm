@@ -19,10 +19,7 @@ type T {
 }
 `
 
-// TestRead_AKeyComponentStoredAsNoJSONStringIsRefused holds the reader to the
-// stored-key rule: every primary-key kind stores text, so a root stored under a
-// key whose component is a JSON number or boolean is no root a validator
-// built, and the key's property agreeing with it does not excuse it.
+// Every primary-key kind stores text, so the key's property agreeing with the number does not excuse it.
 func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
@@ -47,9 +44,6 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 	}
 }
 
-// TestRead_ARecordWhoseSourceKeyHoldsAListIsRefused holds an unresolved
-// record's source key to the scalars graph.ParseKey reads back, judged before
-// any address it would name.
 func TestRead_ARecordWhoseSourceKeyHoldsAListIsRefused(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
@@ -64,10 +58,7 @@ func TestRead_ARecordWhoseSourceKeyHoldsAListIsRefused(t *testing.T) {
 		`states source key [["t1"]], whose component 0 is not a scalar graph.ParseKey reads back`)
 }
 
-// TestRead_AComponentOfACompositeKeyIsJudgedWhereItStands holds the kind rule
-// to every component of a key: the first component that is no JSON string is
-// the one reported, under its own key property, and a later component's
-// disagreement does not replace it.
+// A later component's disagreement does not replace the first component that is no JSON string.
 func TestRead_AComponentOfACompositeKeyIsJudgedWhereItStands(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "kc"

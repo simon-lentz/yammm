@@ -12,15 +12,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide judges the cycle-pair rule
-// against its own ground over every small schema of one shape: a cycle of two
-// or three types A, B, C, each extending the next, optionally D or E, and
-// declaring nothing or one of two rival definitions; outside types D and E
-// declaring one each; T extending a set holding a member. T reports a conflict
-// under the cycle only when it reports it under every edit that removes one of
-// the cycle's references. For properties and relations it reports exactly
-// then; for invariants, whose own declaration replaces an inherited one, it may
-// withhold a pair every edit leaves, never the other way.
+// T reports a property or relation conflict under the cycle exactly when it reports it under every edit that
+// removes one of the cycle's references. For invariants, whose own declaration replaces an inherited one, it
+// may withhold a pair every edit leaves, never the other way.
 func TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()
@@ -71,8 +65,8 @@ func TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide(t *testing.T) {
 					fmt.Fprintf(&sb, "abstract type T extends %s { }\n", strings.Join(below, ", "))
 					return sb.String()
 				}
-				// Two-type cycles take every combination; three-type cycles fix the
-				// outside definitions apart and leave E out of the members' clauses.
+				// Two-type cycles take every combination. Three-type cycles fix the outside definitions apart
+				// and leave E out of the members' clauses.
 				extras, outside := 3, [][2]int{{1, 1}, {1, 2}, {2, 1}, {2, 2}}
 				if n == 3 {
 					extras, outside = 2, [][2]int{{1, 2}}

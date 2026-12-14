@@ -10,13 +10,10 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 )
 
-// Scalar returns v in the one form the validator reads a scalar in ([Classify]):
-// a string, bool, int64, uint64, float32 or float64 for a value of that kind, a
-// named type as its base value; a json.Number that is a JSON number literal
-// ([IsNumberLiteral]), a time.Time or a uuid.UUID as itself; nil for a
-// value that holds none ([Absent]). It reports false for every other value: a
-// json.Number holding other text, a pointer, nil or not, a struct, an array, a
-// map, a slice, a channel, a function and a complex number.
+// Scalar returns v in the one form a scalar is read in: a string, bool, int64, uint64, float32 or float64, a
+// named type as its base value; a json.Number that is a JSON number literal, a time.Time or a uuid.UUID as
+// itself; nil for a value that holds none ([Absent]). It reports false for every other value, a pointer and a
+// json.Number holding other text among them.
 func Scalar(v any) (any, bool) {
 	held, ok := form(v)
 	if n, isNumber := held.(json.Number); isNumber && !IsNumberLiteral(n) {
@@ -25,8 +22,7 @@ func Scalar(v any) (any, bool) {
 	return held, ok
 }
 
-// UnreadNumber returns v when it is a json.Number whose text is no JSON number
-// literal: the value Scalar refuses for its text alone, which a refusal names.
+// UnreadNumber returns v when it is a json.Number whose text is no JSON number literal.
 func UnreadNumber(v any) (json.Number, bool) {
 	n, ok := v.(json.Number)
 	return n, ok && !IsNumberLiteral(n)
@@ -34,8 +30,7 @@ func UnreadNumber(v any) (json.Number, bool) {
 
 var numberType = reflect.TypeFor[json.Number]()
 
-// literal returns rv as a json.Number when it is one whose text is a JSON number
-// literal.
+// literal returns rv as a json.Number when it is one whose text is a JSON number literal.
 func literal(rv reflect.Value) (json.Number, bool) {
 	if !rv.IsValid() || rv.Type() != numberType {
 		return "", false
@@ -44,17 +39,15 @@ func literal(rv reflect.Value) (json.Number, bool) {
 	return n, IsNumberLiteral(n)
 }
 
-// NumberLiteral returns v when it is a json.Number whose text is a JSON number
-// literal.
+// NumberLiteral returns v when it is a json.Number whose text is a JSON number literal.
 func NumberLiteral(v any) (json.Number, bool) {
 	n, ok := v.(json.Number)
 	return n, ok && IsNumberLiteral(n)
 }
 
-// Absent reports whether v holds no value: nil, a nil map, a nil slice or a nil
-// [immutable] container ([immutable.IsNilContainer]). A nil slice or map is no
-// empty list or map: encoding/json writes it as null. A pointer is a value of
-// no form, a nil one too, so it is not absent.
+// Absent reports whether v holds no value: nil, a nil map, a nil slice or a nil [immutable] container. A nil
+// slice or map is no empty one: encoding/json writes it as null. A nil pointer is not absent, since a pointer
+// is a value of no form.
 func Absent(v any) bool {
 	if v == nil || immutable.IsNilContainer(v) {
 		return true
@@ -62,7 +55,6 @@ func Absent(v any) bool {
 	return isNil(reflect.ValueOf(v))
 }
 
-// isNil reports whether rv is a nil map or a nil slice.
 func isNil(rv reflect.Value) bool {
 	switch rv.Kind() {
 	case reflect.Map, reflect.Slice:

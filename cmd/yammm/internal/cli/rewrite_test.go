@@ -8,11 +8,8 @@ import (
 	"testing"
 )
 
-// A command that writes back a file it read refuses a write that would go
-// through a stream: the write continues the stream instead of replacing the
-// file, so the new document lands after or over the one read. A write that replaces a file, or that goes
-// through a stream to a file the command did not read, is no rewrite of what it
-// read and stays.
+// A write through a stream continues it, so the new document lands after or over the one read. A write that
+// replaces a file, or reaches a file the command did not read, is no rewrite.
 func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -32,8 +29,7 @@ func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {
 	}
 	defer f.Close()
 	fd := fmt.Sprintf("/dev/fd/%d", f.Fd())
-	// A shell's ">>" opens a descriptor for writing alone, which an open of
-	// its descriptor path for reading is refused on darwin.
+	// A descriptor open for writing alone: darwin refuses an open of its path for reading.
 	w, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +51,7 @@ func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {
 		{"a link to a write-only descriptor path to the file read", linkToWriteOnly, file, true},
 		{"a descriptor path to another file", fd, other, false},
 		{"a write-only descriptor path to another file", writeOnly, other, false},
-		// No process holds so high a descriptor, so the path names no file
-		// and the write reports it.
+		// No process holds so high a descriptor, so the path names no file.
 		{"a descriptor path no descriptor holds", "/dev/fd/1048576", file, false},
 		{"a file read through a descriptor path and replaced", file, fd, false},
 		{"a file replaced", file, file, false},

@@ -7,9 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestRun_AJSONThatIsAFlagsValueAsksForText holds run() to the flags cobra
-// read: a "--json" that cobra took as another flag's value asks for no
-// document, so the command's text failure is written once and as text.
+// cobra took "--json" as another flag's value, so the failure is written once, as text.
 func TestRun_AJSONThatIsAFlagsValueAsksForText(t *testing.T) {
 	for _, args := range [][]string{
 		{"gen", "--to", "--json", "testdata/valid.yammm"},

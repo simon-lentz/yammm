@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// For every kind, the validator stores one concrete Go value, pinned here as
-// literals, so an arm that changed its form turns a row red.
+// The forms are literals, so an arm that changed its form turns a row red.
 func TestValidator_StoresOneFormPerKind(t *testing.T) {
 	s := loadSrc(t, `schema "p"
 

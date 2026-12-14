@@ -12,16 +12,11 @@ import (
 	"testing"
 )
 
-// A path that stat reaches through links can resolve to a form longer than
-// PATH_MAX, which filepath.EvalSymlinks refuses. Resolve's refusal names the
-// typed path once, with the cause, and each speller's error under it names
-// the path it spelled, never the resolved form: the typed path itself, a
-// dangling link's directory, and a link target's.
+// filepath.EvalSymlinks refuses a resolved form longer than PATH_MAX, which stat reaches through links.
 func TestResolve_NamesAPathPastPathMaxOnce(t *testing.T) {
 	t.Parallel()
-	// base/hop and chain/hop each name the relative chain below them, so
-	// base/hop/hop resolves to base/chain/chain, past Linux's PATH_MAX of 4096,
-	// while each link's target is under it.
+	// base/hop/hop resolves to base/chain/chain, past Linux's PATH_MAX of 4096, while each link's target is
+	// under it.
 	base := diskSpelling(t, t.TempDir())
 	chain := filepath.Join(slices.Repeat([]string{strings.Repeat("d", 200)}, 11)...)
 	root, err := os.OpenRoot(base)

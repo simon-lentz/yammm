@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// copyInput is a value with every container kind a constructor walks, so a
-// mutation of each after the wrap can show whether the wrap shares it.
+// copyInput holds every container kind a constructor walks.
 func copyInput() map[string]any {
 	return map[string]any{
 		"name":   "a",
@@ -33,9 +32,6 @@ func mutateCopyInput(m map[string]any) {
 	m["typed"].([]string)[0] = "changed"
 }
 
-// TestWrap_CopiesItsInput holds every constructor to copying what it is given:
-// a change the caller makes afterwards, at any depth and under any map key
-// type, reaches nothing the constructor returned.
 func TestWrap_CopiesItsInput(t *testing.T) {
 	t.Parallel()
 
@@ -81,9 +77,6 @@ func TestWrap_CopiesItsInput(t *testing.T) {
 	}
 }
 
-// TestWrap_KeepsAnImmutableElementOfATypedMap holds the copy of a map with a
-// non-string key to its element type: a Value or a container the element type
-// cannot hold as Go data is kept as itself, at the wrap and at a Clone.
 func TestWrap_KeepsAnImmutableElementOfATypedMap(t *testing.T) {
 	t.Parallel()
 
@@ -109,9 +102,6 @@ func TestWrap_KeepsAnImmutableElementOfATypedMap(t *testing.T) {
 	}
 }
 
-// TestValue_Any_CopiesAMapWithANonStringKey holds Any to the copy rule for the
-// one container stored as a Go map: a change to what Any returns reaches
-// nothing the Value or a Key holds.
 func TestValue_Any_CopiesAMapWithANonStringKey(t *testing.T) {
 	t.Parallel()
 
@@ -134,9 +124,7 @@ func TestValue_Any_CopiesAMapWithANonStringKey(t *testing.T) {
 	}
 }
 
-// TestWrap_AKeptElementCostsNoClone holds a kept element to its own cost: the
-// copy decides by type before it clones, so the cost does not grow with what
-// the element holds.
+// The cost of a kept element does not grow with what the element holds.
 func TestWrap_AKeptElementCostsNoClone(t *testing.T) {
 	allocsAt := func(n int) float64 {
 		src := make(map[string]any, n)
@@ -151,9 +139,6 @@ func TestWrap_AKeptElementCostsNoClone(t *testing.T) {
 	}
 }
 
-// TestWrapKey_AKeptElementRendersAsAnEmptyObject holds the canonical string to
-// the documented exception: an element a map with a non-string key keeps as
-// itself renders as encoding/json renders it.
 func TestWrapKey_AKeptElementRendersAsAnEmptyObject(t *testing.T) {
 	k := WrapKey([]any{map[int]Value{1: Wrap(int64(5))}})
 	if got := k.String(); got != `[{"1":{}}]` {
@@ -161,8 +146,6 @@ func TestWrapKey_AKeptElementRendersAsAnEmptyObject(t *testing.T) {
 	}
 }
 
-// TestWrapKey_NilIsTheZeroKey holds the two spellings of the empty key to one
-// value, so nothing that compares fields can tell them apart.
 func TestWrapKey_NilIsTheZeroKey(t *testing.T) {
 	if got := WrapKey(nil); !reflect.DeepEqual(got, Key{}) {
 		t.Errorf("WrapKey(nil) = %#v, want Key{}", got)

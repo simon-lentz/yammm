@@ -16,11 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// TestMarshal_GraphKeysAreTheTagsTheEntrySchemaAddresses holds gogen's Graph
-// keys to the type tags a JSON instance document is read by: one key per
-// concrete, non-part type the entry schema can name, spelled as
-// [schema.AddressableTag] spells it, and each key a tag the entry schema
-// resolves to a concrete type.
 func TestMarshal_GraphKeysAreTheTagsTheEntrySchemaAddresses(t *testing.T) {
 	var files []string
 	for _, pattern := range []string{"testdata/*.yammm", "testdata/*/*.yammm"} {
@@ -76,14 +71,12 @@ func TestMarshal_GraphKeysAreTheTagsTheEntrySchemaAddresses(t *testing.T) {
 			}
 		})
 	}
-	// Without a concrete type the entry schema cannot name, keying every type
-	// would pass.
+	// Without a concrete type the entry schema cannot name, keying every type would pass.
 	if unnameable == 0 {
 		t.Fatal("no fixture holds a concrete type its entry schema cannot name")
 	}
 }
 
-// graphKeys returns the sorted json keys of the Graph struct in src.
 func graphKeys(t *testing.T, src []byte) []string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, parser.SkipObjectResolution)

@@ -10,13 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// BenchmarkAdd_WithComposedChildren measures the per-Add cost on a shape with
-// composed children, which is what the builder walks.
-//
-// Every instance carries a distinct key, so one graph grows across b.N and the
-// duplicate-PK map lookup it reports is the cost at increasing size, not a
-// fixed one. Read it as a relative measure between tree shapes, which is what
-// it was added for, and not as an absolute per-Add cost.
+// Read the figure against another tree shape's. Every instance has a new key, so the graph grows across b.N.
 func BenchmarkAdd_WithComposedChildren(b *testing.B) {
 	s := benchFixture(b)
 	ctx := b.Context()
@@ -41,8 +35,6 @@ func BenchmarkAdd_WithComposedChildren(b *testing.B) {
 	}
 }
 
-// BenchmarkAdd_PlainInstance measures the same on an instance with no edges
-// and no compositions — the shape the guard can do nothing but skip.
 func BenchmarkAdd_PlainInstance(b *testing.B) {
 	s := benchFixture(b)
 	ctx := b.Context()
@@ -62,8 +54,6 @@ func BenchmarkAdd_PlainInstance(b *testing.B) {
 	}
 }
 
-// benchFixture builds the benchmark schema without a zero-value *testing.T,
-// whose Fatalf would panic on a nil runner instead of failing the benchmark.
 func benchFixture(b *testing.B) schema.Schema {
 	b.Helper()
 	s, err := schema.LoadString(b.Context(), `schema "composition"

@@ -9,11 +9,9 @@ import (
 	"syscall"
 )
 
-// LinkWalk follows the chain of symbolic links at a path a write lands on, one
-// link at a time, as the kernel follows it. On darwin and Linux it holds the
-// directory of the element it reached by a descriptor ([stageDir]), so a chain
-// whose targets joined as text pass the host's path limit still reaches the
-// kernel's file; elsewhere each lookup spells the whole path. A walk ends in
+// LinkWalk follows the chain of symbolic links at a path a write lands on, one link at a time, as the kernel
+// follows it. On darwin and Linux it holds the directory of the element it reached by a descriptor, so a
+// chain whose joined text passes the host's path limit still reaches the kernel's file. A walk ends in
 // [LinkWalk.Close] or [LinkWalk.Stage].
 type LinkWalk struct {
 	dir     stageDir
@@ -26,20 +24,14 @@ type LinkWalk struct {
 	invalid bool // closed, or handed to a staging file
 }
 
-// WalkLinks starts a walk at path, a path [Text] returned. It asks the kernel
-// first: a path the kernel refuses as a chain of links, longer than the host's
-// bound or a cycle, or with ENAMETOOLONG, is refused here, so a write reaches no
-// name the kernel would not; a cycle above a directory the walk enters is
-// refused there ([LinkWalk.Follow]). The hand walk's own bound, maxLinkHops, is
-// for links rewritten while it runs.
+// WalkLinks starts a walk at path, a path [Text] returned. It refuses a path the kernel refuses as a chain of
+// links, with ELOOP, or as too long, with ENAMETOOLONG, so a write reaches no name the kernel would not.
 func WalkLinks(path string) (*LinkWalk, error) {
 	_, err := os.Stat(path)
 	if kernelLoop(err) {
 		return nil, &fs.PathError{Op: "stat", Path: path, Err: syscall.ELOOP}
 	}
-	// A walk looks its elements up from a directory it holds, where a name
-	// the kernel refuses by its spelling's length would still be found; the
-	// refusal keeps a write of path to what [OpenFile] reads at path.
+	// A lookup from a held directory would still find a name the kernel refuses by its spelling's length.
 	if errors.Is(err, syscall.ENAMETOOLONG) {
 		return nil, &fs.PathError{Op: "stat", Path: path, Err: syscall.ENAMETOOLONG}
 	}
@@ -50,23 +42,17 @@ func WalkLinks(path string) (*LinkWalk, error) {
 	return w, nil
 }
 
-// cantResolveFilename is Windows' ERROR_CANT_RESOLVE_FILENAME, its answer to a
-// chain of more reparse points than it follows.
+// cantResolveFilename is Windows' ERROR_CANT_RESOLVE_FILENAME, its answer to a chain of more reparse points
+// than it follows.
 const cantResolveFilename = syscall.Errno(1921)
 
-// kernelLoop reports whether a stat failed because the kernel refused a chain
-// of links: ELOOP, or Windows' own refusal.
+// kernelLoop reports whether a stat failed because the kernel refused a chain of links.
 func kernelLoop(err error) bool {
 	return errors.Is(err, syscall.ELOOP) || runtime.GOOS == "windows" && errors.Is(err, cantResolveFilename)
 }
 
-// enter makes base in the directory open returns the element the walk has
-// reached, releasing the directory held before. A path in directory form is
-// looked up by its whole spelling: its element's base name would name a link
-// the kernel follows there. A directory the kernel refuses as a chain of links
-// refuses the element with ELOOP, as does, on Windows, a missing one with such
-// a refusal on the way to it ([loopUnder]): Windows answers a lookup under a
-// cycle as missing, so only this open sees the cycle there.
+// enter makes base, in the directory open returns, the element the walk has reached. A path in directory form
+// is looked up by its whole spelling: its base name alone would name a link the kernel follows there.
 func (w *LinkWalk) enter(dirName, base string, open func() (stageDir, error)) error {
 	w.release()
 	w.base = base
@@ -90,7 +76,6 @@ func (w *LinkWalk) enter(dirName, base string, open func() (stageDir, error)) er
 // errSpelled marks an element the walk looks up by its whole spelling.
 var errSpelled = errors.New("looked up by its spelling")
 
-// release closes the directory the walk holds.
 func (w *LinkWalk) release() {
 	if w.held {
 		w.dir.close()
@@ -98,19 +83,16 @@ func (w *LinkWalk) release() {
 	}
 }
 
-// Name is the path of the element the walk has reached: the path it began
-// at, or the last link's target read from that link's directory uncleaned
-// ([Hop]).
+// Name is the path of the element the walk has reached: the path it began at, or the last link's target read
+// from that link's directory uncleaned ([Hop]).
 func (w *LinkWalk) Name() string { return w.name }
 
-// Names is the path the walk began at, then each link target it followed.
+// Names is the path the walk began at, then each link target it followed. The slice is the walk's own.
 func (w *LinkWalk) Names() []string { return w.names }
 
-// Descriptor reports whether the element the walk reached is a descriptor
-// path, as [Descriptor] judges one, with the number of this process's
-// descriptor it names, as [DescriptorNumber] gives it. In a directory the walk
-// holds, the element is judged by the name of that directory itself, so a chain
-// whose text passes the host's path limit is judged where the kernel reaches.
+// Descriptor reports whether the element the walk reached is a descriptor path, as [Descriptor] judges one,
+// with the number of this process's descriptor it names, as [DescriptorNumber] gives it. It judges the
+// element in the directory the walk holds, where the kernel reaches.
 func (w *LinkWalk) Descriptor() (n int, own, ok bool) {
 	p := w.name
 	if w.held {
@@ -125,10 +107,8 @@ func (w *LinkWalk) Descriptor() (n int, own, ok bool) {
 	return n, own, true
 }
 
-// unreached returns, for an element whose directory the walk could not open,
-// an error naming the element with that open's cause. Its text may pass the
-// host's path limit, so a lookup by text would answer for the length instead
-// of for the directory.
+// unreached returns an error for an element whose directory the walk could not open. A lookup by the
+// element's text could answer for its length instead.
 func (w *LinkWalk) unreached(op string) error {
 	if w.held || w.dirErr == nil || errors.Is(w.dirErr, errSpelled) {
 		return nil
@@ -136,8 +116,8 @@ func (w *LinkWalk) unreached(op string) error {
 	return &fs.PathError{Op: op, Path: w.name, Err: pathCause(w.dirErr)}
 }
 
-// Lstat returns the info of the element the walk has reached, its own link
-// not followed. An error is an [fs.PathError] naming [LinkWalk.Name].
+// Lstat returns the info of the element the walk has reached, its own link not followed. An error is an
+// [fs.PathError] naming [LinkWalk.Name].
 func (w *LinkWalk) Lstat() (fs.FileInfo, error) {
 	if err := w.unreached("lstat"); err != nil {
 		return nil, err
@@ -152,11 +132,9 @@ func (w *LinkWalk) Lstat() (fs.FileInfo, error) {
 	return info, nil
 }
 
-// Follow moves the walk to the target of the link it has reached, read from
-// the link's own directory as [Hop] reads it, and refuses with ELOOP the
-// link past maxLinkHops and a target whose directory the kernel refuses as a
-// chain of links. An error is an [fs.PathError] naming the link, or the target
-// for a refused directory.
+// Follow moves the walk to the target of the link it has reached, read as [Hop] reads it. It refuses with
+// ELOOP the link past maxLinkHops and a target whose directory the kernel refuses as a chain of links. An
+// error is an [fs.PathError] naming the link, or the target for a refused directory.
 func (w *LinkWalk) Follow() error {
 	if w.hops == maxLinkHops {
 		return &fs.PathError{Op: "readlink", Path: w.name, Err: syscall.ELOOP}
@@ -179,8 +157,7 @@ func (w *LinkWalk) Follow() error {
 		return err
 	}
 	next := followLink(w.name, dest)
-	// An absolute target's directory part is opened from the root: openat
-	// ignores the held directory for it, and stage_path.go opens next's.
+	// openat ignores the held directory for an absolute target.
 	from := w.dir
 	w.held = false // the next directory is opened through it before it is closed
 	err = w.step(next, Parent(next), filepath.Base(dest), func() (stageDir, error) { return from.openDir(Parent(dest), Parent(next)) })
@@ -188,7 +165,6 @@ func (w *LinkWalk) Follow() error {
 	return err
 }
 
-// step records next as the element reached and enters its directory.
 func (w *LinkWalk) step(next, dirName, base string, open func() (stageDir, error)) error {
 	w.hops++
 	w.name = next
@@ -196,8 +172,8 @@ func (w *LinkWalk) step(next, dirName, base string, open func() (stageDir, error
 	return w.enter(dirName, base, open)
 }
 
-// OpenFile opens the element the walk has reached with flag, following a link
-// there as the kernel does. An error is an [fs.PathError] naming it.
+// OpenFile opens the element the walk has reached with flag, following a link there as the kernel does. An
+// error is an [fs.PathError] naming it.
 func (w *LinkWalk) OpenFile(flag int) (*os.File, error) {
 	if err := w.unreached("open"); err != nil {
 		return nil, err
@@ -212,11 +188,9 @@ func (w *LinkWalk) OpenFile(flag int) (*os.File, error) {
 	return f, nil
 }
 
-// Stage creates a staging file beside the element the walk has reached, as
-// [Stage] does for a target, in the directory the walk holds, and hands that
-// directory to the staging file: the walk is closed. A directory the walk could
-// not hold is refused with the error its open gave; a name in directory form,
-// never held, is refused by [Stage].
+// Stage creates a staging file beside the element the walk has reached, as [Stage] does for a target. It
+// hands the held directory to the staging file and closes the walk, and panics on a closed one. A directory
+// the walk could not hold is refused with the error its open gave.
 func (w *LinkWalk) Stage(perm fs.FileMode, name func(token string) string) (*Staging, error) {
 	if w.invalid {
 		panic("hostpath: LinkWalk.Stage after Close")
@@ -232,8 +206,7 @@ func (w *LinkWalk) Stage(perm fs.FileMode, name func(token string) string) (*Sta
 	return stageIn(w.dir, w.name, w.base, perm, name)
 }
 
-// Close releases the directory the walk holds. It does nothing after
-// [LinkWalk.Stage] or a first Close.
+// Close releases the directory the walk holds. It does nothing after [LinkWalk.Stage] or a first Close.
 func (w *LinkWalk) Close() {
 	w.invalid = true
 	w.release()

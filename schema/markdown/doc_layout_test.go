@@ -8,11 +8,8 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// TestMarshal_DocLayoutMakesNoCodeBlock pins, in the emitted document read by
-// a CommonMark parser, that the indentation a schema writes a doc comment
-// with is no indented code block: a paragraph after a blank line in the
-// comment is a paragraph, in a type's section, in the title's doc and under a
-// relation's bullet.
+// A paragraph after a blank line in an indented comment must read as a paragraph and not as an indented code
+// block.
 func TestMarshal_DocLayoutMakesNoCodeBlock(t *testing.T) {
 	t.Parallel()
 

@@ -12,8 +12,6 @@ import (
 )
 
 func TestTypeID_Equality(t *testing.T) {
-	// TypeID is (SourceID, name) tuple for semantic equality
-
 	path1 := sourcetest.ID("schema1.yammm")
 	path2 := sourcetest.ID("schema2.yammm")
 

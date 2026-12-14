@@ -13,22 +13,17 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// The snapshot fixtures below are edited saved snapshots whose integrity_hash
-// was recomputed the way the writer computes it, so the only diagnostic either
-// draws is the one it is named for. valid_snapshot.ys is the same document
-// unedited, and its cleanliness is what proves the recomputation.
+// The fixtures are edited saved snapshots with a recomputed integrity_hash, so each draws only the diagnostic
+// it is named for.
 const (
-	// hashAlgoFixture states an unrecognized hash algorithm, which a
-	// header-only read reports as a Warning and a body read as an Error.
+	// A header-only read reports the unrecognized algorithm as a Warning and a body read as an Error.
 	hashAlgoFixture = "testdata/hash_algo_unsupported.ys"
-	// shadowedSchema loads clean with W_ANNOTATION_SHADOWED, so it is the
-	// load-warning probe for every command that loads a schema.
+	// shadowedSchema loads clean with W_ANNOTATION_SHADOWED.
 	shadowedSchema = "testdata/annotation_shadowed.yammm"
 )
 
-// TestNoColorReachesTheRenderer pins --no-color's wiring into the sink, whose
-// noColor and isTTY parameters are two adjacent bools. Swapped at the call
-// site, --no-color turns colour on whenever stderr is not a terminal, as here.
+// The sink's noColor and isTTY parameters are two adjacent bools. Swapped, --no-color turns colour on when
+// stderr is not a terminal, as here.
 func TestNoColorReachesTheRenderer(t *testing.T) {
 	t.Parallel()
 
@@ -44,13 +39,8 @@ func TestNoColorReachesTheRenderer(t *testing.T) {
 	}
 }
 
-// TestDiagnosticsSurviveEveryEarlyReturn pins that a command renders the schema
-// load's diagnostics when it returns before its own phase completes, not only
-// at the end of the success path.
-//
-// Every row loads a schema that produces W_ANNOTATION_SHADOWED and then fails
-// on something later, so the warning is the only thing under test. The control
-// is the clean path, where the same warning has always rendered.
+// Every row loads a schema that draws W_ANNOTATION_SHADOWED and then fails on something later. The control is
+// the clean path.
 func TestDiagnosticsSurviveEveryEarlyReturn(t *testing.T) {
 	t.Parallel()
 
@@ -81,9 +71,7 @@ func TestDiagnosticsSurviveEveryEarlyReturn(t *testing.T) {
 	}
 }
 
-// TestGenCypher_RefusesAnEditionBeforeWork: --edition is judged when the flags
-// are read, before any I/O, so an unrecognised one is a usage error that loads
-// no schema — its warning never appears — and writes nothing to stdout.
+// An unrecognised --edition loads no schema, so the schema's warning never appears, and stdout stays empty.
 func TestGenCypher_RefusesAnEditionBeforeWork(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--edition", "bogus", shadowedSchema)
 	if code != cli.ExitUsage || !strings.Contains(stderr, `invalid edition "bogus"`) {
@@ -94,10 +82,7 @@ func TestGenCypher_RefusesAnEditionBeforeWork(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfoSurfacesWarnings pins the header-only read, the one site
-// where a warning is reachable. A render gated on HasErrors prints the summary, exits 0 and writes
-// nothing to stderr for a result that carries only warnings, so the operator
-// is not told that the document's identity could not be checked.
+// A render gated on HasErrors would print the summary, exit 0 and write nothing to stderr.
 func TestSnapshotInfoSurfacesWarnings(t *testing.T) {
 	t.Parallel()
 
@@ -130,9 +115,7 @@ func TestSnapshotInfoSurfacesWarnings(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfoDirMarksWarnings pins that printDirEntries does not print
-// "ok" for an entry that carries only warnings. A branch on HasErrors alone
-// counts it among the healthy files, the one place a dispatch-style scan reads.
+// A branch on HasErrors alone would print "ok" for an entry that carries only warnings.
 func TestSnapshotInfoDirMarksWarnings(t *testing.T) {
 	t.Parallel()
 
@@ -178,9 +161,7 @@ func TestSnapshotInfoDirMarksWarnings(t *testing.T) {
 	})
 }
 
-// TestOwnPhaseDiagnosticsReachTheOperator pins the result a command produces
-// after the schema has loaded, on the path nothing else exercises: an emitter
-// that refuses a property Neo4j cannot store.
+// The cypher generator refuses a property Neo4j cannot store, after the schema has loaded.
 func TestOwnPhaseDiagnosticsReachTheOperator(t *testing.T) {
 	t.Parallel()
 
@@ -196,8 +177,7 @@ func TestOwnPhaseDiagnosticsReachTheOperator(t *testing.T) {
 	})
 }
 
-// An unsupported hash algorithm is one break, so update-metadata reports it
-// once, as the Error every whole-document read reports.
+// update-metadata reports the algorithm as the Error every whole-document read reports.
 func TestUpdateMetadataReportsAnUnsupportedAlgorithmOnce(t *testing.T) {
 	t.Parallel()
 
@@ -213,13 +193,8 @@ func TestUpdateMetadataReportsAnUnsupportedAlgorithmOnce(t *testing.T) {
 	}
 }
 
-// TestDiagnosticsPrecedeThePayload pins the half of the render-once rule that a
-// deferred render cannot supply: a command emitting a payload renders first, so
-// an operator whose terminal carries both streams reads the warning above the
-// report rather than below it.
-//
-// It needs one buffer for both streams. Captured separately, the two orderings
-// are indistinguishable and the explicit Render calls are unasserted.
+// A terminal carries both streams, so the warning must come above the report. One buffer holds both, since
+// captured apart the two orders look the same.
 func TestDiagnosticsPrecedeThePayload(t *testing.T) {
 	t.Parallel()
 
@@ -266,8 +241,7 @@ func TestDiagnosticsPrecedeThePayload(t *testing.T) {
 	}
 }
 
-// executeCmdCombined runs the CLI with both writers on one buffer, so a test
-// can assert the order two streams reach a terminal in.
+// executeCmdCombined runs the CLI with both writers on one buffer.
 func executeCmdCombined(t *testing.T, args ...string) string {
 	t.Helper()
 
@@ -284,15 +258,8 @@ func executeCmdCombined(t *testing.T, args ...string) string {
 	return buf.String()
 }
 
-// TestStderrIsOneJSONDocument pins the rule DiagnosticSink.Close states: under
-// --json stderr carries exactly one complete JSON document. Two
-// documents concatenated fail a reader that parses one document, and an empty
-// stream reads the same for a clean run and a process that died before it
-// rendered.
-//
-// It runs each command that diagnoses over failure modes reachable without a
-// database, so it pins the rule across the tree rather than on the paths that
-// happened to be found broken.
+// Under --json, stderr carries exactly one JSON document: two fail a reader that parses one, and an empty
+// stream reads the same for a clean run and a process that died.
 func TestStderrIsOneJSONDocument(t *testing.T) {
 	t.Parallel()
 
@@ -302,7 +269,7 @@ func TestStderrIsOneJSONDocument(t *testing.T) {
 	if err := os.WriteFile(corrupt, []byte(`{"yammm_snapshot":{`), 0o600); err != nil {
 		t.Fatalf("write corrupt fixture: %v", err)
 	}
-	// update-metadata rewrites its operand in place, so it is given a copy.
+	// update-metadata rewrites its operand in place.
 	hashAlgoCopy := filepath.Join(dir, "hash_algo_unsupported.ys")
 	copyFile(t, hashAlgoFixture, hashAlgoCopy)
 
@@ -343,13 +310,8 @@ func TestStderrIsOneJSONDocument(t *testing.T) {
 	}
 }
 
-// TestStderrIsOneJSONDocumentOnSuccess is the invariant's other half, and the
-// one the command-writer harness cannot see: a line written straight to the
-// process stream sits beside the document and stops it parsing.
-//
-// It drives run(), so what it reads is the byte stream a shell redirect would
-// capture. Success paths only — a failure adds run()'s own "error: " line,
-// which is prose beside a document for a different reason and a different row.
+// A line written straight to the process stream stops the document parsing, and the command-writer harness
+// cannot see it, so this drives run. A failure adds run's own "error: " line, so only success paths are here.
 func TestStderrIsOneJSONDocumentOnSuccess(t *testing.T) {
 	dir := t.TempDir()
 	snap := filepath.Join(dir, "made.ys")
@@ -388,9 +350,7 @@ func TestStderrIsOneJSONDocumentOnSuccess(t *testing.T) {
 	}
 }
 
-// TestCommands_PrintNothingOnSuccess pins that a command that succeeds and
-// owes no payload writes nothing on either stream, as go build does, so a
-// hook that reads any output as a finding stays quiet.
+// A hook that reads any output as a finding must stay quiet.
 func TestCommands_PrintNothingOnSuccess(t *testing.T) {
 	dir := t.TempDir()
 	meta := filepath.Join(dir, "meta.ys")
@@ -424,9 +384,6 @@ func TestCommands_PrintNothingOnSuccess(t *testing.T) {
 	}
 }
 
-// TestNonYSExtensionIsADiagnostic pins the warning for a path that is not .ys.
-// The extension is a fact about the artefact, so it reaches a machine consumer as a coded
-// diagnostic rather than as prose no JSON reader can see.
 func TestNonYSExtensionIsADiagnostic(t *testing.T) {
 	t.Parallel()
 
@@ -444,9 +401,6 @@ func TestNonYSExtensionIsADiagnostic(t *testing.T) {
 	}
 }
 
-// assertOneJSONDocument reports stderr that is not exactly one complete JSON
-// document. Prose beside a document fails the same way a second document does:
-// a machine consumer reads the stream, not the intent.
 func assertOneJSONDocument(t *testing.T, stderr string) {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(stderr))
@@ -459,7 +413,6 @@ func assertOneJSONDocument(t *testing.T, stderr string) {
 	}
 }
 
-// lineContaining returns the single output line holding want.
 func lineContaining(t *testing.T, out, want string) string {
 	t.Helper()
 	for line := range strings.SplitSeq(out, "\n") {
@@ -471,8 +424,7 @@ func lineContaining(t *testing.T, out, want string) string {
 	return ""
 }
 
-// copyFile copies src to dst, so a fixture a command rewrites in place is never
-// the tracked one.
+// copyFile copies src to dst, so a command that rewrites in place never touches the tracked fixture.
 func copyFile(t *testing.T, src, dst string) {
 	t.Helper()
 	data, err := os.ReadFile(src)

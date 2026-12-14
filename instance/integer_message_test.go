@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An Integer refuses every float, whole or not, in range or not, and the check
-// and the coercion say so alike: the message names a float and writes it with
-// its indicator, so a whole 3.0 does not read as the integer 3.
+// The message writes a float with its indicator, so a whole 3.0 does not read as the integer 3.
 func TestCheck_IntegerRefusesEveryFloat(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"p\"\n\ntype T {\n    id String primary\n    n Integer\n}\n", "p.yammm")

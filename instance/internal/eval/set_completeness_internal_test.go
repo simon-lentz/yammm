@@ -8,11 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// The three readers of a list position read every list shape alike, through
-// value.ListElems: asSlice keeps the builtins' nil-is-empty rule in front of
-// it for every value that holds none, toSlice refuses one, and both read an
-// immutable.Slice and a typed slice — and neither reads a fixed-size array,
-// which is how a scalar carrier is spelled (uuid.UUID is [16]byte).
+// A fixed-size array is no list, because a scalar carrier is one: uuid.UUID is [16]byte.
 func TestListReaders_AgreeOnEveryShape(t *testing.T) {
 	t.Parallel()
 	s := immutable.Wrap([]any{int64(1), "a"}).Any()

@@ -53,8 +53,6 @@ func TestHandleDidClose_CallsCloseDocument(t *testing.T) {
 	assert.Equal(t, []string{"file:///test.yammm"}, dm.closeCalls)
 }
 
-// TestHandleDidChange_IncrementalIgnored verifies that non-full-sync (incremental)
-// changes are ignored and do not call ChangeDocument.
 func TestHandleDidChange_IncrementalIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +60,6 @@ func TestHandleDidChange_IncrementalIgnored(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := handleDidChange(dm, logger)
 
-	// Incremental change (has Range set) should be ignored
 	changeRange := protocol.Range{
 		Start: protocol.Position{Line: 0, Character: 0},
 		End:   protocol.Position{Line: 0, Character: 5},

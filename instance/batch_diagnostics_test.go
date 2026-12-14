@@ -11,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// instance_index correlates a diagnostic with the element of the batch the
-// caller passed: the root's index, never its composed child's.
+// The index names the root, never its composed child.
 func TestValidate_StampsInstanceIndexOnce(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	raws := []instance.RawInstance{
@@ -40,8 +39,7 @@ type Person {
 }
 `
 
-// The per-instance cap's truncation facts reach the batch result, so a caller
-// that gates on them is not told nothing was dropped when 50 errors were.
+// A caller that gates on the truncation facts must not be told that nothing was dropped.
 func TestValidate_PreservesTruncation(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personOnly))
 	props := manyUnknownFields(150)
@@ -62,8 +60,7 @@ func TestValidate_PreservesTruncation(t *testing.T) {
 	}
 }
 
-// The set of diagnostics that survives the cap is a function of the input,
-// not of map iteration order.
+// The set that survives the cap is a function of the input, not of map order.
 func TestUnknownFields_DeterministicUnderCap(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personOnly))
 	props := manyUnknownFields(150)
@@ -83,8 +80,7 @@ func TestUnknownFields_DeterministicUnderCap(t *testing.T) {
 	}
 }
 
-// Duplicate-key indices name positions in the caller's array, not in the
-// slice that survives the shape filter.
+// The indices name positions in the caller's array, which the shape filter shortens.
 func TestComposition_DuplicateKeyIndicesAreInputIndices(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -101,8 +97,6 @@ func TestComposition_DuplicateKeyIndicesAreInputIndices(t *testing.T) {
 	}
 }
 
-// A subtype's instance is validated against the inclusive member set: the
-// parent's required property is required here too.
 func TestValidateOne_InheritedPropertyIsRequired(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, `schema "p"
 

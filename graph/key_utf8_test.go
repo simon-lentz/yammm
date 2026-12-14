@@ -7,7 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/instancetest"
 )
 
-// U+FFFD is a character: a key holding it is its own address.
+// U+FFFD is a character.
 func TestAdd_AcceptsAKeyHoldingTheReplacementCharacter(t *testing.T) {
 	t.Parallel()
 	s := loadAs(t, "schema \"keyutf8\"\n\ntype Holder {\n\tid String primary\n}\n")

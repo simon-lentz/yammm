@@ -9,65 +9,46 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 )
 
-// DefaultDebounceDelay is the default delay before triggering analysis after a change.
+// DefaultDebounceDelay is the delay from a change to its analysis when [Config.DebounceDelay] is not
+// positive.
 const DefaultDebounceDelay = 150 * time.Millisecond
 
-// maxConcurrentAnalysis bounds the number of concurrent analysis goroutines.
-// In a large workspace, editing a foundation schema can trigger 7+ dependent
-// re-analyses. This semaphore prevents unbounded goroutine growth.
+// maxConcurrentAnalysis bounds the analyses that run at once. One edit of a widely imported schema schedules
+// one for each importer.
 const maxConcurrentAnalysis = 4
 
-// debounceEntry tracks a pending analysis for a single document.
-// Using a struct with pointer identity allows callbacks to safely clean up
-// only their own entries, avoiding the race where a stale callback deletes
-// a newer entry that was scheduled while analysis was running.
+// debounceEntry is one document's pending analysis. A callback compares pointers to remove its own entry
+// alone, since a newer one may have replaced it.
 type debounceEntry struct {
 	timer  *time.Timer
 	cancel context.CancelFunc
 }
 
-// analysisScheduler manages debounced analysis scheduling and background context.
-//
-// debounceMu protects the debounces map. It has its own lock (not Workspace.mu)
-// because debounce operations must never be called while holding Workspace.mu
-// (lock ordering: debounceMu must never be acquired while holding mu).
-//
-// bgCtx/bgCancel and analyzer are set once at construction and are immutable.
+// analysisScheduler runs debounced analyses. debounceMu guards debounces, and must never be acquired while
+// Workspace.mu is held.
 type analysisScheduler struct {
 	debounceMu sync.Mutex
 	debounces  map[string]*debounceEntry
 
-	// bgCtx is the workspace-lifetime context for analysis goroutines.
-	// Cancelled during shutdown to abort in-flight analysis.
+	// bgCtx is cancelled at shutdown.
 	bgCtx    context.Context //nolint:containedctx // workspace-lifetime context, not request-scoped
 	bgCancel context.CancelFunc
 
-	// analyzer for schema loading
 	analyzer *analysis.Analyzer
 
-	// logger for shutdown warnings
 	logger *slog.Logger
 
-	// debounceDelay controls the debounce timer duration.
-	// Set from [Config.DebounceDelay] at construction; zero or negative
-	// falls back to DefaultDebounceDelay.
 	debounceDelay time.Duration
 
-	// sem bounds concurrent analysis goroutines.
 	sem chan struct{}
 
-	// wg tracks in-flight analysis goroutines for clean shutdown.
 	wg sync.WaitGroup
 
-	// stoppingMu guards the stopping flag. shutdown() takes the write lock;
-	// goAttach() takes a read lock. This closes the TOCTOU gap between
-	// checking stopping and calling wg.Add(1) (via wg.Go).
+	// stoppingMu makes goAttach's check of stopping and its start of a goroutine one step to shutdown.
 	stoppingMu sync.RWMutex
 	stopping   bool
 }
 
-// newAnalysisScheduler creates an analysisScheduler with all fields initialized.
-// A zero or negative debounceDelay falls back to DefaultDebounceDelay.
 func newAnalysisScheduler(logger *slog.Logger, bgCtx context.Context, bgCancel context.CancelFunc, debounceDelay time.Duration) *analysisScheduler {
 	if debounceDelay <= 0 {
 		debounceDelay = DefaultDebounceDelay
@@ -84,10 +65,7 @@ func newAnalysisScheduler(logger *slog.Logger, bgCtx context.Context, bgCancel c
 	return s
 }
 
-// goAttach launches f in a tracked goroutine, returning false if shutdown
-// is in progress. The RWMutex ensures the stopping check and wg.Go(f) are
-// atomic with respect to shutdown — preventing the race where shutdown()
-// calls wg.Wait() while a timer callback is between the check and Add(1).
+// goAttach runs f in a goroutine that shutdown waits for, or returns false once shutdown has begun.
 func (s *analysisScheduler) goAttach(f func()) bool {
 	s.stoppingMu.RLock()
 	if s.stopping {
@@ -99,24 +77,19 @@ func (s *analysisScheduler) goAttach(f func()) bool {
 	return true
 }
 
-// schedule schedules a debounced analysis for the given URI.
-// analyzeFn is called after the debounce delay with (analyzeCtx, uri).
-// This unified method handles both .yammm and markdown analysis scheduling.
+// schedule runs analyzeFn for uri after the debounce delay, in place of any analysis pending or running for
+// uri.
 func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context, string)) {
 	s.debounceMu.Lock()
 	defer s.debounceMu.Unlock()
 
-	// Cancel existing entry
 	if existing, ok := s.debounces[uri]; ok {
 		existing.timer.Stop()
 		existing.cancel()
 	}
 
-	// Create new cancellation context derived from workspace background context.
-	// This ensures in-flight analysis is cancelled when the workspace shuts down.
 	analyzeCtx, cancel := context.WithCancel(s.bgCtx)
 
-	// Create entry before timer so we can capture its pointer for identity check.
 	entry := &debounceEntry{cancel: cancel}
 
 	delay := s.debounceDelay
@@ -124,9 +97,7 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 		delay = DefaultDebounceDelay
 	}
 
-	// Schedule new analysis via goAttach. The semaphore is acquired inside
-	// the goroutine so the WaitGroup always makes progress (a goroutine
-	// blocked on sem acquire can still exit on context cancellation).
+	// The slot is taken inside the goroutine, so a goroutine that waits for one still ends on cancellation.
 	entry.timer = time.AfterFunc(delay, func() {
 		select {
 		case <-analyzeCtx.Done():
@@ -135,7 +106,6 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 		}
 
 		if !s.goAttach(func() {
-			// Acquire semaphore (bounded concurrency).
 			select {
 			case s.sem <- struct{}{}:
 			case <-analyzeCtx.Done():
@@ -145,14 +115,12 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 
 			analyzeFn(analyzeCtx, uri)
 
-			// Clean up only if this is still our entry.
 			s.debounceMu.Lock()
 			if s.debounces[uri] == entry {
 				delete(s.debounces, uri)
 			}
 			s.debounceMu.Unlock()
 		}) {
-			// goAttach returned false — shutdown in progress, cancel.
 			cancel()
 		}
 	})
@@ -160,7 +128,7 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 	s.debounces[uri] = entry
 }
 
-// cancelPending cancels any pending analysis for a URI.
+// cancelPending cancels the analysis pending or running for uri.
 func (s *analysisScheduler) cancelPending(uri string) {
 	s.debounceMu.Lock()
 	defer s.debounceMu.Unlock()
@@ -172,25 +140,15 @@ func (s *analysisScheduler) cancelPending(uri string) {
 	}
 }
 
-// shutdown performs an ordered shutdown:
-//  1. Set stopping flag — refuse new goroutines via goAttach
-//  2. Cancel background context — abort in-flight analysis
-//  3. Stop pending debounce timers
-//  4. Wait for tracked goroutines with internal timeout
-//
-// The 3-second timeout prevents blocking forever if a goroutine is stuck
-// in pathological disk I/O. The yammm loader respects context cancellation
-// at I/O checkpoints, so this is a safety net.
+// shutdown refuses new analyses, cancels the pending and running ones, and waits at most three seconds for
+// those that run.
 func (s *analysisScheduler) shutdown() {
-	// 1. Signal: no new goroutines accepted by goAttach.
 	s.stoppingMu.Lock()
 	s.stopping = true
 	s.stoppingMu.Unlock()
 
-	// 2. Cancel in-flight analysis contexts.
 	s.bgCancel()
 
-	// 3. Cancel pending timers.
 	s.debounceMu.Lock()
 	for uri, entry := range s.debounces {
 		entry.timer.Stop()
@@ -199,12 +157,10 @@ func (s *analysisScheduler) shutdown() {
 	}
 	s.debounceMu.Unlock()
 
-	// 4. Wait for tracked goroutines with internal timeout.
 	done := make(chan struct{})
 	go func() { s.wg.Wait(); close(done) }()
 	select {
 	case <-done:
-		// all goroutines exited
 	case <-time.After(3 * time.Second):
 		if s.logger != nil {
 			s.logger.Warn("analysis goroutines did not exit within shutdown timeout")
@@ -212,8 +168,6 @@ func (s *analysisScheduler) shutdown() {
 	}
 }
 
-// backgroundContext returns the workspace-lifetime context for analysis.
-// This context is cancelled during shutdown.
 func (s *analysisScheduler) backgroundContext() context.Context {
 	return s.bgCtx
 }

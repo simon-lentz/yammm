@@ -1,6 +1,4 @@
-// Package definition provides pure definition-resolution logic for the LSP server.
-// Functions here convert symbols and references to LSP Locations from an
-// analysis alone, under the URI [analysis.Snapshot.SourceURI] gives.
+// Package definition resolves symbols and references to LSP Locations from an analysis alone.
 package definition
 
 import (
@@ -13,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// SymbolToLocation converts a Symbol to an LSP Location using proper position
-// conversion. A symbol in a source with no URI has no location.
+// SymbolToLocation returns a symbol's location, or nil for a symbol with no range or in a source with no URI.
 func SymbolToLocation(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
 	if sym == nil || sym.Range.IsZero() {
 		return nil
@@ -25,10 +22,8 @@ func SymbolToLocation(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protoco
 		return nil
 	}
 
-	// Use proper UTF-16 conversion for the range
 	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, sym.Selection)
 	if !ok {
-		// Fallback to naive conversion if span conversion fails
 		return &protocol.Location{
 			URI: uri,
 			Range: protocol.Range{
@@ -53,8 +48,7 @@ func SymbolToLocation(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protoco
 	}
 }
 
-// ResolveReference resolves a type reference to its definition location.
-// Returns nil when the reference cannot be resolved to a target symbol.
+// ResolveReference returns the location of the symbol ref names, or nil when it does not resolve.
 func ResolveReference(
 	snapshot *analysis.Snapshot,
 	ref *symbols.ReferenceSymbol,
@@ -68,10 +62,8 @@ func ResolveReference(
 	return SymbolToLocation(snapshot, targetSym)
 }
 
-// ResolveSymbol handles definition requests on symbol declarations.
-// For most symbols, returns the symbol's own location. For import aliases,
-// navigates to the imported file.
-// Returns nil when no definition is found.
+// ResolveSymbol answers a definition request on a declaration with the symbol's own location, and on an
+// import alias with the imported schema's. It returns nil when there is none.
 func ResolveSymbol(
 	snapshot *analysis.Snapshot,
 	sym *symbols.Symbol,
@@ -84,7 +76,6 @@ func ResolveSymbol(
 	}
 }
 
-// resolveImport navigates to the imported schema's declaration.
 func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
 	imp, ok := sym.Data.(schema.Import)
 	if !ok {
@@ -98,7 +89,6 @@ func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.L
 	}
 	schemaSpan := importedSchema.Span()
 
-	// Try proper conversion if sources are available
 	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, schemaSpan)
 	if ok {
 		return &protocol.Location{
@@ -110,7 +100,6 @@ func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.L
 		}
 	}
 
-	// Fallback to naive conversion from span (1-indexed to 0-indexed)
 	if !schemaSpan.IsZero() {
 		return &protocol.Location{
 			URI: uri,
@@ -127,7 +116,6 @@ func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.L
 		}
 	}
 
-	// Last resort: point to beginning of file
 	return &protocol.Location{
 		URI:   uri,
 		Range: protocol.Range{},

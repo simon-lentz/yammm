@@ -8,9 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// Constraints sends each warning to WithWarnings as it is found, beside a
-// failure of a type's property too, and its error holds failures alone. With no callback, or a nil
-// one, the warnings are discarded and the call's value and error are the same.
 func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 	t.Parallel()
 	c := Config{Edition: Community, NodeKeys: true}

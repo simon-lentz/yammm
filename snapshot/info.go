@@ -12,37 +12,25 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TypeRef is a type identity as a .ys document states it: declaring schema
-// name plus type name. It is the schema-less display surface for [Stat] and
-// [ReadHeader], which run without an import closure to resolve against; two same-named types in different schemas stay distinct because
-// schema names are unique across a closure. TypeRef renders and does not
-// parse: [Header] and [Info] are a report projection, so there is no
-// UnmarshalText and they serialize one way by design.
+// TypeRef is a type identity as a .ys document states it: the declaring schema's name and the type's name. A
+// schema name is unique in an import closure, so two types of one name stay apart.
 type TypeRef struct {
 	Schema string
 	Name   string
 }
 
-// String renders the identity as "schema#name". It is the ONE rendering of a
-// type identity in this package: the types table stores it, the reader's
-// diagnostics attach it, and the writer's attach it too — a document and the
-// two halves that produce and consume it cannot disagree on how a type is
-// named.
+// String returns the identity as "schema#name".
 func (r TypeRef) String() string {
 	return r.Schema + "#" + r.Name
 }
 
-// MarshalText renders the "schema#name" form, so a map keyed by TypeRef and a
-// TypeRef slice both serialize as strings under encoding/json. Its error is
-// always nil. There is no inverse; [TestTypeRef_IsWriteOnly] pins that as a
-// decision rather than a gap.
+// MarshalText returns the [TypeRef.String] form, so a map keyed by TypeRef marshals as JSON. Its error is
+// always nil.
 func (r TypeRef) MarshalText() ([]byte, error) {
 	return []byte(r.String()), nil
 }
 
-// Header is the metadata a .ys document's header and types table state. It is
-// a read-only data transfer object with no invariants to protect, so its fields
-// are exported. [ReadHeader] returns it, and [Info] embeds it.
+// Header is what a .ys document's header and types table state.
 type Header struct {
 	Version             int
 	SchemaName          string
@@ -50,19 +38,17 @@ type Header struct {
 	SchemaHashAlgorithm int
 	IntegrityHash       string            // as stored, not a verification result
 	CreatedAt           time.Time         // zero when the header states none
-	Metadata            map[string]string // user-provided annotations, nil if absent
+	Metadata            map[string]string // user annotations, nil if absent
 
 	// Types holds one entry per types-table row.
 	Types []TypeRef
 
-	// Attestation is the header's validity claim, or nil for a document that
-	// states none. See [github.com/simon-lentz/yammm/graph.Attestation].
+	// Attestation is the header's validity claim, or nil for a document that states none.
 	Attestation *graph.Attestation
 }
 
-// Info is a .ys document's header and a summary of its body, as [Stat] reads
-// them. InstanceCounts holds one entry per type an instances group names whose
-// row resolves: the number of its roots.
+// Info is a .ys document's header and a summary of its body, as [Stat] reads them. InstanceCounts holds the
+// number of roots of each type an instances group names.
 type Info struct {
 	Header
 
@@ -75,20 +61,17 @@ type Info struct {
 	IntegrityStatus IntegrityStatus
 }
 
-// IntegrityStatus is the result of [Stat]'s integrity-hash check. The zero
-// IntegrityStatus names no status.
+// IntegrityStatus is the result of [Stat]'s integrity-hash check. The zero value names no status.
 type IntegrityStatus uint8
 
 const (
 	// IntegrityOK: the stored hash matches the document's content.
 	IntegrityOK IntegrityStatus = iota + 1
-	// IntegrityMismatch: the stored hash does not match the content, or the
-	// header holds no hash.
+	// IntegrityMismatch: the stored hash does not match the content, or the header holds no hash.
 	IntegrityMismatch
 )
 
-// String returns "ok" or "mismatch", and IntegrityStatus(n) for any other
-// value.
+// String returns "ok" or "mismatch", and IntegrityStatus(n) for any other value.
 func (s IntegrityStatus) String() string {
 	switch s {
 	case IntegrityOK:
@@ -100,15 +83,11 @@ func (s IntegrityStatus) String() string {
 	}
 }
 
-// Stat reads a .ys document's header and summarizes its body without a schema
-// and without materializing an instance, so its cost scales with the document's
-// size. It runs each structural check [Unmarshal] runs that needs no schema,
-// records the integrity check in [Info.IntegrityStatus], and its error, a
-// *[diag.ResultError], holds at most 100 failures. It returns (nil, err) for a
-// document it cannot decode, one whose header or types table breaks a rule and
-// a cancelled context, and an Info beside the error for a document that decodes
-// and whose body breaks a check, as the package doc's Reading Without a Schema
-// section states. It draws no warning.
+// Stat reads a .ys document's header and summarizes its body without a schema. It can accept a document that
+// [Unmarshal] refuses, and its error, a *[diag.ResultError], holds at most 100 failures. It returns a nil
+// Info for a document it cannot decode, one whose header or types table breaks a rule, and a cancelled
+// context, and an Info beside the error for any other break, so read the error first. It panics if ctx is
+// nil.
 func Stat(ctx context.Context, data []byte) (*Info, error) {
 	if ctx == nil {
 		panic("snapshot.Stat: nil context")
@@ -158,25 +137,15 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 	}, sd.collector.Err()
 }
 
-// MaxHeaderSize is the upper bound on bytes [ReadHeader] reads before it
-// returns E_SNAPSHOT_MALFORMED. 16 MiB holds a typical header (< 1 KiB) and
-// large work-set arrays in header metadata. A caller whose header exceeds it
-// reads the bytes with [Stat] or [Unmarshal] and updates them with
-// [UpdateMetadata], none of which caps its input.
+// MaxHeaderSize is the most bytes [ReadHeader] reads before it returns E_SNAPSHOT_MALFORMED. [Stat],
+// [Unmarshal] and [UpdateMetadata] cap no input.
 const MaxHeaderSize = 16 * 1024 * 1024
 
-// ReadHeader reads a .ys document's header and types table from r, at most
-// [MaxHeaderSize] bytes, without decoding the body or verifying the integrity
-// hash. It stops at the types table, so it judges neither the document's
-// outermost shape nor its member names beyond refusing a top level that is no
-// JSON object, a first section other than the header and a missing types
-// section, nor the text of a string past the table.
-// It accepts a schema hash algorithm this package does not read and draws no
-// warning for it: [Header.SchemaHashAlgorithm] states the algorithm, and
-// [Header.SchemaHashMatches] compares the header with a loaded schema. A header
-// it refuses returns (nil, err), err a *[diag.ResultError]. The package doc's
-// Reading Without a Schema section states what it reads, and its Error Handling
-// section the header refusals every reader makes.
+// ReadHeader reads a .ys document's header and types table from r, at most [MaxHeaderSize] bytes, without
+// decoding the body or verifying the integrity hash. It accepts a schema hash algorithm this package does not
+// read, and [Header.SchemaHashMatches] compares the header with a loaded schema. It returns nil and a
+// *[diag.ResultError] for a header it refuses: a truncated one is E_SNAPSHOT_MALFORMED, and an error from r a
+// Fatal E_SNAPSHOT_IO. It panics if ctx is nil.
 func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
 	if ctx == nil {
 		panic("snapshot.ReadHeader: nil context")
@@ -184,7 +153,6 @@ func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
 	return readHeader(ctx, r, MaxHeaderSize)
 }
 
-// readHeader is [ReadHeader] with limit in place of [MaxHeaderSize].
 func readHeader(ctx context.Context, r io.Reader, limit int64) (*Header, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cancelled(err)
@@ -224,7 +192,6 @@ func readHeader(ctx context.Context, r io.Reader, limit int64) (*Header, error) 
 	return &h, nil
 }
 
-// decodedHeader returns the header and types table sd decoded.
 func (sd *streamDecoder) decodedHeader() Header {
 	return Header{
 		Version:             sd.header.Version,
@@ -239,8 +206,6 @@ func (sd *streamDecoder) decodedHeader() Header {
 	}
 }
 
-// headerAttestation converts the decoded header's claim for [Header]. Nil means the document states no claim, as Marshal writes one of a
-// snapshot that holds none.
 func (sd *streamDecoder) headerAttestation() *graph.Attestation {
 	a := sd.header.Attestation
 	if a == nil {
@@ -249,11 +214,9 @@ func (sd *streamDecoder) headerAttestation() *graph.Attestation {
 	return &graph.Attestation{Values: a.Values, Associations: a.Associations}
 }
 
-// SchemaHashMatches reports whether the header's SchemaHash equals
-// schema.StructuralHash(s), which hashes s's import closure on each call. It
-// returns false for a nil receiver, a zero s, an empty SchemaHash, or a
-// SchemaHashAlgorithm other than [schema.StructuralHashVersion], so false means
-// an unknown or incompatible schema.
+// SchemaHashMatches reports whether the header's SchemaHash equals [schema.StructuralHash] of s, which hashes
+// s's import closure on each call. It returns false for a nil receiver, a zero s, an empty SchemaHash, or a
+// SchemaHashAlgorithm other than [schema.StructuralHashVersion].
 func (h *Header) SchemaHashMatches(s schema.Schema) bool {
 	if h == nil || s.IsZero() || h.SchemaHash == "" {
 		return false

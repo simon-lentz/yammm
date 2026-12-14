@@ -36,8 +36,7 @@ func TestFormatKey(t *testing.T) {
 			want:   `[]`,
 		},
 		{
-			// The godoc's own no-argument case: a variadic given nothing is a
-			// nil slice, which marshals to null rather than to [].
+			// A variadic given nothing is a nil slice, which marshals to null.
 			name:   "no arguments",
 			values: nil,
 			want:   `null`,
@@ -96,7 +95,6 @@ func TestFormatKey_PanicOnUnmarshalable(t *testing.T) {
 		}
 	}()
 
-	// Channels cannot be JSON-marshaled
 	ch := make(chan int)
 	graph.FormatKey(ch)
 }
@@ -115,16 +113,7 @@ type Event {
 	return s
 }
 
-// TestGraph_TimestampKeyIdentityIsCanonical pins that a key denotes a VALUE,
-// not a spelling: a Timestamp key written as text and the same instant written
-// as a time.Time are one instance, whichever text the caller chose.
-//
-// It formerly pinned the opposite — that identity follows the rendering, so
-// "…T03:04:05+00:00" and "…T03:04:05Z" were two instances. That contradicted
-// checkInstanceKey's own rule, which compares a key against its backing
-// property through "the canonical rendering, the form that decides key
-// equality on the wire", and it let one entity occupy two addresses in the
-// index, in every edge that referenced it, and in the document.
+// A Timestamp key written as text and the same instant as a time.Time are one instance.
 func TestGraph_TimestampKeyIdentityIsCanonical(t *testing.T) {
 	tests := []struct {
 		spelling      string

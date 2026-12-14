@@ -21,8 +21,7 @@ func stored(t *testing.T, elems ...any) any {
 	return s
 }
 
-// Flatten reads a nested list in the stored form, an immutable.Slice at each
-// depth, as it reads a []any.
+// A stored nested list is an immutable.Slice at each depth.
 func TestFlatten_UnwrapsAStoredNestedList(t *testing.T) {
 	t.Parallel()
 	matrix := stored(t, stored(t, int64(1), int64(2)), stored(t, int64(3)))
@@ -32,10 +31,7 @@ func TestFlatten_UnwrapsAStoredNestedList(t *testing.T) {
 	}
 }
 
-// Sum sums in the kind it returns: a list holding a float is float
-// arithmetic, so the discarded integer subtotal cannot overflow it. A list of
-// integers still errors past int64, and an integer carried by a json.Number
-// stays an integer.
+// A list holding a float is float arithmetic, so the integer subtotal cannot overflow it.
 func TestSum_SumsInTheKindItReturns(t *testing.T) {
 	t.Parallel()
 	maxI := int64(math.MaxInt64)
@@ -69,9 +65,7 @@ func TestSum_SumsInTheKindItReturns(t *testing.T) {
 	}
 }
 
-// Abs, Floor, Ceil and Round keep an integer an integer whatever carries it:
-// a json.Number that holds an integer is classified as one, and the
-// arithmetic must agree with that classification.
+// A json.Number that holds an integer is one.
 func TestArithmeticBuiltins_KeepAnIntegerCarrierInteger(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"Abs", "Floor", "Ceil", "Round"} {
@@ -89,8 +83,6 @@ func TestArithmeticBuiltins_KeepAnIntegerCarrierInteger(t *testing.T) {
 	}
 }
 
-// A nil expression is an evaluation error, not a silent nil: the completer
-// refuses an invariant without one, so nothing downstream tolerates it.
 func TestEvaluate_NilExpressionIsAnError(t *testing.T) {
 	t.Parallel()
 	if got, err := eval.NewEvaluator().Evaluate(t.Context(), nil, eval.EmptyScope()); err == nil {
@@ -98,8 +90,7 @@ func TestEvaluate_NilExpressionIsAnError(t *testing.T) {
 	}
 }
 
-// The short direct-call form — a two- or three-element S-expression with no
-// args, params or body slots — evaluates as the five-element form does.
+// The short form has no args, params or body slots.
 func TestEvaluator_DirectBuiltinCallShortForm(t *testing.T) {
 	t.Parallel()
 	ev := eval.NewEvaluator()
@@ -114,8 +105,7 @@ func TestEvaluator_DirectBuiltinCallShortForm(t *testing.T) {
 	}
 }
 
-// Min and Max with an argument refuse a list receiver in the stored form
-// too, not only a []any literal.
+// A stored list is an immutable.Slice and not a []any.
 func TestMinMax_WithArgumentRefuseAStoredListReceiver(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"Min", "Max"} {
@@ -126,8 +116,7 @@ func TestMinMax_WithArgumentRefuseAStoredListReceiver(t *testing.T) {
 	}
 }
 
-// Substring with a start past the length is the empty string, not a panic:
-// the guard is the only thing between the call and a slice-bounds crash.
+// A start past the length must not reach the slice expression.
 func TestSubstring_StartPastTheLengthIsEmpty(t *testing.T) {
 	t.Parallel()
 	got, err := eval.NewEvaluator().Evaluate(t.Context(), makeBuiltinCall(lit("north"), "Substring", []expr.Expression{lit(int64(7)), lit(int64(9))}, nil, nil), eval.EmptyScope())

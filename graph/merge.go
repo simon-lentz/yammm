@@ -13,15 +13,10 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// AddOrMerge adds inst as [Graph.Add] does, save where the graph already holds a
-// root of inst's type at its primary key: there an inst with no composed children
-// merges, installing its association records on the held root and keeping
-// nothing else of it. It reports whether it merged; a merge records no
-// [Duplicate], and merged is false whenever err is not nil. The package doc's
-// Merge on a Duplicate Key section states the rules, among them the
-// E_GRAPH_CARDINALITY refusal of a second (one) target; [Graph.Check] judges
-// the invariants of each root a merge grew. It panics as [Graph.Add] does,
-// naming AddOrMerge.
+// AddOrMerge adds inst as [Graph.Add] does, but where the graph already holds a root of inst's type at its
+// primary key, it merges inst's association records into that root. The package doc's "Merge on a Duplicate
+// Key" states the rules. AddOrMerge reports whether it merged, and merged is false whenever err is not nil.
+// It panics as Add does.
 func (g *Graph) AddOrMerge(ctx context.Context, inst instance.ValidInstance) (merged bool, err error) {
 	return g.add(ctx, inst, "graph.AddOrMerge", true)
 }
@@ -32,17 +27,14 @@ type recordSlot struct {
 	relation string
 }
 
-// heldRecords is what one source holds under one association. A graph holds
-// one record per source, association and target, so edges and target_missing
-// records are each at their target key, and the "absent" or "empty" record,
-// which names no target, stands alone.
+// heldRecords is what one source holds under one association. The "absent" or "empty" record, reason, names
+// no target and stands alone.
 type heldRecords struct {
 	edges   map[string]Edge
 	pending map[string]*pendingEdge
 	reason  *pendingEdge
 }
 
-// installEdge appends e to the graph's edges and to the source index.
 func (g *Graph) installEdge(e Edge) {
 	g.edges = append(g.edges, e)
 	if g.bySource != nil {
@@ -64,8 +56,7 @@ func (g *Graph) installPendingEdge(p *pendingEdge) {
 	}
 }
 
-// resolvePending turns every unresolved record naming target, at typeID and
-// key, into an edge.
+// resolvePending turns every unresolved record that names target into an edge.
 func (g *Graph) resolvePending(typeID schema.TypeID, key string, target Instance) {
 	pk := pendingKey{targetTypeID: typeID, targetKey: key}
 	for pend := range g.pending[pk] {
@@ -75,7 +66,6 @@ func (g *Graph) resolvePending(typeID schema.TypeID, key string, target Instance
 	delete(g.pending, pk)
 }
 
-// removePending drops p from the graph's unresolved records.
 func (g *Graph) removePending(p *pendingEdge) {
 	pk := pendingKey{targetTypeID: p.targetType, targetKey: p.targetKey}
 	delete(g.pending[pk], p)
@@ -85,7 +75,6 @@ func (g *Graph) removePending(p *pendingEdge) {
 	g.unindexPending(p)
 }
 
-// unindexPending drops p from the source index.
 func (g *Graph) unindexPending(p *pendingEdge) {
 	if g.bySource == nil {
 		return
@@ -130,8 +119,7 @@ func (h *heldRecords) addPending(p *pendingEdge) {
 	h.pending[p.targetKey] = p
 }
 
-// sourceIndex builds the source index on the first merge, so a graph that
-// never merges pays nothing for it. Every install and removal keeps it after.
+// sourceIndex builds the source index on the first merge, so a graph that never merges pays nothing for it.
 func (g *Graph) sourceIndex() {
 	if g.bySource != nil {
 		return
@@ -147,8 +135,8 @@ func (g *Graph) sourceIndex() {
 	}
 }
 
-// holdsTarget reports whether h holds an edge to, or an unresolved record
-// naming, the target at key, which is not empty. A nil h holds none.
+// holdsTarget reports whether h holds an edge or an unresolved record for the target at key. A nil h holds
+// none.
 func (h *heldRecords) holdsTarget(key string) bool {
 	if h == nil {
 		return false
@@ -158,8 +146,7 @@ func (h *heldRecords) holdsTarget(key string) bool {
 	return edge || pending
 }
 
-// targets counts h's edges and the unresolved records that name a target. A
-// nil h holds none.
+// targets counts h's edges and the unresolved records that name a target. A nil h holds none.
 func (h *heldRecords) targets() int {
 	if h == nil {
 		return 0
@@ -167,17 +154,14 @@ func (h *heldRecords) targets() int {
 	return len(h.edges) + len(h.pending)
 }
 
-// planMerge returns the records of a merge that held does not already have, or
-// an issue for each (one) association the merge would overfill. Called under
-// g.mu.
+// planMerge returns the records of a merge that held does not already have, or an issue for each (one)
+// association the merge would overfill. The caller holds g.mu.
 func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Provenance, staged []stagedEdge) ([]stagedEdge, []diag.Issue) {
 	g.sourceIndex()
 	var plan []stagedEdge
 	added := make(map[recordSlot]int)
-	// A validator refuses a listing that repeats a target key, so staged names
-	// each target of a slot once.
+	// A validator refuses a listing that repeats a target key.
 	for _, se := range staged {
-		// An absent or empty record names no target, so it adds nothing.
 		if se.reason != ReasonTargetMissing {
 			continue
 		}
@@ -189,8 +173,7 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Prov
 		plan = append(plan, se)
 	}
 	var refused []diag.Issue
-	// A collector with an issue limit keeps the equally severe issues that
-	// arrive first, so the refusals arrive in one order on every run.
+	// A collector with an issue limit keeps the first of equally severe issues, so the order must not vary.
 	for _, slot := range slices.SortedFunc(maps.Keys(added), func(a, b recordSlot) int {
 		return cmp.Compare(a.relation, b.relation)
 	}) {
@@ -218,10 +201,8 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Prov
 	return plan, nil
 }
 
-// commitMerge installs plan's records on held: an edge where the target is
-// held, an unresolved record where it is not. A record under a required
-// association retires held's "absent" or "empty" record there, which stands
-// alone by the package doc's Records fact. Called under g.mu.
+// commitMerge installs plan's records on held, and retires held's "absent" or "empty" record where one lands.
+// The caller holds g.mu.
 func (g *Graph) commitMerge(held Instance, plan []stagedEdge) {
 	for _, se := range plan {
 		if h := g.bySource[recordSlot{held, se.relation}]; h != nil && h.reason != nil {

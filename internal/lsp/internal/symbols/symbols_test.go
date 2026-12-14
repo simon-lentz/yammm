@@ -53,10 +53,8 @@ type Person {
 
 	syms := symbols.ExtractSymbols(s)
 
-	// Should have schema + type
 	require.GreaterOrEqual(t, len(syms), 2, "should have at least schema + type symbols")
 
-	// Verify we have both schema and type symbols
 	var hasSchema, hasType bool
 	for _, sym := range syms {
 		if sym.Kind == symbols.SymbolSchema && sym.Name == "People" {
@@ -87,10 +85,7 @@ func TestBuildSymbolIndex(t *testing.T) {
 
 	idx := symbols.BuildSymbolIndex(s)
 	require.NotNil(t, idx, "symbols.BuildSymbolIndex() returned nil")
-	// Symbols should not be nil (contains at least schema symbol)
 	assert.NotNil(t, idx.Symbols, "idx.Symbols is nil")
-	// References may be nil for schemas without type references
-	// (that's acceptable - we're just testing the index was created)
 }
 
 func TestSymbolAtPosition_Empty(t *testing.T) {
@@ -116,8 +111,7 @@ type Target {
 
 	idx := symbols.BuildSymbolIndex(s)
 
-	// Position on the type declaration line (line 3: "type Target {"), which
-	// starts at byte 15; Contains compares offsets.
+	// Contains compares offsets, and line 3 starts at byte 15.
 	sym := idx.SymbolAtPosition(location.Position{Line: 3, Column: 5, Offset: 19})
 	require.NotNil(t, sym, "SymbolAtPosition() returned nil")
 	assert.Equal(t, "Target", sym.Name)
@@ -146,16 +140,13 @@ func TestSnapshot_SymbolIndexAt(t *testing.T) {
 		},
 	}
 
-	// Should find the index
 	got := snapshot.SymbolIndexAt(sourceID)
 	assert.Equal(t, idx, got, "SymbolIndexAt() returned wrong index")
 
-	// Should return nil for unknown source
 	unknownID := sourcetest.ID("test://unknown.yammm")
 	got = snapshot.SymbolIndexAt(unknownID)
 	assert.Nil(t, got, "SymbolIndexAt(unknown) should return nil")
 
-	// Should handle nil snapshot
 	var nilSnap *analysis.Snapshot
 	got = nilSnap.SymbolIndexAt(sourceID)
 	assert.Nil(t, got, "nil snapshot SymbolIndexAt() should return nil")
@@ -180,20 +171,16 @@ func TestSnapshot_FindSymbolByName(t *testing.T) {
 		},
 	}
 
-	// Find existing type
 	sym := snapshot.FindSymbolByName(sourceID, "Person", symbols.SymbolType)
 	require.NotNil(t, sym, "FindSymbolByName(Person, symbols.SymbolType) returned nil")
 	assert.Equal(t, "Person", sym.Name)
 
-	// Find property
 	sym = snapshot.FindSymbolByName(sourceID, "name", symbols.SymbolProperty)
 	require.NotNil(t, sym, "FindSymbolByName(name, symbols.SymbolProperty) returned nil")
 
-	// Should not find with wrong kind
 	sym = snapshot.FindSymbolByName(sourceID, "name", symbols.SymbolType)
 	assert.Nil(t, sym, "FindSymbolByName with wrong kind should return nil")
 
-	// Should not find non-existent
 	sym = snapshot.FindSymbolByName(sourceID, "Unknown", symbols.SymbolType)
 	assert.Nil(t, sym, "FindSymbolByName for unknown should return nil")
 }
@@ -230,7 +217,7 @@ func TestSnapshot_ResolveTypeReference_Local(t *testing.T) {
 	ref := &symbols.ReferenceSymbol{
 		Kind:       symbols.RefExtends,
 		TargetName: "Person",
-		Qualifier:  "", // Local reference
+		Qualifier:  "",
 	}
 
 	sym := snapshot.ResolveTypeReference(ref, sourceID)
@@ -277,7 +264,6 @@ func TestIsSmaller(t *testing.T) {
 	}
 }
 
-// TestExtractTypeSymbols_AbstractAndPart tests extraction of abstract and part type symbols.
 func TestExtractTypeSymbols_AbstractAndPart(t *testing.T) {
 	t.Parallel()
 
@@ -319,7 +305,6 @@ part type Wheel {
 func TestSymbolKind_StringValues(t *testing.T) {
 	t.Parallel()
 
-	// Verify all kinds have string representations
 	kinds := []struct {
 		kind symbols.SymbolKind
 		want string
@@ -345,17 +330,15 @@ func TestSpanToLSPRange_Conversion(t *testing.T) {
 
 	sources := lsputil.NewTexts()
 	sourceID := sourcetest.ID("test://range.yammm")
-	span := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 10}, End: location.Position{Line: 7, Column: 20}} // 1-based
+	span := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 10}, End: location.Position{Line: 7, Column: 20}}
 
-	// SpanToLSPRange falls back to rune column conversion when source is not registered
+	// The source is not registered, so the rune columns are used.
 	start, end, ok := lsputil.SpanToLSPRange(sources, span)
 	require.True(t, ok, "SpanToLSPRange returned !ok")
 
-	// Extract values to satisfy linter (gosec false positive on array access after t.Fatal)
 	startLine, startChar := start[0], start[1]
 	endLine, endChar := end[0], end[1]
 
-	// LSP uses 0-based positions
 	assert.Equal(t, 4, startLine, "Start.Line (0-based)")
 	assert.Equal(t, 9, startChar, "Start.Character (0-based)")
 	assert.Equal(t, 6, endLine, "End.Line (0-based)")
@@ -375,10 +358,8 @@ type ShortString = String[1, 50]
 
 	syms := symbols.ExtractSymbols(s)
 
-	// Should have schema + datatype
 	require.GreaterOrEqual(t, len(syms), 2, "should have at least schema + datatype symbols")
 
-	// Verify we have both schema and datatype symbols
 	var hasSchema, hasDataType bool
 	var dtSymbol *symbols.Symbol
 	for i := range syms {
@@ -417,7 +398,6 @@ type Person {
 
 	refs := symbols.ExtractReferences(s)
 
-	// Should have at least one RefDataType reference
 	var foundDataTypeRef bool
 	for _, ref := range refs {
 		if ref.Kind == symbols.RefDataType && ref.TargetName == "ShortString" {
@@ -454,7 +434,6 @@ type User {
 
 	refs := symbols.ExtractReferences(s)
 
-	// Should have RefDataType reference with qualifier
 	var foundQualifiedRef bool
 	for _, ref := range refs {
 		if ref.Kind == symbols.RefDataType && ref.TargetName == "Email" {
@@ -487,11 +466,10 @@ func TestSnapshot_ResolveTypeReference_DataType(t *testing.T) {
 		},
 	}
 
-	// Reference to a datatype (RefDataType kind)
 	ref := &symbols.ReferenceSymbol{
 		Kind:       symbols.RefDataType,
 		TargetName: "ShortString",
-		Qualifier:  "", // Local reference
+		Qualifier:  "",
 	}
 
 	sym := snapshot.ResolveTypeReference(ref, sourceID)
@@ -501,14 +479,13 @@ func TestSnapshot_ResolveTypeReference_DataType(t *testing.T) {
 }
 
 func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
-	// Verify that RefDataType does NOT resolve to SymbolType
+	// A datatype reference does not resolve to a type of the same name.
 	t.Parallel()
 
 	sourceID := sourcetest.ID("test://nottype.yammm")
 
 	idx := &symbols.SymbolIndex{
 		Symbols: []symbols.Symbol{
-			// Only a Type symbol exists, no DataType with same name
 			{Name: "ShortString", Kind: symbols.SymbolType, SourceID: sourceID},
 		},
 		References: []symbols.ReferenceSymbol{},
@@ -520,7 +497,6 @@ func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
 		},
 	}
 
-	// RefDataType should NOT resolve to SymbolType
 	ref := &symbols.ReferenceSymbol{
 		Kind:       symbols.RefDataType,
 		TargetName: "ShortString",
@@ -532,7 +508,6 @@ func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
 }
 
 func TestFormatPropertyDetail_WithConstraint(t *testing.T) {
-	// Tests that formatPropertyDetail correctly formats a property with a constraint.
 	t.Parallel()
 
 	s, err := schema.LoadString(t.Context(), `schema "test"
@@ -551,7 +526,6 @@ type Person {
 
 	detail := symbols.FormatPropertyDetail(prop)
 
-	// Should include constraint type (String with capital S) but not "required" since it's optional
 	assert.Equal(t, "name String", detail)
 }
 

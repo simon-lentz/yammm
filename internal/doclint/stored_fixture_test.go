@@ -7,16 +7,12 @@ import (
 	"testing"
 )
 
-// storedModuleFile is the name a fixture under testdata gives each of its
-// go.mod files. A module zip leaves out every directory below the module root
-// that holds a go.mod, so a fixture stored with its own would be missing from
-// the module cache, and every test reading it would fail there or pass with
-// nothing to read.
+// storedModuleFile is the stored name of a fixture's go.mod. A module zip leaves out every directory that
+// holds a go.mod, so the fixture would be missing from the module cache.
 const storedModuleFile = "go.mod.fixture"
 
-// materialize copies the fixture module testdata/name into the test's temporary
-// directory, restores each stored module file as go.mod, and returns the copy's
-// root. The copy holds no repository, so the gate reads its files on disk.
+// materialize copies testdata/name to a temporary directory, restores each go.mod, and returns the copy's
+// root. The copy holds no repository, so a gate reads its files on disk.
 func materialize(t *testing.T, name string) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), name)

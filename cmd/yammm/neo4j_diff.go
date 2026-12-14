@@ -29,8 +29,7 @@ func newNeo4jDiffCmd() *cobra.Command {
 		RunE: withDiagnostics(runNeo4jDiff),
 	}
 
-	// The desired side of the diff is exactly the script `yammm gen --to cypher`
-	// emits, so this command takes its whole flag set.
+	// The desired side is the script `yammm gen --to cypher` emits, so this command takes its whole flag set.
 	registerConnectionFlags(cmd)
 	registerLabelFlags(cmd, "")
 	registerConstraintFlags(cmd, "")
@@ -64,7 +63,6 @@ func runNeo4jDiff(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) e
 		return err
 	}
 
-	// Load schema
 	moduleRoot, loadOpts, err := moduleRootOptions(cmd, sink)
 	if err != nil {
 		return err
@@ -83,10 +81,8 @@ func runNeo4jDiff(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) e
 	return diffSchema(cmd.Context(), cmd.OutOrStdout(), sink, connect, database, c, s)
 }
 
-// diffSchema generates the desired side of s under c and reports its result
-// to sink once, at every severity, as gen --to cypher does; then it connects,
-// reads the remote state, plans it and reports the plan to w. A schema the
-// generators refuse is reported without a connection.
+// diffSchema generates the desired side of s under c and adds its issues to sink, then connects, reads the
+// remote state and reports the plan to w. A schema the generators refuse is reported without a connection.
 func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	connect func(context.Context) (cli.QueryRunner, error), database string,
 	c cypher.Config, s schema.Schema,
@@ -107,10 +103,8 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	if err != nil {
 		return err
 	}
-	// Diff generates again from the same c and s, whose issues were added
-	// above, so it is given no warnings callback and its failures are the
-	// remote rows it cannot plan from: an answer no comparison can be built on,
-	// as an unreadable projection is.
+	// Diff generates again from the same c and s, whose issues are already added, so it gets no warnings
+	// callback and only its remote rows' failures are kept.
 	plan, err := neo4j.Diff(c, s, state.constraints, state.indexes)
 	if err != nil {
 		result := cli.FailureIssues(err)
@@ -122,9 +116,7 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	return cli.ExitBecause(neo4jDiffExit(plan), neo4jDiffReason(plan))
 }
 
-// neo4jDiffReason states what [neo4jDiffExit] reads in plan: the changes
-// that would bring the database to the schema, or the indexes it could not
-// verify.
+// neo4jDiffReason states what [neo4jDiffExit] reads in plan: the changes, or the indexes it could not verify.
 func neo4jDiffReason(plan neo4j.Plan) string {
 	cs, is := plan.Constraints, plan.Indexes
 	constraints := len(cs.Drift) + len(cs.Create) + len(cs.Drop)
@@ -146,24 +138,18 @@ func remoteRowIssues(result diag.Result) diag.Result {
 	return collector.Result()
 }
 
-// reportPlan writes both halves of plan, the constraints' first.
 func reportPlan(w io.Writer, plan neo4j.Plan) {
 	printConstraintDiff(w, &plan.Constraints)
 	printIndexDiff(w, &plan.Indexes)
 }
 
-// remoteState is the database side of a diff: the constraints and the indexes
-// it reported.
+// remoteState is the constraints and the indexes the database reported.
 type remoteState struct {
 	constraints []neo4j.RemoteConstraint
 	indexes     []neo4j.RemoteIndex
 }
 
 // fetchRemoteState reads both halves of the database side through run.
-//
-// It takes the runner rather than a driver so both queries, both parsers and
-// the projection check are reachable without a server — the absence that left
-// this whole command unasserted past its --uri guard.
 func fetchRemoteState(ctx context.Context, run cli.QueryRunner, database string) (remoteState, error) {
 	records, err := run(ctx, database, neo4j.ShowConstraints)
 	if err != nil {
@@ -178,10 +164,8 @@ func fetchRemoteState(ctx context.Context, run cli.QueryRunner, database string)
 		return remoteState{}, unreadableProjection(n, len(constraints), "constraint", "SHOW CONSTRAINTS")
 	}
 
-	// Index and constraint names share one namespace, so the plan's CONSTRAINT
-	// half needs the index rows to know whether a CREATE CONSTRAINT would be
-	// refused. A diff without them is no diff, so a failed read fails the
-	// command as a failed constraint read does.
+	// Index and constraint names share one namespace, so the plan needs the index rows to know whether a
+	// CREATE CONSTRAINT would be refused.
 	indexRecords, err := run(ctx, database, neo4j.ShowIndexes)
 	if err != nil {
 		return remoteState{}, cli.Runtimef("fetch indexes: %v", err)
@@ -196,25 +180,8 @@ func fetchRemoteState(ctx context.Context, run cli.QueryRunner, database string)
 	return remoteState{constraints: constraints, indexes: indexes}, nil
 }
 
-// untypedRemoteObjects counts parsed remote objects that carry a name but no
-// type, reading each object's type through typeAt.
-//
-// A named object with no type is not something a server produces: the parsers
-// reject a record with no name, so a record that got that far and still has an
-// empty type means the TYPE COLUMN did not arrive — a renamed or absent column
-// in the projection this command issued. That is the one unambiguous symptom of
-// the introspection query having gone stale against the server.
-//
-// It is checked here rather than in the parsers because the parsers are a public
-// surface that accepts records from any source, including a caller projecting
-// fewer columns on purpose; only this command knows it asked for the full
-// projection and is therefore entitled to treat a missing column as broken.
-//
-// A count of EXCLUDED objects would be the wrong signal despite looking sharper.
-// Each half of the plan folds "not on a label or relationship type this schema
-// owns" and "of a kind this configuration cannot declare" into one Excluded counter, so an all-excluded
-// comparison is also what a first provision against a database shared with other
-// applications looks like — healthy, and every declaration a legitimate create.
+// untypedRemoteObjects counts parsed remote objects with no type. The parsers refuse a record with no name,
+// so a missing type means this command's projection did not return its type column.
 func untypedRemoteObjects(n int, typeAt func(int) string) int {
 	untyped := 0
 	for i := range n {
@@ -225,15 +192,8 @@ func untypedRemoteObjects(n int, typeAt func(int) string) int {
 	return untyped
 }
 
-// unreadableProjection explains an unreadable type column and what it costs.
-//
-// It is ExitRuntime because every such object is unclassifiable: the comparison
-// silently shrinks to the ones that did parse and would otherwise print a
-// confident plan built from a partial reading — the same "a comparison that
-// never ran must not report success" rule the unverified and
-// failed-introspection paths already follow.
-//
-// The message is two lines, each printed with its own "error: " prefix.
+// unreadableProjection is the runtime failure for an unreadable type column, since a plan built without those
+// objects would be a partial reading. The message is two lines, each printed as an error of its own.
 func unreadableProjection(untyped, total int, object, query string) error {
 	return cli.Runtimef(
 		"%d of %d %s record(s) came back with no type; the %s projection this command issues did not return a readable 'type' column\n"+
@@ -241,12 +201,8 @@ func unreadableProjection(untyped, total int, object, query string) error {
 		untyped, total, object, query, object)
 }
 
-// neo4jDiffExit maps the plan onto an exit code, reading both halves.
-//
-// Drift wins: it is the actionable signal, and a caller that sees exit 1 goes
-// looking at the printed diff either way. An unverified index must not exit 0:
-// the caller asked for drift and did not get it, so reporting success would let
-// a drift gate read "no drift" from a comparison that never ran.
+// neo4jDiffExit maps the plan onto an exit code. Drift wins, and an unverified index must not exit 0, or a
+// drift gate would read "no drift" from a comparison that never ran.
 func neo4jDiffExit(plan neo4j.Plan) int {
 	cs, is := plan.Constraints, plan.Indexes
 	if len(cs.Drift)+len(cs.Create)+len(cs.Drop)+len(is.Drift)+len(is.Create)+len(is.Drop) > 0 {
@@ -258,8 +214,6 @@ func neo4jDiffExit(plan neo4j.Plan) int {
 	return cli.ExitOK
 }
 
-// printMatchedLine writes the leading "matched: N <noun>" line when there are
-// matches. Shared bookend of the constraint and index diff reports.
 func printMatchedLine(w io.Writer, noun string, matched int) {
 	if matched > 0 {
 		reportLine(w, "matched: %d %s", matched, noun)
@@ -272,16 +226,8 @@ type tally struct {
 	what string
 }
 
-// printDiffSummary writes the trailing tally line. prefix is "" for constraints
-// and "index " for indexes, and the buckets are each side's own; the layout is
-// shared, so a change to it lands in one place.
-//
-// excluded is reported on its own line rather than folded into the total: the
-// buckets are what the diff compared, and objects it could not compare do
-// not belong in that count. Naming them is what stops "0 to drop" from reading
-// as "the database is accounted for" — a type deleted since the last apply
-// leaves objects that land here, or on a blocker line where one holds a
-// declared name.
+// printDiffSummary writes the trailing tally line. excluded has its own line, since the diff did not compare
+// those objects, and "0 to drop" must not read as the whole database.
 func printDiffSummary(w io.Writer, prefix, noun string, excluded int, buckets ...tally) {
 	total := 0
 	parts := make([]string, len(buckets))
@@ -297,9 +243,8 @@ func printDiffSummary(w io.Writer, prefix, noun string, excluded int, buckets ..
 	}
 }
 
-// labelList renders a remote object's labels in Neo4j's multi-label syntax,
-// and an empty list as "no label", as the plan's own reasons do; a RELATIONSHIP
-// row's names are relationship types, and the text says so.
+// labelList renders a remote object's labels in Neo4j's multi-label syntax, and an empty list as "no label".
+// A RELATIONSHIP row's names are relationship types, and the text says so.
 func labelList(entityType string, labelsOrTypes []string) string {
 	if strings.EqualFold(entityType, "RELATIONSHIP") {
 		if len(labelsOrTypes) == 0 {
@@ -350,9 +295,7 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 		reportLine(w, "index drop: %s (%s on %s)", d.Name, d.Type, labelList(d.EntityType, d.LabelsOrTypes))
 	}
 
-	// Unverified indexes exist but could not be fully compared. They are listed
-	// separately from matches so an unchecked index is never read as in sync, and
-	// counted as their own bucket in the summary.
+	// Listed apart from matches, so an unchecked index is never read as in sync.
 	for _, u := range diff.Unverified {
 		reportLine(w, "index unverified: %s (%s)", u.Desired.Name, u.Reason)
 	}
@@ -367,10 +310,8 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 	}
 }
 
-// printBlockers writes one line per object a drift's create needs dropped, the
-// constraints first, and for a constraint's backing index the constraint to drop.
-// Pairing matches on identity as well as name, so a blocker often carries an
-// operator's own name and appears in no other line of the report.
+// printBlockers writes one line per object a drift's create needs dropped, the constraints first. Pairing
+// matches on identity as well as name, so a blocker can appear nowhere else in the report.
 func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 	for _, c := range b.Constraints {
 		reportLine(w, "%s%s %q on %s(%s)", prefix, blockerKind(c.Type, "constraint"), c.Name,
@@ -386,10 +327,8 @@ func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 	}
 }
 
-// reportLine writes one line of the report through [termtext.String]. A
-// remote object's name, type, labels, properties and state, and the reasons
-// built from them, are the server's text, which could otherwise start a line
-// or act on the terminal.
+// reportLine writes one line of the report through [termtext.String], since a remote object's text is the
+// server's and could act on the terminal.
 func reportLine(w io.Writer, format string, args ...any) {
 	fmt.Fprintln(w, termtext.String(fmt.Sprintf(format, args...)))
 }

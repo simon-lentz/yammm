@@ -11,9 +11,7 @@ import (
 	"testing"
 )
 
-// TestLinkWalk_RefusesAChainRewrittenPastItsBound holds the hand walk to its
-// own bound: a link the kernel's check passed and that is rewritten into a
-// cycle before the walk follows it is refused with ELOOP, not followed forever.
+// The link passes the kernel's check and is rewritten into a cycle before the walk follows it.
 func TestLinkWalk_RefusesAChainRewrittenPastItsBound(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -51,9 +49,6 @@ func TestLinkWalk_RefusesAChainRewrittenPastItsBound(t *testing.T) {
 	}
 }
 
-// TestLinkWalk_StageHandsItsDirectoryToTheStagingFile holds Stage to closing
-// the walk: a Close after it releases nothing the staging file holds, so the
-// staging file still commits, and a second Stage panics.
 func TestLinkWalk_StageHandsItsDirectoryToTheStagingFile(t *testing.T) {
 	t.Parallel()
 	target := filepath.Join(t.TempDir(), "x.ys")
@@ -86,7 +81,6 @@ func TestLinkWalk_StageHandsItsDirectoryToTheStagingFile(t *testing.T) {
 	_, _ = w.Stage(0o600, func(token string) string { return token })
 }
 
-// TestLinkWalk_StageAfterClosePanics holds a closed walk to staging nothing.
 func TestLinkWalk_StageAfterClosePanics(t *testing.T) {
 	t.Parallel()
 	w, err := WalkLinks(filepath.Join(t.TempDir(), "x.ys"))
@@ -102,9 +96,6 @@ func TestLinkWalk_StageAfterClosePanics(t *testing.T) {
 	_, _ = w.Stage(0o600, func(token string) string { return token })
 }
 
-// TestLinkWalk_LstatAgreesWithTheOS holds the walk's Lstat to os.Lstat's
-// answer for each kind of file: its type, permission and special bits, and
-// its size.
 func TestLinkWalk_LstatAgreesWithTheOS(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -162,9 +153,7 @@ func TestLinkWalk_LstatAgreesWithTheOS(t *testing.T) {
 	}
 }
 
-// TestStage_NoUnusedNameIsAPathError holds a staging file that finds no unused
-// name to an [fs.PathError] that names the target once and is an
-// [fs.ErrExist], so a caller that names its operand can drop the target.
+// A caller that names its operand can drop the target the error names.
 func TestStage_NoUnusedNameIsAPathError(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -182,12 +171,9 @@ func TestStage_NoUnusedNameIsAPathError(t *testing.T) {
 	}
 }
 
-// TestLinkWalk_ASecondCloseReleasesNothing holds Close to releasing the
-// directory once: a second Close leaves alone the descriptor the kernel gave
-// the next open, which may reuse the walk's number.
+// The next open may reuse the number of the descriptor the first Close freed.
 func TestLinkWalk_ASecondCloseReleasesNothing(t *testing.T) {
-	// Not parallel: the test needs the next open to take the descriptor the
-	// first Close freed, which a parallel test's open would take first.
+	// Not parallel: a parallel test's open would take the freed descriptor first.
 	dir := t.TempDir()
 	w, err := WalkLinks(filepath.Join(dir, "x.ys"))
 	if err != nil {
@@ -205,10 +191,7 @@ func TestLinkWalk_ASecondCloseReleasesNothing(t *testing.T) {
 	}
 }
 
-// TestLinkWalk_RefusesACycleInADirectory holds a walk to ELOOP for a path under
-// a cycle of links, one level or two below it, reached directly, through a
-// final link, or through a link in a directory of the path: Windows answers a
-// lookup under the cycle as missing and refuses only the cyclic element, so its
+// Windows answers a lookup under the cycle as missing and refuses only the cyclic element, so the walk's
 // first stat alone does not see the cycle.
 func TestLinkWalk_RefusesACycleInADirectory(t *testing.T) {
 	t.Parallel()
@@ -240,10 +223,8 @@ func TestLinkWalk_RefusesACycleInADirectory(t *testing.T) {
 	}
 }
 
-// TestLinkWalk_FollowRefusesALinkRewrittenIntoACycle holds Follow to ELOOP
-// for a link the walk's first stat passed and that is rewritten, before Follow,
-// to a path under a cycle of links: the refusal comes from the target's
-// directory, held by a descriptor or looked up by its text.
+// The link passes the walk's first stat and is rewritten before Follow, so the refusal comes from the
+// target's directory.
 func TestLinkWalk_FollowRefusesALinkRewrittenIntoACycle(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -275,8 +256,8 @@ func TestLinkWalk_FollowRefusesALinkRewrittenIntoACycle(t *testing.T) {
 	}
 }
 
-// walkToFile walks the links at p to the first element that is no link and
-// returns the error that ends the walk early.
+// walkToFile walks the links at p to the first element that is no link and returns the error that ends the
+// walk early.
 func walkToFile(p string) error {
 	w, err := WalkLinks(p)
 	if err != nil {
@@ -297,10 +278,6 @@ func walkToFile(p string) error {
 	}
 }
 
-// TestLinkWalk_EnterRefusesADirectoryTheKernelRefusesAsALoop holds enter to
-// ELOOP, naming the element, when its directory's open answers the kernel's
-// loop refusal: ELOOP, or on Windows ERROR_CANT_RESOLVE_FILENAME. Any other
-// failure is kept for the lookups to report.
 func TestLinkWalk_EnterRefusesADirectoryTheKernelRefusesAsALoop(t *testing.T) {
 	t.Parallel()
 	causes := []error{syscall.ELOOP}
@@ -322,12 +299,8 @@ func TestLinkWalk_EnterRefusesADirectoryTheKernelRefusesAsALoop(t *testing.T) {
 	}
 }
 
-// cycleLookups answers as Windows was measured to answer a tree holding a
-// cycle of links at root/d1: a stat of d1 is refused as a chain of links, a
-// stat of a path under it answers missing, root/mid is a link to d1/y, and
-// root/l1 is a link to "l2" in directory form, l2 a link to d1/y. Every other
-// path under root is missing, and root is a directory. An lstat of a name in
-// directory form follows its last link, as Windows' and Unix kernels' do.
+// cycleLookups answers as Windows was measured to answer a cycle of links at root/d1: a stat of d1 is
+// refused, and one under it is missing. root/mid links to d1/y, and root/l1 to l2, a link to d1/y.
 type cycleLookups struct{ root string }
 
 func (c cycleLookups) Stat(p string) (fs.FileInfo, error) {
@@ -364,12 +337,6 @@ func (c cycleLookups) target(p string) (string, bool) {
 	return "", false
 }
 
-// TestLoopUnder_FindsAChainOfLinksOnTheWayToAMissingPath holds loopUnder to a
-// refusal on the way to a missing path, by its parents or through a dangling
-// link, a target in directory form among them, and to none when the first
-// element that answers exists, when no element up to the root exists, or past
-// maxLinkHops dangling links, in trees answering as Windows answers a cycle
-// and on this host's disk.
 func TestLoopUnder_FindsAChainOfLinksOnTheWayToAMissingPath(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "r")

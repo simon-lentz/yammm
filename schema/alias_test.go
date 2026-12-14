@@ -15,7 +15,6 @@ func TestIsReserved(t *testing.T) {
 		input    string
 		expected bool
 	}{
-		// DSL keywords
 		{name: "schema", input: "schema", expected: true},
 		{name: "import", input: "import", expected: true},
 		{name: "as", input: "as", expected: true},
@@ -31,7 +30,6 @@ func TestIsReserved(t *testing.T) {
 		{name: "many", input: "many", expected: true},
 		{name: "in", input: "in", expected: true},
 
-		// Datatype keywords
 		{name: "Integer", input: "Integer", expected: true},
 		{name: "Float", input: "Float", expected: true},
 		{name: "Boolean", input: "Boolean", expected: true},
@@ -43,19 +41,16 @@ func TestIsReserved(t *testing.T) {
 		{name: "UUID", input: "UUID", expected: true},
 		{name: "Vector", input: "Vector", expected: true},
 
-		// Boolean literals
 		{name: "true", input: "true", expected: true},
 		{name: "false", input: "false", expected: true},
 
-		// Nil literal keyword
 		{name: "nil", input: "nil", expected: true},
 
-		// Non-keywords
 		{name: "parts", input: "parts", expected: false},
 		{name: "User", input: "User", expected: false},
 		{name: "my_alias", input: "my_alias", expected: false},
-		{name: "Schema", input: "Schema", expected: false}, // Case-sensitive
-		{name: "TYPE", input: "TYPE", expected: false},     // Case-sensitive
+		{name: "Schema", input: "Schema", expected: false},
+		{name: "TYPE", input: "TYPE", expected: false},
 	}
 
 	for _, tt := range tests {
@@ -72,7 +67,6 @@ func TestIsIdentifier(t *testing.T) {
 		input    string
 		expected bool
 	}{
-		// Valid aliases
 		{name: "lowercase", input: "parts", expected: true},
 		{name: "uppercase", input: "PARTS", expected: true},
 		{name: "mixed case", input: "MyAlias", expected: true},
@@ -84,7 +78,6 @@ func TestIsIdentifier(t *testing.T) {
 		{name: "a lower-case z first", input: "zone", expected: true},
 		{name: "an upper-case Z first", input: "Zone", expected: true},
 
-		// Invalid aliases
 		{name: "starts with digit", input: "2parts", expected: false},
 		{name: "starts with underscore", input: "_parts", expected: false},
 		{name: "contains hyphen", input: "my-alias", expected: false},
@@ -112,37 +105,30 @@ func TestDeriveAliasFromPath(t *testing.T) {
 		input    string
 		expected string
 	}{
-		// Basic paths
 		{name: "simple file", input: "parts.yammm", expected: "parts"},
 		{name: "relative path", input: "./parts.yammm", expected: "parts"},
 		{name: "nested path", input: "./schemas/parts.yammm", expected: "parts"},
 		{name: "deep path", input: "a/b/c/parts.yammm", expected: "parts"},
 
-		// Without extension
 		{name: "no extension", input: "parts", expected: "parts"},
 		{name: "no extension relative", input: "./parts", expected: "parts"},
 
-		// Trailing slashes
 		{name: "trailing slash", input: "parts/", expected: "n"},
 		{name: "multiple trailing slashes", input: "parts///", expected: "n"},
 
-		// Hyphen handling
 		{name: "hyphen to underscore", input: "my-parts.yammm", expected: "my_parts"},
 		{name: "multiple hyphens", input: "my-complex-parts.yammm", expected: "my_complex_parts"},
 
-		// Dot handling (other than .yammm)
 		{name: "dot in name", input: "my.parts.yammm", expected: "my_parts"},
 
-		// Digit handling - prepend "n" to produce valid identifier
+		// A leading "n" makes a name that starts with a digit a valid identifier.
 		{name: "starts with digit", input: "2parts.yammm", expected: "n2parts"},
 		{name: "digit in middle", input: "parts2.yammm", expected: "parts2"},
 
-		// Edge cases
 		{name: "empty after strip", input: ".yammm", expected: "n"},
 		{name: "only special chars", input: "@#$.yammm", expected: "n___"}, // underscores, then prepend n
 		{name: "underscore preserved", input: "my_parts.yammm", expected: "my_parts"},
 
-		// Uppercase preserved
 		{name: "uppercase", input: "Parts.yammm", expected: "Parts"},
 		{name: "mixed case", input: "MyParts.yammm", expected: "MyParts"},
 	}

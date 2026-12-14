@@ -8,20 +8,16 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// RelationKind identifies the kind of relationship. The zero RelationKind names
-// no kind.
+// RelationKind identifies the kind of relationship. The zero RelationKind names no kind.
 type RelationKind uint8
 
 const (
-	// RelationAssociation represents an association between types.
-	// Associations may have edge properties.
+	// RelationAssociation is a reference between types, which may have edge properties.
 	RelationAssociation RelationKind = iota + 1
-	// RelationComposition represents a composition (part-of) relationship.
-	// Compositions do not have edge properties.
+	// RelationComposition is a composition (part-of) relationship, which has no edge properties.
 	RelationComposition
 )
 
-// String returns the name of the relation kind.
 func (k RelationKind) String() string {
 	switch k {
 	case RelationAssociation:
@@ -33,31 +29,27 @@ func (k RelationKind) String() string {
 	}
 }
 
-// Relation represents a relationship between types.
-// Relations are immutable after schema completion.
+// Relation is an association or a composition. It is immutable.
 type Relation struct{ *relationState }
 
 // IsZero reports whether the handle names no record.
 func (r Relation) IsZero() bool { return r.relationState == nil }
 
-// relationState is the record a [Relation] names.
 type relationState struct {
 	kind       RelationKind
-	name       string        // DSL name (e.g., "OWNER")
-	fieldName  string        // lower-case name, cached at completion
-	target     TypeRef       // syntactic reference
-	targetID   TypeID        // resolved identity
-	span       location.Span // source location
-	doc        string        // documentation comment
-	optional   bool          // forward multiplicity: optional?
-	many       bool          // forward multiplicity: many?
-	owner      TypeID        // declaring type
-	properties []Property    // edge properties (associations only)
-	sealed     bool          // true after completion; prevents further mutation
+	name       string
+	fieldName  string // lower-case name
+	target     TypeRef
+	targetID   TypeID
+	span       location.Span
+	doc        string
+	optional   bool
+	many       bool
+	owner      TypeID     // declaring type
+	properties []Property // associations only
+	sealed     bool
 }
 
-// newRelation creates a new Relation. This is primarily for internal use;
-// relations are typically created during schema parsing and completion.
 func newRelation(
 	kind RelationKind,
 	name string,
@@ -85,40 +77,30 @@ func newRelation(
 	}}
 }
 
-// Kind returns the relation kind (association or composition).
 func (r Relation) Kind() RelationKind {
 	return r.kind
 }
 
-// Name returns the DSL name of the relation (e.g., "OWNER").
+// Name returns the DSL name of the relation, such as "WORKS_AT".
 func (r Relation) Name() string {
 	return r.name
 }
 
-// FieldName returns the field name instance data uses: the relation name in
-// lower case, "WORKS_AT" → "works_at". A relation name is
-// UPPER_SNAKE, so the two spellings differ only by case. Cached at completion.
+// FieldName returns the field name instance data uses: the relation name in lower case, such as "works_at".
 func (r Relation) FieldName() string {
 	return r.fieldName
 }
 
-// Target returns the syntactic type reference for diagnostics.
+// Target returns the target as the schema source writes it.
 func (r Relation) Target() TypeRef {
 	return r.target
 }
 
-// TargetID returns the target type's resolved identity. The declaring schema
-// sets it when it resolves relation targets, before inheritance merges, so a
-// relation read from a completed schema always carries it; it is zero only
-// while completion is in progress or for a target that never resolved, which
-// fails the load.
+// TargetID returns the target type's resolved identity. It is never zero in a loaded schema.
 func (r Relation) TargetID() TypeID {
 	return r.targetID
 }
 
-// setTargetID sets the resolved canonical type identity.
-// Internal use only; called during schema completion.
-// Panics if called after seal().
 func (r Relation) setTargetID(id TypeID) {
 	if r.sealed {
 		panic("relation: cannot mutate sealed relation")
@@ -126,9 +108,6 @@ func (r Relation) setTargetID(id TypeID) {
 	r.targetID = id
 }
 
-// seal prevents further mutation of the relation. Every relation is sealed
-// exactly once, by the completer of the schema that declares it; a second
-// call is a bug and panics like the mutators it protects.
 func (r Relation) seal() {
 	if r.sealed {
 		panic("relation: sealed twice")
@@ -136,43 +115,33 @@ func (r Relation) seal() {
 	r.sealed = true
 }
 
-// Span returns the source location of this relation declaration.
 func (r Relation) Span() location.Span {
 	return r.span
 }
 
-// Documentation returns the documentation comment, if any.
 func (r Relation) Documentation() string {
 	return r.doc
 }
 
-// IsOptional reports whether the forward direction is optional.
 func (r Relation) IsOptional() bool {
 	return r.optional
 }
 
-// IsMany reports whether the forward direction allows many targets.
 func (r Relation) IsMany() bool {
 	return r.many
 }
 
-// OwnerID returns the declaring type's identity. For an inherited relation it is
-// the ancestor that declares it. [TagForm] names it as a schema that reads it
-// does.
+// OwnerID returns the declaring type's identity, which for an inherited relation is the ancestor's.
 func (r Relation) OwnerID() TypeID {
 	return r.owner
 }
 
-// Properties returns an iterator over edge properties.
-// For compositions, this returns an empty iterator.
+// Properties returns an iterator over edge properties. It is empty for a composition.
 func (r Relation) Properties() iter.Seq[Property] {
 	return slices.Values(r.properties)
 }
 
 // Property returns the edge property with the given name, if it exists.
-//
-// Uses linear search. Edge properties are typically few (0-3), so O(n)
-// lookup is acceptable and needs no index.
 func (r Relation) Property(name string) (Property, bool) {
 	for _, p := range r.properties {
 		if p.name == name {
@@ -182,27 +151,20 @@ func (r Relation) Property(name string) (Property, bool) {
 	return Property{}, false
 }
 
-// IsAssociation reports whether this relation is an association.
 func (r Relation) IsAssociation() bool {
 	return r.kind == RelationAssociation
 }
 
-// IsComposition reports whether this relation is a composition.
 func (r Relation) IsComposition() bool {
 	return r.kind == RelationComposition
 }
 
-// HasProperties reports whether this relation has edge properties.
-// Always false for compositions; may be true for associations.
 func (r Relation) HasProperties() bool {
 	return len(r.properties) > 0
 }
 
-// equal reports whether two relations are one definition: the same name,
-// kind, resolved target identity, multiplicities and edge properties (by name
-// set). Span and docs are declaration-site facts and are not compared. A
-// relation whose target never resolved is equal to nothing, itself included —
-// the load that left it unresolved already carries that diagnostic.
+// equal reports whether two relations are one definition, whatever their spans and docs. A relation whose
+// target never resolved is equal to nothing, itself included.
 func (r Relation) equal(other Relation) bool {
 	if r.IsZero() || other.IsZero() {
 		return r == other
@@ -222,7 +184,6 @@ func (r Relation) equal(other Relation) bool {
 	if len(r.properties) != len(other.properties) {
 		return false
 	}
-	// Compare edge properties by name set (order-independent)
 	ownProps := make(map[string]Property, len(r.properties))
 	for _, p := range r.properties {
 		ownProps[p.Name()] = p

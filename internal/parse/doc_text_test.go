@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// docTextBySentence reads the Comments paragraph of docs/SPEC.md one sentence
-// at a time, with no code of [DocText].
+// docTextBySentence applies the Comments rules of docs/SPEC.md one at a time, with no code of [DocText].
 func docTextBySentence(content string) string {
 	// A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one.
 	var lines []string
@@ -70,9 +69,6 @@ func docTextBySentence(content string) string {
 	return strings.Join(lines, "\n")
 }
 
-// TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem pins the text of
-// a doc comment by content: every line end is one LF in it, and no line of it
-// ends in a space or a tab.
 func TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem(t *testing.T) {
 	t.Parallel()
 
@@ -114,9 +110,8 @@ func TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem(t *testing.T) {
 	}
 }
 
-// TestDocText_DoesNotDependOnLineEndsOrOnBlanksThatEndALine draws contents and
-// holds the text to the paragraph read by sentence, to one answer under LF,
-// CR LF and CR, and to the answer of the content with no blank ending a line.
+// The text of drawn contents is the paragraph's read by sentence, the same under LF, CR LF and CR, and the
+// same with no blank ending a line.
 func TestDocText_DoesNotDependOnLineEndsOrOnBlanksThatEndALine(t *testing.T) {
 	t.Parallel()
 
@@ -156,8 +151,7 @@ func TestDocText_DoesNotDependOnLineEndsOrOnBlanksThatEndALine(t *testing.T) {
 	}
 }
 
-// written returns the content a layout divides, with every line end an LF and
-// no blank ending a line that a line end follows.
+// written returns the content a layout divides, with every line end an LF and no blank before one.
 func (l DocLayout) written() string {
 	var b strings.Builder
 	b.WriteString(strings.Repeat("\n", l.Before))
@@ -176,8 +170,7 @@ func (l DocLayout) written() string {
 	return b.String()
 }
 
-// withoutEndingBlanks writes every line end of content as an LF and drops the
-// spaces and tabs before each.
+// withoutEndingBlanks writes every line end of content as an LF and drops the spaces and tabs before each.
 func withoutEndingBlanks(content string) string {
 	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(content), "\n")
 	for i := range len(lines) - 1 {
@@ -186,7 +179,6 @@ func withoutEndingBlanks(content string) string {
 	return strings.Join(lines, "\n")
 }
 
-// TestLayoutDoc_DividesAContent pins each part of the division by content.
 func TestLayoutDoc_DividesAContent(t *testing.T) {
 	t.Parallel()
 
@@ -212,10 +204,7 @@ func TestLayoutDoc_DividesAContent(t *testing.T) {
 	}
 }
 
-// TestLayoutDoc_HoldsTheWholeContent draws contents and holds the division to
-// two things: its parts written back are the content, less the blanks that end
-// a line and with LF line ends, and its lines joined by LF are the text the
-// Comments paragraph of docs/SPEC.md gives, read by sentence.
+// A layout's parts written back are the content, less the blanks that end a line and with LF line ends.
 func TestLayoutDoc_HoldsTheWholeContent(t *testing.T) {
 	t.Parallel()
 

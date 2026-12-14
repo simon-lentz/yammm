@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// TestOrderStored_RanksAMapAboveEveryOtherValueAndOrdersTwoByContent holds the
-// map arm: a document can store a JSON object at any property, so the order
-// a graph sorts its records by ranks one.
+// A document can store a JSON object at any property, so the order a graph sorts its records by ranks one.
 func TestOrderStored_RanksAMapAboveEveryOtherValueAndOrdersTwoByContent(t *testing.T) {
 	t.Parallel()
 	m := immutable.WrapProperties
@@ -58,9 +56,6 @@ func TestOrderStored_RanksAMapAboveEveryOtherValueAndOrdersTwoByContent(t *testi
 	}
 }
 
-// TestOrderStored_SeparatesNumbersASnapshotWritesApart holds the order to what
-// a snapshot writes: two numbers of one value tie only when they are written
-// alike, while the expression order still compares them by value alone.
 func TestOrderStored_SeparatesNumbersASnapshotWritesApart(t *testing.T) {
 	t.Parallel()
 	negZero := math.Copysign(0, -1)
@@ -96,9 +91,7 @@ func TestOrderStored_SeparatesNumbersASnapshotWritesApart(t *testing.T) {
 	}
 }
 
-// TestOrderStored_RanksANumberByTheExactValueOfItsText holds the order to the
-// text a snapshot writes, not to the float64 nearest it: a literal no float64
-// holds exactly ranks by its own value against the float it rounds to.
+// A literal no float64 holds exactly ranks by its own value against the float it rounds to.
 func TestOrderStored_RanksANumberByTheExactValueOfItsText(t *testing.T) {
 	t.Parallel()
 	negZero := math.Copysign(0, -1)
@@ -119,10 +112,7 @@ func TestOrderStored_RanksANumberByTheExactValueOfItsText(t *testing.T) {
 	}
 }
 
-// TestOrderStored_TiesNumbersOnlyWhenWrittenAlikeAndIsTransitive holds the
-// number arm over every carrier a graph can hold against the oracle,
-// encoding/json's text with a float64's indicator kept: two numbers tie only
-// when that text is equal, and the order is total over every triple.
+// The oracle is encoding/json's text with a float64's indicator kept.
 func TestOrderStored_TiesNumbersOnlyWhenWrittenAlikeAndIsTransitive(t *testing.T) {
 	t.Parallel()
 	type named float64
@@ -172,10 +162,6 @@ func TestOrderStored_TiesNumbersOnlyWhenWrittenAlikeAndIsTransitive(t *testing.T
 	}
 }
 
-// TestOrderStored_RanksANumberLiteralPastEveryFloat holds the order total over
-// the literals a reader keeps as written: one no finite float64 holds ranks
-// beyond every finite number on its side of zero, and two compare as
-// decimals, at a cost that follows their length.
 func TestOrderStored_RanksANumberLiteralPastEveryFloat(t *testing.T) {
 	t.Parallel()
 	ascending := []any{
@@ -209,9 +195,6 @@ func TestOrderStored_RanksANumberLiteralPastEveryFloat(t *testing.T) {
 	}
 }
 
-// TestOrder_StillRefusesAMap holds the expression language's rule: an ordered
-// comparison on a map is an evaluation error, so only a stored value takes the
-// map arm.
 func TestOrder_StillRefusesAMap(t *testing.T) {
 	t.Parallel()
 	p := immutable.WrapProperties(map[string]any{"a": int64(1)})
@@ -225,8 +208,6 @@ func TestOrder_StillRefusesAMap(t *testing.T) {
 	}
 }
 
-// A pair the order does not rank is an *UnorderedError naming the pair as
-// given, on either side, from Order and from OrderStored's map arm alike.
 func TestOrder_AnUnrankedPairIsAnUnorderedError(t *testing.T) {
 	t.Parallel()
 	props := immutable.WrapProperties(map[string]any{"a": int64(1)})

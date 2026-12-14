@@ -10,15 +10,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// exampleTypeID resolves a local type for the examples, which have no
-// *testing.T to fail on.
+// exampleTypeID resolves a local type for the examples, which have no *testing.T.
 func exampleTypeID(s schema.Schema, name string) schema.TypeID {
 	t, _ := s.Type(name)
 	return t.ID()
 }
 
 func ExampleGraph_Add() {
-	// Build a schema with a relationship
 	s, _ := schema.LoadString(context.Background(), `schema "example"
 
 type Department {
@@ -33,12 +31,10 @@ type Employee {
 }
 `, "example.yammm")
 
-	// Create graph and validator
 	g := graph.New(s)
 	validator := instance.NewValidator(s)
 	ctx := context.Background()
 
-	// Add a department
 	deptRaw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":   "eng",
@@ -50,7 +46,6 @@ type Employee {
 		fmt.Println("add:", err)
 	}
 
-	// Add an employee with reference to department
 	empRaw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":         "alice",
@@ -63,11 +58,9 @@ type Employee {
 		fmt.Println("add:", err)
 	}
 
-	// Check graph integrity
 	err := g.Check(ctx)
 	fmt.Println("Graph OK:", err == nil)
 
-	// Get snapshot
 	snap := g.Snapshot()
 	fmt.Println("Departments:", len(slices.Collect(snap.InstancesOf(exampleTypeID(s, "Department")))))
 	fmt.Println("Employees:", len(slices.Collect(snap.InstancesOf(exampleTypeID(s, "Employee")))))
@@ -79,7 +72,6 @@ type Employee {
 }
 
 func ExampleGraph_Check() {
-	// Build schema
 	s, _ := schema.LoadString(context.Background(), `schema "example"
 
 type Parent {
@@ -96,7 +88,6 @@ type Child {
 	validator := instance.NewValidator(s)
 	ctx := context.Background()
 
-	// Add child without parent (will fail check)
 	childRaw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":     "c1",
@@ -108,7 +99,6 @@ type Child {
 		fmt.Println("add:", err)
 	}
 
-	// Check will find unresolved reference
 	err := g.Check(ctx)
 	fmt.Println("Graph OK:", err == nil)
 	fmt.Println("Has errors:", err != nil)

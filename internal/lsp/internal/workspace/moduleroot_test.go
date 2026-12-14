@@ -22,7 +22,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// hasCode reports whether res carries an issue with the given code.
 func hasCode(res diag.Result, code diag.Code) bool {
 	for issue := range res.Issues() {
 		if issue.Code() == code {
@@ -32,21 +31,19 @@ func hasCode(res diag.Result, code diag.Code) bool {
 	return false
 }
 
-// singleIssueResult wraps one issue as a diag.Result, the shape the workspace
-// hands SnapshotForResult when discovery fails before any load.
+// singleIssueResult wraps one issue as the result the workspace hands SnapshotForResult.
 func singleIssueResult(issue diag.Issue) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(issue)
 	return c.Result()
 }
 
-// quietLogger keeps test output to real failures.
 func quietLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 }
 
-// markerTree builds root/<marker>, root/lib/dep.yammm and root/sub/entry.yammm,
-// where the entry's module-style import resolves only against root.
+// markerTree writes root/<marker>, root/lib/dep.yammm and root/sub/entry.yammm. The entry's module-style
+// import resolves only against root.
 func markerTree(t *testing.T, markerContent string) (root, entry string) {
 	t.Helper()
 	root = t.TempDir()
@@ -56,8 +53,8 @@ func markerTree(t *testing.T, markerContent string) (root, entry string) {
 	return root, importTree(t, root)
 }
 
-// importTree builds root/lib/dep.yammm and root/sub/entry.yammm, where the
-// entry's module-style import resolves only against root, and returns the entry.
+// importTree writes root/lib/dep.yammm and root/sub/entry.yammm, whose module-style import resolves only
+// against root, and returns the entry.
 func importTree(t *testing.T, root string) string {
 	t.Helper()
 	for _, d := range []string{"lib", "sub"} {
@@ -77,11 +74,7 @@ func importTree(t *testing.T, root string) string {
 	return entry
 }
 
-// TestModuleRoot_EditorAndLoaderAgree is the instrument the exported finder
-// exists for. The editor never calls schema.Load — it loads through
-// LoadSourcesWithEntry with the root as an argument — so a discovery mechanism
-// placed inside Load alone would give `yammm validate` one root and the editor
-// another for the same file. Nothing else pins that they agree.
+// The editor finds the root itself and hands it to the loader, so the two must find one root for one file.
 func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -116,8 +109,6 @@ func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 	}
 }
 
-// TestModuleRoot_ExplicitConfigBeatsMarker pins tier 1 in the editor, matching
-// the loader's own rule that an explicit root is never overridden.
 func TestModuleRoot_ExplicitConfigBeatsMarker(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -135,17 +126,13 @@ func TestModuleRoot_ExplicitConfigBeatsMarker(t *testing.T) {
 	}
 }
 
-// TestModuleRoot_MalformedMarkerReachesTheEditor pins that the editor reports
-// the same failure the CLI reports. Without a failure path the editor's only
-// options were a silent fall-through to the workspace folder — the ignored
-// marker this mechanism exists to remove — or nothing at all.
+// The editor must not fall through to another root in silence.
 func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	_, entry := markerTree(t, "module example.com/thing\n")
 
-	// The CLI half.
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
@@ -153,8 +140,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 		t.Fatalf("Load did not report the malformed marker: %v", res)
 	}
 
-	// The editor half: discovery fails, and the failure becomes a document
-	// diagnostic rather than a dropped analysis.
+	// The editor's discovery fails, and the failure is a document diagnostic.
 	ws := newTestWorkspace(t, quietLogger(), Config{})
 	if _, _, err := ws.FindModuleRoot(mustHostPath(t, entry)); err == nil {
 		t.Fatal("Workspace.FindModuleRoot returned no error for a malformed marker")
@@ -169,8 +155,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	}
 }
 
-// A discovery failure that is no malformed marker reaches the editor as the
-// error the loader receives, so the editor's issue is the command line's.
+// The failure is no malformed marker.
 func TestModuleRoot_ADiscoveryFailureReadsAsTheLoadersOwn(t *testing.T) {
 	t.Parallel()
 	entry := filepath.Join(t.TempDir(), strings.Repeat("n", 300), "main.yammm")
@@ -188,10 +173,7 @@ func TestModuleRoot_ADiscoveryFailureReadsAsTheLoadersOwn(t *testing.T) {
 	}
 }
 
-// TestSnapshotForResult_KeepsAnalyzeContract pins the entry the workspace uses
-// when it must publish a diagnostic without loading: an Error-only result
-// publishes through the success path, a Fatal one returns the error, exactly
-// as Analyze does.
+// An Error-only result publishes through the success path, and a Fatal one returns the error.
 func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	t.Parallel()
 
@@ -224,9 +206,7 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	}
 }
 
-// TestFileChanged_MarkerReanalyzesOpenDocuments pins that creating, editing or
-// deleting a marker refreshes the editor. Nothing is cached, so a marker event
-// is the only signal that a root moved.
+// No document imports a marker, so its event alone says that a root moved.
 func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -257,9 +237,7 @@ func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 	}
 }
 
-// TestHostPath_RefusedPathMintsNoKey pins that a path the resolver refuses
-// yields an error and no key, so no caller files it under a spelling the loader
-// never produces.
+// A key would file the document under a spelling the loader never produces.
 func TestHostPath_RefusedPathMintsNoKey(t *testing.T) {
 	t.Parallel()
 
@@ -273,9 +251,6 @@ func TestHostPath_RefusedPathMintsNoKey(t *testing.T) {
 	}
 }
 
-// TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath pins that a
-// document whose path the resolver refuses gets the refusal as a diagnostic, as
-// a discovery failure does, rather than no analysis at all.
 func TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath(t *testing.T) {
 	t.Parallel()
 
@@ -310,10 +285,8 @@ func mustHostPath(t *testing.T, path string) string {
 	return resolved
 }
 
-// TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes pins that an
-// import the root cannot serve draws one message in the editor and the CLI:
-// the editor's load states the origin its ladder found, never "given
-// explicitly" for a root the editor discovered or defaulted.
+// The editor's load states the origin its search found, never "given explicitly" for a root it discovered or
+// defaulted.
 func TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -366,7 +339,6 @@ func TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes(t *testing.T) {
 	}
 }
 
-// onlyIssue returns the one issue of a failed load.
 func onlyIssue(t *testing.T, err error) diag.Issue {
 	t.Helper()
 	re, ok := errors.AsType[*diag.ResultError](err)
@@ -379,7 +351,6 @@ func onlyIssue(t *testing.T, err error) diag.Issue {
 	panic("unreachable")
 }
 
-// detailValue returns the value of the issue's detail under key, or "".
 func detailValue(issue diag.Issue, key string) string {
 	for _, d := range issue.Details() {
 		if d.Key == key {

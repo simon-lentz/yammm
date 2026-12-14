@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// Each graph call that takes a context, cancelled at any check it makes,
-// returns an error that reads as the context's: Check while it judges a root a
-// merge grew, too.
+// Check is cancelled while it judges a root a merge grew, too.
 func TestGraph_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)

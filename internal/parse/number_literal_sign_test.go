@@ -14,9 +14,7 @@ func invariantSource(expression string) string {
 	return "schema \"s\"\ntype T {\n\tid String primary\n\tn Integer\n\t! \"m\" " + expression + "\n}\n"
 }
 
-// A minus whose next token is a number is that literal's sign, as it is a
-// bound's. Before any other operand, and after a left operand, it is an
-// operator.
+// Before any other operand, and after a left operand, a minus is an operator.
 func TestParse_NumberLiteralCarriesItsSign(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]string{
@@ -46,8 +44,7 @@ func TestParse_NumberLiteralCarriesItsSign(t *testing.T) {
 	}
 }
 
-// The sign is read with the digits, so the least int64 is a literal and a
-// negative zero float keeps its sign.
+// The sign is read with the digits, so the least int64 is a literal and a negative zero float keeps its sign.
 func TestParse_SignedLiteralHoldsTheValueItsTextNames(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]any{
@@ -80,7 +77,6 @@ func TestParse_SignedLiteralHoldsTheValueItsTextNames(t *testing.T) {
 	}
 }
 
-// A signed literal out of range is one issue, and its span starts at the sign.
 func TestParse_SignedLiteralOutOfRangeIsNamedFromItsSign(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]struct{ text, message string }{

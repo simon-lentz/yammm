@@ -30,7 +30,7 @@ func newSnapshotSaveCmd() *cobra.Command {
 		Long: `Load schema, parse data files, validate, build graph, and save as a
 persisted snapshot. Accepts multiple data files accumulated into a single graph.
 
-Output is byte-level deterministic by default: no created_at timestamp is
+The same files at the same paths give the same bytes by default: no created_at is
 written unless --timestamp stamps the current time, or --into carries the
 merged file's own created_at forward.`,
 		Args: cobra.MinimumNArgs(2),
@@ -54,8 +54,7 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	indent, _ := cmd.Flags().GetBool("indent")
 	intoPath, _ := cmd.Flags().GetString("into")
 
-	// A path flag given empty names no file, so it is refused rather than read
-	// as absent: -o "" with --into would otherwise overwrite the --into file.
+	// An empty path flag is refused, or -o "" with --into would overwrite the --into file.
 	if cmd.Flags().Changed("output") {
 		if err := cli.CheckOperand("output file", outputPath); err != nil {
 			return err
@@ -73,10 +72,9 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		return cli.Usagef("either --output or --into is required")
 	}
 	if outputPath == "" {
-		outputPath = intoPath // default: overwrite the --into file
+		outputPath = intoPath
 	}
 
-	// Parse metadata key=value pairs.
 	metadata, err := parseMetadata(metadataRaw)
 	if err != nil {
 		return err
@@ -92,7 +90,6 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	if err != nil {
 		return err
 	}
-	// Load schema.
 	moduleRoot, loadOpts, err := moduleRootOptions(cmd, sink)
 	if err != nil {
 		return err
@@ -102,8 +99,7 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		return err
 	}
 
-	// Load existing snapshot if --into is set. What the load reports reaches
-	// the operator whether or not this command gets as far as writing anything.
+	// What the load reports reaches the operator whether or not this command writes anything.
 	var g *graph.Graph
 	var imported *snapshot.Header
 	if intoPath != "" {
@@ -126,7 +122,6 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		return cli.Exit(cli.ExitForResult(sink.Result()))
 	}
 
-	// Create snapshot and marshal.
 	snap := g.Snapshot()
 
 	var opts []snapshot.Option
@@ -143,25 +138,19 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 		opts = append(opts, snapshot.WithMetadata(merged))
 	}
 
-	// Marshal reports a failure as a diagnostic, so it reaches the sink and the
-	// exit rule decides.
+	// A failure is a diagnostic, so the exit rule decides.
 	data, marshalErr := snapshot.Marshal(cmd.Context(), snap, opts...)
 	if err := sink.AddSnapshot(marshalErr); err != nil {
 		return err
 	}
 
-	// One primitive whether or not --into names the same file, so the write is
-	// atomic however the two flags spell the path.
+	// The write is atomic however --output and --into spell the path.
 	if err := cli.WriteFile(outputPath, data); err != nil {
 		return cli.Runtimef("write output: %v", err)
 	}
 
-	// Raised only once the file exists: the code states that a snapshot was
-	// written where a reader that discovers snapshots by extension will not find
-	// it. A scan follows a link it finds, so either the host path, which reads
-	// "out.ys/x/.." as out.ys, or the file its links reach is found.
-	// The warning is placed in the file written, as a snapshot read's issues
-	// are, so one run names one file one way in text and in JSON.
+	// Raised only once the file exists: the code states that a snapshot was written where a scan by extension
+	// will not find it.
 	if !foundByExtension(outputPath) {
 		c := diag.NewCollector(diag.NoLimit)
 		c.Collect(diag.NewIssue(diag.Warning, clicode.SnapshotPathExtension,
@@ -171,9 +160,7 @@ func runSnapshotSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink
 	return nil
 }
 
-// mergeMetadata overlays flag pairs onto the imported header's. The header's
-// annotations survive a merge that does not name them, and a flag wins on a
-// key that appears in both.
+// mergeMetadata overlays flag pairs onto the imported header's. A flag wins on a key in both.
 func mergeMetadata(imported *snapshot.Header, flags map[string]string) map[string]string {
 	merged := make(map[string]string, len(flags))
 	if imported != nil {
@@ -183,17 +170,14 @@ func mergeMetadata(imported *snapshot.Header, flags map[string]string) map[strin
 	return merged
 }
 
-// stringArrayFlag returns the values a repeatable flag was given, each as
-// typed. pflag's GetStringArray reads them back through their CSV form, which
-// drops a lone empty value and turns a CR LF inside one into LF.
+// stringArrayFlag returns the values a repeatable flag was given, each as typed. pflag's GetStringArray drops
+// a lone empty value and turns a CR LF inside one into LF.
 func stringArrayFlag(cmd *cobra.Command, name string) []string {
 	return cmd.Flags().Lookup(name).Value.(pflag.SliceValue).GetSlice()
 }
 
-// parseMetadata parses key=value metadata pairs from --metadata flag values.
-// Returns an empty (non-nil) map when raw is empty. A pair whose key or value
-// is not valid UTF-8 is a usage error, judged before any read, though
-// [snapshot.Marshal] would refuse it after the load.
+// parseMetadata parses key=value pairs, and returns an empty non-nil map for none. A pair that is not valid
+// UTF-8 is a usage error.
 func parseMetadata(raw []string) (map[string]string, error) {
 	m := make(map[string]string, len(raw))
 	for _, kv := range raw {
@@ -213,14 +197,8 @@ func parseMetadata(raw []string) (map[string]string, error) {
 	return m, nil
 }
 
-// foundByExtension reports whether a scan for .ys files can find what a write
-// to path wrote: a name the write passes through, the path or a link it
-// follows, ends in .ys and is an entry [snapshot.ScanDir] admits. A write that
-// ends at one of the writer's own descriptor paths wrote the writer's stream,
-// which a scan in another process cannot reach, so it is never found; another
-// process's procfs entry is a link the kernel follows to the file that process
-// holds, so the name it reads is judged too. A path it cannot resolve or stat
-// is reported found, so no warning rests on a guess.
+// foundByExtension reports whether a scan for .ys files can find what a write to path wrote, by any name the
+// write passes through. A path it cannot resolve or stat is reported found, so no warning rests on a guess.
 func foundByExtension(path string) bool {
 	names, own, err := cli.WrittenNames(path)
 	if err != nil {
@@ -230,7 +208,8 @@ func foundByExtension(path string) bool {
 		return false
 	}
 	last := names[len(names)-1]
-	// A pipe's or a socket's entry reads as "pipe:" and a number, no file.
+	// Another process's descriptor is a link to the file it holds. A pipe's or a socket's entry reads as
+	// "pipe:" and a number.
 	if hostpath.Descriptor(last) {
 		if target, err := os.Readlink(last); err == nil && filepath.IsAbs(target) {
 			names = append(names, target)
@@ -244,11 +223,8 @@ func foundByExtension(path string) bool {
 	return false
 }
 
-// scanAdmits reports whether [snapshot.ScanDir] admits the entry name names: a
-// regular file, or a link whose target is one or cannot be stat'd, in a
-// directory the process can list. A name it cannot stat is admitted, as
-// foundByExtension reports it found; a directory that refuses a listing with
-// EACCES is no guess, since a scan of it fails.
+// scanAdmits reports whether [snapshot.ScanDir] admits the entry name names. A name it cannot stat is
+// admitted, but a directory that refuses a listing is not, since a scan of it fails.
 func scanAdmits(name string) bool {
 	if dir, err := os.Open(hostpath.Parent(name)); errors.Is(err, fs.ErrPermission) {
 		return false

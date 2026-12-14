@@ -2,13 +2,11 @@ package cli
 
 import "testing"
 
-// pendingRepairs names each instrument case that fails on the current tree
-// and the defect it observes. A listed case must keep failing, so a repair
-// turns it red until its entry is deleted; an unlisted failure is a regression.
+// pendingRepairs names each instrument case that fails on the current tree and the defect it observes. A
+// listed case must keep failing, so a repair turns it red until its entry is deleted.
 var pendingRepairs = map[string]string{}
 
-// checkRepairState reports a case against pendingRepairs. failure is empty
-// when the case passed.
+// checkRepairState reports a case against pendingRepairs. failure is empty when the case passed.
 func checkRepairState(t *testing.T, key, failure string) {
 	t.Helper()
 	defect, pinned := pendingRepairs[key]

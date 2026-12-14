@@ -8,11 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// Substring clamps its indices before narrowing to int, so an index no int
-// can hold is clamped rather than wrapped. These rows pin the clamping at
-// the int64 edges on a 64-bit build, where int and int64 coincide; the
-// narrowing itself is observable only on a 32-bit target, which CI does not
-// run.
+// These rows pin the clamp at the int64 edges. Only a 32-bit build can show the narrowing.
 func TestSubstring_ClampsInInt64(t *testing.T) {
 	t.Parallel()
 	sub := func(args ...any) expr.Expression {
@@ -30,8 +26,7 @@ func TestSubstring_ClampsInInt64(t *testing.T) {
 	evalEq(t, sub(int64(1), int64(-1)), "ell")
 }
 
-// Division reaches the integer domain through numericOp like every other
-// operator; its zero and overflow guards live in [expr.DivInt64] alone.
+// The guards for zero and for overflow are in [expr.DivInt64] alone.
 func TestDiv_IntegerDomainThroughNumericOp(t *testing.T) {
 	t.Parallel()
 	evalErr(t, sx("/", lit(int64(1)), lit(int64(0))), "integer division by zero")
@@ -41,8 +36,6 @@ func TestDiv_IntegerDomainThroughNumericOp(t *testing.T) {
 	evalEq(t, sx("/", lit(uint8(6)), lit(int64(3))), int64(2))
 }
 
-// TypeOf reads a carrier the way the value layer classifies it: a json.Number
-// is the number it spells, and a named scalar is its base kind.
 func TestTypeOf_ReadsCarriers(t *testing.T) {
 	t.Parallel()
 	type carrier string
@@ -62,16 +55,13 @@ func TestTypeOf_ReadsCarriers(t *testing.T) {
 	}
 }
 
-// A bare Op is not an expression: the parser reads it through SExpr.Op and
-// never hands one to evaluate.
+// The parser places an Op only at the head of an SExpr.
 func TestEvaluate_OpIsNotAnExpression(t *testing.T) {
 	t.Parallel()
 	evalErr(t, expr.Op("test"), "unknown expression type")
 }
 
-// Min and Max with an argument rank a scalar receiver against it, as the
-// catalogue's ResultElementOrArg promises a scalar; a list receiver is
-// refused rather than ranked by strata above every scalar.
+// The order would rank a list above every scalar.
 func TestMinMax_WithArgumentRefuseAListReceiver(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"Min", "Max"} {

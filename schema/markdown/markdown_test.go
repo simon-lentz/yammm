@@ -14,8 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadTestdata loads a corpus schema from testdata, failing on any
-// diagnostic error.
 func loadTestdata(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -30,11 +28,6 @@ func loadTestdata(t *testing.T, name string) schema.Schema {
 	return s
 }
 
-// TestMarshal_Golden renders every corpus schema and compares byte-exact
-// against its .md.golden. The corpus collectively covers the document
-// skeleton, the class diagram, badges, flattened tables with inherited-row
-// markers, relation lists with edge-property sub-tables, invariant fences,
-// data-type tables, import sections, escaping, and the diagram option.
 func TestMarshal_Golden(t *testing.T) {
 	cases := []struct {
 		name string
@@ -65,9 +58,6 @@ func TestMarshal_Golden(t *testing.T) {
 	}
 }
 
-// TestMarshal_Deterministic pins byte-identical output across repeated
-// renders of the same loaded schema — the property the golden corpus and
-// consumer-side regenerate-and-diff flows rely on.
 func TestMarshal_Deterministic(t *testing.T) {
 	t.Parallel()
 
@@ -87,8 +77,6 @@ func TestMarshal_Deterministic(t *testing.T) {
 	}
 }
 
-// TestMarshal_ClassDiagramOption pins that WithClassDiagram(false) omits
-// the section and its fence entirely, and that the default includes both.
 func TestMarshal_ClassDiagramOption(t *testing.T) {
 	t.Parallel()
 
@@ -112,9 +100,6 @@ func TestMarshal_ClassDiagramOption(t *testing.T) {
 	}
 }
 
-// TestMarshal_ClassMembersOption pins that WithClassMembers(false) keeps the
-// diagram, its classes, stereotypes and edges, and drops only the member
-// lines — and that the default keeps them.
 func TestMarshal_ClassMembersOption(t *testing.T) {
 	t.Parallel()
 
@@ -152,10 +137,7 @@ func TestMarshal_ClassMembersOption(t *testing.T) {
 	}
 }
 
-// TestMarshal_SlugCollisionTakesGitHubSuffix pins that two type headings
-// whose display names slug alike each keep a working link: GitHub gives the
-// second heading the suffix -1, and the link to it says so. Here entry
-// "County" and imported "co.Unty" both slug to "county".
+// Entry "County" and imported "co.Unty" both slug to "county".
 func TestMarshal_SlugCollisionTakesGitHubSuffix(t *testing.T) {
 	t.Parallel()
 
@@ -187,8 +169,6 @@ type Unty {
 	}
 }
 
-// TestSelfCheck drives the structural guard over the state the generator
-// records, through finish, which is the one path to Marshal's output.
 func TestSelfCheck(t *testing.T) {
 	t.Parallel()
 
@@ -401,10 +381,8 @@ type Person {
 	})
 }
 
-// TestCloseAuthorText pins that a doc comment's open fenced code block is
-// closed exactly when a CommonMark parser reads it as open. A block inside the
-// author's own list or quote is closed by its container and needs nothing, and
-// an HTML block, whose "<" Marshal escapes first, takes no closer.
+// A block inside the author's own list or quote is closed by its container, and an HTML block, whose "<"
+// Marshal escapes first, takes no closer.
 func TestCloseAuthorText(t *testing.T) {
 	t.Parallel()
 
@@ -441,11 +419,8 @@ func TestCloseAuthorText(t *testing.T) {
 	}
 }
 
-// TestMarshal_DocCommentHeadingTakesItsAnchor pins that a heading inside a doc
-// comment takes its anchor in document order, as GitHub allocates it, so a
-// link to a type whose heading slugs alike still lands on the type: here A's
-// doc comment and a relation's doc comment each hold a heading "B", so type
-// B's own heading takes #b-2. A "#" line inside a fence is no heading.
+// A's doc comment and a relation's each hold a heading "B", so type B's own heading takes #b-2. A "#" line
+// inside a fence is no heading.
 func TestMarshal_DocCommentHeadingTakesItsAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -463,11 +438,8 @@ func TestMarshal_DocCommentHeadingTakesItsAnchor(t *testing.T) {
 	}
 }
 
-// TestMarshal_ReemissionForgetsTheFirstEmissionsDocComments pins that the
-// second emission reads its own doc comments alone: six links to B grow by
-// "-1" each when a doc-comment heading moves B's anchor, which shifts the last
-// relation's doc comment by twelve bytes, far enough that the first emission's
-// span of it would cover the link to C on the bullet above it.
+// The second emission must read its own doc comments alone. The longer anchor shifts the last doc comment by
+// twelve bytes, so the first emission's span of it would cover the link to C above it.
 func TestMarshal_ReemissionForgetsTheFirstEmissionsDocComments(t *testing.T) {
 	t.Parallel()
 
@@ -485,8 +457,6 @@ func TestMarshal_ReemissionForgetsTheFirstEmissionsDocComments(t *testing.T) {
 	}
 }
 
-// TestMarshal_OpenHTMLCommentIsText pins that a doc comment's unclosed HTML
-// comment is escaped, so it is text and the table after it keeps its place.
 func TestMarshal_OpenHTMLCommentIsText(t *testing.T) {
 	t.Parallel()
 
@@ -500,11 +470,8 @@ func TestMarshal_OpenHTMLCommentIsText(t *testing.T) {
 	}
 }
 
-// TestMarshal_AuthorFenceUnderABulletIsReadInItsItem pins that a relation's
-// doc comment is judged relative to the bullet that holds it: a closer
-// indented three spaces inside the item closes the fence, as it does for a
-// Markdown parser, although the line sits five spaces in, so the comment is
-// written under its bullet with no closer added.
+// The comment is judged relative to its bullet: a closer indented three spaces inside the item closes the
+// fence, although the line sits five spaces in.
 func TestMarshal_AuthorFenceUnderABulletIsReadInItsItem(t *testing.T) {
 	t.Parallel()
 
@@ -518,11 +485,8 @@ func TestMarshal_AuthorFenceUnderABulletIsReadInItsItem(t *testing.T) {
 	}
 }
 
-// TestMarshal_AuthorTextIsNotAGeneratorFault pins that a doc comment's own
-// Markdown never fails generation: a link to an anchor the document lacks, a
-// fence the comment leaves open, and a line shaped like a table separator.
-// The open fence is closed at the end of the comment's block, right before
-// the property table.
+// A link to an anchor the document lacks, an open fence and a line shaped like a table separator are each the
+// author's own.
 func TestMarshal_AuthorTextIsNotAGeneratorFault(t *testing.T) {
 	t.Parallel()
 

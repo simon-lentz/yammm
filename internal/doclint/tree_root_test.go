@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// A copy placed inside a repository that tracks none of it is a copy: the
-// gates read its files on disk, as they read the module cache's copy of a
-// release, and not the repository's empty listing under it.
+// The repository lists nothing under the copy, and an empty listing would read as a clean run.
 func TestAssertProcessFreeNames_ReadsACopyInsideARepositoryThatTracksNoneOfIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -28,8 +26,6 @@ func TestAssertProcessFreeNames_ReadsACopyInsideARepositoryThatTracksNoneOfIt(t 
 	}
 }
 
-// A .git that names no repository is a repository git refuses, and the gate
-// reports it rather than reading the files on disk as a copy.
 func TestAssertProcessFreeNames_ReportsARepositoryGitRefuses(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -45,7 +41,6 @@ func TestAssertProcessFreeNames_ReportsARepositoryGitRefuses(t *testing.T) {
 	}
 }
 
-// A root that is a link is read at its target.
 func TestAssertCitedCodesExist_ReadsARootThatIsALink(t *testing.T) {
 	t.Parallel()
 	target := t.TempDir()
@@ -62,8 +57,6 @@ func TestAssertCitedCodesExist_ReadsARootThatIsALink(t *testing.T) {
 	}
 }
 
-// Markdown is a .md or .markdown file in any letter case, in both gates that
-// read it.
 func TestMarkdownGates_ReadEveryMarkdownSpelling(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

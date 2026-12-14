@@ -18,8 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// isEnterprise reports whether the running server supports the Enterprise-only
-// constraint kinds, so a Community override skips rather than fails.
+// isEnterprise reports whether the running server supports the Enterprise-only constraint kinds.
 func isEnterprise(t *testing.T, ctx context.Context) bool {
 	t.Helper()
 	for _, rec := range query(t, ctx, "CALL dbms.components() YIELD edition") {
@@ -37,9 +36,7 @@ func requireEnterprise(t *testing.T, ctx context.Context) {
 	}
 }
 
-// Each Enterprise-only node constraint kind the library emits must execute on an
-// Enterprise server; TestRelationshipConstraints_ExecuteAndReadBackInSync
-// covers the relationship kinds.
+// [TestRelationshipConstraints_ExecuteAndReadBackInSync] covers the relationship kinds.
 func TestAllConstraintKindsExecute(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -59,7 +56,6 @@ func TestAllConstraintKindsExecute(t *testing.T) {
 	}
 	awaitIndexes(t, ctx)
 
-	// Every kind the emitter produced must be present on the server.
 	emitted := map[cypher.ConstraintKind]bool{}
 	for _, c := range constraints {
 		emitted[c.Kind] = true
@@ -69,10 +65,8 @@ func TestAllConstraintKindsExecute(t *testing.T) {
 		typ, _ := rec["type"].(string)
 		live[typ] = true
 	}
-	// Each kind is asserted emitted BEFORE it is asserted live. Guarding the
-	// server check on emitted[kind] alone would let this test pass vacuously for
-	// any kind the library stopped emitting — the exact regression it exists to
-	// catch would silently remove its own coverage.
+	// A kind must be emitted before it is asserted live, or the server check passes for a kind no longer
+	// emitted.
 	for kind, want := range map[cypher.ConstraintKind]string{
 		cypher.ConstraintNotNull: "NODE_PROPERTY_EXISTENCE",
 		cypher.ConstraintType:    "NODE_PROPERTY_TYPE",
@@ -92,22 +86,8 @@ func TestAllConstraintKindsExecute(t *testing.T) {
 	t.Logf("constraint kinds live on the server: %v", slices.Sorted(maps.Keys(live)))
 }
 
-// TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition runs on BOTH editions by
-// design, and is the only capabilities test that does.
-//
-// NodeKeys asks for a kind Community cannot hold. The
-// invariant that must survive the request either way is that the primary key is
-// ENFORCED — as NODE KEY where the edition affords it, as UNIQUE where it does
-// not. It regressed precisely because every existing NODE KEY assertion sits
-// behind requireEnterprise: the library emitted a NODE KEY, the edition filter
-// discarded it as undeclarable, the primary key's NOT NULL had already been
-// skipped as covered by it, and a Community user who asked for STRONGER keys got
-// no primary-key constraint at all. Nothing skipped here, so nothing hides that.
-//
-// Executing the statements is half the value: on Community the server itself
-// rejects a CREATE CONSTRAINT ... IS NODE KEY, so a regression that reinstated
-// the un-degraded kind would fail here even if the emitter's own assertions were
-// somehow satisfied.
+// It runs on both editions by design: the primary key must be enforced as NODE KEY where the edition holds
+// one, and as UNIQUE on Community, whose server refuses a NODE KEY.
 func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -124,8 +104,6 @@ func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 		t.Fatalf("emitting constraints: %v", err)
 	}
 
-	// The warning is the Community half's other half: the substitution must be
-	// announced there and stay silent on Enterprise.
 	gotWarning := slices.ContainsFunc(warnings, func(w diag.Issue) bool { return w.Code() == cypher.W_NEO4J_NODE_KEY_UNSUPPORTED })
 	switch {
 	case enterprise && gotWarning:
@@ -151,19 +129,11 @@ func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 	}
 	awaitIndexes(t, ctx)
 
-	// Asserted emitted before asserted live, so a regression that stops emitting
-	// cannot pass this vacuously.
 	if emittedPK == 0 {
 		t.Fatalf("no %v constraint emitted for the schema's primary keys; primary keys are unenforced", wantKind)
 	}
 
-	// Liveness is asserted through the library's own diff rather than against a
-	// hand-written server type name. The server's spelling follows the Cypher
-	// language (a uniqueness constraint reports UNIQUENESS under CYPHER 5 and
-	// NODE_PROPERTY_UNIQUENESS under CYPHER 25) and the library already canonicalises it;
-	// re-encoding that knowledge here would make the test assert the fixture
-	// rather than the behaviour. A clean diff is also the operator-visible claim:
-	// what was emitted is present, owned, and needs no further action.
+	// The library's diff judges liveness, since a server's type name follows the Cypher language.
 	actual, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
 	if err != nil {
 		t.Fatalf("parsing constraints: %v", err)
@@ -182,10 +152,7 @@ func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 	}
 }
 
-// A TYPE constraint's propertyType must be reported, and must match what the
-// library emitted: ParseConstraints refuses a TYPE record without one, and
-// `yammm neo4j diff` would exit 3 on every run. Community holds no TYPE
-// constraint, so this runs on Enterprise alone.
+// Community holds no TYPE constraint, so this runs on Enterprise alone.
 func TestTypeConstraint_PropertyTypeRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -223,16 +190,12 @@ func TestTypeConstraint_PropertyTypeRoundTrips(t *testing.T) {
 		t.Errorf("%d of %d TYPE constraints reported a propertyType", withPropertyType, wantType)
 	}
 
-	// And they must compare equal, not drift.
 	diff := planAgainst(t, a, s, parsed, readIndexes(t, ctx)).Constraints
 	for _, d := range diff.Drift {
 		t.Errorf("drift on a constraint the library itself applied: %s (%s)", d.Desired.Name, d.Reason)
 	}
 }
 
-// A TYPE constraint whose enforced type differs from the schema's must be
-// reported as drift, with the server's own type expression in the reason. This
-// is the only drift the constraint diff can produce from real data.
 func TestTypeConstraint_DriftIsDetected(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -244,8 +207,6 @@ func TestTypeConstraint_DriftIsDetected(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	desired, _ := a.Constraints(s)
 
-	// Find a TYPE constraint and apply a deliberately different one under the
-	// same label and property.
 	var target cypher.Constraint
 	for _, c := range desired {
 		if c.Kind == cypher.ConstraintType && c.TypeExpr != "STRING" && len(c.Properties) == 1 {
@@ -275,9 +236,6 @@ func TestTypeConstraint_DriftIsDetected(t *testing.T) {
 	}
 }
 
-// A caller whose own introspection omits propertyType gets an error from
-// ParseConstraints, never a plan that reads an uncompared TYPE constraint as
-// matched.
 func TestParseConstraints_RefusesALiveTypeRecordWithNoPropertyType(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -300,7 +258,6 @@ func TestParseConstraints_RefusesALiveTypeRecordWithNoPropertyType(t *testing.T)
 		t.Skip("no TYPE constraints in the fixture")
 	}
 
-	// A caller's own query that does not yield propertyType.
 	records := query(t, ctx,
 		"SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, createStatement")
 	parsed, err := n4j.ParseConstraints(records)
@@ -309,11 +266,7 @@ func TestParseConstraints_RefusesALiveTypeRecordWithNoPropertyType(t *testing.T)
 	}
 }
 
-// Index shapes the DSL cannot express must not be reported as drops: no schema
-// edit could resolve one, so the diff would never converge. Single-label
-// FULLTEXT is deliberately absent — it IS declarable now, and an undeclared one
-// is a drop ([TestUndeclaredFulltextIndex_IsDropped]); the fulltext shape the
-// DSL still cannot express is the multi-label form.
+// A single-label FULLTEXT is declarable, so the fulltext shape here is the multi-label form.
 func TestUndeclarableIndexKinds_AreNotDropped(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -324,7 +277,6 @@ func TestUndeclarableIndexKinds_AreNotDropped(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// Hand-create shapes the schema has no vocabulary for, on a label it owns.
 	run(t, ctx, "CREATE FULLTEXT INDEX rt_ft IF NOT EXISTS FOR (n:rt__Document|rt__Note) ON EACH [n.body]")
 	run(t, ctx, "CREATE TEXT INDEX rt_text IF NOT EXISTS FOR (n:rt__Document) ON (n.state)")
 	run(t, ctx, "CREATE POINT INDEX rt_point IF NOT EXISTS FOR (n:rt__Document) ON (n.location)")
@@ -344,10 +296,8 @@ func TestUndeclarableIndexKinds_AreNotDropped(t *testing.T) {
 	}
 }
 
-// The premise behind reporting a name-blocked index as drift is that
-// CREATE ... IF NOT EXISTS matches on NAME, so creating over a name another
-// index kind holds does not produce the declared index. Assert what the server
-// actually does — the branch's reason text depends on it.
+// IF NOT EXISTS matches on the name, so a create over a name another index kind holds gives no declared
+// index.
 func TestNameHeldByAnotherKind_ServerBehavior(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -371,13 +321,11 @@ func TestNameHeldByAnotherKind_ServerBehavior(t *testing.T) {
 		t.Fatal("no single-property range index in the fixture")
 	}
 
-	// Take the name with a FULLTEXT index.
 	run(t, ctx, fmt.Sprintf("CREATE FULLTEXT INDEX %s IF NOT EXISTS FOR (n:%s) ON EACH [n.%s]",
 		rangeIdx.Name, rangeIdx.Label, rangeIdx.Properties[0]))
 	awaitIndexes(t, ctx)
 
-	// Now try the library's own statement. Record whether the server errors or
-	// silently no-ops; either way the declared index must not exist afterwards.
+	// The server may refuse or silently no-op; either way the declared index must not exist afterwards.
 	_, err := neo4jdriver.ExecuteQuery(ctx, driver(t), rangeIdx.Statement, nil,
 		neo4jdriver.EagerResultTransformer)
 	if err != nil {
@@ -396,8 +344,6 @@ func TestNameHeldByAnotherKind_ServerBehavior(t *testing.T) {
 		t.Errorf("index %q is now %q; the FULLTEXT holder should still own the name", rangeIdx.Name, kind)
 	}
 
-	// Whichever the server does, the diff must report it as actionable drift
-	// rather than a Create that cannot succeed.
 	parsed, err := n4j.ParseIndexes(query(t, ctx, n4j.ShowIndexes))
 	if err != nil {
 		t.Fatalf("ParseIndexes: %v", err)
@@ -414,10 +360,7 @@ func TestNameHeldByAnotherKind_ServerBehavior(t *testing.T) {
 	t.Logf("drift reason: %s", diff.Drift[0].Reason)
 }
 
-// Relationship indexes and relationship constraints live in a different
-// namespace: LabelsOrTypes holds a relationship TYPE, not a label. One on a
-// type the schema does not write is not claimed as a schema-owned orphan, even
-// when the type is spelled like a label the schema owns.
+// LabelsOrTypes holds a relationship type on such a row, here one spelled like a label the schema owns.
 func TestRelationshipObjects_AreNotClaimed(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -429,7 +372,6 @@ func TestRelationshipObjects_AreNotClaimed(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// A relationship type deliberately spelled like a label this schema owns.
 	run(t, ctx, "CREATE INDEX rt_rel_idx IF NOT EXISTS FOR ()-[r:rt__Document]-() ON (r.since)")
 	run(t, ctx, "CREATE CONSTRAINT rt_rel_exists IF NOT EXISTS FOR ()-[r:rt__Document]-() REQUIRE r.since IS NOT NULL")
 	awaitIndexes(t, ctx)
@@ -455,12 +397,8 @@ func TestRelationshipObjects_AreNotClaimed(t *testing.T) {
 	}
 }
 
-// Node and relationship indexes occupy SEPARATE namespaces, so a relationship
-// index over the same property list as a declared node index does not stop the
-// server creating that node index. Blocking a node CREATE on it would emit no
-// statement, exit non-zero forever, and tell the operator to drop an unrelated
-// relationship index. The schema DDL is deliberately not applied here: the node
-// index has to be genuinely absent for the classification to be a Create.
+// Node and relationship indexes occupy separate namespaces. The schema's DDL is not applied, since the node
+// index must be absent for the plan to create it.
 func TestRelationshipIndex_DoesNotBlockNodeIndexCreate(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -470,8 +408,7 @@ func TestRelationshipIndex_DoesNotBlockNodeIndexCreate(t *testing.T) {
 	a := newConfig(t, ctx, cypher.Config{})
 	s := loadRoundTripSchema(t)
 
-	// `state` is a property the schema declares a node @index on, and the
-	// relationship type is spelled exactly like the label that index sits on.
+	// The relationship type is spelled like the label that the schema's @index on `state` sits on.
 	run(t, ctx, "CREATE INDEX rt_rel_state_idx IF NOT EXISTS FOR ()-[r:rt__Document]-() ON (r.state)")
 	awaitIndexes(t, ctx)
 
@@ -498,8 +435,7 @@ func TestRelationshipIndex_DoesNotBlockNodeIndexCreate(t *testing.T) {
 			t.Logf("drift: %s — %s", d.Desired.Name, d.Reason)
 		}
 	}
-	// The precondition: the relationship index really is present and really does
-	// carry the same label spelling and property list.
+	// The precondition: the server holds the relationship index.
 	var sawRel bool
 	for _, ri := range parsed {
 		if ri.Name == "rt_rel_state_idx" && ri.EntityType == "RELATIONSHIP" {
@@ -511,9 +447,6 @@ func TestRelationshipIndex_DoesNotBlockNodeIndexCreate(t *testing.T) {
 	}
 }
 
-// An undeclared index on a label the schema owns IS the drift the feature
-// exists to surface, so the filters above must not have made everything
-// unreportable.
 func TestUndeclaredSchemaOwnedIndex_IsDropped(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -540,10 +473,6 @@ func TestUndeclaredSchemaOwnedIndex_IsDropped(t *testing.T) {
 	}
 }
 
-// A second schema's objects in the same database must never be claimed.
-// Ownership is set membership in the labels this schema emits, so a sibling
-// whose name merely shares a prefix, extends an owned label, or differs only in
-// case is outside the set by construction.
 func TestSiblingSchemaInSameDatabase_IsNotClaimed(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -554,8 +483,7 @@ func TestSiblingSchemaInSameDatabase_IsNotClaimed(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// Labels a sibling schema would emit: one lowercase-leading segment, one
-	// uppercase-leading, and one that extends a label this schema owns.
+	// A lowercase-leading segment, an uppercase-leading one, and one that extends a label this schema owns.
 	for i, label := range []string{"rt__legacy__Foo", "rt__Core__Widget", "rt__Document__Nested"} {
 		run(t, ctx, fmt.Sprintf("CREATE INDEX rt_sibling_%d IF NOT EXISTS FOR (n:%s) ON (n.x)", i, label))
 	}
@@ -571,9 +499,6 @@ func TestSiblingSchemaInSameDatabase_IsNotClaimed(t *testing.T) {
 	}
 }
 
-// A node index reports exactly one label. The ownership code picks the owned
-// label out of LabelsOrTypes, which only matters if a server can report more
-// than one — record what it actually does.
 func TestNodeIndex_ReportsExactlyOneLabel(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -584,11 +509,7 @@ func TestNodeIndex_ReportsExactlyOneLabel(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// A multi-label node index, so the single-label assertion below is falsifiable.
-	// Labelling a NODE with two labels does not produce one — only a FULLTEXT
-	// index spans labels — so without this the loop could only ever see the
-	// single-label indexes applySchemaDDL just made, and would pass whatever the
-	// server did.
+	// Only a FULLTEXT index spans labels, so the single-label assertion below needs one to be falsifiable.
 	run(t, ctx, "CREATE FULLTEXT INDEX rt_multi_ft IF NOT EXISTS FOR (n:rt__Document|rt__Note) ON EACH [n.title]")
 	awaitIndexes(t, ctx)
 
@@ -613,8 +534,6 @@ func TestNodeIndex_ReportsExactlyOneLabel(t *testing.T) {
 			}
 			continue
 		}
-		// The kinds the library itself emits report exactly one label, which is
-		// what keeps a single owned label sufficient to scope them.
 		if len(labels) != 1 {
 			t.Errorf("%s index %v reports %d labels: %v", typ, rec["name"], len(labels), labels)
 		}
@@ -624,9 +543,6 @@ func TestNodeIndex_ReportsExactlyOneLabel(t *testing.T) {
 	}
 }
 
-// A caller that introspects with `SHOW INDEXES YIELD *` — the obvious query,
-// and the one the library's own filter is written to defend against — must not
-// be told to drop the index behind a primary key.
 func TestYieldStarCaller_ConstraintIndexesNotDropped(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -662,9 +578,7 @@ func TestYieldStarCaller_ConstraintIndexesNotDropped(t *testing.T) {
 	}
 }
 
-// A POPULATING index is classified as unverified rather than matched: it exists
-// with a matching definition but serves no queries yet. Provoked by indexing a
-// property across enough nodes that population is observable.
+// The index covers enough nodes that its population is observable.
 func TestPopulatingIndex_IsUnverified(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -689,10 +603,7 @@ func TestPopulatingIndex_IsUnverified(t *testing.T) {
 		t.Fatalf("the schema declares %+v, want the one index %s", desired, name)
 	}
 
-	// Poll briefly for the POPULATING window, pacing the queries: issuing them
-	// back to back competes with the population this loop is trying to observe,
-	// and on a state the loop does not recognise it would hammer the container
-	// for the whole deadline.
+	// Paced, so the queries do not compete with the population they observe.
 	deadline := time.Now().Add(30 * time.Second)
 	var sawPopulating bool
 	for time.Now().Before(deadline) {
@@ -717,23 +628,18 @@ func TestPopulatingIndex_IsUnverified(t *testing.T) {
 			}
 			break
 		}
-		// Any state other than POPULATING ends the watch: ONLINE means the window
-		// closed, FAILED and an unreported state mean it will never open.
+		// Any other state ends the watch: the POPULATING window has closed or will never open.
 		if state != "" && !strings.EqualFold(state, "POPULATING") {
 			t.Logf("index %q reached state %q without an observed POPULATING window", name, state)
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Missing the POPULATING window costs only the assertion that depends on it.
-	// Skipping here would also discard the ONLINE check below, which does not
-	// depend on the window at all — a machine fast enough to miss POPULATING would
-	// silently stop testing the classification that always applies.
+	// No skip: the ONLINE check below does not depend on the window.
 	if !sawPopulating {
 		t.Log("the index came online too fast to observe POPULATING on this machine; the ONLINE assertion still runs")
 	}
 
-	// Once online it must match.
 	awaitIndexes(t, ctx)
 	parsed, err := n4j.ParseIndexes(query(t, ctx, n4j.ShowIndexes))
 	if err != nil {
@@ -745,9 +651,7 @@ func TestPopulatingIndex_IsUnverified(t *testing.T) {
 	}
 }
 
-// Index names are GLOBAL: a name held by an index on a label this schema does
-// not own still makes the emitted CREATE a silent no-op. Verified directly —
-// creating the same name on a second label leaves the first one in place.
+// Index names are global, so a name held on an unowned label still makes the emitted create a silent no-op.
 func TestNameHeldOnForeignLabel_BlocksCreate(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -771,11 +675,10 @@ func TestNameHeldOnForeignLabel_BlocksCreate(t *testing.T) {
 		t.Fatal("no single-property range index in the fixture")
 	}
 
-	// Take the name on a label this schema does not own.
 	run(t, ctx, fmt.Sprintf("CREATE INDEX %s IF NOT EXISTS FOR (n:foreign__Thing) ON (n.x)", target.Name))
 	awaitIndexes(t, ctx)
 
-	// The server accepts the library's CREATE and does nothing.
+	// The server accepts the library's create and does nothing.
 	run(t, ctx, target.Statement)
 	for _, rec := range query(t, ctx, "SHOW INDEXES YIELD name, labelsOrTypes") {
 		if n, _ := rec["name"].(string); n == target.Name {
@@ -802,12 +705,8 @@ func TestNameHeldOnForeignLabel_BlocksCreate(t *testing.T) {
 	t.Logf("drift reason: %s", diff.Drift[0].Reason)
 }
 
-// The server never creates a declared index over a (label, properties) that a
-// constraint's backing index already serves. A valid schema reaches this when
-// one @@index's emitters disagree: Doc keys on doc_id alone and Rev on (doc_id,
-// rev), so the load accepts it, and Doc's declaration is SATISFIED by its
-// constraint's backing index. It is neither a Create, which the server never
-// honours, nor a Drift, which only dropping the primary key could clear.
+// One @@index reaches Doc, keyed on doc_id, and Rev, keyed on (doc_id, rev). The server never creates Doc's
+// index, since the key constraint's backing index serves its definition.
 func TestDefinitionServedByConstraintIndex_IsSatisfied(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -894,9 +793,7 @@ type Rev extends Base { rev String primary }
 	}
 }
 
-// Two types whose label and property names are underscore-ambiguous emit
-// colliding constraint names. Both constraints must reach the database, or the
-// second is silently skipped and the guarantee it encodes is simply absent.
+// Without distinct names the server skips the second constraint silently.
 func TestConstraintNameCollision_BothAreEnforced(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -939,7 +836,6 @@ type Item_a { item_a_id String primary
 		t.Errorf("%d of %d constraints reached the database", live, len(constraints))
 	}
 
-	// And the NOT NULL guarantee on the second type is actually enforced.
 	_, err := neo4jdriver.ExecuteQuery(ctx, driver(t),
 		"CREATE (n:cc__Item_a {item_a_id: 'x'})", nil, neo4jdriver.EagerResultTransformer)
 	if err == nil {
@@ -948,11 +844,6 @@ type Item_a { item_a_id String primary
 	t.Cleanup(func() { run(t, ctx, "MATCH (n:cc__Item_a) DETACH DELETE n") })
 }
 
-// A hand-named fulltext index whose definition equals a declaration is claimed
-// by identity pairing under its legacy name: Match, no rename, no DDL. This is
-// the zero-op adoption a schema-first consumer migrating a hand-maintained
-// fulltext registry relies on — the live counterpart of the operator's-ad-hoc-
-// name case the pairing documents.
 func TestHandNamedFulltextIndex_IsClaimedByIdentity(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -962,8 +853,6 @@ func TestHandNamedFulltextIndex_IsClaimedByIdentity(t *testing.T) {
 	a := newConfig(t, ctx, cypher.Config{})
 	s := loadRoundTripSchema(t)
 
-	// The operator's index exists FIRST, under a hand-picked name, exactly as a
-	// migration from a hand-maintained registry finds it.
 	run(t, ctx, "CREATE FULLTEXT INDEX legacy_title_ft IF NOT EXISTS FOR (n:rt__Document) ON EACH [n.title]")
 	awaitIndexes(t, ctx)
 
@@ -1003,9 +892,6 @@ func TestHandNamedFulltextIndex_IsClaimedByIdentity(t *testing.T) {
 	}
 }
 
-// The declarability flip, live: an owned single-label FULLTEXT row with no
-// declaration is a Drop — the definition-drift authority the fulltext
-// annotations exist to provide.
 func TestUndeclaredFulltextIndex_IsDropped(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -1016,8 +902,7 @@ func TestUndeclaredFulltextIndex_IsDropped(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	// The schema declares fulltext over [title] and [title, state]; [state]
-	// alone is undeclared.
+	// The schema declares fulltext over [title] and [title, state], and not over [state] alone.
 	run(t, ctx, "CREATE FULLTEXT INDEX rt_adhoc_ft IF NOT EXISTS FOR (n:rt__Document) ON EACH [n.state]")
 	awaitIndexes(t, ctx)
 
@@ -1034,12 +919,8 @@ func TestUndeclaredFulltextIndex_IsDropped(t *testing.T) {
 	}
 }
 
-// A multi-label FULLTEXT index does not stop the server from creating a
-// single-label fulltext index over the same property — they are different
-// objects — which is why the diff keeps multi-label rows out of the
-// definition-blocker map and out of declarability, while their names keep
-// blocking. Assert what the server actually does; the exclusion's safety
-// argument depends on it.
+// The diff leaves a multi-label row out of the definitions that block a create, which is safe only while the
+// server creates the single-label index beside it.
 func TestMultiLabelFulltext_DoesNotBlockSingleLabelCreate(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -1064,8 +945,6 @@ func TestMultiLabelFulltext_DoesNotBlockSingleLabelCreate(t *testing.T) {
 		t.Fatal("no single-property fulltext declaration in the fixture")
 	}
 
-	// The multi-label object exists first; the declared statement must still
-	// create the single-label index beside it.
 	run(t, ctx, "CREATE FULLTEXT INDEX rt_multi_ft IF NOT EXISTS FOR (n:rt__Document|rt__Note) ON EACH [n.title]")
 	run(t, ctx, ft.Statement)
 	awaitIndexes(t, ctx)
@@ -1102,9 +981,8 @@ func TestMultiLabelFulltext_DoesNotBlockSingleLabelCreate(t *testing.T) {
 	}
 }
 
-// One namespace holds index and constraint names, and IF NOT EXISTS answers for a
-// name of its own kind alone: over the other kind's name the server refuses the
-// statement, so reading both kinds' rows separates a no-op from a failure.
+// IF NOT EXISTS answers for a name of its own kind alone: over the other kind's name the server refuses the
+// statement.
 func TestNameHeldAcrossKinds_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -1166,8 +1044,7 @@ func TestNameHeldAcrossKinds_ServerResponse(t *testing.T) {
 	}
 }
 
-// constraintDefinitionKey keeps a composite's property order because the server
-// refuses a key constraint only over an index in that same order.
+// The server refuses a key constraint only over an index in the same property order.
 func TestConstraintOverACompositeIndex_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

@@ -99,8 +99,8 @@ func TestWalk_EveryRenderedDifferenceShows(t *testing.T) {
 	}
 }
 
-// go/scanner and text/scanner each declare a Scanner, and both render as
-// *scanner.Scanner without their package paths.
+// go/scanner and text/scanner each declare a Scanner, and both render as *scanner.Scanner without their
+// package paths.
 func TestWalk_AnInterfaceNamesItsDynamicTypesPackage(t *testing.T) {
 	a, b := base(), base()
 	a.dynamic = (*goscanner.Scanner)(nil)

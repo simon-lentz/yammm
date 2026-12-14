@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// nearTheLimit reports, against a 10m -timeout, b and e past 70% of it and
-// alike, e first, f half a second past 70%, a exactly at 70%, c just past the
-// limit, d far under it, and a test of a that ran past 70% alone.
+// nearTheLimit reports, against a 10m -timeout, packages far under, just at, just past and well past 70% of
+// it, and a test of a that ran past 70% alone.
 func nearTheLimit(t *testing.T, cResult string) []string {
 	t.Helper()
 	return []string{
@@ -39,8 +38,6 @@ func TestRun_NamesEveryPackageOverSeventyPercentOfTheTimeout(t *testing.T) {
 	}
 }
 
-// The list is a warning: it changes no exit status, and a failed run prints
-// it too.
 func TestRun_NamesThePackagesOverTheBudgetOfAFailedRun(t *testing.T) {
 	code, stdout, _ := runSummary(t, nearTheLimit(t, "fail"), "-timeout=10m", "a", "b", "c", "d", "e", "f")
 	if code != 1 {
@@ -81,7 +78,7 @@ func TestRun_NamesNoPackageUnderTheBudget(t *testing.T) {
 	}
 }
 
-// The refusal comes before any event is read, as -slowest's does.
+// The refusal comes before any event is read.
 func TestRun_RefusesANegativeTimeout(t *testing.T) {
 	lines := append([]string{"go: cannot find main module"}, nearTheLimit(t, "pass")...)
 	code, stdout, stderr := runSummary(t, lines, "-timeout=-1m", "a", "b", "c", "d", "e", "f")

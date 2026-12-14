@@ -29,7 +29,7 @@ func TestMapScope_WithVar(t *testing.T) {
 	t.Run("original_unchanged", func(t *testing.T) {
 		scope.WithVar("y", 100)
 		_, found := scope.Lookup("y")
-		assert.False(t, found) // original scope unaffected
+		assert.False(t, found)
 	})
 
 	t.Run("shadowing", func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestPropertyScope_VariablePrecedence(t *testing.T) {
 
 	val, found := scope.Lookup("x")
 	assert.True(t, found)
-	assert.Equal(t, "from_var", val.Any()) // variable takes precedence
+	assert.Equal(t, "from_var", val.Any())
 }
 
 func TestPropertyScopeFromMap(t *testing.T) {
@@ -87,7 +87,6 @@ func TestPropertyScopeFromMap(t *testing.T) {
 	})
 
 	t.Run("isolation", func(t *testing.T) {
-		// Mutating original map shouldn't affect scope
 		props["name"] = "Changed"
 		val, found := scope.Lookup("name")
 		assert.True(t, found)
@@ -95,8 +94,6 @@ func TestPropertyScopeFromMap(t *testing.T) {
 	})
 }
 
-// A $ variable names a member exactly: a relation by its declared name, and
-// neither its field name nor a property in another casing.
 func TestPropertyScope_LookupReadsAMemberByItsDeclaredName(t *testing.T) {
 	scope := eval.PropertyScopeFromMap(map[string]any{"name": "Alice", "WORKS_AT": "k"})
 	for lookup, want := range map[string]any{"name": "Alice", "WORKS_AT": "k", "Name": nil, "works_at": nil, "Works_At": nil} {

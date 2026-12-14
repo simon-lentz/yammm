@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A member that does not parse may be the key its author wrote, so its type
-// draws the member's E_SYNTAX and no E_NO_PRIMARY_KEY. A type whose body
-// parsed whole is still judged.
+// The member that does not parse may be the key its author wrote.
 func TestLoad_ATypeThatLostAMemberIsNotBlamedForItsKey(t *testing.T) {
 	t.Parallel()
 	for _, member := range []string{
@@ -40,8 +38,6 @@ func TestLoad_ATypeThatLostAMemberIsNotBlamedForItsKey(t *testing.T) {
 	}
 }
 
-// A body that ends at end of input may lack its key, so its type draws the
-// E_SYNTAX alone.
 func TestLoad_ATypeCutOffAtEndOfInputIsNotBlamedForItsKey(t *testing.T) {
 	t.Parallel()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -52,8 +48,6 @@ func TestLoad_ATypeCutOffAtEndOfInputIsNotBlamedForItsKey(t *testing.T) {
 	}
 }
 
-// A key a supertype's body lost may be the one its subtype inherits, so the
-// subtype draws no E_NO_PRIMARY_KEY either.
 func TestLoad_ATypeWhoseSupertypeLostAMemberIsNotBlamedForItsKey(t *testing.T) {
 	t.Parallel()
 	for _, member := range []string{`id Pattern["a", "b"] primary`, "id Integer[1, 2, 3] primary", "id String Primary"} {
@@ -70,10 +64,7 @@ func TestLoad_ATypeWhoseSupertypeLostAMemberIsNotBlamedForItsKey(t *testing.T) {
 	}
 }
 
-// Skipped text that holds no token able to begin a member loses none: an
-// annotation's argument list that does not parse, however recovery splits it,
-// an annotation's name, a comment, or a stray ")". The keyless type is still
-// judged.
+// Skipped text that holds no token able to begin a member loses none.
 func TestLoad_ASkipThatHoldsNoMemberLeavesTheKeyJudged(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{
@@ -97,8 +88,7 @@ func TestLoad_ASkipThatHoldsNoMemberLeavesTheKeyJudged(t *testing.T) {
 	}
 }
 
-// A parenthesis that never closes may have swallowed a member its author wrote,
-// so the type is not blamed for its key.
+// The parenthesis may have swallowed a member its author wrote.
 func TestLoad_AMemberSwallowedByAnOpenParenthesisIsNotBlamedForTheKey(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{
@@ -117,9 +107,7 @@ func TestLoad_AMemberSwallowedByAnOpenParenthesisIsNotBlamedForTheKey(t *testing
 	}
 }
 
-// The grammar reads an annotation's name past spaces and comments, so a name
-// written apart from its "@" is no member either, after a relation where no
-// annotation parses.
+// The grammar reads an annotation's name past spaces and comments.
 func TestLoad_AnAnnotationNameApartFromItsAtSignLosesNoMember(t *testing.T) {
 	t.Parallel()
 	for stray, lost := range map[string]bool{
@@ -145,8 +133,7 @@ func TestLoad_AnAnnotationNameApartFromItsAtSignLosesNoMember(t *testing.T) {
 	}
 }
 
-// A member start inside parentheses that close holds no member, across lines
-// too, though an outer parenthesis stays open where the body ends.
+// The parentheses that hold the member start close, though an outer one stays open where the body ends.
 func TestLoad_AMemberInsideClosedParenthesesWithinAnOpenOneIsNoMember(t *testing.T) {
 	t.Parallel()
 	for body, lost := range map[string]bool{

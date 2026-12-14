@@ -15,8 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The three diagnostics the source rules give text inside a comment or a
-// literal.
 const (
 	invalidUTF8 = "E_SYNTAX invalid UTF-8 encoding"
 	strayMark   = "E_SYNTAX byte order mark (U+FEFF) past the start of the source"
@@ -27,11 +25,9 @@ func typeBody(members ...string) string {
 	return "schema \"s\"\ntype T {\n\tid String primary\n\t" + strings.Join(members, "\n\t") + "\n}\n"
 }
 
-// loadIssues loads source as main.yammm in a new directory and returns every
-// issue as "CODE message", in the result's order, with the directory written
-// as <dir> in either form a message gives it: its host path, or its identity,
-// which is NFC and '/'-separated. The directory's name holds a decomposed
-// character, so the two forms differ on every host.
+// loadIssues returns every issue as "CODE message", with the directory written as <dir> in either form a
+// message gives it: host path or identity. The directory's name holds a decomposed character, so the two
+// forms differ on every host.
 func loadIssues(t *testing.T, source string, siblings map[string]string) []string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "cafe\u0301")
@@ -59,9 +55,8 @@ func loadIssues(t *testing.T, source string, siblings map[string]string) []strin
 	return issues
 }
 
-// refusedRuns counts the runs of text the source rules refuse in source, a byte
-// order mark at its first byte aside: adjacent bytes that are not valid UTF-8,
-// adjacent NULs and adjacent byte order marks are one run each.
+// refusedRuns counts the runs of text the source rules refuse: adjacent bytes that are not valid UTF-8,
+// adjacent NULs and adjacent byte order marks are one run each, and a mark at the first byte is none.
 func refusedRuns(source string) int {
 	const none, invalid, nul, mark = 0, 1, 2, 3
 	runs, last := 0, none
@@ -85,12 +80,8 @@ func refusedRuns(source string) int {
 	return runs
 }
 
-// TestLoad_OneBreakInALiteralIsOneIssue pins what a load reports for a literal
-// that has no value: the source rules' diagnostic at each run of refused text,
-// a diagnostic for an escape that breaks the value on its own, and whatever
-// stands when the literal is counted as written. Nothing is said about a value
-// the source did not write: no duplicate, no shortfall, no
-// file that was not found, and no unknown alias.
+// A load reports nothing about a value the source did not write: no duplicate, no shortfall, no file that was
+// not found, and no unknown alias.
 func TestLoad_OneBreakInALiteralIsOneIssue(t *testing.T) {
 	t.Parallel()
 	const (
@@ -103,8 +94,8 @@ func TestLoad_OneBreakInALiteralIsOneIssue(t *testing.T) {
 	)
 	rows := []struct {
 		name, source string
-		// written holds bytes the row's refused literal writes, enough to say
-		// whether they are UTF-8, where the row's answer turns on that.
+		// written holds bytes the row's refused literal writes, where the row's answer turns on whether they
+		// are UTF-8.
 		written string
 		want    []string
 	}{
@@ -127,10 +118,8 @@ func TestLoad_OneBreakInALiteralIsOneIssue(t *testing.T) {
 		{"enum: a raw lead byte, an escape completing it, and an escape that breaks", typeBody("e Enum[\"\xc3\\xa9\\xff\", \"b\"]"), "\xc3\xa9\xff", []string{badValue, invalidUTF8}},
 		{"messages: two raw invalid messages", typeBody("! \"\xff\" id != \"\"", "! \"\xfe\" id == \"\""), "", []string{invalidUTF8, invalidUTF8}},
 		{"message: raw invalid, expression literal out of range", typeBody("! \"\xff\" id == 99999999999999999999"), "", []string{invalidUTF8, outOfRange}},
-		// An invariant holding a literal with no value keeps its other faults:
-		// the literal is of no known kind, so its own issue is its one break,
-		// and inherited definitions conflict only when no value would make
-		// them all one.
+		// The literal is of no known kind, so its own issue is its one break. Inherited definitions conflict
+		// only when no value would make them all one.
 		{"expression: a literal out of range in a duplicate invariant", typeBody("! \"m\" id != \"\"", "! \"m\" id == 99999999999999999999"), "", []string{`E_DUPLICATE_INVARIANT type "T" declares invariant "m" twice`, outOfRange}},
 		{"expression: a literal out of range beside an unknown property", typeBody("! \"m\" nosuch < 99999999999999999999"), "", []string{`E_UNKNOWN_PROPERTY unknown property "nosuch" in invariant "m" on type "T"`, outOfRange}},
 		{"expression: a literal out of range beside a type fault", typeBody("n Integer", "! \"m\" (n -> Upper) == \"x\" && n < 99999999999999999999"), "", []string{`E_INVALID_INVARIANT Upper takes a string, and its receiver is not one in invariant "m" on type "T"`, outOfRange}},
@@ -184,7 +173,6 @@ func TestLoad_OneBreakInALiteralIsOneIssue(t *testing.T) {
 			if !slices.Equal(got, row.want) {
 				t.Errorf("issues:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(row.want, "\n  "))
 			}
-			// The table's own answers, held to the two facts they rest on.
 			atTheBytes := 0
 			escapeBreaks := false
 			for _, issue := range row.want {
@@ -205,10 +193,7 @@ func TestLoad_OneBreakInALiteralIsOneIssue(t *testing.T) {
 	}
 }
 
-// TestLoad_ARefusedImportPathIsNotLookedUp pins that an import whose path
-// literal holds a byte that is not UTF-8 opens no file: the sibling named with
-// U+FFFD, the character that would stand in for the byte, does not compile,
-// and the load reports the byte alone.
+// The sibling is named with U+FFFD, the character that would stand in for the byte, and does not compile.
 func TestLoad_ARefusedImportPathIsNotLookedUp(t *testing.T) {
 	t.Parallel()
 	source := "schema \"s\"\nimport \"./\xff\" as b\ntype T {\n\tid String primary\n}\n"
@@ -218,11 +203,8 @@ func TestLoad_ARefusedImportPathIsNotLookedUp(t *testing.T) {
 	}
 }
 
-// TestLoad_ASourceWithNoRefusedTextAnswersAsV0210 holds every row of
-// testdata/source_text_v0210.tsv, a source with no text the source rules
-// refuse and no escape whose value is not UTF-8, to the issues the v0.21.0
-// release reported for it. The rows named in moved differ, each by a rule the
-// row states.
+// testdata/source_text_v0210.tsv holds the issues the v0.21.0 release reported for each source. The rows
+// named in moved differ, each by a rule the row states.
 func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
 	t.Parallel()
 	const (

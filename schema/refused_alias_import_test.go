@@ -22,9 +22,8 @@ func loadCodes(t *testing.T, load func(warn func(diag.Issue)) (schema.Schema, er
 	return codes
 }
 
-// An import whose "as" clause does not parse is still a declaration of its
-// path: the file is loaded and judged, and the import is counted, but it
-// declares no alias, written or derived.
+// An import whose "as" clause does not parse is still a declaration of its path: the file is loaded and
+// judged, but the import declares no alias, written or derived.
 func TestLoad_AnImportWithARefusedAliasIsJudgedByItsPath(t *testing.T) {
 	t.Parallel()
 	const a = "schema \"a\"\n\ntype Thing {\n\tid String primary\n}\n"
@@ -80,8 +79,7 @@ func TestLoadString_AnImportWithARefusedAliasIsCounted(t *testing.T) {
 	}
 }
 
-// A duplicate of an import that declares no alias names the alias only of the
-// declaration that has one, in its details and in its related note.
+// The details and the related note name the alias only of the declaration that has one.
 func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) {
 	t.Parallel()
 	const a = "schema \"a\"\n\ntype Thing {\n\tid String primary\n}\n"

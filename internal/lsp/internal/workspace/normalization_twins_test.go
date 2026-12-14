@@ -9,11 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 )
 
-// TestOpenDocuments_NormalizationTwinsLeaveEveryAnalysisLoading opens two files
-// whose names differ only by Unicode normalization, and a third file, on a
-// filesystem that keeps both names. The twins share one identity, so the editor
-// must hand the loader one of them: every analysis still loads, and the twin
-// opened first is the one analysed.
+// On a filesystem that keeps both names, two files whose names differ only by Unicode normalization share one
+// identity. The twin opened first is the one analysed.
 func TestOpenDocuments_NormalizationTwinsLeaveEveryAnalysisLoading(t *testing.T) {
 	t.Parallel()
 

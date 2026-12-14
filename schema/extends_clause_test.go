@@ -34,8 +34,6 @@ func TestExtendsClause_HoldsEachSpelling(t *testing.T) {
 	}
 }
 
-// The clause names one type twice only when qualifier and name both repeat: a bare R
-// and an imported a.R are two supertypes.
 func TestExtendsClause_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
 	t.Parallel()
 
@@ -64,8 +62,7 @@ func TestExtendsClause_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
 	}
 }
 
-// The clause's spellings reach no digest: a repeated supertype is one edge, and a
-// stored .ys must not go stale because a schema repeats a name.
+// A stored .ys must not go stale because a schema repeats a name.
 func TestExtendsClause_ARepeatedNameLeavesTheStructuralHash(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +78,6 @@ func TestExtendsClause_ARepeatedNameLeavesTheStructuralHash(t *testing.T) {
 	}
 }
 
-// The supertypes are a set to the digest: listing them in another order leaves
-// the structural hash.
 func TestExtendsClause_TheOrderLeavesTheStructuralHash(t *testing.T) {
 	t.Parallel()
 

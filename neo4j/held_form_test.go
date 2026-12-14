@@ -17,8 +17,7 @@ import (
 
 func noConstraint(string) schema.Constraint { return nil }
 
-// The check on an edge's properties allocates nothing when no value changes form,
-// so EdgeQueries pays nothing per edge for it.
+// EdgeQueries runs this check for every edge.
 func TestFirstRefusedProp_SoundPropertiesAllocateNothing(t *testing.T) {
 	raceskip.Skip(t)
 	props := map[string]any{
@@ -37,8 +36,6 @@ func TestFirstRefusedProp_SoundPropertiesAllocateNothing(t *testing.T) {
 	}
 }
 
-// Of several refused properties, the first in sorted order is named, on every
-// run.
 func TestFirstRefusedProp_NamesTheFirstRefusedKeyInSortedOrder(t *testing.T) {
 	t.Parallel()
 	const huge = json.Number("1e400")
@@ -50,8 +47,6 @@ func TestFirstRefusedProp_NamesTheFirstRefusedKeyInSortedOrder(t *testing.T) {
 	}
 }
 
-// A list or a map nested 257 levels deep is refused, the bound the package doc
-// states; one 256 deep is handed on.
 func TestHeldForm_AValueNestedPastTheDepthIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, nest := range map[string]func(int, any) any{"a list": deepList, "a map": deepMap} {
@@ -64,10 +59,6 @@ func TestHeldForm_AValueNestedPastTheDepthIsRefused(t *testing.T) {
 	}
 }
 
-// A JSON number literal is handed on as the driver's number, read as the
-// validator reads it at its constraint, so the coercion that follows writes it
-// as every other writer of this module does; a literal no driver number holds
-// is refused.
 func TestHeldForm_ANumberLiteralIsTheDriversNumber(t *testing.T) {
 	t.Parallel()
 	negZero := math.Copysign(0, -1)
@@ -97,7 +88,6 @@ func TestHeldForm_ANumberLiteralIsTheDriversNumber(t *testing.T) {
 		if c.c == nil {
 			continue
 		}
-		// The coercion takes the number at a numeric kind and refuses it at any other.
 		if _, err := coerceValue(c.c, got); (err != nil) != c.refused || (c.refused && !errors.Is(err, ErrUnrepresentable)) {
 			t.Errorf("%s: the coercion of the handed form %#v = %v; want refused = %v", c.name, got, err, c.refused)
 		}
@@ -123,8 +113,7 @@ func TestHeldForm_ANumberLiteralIsTheDriversNumber(t *testing.T) {
 	}
 }
 
-// A list or a map whose element changes form is copied, so the snapshot's own
-// value is never rewritten.
+// The value can share storage with the snapshot.
 func TestHeldForm_ARewrittenElementLeavesTheHeldValueAsItWas(t *testing.T) {
 	t.Parallel()
 	const five = json.Number("5")
@@ -141,8 +130,6 @@ func TestHeldForm_ARewrittenElementLeavesTheHeldValueAsItWas(t *testing.T) {
 	}
 }
 
-// A constraint reads through its aliases: a number at a DataType over a Float is the
-// float the Float reads.
 func TestHeldForm_AnAliasReadsAsTheKindItNames(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), `schema "alias"
@@ -164,8 +151,6 @@ type Holder {
 	}
 }
 
-// A key is coerced in its form, as a property is: a number literal at an Integer
-// key is sent as the integer, and a Timestamp's text as the instant.
 func TestExtractKeyProps_AKeyIsCoercedInItsForm(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)

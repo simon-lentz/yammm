@@ -8,13 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Pairing behavior shared by the constraint and index diffs: which remote object
-// realises a declaration, which is redundant, and which belongs to somebody
-// else.
-
-// ownedSet builds the label set the diff entry points scope themselves to.
-// Tests state it explicitly so each case's ownership assumption is visible at
-// the call site rather than inferred from a schema name.
 func ownedSet(labels ...string) labelSet {
 	o := make(labelSet, len(labels))
 	for _, l := range labels {
@@ -23,8 +16,7 @@ func ownedSet(labels ...string) labelSet {
 	return o
 }
 
-// labelSet is an [owner] over a fixed set of labels, which owns no
-// relationship type.
+// labelSet is an [owner] over a fixed set of labels, which owns no relationship type.
 type labelSet map[string]struct{}
 
 func (o labelSet) Lookup(entityType string, labels []string) (string, bool) {
@@ -40,8 +32,6 @@ func (o labelSet) Lookup(entityType string, labels []string) (string, bool) {
 }
 
 // testOwned and appOwned are the label sets the fixtures in this package emit.
-// Naming them keeps each test's ownership assumption to one token, so a test
-// that cares about a specific label states that instead of restating four.
 func testOwned() labelSet {
 	return ownedSet("test__Entity", "test__Company", "test__Employee", "test__Record")
 }
@@ -68,10 +58,7 @@ func constraintCounts(t *testing.T, r ConstraintDiff, match, drift, create, drop
 		match, drift, create, drop, 0)
 }
 
-// A second remote constraint sharing one identity is the redundant, undeclared
-// definition the diff exists to surface: one of the two realises the
-// declaration and the other is a drop. Both must be reported, so pairing has to
-// be one-to-one rather than a lookup by identity.
+// Pairing is one-to-one, so the second of two identical constraints is a drop.
 func TestConstraintDiff_DuplicateOfMatchedStillDrops(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("app__T_id_unique", "app__T", "id")}, nil, []RemoteConstraint{
@@ -85,11 +72,8 @@ func TestConstraintDiff_DuplicateOfMatchedStillDrops(t *testing.T) {
 	}
 }
 
-// Which of two same-identity remotes is Match and which is Drop must not depend
-// on the order SHOW CONSTRAINTS returned them in: the one the generator itself
-// named is the realisation, whichever row arrives first. SHOW CONSTRAINTS
-// orders by name, so a hand-made name sorting ahead of the emitted one is the
-// ordering a real server produces.
+// The constraint the generator named is the realisation. SHOW CONSTRAINTS orders by name, so a hand-made name
+// can arrive first.
 func TestConstraintDiff_PairingIsOrderIndependent(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -118,44 +102,34 @@ func TestConstraintDiff_PairingIsOrderIndependent(t *testing.T) {
 	}
 }
 
-// Two desired constraints sharing one identity must consume two distinct remote
-// constraints rather than both claiming the first.
 func TestConstraintDiff_TwoDesiredShareIdentity(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("", "app__T", "id"), dc("", "app__T", "id")}, nil, []RemoteConstraint{rc("a", "app__T", "id"), rc("b", "app__T", "id")}, nil, appOwned()).Constraints
 	constraintCounts(t, got, 2, 0, 0, 0)
 }
 
-// Ownership is anchored: a schema named "app" must not claim an object labelled
-// app__legacy__Foo, which another writer can hold although the label rule
-// refuses the schema name "app__legacy". Reporting it as a drop surfaced drift
-// no edit to "app" could ever resolve.
+// Another writer can hold app__legacy__Foo, and no edit to schema "app" could resolve a drop of it.
 func TestConstraintDiff_SiblingSchemaNotClaimed(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, nil, []RemoteConstraint{rc("other", "app__legacy__Foo", "x")}, nil, ownedSet("app__T", "app__Foo")).Constraints
 	constraintCounts(t, got, 0, 0, 0, 0)
 }
 
-// ...but the schema's own undeclared constraint still drops, so the anchoring
-// above did not simply stop claiming everything.
+// Control for [TestConstraintDiff_SiblingSchemaNotClaimed].
 func TestConstraintDiff_OwnSchemaStillDrops(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, nil, []RemoteConstraint{rc("mine", "app__Foo", "x")}, nil, ownedSet("app__T", "app__Foo")).Constraints
 	constraintCounts(t, got, 0, 0, 0, 1)
 }
 
-// A bare label carries no namespace, so nothing about it distinguishes this
-// schema's objects from any other application's: only the label SET can.
+// A bare label carries no namespace, so only the label set can say whose it is.
 func TestConstraintDiff_UnscopedLabels(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("Person_id_unique", "Person", "id")}, nil, []RemoteConstraint{rc("Person_id_unique", "Person", "id")}, nil, ownedSet("Person")).Constraints
 	constraintCounts(t, got, 1, 0, 0, 0)
 }
 
-// An unscoped schema owns the labels it emits and NOTHING ELSE. Sharing a
-// database with another yammm schema, or with an unrelated application, must not
-// turn their objects into drops — following such a plan deletes indexes and
-// constraints this schema never owned.
+// A drop of another application's objects would delete what this schema never owned.
 func TestDiff_UnscopedDoesNotClaimTheDatabase(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -174,17 +148,15 @@ func TestDiff_UnscopedDoesNotClaimTheDatabase(t *testing.T) {
 	wantCounts(t, idx, 0, 0, 0, 0, 0)
 }
 
-// A sibling schema whose name extends this one's is not owned, whatever the case
-// of the segment that follows. No rule reading a label can settle this — "app"
-// and "app__Core" both produce labels beginning "app__" — so ownership is
-// membership in the emitting schema's own label set.
+// Schemas "app" and "app__Core" both give labels that begin "app__", so no rule that reads a label can tell
+// them apart.
 func TestConstraintDiff_SiblingSchemaNotClaimed_AnyCase(t *testing.T) {
 	t.Parallel()
 	owned := ownedSet("app__T", "app__Foo")
 	for _, label := range []string{
-		"app__legacy__Foo",  // lowercase-leading sibling segment
-		"app__Core__Widget", // uppercase-leading sibling segment
-		"app__T__Nested",    // extends a label this schema DOES own
+		"app__legacy__Foo",
+		"app__Core__Widget",
+		"app__T__Nested", // extends a label this schema owns
 	} {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
@@ -194,8 +166,6 @@ func TestConstraintDiff_SiblingSchemaNotClaimed_AnyCase(t *testing.T) {
 	}
 }
 
-// Ownership does not consult the label separator or prefix at all, so no
-// configuration of them can widen or narrow what the schema claims.
 func TestConstraintDiff_OwnershipIgnoresSeparatorConfig(t *testing.T) {
 	t.Parallel()
 	owned := ownedSet("app__T")
@@ -203,41 +173,29 @@ func TestConstraintDiff_OwnershipIgnoresSeparatorConfig(t *testing.T) {
 		t.Run("sep="+sep, func(t *testing.T) {
 			t.Parallel()
 			a := cypher.Config{LabelSeparator: sep}
-			// A label outside the set is never owned...
 			outside := diff(a, nil, nil, []RemoteConstraint{rc("sib", "appLegacyFoo", "id")}, nil, owned).Constraints
 			constraintCounts(t, outside, 0, 0, 0, 0)
-			// ...and one inside it always is.
 			inside := diff(a, nil, nil, []RemoteConstraint{rc("mine", "app__T", "id")}, nil, owned).Constraints
 			constraintCounts(t, inside, 0, 0, 0, 1)
 		})
 	}
 }
 
-// Constraint members are a set, so member order does not distinguish two
-// constraints — the deliberate divergence from the index diff, where composite
-// order IS significant.
 func TestConstraintDiff_MemberOrderInsensitive(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("", "app__T", "a", "b")}, nil, []RemoteConstraint{rc("r", "app__T", "b", "a")}, nil, appOwned()).Constraints
 	constraintCounts(t, got, 1, 0, 0, 0)
 }
 
-// The identity encoding must be injective. Remote property names are
-// database-supplied and unvalidated — Neo4j accepts any key when it is
-// backticked — so a single member literally named "a,b" must not encode the same
-// as the two-member set (a, b): under a separator join it would, and a
-// constraint the schema declared would read as in sync and never be created.
+// Neo4j accepts any property key in backticks, so one member named "a,b" must not encode as the set (a, b).
 func TestConstraintDiff_IdentityEncodingIsInjective(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("", "app__T", "a", "b")}, nil, []RemoteConstraint{rc("r", "app__T", "a,b")}, nil, appOwned()).Constraints
 	constraintCounts(t, got, 0, 0, 1, 1)
 }
 
-// A remote constraint owned via a non-first label must be keyed by the label
-// that made it owned. Ownership and identity read the same label or an object
-// admitted under one is keyed by another, giving it an identity no desired
-// constraint can produce: the diff then advises creating one that already exists
-// and dropping the one that is correct.
+// A remote constraint owned through a non-first label must be keyed by that label, or no declaration pairs
+// with it.
 func TestConstraintDiff_MultiLabelUsesOwnedLabel(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("", "app__T", "x")}, nil, []RemoteConstraint{{
@@ -247,7 +205,6 @@ func TestConstraintDiff_MultiLabelUsesOwnedLabel(t *testing.T) {
 	constraintCounts(t, got, 1, 0, 0, 0)
 }
 
-// A TYPE constraint whose enforced type differs is drift, not a match.
 func TestConstraintDiff_TypeExprDrift(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{{
@@ -261,17 +218,13 @@ func TestConstraintDiff_TypeExprDrift(t *testing.T) {
 	constraintCounts(t, got, 0, 1, 0, 0)
 }
 
-// A name match whose definitions disagree is drift, not Create + Drop: emitted
-// statements carry IF NOT EXISTS, so re-creating under a name the database
-// already holds silently does nothing and the plan never converges.
+// Each create carries IF NOT EXISTS, so a create under the held name would do nothing on every run.
 func TestConstraintDiff_SameNameDifferentDefinitionIsDrift(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("app__T_id_unique", "app__T", "id")}, nil, []RemoteConstraint{rc("app__T_id_unique", "app__T", "other_id")}, nil, appOwned()).Constraints
 	constraintCounts(t, got, 0, 1, 0, 0)
 }
 
-// Create must keep desired order, and Drop the sorted order whatever order the
-// rows arrive in, so the printed plan is stable run to run.
 func TestConstraintDiff_ResultOrderIsStable(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, []cypher.Constraint{dc("", "app__T", "c3"), dc("", "app__T", "c1"), dc("", "app__T", "c2")}, nil, []RemoteConstraint{rc("r2", "app__T", "x2"), rc("r1", "app__T", "x1")}, nil, appOwned()).Constraints
@@ -291,9 +244,6 @@ func TestConstraintDiff_ResultOrderIsStable(t *testing.T) {
 	}
 }
 
-// The index diff's name pass must be exercised with a desired index that
-// actually carries its emitted name. Every other index test leaves Name empty,
-// so only the identity phase runs and the name wiring is unverified.
 func TestIndexDiff_NamePassIsWired(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -329,9 +279,6 @@ func TestIndexDiff_NamePassIsWired(t *testing.T) {
 	}
 }
 
-// An exact realisation outranks a name-holder whose definition differs. Claiming
-// by name first lets the misnamed index consume the declaration and reports the
-// index that actually satisfies it as the drop.
 func TestIndexDiff_ExactRealisationOutranksNameHolder(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_x_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"x"}}}, nil, []RemoteIndex{
@@ -348,9 +295,7 @@ func TestIndexDiff_ExactRealisationOutranksNameHolder(t *testing.T) {
 	}
 }
 
-// A desired index whose emitted name is held by a kind the DSL cannot express is
-// not creatable: CREATE ... IF NOT EXISTS matches on name, so the statement is a
-// silent no-op and the same Create would be reported forever.
+// IF NOT EXISTS matches on the name, so the create would be a silent no-op on every run.
 func TestIndexDiff_NameHeldByUndeclarableKind(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_body_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"body"}}}, nil, []RemoteIndex{{
@@ -364,9 +309,6 @@ func TestIndexDiff_NameHeldByUndeclarableKind(t *testing.T) {
 	}
 }
 
-// A relationship constraint is not declarable: LabelsOrTypes holds a
-// relationship TYPE rather than a label, so ownership would be decided against
-// the wrong namespace entirely, and no schema edit could resolve the drop.
 func TestConstraintDiff_IgnoresUndeclarableKinds(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, nil, []RemoteConstraint{
@@ -382,19 +324,14 @@ func TestConstraintDiff_IgnoresUndeclarableKinds(t *testing.T) {
 	constraintCounts(t, got, 0, 0, 0, 0)
 }
 
-// ...but a declarable node constraint on an owned label still drops, so the
-// filter did not simply stop reporting everything.
+// Control for [TestConstraintDiff_IgnoresUndeclarableKinds].
 func TestConstraintDiff_DeclarableKindStillDrops(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, nil, []RemoteConstraint{rc("mine", "app__T", "id")}, nil, ownedSet("app__T")).Constraints
 	constraintCounts(t, got, 0, 0, 0, 1)
 }
 
-// A candidate one desired object rejects must stay available to a later one
-// that is its exact name-and-identity realisation. Rejection is the common case
-// in the name-and-identity phase, so each desired object scans its bucket from
-// the front: a candidate consumed by nothing stays offered, and only `claimed`
-// takes one out of circulation.
+// A candidate one desired object rejects must stay available to a later one that it realises.
 func TestPairObjects_RejectedCandidateStaysAvailable(t *testing.T) {
 	t.Parallel()
 	type d struct{ name, key string }
@@ -428,9 +365,7 @@ func TestPairObjects_RejectedCandidateStaysAvailable(t *testing.T) {
 	}
 }
 
-// The Type column is canonically upper-case, but a consumer assembling its own
-// records may normalise it. A case difference must not make a declarable object
-// invisible to matching and dropping.
+// A consumer that assembles its own records may change the case of the Type column.
 func TestDeclarability_TypeComparisonIsCaseInsensitive(t *testing.T) {
 	t.Parallel()
 	owned := ownedSet("app__T")
@@ -446,10 +381,7 @@ func TestDeclarability_TypeComparisonIsCaseInsensitive(t *testing.T) {
 	constraintCounts(t, cons, 0, 0, 0, 1)
 }
 
-// Neo4j keeps index and constraint names in ONE namespace, so an index holding
-// the name a constraint wants makes the server refuse CREATE CONSTRAINT ... IF NOT
-// EXISTS: the diff must report drift naming the holder rather than a create that
-// fails and reprints unchanged on every run.
+// The server refuses a constraint's create over an index's name, IF NOT EXISTS or not.
 func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
@@ -465,8 +397,6 @@ func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 	got := diff(cypher.Config{}, desired, nil, nil, handMade("test__Entity_id_unique"), testOwned()).Constraints
 	constraintCounts(t, got, 0, 1, 0, 0)
 	if len(got.Drift) == 1 {
-		// The holder is an index, so it is listed with the indexes and a
-		// consumer generating remediation DDL issues DROP INDEX.
 		if !slices.Equal(blockerNames(got.Drift[0].Blockers), []string{"i:test__Entity_id_unique"}) {
 			t.Fatalf("Blockers = %q; want the blocking index alone", blockerNames(got.Drift[0].Blockers))
 		}
@@ -475,28 +405,17 @@ func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 		}
 	}
 
-	// Passing no indexes is the degraded contract, not a different classification
-	// rule: the same declaration is a Create because nothing told the diff the
-	// name was taken.
+	// Control: nothing holds the name.
 	constraintCounts(t, diff(cypher.Config{}, desired, nil, nil, nil, testOwned()).Constraints, 0, 0, 1, 0)
 
-	// An index that collides on NEITHER name NOR definition leaves the create
-	// alone, so the branch turns on a blocker and not on any index being
-	// present. Built fresh: assigning through a shared slice header would
-	// rewrite the fixture the assertions above used.
+	// Control: the index holds neither the name nor the definition.
 	elsewhere := []RemoteIndex{{
 		Name: "unrelated_idx", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"other_prop"},
 	}}
 	constraintCounts(t, diff(cypher.Config{}, desired, nil, nil, elsewhere, testOwned()).Constraints, 0, 0, 1, 0)
 
-	// A plain index over the SAME label and properties blocks under any name:
-	// the server refuses a constraint whose backing index an equivalent index
-	// already provides, so reporting a Create would be a plan that repeats
-	// unchanged for ever.
-	//
-	// Mutation: dropping the rangeByDef loop in constraintBlockerFinder.blockers
-	// turns this red.
+	// A plain index over the same label and properties blocks under any name.
 	equivalent := []RemoteIndex{{
 		Name: "some_other_name", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"},
@@ -507,8 +426,7 @@ func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 		t.Errorf("Reason = %q; want it to say an equivalent index already serves the definition", byDef.Drift[0].Reason)
 	}
 
-	// A backing index is not an independent blocker: it exists because its own
-	// constraint does, and that constraint is matched or dropped on its own.
+	// A backing index is no independent blocker: it leaves with its constraint.
 	backing := []RemoteIndex{{
 		Name: "some_other_name", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"},
@@ -517,9 +435,7 @@ func TestConstraintDiff_IndexNameBlocksCreate(t *testing.T) {
 	constraintCounts(t, diff(cypher.Config{}, desired, nil, nil, backing, testOwned()).Constraints, 0, 0, 1, 0)
 }
 
-// A remote CONSTRAINT whose type the caller lower-cased must still pair with its
-// declaration: the declarability gate folds case, so the identity key must too,
-// or the diff drops the constraint enforcing the schema and re-creates it.
+// The declarability rule folds case, so the identity key must fold it too.
 func TestConstraintDiff_LowercaseRemoteTypeStillPairs(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
@@ -533,13 +449,10 @@ func TestConstraintDiff_LowercaseRemoteTypeStillPairs(t *testing.T) {
 	constraintCounts(t, diff(cypher.Config{}, desired, nil, actual, nil, testOwned()).Constraints, 1, 0, 0, 0)
 }
 
-// Under the Community edition the generator produces UNIQUE alone, so a NOT NULL
-// or TYPE constraint in the database is a kind THIS configuration cannot
-// declare. Admitting it makes every one an unmatched orphan, and the plan tells
-// the operator to drop every required-property guarantee the database has.
+// A Community config declares UNIQUE alone, and a drop of the other kinds would remove every guarantee they
+// hold.
 func TestConstraintDiff_CommunityDoesNotDropEnterpriseKinds(t *testing.T) {
 	t.Parallel()
-	// A database provisioned at the Enterprise default.
 	actual := []RemoteConstraint{
 		{Name: "u", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"id"}},
 		{Name: "nn", Type: "NODE_PROPERTY_EXISTENCE", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"name"}},
@@ -555,8 +468,7 @@ func TestConstraintDiff_CommunityDoesNotDropEnterpriseKinds(t *testing.T) {
 		t.Errorf("Excluded = %d; want the two Enterprise-only constraints counted as not compared", got.Excluded)
 	}
 
-	// Control: the same database under the Enterprise default DOES own them, so
-	// the assertion above turns on the edition and not on the fixture.
+	// Control: under Enterprise the same rows are owned.
 	enterprise := diff(cypher.Config{}, desired, nil, actual, nil, testOwned()).Constraints
 	constraintCounts(t, enterprise, 1, 0, 0, 2)
 	if enterprise.Excluded != 0 {
@@ -564,17 +476,13 @@ func TestConstraintDiff_CommunityDoesNotDropEnterpriseKinds(t *testing.T) {
 	}
 }
 
-// The five buckets say what the diff COMPARED. An object it could not compare —
-// on a label no current type declares, which is where a deleted or renamed
-// type's constraints end up — must be counted, or "0 to drop" reads as "the
-// database is accounted for".
 func TestConstraintDiff_ExcludedCountsWhatWasNotCompared(t *testing.T) {
 	t.Parallel()
 	actual := []RemoteConstraint{
 		rc("mine", "app__T", "x"),
-		// Left behind by a type since deleted from the schema.
+		// A label no current type declares.
 		rc("stale", "app__Publisher", "id"),
-		// A relationship constraint: LabelsOrTypes holds a TYPE, not a label.
+		// A relationship constraint: LabelsOrTypes holds a type, not a label.
 		{
 			Name: "rel", Type: "RELATIONSHIP_PROPERTY_EXISTENCE", EntityType: "RELATIONSHIP",
 			LabelsOrTypes: []string{"app__T"}, Properties: []string{"since"},
@@ -587,20 +495,13 @@ func TestConstraintDiff_ExcludedCountsWhatWasNotCompared(t *testing.T) {
 	}
 }
 
-// A remote CONSTRAINT holding a desired constraint's name is Drift, not Create.
-// It is the third producer of ConstraintDiff.Drift and had no test, so
-// deleting the branch left the suite green.
-//
-// Mutation: removing the byName loop in constraintBlockerFinder.blockers turns
-// this red.
 func TestConstraintDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{
 		Name: "shared_name", Kind: cypher.ConstraintUnique,
 		LabelOrType: "app__T", Properties: []string{"id"},
 	}}
-	// The holder is on a label this schema does not own, so it pairs with
-	// nothing and only its NAME collides.
+	// The holder is on an unowned label, so it pairs with nothing and only its name collides.
 	remote := []RemoteConstraint{{
 		Name: "shared_name", Type: "UNIQUENESS", EntityType: "NODE",
 		LabelsOrTypes: []string{"other__Foo"}, Properties: []string{"id"},
@@ -618,12 +519,7 @@ func TestConstraintDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	}
 }
 
-// The blocker message names an owning constraint when the holder is a backing
-// index, because DROP INDEX on one is refused by the server — the operator has
-// to drop the constraint.
-//
-// Mutation: removing the OwningConstraint branch in describeIndexBlocker turns
-// this red.
+// The server refuses DROP INDEX on a backing index, so the message must name the constraint to drop.
 func TestDescribeIndexBlocker_NamesTheOwningConstraint(t *testing.T) {
 	t.Parallel()
 	desired := cypher.Index{

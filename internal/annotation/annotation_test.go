@@ -7,9 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/annotation"
 )
 
-// TestPlacement_TheZeroValueNamesNoPlacement holds the zero placement apart
-// from both real ones: a spec or a completion context built without a
-// placement renders as unknown and matches no catalogued annotation.
 func TestPlacement_TheZeroValueNamesNoPlacement(t *testing.T) {
 	t.Parallel()
 
@@ -62,8 +59,7 @@ func TestVectorSimilarity_YieldsTheKeywordsInCanonicalOrder(t *testing.T) {
 	}
 }
 
-// Completion ranges over the catalogue on every request, so a walk of it
-// allocates nothing.
+// Completion ranges over the catalogue on every request.
 func TestAll_ARangeAllocatesNothing(t *testing.T) {
 	var n int
 	allocs := testing.AllocsPerRun(100, func() {
@@ -82,9 +78,7 @@ func TestAll_ARangeAllocatesNothing(t *testing.T) {
 	}
 }
 
-// TestAll_HoldsEachAnnotationInFull pins every entry's description and
-// argument hint, which hover and completion show, and that no entry is held
-// twice.
+// Hover and completion show every description and argument hint.
 func TestAll_HoldsEachAnnotationInFull(t *testing.T) {
 	t.Parallel()
 

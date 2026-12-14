@@ -7,9 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// One classifier for a check error, at every check site: a recovered panic
-// is Fatal E_INTERNAL with its stack, a constraint failure E_CONSTRAINT_FAIL,
-// anything else E_TYPE_MISMATCH.
 func TestCheckIssue_ClassifiesEveryKind(t *testing.T) {
 	t.Parallel()
 	internal := &internalError{Kind: kindConstraintPanic, Stack: "goroutine 1"}

@@ -9,11 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestParse_SourceRulesHoldInEveryToken pins that a byte that is not valid
-// UTF-8, a byte order mark past the start and a NUL are E_SYNTAX at the run
-// inside a comment, a doc comment, a string or a regex literal. Each case
-// marks the refused run with "@" and "#", which the test replaces with the
-// run's bytes.
+// Each case marks the refused run with "@" and "#", which the test replaces with the run's bytes.
 func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 	t.Parallel()
 	runs := map[string]struct{ bytes, why string }{
@@ -59,9 +55,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 	}
 }
 
-// TestParse_SourceRulesReportEachRun pins that one token holding two refused
-// runs reports each, and that a character only the escapes may write — U+0000
-// and U+FEFF — is legal as an escape.
+// U+0000 and U+FEFF are legal as escapes.
 func TestParse_SourceRulesReportEachRun(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\n// a \xff b \x00 c \xfe d\ntype T {\n\tid String primary\n\tk Enum[\"\\0\", \"\\uFEFF\"]\n}\n"
@@ -80,9 +74,7 @@ func TestParse_SourceRulesReportEachRun(t *testing.T) {
 	}
 }
 
-// TestParse_AStringValueIsValidUTF8 pins that the value a literal's escapes
-// write must be valid UTF-8 at every site that reports an unquote failure: a
-// \xHH escape writes one byte, so "\xc3\xa9" writes é and "\xff" writes none.
+// A \xHH escape writes one byte, so "\xc3\xa9" writes é and "\xff" writes no character.
 func TestParse_AStringValueIsValidUTF8(t *testing.T) {
 	t.Parallel()
 	const cause = "unquote string: the value its escapes write is not valid UTF-8"
@@ -122,10 +114,7 @@ func TestParse_AStringValueIsValidUTF8(t *testing.T) {
 	}
 }
 
-// TestParse_APatternNamingASurrogateIsKept pins that a pattern is what
-// regexp.Compile accepts: one writing a surrogate code point with a \x{…}
-// escape, alone, folded, in a class or as a range's end, draws no diagnostic
-// and is kept.
+// A pattern is what regexp.Compile accepts, which takes a surrogate code point written with a \x{…} escape.
 func TestParse_APatternNamingASurrogateIsKept(t *testing.T) {
 	t.Parallel()
 	for _, pattern := range []string{
@@ -144,8 +133,7 @@ func TestParse_APatternNamingASurrogateIsKept(t *testing.T) {
 	}
 }
 
-// TestParse_SourceRulesAcceptTheReplacementCharacter pins that U+FFFD written
-// as itself is legal text, and that a run of invalid bytes stops before one.
+// A run of invalid bytes stops before a U+FFFD written as itself.
 func TestParse_SourceRulesAcceptTheReplacementCharacter(t *testing.T) {
 	t.Parallel()
 	if _, issues := Parse([]byte("schema \"s\"\n// \uFFFD\ntype T {\n\tid String primary\n\te Enum[\"s\uFFFD\", \"b\"]\n}\n"), sourcetest.ID("s.yammm")); len(issues) != 0 {
@@ -157,8 +145,6 @@ func TestParse_SourceRulesAcceptTheReplacementCharacter(t *testing.T) {
 	}
 }
 
-// TestNextTextFault_JudgesTheFirstByte pins that a refused character at the
-// start of a string is found.
 func TestNextTextFault_JudgesTheFirstByte(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{"\xff", "\x00a", "\uFEFFa"} {
@@ -168,9 +154,6 @@ func TestNextTextFault_JudgesTheFirstByte(t *testing.T) {
 	}
 }
 
-// TestParse_ARegexLiteralHoldingARefusedByteDrawsOneDiagnostic pins that an
-// invariant's regex literal holding a byte the source rules refuse is reported
-// at the byte alone, as a string literal is.
 func TestParse_ARegexLiteralHoldingARefusedByteDrawsOneDiagnostic(t *testing.T) {
 	t.Parallel()
 	_, issues := Parse([]byte("schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id =~ /a\xffb/\n}\n"), sourcetest.ID("s.yammm"))

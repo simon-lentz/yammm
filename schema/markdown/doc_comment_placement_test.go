@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// marshalString loads src as a single-source schema and returns Marshal's
-// document, failing the test when Marshal refuses it.
 func marshalString(t *testing.T, src string) string {
 	t.Helper()
 	out, err := Marshal(loadSchema(t, src))
@@ -16,10 +14,7 @@ func marshalString(t *testing.T, src string) string {
 	return string(out)
 }
 
-// TestMarshal_DescriptionCellLinkIsTheAuthors pins that a link in a property,
-// edge-property or DataType doc comment is the author's Markdown, as a link in
-// a type's doc comment is: the document generates, and the cell holds the link
-// as written, whether it names a heading the document has or not.
+// The link is the author's Markdown, whether or not it names a heading the document has.
 func TestMarshal_DescriptionCellLinkIsTheAuthors(t *testing.T) {
 	t.Parallel()
 
@@ -51,13 +46,9 @@ type Person {
 	}
 }
 
-// TestMarshal_DocCommentUnderABulletReadsAsAtColumnZero pins that a relation's
-// or an invariant's doc comment reads under its bullet as it reads at column
-// 0, where closeAuthorText judges it. A line that starts with a tab is
-// indented code there, so it opens no fence, no HTML comment and no heading
-// that would swallow the edge-property table or the invariant's fence, or take
-// an anchor a type's heading needs. Each comment holds a continuation line at
-// column 0, so its tabs are the doc's text and not layout the parser removes.
+// A line that starts with a tab is indented code at column 0, so under a bullet it must open no fence, HTML
+// comment or heading either. Each comment holds a continuation line at column 0, which keeps its tabs in the
+// doc's text.
 func TestMarshal_DocCommentUnderABulletReadsAsAtColumnZero(t *testing.T) {
 	t.Parallel()
 
@@ -103,10 +94,7 @@ func TestMarshal_DocCommentUnderABulletReadsAsAtColumnZero(t *testing.T) {
 	}
 }
 
-// TestMarshal_ALoneCRInADocCommentEndsALine pins that a lone CR in a doc
-// comment is written as the line end CommonMark reads it as, so the fence it
-// opens is closed before the text after it, and a heading after it takes its
-// anchor ahead of the type heading of the same name.
+// CommonMark reads a lone CR as a line end, so the fence it opens must close before the text after it.
 func TestMarshal_ALoneCRInADocCommentEndsALine(t *testing.T) {
 	t.Parallel()
 
@@ -121,9 +109,6 @@ func TestMarshal_ALoneCRInADocCommentEndsALine(t *testing.T) {
 	}
 }
 
-// TestMarshal_DescriptionCellKeepsTheAuthorsEscapes pins that a doc comment in
-// a table cell keeps its backslashes, so an author's escape renders as it does
-// in a type's doc comment, and a pipe renders as the author wrote it.
 func TestMarshal_DescriptionCellKeepsTheAuthorsEscapes(t *testing.T) {
 	t.Parallel()
 
@@ -133,9 +118,7 @@ func TestMarshal_DescriptionCellKeepsTheAuthorsEscapes(t *testing.T) {
 	}
 }
 
-// TestSelfCheck_NamesTheFirstLinkFailureInOrder pins that the self-check's
-// error does not depend on map order: with several failing links it names the
-// first by anchor, on every run.
+// The error must not depend on map order.
 func TestSelfCheck_NamesTheFirstLinkFailureInOrder(t *testing.T) {
 	t.Parallel()
 
@@ -158,11 +141,8 @@ func TestSelfCheck_NamesTheFirstLinkFailureInOrder(t *testing.T) {
 	}
 }
 
-// TestMarshal_ADescriptionCellTakesNoCloser pins that a doc comment in a table
-// cell is written as its inline Markdown and nothing after it: what opens a
-// block when the comment is read alone opens nothing in a cell, where a closer
-// would end a comment the author never opened and hide the words before it.
-// The "<" of a raw HTML construct is escaped, and an open one is text already.
+// What opens a block when the comment is read alone opens nothing in a cell, where a closer would hide the
+// words before it.
 func TestMarshal_ADescriptionCellTakesNoCloser(t *testing.T) {
 	t.Parallel()
 
@@ -182,8 +162,6 @@ func TestMarshal_ADescriptionCellTakesNoCloser(t *testing.T) {
 	}
 }
 
-// TestTableWriter_KeepsTheFirstFault pins that a table's first bad row names
-// the fault the self-check reports.
 func TestTableWriter_KeepsTheFirstFault(t *testing.T) {
 	t.Parallel()
 
@@ -196,9 +174,7 @@ func TestTableWriter_KeepsTheFirstFault(t *testing.T) {
 	}
 }
 
-// TestMarshal_AnAliasIsSchemaText pins that the entry's own tag for an
-// imported type is escaped as schema text: an alias www would otherwise make
-// GitHub read www.Person as a link.
+// The alias www would otherwise make GitHub read www.Person as a link.
 func TestMarshal_AnAliasIsSchemaText(t *testing.T) {
 	t.Parallel()
 

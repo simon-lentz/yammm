@@ -30,9 +30,8 @@ type Note {
 }
 `
 
-// textDocument is one Note in a document whose metadata value, key component and
-// id, body and list element are placeholders. Each edit replaces one placeholder
-// with text exactly as the document spells it.
+// textDocument is one Note whose metadata value, key, id, body and list element are placeholders an edit
+// replaces.
 func textDocument(t *testing.T) (string, schema.Schema) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), textSchema, "text.yammm")
@@ -50,8 +49,7 @@ func textDocument(t *testing.T) (string, schema.Schema) {
 	return string(rehashDocument(t, []byte(editOnce(t, doc, `"features":[]`, `"features":[],"metadata":{"run":"META"}`)))), s
 }
 
-// textPosition is a place a document spells a string, as the edit that puts text
-// there.
+// textPosition is a place a document spells a string, as the edit that puts text there.
 type textPosition struct {
 	name string
 	from string
@@ -78,7 +76,6 @@ func (p textPosition) edit(t *testing.T, doc, text string) []byte {
 	return rehashDocument(t, []byte(editOnce(t, doc, p.from, p.to(text))))
 }
 
-// wholeDocumentReaders are the surfaces that hold the whole document.
 var wholeDocumentReaders = []struct {
 	name string
 	read func(t *testing.T, doc []byte, s schema.Schema) diag.Result
@@ -112,11 +109,10 @@ var wholeDocumentReaders = []struct {
 	}},
 }
 
-// uEscape returns the six bytes of a JSON unicode escape as a document spells it.
+// uEscape returns the six bytes of a JSON unicode escape.
 func uEscape(hex string) string { return `\` + "u" + hex }
 
-// unreadableText is each spelling encoding/json would read as U+FFFD with no
-// error, and the fragment of the refusal it draws.
+// unreadableText holds each spelling encoding/json reads as U+FFFD with no error, and the refusal it draws.
 var unreadableText = []struct{ name, spelling, want string }{
 	{"a raw invalid byte", "\xff", "not valid UTF-8"},
 	{"a raw lead byte with no continuation", "\xc3", "not valid UTF-8"},
@@ -135,8 +131,6 @@ var unreadableText = []struct{ name, spelling, want string }{
 	{"a lone surrogate after an escaped backslash", `\\` + uEscape("d800"), "the surrogate escape " + uEscape("d800")},
 }
 
-// Every surface that holds the whole document refuses a string encoding/json
-// would rewrite, wherever the document spells it, before it reads anything else.
 func TestReaders_RefuseTextEncodingJSONWouldRewrite(t *testing.T) {
 	t.Parallel()
 	doc, s := textDocument(t)
@@ -158,8 +152,7 @@ func TestReaders_RefuseTextEncodingJSONWouldRewrite(t *testing.T) {
 	}
 }
 
-// Two member names of invalid bytes would both read as U+FFFD, one repeated
-// member. The text rule refuses the first before any name compares.
+// Both names would read as U+FFFD, one repeated member, so the text rule runs before any name compares.
 func TestReaders_RefuseInvalidMemberNamesAsTextNotAsARepeat(t *testing.T) {
 	t.Parallel()
 	doc, s := textDocument(t)
@@ -180,8 +173,7 @@ func TestReaders_RefuseInvalidMemberNamesAsTextNotAsARepeat(t *testing.T) {
 	}
 }
 
-// readableText is each spelling of text the rule leaves alone, and the text it
-// reads back as.
+// readableText holds each spelling the rule leaves alone, and the text it reads back as.
 var readableText = []struct{ name, spelling, want string }{
 	{"a pair as two escapes", uEscape("d83d") + uEscape("de00"), "\U0001F600"},
 	{"a pair as two escapes in upper case", uEscape("D83D") + uEscape("DE00"), "\U0001F600"},
@@ -192,9 +184,6 @@ var readableText = []struct{ name, spelling, want string }{
 	{"text around a pair", "a" + uEscape("d83d") + uEscape("de00") + "b", "a\U0001F600b"},
 }
 
-// Valid text reads back unchanged at every position a reader returns, however the
-// document spells it, and survives a second write. UpdateMetadata keeps the body's
-// bytes.
 func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 	t.Parallel()
 	base, s := textDocument(t)
@@ -261,8 +250,6 @@ func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 	}
 }
 
-// loadTextNote loads doc and requires want at the Note's key, id, body and list
-// element.
 func loadTextNote(t *testing.T, doc []byte, s schema.Schema, id schema.TypeID, want string) graph.Snapshot {
 	t.Helper()
 	snap, err := snapshot.Unmarshal(t.Context(), rehashDocument(t, doc), s)
@@ -286,7 +273,6 @@ func loadTextNote(t *testing.T, doc []byte, s schema.Schema, id schema.TypeID, w
 	return snap
 }
 
-// headerReaders are the surfaces that read only up to the end of the types table.
 var headerReaders = []struct {
 	name string
 	read func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result)
@@ -314,8 +300,6 @@ var headerReaders = []struct {
 	}},
 }
 
-// A reader of the header holds the text it reads to the same rule: a string up to
-// the end of the types table.
 func TestHeaderReaders_RefuseBadTextUpToTheEndOfTheTypes(t *testing.T) {
 	t.Parallel()
 	doc, _ := textDocument(t)
@@ -331,9 +315,6 @@ func TestHeaderReaders_RefuseBadTextUpToTheEndOfTheTypes(t *testing.T) {
 	}
 }
 
-// ReadHeader and ScanDir stop at the types table, so bad text past it goes
-// unread, as their documentation states. Stat holds the whole document and
-// refuses the same bytes.
 func TestHeaderReaders_LeaveBadTextPastTheTypesUnread(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -354,7 +335,6 @@ func TestHeaderReaders_LeaveBadTextPastTheTypesUnread(t *testing.T) {
 	}
 }
 
-// Valid text in the header and the types table reads back unchanged.
 func TestHeaderReaders_ReadValidTextBackUnchanged(t *testing.T) {
 	t.Parallel()
 	doc, _ := textDocument(t)
@@ -377,9 +357,7 @@ func TestHeaderReaders_ReadValidTextBackUnchanged(t *testing.T) {
 	}
 }
 
-// A whole-document reader holds the document to its text before it reads the
-// header, so invalid text under an unsupported version is malformed. A reader of
-// the header alone judges the version first.
+// A whole-document reader judges the text first, and a reader of the header alone the version.
 func TestReaders_JudgeTextBeforeVersionOverTheWholeDocument(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

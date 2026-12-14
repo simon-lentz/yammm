@@ -66,8 +66,7 @@ func TestRun_WritesNoDurationsForAnEmptyFileName(t *testing.T) {
 	}
 }
 
-// A test run more than once keeps its runs' order, and a pause marks only the
-// run it happened in.
+// A pause marks only the run it happened in.
 func TestRun_WritesEachRunOfARepeatedTest(t *testing.T) {
 	lines := []string{
 		ev(t, "run", "a", "TestR", ""),

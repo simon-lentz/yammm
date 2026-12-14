@@ -14,8 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A judge that fails with no issue draws a Fatal E_INTERNAL on the root it was
-// given: at the root's place, with the root's type and key.
+// The issue stands at the root's place, with its type and key.
 func TestCheck_ReportsAJudgesPlainErrorOnTheRoot(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "plain"

@@ -20,8 +20,8 @@ func TestHostAbs_IsAbsoluteAndKeepsThePath(t *testing.T) {
 	}
 }
 
-// The URI is compared as a string because callers compare it with
-// lsputil.PathToURI's output, which spells the empty authority "file:///".
+// Callers compare the URI as a string with lsputil.PathToURI's output, which spells the empty authority
+// "file:///".
 func TestFileURI_NamesHostAbs(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -29,9 +29,8 @@ type T {
 }
 `
 
-// agreementLiterals are JSON number literals that decide the number rule: whole
-// values spelled as floats, digit runs past uint64 before an indicator, the
-// int64 and float64 edges on both sides, and a negative zero.
+// agreementLiterals are whole values spelled as floats, digit runs past uint64 before an indicator, the int64
+// and float64 edges on both sides, and a negative zero.
 var agreementLiterals = []string{
 	"0", "-0", "5", "-5", "5.0", "5.5", "-5.5", "1e2", "1E2", "5e0", "5e-1", "1.5e3",
 	"100000000000000000000e-19", "18446744073709551616e-18", "123456789012345678901234.5e-20",
@@ -43,12 +42,8 @@ var agreementLiterals = []string{
 	"2" + strings.Repeat("0", 308), "1" + strings.Repeat("0", 400),
 }
 
-// The second implementation is encoding/json decoding into the Go type each
-// kind stores: an Integer accepts exactly what it decodes into an int64, with
-// the same value, and a Float exactly what it decodes into a float64, bit for
-// bit, the sign of a zero included. [jsondata.Parse] and the validator agree with
-// it on every literal, on what they accept and what they store; the .ys reader
-// under revalidation agrees on what it accepts.
+// Parse and the validator must accept and store what encoding/json decodes into the Go type each kind stores,
+// bit for bit. The .ys reader under revalidation must accept the same.
 func TestNumberRule_EveryReaderAgreesWithEncodingJSON(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -117,7 +112,6 @@ func check(t *testing.T, reader string, ok, wantOK bool, got, want any) {
 	}
 }
 
-// jsonReader parses a document holding lit at prop and validates it.
 func jsonReader(ctx context.Context, t *testing.T, v *instance.Validator, prop, lit string) (any, bool) {
 	t.Helper()
 	other := `"f":0.5`
@@ -141,8 +135,7 @@ func validated(ctx context.Context, v *instance.Validator, raw instance.RawInsta
 	return got.Any(), true
 }
 
-// ysTemplate writes a .ys document holding n 0 and f 0.5, whose numbers
-// ysReader replaces.
+// ysTemplate writes a .ys document holding n 0 and f 0.5, whose numbers ysReader replaces.
 func ysTemplate(t *testing.T, s schema.Schema, v *instance.Validator) []byte {
 	t.Helper()
 	ctx := context.Background()
@@ -166,8 +159,8 @@ func ysTemplate(t *testing.T, s schema.Schema, v *instance.Validator) []byte {
 	return data
 }
 
-// ysReader loads the template with lit at prop under revalidation and reports
-// whether the validator accepted it.
+// ysReader loads the template with lit at prop under revalidation and reports whether the validator accepted
+// it.
 func ysReader(ctx context.Context, t *testing.T, s schema.Schema, ys []byte, prop, lit string) bool {
 	t.Helper()
 	anchor := map[string]string{"n": `"n":0`, "f": `"f":0.5`}[prop]

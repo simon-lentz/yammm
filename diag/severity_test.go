@@ -12,8 +12,8 @@ func TestSeverity_String(t *testing.T) {
 		{Warning, "warning"},
 		{Info, "info"},
 		{Hint, "hint"},
-		{Severity(0), "unknown"},   // the zero Severity names none
-		{Severity(255), "unknown"}, // Invalid severity
+		{Severity(0), "unknown"}, // the zero Severity names none
+		{Severity(255), "unknown"},
 	}
 
 	for _, tt := range tests {
@@ -86,7 +86,6 @@ func TestSeverity_isMoreSevereThan(t *testing.T) {
 }
 
 func TestSeverity_Ordering(t *testing.T) {
-	// Verify the ordering: Fatal < Error < Warning < Info < Hint
 	if Fatal >= Error {
 		t.Error("Fatal should be less than Error (more severe)")
 	}
@@ -102,7 +101,6 @@ func TestSeverity_Ordering(t *testing.T) {
 }
 
 func TestSeverity_AllSeverities(t *testing.T) {
-	// Verify all defined severities have unique string representations
 	severities := []Severity{Fatal, Error, Warning, Info, Hint}
 	seen := make(map[string]Severity)
 

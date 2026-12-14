@@ -10,8 +10,7 @@ import (
 // fullVet names the full scripts/vet.sh run, which no Windows job of CI makes.
 const fullVet = "the full scripts/vet.sh"
 
-// vetTargets is the order scripts/vet.sh vets in: this host, then every other
-// target of its cross list.
+// vetTargets is the order scripts/vet.sh vets in: this host, then every other target of its cross list.
 func vetTargets() []string {
 	cross := []string{
 		"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64",
@@ -27,11 +26,8 @@ func vetTargets() []string {
 	return targets
 }
 
-// newVetFixture returns a module holding the scripts scripts/vet.sh runs and
-// three packages that import nothing. Vet compiles the packages a target's
-// files import, so a row over every target builds no standard library unless
-// the file it adds imports one. Nothing is indexed until the caller calls
-// index.
+// newVetFixture returns a module holding the scripts scripts/vet.sh runs and three packages that import
+// nothing, so a vet builds no standard library. Nothing is indexed until the caller calls index.
 func newVetFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, dir: t.TempDir()}
@@ -63,9 +59,8 @@ func TestVetScript_VetsEveryTargetAndTheRaceBuild(t *testing.T) {
 				skipOnWindows(t, fullVet)
 			}
 			f := newVetFixture(t)
-			// Vet type-checks this file only for a solaris or illumos build
-			// with cgo enabled, which no cross target is, whatever the
-			// caller exports.
+			// Vet type-checks this file only for a solaris or illumos build with cgo enabled, which no cross
+			// target is.
 			f.env = []string{"CGO_ENABLED=1"}
 			f.write("ok/cgo_solaris.go", "//go:build cgo && solaris\n\npackage ok\n\nimport \"fmt\"\n\nfunc C() { fmt.Printf(\"%d\\n\", \"x\") }\n")
 			f.index()
@@ -119,13 +114,8 @@ func TestVetScript_VetsTheRaceBuild(t *testing.T) {
 	r.wantStderr(t, "vet: FAILED for "+host+" -race (of "+host+", and "+host+" -race)\n")
 }
 
-// One run shows each target vetting its own package list: a finding in any one
-// package fails every target and the race build, since each pass vets the whole
-// list, not one end of it; a file only one architecture builds is vetted by the
-// target that ships it, and a linux/arm64 file by android/arm64 too; a package
-// whose every file is for one GOOS is vetted there alone; and each cross target
-// lists its packages with cgo off, as it vets them, whatever the caller exports,
-// so a package whose every file needs cgo is left out there.
+// Each cross target lists its packages with cgo off, as it vets them, so a package whose every file needs cgo
+// is left out there.
 func TestVetScript_VetsEachTargetsOwnPackageList(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, fullVet)
@@ -136,7 +126,7 @@ func TestVetScript_VetsEachTargetsOwnPackageList(t *testing.T) {
 		return "func " + name + "(x int) int {\n\tx = x\n\treturn x\n}\n"
 	}
 	for _, pkg := range []string{"a", "ok", "z"} {
-		// A finding in a file that imports nothing, so no target compiles a package for it.
+		// The file imports nothing, so no target compiles a package for it.
 		f.write(pkg+"/bad.go", "package "+pkg+"\n\n"+bad("Bad"))
 	}
 	shipped := map[string]string{"darwin/amd64": "BadDarwin", "linux/arm64": "BadLinux", "windows/arm64": "BadWindows"}
@@ -186,14 +176,8 @@ func TestVetScript_LeavesOutAnUntrackedPackage(t *testing.T) {
 	r.wantStderr(t, "packages: leaving out 1 package(s) that git ignores:\n  "+fixtureModule+"/untracked\n")
 }
 
-// A tracked directory no build of the test workflow reads a package from fails
-// the full run, named, from any host and whatever GOFLAGS the caller exports:
-// one only a race build of a host CI does not test on reads, only a jsonv2
-// build of a GOOS the jsonv2 job does not build, only the jsonv2 build with a
-// tag, only one tag without the other outside the package that tag's job
-// tests, only linux/amd64 with cgo off, or none. One only a build CI makes reads
-// does not: a host's race build, its build with cgo on, the check job's lint
-// under the linter's tags, a tag job's package or the jsonv2 job's build.
+// A directory that only a build CI makes reads passes: a host's race or cgo build, the check job's lint, a
+// tag job's package or the jsonv2 job's build.
 func TestVetScript_FailsATrackedDirectoryNoBuildReads(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, fullVet)
@@ -218,8 +202,8 @@ func TestVetScript_FailsATrackedDirectoryNoBuildReads(t *testing.T) {
 	} {
 		f.write(dir+"/x.go", "//go:build "+constraint+"\n\npackage "+dir+"\n")
 	}
-	// Each constraint excludes the other tag, so the check job's build under both
-	// tags cannot read the directory and only its own linux/amd64 entry does.
+	// Each constraint excludes the other tag, so only the linux/amd64 entry of the tag's own job reads the
+	// directory.
 	f.write("schema/markdown/x.go", "//go:build mermaid && !neo4j_integration\n\npackage markdown\n")
 	f.write("neo4j/integration/x.go", "//go:build neo4j_integration && !mermaid\n\npackage integration\n")
 	f.write(".gitignore", "untracked/\n")
@@ -232,14 +216,13 @@ func TestVetScript_FailsATrackedDirectoryNoBuildReads(t *testing.T) {
 	r.wantStderr(t, "vet: no build of the test workflow reads a package from these tracked directories:\n"+
 		"  bsdrace\n  darwinjson\n  jsonlint\n  linuxnocgo\n  mermaidonly\n  tagged\n"+
 		"vet: FAILED for every target (of ")
-	// Every list repeats the note on an ignored package; it prints once.
+	// Every list repeats the note on an ignored package.
 	if n := strings.Count(r.stderr, "packages: leaving out 1 package(s) that git ignores:"); n != 1 {
 		t.Errorf("the note prints %d times, want once:\n%s", n, r.stderr)
 	}
 }
 
-// --host asks one target, so it cannot say whether any build reads a tracked
-// directory: one that only a tag no build sets reads passes it.
+// --host asks one target, so it cannot say whether any build reads a tracked directory.
 func TestVetScript_HostRunPassesADirectoryNoBuildReads(t *testing.T) {
 	t.Parallel()
 	f := newVetFixture(t)
@@ -249,7 +232,6 @@ func TestVetScript_HostRunPassesADirectoryNoBuildReads(t *testing.T) {
 	f.run("vet.sh", "--host").wantCode(t, 0)
 }
 
-// This host is the go command's, whatever GOOS and GOARCH the caller exports.
 func TestVetScript_TakesTheHostFromTheToolchain(t *testing.T) {
 	t.Parallel()
 	f := newVetFixture(t)
@@ -267,8 +249,6 @@ func TestVetScript_TakesTheHostFromTheToolchain(t *testing.T) {
 	}
 }
 
-// --host vets this host's own GOOS and GOARCH, whatever the caller exports: a
-// finding in a file only this host builds fails it.
 func TestVetScript_VetsThisHostWhateverTheCallerExports(t *testing.T) {
 	t.Parallel()
 	f := newVetFixture(t)
@@ -285,10 +265,7 @@ func TestVetScript_VetsThisHostWhateverTheCallerExports(t *testing.T) {
 	r.wantStderr(t, "vet: FAILED for "+hostTarget()+" "+hostTarget()+" -race (of ")
 }
 
-// A list that fails after the vets, as a tagged list whose file imports a
-// package no module provides does, prints each note once.
-// (TestVetScript_FailsATrackedDirectoryNoBuildReads holds a run that completes
-// to the same rule, and a package only the race build reads.)
+// The tagged list's file imports a package no module provides, so that list fails after the vets.
 func TestVetScript_PrintsEachNoteOnceWhenAListFailsLate(t *testing.T) {
 	t.Parallel()
 	skipOnWindows(t, fullVet)
@@ -305,8 +282,7 @@ func TestVetScript_PrintsEachNoteOnceWhenAListFailsLate(t *testing.T) {
 	}
 }
 
-// A list packages.sh refuses stops vet.sh with its message. The refusal is the
-// same for every target's list, so the --host run shows it.
+// The refusal is the same for every target's list, so the --host run shows it.
 func TestVetScript_StopsAtARefusedList(t *testing.T) {
 	t.Parallel()
 	f := newVetFixture(t)

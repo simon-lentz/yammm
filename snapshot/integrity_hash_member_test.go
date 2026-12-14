@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The hash reads the header's own member, so a schema name or a metadata key that
-// spells "integrity_hash" neither breaks a written document nor shields one that
-// was edited after it was written.
+// A schema name and a metadata key here spell "integrity_hash".
 func TestIntegrityHash_ReadsTheHeadersOwnMember(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

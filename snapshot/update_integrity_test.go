@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// UpdateMetadata seals the document under a new hash, so it first checks the
-// stored one. A document whose hash does not match its bytes, or whose header
-// holds none, is refused with the one issue Verify reports for it.
+// UpdateMetadata seals the document under a new hash, so it first checks the stored one.
 func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -61,8 +59,6 @@ func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
 	}
 }
 
-// UpdateMetadata decodes no instance, so a sealed body that Unmarshal refuses
-// for an instance is updated, and the update is refused as the input was.
 func TestUpdateMetadata_UpdatesASealedBodyItDoesNotDecode(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

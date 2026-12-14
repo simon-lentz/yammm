@@ -1,49 +1,18 @@
 #!/usr/bin/env bash
-# vet.sh — vet the module's packages for this host, for every target in its
-# cross list, and this host's build once more under -race.
+# vet.sh — vet the module for this host, plain and under -race, and for every target in its cross list, so a call
+# that a target lacks fails before a push. With --host, vet this host's build alone.
 #
-# A developer's machine executes one host's build; CI executes three. Vet
-# type-checks each target's GOOS- and GOARCH-gated files and tests, so a call a
-# target lacks fails here before a push. The cross list names every GOOS and
-# GOARCH pair the Makefile ships, and each member of the unix family save ios
-# and hurd, since a file behind the unix constraint builds for every member and the members
-# differ in the syscalls they declare (solaris and aix have no syscall.Mkfifo).
-# ios is left out, since its build links through cgo, and hurd, which this
-# toolchain does not build. Each target vets the package list scripts/packages.sh
-# gives for that target, so a package whose every file is for one GOOS is vetted
-# there. In a full run, a tracked directory that no build of the test
-# workflow reads a package from fails the run and is named. Those builds are
-# the cross-vet job's, every target but linux/amd64 with cgo off; on each host
-# the workflow tests on (linux/amd64, windows/amd64 and darwin/arm64), with cgo
-# on, the plain and race builds and the build with .golangci.yml's tags,
-# mermaid and neo4j_integration, which its check job lints; linux/amd64 with
-# the mermaid tag for schema/markdown and with the neo4j_integration tag for
-# neo4j/integration, the one package each of those jobs tests; and
-# linux/amd64 under GOEXPERIMENT=jsonv2, plain and race. The check lists each
-# with its own cgo setting and no GOFLAGS from any host alike; --host asks no
-# other target and does not judge it.
-# scripts/test.sh runs its suite with -race, which sets the race build tag, so
-# the files behind that tag are vetted too. Every target runs even after an
-# earlier one's vet fails, and the summary names each failure; a target whose
-# package list cannot be made stops the run with packages.sh's message.
+# The cross list is every pair the Makefile ships and each member of the unix family, whose syscalls differ, save
+# ios, which links through cgo, and hurd, which this toolchain does not build. Every target but this host runs
+# with cgo off.
 #
-# This host is the go command's GOHOSTOS and GOHOSTARCH, whatever GOOS or
-# GOARCH the caller exports; its build is vetted with the caller's CGO_ENABLED,
-# and every other target with cgo off.
-#
-# With --host, only this host's build is vetted, plain and under -race: each
-# host's check job of the test workflow vets its own build, its jsonv2 job vets
-# the Linux build under GOEXPERIMENT=jsonv2, and one job of that workflow vets
-# every target. The commit gate's hook passes --host too, and the full gate's
-# hook vets every target.
+# A full run also fails when no build of the test workflow reads a package from a tracked directory.
 #
 # Usage: scripts/vet.sh [--host]
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-# The module's toolchain, not the host's: the gate and CI must run one
-# standard library (scripts/toolchain.sh).
 . scripts/toolchain.sh
 
 host="$(go env GOHOSTOS | tr -d '\r')/$(go env GOHOSTARCH | tr -d '\r')"
@@ -60,9 +29,8 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
-# packages <unbuilt> <target> [go list build flags...] prints the target's
-# package list, keeping packages.sh's notes, and writes the directories it
-# reads nothing from to unbuilt.<unbuilt>.
+# packages <unbuilt> <target> [go list build flags...] prints the target's package list and writes the directories
+# it reads nothing from to unbuilt.<unbuilt>.
 packages() {
 	local unbuilt=$1 target=$2
 	shift 2
@@ -70,9 +38,7 @@ packages() {
 		scripts/packages.sh --unbuilt "${work}/unbuilt.${unbuilt}" "$@" 2>>"${work}/notes"
 }
 
-# notes prints each of packages.sh's notes once, in the order first written,
-# and none an earlier call printed: a note is a line and the indented lines
-# under it, and every target repeats the notes that do not depend on it.
+# notes prints each of packages.sh's notes once; a note is a line and the indented lines under it.
 printed=0
 notes() {
 	awk -v from="${printed}" '
@@ -115,21 +81,17 @@ if ! GOOS="${host%%/*}" GOARCH="${host##*/}" CGO_ENABLED=1 go vet -race "${pkgs[
 	failed+=("${host} -race")
 fi
 
-# A tracked directory no build of the test workflow reads a package from is
-# read by none of them. Each line is a build: its target, CGO_ENABLED, GOEXPERIMENT ("-" for
-# none), go list's build flags ("-" for none) and the directory the job hands go
-# test ("-" for the module's every package). Only these lists are counted: the
-# vet lists above follow this host. GOFLAGS is cleared, as CI sets none.
+# The test workflow's builds, one a line: target, CGO_ENABLED, GOEXPERIMENT, build flags and the one directory
+# tested, "-" for none. GOFLAGS is cleared, as CI sets none.
 unread=""
 if [ "${1:-}" != "--host" ]; then
 	builds=()
 	for target in "${cross[@]}"; do
-		# the cross-vet job, on linux/amd64, vets every other target with cgo off
+		# the cross-vet job
 		[ "${target}" = linux/amd64 ] || builds+=("${target} 0 - - -")
 	done
 	for target in linux/amd64 windows/amd64 darwin/arm64; do
-		# each test host's check job, with cgo on: vet, and golangci-lint over
-		# every package under .golangci.yml's build tags; and its test job
+		# each test host's check job and test job
 		builds+=("${target} 1 - - -" "${target} 1 - -tags=mermaid,neo4j_integration -" "${target} 1 - -race -")
 	done
 	builds+=(
@@ -150,14 +112,11 @@ if [ "${1:-}" != "--host" ]; then
 			notes
 			exit 1
 		}
-		# Each import path to its directory, "." for the root, kept when the
-		# job reads it.
 		awk -v module="${module}" -v dir="${dir}" '{
 			d = ($0 == module) ? "." : substr($0, length(module) + 2)
 			if (dir == "-" || d == dir) print d
 		}' "${work}/list" >>"${work}/read"
 	done
-	# packages.sh wrote the tracked directories at its first run.
 	unread=$(sort -u "${work}/read" | comm -13 - <(sort -u "${work}/tracked"))
 fi
 notes

@@ -238,7 +238,7 @@ func TestProperty_Equal_IgnoresSpanAndDoc(t *testing.T) {
 	p1 := schema.TestNewProperty("name", span1, "Doc 1", constraint, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
 	p2 := schema.TestNewProperty("name", span2, "Doc 2", constraint, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
 
-	// Equal should ignore span and doc (declaration-site specific)
+	// Equal ignores span and doc, which are specific to the declaration site.
 	assert.True(t, schema.TestPropertyEqual(p1, p2))
 }
 

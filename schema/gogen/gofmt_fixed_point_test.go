@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// docWords returns doc's lines that hold text, each as its words with one
-// space between them, a form feed read as the white space it is.
+// docWords returns doc's lines that hold text, each as its words with one space between them.
 func docWords(doc string) []string {
 	var out []string
 	for line := range strings.SplitSeq(doc, "\n") {
@@ -27,9 +26,8 @@ func docWords(doc string) []string {
 	return out
 }
 
-// documentedCar returns a schema whose type carries typeDoc and whose second
-// property carries propertyDoc, each the text between "/*" and "*/"; an empty
-// one writes no comment.
+// documentedCar returns a schema whose type carries typeDoc and whose second property carries propertyDoc. An
+// empty one writes no comment.
 func documentedCar(typeDoc, propertyDoc string) string {
 	var b strings.Builder
 	b.WriteString("schema \"g\"\n\n")
@@ -44,14 +42,7 @@ func documentedCar(typeDoc, propertyDoc string) string {
 	return b.String()
 }
 
-// TestMarshal_ReturnsSourceGofmtLeavesAsWritten pins doc comments gofmt
-// rewrites, most of them ones for which one gofmt pass can write a file a
-// second pass writes again: a list item, a numbered item and then an indented
-// line, which go/doc/comment reads one way before the first pass and another
-// after it, and lines of white space that is neither a space nor a tab, which
-// the schema holds as text and Go reads as blank. gofmt itself judges each
-// generated file. The backslash row is one a second pass does not settle
-// either: gofmt writes it three times.
+// For most rows one gofmt pass writes a file a second pass writes again. The backslash row needs three.
 func TestMarshal_ReturnsSourceGofmtLeavesAsWritten(t *testing.T) {
 	t.Parallel()
 	for name, src := range map[string]string{
@@ -70,13 +61,8 @@ func TestMarshal_ReturnsSourceGofmtLeavesAsWritten(t *testing.T) {
 	}
 }
 
-// TestMarshal_DrawnDocCommentsAreGofmtFormatted draws doc comments from the
-// words Go reads build lines by, form feeds and vertical tabs among them, on a
-// type and on a property, and holds every generated file to three judges:
-// gofmt writes it back byte for byte, no comment in it is a build line, and
-// the doc go/ast reads for each declaration holds the schema's documentation
-// word for word. The property holds no shared state for the race detector to
-// watch, so the run without the detector is the one that draws.
+// The draws hold the words Go reads build lines by, form feeds and vertical tabs among them. The property has
+// no shared state, so only the run without the race detector draws.
 func TestMarshal_DrawnDocCommentsAreGofmtFormatted(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()
@@ -142,12 +128,8 @@ func TestMarshal_DrawnDocCommentsAreGofmtFormatted(t *testing.T) {
 	}
 }
 
-// TestMarshal_DrawnDocLayoutsAreGofmtFormatted draws doc comments from what
-// the Go doc comment formatter reads as structure (headings, list items,
-// links, deeper lines) and from the white space characters in words, and holds each
-// generated file to gofmt writing it back byte for byte. A draw the loader
-// refuses is passed over. It skips under the race detector as the test above
-// does.
+// The draws hold what the doc comment formatter reads as structure, and white space characters inside words.
+// A draw the loader refuses is passed over.
 func TestMarshal_DrawnDocLayoutsAreGofmtFormatted(t *testing.T) {
 	raceskip.Skip(t)
 	t.Parallel()

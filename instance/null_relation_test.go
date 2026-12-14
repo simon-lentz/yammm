@@ -35,9 +35,7 @@ type T {
 }
 `
 
-// A relation whose key holds no value draws what the same instance draws with
-// the key left out, at every relation kind, optionality and multiplicity: the
-// issues, their order and paths, and the instance's edges and compositions.
+// The two draw the same issues in the same order, at every relation kind, optionality and multiplicity.
 func TestValidateOne_ANullRelationIsTheRelationLeftOut(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nullRelationSchema))
@@ -92,8 +90,6 @@ func TestValidateOne_ANullRelationIsTheRelationLeftOut(t *testing.T) {
 	}
 }
 
-// A null optional relation is dropped and a null required composition draws the
-// required error, each as the relation left out does, with no shape error.
 func TestValidateOne_ANullRelationDrawsNoShapeError(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadT(t, nullRelationSchema))
@@ -131,8 +127,7 @@ func TestValidateOne_ANullRelationDrawsNoShapeError(t *testing.T) {
 	}
 }
 
-// composedRelations returns the sorted names of the relations vi composes at
-// least one child under.
+// composedRelations returns the sorted names of the relations vi composes a child under.
 func composedRelations(vi instance.ValidInstance) []string {
 	var names []string
 	for rel := range vi.Type().AllCompositions() {
@@ -155,8 +150,7 @@ func keysOf[V any](seq func(func(string, V) bool)) func(func(string) bool) {
 	}
 }
 
-// issueLines renders each issue of res, in order, as its severity, code, path,
-// message and details, the parts a caller reads.
+// issueLines renders each issue's severity, code, path, message and details, in order.
 func issueLines(res diag.Result) []string {
 	var out []string
 	for is := range res.Issues() {

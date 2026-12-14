@@ -17,24 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The type-identity oracle.
-//
-// Every instance a graph builds is named by one rule: TypeName is the tag form
-// of TypeID against the entry schema — bare for a locally declared type,
-// alias-qualified for an imported one. A marshal/load round trip must return
-// that pair unchanged at every position an instance can occupy.
-//
-// The oracle generates documents from ingredients rather than listing expected
-// outputs: type origin (local, imported, or a name declared in both schemas),
-// position (root, composed child, nested child, duplicate), relation naming
-// (matching or differing from the target type's name), and whether the wire
-// carries an explicit type_id. Its two right-hand sides come from outside the
-// code under test — the identity the caller supplied and the schema's own
-// import table — so a marshal rule and a decode rule that are wrong in
-// agreement still fail it.
-//
-// [TestIdentityOracle_RoundTripPreservesIdentity] is the whole criterion; the
-// cases below only feed it.
+// The expected identities come from the caller's input and the schema's import table, so a marshal rule and a
+// decode rule wrong in agreement still fail.
 
 const identityEntrySource = `schema "geo"
 
@@ -72,8 +56,6 @@ type Beacon {
 }
 `
 
-// The two Part declarations share a name and differ in their properties, so a
-// child encoded under the wrong one loses a float indicator and narrows.
 const identityBaseSource = `schema "base"
 
 import "deep.yammm" as deep
@@ -110,9 +92,7 @@ type Beacon {
 }
 `
 
-// identityDeepSource is reachable from the entry schema only through base, so
-// the entry schema holds no alias for it. That is the one input the tag-form
-// rule cannot name, and every case whose origin is "transitive" needs it.
+// identityDeepSource is reachable only through base, so the entry schema holds no alias for it.
 const identityDeepSource = `schema "deep"
 
 part type Part {
@@ -150,9 +130,8 @@ func loadIdentitySchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// tagForm re-derives the naming rule from the entry schema's import table.
-// The oracle needs a right-hand side that neither the emitter nor the decoder
-// produced, so this reads the schema directly rather than calling either.
+// tagForm derives the naming rule from the schema's import table and calls neither the emitter nor the
+// decoder.
 func tagForm(s schema.Schema, id schema.TypeID) string {
 	if id.IsZero() || id.SchemaPath() == s.SourceID() {
 		return id.Name()
@@ -168,8 +147,7 @@ func tagForm(s schema.Schema, id schema.TypeID) string {
 	return id.Name()
 }
 
-// mustTypeIDIn resolves a type in the entry schema or in one of its imports.
-// alias is empty for a locally declared type.
+// mustTypeIDIn resolves a type in the entry schema, for an empty alias, or in one of its imports.
 func mustTypeIDIn(t *testing.T, s schema.Schema, alias, name string) schema.TypeID {
 	t.Helper()
 	if alias == "" {
@@ -194,8 +172,7 @@ func mustTypeIDIn(t *testing.T, s schema.Schema, alias, name string) schema.Type
 	return typ.ID()
 }
 
-// mustDeepTypeID resolves a type of the fixture's deep schema, which the entry
-// schema reaches only through base, so tagForm renders it "schema#Name".
+// mustDeepTypeID resolves a type of the deep schema, which tagForm renders "schema#Name".
 func mustDeepTypeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
 	t.Helper()
 	base, ok := s.ImportByAlias("base")
@@ -213,8 +190,7 @@ func mustDeepTypeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
 	return typ.ID()
 }
 
-// tidOf resolves a tag form to the identity it renders, so a test written in
-// names reads the same now that the accessors take identities.
+// tidOf resolves a tag form to the identity it renders.
 func tidOf(t *testing.T, s schema.Schema, tag string) schema.TypeID {
 	t.Helper()
 	if alias, name, ok := strings.Cut(tag, "."); ok {
@@ -223,8 +199,7 @@ func tidOf(t *testing.T, s schema.Schema, tag string) schema.TypeID {
 	return mustTypeIDIn(t, s, "", tag)
 }
 
-// identityRecord is one instance's identity at one position, rendered so a
-// whole snapshot's identities compare as sorted text.
+// identityRecord is one instance's identity at one position, rendered so identities compare as sorted text.
 type identityRecord string
 
 func recordOf(position string, inst graph.Instance) identityRecord {
@@ -233,8 +208,8 @@ func recordOf(position string, inst graph.Instance) identityRecord {
 		renderProps(inst.Properties().Clone())))
 }
 
-// renderProps carries each value's dynamic type into the record: a whole float
-// narrowed to int64 is a fidelity loss the value alone does not show.
+// renderProps records each value's dynamic type: a whole float narrowed to int64 is a loss the value does not
+// show.
 func renderProps(props map[string]any) string {
 	keys := slices.Sorted(maps.Keys(props))
 	rendered := make([]string, len(keys))
@@ -244,8 +219,7 @@ func renderProps(props map[string]any) string {
 	return strings.Join(rendered, ",")
 }
 
-// renderValue descends into containers so an element that changes dynamic type
-// is visible; the container's own %T is identical either way.
+// renderValue descends into containers, whose own %T hides an element that changed type.
 func renderValue(v any) string {
 	rv := reflect.ValueOf(v)
 	if v != nil && rv.Kind() == reflect.Slice && rv.Type().Elem().Kind() == reflect.Interface {
@@ -258,10 +232,8 @@ func renderValue(v any) string {
 	return fmt.Sprintf("%T(%v)", v, v)
 }
 
-// collectIdentities walks every position an instance can occupy and returns
-// their identities in sorted order. Sorting rather than indexing is deliberate:
-// a defect that moves an instance to a different type key must show up as a
-// changed record, not as a lookup miss the walk skips.
+// collectIdentities returns the identity at every position, sorted, so an instance moved to another type key
+// shows as a changed record.
 func collectIdentities(snap graph.Snapshot) []identityRecord {
 	var out []identityRecord
 	var walk func(position string, inst graph.Instance)
@@ -280,8 +252,8 @@ func collectIdentities(snap graph.Snapshot) []identityRecord {
 	}
 	for d := range snap.Duplicates() {
 		walk("duplicate", d.Instance())
-		// A conflict re-resolving to a different instance is a loss the
-		// rejected instance's own record cannot show.
+		// A conflict that resolves to another instance is a loss the rejected instance's record does not
+		// show.
 		conflict := "-"
 		if !d.Conflict().IsZero() {
 			conflict = fmt.Sprintf("%s[%s]", d.Conflict().TypeID(), d.Conflict().PrimaryKey())
@@ -303,9 +275,7 @@ func collectIdentities(snap graph.Snapshot) []identityRecord {
 	return out
 }
 
-// assertTagFormConsistent checks the naming rule itself, independently of the
-// round trip: a name that disagrees with its identity is wrong even if it
-// survives unchanged.
+// assertTagFormConsistent holds each name to its identity: a wrong name can survive a round trip unchanged.
 func assertTagFormConsistent(t *testing.T, s schema.Schema, snap graph.Snapshot, when string) {
 	t.Helper()
 	var check func(position string, inst graph.Instance)
@@ -330,20 +300,16 @@ func assertTagFormConsistent(t *testing.T, s schema.Schema, snap graph.Snapshot,
 	}
 }
 
-// identityCase names ingredients, never an expected output. Build places any
-// identity at any position, including shapes Add cannot produce — those reach
-// a snapshot through a document, which Marshal must not corrupt.
+// identityCase places any identity at any position, including shapes only a document can hold.
 type identityCase struct {
-	name string
-	// origin describes which schema declares the type under test.
-	origin string
-	// position describes where the instance sits in the document.
+	name     string
+	origin   string
 	position string
 	build    func(t *testing.T, s schema.Schema) snapparts.Parts
 }
 
-// partProps names the float property the given schema's Part actually
-// declares, so a child encoded under the other one loses its float indicator.
+// partProps names the float property the schema's Part declares, so a child read as the other Part loses its
+// indicator.
 func partProps(alias, name string) immutable.Properties {
 	floatProp := "weight"
 	if alias != "" {
@@ -405,9 +371,7 @@ func identityCases() []identityCase {
 			build:    composedCase("IMPORTED", "base", "Part", "p2"),
 		},
 		{
-			// geo.Part and base.Part share a name and sit side by side, each
-			// under the relation that targets it: a rule comparing names alone
-			// rebinds one to the other's schema.
+			// Two Parts side by side: a rule comparing names alone rebinds one to the other's schema.
 			name:     "composed_collided_name_across_schemas",
 			origin:   "collided",
 			position: "composed",
@@ -420,8 +384,7 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// A child of a child: the one position where the parent's own
-			// type reference is itself non-root.
+			// The one position where the parent's own type reference is not a root's.
 			name:     "nested_child_depth_two",
 			origin:   "local",
 			position: "nested",
@@ -457,8 +420,6 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// An imported source type: its edge properties resolve only
-			// through a lookup that understands the qualified tag form.
 			name:     "unresolved_edge_imported_source",
 			origin:   "imported",
 			position: "unresolved",
@@ -486,10 +447,7 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// Reachable only through base, so the entry schema holds no alias
-			// and no name form. It is legal as a composed child under base.Part's
-			// DEEP and nowhere else, and this is the oracle that the child
-			// survives the trip.
+			// The entry schema has no name for this type, which is legal only under base.Part's DEEP.
 			name:     "composed_transitively_imported",
 			origin:   "transitive",
 			position: "composed",
@@ -525,13 +483,8 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// One bare name, two schemas, both addressable: the entry schema's
-			// own Beacon and the one it imports as base. Their tags differ and
-			// their names do not, so a position keyed by the bare name merges
-			// the two groups and one keyed by identity separates them.
-			//
-			// Beacon rather than Part because a root group's type must be able
-			// to hold a root, and a part type is addressed through its parent.
+			// A position keyed by the bare name merges the two groups. A part type cannot hold a root, so the
+			// case uses Beacon.
 			name:     "root_one_name_two_schemas",
 			origin:   "collided",
 			position: "root",
@@ -557,8 +510,7 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// Reachable only through base: the entry schema holds no name for
-			// it, and its root is held by identity.
+			// The entry schema has no name for the type.
 			name:     "root_transitively_imported",
 			origin:   "transitive",
 			position: "root",
@@ -578,9 +530,7 @@ func identityCases() []identityCase {
 			},
 		},
 		{
-			// deep's Beacon renders the entry Beacon's bare name. Both hold a
-			// root at one key, so a position keyed by the rendered name merges
-			// them and one keyed by identity keeps them apart.
+			// deep's Beacon renders the entry Beacon's bare name, and both hold a root at one key.
 			name:     "root_transitively_imported_beside_its_namesake",
 			origin:   "transitive",
 			position: "root",
@@ -620,9 +570,6 @@ func identityCases() []identityCase {
 	}
 }
 
-// composedCase places a child of the named type under the named relation of a
-// Site. When the relation's declared target is not the child's type, the wire
-// must carry an explicit type_id and the decoder must honour it.
 func composedCase(relation, childAlias, childType, childKey string) func(*testing.T, schema.Schema) snapparts.Parts { //nolint:unparam // ingredient kept explicit; the collision is about this name
 	return func(t *testing.T, s schema.Schema) snapparts.Parts {
 		t.Helper()
@@ -667,8 +614,7 @@ func duplicateCase(alias, typeName, key string, props map[string]any) func(*test
 	}
 }
 
-// suppliedIdentities renders the identity and key of every instance parts states,
-// at every depth, sorted: the right-hand side the caller supplied.
+// suppliedIdentities renders the identity and key of every instance parts states, at every depth, sorted.
 func suppliedIdentities(parts snapparts.Parts) []string {
 	var out []string
 	var walk func(position string, ip snapparts.Instance)
@@ -712,10 +658,6 @@ func loadedIdentities(snap graph.Snapshot) []string {
 	return out
 }
 
-// TestIdentityOracle_RoundTripPreservesIdentity is the criterion. For every
-// generated document it asserts four things: Load binds the identity the document
-// states, the naming rule holds before the round trip, every instance returns with
-// the identity it went in with, and the naming rule still holds after.
 func TestIdentityOracle_RoundTripPreservesIdentity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -739,8 +681,8 @@ func TestIdentityOracle_RoundTripPreservesIdentity(t *testing.T) {
 			t.Fatalf("the oracle generates no %s document; the ingredient matrix has a hole", want)
 		}
 	}
-	// Illegal rather than untested: a composed child is an instance of its
-	// slot's declared target, and a slot is a composition its parent declares.
+	// Illegal: a composed child is an instance of its slot's declared target, and a slot is a composition its
+	// parent declares.
 	for name, build := range map[string]func(*testing.T, schema.Schema) snapparts.Parts{
 		"base.Part under PARTS":           composedCase("PARTS", "base", "Part", "p3"),
 		"geo.Part under IMPORTED":         composedCase("IMPORTED", "", "Part", "p4"),
@@ -784,10 +726,7 @@ func TestIdentityOracle_RoundTripPreservesIdentity(t *testing.T) {
 	}
 }
 
-// TestIdentityOracle_ByteFixpoint holds the enumeration's own promise over the
-// same generated documents: re-marshalling a loaded document reproduces its
-// bytes. A document whose identity is lost can still be a fixpoint — the loss
-// is stable — so this runs beside the identity check, never instead of it.
+// A lost identity can still be a fixpoint, so this runs beside the identity check.
 func TestIdentityOracle_ByteFixpoint(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

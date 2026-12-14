@@ -12,8 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
-// linkedDirFixture makes dir/real/deep/x and a relative link dir/link to it,
-// so dir/link/.. is dir on the text and dir/real/deep to the kernel.
+// linkedDirFixture makes dir/real/deep/x and a relative link dir/link to it, so dir/link/.. is dir on the
+// text and dir/real/deep to the kernel.
 func linkedDirFixture(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "real", "deep", "x"), 0o750); err != nil {
@@ -24,7 +24,6 @@ func linkedDirFixture(t *testing.T, dir string) {
 	}
 }
 
-// readOrAbsent returns path's content, or nil when it does not exist.
 func readOrAbsent(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -34,7 +33,6 @@ func readOrAbsent(t *testing.T, path string) []byte {
 	return b
 }
 
-// replaceArg returns args with every element equal to from replaced by to.
 func replaceArg(args []string, from, to string) []string {
 	out := make([]string, len(args))
 	for i, a := range args {
@@ -46,11 +44,8 @@ func replaceArg(args []string, from, to string) []string {
 	return out
 }
 
-// Every write path reads and writes the file the loader reads for its
-// spelling. Through dir/link/.., a ".." after a symlinked directory, that is
-// the file in dir, where the kernel would reach dir/real/deep: the file there
-// holds bytes no command can read, and must not change. A command that rewrites
-// a file in place reads it by the same rule, so it fails if it reads the other.
+// The parent element after a link is taken on the text, so the loader reads the file in dir, where the kernel
+// would reach dir/real/deep. The kernel's file holds bytes no command can read, and must not change.
 func TestWrite_DotDotAfterASymlinkLandsWhereTheLoaderReads(t *testing.T) {
 	sep := string(filepath.Separator)
 	for _, tc := range writePaths() {
@@ -82,11 +77,8 @@ func TestWrite_DotDotAfterASymlinkLandsWhereTheLoaderReads(t *testing.T) {
 	}
 }
 
-// A link whose target climbs out of a linked directory, u.json ->
-// lr/../u.real with lr a link, names the file the kernel reaches. On Unix that
-// is in the parent of the directory lr reached; Windows takes the target's ".."
-// on the text, so it is the file beside the link. Every write path writes that
-// file, which the loader's resolver names too, and leaves the other alone.
+// u.json links to lr/../u.real, and lr is a link. On Unix the target is in the parent of the directory lr
+// reached, and on Windows it is beside lr.
 func TestWrite_ALinkTargetClimbsFromTheDirectoryItsLinkReached(t *testing.T) {
 	sep := string(filepath.Separator)
 	for _, tc := range writePaths() {
@@ -135,7 +127,6 @@ func TestWrite_ALinkTargetClimbsFromTheDirectoryItsLinkReached(t *testing.T) {
 	}
 }
 
-// sameFile reports whether a and b name one existing file.
 func sameFile(t *testing.T, a, b string) bool {
 	t.Helper()
 	ai, aerr := os.Stat(a)
@@ -143,8 +134,6 @@ func sameFile(t *testing.T, a, b string) bool {
 	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }
 
-// What snapshot save writes through a ".." after a symlinked directory,
-// snapshot verify reads back through the same spelling.
 func TestSnapshotSave_WhatItWritesThroughALinkedDotDotVerifyReadsBack(t *testing.T) {
 	schemaPath, err := filepath.Abs(filepath.Join("testdata", "valid.yammm"))
 	if err != nil {
@@ -168,8 +157,7 @@ func TestSnapshotSave_WhatItWritesThroughALinkedDotDotVerifyReadsBack(t *testing
 		}
 	})
 
-	// The relative link at the kernel's spelling of the file would, followed
-	// from the text's directory, name ./g.ys there.
+	// Followed from the text's directory, the link at the kernel's spelling would name ./g.ys there.
 	t.Run("--output past a relative link at the kernel's spelling", func(t *testing.T) {
 		dir := t.TempDir()
 		linkedDirFixture(t, dir)
@@ -195,8 +183,7 @@ func TestSnapshotSave_WhatItWritesThroughALinkedDotDotVerifyReadsBack(t *testing
 		}
 	})
 
-	// From a working directory entered through a link, a relative ".." climbs
-	// from the working directory's logical spelling, as the loader climbs.
+	// A relative ".." climbs from the working directory's logical spelling.
 	t.Run("--output relative, from a linked working directory", func(t *testing.T) {
 		dir := t.TempDir()
 		linkedDirFixture(t, dir)
@@ -214,19 +201,15 @@ func TestSnapshotSave_WhatItWritesThroughALinkedDotDotVerifyReadsBack(t *testing
 	})
 }
 
-// Every command that only reads a path the operator named reads the file the
-// loader reads for its spelling. Through dir/link/.. that is the file in dir;
-// the file the kernel would reach, in dir/real/deep, holds bytes no command can
-// read, so a command that reads it fails. From a working directory entered
-// through a link, a ".." climbs from the directory's logical spelling.
+// The loader's file is in dir, and the kernel's, in dir/real/deep, holds bytes no command can read. A working
+// directory entered through a link is climbed by its logical spelling.
 func TestRead_EveryPathReadsWhatTheLoaderReads(t *testing.T) {
 	sep := string(filepath.Separator)
 	junk := []byte("the kernel's file, which no command may read\n")
 	cases := []struct {
 		name string
-		// run builds the loader's file in dir and the kernel's in kernel, and
-		// returns the command's arguments, which reach the loader's file, or its
-		// directory, through spelledDir, and what stdout must hold.
+		// run builds the loader's file in dir and the kernel's in kernel. It returns arguments that reach the
+		// loader's file through spelledDir, and what stdout must hold.
 		run func(t *testing.T, dir, kernel, spelledDir string) (args []string, want string)
 	}{
 		{"fmt", func(t *testing.T, dir, kernel, spelledDir string) ([]string, string) {
@@ -292,7 +275,6 @@ func TestRead_EveryPathReadsWhatTheLoaderReads(t *testing.T) {
 	}
 }
 
-// writeBytes writes b to path.
 func writeBytes(t *testing.T, path string, b []byte) {
 	t.Helper()
 	if err := os.WriteFile(path, b, 0o600); err != nil {

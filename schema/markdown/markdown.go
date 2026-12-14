@@ -14,7 +14,7 @@ import (
 	"github.com/yuin/goldmark"
 )
 
-// Option configures Marshal.
+// Option configures [Marshal].
 type Option func(*config)
 
 type config struct {
@@ -22,30 +22,25 @@ type config struct {
 	classMembers bool
 }
 
-// WithClassDiagram toggles the Mermaid class-diagram section (default true).
+// WithClassDiagram includes or omits the Mermaid class-diagram section (default true).
 func WithClassDiagram(include bool) Option {
 	return func(c *config) {
 		c.classDiagram = include
 	}
 }
 
-// WithClassMembers toggles the member lines inside each diagram class
-// (default true). With false, classes keep their stereotype and edges and
-// list no properties; the per-type tables still carry every property.
+// WithClassMembers includes or omits the member lines inside each diagram class (default true). With false,
+// classes keep their stereotypes and edges.
 func WithClassMembers(include bool) Option {
 	return func(c *config) {
 		c.classMembers = include
 	}
 }
 
-// Marshal renders a schema and its transitive import closure as one
-// self-contained Markdown document, laid out as the package documentation's
-// Document Structure states. Output is deterministic — byte-identical across runs for
-// the same schema, options and build of the generator — and the text the
-// generator wrote is structurally verified before return; an error reports a
-// generator bug, and no doc comment's text draws one. The error is plain, never
-// a *[github.com/simon-lentz/yammm/diag.ResultError], and a zero Schema, a
-// programmer error, panics.
+// Marshal renders a schema and its transitive import closure as one self-contained Markdown document, which
+// the package doc describes. The output is deterministic, and its structure is verified before return. An
+// error reports a generator bug, and is never a *[github.com/simon-lentz/yammm/diag.ResultError]. Marshal
+// panics on a zero Schema.
 func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
 	if s.IsZero() {
 		panic("markdown.Marshal: zero Schema")
@@ -57,8 +52,8 @@ func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
 	return newGenerator(s, cfg).marshal()
 }
 
-// marshal emits the document, emits it again when the read of its headings
-// moved an anchor of the outline, and returns it checked.
+// marshal emits the document, emits it again when the read of its headings moved an anchor of the outline,
+// and returns it checked.
 func (g *generator) marshal() ([]byte, error) {
 	g.emitDocument()
 	if g.authorHeadings {
@@ -74,12 +69,9 @@ func (g *generator) marshal() ([]byte, error) {
 	return g.finish()
 }
 
-// reanchor allocates every anchor over the headings read in the emitted
-// document, doc-comment headings included, as GitHub allocates them, and
-// reports whether an outline anchor moved. A doc comment leaves nothing open,
-// so the read holds every outline heading, and one it does not hold is a
-// generator bug. Heading text does not depend on anchors, so a second
-// emission allocates the same anchors.
+// reanchor allocates every anchor over the headings read in the emitted document, doc-comment headings
+// included, and reports whether an outline anchor moved. Heading text does not depend on anchors, so a second
+// emission allocates the same ones.
 func (g *generator) reanchor() (bool, error) {
 	src := g.buf.Bytes()
 	read, err := documentHeadings(g.md, parse(g.md, src), src)
@@ -119,7 +111,6 @@ func (g *generator) reanchor() (bool, error) {
 	return moved, nil
 }
 
-// reset discards the emitted document and the state emitting it recorded.
 func (g *generator) reset() {
 	g.authored = nil
 	g.buf.Reset()
@@ -129,9 +120,6 @@ func (g *generator) reset() {
 	g.diagramAt = -1
 }
 
-// finish runs the self-check over the emitted document and returns it. Marshal
-// returns only what finish returns, so the check cannot be bypassed without
-// losing the output.
 func (g *generator) finish() ([]byte, error) {
 	if err := g.selfCheck(); err != nil {
 		return nil, err
@@ -139,7 +127,6 @@ func (g *generator) finish() ([]byte, error) {
 	return g.buf.Bytes(), nil
 }
 
-// outlineKind names what an outline entry's section holds.
 type outlineKind int
 
 const (
@@ -151,23 +138,19 @@ const (
 	kindImportedSchema
 )
 
-// outlineEntry is one heading of the document, in document order. The
-// outline is built once, allocates every anchor, and is what emitDocument
-// walks, so the headings written and the anchors linked to are one list.
+// outlineEntry is one heading of the document, in document order. The outline allocates every anchor and is
+// what emitDocument walks, so the headings written and the anchors linked to are one list.
 type outlineEntry struct {
 	kind   outlineKind
 	level  int
-	text   string        // the heading's text as rendered, which the anchor is derived from
-	md     string        // the heading's Markdown source, with inline syntax escaped
-	anchor string        // allocated by anchorAllocator in document order
-	offset int           // where emitDocument wrote the heading line, for the self-check
+	text   string // as rendered, which the anchor is derived from
+	md     string // as Markdown source, with inline syntax escaped
+	anchor string
+	offset int           // where emitDocument wrote the heading line
 	schema schema.Schema // kindDataTypes, kindImportedSchema
 	typ    schema.Type   // kindTypeSection
 }
 
-// emitDocument writes the document by walking the outline: title, schema
-// documentation, class diagram, the entry schema's type sections and
-// data-type table, then one section per imported schema in closure order.
 func (g *generator) emitDocument() {
 	for i, h := range g.outline {
 		if i > 0 {
@@ -206,8 +189,6 @@ func (g *generator) emitDocument() {
 	}
 }
 
-// writeDataTypeTable writes the Name | Definition | Description table over a
-// schema's named DataTypes.
 func (g *generator) writeDataTypeTable(dts []schema.DataType) {
 	tw := g.newTable(0, "Name", "Definition", "Description")
 	for _, dt := range dts {
@@ -215,17 +196,8 @@ func (g *generator) writeDataTypeTable(dts []schema.DataType) {
 	}
 }
 
-// selfCheck verifies the structure the generator wrote. It reads ownText, the
-// emitted document with each doc comment replaced, with a CommonMark parser,
-// so the verdict is about the generator's text alone and no doc comment
-// decides it. Nothing is left open at the end. The headings read are the
-// outline's and no other: each a top-level heading of its level whose text is
-// the text the generator meant, holding an anchor of its own that its slug
-// gives. The links read are the internal links the generator wrote, each to an
-// outline heading, and the raw HTML read is the tags the generator writes.
-// Every table it wrote is read with its columns and rows. The class diagram is
-// read as a fenced code block whose every line is a form the emitter writes. A
-// failure is a generator bug.
+// selfCheck verifies the structure the generator wrote, as the package doc's Output Guarantees states. It
+// reads ownText, so no doc comment decides the verdict, and a failure is a generator bug.
 func (g *generator) selfCheck() error {
 	own, at := g.ownText()
 	doc := probeText(g.md, own)
@@ -314,8 +286,7 @@ func (g *generator) selfCheck() error {
 	return nil
 }
 
-// isAnchorOf reports whether anchor is one anchorAllocator gives a heading
-// that slugs to base: base, or base suffixed "-" and a number.
+// isAnchorOf reports whether anchor is one anchorAllocator gives a heading that slugs to base.
 func isAnchorOf(anchor, base string) bool {
 	suffix, ok := strings.CutPrefix(anchor, base)
 	if !ok || suffix == "" {
@@ -325,14 +296,12 @@ func isAnchorOf(anchor, base string) bool {
 	return err == nil && n > 0 && suffix == "-"+strconv.Itoa(n)
 }
 
-// docStandIn is the paragraph the self-check reads where a doc comment's block
-// is written.
+// docStandIn is the paragraph the self-check reads in place of a doc comment's block.
 const docStandIn = "doc"
 
-// ownText returns the emitted document with each doc comment replaced, a
-// block by docStandIn at the block's column and a description cell by an empty
-// cell, and the function that maps an offset of the generator's own text in
-// the document to its offset there.
+// ownText returns the emitted document with each doc comment replaced, a block by docStandIn and a
+// description cell by an empty cell. It also returns the function that maps an offset of the generator's own
+// text to its offset there.
 func (g *generator) ownText() ([]byte, func(int) int) {
 	doc := g.buf.Bytes()
 	if len(g.authored) == 0 {
@@ -354,15 +323,14 @@ func (g *generator) ownText() ([]byte, func(int) int) {
 	}
 }
 
-// writtenAsIs reports whether doc holds none of what raw HTML or an open
-// block needs: a "<", which starts all raw HTML, and a run of three backticks
-// or tildes, which starts a fenced code block.
+// writtenAsIs reports whether doc holds nothing raw HTML or an open block needs: no "<", and no run of three
+// backticks or tildes.
 func writtenAsIs(doc string) bool {
 	return !strings.Contains(doc, "<") && !strings.Contains(doc, "```") && !strings.Contains(doc, "~~~")
 }
 
-// closed returns doc with its raw HTML escaped and the fenced code block it
-// leaves open closed, read once per distinct text.
+// closed returns doc with its raw HTML escaped and the fenced code block it leaves open closed, read once per
+// distinct text.
 func (g *generator) closed(doc string) string {
 	if writtenAsIs(doc) {
 		return doc
@@ -379,9 +347,7 @@ func (g *generator) closed(doc string) string {
 	return text
 }
 
-// writeAuthorText writes a doc comment as a block, indented under its bullet
-// when underBullet is set, with its raw HTML escaped and the fenced code block
-// it leaves open closed. The schema holds a doc comment's lines joined by LF.
+// writeAuthorText writes a doc comment as a block, indented under its bullet when underBullet is set.
 func (g *generator) writeAuthorText(doc string, underBullet bool) {
 	text := g.closed(doc)
 	standIn := docStandIn
@@ -394,16 +360,15 @@ func (g *generator) writeAuthorText(doc string, underBullet bool) {
 	g.authorHeadings = g.authorHeadings || mayHoldMarkdownHeading(doc)
 }
 
-// authorText is a doc comment's byte range in the emitted document, and the
-// text the self-check reads in its place.
+// authorText is a doc comment's byte range in the emitted document, and the text the self-check reads in its
+// place.
 type authorText struct {
 	start, end int
 	standIn    string
 }
 
-// mayHoldMarkdownHeading reports whether a doc comment written as a block
-// holds what a Markdown heading needs: a "#", or a line of "=" or of "-" alone
-// under its block quote markers and indentation.
+// mayHoldMarkdownHeading reports whether doc holds what a Markdown heading needs: a "#", or a line of "=" or
+// of "-" alone under its block quote markers and indentation.
 func mayHoldMarkdownHeading(doc string) bool {
 	if strings.Contains(doc, "#") {
 		return true
@@ -417,10 +382,9 @@ func mayHoldMarkdownHeading(doc string) bool {
 	return false
 }
 
-// tableWriter writes one table into the document and records its shape: its
-// column and row counts, where its header line starts, and a row the
-// self-check reports because the parser cannot see it — a cell count other
-// than the header's, which GitHub's tables pad or trim, or a line break.
+// tableWriter writes one table into the document and records its shape. It also records a row the parser
+// cannot report: one with a line break, or with a cell count other than the header's, which GitHub's tables
+// pad or trim.
 type tableWriter struct {
 	g      *generator
 	indent string
@@ -430,8 +394,8 @@ type tableWriter struct {
 	bad    string
 }
 
-// tableCell is one cell's Markdown, and whether it holds a doc comment, which
-// the self-check reads as an empty cell.
+// tableCell is one cell's Markdown, and whether it holds a doc comment, which the self-check reads as an
+// empty cell.
 type tableCell struct {
 	md     string
 	author bool
@@ -439,15 +403,14 @@ type tableCell struct {
 
 func codeCellOf(s string) tableCell { return tableCell{md: codeCell(s)} }
 
-// descriptionCellOf writes a doc comment as a table cell. The cell is inline
-// Markdown, which holds no heading and where nothing a doc comment leaves open
-// as a block is open, so it takes no closer and is never read alone.
+// descriptionCellOf writes a doc comment as a table cell. No block opens in a cell, so the comment takes no
+// closer.
 func (g *generator) descriptionCellOf(doc string) tableCell {
 	return tableCell{md: descriptionCell(doc), author: true}
 }
 
-// newTable writes a table's header and separator rows, indented by indent,
-// and returns the writer for its body rows.
+// newTable writes a table's header and separator rows, indented by indent, and returns the writer for its
+// body rows.
 func (g *generator) newTable(indent int, cols ...string) *tableWriter {
 	tw := &tableWriter{g: g, indent: strings.Repeat(" ", indent), cols: len(cols), offset: g.buf.Len()}
 	g.tables = append(g.tables, tw)
@@ -473,8 +436,8 @@ func (tw *tableWriter) row(cells ...tableCell) {
 	tw.write(cells)
 }
 
-// write writes one row of cells, which are Markdown already, and records each
-// doc comment's place in the document. An empty one has no place to record.
+// write writes one row of cells and records each doc comment's place in the document. An empty one has no
+// place to record.
 func (tw *tableWriter) write(cells []tableCell) {
 	b := &tw.g.buf
 	b.WriteString(tw.indent + "|")
@@ -490,53 +453,42 @@ func (tw *tableWriter) write(cells []tableCell) {
 	b.WriteByte('\n')
 }
 
-// typeEntry records how one type in the closure is addressed in the emitted
-// document: its display text, the anchor its heading takes, and its Mermaid
-// class id.
+// typeEntry records how one type in the closure is addressed in the emitted document.
 type typeEntry struct {
 	typ       schema.Type
-	display   string // what a reader sees: see displayName
+	display   string // see displayName
 	displayMD string // display with inline Markdown syntax escaped
 	anchor    string
 	mermaidID string
 }
 
-// generator accumulates the emitted document and the cross-referencing
-// state the emitters and the self-check share.
 type generator struct {
 	buf        bytes.Buffer
 	entry      schema.Schema
 	closure    []schema.Schema
-	declaredIn map[schema.TypeID]schema.Schema // each type's declaring schema
+	declaredIn map[schema.TypeID]schema.Schema
 	types      map[schema.TypeID]*typeEntry
 	outline    []outlineEntry
 	sources    schema.Sources
-	contents   map[location.SourceID][]byte // each source's content, read once
+	contents   map[location.SourceID][]byte // read once
 	cfg        config
 
-	md         goldmark.Markdown // the parser the self-check, the anchors and the closing of doc comments read with
-	links      []string          // the anchor of every internal link emitted
-	authored   []authorText      // every doc comment written, in document order
-	tables     []*tableWriter    // every table emitted
+	md         goldmark.Markdown
+	links      []string     // of every internal link emitted
+	authored   []authorText // in document order
+	tables     []*tableWriter
 	closedDocs map[string]string // each doc comment's text as closed writes it, by its text
 
-	// authorHeadings records that a doc comment written as a block may hold a
-	// Markdown heading, which takes an anchor the outline did not allocate.
+	// authorHeadings records that a doc comment written as a block may hold a Markdown heading, which takes
+	// an anchor the outline did not allocate.
 	authorHeadings bool
 
-	// labelled records that writeClass emitted a labelled class, which is
-	// what the floor sentence is about.
+	// labelled records that writeClass emitted a labelled class, which the floor sentence is about.
 	labelled bool
-	// diagramAt is where the class diagram's fence starts, or -1 when the
-	// document has none.
+	// diagramAt is where the class diagram's fence starts, or -1 when the document has none.
 	diagramAt int
 }
 
-// newGenerator builds the generator for a schema and its import closure: each
-// type's display name and Mermaid id, and the outline with every heading's
-// anchor. An anchor is allocated as GitHub allocates it — the heading's slug,
-// suffixed -1, -2, … when an earlier heading took it — so two headings that
-// slug alike each keep a working link and no schema is refused for its names.
 func newGenerator(s schema.Schema, cfg config) *generator {
 	g := &generator{
 		entry:      s,
@@ -567,11 +519,9 @@ func newGenerator(s schema.Schema, cfg config) *generator {
 	return g
 }
 
-// displayName returns how the document names t, as text and as Markdown: the
-// bare name for a type the entry schema declares, the entry's own tag
-// ("alias.Name") for one it imports directly — the name a data file uses —
-// and "Name (schema)" for one it reaches only through another import, which
-// has no name a data file can use and so is never written as a tag.
+// displayName returns how the document names t, as text and as Markdown, by the package doc's naming rule. A
+// type the entry reaches only through another import is never written as a tag, since no data file can name
+// it.
 func (g *generator) displayName(sch schema.Schema, t schema.Type) (string, string) {
 	if tag, ok := schema.AddressableTag(g.entry, t.ID()); ok {
 		return tag, escapeInline(tag)
@@ -580,8 +530,8 @@ func (g *generator) displayName(sch schema.Schema, t schema.Type) (string, strin
 	return t.Name() + " (" + name + ")", t.Name() + " (" + escapeInline(name) + ")"
 }
 
-// buildOutline lists the document's headings in the order emitDocument writes
-// them and allocates each anchor. A section with nothing to say has no entry.
+// buildOutline lists the document's headings in the order emitDocument writes them and allocates each anchor.
+// A section with nothing to say has no entry.
 func (g *generator) buildOutline() {
 	var alloc anchorAllocator
 	add := func(e outlineEntry) {
@@ -611,9 +561,8 @@ func (g *generator) buildOutline() {
 	}
 }
 
-// addSchemaTypes adds one schema's type sections and its data-type table. The
-// entry schema's types sit under a "## Types" heading and its table under
-// "## Data Types"; an imported schema's sit directly under its own heading.
+// addSchemaTypes adds one schema's type sections and its data-type table. The entry schema's sit under
+// headings of their own, and an imported schema's directly under its heading.
 func (g *generator) addSchemaTypes(add func(outlineEntry), sch schema.Schema, entry bool) {
 	types := slices.Collect(sch.Types())
 	if entry && len(types) > 0 {
@@ -632,9 +581,8 @@ func (g *generator) addSchemaTypes(add func(outlineEntry), sch schema.Schema, en
 	}
 }
 
-// anchorAllocator hands out heading anchors the way GitHub does: the slug of
-// the heading text, and on a repeat the slug suffixed -1, -2, … — skipping any
-// suffixed form an earlier heading already holds.
+// anchorAllocator hands out anchors as GitHub does: the slug of the heading text, and on a repeat the slug
+// suffixed -1, -2, and so on. It skips a suffixed form an earlier heading holds.
 type anchorAllocator struct {
 	occurrences map[string]int
 }
@@ -656,9 +604,8 @@ func (a *anchorAllocator) allocate(text string) string {
 	return result
 }
 
-// uniqueMermaidID returns base, or base suffixed _2, _3, … when an earlier
-// class took it, and records the result. Class ids are internal to the
-// diagram, so two types whose display names sanitize alike stay two classes.
+// uniqueMermaidID returns base, or base suffixed _2, _3, and so on when an earlier class took it, and records
+// the result.
 func uniqueMermaidID(base string, taken map[string]bool) string {
 	id := base
 	for i := 2; taken[id]; i++ {
@@ -668,17 +615,14 @@ func uniqueMermaidID(base string, taken map[string]bool) string {
 	return id
 }
 
-// link renders a link to e's section and records its anchor for the
-// self-check.
+// link renders a link to e's section and records its anchor for the self-check.
 func (g *generator) link(e *typeEntry) string {
 	g.links = append(g.links, e.anchor)
 	return "[" + e.displayMD + "](#" + e.anchor + ")"
 }
 
-// resolveSuper finds the closure entry for a declared extends reference by
-// resolving it in the schema that declares t, which is the scope the
-// reference was written in. Returns false when the reference names no type
-// in this document's type map.
+// resolveSuper finds the closure entry for an extends reference, resolved in the schema that declares t. It
+// returns false when the document holds no such type.
 func (g *generator) resolveSuper(t schema.Type, ref schema.TypeRef) (*typeEntry, bool) {
 	sch, ok := g.declaredIn[t.ID()]
 	if !ok {

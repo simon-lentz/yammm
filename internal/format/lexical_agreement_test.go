@@ -8,11 +8,8 @@ import (
 	"testing"
 )
 
-// TestLexicalRecordAgreesWithLexer is the second implementation of the record.
-// Phase 1 builds it from the tokens it is already emitting; recordLines builds
-// it by parsing the finished text. The two derive the same facts by different
-// routes, so a disagreement is a defect in one of them and neither can drift
-// alone.
+// Phase 1 builds the record from the tokens it emits, and recordLines from a parse of the finished text, so a
+// disagreement is a defect in one of them.
 func TestLexicalRecordAgreesWithLexer(t *testing.T) {
 	t.Parallel()
 
@@ -45,9 +42,8 @@ func TestLexicalRecordAgreesWithLexer(t *testing.T) {
 	}
 }
 
-// TestPhaseRecordsAgreeWithLexer extends the agreement to the lines phases 3
-// and 4 read, every fact of the record included. Each source is formatted twice, because a second pass over
-// formatted text is where phase 3 rebuilds a construct without changing it.
+// Each source is formatted twice, because phase 3 rebuilds a construct without changing it only over
+// formatted text.
 func TestPhaseRecordsAgreeWithLexer(t *testing.T) {
 	t.Parallel()
 
@@ -80,8 +76,6 @@ func TestPhaseRecordsAgreeWithLexer(t *testing.T) {
 	}
 }
 
-// agreeWithLexer reports every line of ls whose record differs from the
-// record recordLines builds from the lines' own text.
 func agreeWithLexer(t *testing.T, boundary string, ls []line) {
 	t.Helper()
 	independent := recordLines(joinLines(ls))
@@ -99,7 +93,6 @@ func agreeWithLexer(t *testing.T, boundary string, ls []line) {
 	}
 }
 
-// compareRecords reports every way two views of one line disagree.
 func compareRecords(t *testing.T, i int, emitted, independent line) {
 	t.Helper()
 	if emitted.text != independent.text {
@@ -138,8 +131,6 @@ func compareRecords(t *testing.T, i int, emitted, independent line) {
 	}
 }
 
-// agreementCorpus returns every .yammm under testdata, which is the corpus the
-// record must hold over.
 func agreementCorpus(t *testing.T) []string {
 	t.Helper()
 	var found []string

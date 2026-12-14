@@ -9,9 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// A message about a name the document writes repeats the name's head alone, as
-// a message about a value does: a member or a type tag can run as long as a
-// value can.
 func TestParse_RepeatsANameCutToItsHead(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("Z", 4096)

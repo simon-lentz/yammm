@@ -15,9 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Each snapshot call that takes a context, cancelled at any check it makes,
-// returns an error that reads as the context's: a capped revalidation whose
-// store is full of Fatal findings, too.
+// One case cancels a capped revalidation whose store is full of Fatal findings.
 func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)

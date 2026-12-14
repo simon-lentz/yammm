@@ -8,8 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// constraintConfigs are the settings that decide which constraints are
-// emitted. None of them decides what a schema may hold.
+// constraintConfigs are the settings that decide which constraints are emitted. None decides what a schema
+// may hold.
 var constraintConfigs = []struct {
 	name string
 	c    Config
@@ -22,8 +22,7 @@ var constraintConfigs = []struct {
 	{"node keys, no type constraints", Config{NodeKeys: true, TypeConstraints: NoProperties}},
 }
 
-// unsupportedTypeIssues returns "type.property" for each E_NEO4J_UNSUPPORTED_TYPE
-// Error in res, in order.
+// unsupportedTypeIssues returns "type.property" for each E_NEO4J_UNSUPPORTED_TYPE error in res, in order.
 func unsupportedTypeIssues(res diag.Result) []string {
 	var got []string
 	for issue := range res.Errors() {
@@ -44,13 +43,8 @@ func unsupportedTypeIssues(res diag.Result) []string {
 	return got
 }
 
-// docs/SPEC.md, "Export portability": a list whose element is itself a
-// collection "has no equivalent in Neo4j", the constraint generator "rejects
-// such a property with E_NEO4J_UNSUPPORTED_TYPE", and "it emits nothing for the
-// whole schema". The sentence names no option, and no option gives Neo4j a
-// nested collection type: each one decides what is emitted for a schema the
-// generator accepts. Each row states the properties the sentence refuses, by
-// the type whose label would carry them.
+// Neo4j has no nested collection property type, and an option decides only what is emitted for a schema the
+// generator accepts.
 func TestConstraints_ANestedCollectionIsRefusedUnderEveryOption(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -104,7 +98,6 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEveryOption(t *testing.T) {
 			want:   "R.m S.m",
 		},
 		{
-			// The one exception: no node carries the property, so no pass reads it.
 			name:   "on an abstract type nothing extends, which has no label",
 			source: "abstract type Q {\n id String primary\n m List<List<Integer>>\n}\ntype R {\n id String primary\n n Integer required\n}\n",
 			want:   "",
@@ -140,8 +133,6 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEveryOption(t *testing.T) {
 	}
 }
 
-// What the option does decide is unmoved: with it off no property-type
-// constraint is emitted, a List property's included.
 func TestConstraints_ScalarTypesOffEmitsNoTypeConstraint(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, "schema \"le\"\ntype A {\n id String primary\n order List<String>\n tags List<String> required\n e Vector[3]\n n Integer\n}\n")
@@ -163,9 +154,7 @@ func TestConstraints_ScalarTypesOffEmitsNoTypeConstraint(t *testing.T) {
 	}
 }
 
-// TestConstraints_CommunityCountsEveryOmittedConstraint pins that the edition
-// warning counts every NOT NULL and property-type constraint the schema asks
-// for, whatever the primary key is named, a Cypher keyword included.
+// A primary key named for a Cypher keyword is counted too.
 func TestConstraints_CommunityCountsEveryOmittedConstraint(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"id", "order"} {

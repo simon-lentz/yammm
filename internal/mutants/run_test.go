@@ -18,15 +18,13 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// A binary this program stops at its limit, and again beside an unmutated copy
-// that passes, reads TIMEOUT whatever it printed.
 func TestRun_StopsABinaryAtTheLimit(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
 	f := newFixture(t)
 	f.write("h/h.go", "package h\n\nfunc Wait() {}\n")
-	// Each printed line is one go test's own text could hold for a failure.
-	// TestDeadline fails when go test's own deadline is the runner's limit.
+	// Each printed line is one go test's own text could hold for a failure. TestDeadline fails when go test's
+	// own deadline is the runner's limit.
 	f.write("h/h_test.go", "package h\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestQuick(t *testing.T) {}\n\n"+
 		"func TestDeadline(t *testing.T) {\n\tif d, ok := t.Deadline(); !ok || time.Until(d) < 30*time.Second {\n\t\tt.Fatal(\"go test stops this binary at the runner's limit\")\n\t}\n}\n\n"+
 		"func TestPrintsThenWaits(t *testing.T) {\n\tfmt.Println(\"    --- FAIL: TestInner (0.00s)\")\n\tfmt.Println(\"FAIL\\tfake\\t0.01s\")\n\tWait()\n}\n")
@@ -62,9 +60,8 @@ func TestRun_StopsABinaryAtTheLimit(t *testing.T) {
 	}
 }
 
-// counted is the test file of package pkg, whose test appends a line to the
-// file FX_RUN_LOG names, with ".pkg" added, then runs then with n, the count of
-// lines the file held before, and W, the constant the mutants change.
+// counted is the test file of package pkg, whose test appends a line to the file FX_RUN_LOG names and then
+// runs then. then reads n, the count of lines before it, and W, the constant the mutants change.
 func counted(pkg, then string) string {
 	return "package " + pkg + "\n\nimport (\n\t\"bytes\"\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
 		"func TestW(t *testing.T) {\n\tname := os.Getenv(\"FX_RUN_LOG\") + \"." + pkg + "\"\n" +
@@ -74,18 +71,9 @@ func counted(pkg, then string) string {
 		"\t" + then + "\n\tif W != 1 && W != 2 {\n\t\tt.Fatal(\"W\")\n\t}\n}\n"
 }
 
-// A mutant stopped at its limit runs again beside an unmutated copy under the
-// same limits. Each package counts its runs: the run before the change is
-// run 0, the mutant's first run is run 1, the pair are runs 2 and 3 in either
-// order, and a run alone after the pair is run 4. One stopped again beside a
-// copy also stopped reads LOADED; one that finishes beside the copy is judged
-// again alone, and when that run is stopped reads TIMEOUT beside a copy that
-// passed and LOADED beside one that was stopped. One whose run beside the copy
-// reads ERROR keeps it and is not run alone. A LOADED or ERROR row makes the
-// run exit 1. Every row's log holds the copy's times.
-// both runs 2s before the change, so the mutant and its copy are each held to
-// three times that, not to the floor; each run of together's pair waits for
-// the other's, and neither fails waiting.
+// Run 0 is the run before the change, run 1 the mutant's first, runs 2 and 3 the pair beside the copy in
+// either order, and run 4 a run alone. both runs 2s before the change, so its limit is three times that and
+// not the floor.
 func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -145,8 +133,7 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 			}
 		}
 	}
-	// The first run, the mutant's run beside the copy and the copy's own report
-	// each give both its limit.
+	// The first run, the mutant's run beside the copy and the copy's own report each give both its limit.
 	if n := strings.Count(r.log(t, "both"), "its limit was 6."); n != 3 {
 		t.Errorf("both's log gives the limit of three times its run %d time(s), want 3", n)
 	}
@@ -158,9 +145,7 @@ func TestRun_JudgesAStoppedMutantAgainBesideAnUnmutatedCopy(t *testing.T) {
 	}
 }
 
-// A package with no test before the change, as when its only test file is
-// behind a build tag the mutant removes, has no time to be held to three times
-// of, and is held to the floor.
+// A package with no test before the change has no time to be held to three times of.
 func TestRun_HoldsAPackageWithNoTestBeforeTheChangeToTheFloor(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -180,10 +165,7 @@ func TestRun_HoldsAPackageWithNoTestBeforeTheChangeToTheFloor(t *testing.T) {
 	}
 }
 
-// The pair judges nothing, ERROR with no failing tests, when its unmutated copy
-// fails by itself, and when the copy is not the worker's tree: a worker copies
-// it at its first pair, and moved's first run writes the checkout before then.
-// Each has a checkout of its own.
+// A worker makes the copy at its first pair, and moved's first run writes the checkout before then.
 func TestRun_ErrsWhenTheUnmutatedCopyCannotJudge(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -227,10 +209,7 @@ func TestRun_ErrsWhenTheUnmutatedCopyCannotJudge(t *testing.T) {
 	}
 }
 
-// Each test binary is held to three times its package's own run before the
-// change, when that is longer than the floor, and the run before the change to
-// the gate's -timeout alone: p runs 3s before the change and 6s after it, under
-// a floor of 2s, and is stopped in neither run.
+// p runs 3s before the change and 6s after it, under a floor of 2s.
 func TestRun_HoldsEachBinaryToThreeTimesItsPackagesRunBeforeTheChange(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -247,15 +226,8 @@ func TestRun_HoldsEachBinaryToThreeTimesItsPackagesRunBeforeTheChange(t *testing
 	r.wantVerdicts(t, map[string]string{"slower": verdictSurvived})
 }
 
-// A file behind a build tag is judged by the build that compiles it: the plain
-// build holds neither the mutant nor its syntax error. A Go file under a
-// directory the go command ignores, as a fixture under testdata is, is data a
-// test reads, and the plain build judges it. The run before the change and the
-// changed tree's build are the judging configuration's: bm is red under the
-// race detector alone, and a race-only constant's rename breaks only the race
-// build of a command. The caller's GOEXPERIMENT reaches no configuration. One
-// run holds them all, so they share its build cache, where separate tests each
-// built the race standard library in a cache of their own.
+// bm is red under the race detector alone, and a race-only constant's rename breaks only the race build of a
+// command. One run holds every case, so they share its build cache.
 func TestRun_JudgesAFileUnderTheConfigurationThatCompilesIt(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -329,8 +301,6 @@ const countingTest = "package m\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc 
 	"\tif _, err := f.WriteString(os.Getenv(\"TMPDIR\") + \"\\n\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := f.Close(); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
 	"\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add(1, 2) is wrong\")\n\t}\n}\n"
 
-// With one worker the packages run once before the change for each package set
-// and spelling, and once for each mutant and spelling.
 func TestRun_RunsThePackagesOnceBeforeTheChangeForASetAndSpelling(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -383,15 +353,12 @@ func TestRun_RunsThePackagesOnceBeforeTheChangeForASetAndSpelling(t *testing.T) 
 	}
 }
 
-// A test that writes into the tree changes what the next run would judge, so
-// the worker puts back what it copied before each run.
 func TestRun_RestoresTheTreeATestChanged(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
 	f := newFixture(t)
 	f.write("data.txt", "one\n")
 	f.write("w/w.go", "package w\n\nconst W = 1\n")
-	// The test fails when it finds what an earlier run of it left.
 	f.write("w/w_test.go", "package w\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWrites(t *testing.T) {\n"+
 		"\tif b, err := os.ReadFile(\"../data.txt\"); err != nil || string(b) != \"one\\n\" {\n\t\tt.Fatalf(\"data.txt is %q, %v\", b, err)\n\t}\n"+
 		"\tif _, err := os.Stat(\"../left/behind.txt\"); err == nil {\n\t\tt.Fatal(\"an earlier run's file is in the tree\")\n\t}\n"+
@@ -416,8 +383,7 @@ func TestRun_RestoresTheTreeATestChanged(t *testing.T) {
 	}
 }
 
-// go test under -failfast reports no result for a package that starts after
-// a failure, and a package with no result is no kill.
+// go test under -failfast reports no result for a package that starts after a failure.
 func TestRun_ReportsEveryPackageUnderACallersFailfast(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -442,8 +408,6 @@ func TestRun_ReportsEveryPackageUnderACallersFailfast(t *testing.T) {
 	}
 }
 
-// A runner go test could not start left no record, so no run accounts for
-// the package's failure: the run before the change cannot be read.
 func TestRun_ReadsARunnerThatDidNotStartAsError(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -463,8 +427,7 @@ func TestRun_ReadsARunnerThatDidNotStartAsError(t *testing.T) {
 	}
 }
 
-// A test that asks for its deadline gets the gate's, so go test's wait for a
-// binary's output to close, a tenth of it, is the gate's too.
+// go test waits a tenth of a test's deadline for its binary's output to close.
 func TestRun_GivesATestTheGatesDeadline(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -480,8 +443,6 @@ func TestRun_GivesATestTheGatesDeadline(t *testing.T) {
 	r.wantVerdicts(t, map[string]string{"off": verdictKilled})
 }
 
-// A test only the mermaid job builds gets that job's deadline, not the full
-// gate's.
 func TestRun_GivesATestTheDeadlineOfItsConfigurationsGateJob(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -500,11 +461,8 @@ func TestRun_GivesATestTheDeadlineOfItsConfigurationsGateJob(t *testing.T) {
 	}
 }
 
-// Each configuration's timeout is the -timeout its gate job gives a go test
-// that runs tests: scripts/test.sh's for the plain, race and jsonv2 builds,
-// less its benchmark run, which runs no test, and the test workflow's tagged
-// jobs' for the others. The benchmark run's -timeout and the default of its
-// TEST_BENCH_LIMIT are benchLimit.
+// The plain, race and jsonv2 builds take scripts/test.sh's -timeout, less its benchmark run's, and the tagged
+// ones their jobs' in the test workflow.
 func TestConfigurations_TakeEachGateJobsTimeout(t *testing.T) {
 	t.Parallel()
 	read := func(path ...string) []byte {
@@ -548,8 +506,7 @@ func TestConfigurations_TakeEachGateJobsTimeout(t *testing.T) {
 	}
 }
 
-// A mutant that makes a test exit 0 inside the test is killed, as the gate's
-// summary fails a package that reports no result, though go test passes it.
+// go test passes such a package, and the gate's summary fails it for reporting no result.
 func TestRun_KillsAMutantThatMakesATestExitInsideIt(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -568,8 +525,6 @@ func TestRun_KillsAMutantThatMakesATestExitInsideIt(t *testing.T) {
 	}
 }
 
-// On a host or a TMPDIR with no folded spelling a mutant asked for under it
-// gets a row, no run and no log; its asis spelling is still judged.
 func TestRun_RecordsNoFoldWhereTMPDIRHasNoFoldedSpelling(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -596,7 +551,6 @@ func TestRun_RecordsNoFoldWhereTMPDIRHasNoFoldedSpelling(t *testing.T) {
 	}
 }
 
-// With no workers argument a run takes four.
 func TestRun_TakesFourWorkersByDefault(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -614,9 +568,7 @@ func TestRun_TakesFourWorkersByDefault(t *testing.T) {
 	}
 }
 
-// A file's set holds every tracked package that imports it from its code, its
-// tests or its external tests, a package with no test files among them, and
-// ./docs; an importer in a directory git ignores is no member.
+// An importer in a directory git ignores is no member.
 func TestRun_ComputesTheSetFromEveryTrackedImporter(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -642,9 +594,7 @@ func TestRun_ComputesTheSetFromEveryTrackedImporter(t *testing.T) {
 	}
 }
 
-// A file's set holds every tracked package whose go test run builds the file's
-// package, at any depth: b's test reaches m only through a, and kills a mutant
-// m's own test passes. c's test does not link m, so c is no member.
+// b's test reaches m only through a, and kills a mutant m's own test passes. c's test does not link m.
 func TestRun_ComputesTheSetFromEveryTestBuildThatLinksTheFile(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -671,9 +621,6 @@ func TestRun_ComputesTheSetFromEveryTestBuildThatLinksTheFile(t *testing.T) {
 	}
 }
 
-// Each computed set holds the packages whose test runs compile the file, as
-// the go command builds them, and each set is read once whatever else the run
-// computes.
 func TestRun_ComputesEachSetFromWhatTheTestRunsCompile(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -695,21 +642,19 @@ func TestRun_ComputesEachSetFromWhatTheTestRunsCompile(t *testing.T) {
 	f.write("p/x_test.go", xtest("p", "\n\t_ \"example.com/fx/t2\"\n"))
 	f.write("t/t.go", "package t\n\nimport \"example.com/fx/p\"\n\nconst T = p.P\n")
 	f.write("t2/t2.go", "package t2\n\nimport \"example.com/fx/t\"\n\nconst T2 = t.T\n")
-	// nt has no test files and no importer.
 	f.write("nt/nt.go", "package nt\n")
 	// foo's external test package is spelled as the real package foo_test is.
 	f.write("foo/foo.go", "package foo\n")
 	f.write("foo/x_test.go", xtest("foo", "\n\t_ \"example.com/fx/foo\"\n"))
 	f.write("foo_test/ft.go", "package ft\n\nconst F = 1\n")
-	// r imports q. Only q's test binary compiles q's test file and the file it
-	// embeds, and no build takes loose.txt, which only q's tests can read.
+	// r imports q. Only q's test binary compiles q's test file and the file it embeds, and no build takes
+	// loose.txt.
 	f.write("q/q.go", "package q\n\nconst Q = 1\n")
 	f.write("q/q_test.go", "package q\n\nimport _ \"embed\"\n\n//go:embed tdata.txt\nvar tdata string\n")
 	f.write("q/tdata.txt", "t\n")
 	f.write("q/loose.txt", "l\n")
 	f.write("r/r.go", "package r\n\nimport \"example.com/fx/q\"\n\nconst R = q.Q\n")
-	// emb embeds a file of the directory that holds the package sub, whose
-	// build does not take it.
+	// emb embeds a file of the directory that holds the package sub, whose build does not take it.
 	f.write("emb/emb.go", "package emb\n\nimport _ \"embed\"\n\n//go:embed sub/data.txt\nvar Data string\n")
 	f.write("emb/sub/sub.go", "package sub\n")
 	f.write("emb/sub/data.txt", "data\n")
@@ -747,12 +692,8 @@ func TestRun_ComputesEachSetFromWhatTheTestRunsCompile(t *testing.T) {
 	}
 }
 
-// A file no build takes is judged by every tracked package, since any test can
-// read it by its path. A Go file is also judged by every package whose code or
-// tests import go/parser, or whose tests link a package whose code does: every
-// test binary links go/parser through the testing package, so nt's does not
-// count, and a link to a package whose tests alone import it, as lg's, does not
-// either.
+// Every test binary links go/parser through the testing package, so nt's link does not count. Nor does a link
+// to a package whose tests alone import it, as lg's.
 func TestRun_ComputesTheSetOfAFileReadByItsPath(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -766,11 +707,11 @@ func TestRun_ComputesTheSetOfAFileReadByItsPath(t *testing.T) {
 	f.write("nt/nt_test.go", "package nt\n\nimport \"testing\"\n\nfunc TestNt(t *testing.T) {}\n")
 	f.write("README.md", "read me\n")
 	f.write("m/testdata/fixture.txt", "f\n")
-	// lg's tests link gp's code, which imports no go/parser: lg reads no Go source.
+	// lg's tests link gp's code, which imports no go/parser.
 	f.write("lg/lg.go", "package lg\n")
 	f.write("lg/lg_test.go", "package lg\n\nimport _ \"example.com/fx/gp\"\n")
-	// A file a test embeds is taken by that test's build, and no parser reads it
-	// as Go: q's internal test and x's external test each embed one.
+	// A file a test embeds is taken by that test's build, and no parser reads it as Go: q's internal test and
+	// x's external test each embed one.
 	f.write("q/q.go", "package q\n")
 	f.write("q/q_test.go", "package q\n\nimport _ \"embed\"\n\n//go:embed tdata.txt\nvar tdata string\n")
 	f.write("q/tdata.txt", "t\n")
@@ -806,9 +747,7 @@ func TestRun_ComputesTheSetOfAFileReadByItsPath(t *testing.T) {
 	}
 }
 
-// A package pkgs names whose directory lies outside the worker's tree, as a
-// module a replace directive gives by its absolute path, reads ERROR: a run in
-// the tree would test the checkout's unmutated copy.
+// A run in the tree would test the checkout's unmutated copy of such a package.
 func TestRun_ReadsAPackageOutsideTheWorkersTreeAsError(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -829,8 +768,6 @@ func TestRun_ReadsAPackageOutsideTheWorkersTreeAsError(t *testing.T) {
 	}
 }
 
-// A run whose listing of the checkout's tests fails is refused, as one whose
-// listing of its packages fails.
 func TestRun_RefusesARunWhoseTestListingFails(t *testing.T) {
 	skipJudgingOnWindows(t)
 	goPath, err := exec.LookPath("go")
@@ -851,8 +788,7 @@ func TestRun_RefusesARunWhoseTestListingFails(t *testing.T) {
 	r.wantStderr(t, "no test listing here")
 }
 
-// Under a caller's -cover, go test passes a main package with no test files
-// and starts no binary; the run reads it as having none and judges the mutant.
+// Under -cover go test passes a main package with no test files and starts no binary.
 func TestRun_JudgesUnderCoverAPackageWithNoTestFiles(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -871,7 +807,6 @@ func TestRun_JudgesUnderCoverAPackageWithNoTestFiles(t *testing.T) {
 	}
 }
 
-// A run that is red before the change still puts back what its tests wrote.
 func TestRun_RestoresTheTreeAfterARedRun(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -891,8 +826,6 @@ func TestRun_RestoresTheTreeAfterARedRun(t *testing.T) {
 	}
 }
 
-// A shell that changed into a link to the checkout exports PWD so, and the go
-// command spells every directory it lists from PWD.
 func TestRun_ComputesTheSetWhenTheCallerReachedTheCheckoutByALink(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -918,8 +851,6 @@ func TestRun_ComputesTheSetWhenTheCallerReachedTheCheckoutByALink(t *testing.T) 
 	}
 }
 
-// A mutants directory kept in git holds .git, which is no mutant, nor is a
-// file beside the mutants.
 func TestRun_ReadsNoDotEntryOrFileAsAMutant(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -958,9 +889,7 @@ func TestRun_JudgesFromAnOutDirectoryInsideTheCheckout(t *testing.T) {
 	}
 }
 
-// The pin is the checkout's: a caller's own directory names another toolchain.
-// Under a choice that lets go.mod pick, a check run there would pick the
-// caller's.
+// The caller's own directory names another toolchain.
 func TestRun_PinsTheCheckoutsToolchainFromAnotherDirectory(t *testing.T) {
 	skipJudgingOnWindows(t)
 	for _, choice := range []string{"", "go" + goDirective() + "+auto"} {
@@ -1006,9 +935,7 @@ func TestRun_RefusesACheckoutWithAFileGitCannotRead(t *testing.T) {
 	r.wantNothingStarted(t)
 }
 
-// A mutant the run cannot judge reads ERROR with the reason in its log, and
-// the run then exits 1: here a test changes the checkout itself, so the
-// worker's copy cannot be held to what was copied.
+// The test changes the checkout itself, so the worker's copy cannot be held to what was copied.
 func TestRun_ExitsOneWhenAMutantCannotBeJudged(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1034,8 +961,6 @@ func TestRun_ExitsOneWhenAMutantCannotBeJudged(t *testing.T) {
 	}
 }
 
-// A worker whose copy cannot be restored before a mutant judges it ERROR, and
-// the log names that step.
 func TestWorker_NamesTheStepBeforeTheMutantWhenTheCopyCannotBeRestored(t *testing.T) {
 	t.Parallel()
 	tree := copied(t)
@@ -1048,8 +973,6 @@ func TestWorker_NamesTheStepBeforeTheMutantWhenTheCopyCannotBeRestored(t *testin
 	}
 }
 
-// A mutant whose tests change the checkout reads ERROR, and the log names the
-// step after the mutant, since the run before the change restored the copy.
 func TestRun_NamesTheStepAfterTheMutantWhenTheCopyCannotBeRestored(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1073,8 +996,6 @@ func TestRun_NamesTheStepAfterTheMutantWhenTheCopyCannotBeRestored(t *testing.T)
 	}
 }
 
-// removeWork names each directory of the work it cannot remove and reports
-// that it left one, here one whose parent a test made unwritable.
 func TestRun_RemoveWorkNamesWhatItLeavesBehind(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -1111,8 +1032,7 @@ func TestRun_RemoveWorkNamesWhatItLeavesBehind(t *testing.T) {
 	}
 }
 
-// A run whose rows are all judged exits 1 when a worker tree outlives it, as
-// one does when a test denies deleting what its directory holds, and names it.
+// A test can deny deleting what its directory holds.
 func TestRun_ExitsOneWhenAWorkerTreeCannotBeRemoved(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1139,10 +1059,8 @@ func TestRun_ExitsOneWhenAWorkerTreeCannotBeRemoved(t *testing.T) {
 	r.wantStderr(t, "which the run leaves behind")
 }
 
-// holdTest is the test file of a package whose On returns false, run in mode:
-// "test" or "bench" starts, when On returns true, a process that keeps the test
-// binary's output open for 75s or 30s from its start, past the binary's exit;
-// "slow", when On returns true, makes the benchmark run a minute.
+// holdTest is the test file of a package whose On returns false. When On returns true, "test" and "bench"
+// leave a process holding the binary's output past its exit, and "slow" makes the benchmark run a minute.
 func holdTest(mode string) string {
 	return `package PKG
 
@@ -1192,19 +1110,6 @@ func BenchmarkOn(b *testing.B) {
 `
 }
 
-// The plain configuration judges a mutant as the gate runs its tests and then
-// its benchmarks, in one run:
-//   - a mutant only a benchmark sees is killed, as scripts/test.sh's run of every
-//     benchmark fails the gate, where a test alone passes;
-//   - a package whose only judge is a benchmark that ran and passed reads SURVIVED;
-//   - the benchmarks run before the change only for a mutant they judge: with a
-//     benchmark that fails already, a mutant the tests miss reads RED, and one
-//     they kill reads KILLED;
-//   - a test binary whose output stays open past go test's wait fails the run of
-//     its tests, as it fails the gate's -race run;
-//   - a benchmark binary's output is held to a wait of the runner's own, and a
-//     benchmark binary that runs to TEST_BENCH_LIMIT is killed, as
-//     scripts/test.sh fails it.
 func TestRun_JudgesTestsAndBenchmarksAsTheGateRunsThem(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1257,11 +1162,6 @@ func TestRun_JudgesTestsAndBenchmarksAsTheGateRunsThem(t *testing.T) {
 	}
 }
 
-// A checkout scripts/packages.sh --check refuses is refused with its message,
-// whatever this host builds: an untracked Go file in a tracked package, ignored
-// or not, one in a new package git does not ignore, and a tracked package below
-// a go.mod git does not track. A package whose every Go file git ignores, and a
-// name go never reads, are judged around.
 func TestRun_RefusesWhatScriptsPackagesShRefuses(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1321,9 +1221,7 @@ func TestRun_RefusesWhatScriptsPackagesShRefuses(t *testing.T) {
 	}
 }
 
-// With no seed, as the program runs, the run copies nothing into its cache and
-// still judges: a mutant whose search is not in its file reads NOMATCH, which
-// starts no go command.
+// A mutant whose search is not in its file starts no go command.
 func TestJudgeSet_JudgesWithNoSeed(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)
@@ -1341,13 +1239,10 @@ func TestJudgeSet_JudgesWithNoSeed(t *testing.T) {
 	r.wantVerdicts(t, map[string]string{"m01": verdictNoMatch})
 }
 
-// failingFS is a build cache seed that cannot be read.
 type failingFS struct{}
 
 func (failingFS) Open(string) (fs.File, error) { return nil, errors.New("the seed cannot be read") }
 
-// A seed the run cannot copy is named, nothing is judged, and the run exits 1;
-// a run with no seed copies nothing.
 func TestJudgeSet_ExitsOneWhenItCannotCopyItsSeed(t *testing.T) {
 	t.Parallel()
 	skipJudgingOnWindows(t)

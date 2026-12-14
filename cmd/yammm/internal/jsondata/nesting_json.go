@@ -2,6 +2,6 @@
 
 package jsondata
 
-// nestingFromRoot is false where encoding/json runs its own implementation,
-// which counts the nesting limit within each value Decode reads.
+// nestingFromRoot is false for encoding/json's version 1, which counts the nesting limit within each value
+// Decode reads.
 const nestingFromRoot = false

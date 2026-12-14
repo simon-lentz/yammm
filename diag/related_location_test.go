@@ -10,9 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// A related entry is placed as an issue is, so each place it can have is the
-// place an issue at the same span, source name and path has: rendered with the
-// same text and marshalled under the same members.
 func TestRelatedInfo_IsPlacedAsAnIssueIs(t *testing.T) {
 	t.Parallel()
 	at := location.Position{Line: 5, Column: 2, Offset: 40}
@@ -60,8 +57,7 @@ func TestRelatedInfo_IsPlacedAsAnIssueIs(t *testing.T) {
 	}
 }
 
-// Two issues that differ in one field of a related entry never compare equal,
-// and the fields rank span, source name, path, then message.
+// The fields rank span, source name, path, then message.
 func TestCompareIssues_RanksEveryFieldOfARelatedEntry(t *testing.T) {
 	t.Parallel()
 	at := func(line int) location.Span {
@@ -69,8 +65,7 @@ func TestCompareIssues_RanksEveryFieldOfARelatedEntry(t *testing.T) {
 		return location.Span{Source: sourcetest.ID("test://people.json"), Start: pos, End: pos}
 	}
 	issue := func(rel RelatedInfo) Issue { return NewIssue(Error, E_SYNTAX, "m").WithRelated(rel).Build() }
-	// Each entry ranks before the next by one field, and after it by every
-	// field that ranks lower.
+	// Each entry ranks before the next by one field, and after it by every field that ranks lower.
 	ordered := []RelatedInfo{
 		{Span: at(1), SourceName: "b", Path: "$.b", Message: "b"},
 		{Span: at(2), SourceName: "a", Path: "$.b", Message: "b"},

@@ -11,11 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestRead_AnEmptyEdgeListIsHeldToItsName pins that an edges entry holding no
-// edge is held to the association rule by its name, as an edge is: Marshal
-// writes no empty list, and one under a name the type does not declare as an
-// association draws one E_GRAPH_UNKNOWN_RELATION on every read, revalidating
-// ones included, which then judge no value of the root.
+// Marshal writes no empty list, so the entry's name is its one fact.
 func TestRead_AnEmptyEdgeListIsHeldToItsName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

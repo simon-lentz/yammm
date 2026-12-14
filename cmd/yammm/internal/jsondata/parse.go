@@ -21,48 +21,37 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// byteOrderMark is the UTF-8 encoding of U+FEFF. One leading mark is skipped; a
-// second is a parse error.
 var byteOrderMark = []byte("\uFEFF")
 
-// Element is one object of a type's instance array. Refused reports that it
-// holds a string the Text section of the package doc refuses: it is an instance
-// the document states and the parser refused, so a caller validates none of it.
-// A caller reads its key from its Properties, edited as that section states, so
-// a key component that holds such a string reads as no key.
+// Element is one object of a type's instance array. Refused reports that it holds a string the package doc's
+// Text section refuses, and a caller does not validate it. Its Properties are edited as that section states,
+// so a key component that holds such a string reads as no key.
 type Element struct {
 	instance.RawInstance
 	Refused bool
 }
 
-// Batch is the elements stated under one type name, and Source, the first
-// document that holds the name's array; a caller that merges documents' batches
-// keeps the first Source. A caller anchors a diagnostic about the type name,
-// which names no element, at Source.
+// Batch is the elements stated under one type name. Source is the first document that holds the name's array,
+// where a caller anchors a diagnostic that names no element.
 type Batch struct {
 	Source   location.SourceID
 	Elements []Element
 }
 
-// Parse reads data as one top-level key per type name, each holding an array
-// of instances, and returns the batches by type name. Every valid type name
-// whose value is an array has an entry, an empty array included, unless a fault
-// or a cancellation stops the parse first. The package doc states the
-// diagnostics, the positions they carry, and what a cancellation returns.
+// Parse reads data and returns its elements by type name. Every valid type name whose value is an array has
+// an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
+// types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
 func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diag.Result) {
 	return parse(ctx, source, data, newPositionTable(data))
 }
 
-// parse is [Parse] locating every diagnostic through positions, a table over
-// data, so a test reads what the positions cost from the table afterwards.
+// parse is [Parse] over the caller's position table, so a test can read what the positions cost.
 func parse(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
 	collector := diag.NewCollector(diag.NoLimit)
 	result := make(map[string]Batch)
 
-	// jsonc tolerates comments and trailing commas, writing one byte per input
-	// byte, so an offset into the rewritten buffer is an offset into data once
-	// the mark's length is added back — but a column must be counted over data,
-	// where a multibyte rune in a comment still occupies one column.
+	// jsonc writes one byte per input byte, so an offset into its buffer is an offset into data past the
+	// mark. A column must be counted over data, where a multibyte rune is one column.
 	trimmed := bytes.TrimPrefix(data, byteOrderMark)
 	pc := &parseContext{
 		source:    source,
@@ -72,12 +61,10 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 	}
 	pc.buf = jsonc.ToJSON(trimmed)
 
-	// Read token by token, so each array element decodes, and is located, on
-	// its own.
+	// Read token by token, so each array element decodes, and is located, on its own.
 	dec := json.NewDecoder(bytes.NewReader(pc.buf))
 	dec.UseNumber()
 
-	// Read opening brace
 	tok, err := dec.Token()
 	if err != nil {
 		collector.Collect(pc.parseError(pc.faultSpan(), "invalid JSON", err.Error()))
@@ -88,13 +75,11 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 		return nil, collector.Result()
 	}
 
-	// Every return below that skips the closing brace does so because the
-	// decoder cannot read on: a later token would be read from the middle of
-	// the value that failed, and would name a fault the document does not have.
+	// A return that skips the closing brace means the decoder cannot read on: a later token would name a
+	// fault the document does not have.
 	seen := make(map[string]struct{})
 	keys := 0
 	for dec.More() {
-		// Checked per top-level key, the unit of work this loop reads.
 		if err := ctx.Err(); err != nil {
 			collector.Collect(diagbuild.Cancelled(err, fmt.Sprintf("json parse cancelled after %d top-level keys", keys)).Build())
 			return result, collector.Result()
@@ -103,15 +88,13 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 		keyAt := pc.readStart(int(dec.InputOffset()))
 		keySpan := pc.spanAt(keyAt)
 
-		// Read type name
 		keyTok, err := dec.Token()
 		if err != nil {
 			collector.Collect(pc.parseError(pc.faultSpan(), "error reading key", err.Error()))
 			return result, collector.Result()
 		}
 		keys++
-		// The decoder returns a member name as a string or fails; the arm holds
-		// that contract rather than trusting it.
+		// The decoder returns a member name as a string or fails.
 		typeName, ok := keyTok.(string)
 		if !ok {
 			collector.Collect(pc.parseError(keySpan, "expected string key", "expected string"))
@@ -133,9 +116,7 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 			continue
 		}
 
-		// A repeated key is reported and read: decoding into a map keeps the
-		// last value, which drops a whole batch silently, and the instances of
-		// both arrays are what the document states.
+		// The document states both arrays' instances, where decoding into a map keeps the last.
 		if _, repeated := seen[typeName]; repeated {
 			collector.Collect(pc.parseError(keySpan, "repeated type key "+diag.QuoteValue(typeName),
 				"a type name is a key of the root object once"))
@@ -154,17 +135,13 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 		}
 	}
 
-	// Read closing brace
 	if _, err := dec.Token(); err != nil {
 		collector.Collect(pc.parseError(pc.faultSpan(), "error reading closing brace", err.Error()))
 		return result, collector.Result()
 	}
 
-	// Only white space and closed comments may follow the root object. The
-	// decoder reads what follows as a new value, so asking it for a token would
-	// refuse a trailing value and accept a trailing fragment it cannot read. The
-	// tail is read in the original bytes: jsonc blanks a comma before any
-	// closing bracket, the root object's own tail included.
+	// The decoder would accept a trailing fragment it cannot read, and jsonc blanks a comma before any
+	// closing bracket, so the tail is read in the original bytes.
 	if rest := trailingFrom(pc.src, int(dec.InputOffset())); rest < len(pc.src) {
 		collector.Collect(pc.parseError(pc.spanAt(rest),
 			"unexpected content after root object", "found "+describeByte(pc.src[rest:])))
@@ -173,9 +150,7 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 	return result, collector.Result()
 }
 
-// skipMember reads past the value of a member that is refused, reporting a
-// value the decoder cannot read. It returns false when the decoder cannot read
-// on.
+// skipMember reads past the value of a refused member. It returns false when the decoder cannot read on.
 func (pc *parseContext) skipMember(dec *json.Decoder, collector *diag.Collector) bool {
 	var skip json.RawMessage
 	if err := dec.Decode(&skip); err != nil {
@@ -185,19 +160,15 @@ func (pc *parseContext) skipMember(dec *json.Decoder, collector *diag.Collector)
 	return true
 }
 
-// parseContext holds what a span costs to build: the document's identity, the
-// buffer the decoder reports offsets into, the length of the byte order mark
-// trimmed off it, and the converter from an offset in the original bytes to a
-// position.
+// parseContext holds what a span needs.
 type parseContext struct {
 	source    location.SourceID
-	src       []byte // data with its byte order mark trimmed, as jsonc read it
+	src       []byte // data with its byte order mark trimmed
 	buf       []byte
 	bomLen    int
 	positions *positionTable
 
-	// frames is scanElement's stack, kept between elements so a scan
-	// reuses what the last one grew.
+	// scanElement's stack, reused between elements.
 	frames []nameFrame
 }
 
@@ -211,10 +182,8 @@ func (pc *parseContext) spanAt(bufOffset int) location.Span {
 	return location.Span{Source: pc.source, Start: pos, End: pos}
 }
 
-// readStart returns the offset of the first byte a successful read from
-// bufOffset takes, past white space and the one comma or colon the decoder
-// leaves its offset before; jsonc has already written every comment but an
-// unclosed block comment as blank bytes.
+// readStart returns the offset of the first byte a successful read from bufOffset takes, past white space and
+// the one comma or colon the decoder leaves its offset before.
 func (pc *parseContext) readStart(bufOffset int) int {
 	bufOffset = pc.skipSpace(bufOffset)
 	if bufOffset < len(pc.buf) && (pc.buf[bufOffset] == ',' || pc.buf[bufOffset] == ':') {
@@ -235,8 +204,8 @@ func (pc *parseContext) skipSpace(bufOffset int) int {
 	return bufOffset
 }
 
-// faultSpan returns the span of the byte a failed decoder read is placed at:
-// faultOffset's byte, or the end of the input when the input only ends early.
+// faultSpan returns the span of faultOffset's byte, or of the end of the input when the input only ends
+// early.
 func (pc *parseContext) faultSpan() location.Span {
 	if at, ok := faultOffset(pc.src); ok {
 		return pc.spanAt(at)
@@ -244,10 +213,8 @@ func (pc *parseContext) faultSpan() location.Span {
 	return pc.spanAt(len(pc.src))
 }
 
-// trailingFrom returns the offset of the first byte at or after off in src that
-// is neither JSON white space nor inside a closed comment, or len(src). A line
-// comment runs to a carriage return or a line feed and a block comment to its
-// "*/", as jsonc reads them; an unterminated block comment is content, and starts at its "/*".
+// trailingFrom returns the offset of the first byte at or after off in src that is neither JSON white space
+// nor inside a closed comment, or len(src). An unterminated block comment is content.
 func trailingFrom(src []byte, off int) int {
 	for off < len(src) {
 		switch rest := src[off:]; {
@@ -272,8 +239,7 @@ func trailingFrom(src []byte, off int) int {
 	return off
 }
 
-// describeByte names the character that b starts with, or its first byte when
-// that is not valid UTF-8.
+// describeByte names the character that b starts with, or its first byte when that is not valid UTF-8.
 func describeByte(b []byte) string {
 	r, size := utf8.DecodeRune(b)
 	if r == utf8.RuneError && size <= 1 {
@@ -282,15 +248,9 @@ func describeByte(b []byte) string {
 	return fmt.Sprintf("%q", r)
 }
 
-// parseArray reads the array of instances under typeName, collecting every
-// fault it can read past. It returns the elements read, non-nil when the value
+// parseArray reads the array of instances under typeName. It returns the elements, non-nil when the value
 // opened as an array, and false when the decoder cannot read on.
-//
-// An instance's path indexes the array as the document writes it, so an element
-// that failed to decode still consumes its index and the path agrees with the
-// span beside it.
 func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector *diag.Collector) ([]Element, bool) {
-	// Read opening bracket
 	valueStart := int(dec.InputOffset())
 	tok, err := dec.Token()
 	if err != nil {
@@ -299,7 +259,6 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 	}
 	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
 		collector.Collect(pc.parseError(pc.spanAt(pc.readStart(valueStart)), "expected array", "expected array"))
-		// Skip the remainder of the value to keep decoder synchronized
 		if err := skipValue(dec, tok); err != nil {
 			collector.Collect(pc.parseError(pc.faultSpan(), "error skipping value", err.Error()))
 			return nil, false
@@ -315,9 +274,8 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 
 		var obj map[string]any
 		if err := dec.Decode(&obj); err != nil {
-			// Decode reads the whole value before it converts it, so only a
-			// conversion failure leaves the decoder past the element, whose
-			// start the diagnostic names.
+			// Decode reads the whole value before it converts it, so only a conversion failure leaves the
+			// decoder past the element.
 			if typeErr, _ := errors.AsType[*json.UnmarshalTypeError](err); typeErr == nil {
 				collector.Collect(pc.parseError(pc.faultSpan(), "error reading array element", err.Error()))
 				return result, false
@@ -326,30 +284,23 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 			continue
 		}
 
-		// Reject null values - json.Decode into map yields nil without error
+		// Decoding a null into a map gives nil and no error.
 		if obj == nil {
 			collector.Collect(pc.parseError(elemSpan, "expected object", "got null"))
 			continue
 		}
 
-		// A repeated member is reported and the instance is kept: the object
-		// holds the value encoding/json keeps, the last, and a parser that
-		// dropped it would lose data the document states over a fault the
-		// diagnostic already names.
+		// The object holds the last value, which encoding/json keeps.
 		repeats, textFaults := pc.scanElement(elemStart, int(dec.InputOffset()))
 		for _, r := range repeats {
 			first := pc.spanAt(r.first).Start
 			collector.Collect(pc.parseError(pc.spanAt(r.at), "repeated member "+diag.QuoteValue(r.name),
 				fmt.Sprintf("first at %d:%d; a member name is used once per object", first.Line, first.Column)))
 		}
-		// A string that is not the text it reads as is reported and the element
-		// is refused: the decoder read it as U+FFFD, a value the document does
-		// not state. The element stays a stated instance, whose key a referrer
-		// or a repeat still finds.
+		// The element stays a stated instance, whose key a referrer or a repeat still finds.
 		for _, fault := range textFaults {
 			collector.Collect(fault)
 		}
-		// Normalize json.Number to numeric types
 		normalizeNumbers(obj)
 
 		refused := len(textFaults) > 0
@@ -376,7 +327,6 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 		})
 	}
 
-	// Read closing bracket
 	if _, err := dec.Token(); err != nil {
 		collector.Collect(pc.parseError(pc.faultSpan(), "error reading closing bracket", err.Error()))
 		return result, false
@@ -385,17 +335,15 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 	return result, true
 }
 
-// repeatedMember is a member name that repeats an earlier name of its object:
-// the buffer offsets of the repeat and of the first occurrence.
+// repeatedMember is a member name that repeats an earlier name of its object, with the buffer offsets of the
+// repeat and of the first occurrence.
 type repeatedMember struct {
 	name      string
 	at, first int
 }
 
-// nameFrame is one open object or array of the value scanElement scans.
-// An object's names are compared in place while it has few, and through an
-// index once it has more, so a small object makes no map and a large one is
-// not scanned quadratically.
+// nameFrame is one open object or array of the value scanElement scans. Names are looked up through index
+// past indexedAbove, so a large object is not scanned quadratically.
 type nameFrame struct {
 	object    bool
 	expectKey bool
@@ -409,15 +357,11 @@ type memberName struct {
 	at   int
 }
 
-// indexedAbove is the name count past which a frame looks names up in a map.
 const indexedAbove = 16
 
-// scanElement reads the bytes of buf[start:end], which the decoder has already
-// read as one JSON value, at every depth. It returns each member name that
-// repeats an earlier name of the same object, since decoding into a map keeps
-// the last value of a repeated name, and the [parseContext.textFault] of each
-// string that has one. Names compare as the decoder decodes them, escapes
-// resolved; a name with a text fault is compared with none.
+// scanElement reads the JSON value in buf[start:end] at every depth. It returns each member name that repeats
+// an earlier name of its object, and each string's [parseContext.textFault]; a name with one is compared with
+// none.
 func (pc *parseContext) scanElement(start, end int) (repeats []repeatedMember, textFaults []diag.Issue) {
 	depth := 0
 	for i := start; i < end; i++ {
@@ -455,11 +399,9 @@ func (pc *parseContext) scanElement(start, end int) (repeats []repeatedMember, t
 	return repeats, textFaults
 }
 
-// faultedMembers maps the name, as the decoder keys the object, of each member
-// of the element at buf[start:end] whose last occurrence, the one the decoder
-// keeps, holds a [parseContext.textFault] to whether the fault is in its name;
-// otherwise it is at some depth of its value. It reads each byte once, and
-// only an element with a fault is read again.
+// faultedMembers returns each member of the element at buf[start:end] whose last occurrence, the one the
+// decoder keeps, holds a [parseContext.textFault], keyed as the decoder keys it. The value is true for a
+// fault in the name.
 func (pc *parseContext) faultedMembers(start, end int) map[string]bool {
 	// fault is 0 for none, 1 in the value, 2 in the name.
 	fault := make(map[string]int)
@@ -501,8 +443,8 @@ func (pc *parseContext) faultedMembers(start, end int) map[string]bool {
 	return inName
 }
 
-// keyedName returns the quoted member name as the decoder keys a map with it,
-// U+FFFD in place of each sequence a text fault names.
+// keyedName returns the quoted member name as the decoder keys a map with it, U+FFFD in place of each
+// sequence a text fault names.
 func keyedName(quoted []byte) string {
 	var name string
 	if err := json.Unmarshal(quoted, &name); err != nil {
@@ -511,8 +453,7 @@ func keyedName(quoted []byte) string {
 	return name
 }
 
-// compareName records the name quoted at buf[open:closing+1] in f, or as a
-// repeat when f already holds it.
+// compareName records the name quoted at buf[open:closing+1] in f, or as a repeat when f already holds it.
 func (pc *parseContext) compareName(f *nameFrame, open, closing int, repeats *[]repeatedMember) {
 	name := decodeName(pc.buf[open : closing+1])
 	if first, ok := f.lookup(name); ok {
@@ -550,8 +491,6 @@ func (f *nameFrame) add(name []byte, at int) {
 	}
 }
 
-// stringEnd returns the offset of the quote closing the string that opens at
-// buf[open].
 func stringEnd(buf []byte, open int) int {
 	for i := open + 1; i < len(buf); i++ {
 		switch buf[i] {
@@ -564,9 +503,8 @@ func stringEnd(buf []byte, open int) int {
 	return len(buf) - 1
 }
 
-// decodeName returns the text of a quoted member name that has no
-// [parseContext.textFault] as the decoder reads it: a name holding no escape is
-// the buffer's own bytes.
+// decodeName returns the text of a quoted member name that has no [parseContext.textFault]. A name with no
+// escape is the buffer's own bytes.
 func decodeName(quoted []byte) []byte {
 	if bytes.IndexByte(quoted, '\\') < 0 {
 		return quoted[1 : len(quoted)-1]
@@ -578,10 +516,8 @@ func decodeName(quoted []byte) []byte {
 	return []byte(name)
 }
 
-// textFault returns an E_DATA_PARSE issue at the string buf[open:closing+1]
-// when the decoder reads its text as other text: a byte that is not valid
-// UTF-8, or a \u escape that is half of no surrogate pair, each of which
-// encoding/json reads as U+FFFD.
+// textFault returns an E_DATA_PARSE issue at the string buf[open:closing+1] when it holds a byte that is not
+// valid UTF-8 or a \u escape that is half of no surrogate pair. encoding/json reads each as U+FFFD.
 func (pc *parseContext) textFault(open, closing int) (diag.Issue, bool) {
 	body := pc.buf[open+1 : closing]
 	if at := jsonstring.InvalidUTF8(body); at >= 0 {
@@ -599,7 +535,6 @@ func (pc *parseContext) textFault(open, closing int) (diag.Issue, bool) {
 }
 
 // parseError creates an E_DATA_PARSE issue at span.
-// msg is the human-readable message; detail is the machine-oriented parse detail.
 func (pc *parseContext) parseError(span location.Span, msg, detail string) diag.Issue {
 	return diag.NewIssue(diag.Error, clicode.DataParse, msg).
 		WithSpan(span).
@@ -608,7 +543,6 @@ func (pc *parseContext) parseError(span location.Span, msg, detail string) diag.
 		Build()
 }
 
-// typeTagError creates an E_INVALID_TYPE_TAG issue for type name validation errors.
 func typeTagError(span location.Span, typeName, fault string) diag.Issue {
 	msg := fmt.Sprintf("invalid type name %s: %s", diag.QuoteValue(typeName), fault)
 	return diag.NewIssue(diag.Error, clicode.InvalidTypeTag, msg).
@@ -618,12 +552,9 @@ func typeTagError(span location.Span, typeName, fault string) diag.Issue {
 		Build()
 }
 
-// skipValue consumes the remainder of a JSON value from the decoder after
-// reading its first token, so the decoder stays synchronized when an unexpected
-// value type is encountered. It returns the error that stopped the read.
+// skipValue consumes the rest of a JSON value after its first token.
 func skipValue(dec *json.Decoder, firstTok json.Token) error {
-	// A primitive (string, number, bool, null) is consumed whole by the Token
-	// call that returned it, and so is a closing delimiter.
+	// Token consumes a primitive or a closing delimiter whole.
 	if delim, ok := firstTok.(json.Delim); !ok || (delim != '{' && delim != '[') {
 		return nil
 	}
@@ -644,28 +575,14 @@ func skipValue(dec *json.Decoder, firstTok json.Token) error {
 	return nil
 }
 
-// normalizeNumbers rewrites every json.Number in m by [normalizeValue]'s rule.
 func normalizeNumbers(m map[string]any) {
 	for k, v := range m {
 		m[k] = normalizeValue(v)
 	}
 }
 
-// normalizeValue reads each number by the value rule and recurses into nested
-// structures: an integer literal an int64 holds is that int64, and a float
-// literal a finite float64 holds is that float64. Every other number keeps its
-// text as a json.Number, because the validator judges it at the property's kind:
-//
-//   - An integer literal outside the int64 range ([value.IsIntegerLiteral]).
-//     An Integer refuses it, and a Float reads it as its nearest float64. Its
-//     nearest float64 can be another integer: for a literal just below
-//     math.MinInt64 it is -2^63, which is MinInt64.
-//   - "-0". An int64 0 has no sign; at a Float the literal is the float64 -0.
-//   - A literal no finite float64 holds, such as 1e400, which every kind refuses.
-//
-// The walk is not depth-capped because the decoder above it is:
-// encoding/json refuses a document nested past 10,000 levels, and this runs
-// only on what that decoder accepted, so every json.Number is a literal.
+// normalizeValue converts each number an int64 or a finite float64 holds, at any depth. A literal neither
+// holds, and "-0", stay a json.Number, whose text the validator judges at the property's kind.
 func normalizeValue(v any) any {
 	switch val := v.(type) {
 	case json.Number:

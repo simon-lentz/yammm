@@ -42,7 +42,7 @@ func TestDetectContext_Annotation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// The cursor sits at end of the last line; char is that line's byte length.
+			// The cursor sits at the end of the last line.
 			lines := strings.Split(tt.text, "\n")
 			line := len(lines) - 1
 			char := len(lines[line])
@@ -53,9 +53,6 @@ func TestDetectContext_Annotation(t *testing.T) {
 	}
 }
 
-// TestDetectContext_AnnotationNotInString pins that a whitespace-preceded '@'
-// inside a string literal is not treated as an annotation head: completion must
-// not offer annotation names while the cursor is inside a string value.
 func TestDetectContext_AnnotationNotInString(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\temail Pattern[\" @tag"
@@ -103,9 +100,7 @@ func TestAnnotationArgCompletions_Vector(t *testing.T) {
 	}
 }
 
-// The loader refuses @@vector, so the parentheses of one offer no keyword:
-// completion inside a type body reaches the argument context with the type
-// placement.
+// The loader refuses @@vector.
 func TestComplete_TypePlacedVectorOffersNoKeyword(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{
@@ -120,10 +115,8 @@ func TestComplete_TypePlacedVectorOffersNoKeyword(t *testing.T) {
 	}
 }
 
-// annDocWithState returns a snapshot carrying the per-line brace and
-// block-comment state the server recomputes on every change. The
-// comment-aware detectors read it, so a test that exercises a multi-line
-// comment must supply it.
+// annDocWithState returns a snapshot with the per-line brace and block-comment state the server computes on
+// every change.
 func annDocWithState(text string) *docstate.Snapshot {
 	depths, inComment := docstate.ComputeBraceDepths(text)
 	return &docstate.Snapshot{
@@ -133,10 +126,7 @@ func annDocWithState(text string) *docstate.Snapshot {
 	}
 }
 
-// An '@' on a continuation line of a block comment is comment text, not an
-// annotation head: the scan of the current line alone reads clean, so the
-// detector must consult the block-comment state carried into the line. Hover's
-// sibling detector already did.
+// The current line alone reads clean, so the detector must use the block-comment state carried into the line.
 func TestDetectContext_AnnotationNotInMultiLineComment(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\t/* notes\n\t   @ind"
@@ -148,10 +138,8 @@ func TestDetectContext_AnnotationNotInMultiLineComment(t *testing.T) {
 	}
 }
 
-// yammm's WS is on the hidden channel, so an annotation needs no whitespace
-// before it: `state String@index` is valid and loads clean. Anchoring only on a
-// whitespace-preceded '@' left every such annotation without completions, and
-// made two adjacent annotations parse into one garbage name.
+// An annotation needs no whitespace before it: `state String@index` loads clean. Anchoring on whitespace
+// would also read two adjacent annotations as one name.
 func TestDetectContext_AnnotationWithoutLeadingWhitespace(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -202,10 +190,7 @@ func TestDetectContext_AnnotationWithoutLeadingWhitespace(t *testing.T) {
 	}
 }
 
-// TestDetectContext_AnnotationNotInRegex pins that an '@' inside a regex literal
-// is not an annotation head. An email-validation pattern in an invariant is the
-// canonical case: anchoring on its '@' replaced the expression and property
-// completions with the annotation list for the rest of the line.
+// An email pattern in an invariant holds an '@'.
 func TestDetectContext_AnnotationNotInRegex(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\t! \"bad\" email =~ /^[a-z]+@example[.]com$/"
@@ -217,9 +202,7 @@ func TestDetectContext_AnnotationNotInRegex(t *testing.T) {
 	}
 }
 
-// A slash with no partner on the line is the division operator, so an annotation
-// after it still completes — the regex rule must not swallow the rest of a line
-// that merely divides.
+// A slash with no partner on the line is the division operator.
 func TestDetectContext_AnnotationAfterDivisionSlash(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\tratio Float\n\tstate String @ind"
@@ -231,9 +214,7 @@ func TestDetectContext_AnnotationAfterDivisionSlash(t *testing.T) {
 	}
 }
 
-// Each annotation-name item carries the catalogue entry's description, sorts
-// by its name, and inserts parentheses with the cursor inside only when the
-// annotation takes arguments; a placement offers its own names alone.
+// The parentheses appear only for an annotation that takes arguments, with the cursor inside.
 func TestAnnotationNameCompletions_ItemsCarryTheEntry(t *testing.T) {
 	t.Parallel()
 	type item struct{ label, detail, sort, insert string }

@@ -16,7 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// registerSource is a helper to register a schema source for testing.
 func registerSource(t *testing.T, reg *source.Registry, content, name string) location.SourceID {
 	t.Helper()
 	sourceID := sourcetest.ID("test://" + name)
@@ -72,7 +71,6 @@ type Pet extends Animal {
 	require.NotNil(t, model)
 	require.Len(t, model.Types, 2)
 
-	// Check Pet inherits from Animal
 	pet := model.Types[1]
 	assert.Equal(t, "Pet", pet.Name)
 	require.Len(t, pet.Inherits, 1)
@@ -134,12 +132,10 @@ type Car {
 	require.NotNil(t, model)
 	require.Len(t, model.Types, 2)
 
-	// Check Wheel is marked as part
 	wheel := model.Types[0]
 	assert.True(t, wheel.IsPart)
 	assert.Equal(t, "Wheel", wheel.Name)
 
-	// Check Car has composition to Wheel
 	car := model.Types[1]
 	require.Len(t, car.Relations, 1)
 
@@ -173,7 +169,6 @@ abstract type Entity {
 	assert.True(t, entity.IsAbstract)
 	assert.Equal(t, "Entity", entity.Name)
 
-	// Check primary key property
 	require.Len(t, entity.Properties, 1)
 	assert.True(t, entity.Properties[0].IsPrimaryKey)
 
@@ -201,16 +196,14 @@ type Person {
 	require.Len(t, model.DataTypes, 1)
 
 	dt := model.DataTypes[0]
-	assert.Equal(t, "Name", dt.Name) // datatype names preserve declared case
+	assert.Equal(t, "Name", dt.Name)
 
-	// Verify AliasConstraint preserves case for references
 	require.Len(t, model.Types, 1)
 	require.Len(t, model.Types[0].Properties, 1)
 
 	prop := model.Types[0].Properties[0]
-	assert.Equal(t, "name", prop.Name) // property name is lowercase
+	assert.Equal(t, "name", prop.Name)
 
-	// The constraint should be an AliasConstraint with preserved case
 	alias, ok := prop.Constraint.(schema.AliasConstraint)
 	require.True(t, ok, "property constraint should be an AliasConstraint")
 	assert.Equal(t, "Name", alias.DataTypeName(),
@@ -244,7 +237,6 @@ type Person {
 	alias, ok := prop.Constraint.(schema.AliasConstraint)
 	require.True(t, ok, "property constraint should be an AliasConstraint")
 
-	// Qualified reference: "types.Email" (not "types.email")
 	assert.Equal(t, "types.Email", alias.DataTypeName(),
 		"qualified datatype reference must preserve case")
 
@@ -275,7 +267,6 @@ type Car {
 	assert.Equal(t, "parts.yammm", imp.Path)
 	assert.Equal(t, "parts", imp.Alias)
 
-	// Check qualified type reference
 	require.Len(t, model.Types, 1)
 	require.Len(t, model.Types[0].Relations, 1)
 
@@ -311,12 +302,8 @@ import "parts.yammm"
 	assert.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 }
 
-// A reserved alias is refused where it can be seen: the derivation. A written
-// one never reaches this check — the alias position refuses reserved spellings
-// outright, so the import arrives with no alias and the leftover text draws the
-// syntax error instead.
-// importDecl checks only a derived alias, so the grammar must refuse every
-// reserved spelling a source writes after as.
+// The alias position refuses every reserved spelling a source writes after as, and importDecl checks only a
+// derived alias.
 func TestParser_EveryWrittenReservedAliasIsASyntaxError(t *testing.T) {
 	reserved := []string{
 		"schema", "type", "datatype", "required", "primary", "extends", "includes",
@@ -406,7 +393,6 @@ type Person {
 	inv := model.Types[0].Invariants[0]
 	assert.Equal(t, "Age must be positive", inv.Name)
 
-	// Verify expression is compiled
 	require.NotNil(t, inv.Expr, "invariant expression should be compiled")
 	sexpr, ok := inv.Expr.(expr.SExpr)
 	require.True(t, ok, "the expression is %T; want an expr.SExpr", inv.Expr)
@@ -461,7 +447,6 @@ type Person {
 }
 
 func TestParser_SyntaxError_HasByteOffset(t *testing.T) {
-	// Schema with syntax error on line 5
 	schemaSource := `schema "test"
 
 type Person {
@@ -479,7 +464,6 @@ type Person {
 	result := collector.Result()
 	require.Error(t, diagtest.Err(result), "expected syntax error")
 
-	// Find the syntax error issue
 	var syntaxErr diag.Issue
 	found := false
 	for issue := range result.Issues() {
@@ -491,7 +475,6 @@ type Person {
 	}
 	require.True(t, found, "expected E_SYNTAX issue")
 
-	// Verify span has byte offset (not -1)
 	span := syntaxErr.Span()
 	assert.True(t, span.Start.IsValid(),
 		"syntax error span should have byte offset, got Byte=%d", span.Start.Offset)

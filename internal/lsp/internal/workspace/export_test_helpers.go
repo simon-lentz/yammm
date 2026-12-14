@@ -1,8 +1,5 @@
-// This file ships in the compiled package (it has no _test.go suffix) as a
-// deliberate carve-out: the exported *ForTest helpers below are consumed by
-// the external lsp package's tests, which cannot reach workspace internals.
-// Helpers needed only by package workspace tests belong in _test.go files,
-// not here.
+// The lsp package's tests call these helpers, so the file has no _test.go suffix. A helper only this
+// package's tests need belongs in a _test.go file.
 package workspace
 
 import (
@@ -10,12 +7,11 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
 )
 
-// MarkdownDocumentOpenedForTest is a test-only export of markdownDocumentOpened.
 func (w *Workspace) MarkdownDocumentOpenedForTest(uri string, version int, text string) {
 	w.markdownDocumentOpened(uri, version, text)
 }
 
-// MarkdownCurrentTextForTest returns the current text of an open markdown document.
+// MarkdownCurrentTextForTest returns the text of an open markdown document, or false when it is not open.
 func (w *Workspace) MarkdownCurrentTextForTest(uri string) (string, bool) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -26,12 +22,8 @@ func (w *Workspace) MarkdownCurrentTextForTest(uri string) (string, bool) {
 	return md.Text, true
 }
 
-// SetMarkdownBlocksForTest injects blocks and snapshots into an open markdown
-// document's internal state. This exists solely for test code that needs to
-// set up specific block configurations (e.g., nil snapshots) that cannot be
-// produced through the normal analysis pipeline.
-//
-// The URI must already be open via markdownDocumentOpened.
+// SetMarkdownBlocksForTest sets the blocks and snapshots of an open markdown document, such as nil snapshots,
+// which no analysis produces. It does nothing when the document is not open.
 func (w *Workspace) SetMarkdownBlocksForTest(uri string, blocks []markdown.CodeBlock, snapshots []*analysis.Snapshot) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

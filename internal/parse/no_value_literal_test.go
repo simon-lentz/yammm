@@ -10,13 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// TestParse_AnInvariantNamesEachLiteralWithNoValue pins that an invariant
-// whose expression holds a literal with no value stays in the tree, holding a
-// nil literal in its place that NoValue names with the kind of literal the
-// source wrote, so a later check can tell it from a nil the source wrote. Each kind of literal that can have no value is
-// a row: refused text, an escape whose value is not UTF-8, an escape the
-// language does not have, a number out of range and a regex that does not
-// compile.
+// The invariant stays in the tree with a nil literal in the literal's place, which NoValue names, so a later
+// check can tell it from a nil the source wrote. Each kind of literal that can have no value is a row.
 func TestParse_AnInvariantNamesEachLiteralWithNoValue(t *testing.T) {
 	t.Parallel()
 	for name, row := range map[string]struct {
@@ -57,9 +52,8 @@ func TestParse_AnInvariantNamesEachLiteralWithNoValue(t *testing.T) {
 	})
 }
 
-// oneLiteralWithNoValue describes how f departs from one invariant on its
-// first type whose NoValue names one nil literal of its expression and whose
-// extent is f's one expression, or is empty when it does not.
+// oneLiteralWithNoValue describes how f departs from one invariant on its first type, whose NoValue names one
+// nil literal of its expression and whose extent is f's one expression. It is empty when f does not.
 func oneLiteralWithNoValue(f *File) string {
 	invs := f.Types[0].Invariants
 	if len(invs) != 1 {
@@ -82,7 +76,6 @@ func oneLiteralWithNoValue(f *File) string {
 	return ""
 }
 
-// literalsOf lists every literal in e.
 func literalsOf(e expr.Expression) []*expr.Literal {
 	switch ex := e.(type) {
 	case *expr.Literal:
@@ -103,11 +96,7 @@ func literalsOf(e expr.Expression) []*expr.Literal {
 	return nil
 }
 
-// TestParse_AnAnnotationArgumentHoldingRefusedTextKeepsItsSpelling pins that a
-// quoted annotation argument holding text the source rules refuse is a bare
-// literal with its written spelling, as one that will not unquote is, and
-// draws the source rules' diagnostic alone: it never holds a value the source
-// did not write.
+// The argument draws the source rules' diagnostic alone, and it never holds a value the source did not write.
 func TestParse_AnAnnotationArgumentHoldingRefusedTextKeepsItsSpelling(t *testing.T) {
 	t.Parallel()
 	for name, lit := range map[string]string{

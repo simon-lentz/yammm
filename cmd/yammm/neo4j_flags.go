@@ -9,30 +9,26 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// `gen --to cypher` and `neo4j diff` must agree on the mapping they configure:
-// the diff's desired side is exactly the script gen emits, so a flag one has
-// and the other lacks is a plan reporting drift the operator never introduced.
-// Registering and reading them here keeps one definition per flag.
+// `gen --to cypher` and `neo4j diff` must configure one mapping, or the diff reports drift the operator never
+// introduced.
 
-// registerLabelFlags adds the flags that decide how a label is composed. usage
-// prefixes each flag's help, so gen can name the target the flag applies to.
+// registerLabelFlags adds the flags that decide how a label is composed. usage prefixes each flag's help, so
+// gen can name the target the flag applies to.
 func registerLabelFlags(cmd *cobra.Command, usage string) {
 	cmd.Flags().String("separator", "__", usage+"label separator between schema name and type name; an empty value means \"__\"")
 	cmd.Flags().String("prefix", "", usage+"global label prefix, if the target graph was generated with one")
 }
 
-// registerConstraintFlags adds the flags that decide which constraints the
-// generator produces, with usage prefixing each flag's help.
+// registerConstraintFlags adds the flags that decide which constraints the generator produces, with usage
+// prefixing each flag's help.
 func registerConstraintFlags(cmd *cobra.Command, usage string) {
 	cmd.Flags().String("edition", "enterprise", usage+"target Neo4j edition: enterprise or community")
 	cmd.Flags().Bool("node-keys", false, usage+"emit NODE KEY instead of UNIQUE + NOT NULL for primary keys (Enterprise; UNIQUE alone on --edition community)")
 	cmd.Flags().String("type-constraints", "all", usage+"properties that get an IS :: <TYPE> constraint: all, required or none")
 }
 
-// constraintConfig reads the label and constraint flags back into a mapping.
-// It returns a usage error for an unrecognised edition or type-constraints
-// value; the labels are judged over the loaded schema by
-// [cypher.Config.CheckLabels], which every generator calls.
+// constraintConfig reads the label and constraint flags. It refuses an unrecognised edition or
+// type-constraints value and leaves the labels to [cypher.Config.CheckLabels].
 func constraintConfig(cmd *cobra.Command) (cypher.Config, error) {
 	separator, _ := cmd.Flags().GetString("separator")
 	prefix, _ := cmd.Flags().GetString("prefix")

@@ -12,14 +12,11 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// generatedFixturePath is the compiled copy of the temporal fixture's output,
-// the one generated package this module builds, so the CLI reader's round trip
-// in cmd/yammm/internal/jsondata can decode into it.
+// generatedFixturePath is the one generated package this module builds, so the CLI reader's round trip in
+// cmd/yammm/internal/jsondata can decode into it.
 const generatedFixturePath = "../../internal/temporal/temporal_gen.go"
 
-// TestTemporal_GeneratedPackageIsCurrent keeps the compiled fixture equal to
-// what Marshal emits today; a drift here means the reader's round trip is
-// decoding into stale types.
+// A drift means that round trip decodes into stale types.
 func TestTemporal_GeneratedPackageIsCurrent(t *testing.T) {
 	got, err := gogen.Marshal(loadSchema(t, "temporal"))
 	if err != nil {
@@ -35,15 +32,13 @@ func TestTemporal_GeneratedPackageIsCurrent(t *testing.T) {
 	yammmtest.Diff(t, string(want), string(got))
 }
 
-// fatalReporter is the part of testing.TB refuseStaleFixture reports through.
 type fatalReporter interface {
 	Helper()
 	Fatalf(format string, args ...any)
 }
 
-// refuseStaleFixture rewrites the compiled fixture at path when got differs
-// from want, its content, and then fails the run. The running binary is linked
-// against the old copy, so only the next run's round trip compiles the new one.
+// refuseStaleFixture rewrites the compiled fixture at path when got differs from want, then fails the run.
+// The running binary is linked against the old copy, so only the next run compiles the new one.
 func refuseStaleFixture(tb fatalReporter, path string, want, got []byte) {
 	tb.Helper()
 	if bytes.Equal(want, got) {

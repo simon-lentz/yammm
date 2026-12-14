@@ -7,14 +7,6 @@ import (
 
 const returnCountSuffix = "\nRETURN count(*) AS matched_rows"
 
-// -----------------------------------------------------------------------------
-// KeyMutability branch-coverage tests — two tests per node builder, pinned via
-// golden-string equality. A future implementation change that alters the
-// emitted Cypher surface (e.g., accidental switch from SET to SET DISTINCT,
-// dropping the ON MATCH clause, reordering the SET statements) fails the
-// golden comparison explicitly rather than silently breaking write semantics.
-// -----------------------------------------------------------------------------
-
 func TestBuildBatchNodeMergeQuery_MutableKeys_Golden(t *testing.T) {
 	t.Parallel()
 	got := buildBatchNodeMergeQuery("ns__Type", []string{"a", "b"}, mutableKeys)
@@ -40,16 +32,6 @@ func TestBuildBatchNodeMergeQuery_ImmutableKeys_Golden(t *testing.T) {
 		t.Errorf("ImmutableKeys batch shape mismatch\n got: %q\nwant: %q", got, want)
 	}
 }
-
-// -----------------------------------------------------------------------------
-// RETURN count(*) AS matched_rows suffix pins — the per-call / per-chunk-value
-// contract documented on the relationship builders. A future implementation
-// change that accidentally drops the RETURN, renames the column, or promotes
-// it to an aggregation-expression would silently break a link-engine
-// silent-failure safety net; these pins catch it at the builder-test level.
-// Parallel pins on the node builders preserve the "nodes stay RETURN-free"
-// design intent.
-// -----------------------------------------------------------------------------
 
 func TestBuildBatchRelationshipMergeQuery_ReturnSuffix(t *testing.T) {
 	t.Parallel()
@@ -103,8 +85,7 @@ func TestBuildBatchRelationshipMergeQuery_WithProps_Golden(t *testing.T) {
 	}
 }
 
-// A caller's label or relationship type holding a backtick or a backslash is
-// written as one quoted name, so it cannot end the name or spell another.
+// A backtick or a backslash in a caller's name cannot end the quoted name or spell another.
 func TestBuildBatchRelationshipMergeQuery_QuotesACallersNames(t *testing.T) {
 	t.Parallel()
 	got := BuildBatchRelationshipMergeQuery(
@@ -123,8 +104,7 @@ func TestBuildBatchRelationshipMergeQuery_QuotesACallersNames(t *testing.T) {
 	}
 }
 
-// A caller's key name is quoted in its row field too, so a key that is no DSL
-// property name reads as one map key and cannot end the pattern.
+// A key that is no DSL property name reads as one map key and cannot end the pattern.
 func TestBuildBatchRelationshipMergeQuery_QuotesACallersRowFields(t *testing.T) {
 	t.Parallel()
 	got := BuildBatchRelationshipMergeQuery(
@@ -152,13 +132,6 @@ func TestBuildBatchNodeMergeQuery_NoReturn(t *testing.T) {
 		}
 	}
 }
-
-// -----------------------------------------------------------------------------
-// Composite-key coverage — pins that the key loop interleaves separators
-// across two or more key fields, each with its row field (row.`key_<name>`).
-// Single-key variants are covered by the smoke/golden tests above; this is the
-// N≥2 case.
-// -----------------------------------------------------------------------------
 
 func TestBuildBatchNodeMergeQuery_CompositeKeys(t *testing.T) {
 	t.Parallel()

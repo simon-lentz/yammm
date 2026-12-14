@@ -13,9 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A time.Time is judged as the text it renders as, so a time whose text the
-// same check refuses is refused, as that text is: a year outside 0 to 9999,
-// and a UTC offset of 24 hours or more.
 func TestCheck_ATimeWhoseTextIsNotStoredIsRefused(t *testing.T) {
 	t.Parallel()
 	far := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -75,9 +72,7 @@ func TestCheck_ATimeWhoseTextIsNotStoredIsRefused(t *testing.T) {
 	}
 }
 
-// Text is stored only as text time.Time's own encoder writes. Go reads an
-// offset hour of 24 and its encoder writes none, so the check and the stored
-// form refuse such text alike, as they refuse text Go does not read.
+// Go reads an offset hour of 24 and its encoder writes none.
 func TestCheck_TextAtAnOffsetHourOfTwentyFourIsRefused(t *testing.T) {
 	t.Parallel()
 	type carrier string
@@ -107,8 +102,7 @@ func TestCheck_TextAtAnOffsetHourOfTwentyFourIsRefused(t *testing.T) {
 		}
 	}
 
-	// The controls: text in its stored form, and text stored as other text.
-	// The widest offset a Timestamp holds is 23:59.
+	// The controls. The widest offset a Timestamp holds is 23:59.
 	for text, want := range map[string]string{
 		"2024-01-02T03:04:05.5Z":        "2024-01-02T03:04:05.5Z",
 		"2024-01-02T03:04:05.500Z":      "2024-01-02T03:04:05.5Z",
@@ -128,10 +122,7 @@ func TestCheck_TextAtAnOffsetHourOfTwentyFourIsRefused(t *testing.T) {
 	}
 }
 
-// Stored text is stored as itself, so no second read moves a stored value,
-// and it is the text time.Time's own encoder writes for the instant it reads
-// as. The times run past both ends of what RFC 3339 text holds, in the year
-// and in the offset.
+// The times run past both ends of what RFC 3339 text holds, in the year and in the offset.
 func TestCanonical_StoredTextIsStoredAsItself(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Timestamp")
@@ -158,7 +149,7 @@ func TestCanonical_StoredTextIsStoredAsItself(t *testing.T) {
 		if err != nil || again != first {
 			t.Fatalf("%s is stored as %#v, which is stored as %#v (%v)", rendered, first, again, err)
 		}
-		// The stored text keeps the wall clock; it drops an offset's seconds.
+		// The stored text keeps the wall clock and drops an offset's seconds.
 		const wall = "2006-01-02T15:04:05.999999999"
 		back, ok := value.ParseTimestamp(first.(string))
 		if !ok || back.Format(wall) != at.Format(wall) {
@@ -173,9 +164,7 @@ func TestCanonical_StoredTextIsStoredAsItself(t *testing.T) {
 	}
 }
 
-// A time.Time is stored as its rendered text is stored, so a time and the text
-// it renders as reach one spelling. RFC 3339 writes an offset under a minute
-// as +00:00, which is stored as Z.
+// RFC 3339 writes an offset under a minute as +00:00, which is stored as Z.
 func TestCheck_ATimeIsStoredAsItsRenderedTextIs(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Timestamp")
@@ -205,10 +194,8 @@ func TestCheck_ATimeIsStoredAsItsRenderedTextIs(t *testing.T) {
 	}
 }
 
-// Text in its stored form costs one read: the check allocates what
-// time.ParseInLocation alone allocates for it, and the stored form adds the
-// box of the text it returns as given. A time that renders as its stored text
-// adds the rendering. The stored text is built on the stack.
+// The measure is time.ParseInLocation alone. The stored form adds the box of the text it returns, and a
+// time.Time adds its rendering.
 func TestCheck_TextInItsStoredFormAllocatesWhatOneReadDoes(t *testing.T) {
 	raceskip.Skip(t)
 	c := schematest.Constraint(t, "Timestamp")

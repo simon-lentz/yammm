@@ -12,7 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// builderFor returns a builder for typeName in s, failing the test on error.
 func builderFor(t *testing.T, s schemaSource, typeName string) *instance.SchemaBuilder {
 	t.Helper()
 	b, err := instance.BuilderFor(s(t), typeName)
@@ -22,8 +21,7 @@ func builderFor(t *testing.T, s schemaSource, typeName string) *instance.SchemaB
 	return b
 }
 
-// buildErr runs Build and returns its error's text, failing the test when Build
-// succeeds.
+// buildErr returns the text of Build's error, and fails the test when Build succeeds.
 func buildErr(t *testing.T, b *instance.SchemaBuilder) string {
 	t.Helper()
 	_, err := b.Build()
@@ -75,7 +73,6 @@ func TestSchemaBuilder_EdgeWith_WritesTheEdgesProperties(t *testing.T) {
 	}
 }
 
-// The issue an EdgeWith call draws leads with that call's file and line.
 func TestSchemaBuilder_EdgeWith_LocatesItsCall(t *testing.T) {
 	b := builderFor(t, edgePropsSchema, "Employee")
 

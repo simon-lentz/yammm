@@ -17,8 +17,7 @@ import (
 // hostTarget is this host as scripts/lint.sh and scripts/vet.sh name it.
 func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
-// lintTargets is the order scripts/lint.sh lints in: this host, then
-// windows/amd64 unless this host is windows/amd64.
+// lintTargets is the order scripts/lint.sh lints in.
 func lintTargets() []string {
 	if hostTarget() == "windows/amd64" {
 		return []string{hostTarget()}
@@ -34,9 +33,8 @@ var (
 	errLinterModules  error
 )
 
-// needLinterModules puts every module a build of the pinned linter reads into
-// the module cache, once per test binary, with the caller's network settings: a
-// fixture's go commands run with GOPROXY=off.
+// needLinterModules puts every module a build of the pinned linter reads into the module cache, with the
+// caller's network settings. A fixture's go commands run with GOPROXY=off.
 func needLinterModules(t *testing.T) {
 	t.Helper()
 	linterModulesOnce.Do(func() {
@@ -53,11 +51,9 @@ func needLinterModules(t *testing.T) {
 	}
 }
 
-// buildLinter returns the pinned linter's path: the build YAMMM_GOLANGCI_LINT
-// names, as CI's host test jobs hand one built before the tests, or else one it
-// builds into dir from the repository's module with GOEXPERIMENT empty, as
-// scripts/linter.sh builds it. Unlike that script, it does not refuse a go env
-// file that sets GOEXPERIMENT, which then reaches the build.
+// buildLinter returns the pinned linter's path: the build YAMMM_GOLANGCI_LINT names, as CI's host test jobs
+// hand one, or one it builds into dir. Unlike scripts/linter.sh, it does not refuse a go env file that sets
+// GOEXPERIMENT.
 func buildLinter(t *testing.T, dir string) string {
 	t.Helper()
 	needLinterModules(t)
@@ -77,8 +73,8 @@ func buildLinter(t *testing.T, dir string) string {
 	return path
 }
 
-// Not parallel: it sets YAMMM_GOLANGCI_LINT for the whole process. The path
-// names no file, so only a build that was taken, not made, returns it.
+// Not parallel: it sets YAMMM_GOLANGCI_LINT for the whole process. The path names no file, so only a build
+// that was taken, not made, returns it.
 func TestBuildLinter_TakesTheBuildItIsHanded(t *testing.T) {
 	handed := filepath.Join(t.TempDir(), "handed-golangci-lint")
 	t.Setenv("YAMMM_GOLANGCI_LINT", handed)
@@ -92,10 +88,8 @@ func TestBuildLinter_TakesTheBuildItIsHanded(t *testing.T) {
 	}
 }
 
-// newLintFixture returns a module with the repository's requirements, lint
-// configuration and lint scripts, one package, and linter handed to the scripts.
-// A golangci-lint first on its PATH fails every run, so a script that took it
-// would lint nothing.
+// newLintFixture returns a module with the repository's requirements, lint configuration and lint scripts,
+// one package, and linter handed to the scripts. A golangci-lint first on its PATH fails every run.
 func newLintFixture(t *testing.T, linter string) *fixture {
 	t.Helper()
 	needLinterModules(t)
@@ -119,17 +113,13 @@ func newLintFixture(t *testing.T, linter string) *fixture {
 	return f
 }
 
-// TestLinterScripts_WithThePinnedLinter takes buildLinter's linter, the build
-// CI's host test job hands it or else the one build of this test process, and
-// hands it to each of its fixtures, as CI's check job hands its build to
-// scripts/lintconfig.sh.
+// One build of the linter serves every fixture here.
 func TestLinterScripts_WithThePinnedLinter(t *testing.T) {
 	t.Parallel()
 	linter := buildLinter(t, t.TempDir())
 
-	// A Windows file, or one only windows/amd64 compiles, whose one call drops
-	// an error, fails each target that compiles it, windows/amd64 among them,
-	// and passes every other; under --host only this host is linted.
+	// A finding in a Windows file, or in one only windows/amd64 compiles, fails each target that compiles it
+	// and passes every other.
 	for _, row := range []struct {
 		name, file, src string
 		arch            string // the one GOARCH the file compiles for, or "" for any
@@ -153,7 +143,6 @@ func TestLinterScripts_WithThePinnedLinter(t *testing.T) {
 			f := newLintFixture(t, linter)
 			f.write(row.file, row.src)
 			f.index()
-			// want is the run's expected result over targets.
 			want := func(t *testing.T, r result, targets []string) {
 				t.Helper()
 				var failed []string
@@ -175,14 +164,11 @@ func TestLinterScripts_WithThePinnedLinter(t *testing.T) {
 
 			want(t, f.run("lint.sh"), lintTargets())
 			want(t, f.run("lint.sh", "--host"), []string{hostTarget()})
-			// The arguments after --host still reach the linter, which prints
-			// its usage and lints nothing.
+			// The linter prints its usage and lints nothing.
 			f.run("lint.sh", "--host", "--help").wantStdout(t, "golangci-lint run [flags]")
 		})
 	}
 
-	// The linter reads no untracked package, as scripts/vet.sh and
-	// scripts/test.sh read none.
 	t.Run("lint.sh/an untracked package", func(t *testing.T) {
 		t.Parallel()
 		f := newLintFixture(t, linter)
@@ -209,8 +195,8 @@ func TestLinterScripts_WithThePinnedLinter(t *testing.T) {
 	} {
 		t.Run("lintconfig.sh/"+row.name, func(t *testing.T) {
 			t.Parallel()
-			// The script reads the schema the pinned linter's module ships, so the
-			// fixture carries the repository's module requirements.
+			// The script reads the schema the pinned linter's module ships, so the fixture carries the
+			// repository's module requirements.
 			f := newLintFixture(t, linter)
 			f.write(".golangci.yml", row.config)
 			f.index()
@@ -230,8 +216,8 @@ func TestLinterScripts_WithThePinnedLinter(t *testing.T) {
 	}
 }
 
-// fakeLinter writes a golangci-lint that appends, for each run, its target,
-// CGO_ENABLED and arguments to record, and passes, and returns its path.
+// fakeLinter writes a golangci-lint that passes and appends its target, CGO_ENABLED and arguments to record,
+// and returns its path.
 func fakeLinter(t *testing.T, record string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -240,11 +226,8 @@ func fakeLinter(t *testing.T, record string) string {
 	return filepath.Join(dir, "golangci-lint")
 }
 
-// shellQuote quotes s as one bash word.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// lint.sh runs the build it is handed, for each target with its tracked
-// packages as directories, and windows/amd64 with cgo off.
 func TestLintScript_RunsTheLinterItIsHanded(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -255,8 +238,7 @@ func TestLintScript_RunsTheLinterItIsHanded(t *testing.T) {
 	// This host is the go command's whatever GOOS and GOARCH the caller exports.
 	f.env = append(f.env, "CGO_ENABLED=1", "GOOS=windows", "GOARCH=386")
 	f.write("doc.go", "package yammm\n")
-	// A package whose every file needs cgo is linted on this host alone, and one
-	// whose every file is for Windows on windows/amd64 alone.
+	// windows/amd64 is linted with cgo off.
 	f.write("cg/c.go", "//go:build cgo\n\npackage cg\n")
 	f.write("winonly/w_windows.go", "package winonly\n")
 	f.index()
@@ -277,8 +259,7 @@ func TestLintScript_RunsTheLinterItIsHanded(t *testing.T) {
 	}
 }
 
-// A linter the scripts cannot execute stops them before any target, and lint.sh
-// prints no summary, which would report a lint that did not run.
+// A summary would report a lint that did not run.
 func TestLintScript_StopsWithoutALinterToRun(t *testing.T) {
 	t.Parallel()
 	newBareFixture := func(t *testing.T) *fixture {
@@ -347,8 +328,7 @@ func TestLintScript_StopsWithoutALinterToRun(t *testing.T) {
 	}
 }
 
-// An experiment the go env file sets would reach the build through the empty
-// GOEXPERIMENT the scripts set, so a run with one is refused before it builds.
+// The scripts set an empty GOEXPERIMENT, which does not override the go env file.
 func TestLinterScript_RefusesAnExperimentTheGoEnvFileSets(t *testing.T) {
 	t.Parallel()
 	for _, script := range []string{"lint.sh", "lintconfig.sh"} {
@@ -367,9 +347,8 @@ func TestLinterScript_RefusesAnExperimentTheGoEnvFileSets(t *testing.T) {
 	}
 }
 
-// buildShimGo is a go that answers a build of the pinned linter by copying the
-// linter GO_SHIM_LINTER names to the -o path, and records the GOEXPERIMENT the
-// build ran under and that path, leaving every other command to the real
+// buildShimGo is a go that answers a build of the pinned linter by copying the linter GO_SHIM_LINTER names to
+// the -o path, and records the GOEXPERIMENT of the build. It leaves every other command to the real
 // toolchain.
 const buildShimGo = `#!/usr/bin/env bash
 if [ "$1" = build ] && [ "$2" = -o ] && [ "$4" = ` + linterPackage + ` ]; then
@@ -380,8 +359,6 @@ fi
 exec "$GO_SHIM_REAL" "$@"
 `
 
-// Handed no linter, the scripts build one for this run, under no experiment
-// whatever the caller exports, run it, and remove it as they exit.
 func TestLinterScript_BuildsALinterOfItsOwn(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

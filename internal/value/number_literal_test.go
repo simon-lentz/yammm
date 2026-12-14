@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// IsNumberLiteral accepts exactly what encoding/json decodes as a number with
-// nothing around it, over every string of up to six bytes the generator draws
-// from the bytes a number literal and its near misses hold.
+// The oracle is encoding/json, over strings of up to six bytes drawn from the bytes a literal and its near
+// misses hold.
 func TestIsNumberLiteral_AcceptsWhatTheDecoderReadsAsANumber(t *testing.T) {
 	t.Parallel()
 	const alphabet = "-+0123456789.eE x"

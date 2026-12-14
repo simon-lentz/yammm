@@ -13,9 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Every refusal of a value carries ErrUnrepresentable, whichever property's
-// fault the call meets first, so a caller tells a refusal of the data from its
-// own error by the class alone.
 func TestErrUnrepresentable_MarksEveryRefusalOfAValue(t *testing.T) {
 	t.Parallel()
 	for name, h := range map[string]holderValues{
@@ -64,8 +61,6 @@ func TestErrUnrepresentable_MarksEveryRefusalOfAValue(t *testing.T) {
 	}
 }
 
-// A caller's own error is not a refusal of the data: a constraint
-// CheckConstraint refuses and a zero snapshot carry no class.
 func TestErrUnrepresentable_MarksNoCallersError(t *testing.T) {
 	t.Parallel()
 	for name, err := range map[string]error{
@@ -79,5 +74,4 @@ func TestErrUnrepresentable_MarksNoCallersError(t *testing.T) {
 	}
 }
 
-// second returns the error of a call's two results.
 func second[T any](_ T, err error) error { return err }

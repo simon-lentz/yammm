@@ -12,8 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// ReadHeader reads at most MaxHeaderSize bytes: a document whose types table
-// ends at that byte is read, and one a byte longer is refused.
+// The document whose types table ends at the limit is read, and one a byte longer is refused.
 func TestReadHeader_ReadsUpToMaxHeaderSizeAndNoFurther(t *testing.T) {
 	t.Parallel()
 	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
@@ -40,8 +39,7 @@ func TestReadHeader_ReadsUpToMaxHeaderSizeAndNoFurther(t *testing.T) {
 	}
 }
 
-// snapread.HeaderOf reads with no cap, so a document that ends early is
-// refused for ending, never for a cap.
+// snapread.HeaderOf reads with no cap.
 func TestHeaderOf_RefusesATruncatedDocumentForEndingEarly(t *testing.T) {
 	t.Parallel()
 	data := makeSnapshotBytes(t.Context(), t)
@@ -51,9 +49,6 @@ func TestHeaderOf_RefusesATruncatedDocumentForEndingEarly(t *testing.T) {
 	}
 }
 
-// snapread's two reads return a nil header, and UnmarshalWithHeader the zero
-// Snapshot, beside an error, so a caller that reads the value on error reads
-// nothing.
 func TestSnapread_ReturnsNoValueBesideAnError(t *testing.T) {
 	t.Parallel()
 	s := testSchema(t)

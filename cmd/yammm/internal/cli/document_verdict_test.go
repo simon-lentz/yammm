@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// person is one generated Person as a plain model: what the document states,
-// read without the validator.
+// person is one generated Person, read without the validator.
 type person struct {
 	id      any // a string, or an int no String key reads
 	named   bool
@@ -55,9 +54,8 @@ func randomPeople(r *rand.Rand, n int) []person {
 	return people
 }
 
-// expectedVerdict is the model: a key is held when any earlier instance of the
-// merged file or the document states it, and a target is missing when nothing
-// the merged file or the document states holds its key.
+// expectedVerdict is the model: an earlier instance of the merged file or the document holds a key it states,
+// and a target is missing when neither holds its key.
 type expectedVerdict struct {
 	duplicates int
 	missing    []string // source keys of a target_missing E_UNRESOLVED_REQUIRED
@@ -113,7 +111,6 @@ func raws(people []person) map[string]jsondata.Batch {
 	return batches(out)
 }
 
-// batches gives each type's elements a batch of their own.
 func batches(byType map[string][]jsondata.Element) map[string]jsondata.Batch {
 	out := make(map[string]jsondata.Batch, len(byType))
 	for name, elements := range byType {
@@ -153,10 +150,7 @@ func observed(result diag.Result) expectedVerdict {
 	return got
 }
 
-// TestBuildGraph_AgreesWithAModelOfTheDocument is the second implementation of
-// the verdict: over generated documents, alone and merged into a graph built
-// from other data, the duplicates and missing targets reported equal what a
-// plain reading of the data says the document and the merged file hold.
+// The documents are generated, and judged alone and merged into a graph built from other data.
 func TestBuildGraph_AgreesWithAModelOfTheDocument(t *testing.T) {
 	t.Parallel()
 
@@ -230,9 +224,7 @@ func codeCount(result diag.Result, code diag.Code) int {
 	return n
 }
 
-// TestBuildGraph_TypesAMissingTargetByItsRelation pins that a refused root
-// explains a missing target only when it is of the relation's target type: a
-// refused Team holding the key explains it, a refused Person holding it does not.
+// A refused Team that holds the key explains the missing target. A refused Person that holds it does not.
 func TestBuildGraph_TypesAMissingTargetByItsRelation(t *testing.T) {
 	t.Parallel()
 
@@ -257,10 +249,7 @@ func TestBuildGraph_TypesAMissingTargetByItsRelation(t *testing.T) {
 	}
 }
 
-// TestBuildGraph_ReportsADuplicateAsTheGraphDoes pins that the duplicate the
-// verdict reports is the issue graph.Graph.Add raises: over a refused Team and
-// two valid ones of one key, the verdict's issue and the graph's differ in
-// nothing but their span.
+// The verdict's duplicate and the one [graph.Graph.Add] raises differ only in their span.
 func TestBuildGraph_ReportsADuplicateAsTheGraphDoes(t *testing.T) {
 	t.Parallel()
 
@@ -304,8 +293,6 @@ func TestBuildGraph_ReportsADuplicateAsTheGraphDoes(t *testing.T) {
 	}
 }
 
-// TestBuildGraph_JudgesNothingOnACancelledContext pins that a cancelled build
-// adds no verdict: a graph that never ran its checks has no duplicate to answer.
 func TestBuildGraph_JudgesNothingOnACancelledContext(t *testing.T) {
 	t.Parallel()
 

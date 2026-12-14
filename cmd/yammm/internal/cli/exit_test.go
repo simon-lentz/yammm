@@ -67,8 +67,6 @@ func TestExitError_CarriesItsError(t *testing.T) {
 	}
 }
 
-// A classifier names the code of an error that carries none, and only of such
-// an error: no failure carries another as its cause.
 func TestUsageAndRuntime_ClassifyOnlyAnUnclassifiedError(t *testing.T) {
 	t.Parallel()
 
@@ -127,9 +125,7 @@ func TestConstructors_CarryCodeAndMessage(t *testing.T) {
 	}
 }
 
-// ExitForError's arms are what decide the code a failure reaches the shell as.
-// Every one is exercised, the unclassified fallback included: a mutation of
-// that constant is invisible without a case that reaches it.
+// A mutation of the unclassified fallback is invisible without a case that reaches it.
 func TestExitForError(t *testing.T) {
 	t.Parallel()
 
@@ -154,8 +150,6 @@ func TestExitForError(t *testing.T) {
 		{"the permission sentinel is a runtime failure", fs.ErrPermission, ExitRuntime},
 		{"an operand CheckOperand refuses is a usage failure", CheckOperand("data file", ""), ExitUsage},
 		{"a non-UTF-8 source CheckSourceOperand refuses is a usage failure", CheckSourceOperand("data file", "x\xff"), ExitUsage},
-		// A location sentinel that no CheckOperand marked came from a
-		// resolution the filesystem answered.
 		{"a resolution into bytes that are not UTF-8 is a runtime failure", fmt.Errorf("resolve: %w", location.ErrInvalidUTF8Path), ExitRuntime},
 		{"a failure the command did not classify is a runtime failure", errors.New("invalid output format"), ExitRuntime},
 	}
@@ -169,9 +163,6 @@ func TestExitForError(t *testing.T) {
 	}
 }
 
-// TestCheckOperand_CarriesLocationsSentinel pins that each refusal wraps the
-// location sentinel it names, so a caller matches it by errors.Is, and that a
-// path which only names a file to read may be any bytes.
 func TestCheckOperand_CarriesLocationsSentinel(t *testing.T) {
 	t.Parallel()
 	if err := CheckOperand("snapshot file", ""); !errors.Is(err, location.ErrEmptyPath) {
@@ -186,15 +177,13 @@ func TestCheckOperand_CarriesLocationsSentinel(t *testing.T) {
 	if err := CheckSourceOperand("data file", "x\xff.json"); !errors.Is(err, location.ErrInvalidUTF8Path) {
 		t.Errorf("CheckSourceOperand of a name that is not UTF-8 = %v, want ErrInvalidUTF8Path", err)
 	}
-	// The resolver judges UTF-8 after the ".." text rule, so a name a ".." takes
-	// away is never judged, and the operand check agrees with it.
+	// The resolver judges UTF-8 after the ".." text rule, so the operand check must too.
 	if err := CheckSourceOperand("data file", "x\xff/../a.json"); err != nil {
 		t.Errorf("CheckSourceOperand refused a name a \"..\" takes away: %v", err)
 	}
 }
 
-// An unreadable file reaches some commands as a diagnostic rather than an error
-// return, so the two rules have to agree or one missing path draws two codes.
+// An unreadable file reaches some commands as a diagnostic and some as an error, so the two rules must agree.
 func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
 	t.Parallel()
 
@@ -228,8 +217,7 @@ func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
 		}
 	})
 
-	// A full collector drops later issues, and a runtime code it dropped still
-	// decides: the process failed outside its input whatever the collector kept.
+	// A full collector drops later issues, and a runtime code it dropped still decides.
 	t.Run("a runtime code the collector dropped still decides", func(t *testing.T) {
 		t.Parallel()
 		c := diag.NewCollector(1)
@@ -364,9 +352,6 @@ func TestReportError(t *testing.T) {
 	}
 }
 
-// TestFailureResult pins the one conversion from a failure to a diagnostic: one
-// E_COMMAND_FAILED issue per message, each carrying the process exit code, and
-// nothing for nil or a bare exit signal.
 func TestFailureResult(t *testing.T) {
 	t.Parallel()
 
@@ -427,8 +412,7 @@ func TestFailureResult(t *testing.T) {
 	}
 }
 
-// A command that takes a list must not let one entry's failure hide another's.
-// The codes do not rank numerically, so the ranking is the thing under test.
+// The codes do not rank by number, so the ranking is under test.
 func TestJoinExitErrors(t *testing.T) {
 	t.Parallel()
 
@@ -490,8 +474,8 @@ func TestJoinExitErrors(t *testing.T) {
 	})
 }
 
-// markedRefusal returns the neo4j package's refusal of a float at an Integer,
-// which wraps the coercion error and the package's class.
+// markedRefusal returns the neo4j package's refusal of a float at an Integer, which wraps the coercion error
+// and the package's class.
 func markedRefusal(tb testing.TB) error {
 	tb.Helper()
 	_, err := neo4j.CoerceParams(map[string]any{"v": 2.5}, neo4j.ParamTypes{"v": schematest.Constraint(tb, "Integer")})

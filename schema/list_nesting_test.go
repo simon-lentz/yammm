@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// listChain declares datatypes L1 to Ln, each a List of the one before it, so
-// Ln nests n Lists and no declaration writes more than one.
+// listChain declares datatypes L1 to Ln, each a List of the one before it.
 func listChain(n int) string {
 	var b strings.Builder
 	b.WriteString("schema \"s\"\n\ntype L1 = List<String>\n")
@@ -40,8 +39,6 @@ func nestingIssues(t *testing.T, src string) []diag.Issue {
 	return out
 }
 
-// The bound on a List's nesting counts the Lists of each datatype the List
-// names, so a chain of datatypes reaches it as one written type does.
 func TestLoad_ListNestingCountsThroughDatatypes(t *testing.T) {
 	t.Parallel()
 	limit := parse.MaxNesting
@@ -100,9 +97,7 @@ func TestLoad_ListNestingCountsThroughDatatypes(t *testing.T) {
 	})
 }
 
-// A chain of datatypes resolves with no call nested per datatype: one declared
-// from its longest datatype down loads under a stack that a nested call per
-// datatype passes.
+// The chain loads under a stack that a nested call per datatype would pass.
 func TestLoad_ADatatypeChainDeclaredLongestFirstTakesNoStackPerDatatype(t *testing.T) {
 	// The detector's instrumentation grows each frame the stack bound measures.
 	raceskip.Skip(t)

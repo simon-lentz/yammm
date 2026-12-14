@@ -13,28 +13,23 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Bounds on a Vector's dimension count. Below the first is meaningless and
-// above the second is refused rather than allowed to exhaust memory downstream.
+// Bounds on a Vector's dimension count. The upper one keeps a declared dimension from exhausting memory
+// downstream.
 const (
 	MinVectorDimensions = 1
 	MaxVectorDimensions = 65536
 )
 
-// MaxIndexedVectorDimensions is the most dimensions a Neo4j vector index takes.
-// A Vector may hold more, up to MaxVectorDimensions, but no @vector names one:
-// the load refuses it, and schema/cypher's index target rule mirrors the load.
+// MaxIndexedVectorDimensions is the most dimensions a Neo4j vector index takes. A Vector may hold more, up to
+// [MaxVectorDimensions], but a load refuses an @vector that names one.
 const MaxIndexedVectorDimensions = 4096
 
-// unbounded is the spelling that leaves one side of a bound pair open.
 const unbounded = "_"
 
-// relationNameRE is the UPPER_SNAKE production for a relation name. Its
-// lower-case spelling is the relation's field name, so every layer that
-// compares the two case-insensitively is right by construction.
+// relationNameRE is UPPER_SNAKE, so a relation name's lower-case spelling, its field name, names one
+// relation.
 var relationNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// checkRelationName reports a relation name that is not UPPER_SNAKE at the
-// name's own span; the declaration still projects, so recovery is unaffected.
 func (b *builder) checkRelationName(name string, span location.Span) {
 	if relationNameRE.MatchString(name) {
 		return
@@ -43,10 +38,8 @@ func (b *builder) checkRelationName(name string, span location.Span) {
 		"relation name %q is not UPPER_SNAKE: an uppercase letter, then uppercase letters, digits or underscores", name)
 }
 
-// constraint maps a parsed datatype reference and runs the checks that read
-// only the constraint's own written arguments. span is the enclosing
-// reference's extent, so a datatype declaration and a property that uses it
-// report the same region.
+// constraint maps a parsed datatype reference and runs the checks that read only the constraint's own written
+// arguments.
 func (b *builder) constraint(c *constraintNode) *Constraint {
 	span := b.spanOf(c.Pos, c.EndPos)
 	switch {
@@ -117,9 +110,8 @@ func (b *builder) intConstraint(c *intC, span location.Span) *Constraint {
 	return out
 }
 
-// intBound parses one signed integer bound. It reports whether it refused the
-// bound separately from whether a value exists, because a refused bound marks
-// its constraint and an unbounded one does not.
+// intBound parses one signed integer bound and reports whether it refused the bound. An unbounded side has no
+// value and is not refused.
 func (b *builder) intBound(t *boundTok) (*int64, bool) {
 	if t.Text == unbounded {
 		b.warnPointlessMinus(t.Neg, t.Pos.Offset)
@@ -175,10 +167,8 @@ func (b *builder) floatBound(t *fltBoundTok) (*float64, bool) {
 	return &v, false
 }
 
-// warnPointlessMinus reports a minus sign written before the unbounded marker,
-// anchored on the sign alone since that is the character to delete. It takes
-// the sign and its position rather than a bound node, because Integer and Float
-// bounds are different types.
+// warnPointlessMinus reports a minus sign written before the unbounded marker, at the sign, which is the
+// character to delete.
 func (b *builder) warnPointlessMinus(neg bool, at int) {
 	if !neg {
 		return
@@ -213,9 +203,8 @@ func (b *builder) listConstraint(c *lstC, span location.Span) *Constraint {
 	return out
 }
 
-// lengthBounds parses an unsigned length pair and reports which bounds it
-// refused. kind names the constraint in the diagnostics, which say "string length
-// bound" or "list length bound".
+// lengthBounds parses an unsigned length pair and reports which bounds it refused. kind names the constraint
+// in the diagnostics.
 func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64, minRefused, maxRefused bool) {
 	minV, badMin := b.lengthBound(&bd.MinTok, kind, "minimum")
 	maxV, badMax := b.lengthBound(&bd.MaxTok, kind, "maximum")
@@ -226,9 +215,8 @@ func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string)
 	return minV, maxV, badMin, badMax
 }
 
-// lengthBound parses one length bound. The negative case cannot be written —
-// the lexer gives no minus sign to an unsigned bound position — but it is
-// checked anyway so a future grammar change cannot make it silent.
+// lengthBound parses one length bound. The grammar admits no negative one, and the check keeps a grammar
+// change from making it silent.
 func (b *builder) lengthBound(t *lenTok, kind, side string) (*int64, bool) {
 	if t.Text == unbounded {
 		return nil, false
@@ -248,11 +236,8 @@ func (b *builder) lengthBound(t *lenTok, kind, side string) (*int64, bool) {
 	return &v, false
 }
 
-// enumConstraint collects the enum's values, dropping any that has no value,
-// is empty, or repeats an earlier value. The two-value minimum counts the
-// values the source wrote: a value dropped for its own fault has a diagnostic
-// that says what is wrong with it, and one break is one diagnostic, so
-// "one good and one duplicate" is reported as the duplicate alone.
+// enumConstraint collects the enum's values, dropping any that has no value, is empty, or repeats an earlier
+// one. The two-value minimum counts the values written, since a dropped one has its own diagnostic.
 func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 	out := &Constraint{Kind: ConstraintEnum, Span: span}
 	seen := make(map[string]bool, len(c.Values))
@@ -286,8 +271,8 @@ func (b *builder) patternConstraint(c *patC, span location.Span) *Constraint {
 	return &Constraint{Kind: ConstraintPattern, Span: span, PatternLit: lit}
 }
 
-// patternLiteral judges a Pattern's literal. It is Kept only when it unquotes,
-// holds no text the source rules refuse, and compiles.
+// patternLiteral judges a Pattern's literal. It is Kept only when it unquotes, holds no text the source rules
+// refuse, and compiles.
 func (b *builder) patternLiteral(p *strTok) *Literal {
 	lit := &Literal{Raw: p.Raw, Span: b.spanOf(p.Pos, p.EndPos)}
 	written, err := unquote(p.Raw)
@@ -297,15 +282,13 @@ func (b *builder) patternLiteral(p *strTok) *Literal {
 		return lit
 	}
 	if !utf8.ValidString(p.Raw) {
-		// The byte is reported where it stands, and the pattern has no text to
-		// compile.
+		// The byte is reported where it stands, and the pattern has no text to compile.
 		return lit
 	}
 	if !refused {
 		lit.Text = written
 	}
-	// A NUL and a byte order mark are characters regexp reads, so a pattern the
-	// source rules refuse for one is still judged, as written.
+	// regexp reads a NUL and a byte order mark as characters, so a pattern refused for one is still judged.
 	re, err := regexp.Compile(written)
 	switch {
 	case err != nil:
@@ -341,10 +324,6 @@ func (b *builder) vectorConstraint(c *vecC, span location.Span) *Constraint {
 	return out
 }
 
-// ---- written-argument capture ----
-
-// fltBoundsOf mirrors boundsOf for Float's own bound pair, which carries a
-// different token type because the two admit different spellings.
 func (b *builder) fltBoundsOf(bd *fltBoundsC) *Bounds {
 	return &Bounds{
 		Min:  Bound{Text: bd.MinTok.Text, Neg: bd.MinTok.Neg, Span: b.spanOf(bd.MinTok.Pos, bd.MinTok.EndPos)},
@@ -369,10 +348,7 @@ func (b *builder) lenBoundsOf(bd *lenBoundsC) *Bounds {
 	}
 }
 
-// ---- string literals ----
-
-// unquoteAt unquotes a literal and returns its value, or no value and the
-// error [reportUnquote] was given.
+// unquoteAt unquotes a literal and returns its value, or no value and the error [reportUnquote] was given.
 func (b *builder) unquoteAt(t *strTok, what string) (string, error) {
 	text, err := unquote(t.Raw)
 	if err != nil {
@@ -382,10 +358,8 @@ func (b *builder) unquoteAt(t *strTok, what string) (string, error) {
 	return text, nil
 }
 
-// reportUnquote reports why the literal at span has no value. An escape the
-// language does not have is text the grammar does not match. Text the source
-// rules refuse is reported at its own bytes by checkSourceText, and one break
-// is one diagnostic, so it draws nothing here.
+// reportUnquote reports why the literal at span has no value. Text the source rules refuse draws nothing
+// here: checkSourceText reports it at its own bytes.
 func (b *builder) reportUnquote(span location.Span, what string, err error) {
 	switch {
 	case errors.Is(err, errRefusedText):
@@ -396,9 +370,7 @@ func (b *builder) reportUnquote(span location.Span, what string, err error) {
 	}
 }
 
-// unquotePrefix begins every unquote error, as the strconv-backed unquoter's
-// did, so consumers matching diagnostic text see no change. The one reporting
-// site that supplies its own prefix strips it.
+// unquotePrefix begins every unquote error. Consumers match the diagnostic text.
 const unquotePrefix = "unquote string: "
 
 var (
@@ -407,18 +379,9 @@ var (
 	errRefusedText   = errors.New(unquotePrefix + "the literal holds text the source rules refuse")
 )
 
-// unquote strips a literal's surrounding quotes and resolves exactly the
-// lexer's STRING escape vocabulary: \b \t \n \f \r \0 \xHH \uHHHH \" \' \\.
-// The quote character not delimiting the literal appears literally unescaped.
-// A value is valid UTF-8: a \xHH escape writes one byte, and a byte an escape
-// wrote that is no part of a character is errUnquoteUTF8, judged over the
-// bytes the literal writes as they stand.
-//
-// A literal holding text the source rules refuse has no value: unless an
-// escape fault comes first, unquote returns errRefusedText with the bytes the
-// literal writes, raw bytes as written. No stand-in takes their place, so no reader judges a value the
-// source did not write; the bytes serve a judgement of form alone, which a
-// pattern holding a NUL or a byte order mark is given.
+// unquote strips a literal's quotes and resolves the lexer's STRING escapes, where \xHH writes one byte and
+// the bytes written must be UTF-8. A literal holding text the source rules refuse is errRefusedText, with the
+// bytes as written, unless an escape fault comes first.
 func unquote(s string) (string, error) {
 	if !isQuoted(s) {
 		return s, nil
@@ -426,8 +389,8 @@ func unquote(s string) (string, error) {
 	body := s[1 : len(s)-1]
 	var out strings.Builder
 	out.Grow(len(body))
-	// escaped holds the offset in out of each byte a \xHH escape wrote: the
-	// only bytes an escape writes that can break a character.
+	// escaped holds the offset in out of each byte a \xHH escape wrote: only such a byte can break a
+	// character.
 	var escaped []int
 	for i := 0; i < len(body); {
 		c := body[i]
@@ -499,8 +462,8 @@ func unquote(s string) (string, error) {
 	return written, nil
 }
 
-// escapeBreaksUTF8 reports whether one of the bytes at the offsets escaped is
-// no part of a valid character of written.
+// escapeBreaksUTF8 reports whether one of the bytes at the offsets escaped is no part of a valid character of
+// written.
 func escapeBreaksUTF8(written string, escaped []int) bool {
 	next := 0
 	for i := 0; i < len(written) && next < len(escaped); {
@@ -516,12 +479,9 @@ func escapeBreaksUTF8(written string, escaped []int) bool {
 	return false
 }
 
-// Quote returns s as a double-quoted STRING literal that unquote reads back as
-// s, holding only characters unicode.IsPrint accepts, as strconv.Quote writes
-// one. It escapes the quote and the backslash, writes a character with a named
-// escape by it, and writes any other character that does not print as \uXXXX,
-// or above U+FFFF as the \xXX bytes of its UTF-8. s must be valid UTF-8, as
-// every value unquote returns is.
+// Quote returns s as a double-quoted STRING literal that the parser reads back as s. It holds only characters
+// unicode.IsPrint accepts: any other is written as its named escape, as \uXXXX, or above U+FFFF as the \xXX
+// bytes of its UTF-8. s must be valid UTF-8.
 func Quote(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# All checks are warnings — no tool blocks the session.
-# The plugin provides substantial value (full knowledge surface, read-only
-# review, schema authoring guidance) without any of these tools installed.
+# Every check warns and none blocks: the plugin is useful without these tools.
 missing=""
 warn=""
 
@@ -28,15 +26,11 @@ if [ -n "$missing" ] || [ -n "$warn" ]; then
   echo "Run /yammm:setup for installation instructions."
 fi
 
-# --- Version staleness (warn-only) ------------------------------------------
-# The plugin version tracks the library version in lockstep, so a binary whose
-# reported version differs from plugin.json is stale on one side or the other.
-# Both binaries fall back to their Go build-info version, so plain
-# `go install module/cmd/...@tag` builds self-report the tag; only a non-VCS
-# source build still says "dev".
+# --- Version staleness ---
+# The plugin's version and the library's move together. A `go install` build reports its tag, and a build from
+# source without VCS data reports "dev".
 
-# version_lt compares release triples numerically; pre-release and
-# pseudo-version suffixes are stripped by the caller.
+# version_lt compares release triples; the caller strips the suffixes.
 version_lt() {
   awk -v a="$1" -v b="$2" 'BEGIN {
     split(a, x, "."); split(b, y, ".")
@@ -48,10 +42,8 @@ version_lt() {
   }'
 }
 
-# check_binary_version prints a warning line when the binary's reported version
-# and the plugin's disagree. The direction matters because the remediations
-# differ: a stale binary rejects grammar the plugin documents (reinstall it); a
-# stale plugin documents less than the binary accepts (update the plugin).
+# check_binary_version warns when a binary and the plugin disagree: an older binary is reinstalled, and an older
+# plugin is updated.
 check_binary_version() {
   bin="$1"
   install_path="$2"
@@ -74,7 +66,7 @@ check_binary_version() {
   fi
 }
 
-# CDPATH= keeps cd from printing the directory it chose into the capture.
+# CDPATH= keeps cd from printing the directory it chose.
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(CDPATH='' cd "$(dirname "$0")/.." && pwd)}"
 manifest="$plugin_root/.claude-plugin/plugin.json"
 

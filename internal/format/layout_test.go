@@ -7,8 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// lineTokens groups the significant tokens of out by line, from a lex of out
-// alone, so the checks below share nothing with the phases they check.
+// lineTokens groups the significant tokens of out by line.
 func lineTokens(out string) ([]string, [][]parse.Token) {
 	lines := strings.Split(out, "\n")
 	starts := make([]int, len(lines))
@@ -31,16 +30,13 @@ func lineTokens(out string) ([]string, [][]parse.Token) {
 	return lines, byLine
 }
 
-// declared is where a parse of the output places what the layout rules read:
-// the name of each property and edge property, and the message of each
-// invariant written on one line, by source offset.
+// declared places, by source offset, the name of each property and edge property and the message of each
+// invariant written on one line.
 type declared struct {
 	properties map[int]bool
 	oneLine    map[int]bool
 }
 
-// declarationsOf reads out's tree for the rules below, so an expression line
-// that spells a property or an invariant is not one.
 func declarationsOf(out string) declared {
 	file, _, _ := parse.LexAndParse(out, location.SourceID{})
 	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}}
@@ -62,11 +58,9 @@ func declarationsOf(out string) declared {
 	return d
 }
 
-// layoutViolations checks three documented layout rules from a lex and a parse
-// of the output alone, sharing no code with the phases that produce them: a
-// blank line after schema and the last import, one type column per property
-// group, and a long invariant on one line wrapped at a top-level logical
-// operator.
+// layoutViolations checks three layout rules from a lex and a parse of the output, sharing no code with the
+// phases: a blank line after schema and the last import, one type column per property group, and a long
+// invariant wrapped.
 func layoutViolations(out string) []string {
 	lines, toks := lineTokens(out)
 	decl := declarationsOf(out)

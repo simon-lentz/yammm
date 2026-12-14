@@ -16,34 +16,29 @@ const (
 
 var closerText = [closerCount]string{"-->", "?>", ">", "]]>"}
 
-// inlineScanner finds where the code spans and the raw HTML of one text end,
-// as cmark-gfm, GitHub's parser, reads them in inline Markdown. Every search
-// starts at or after the one before it began, and the scanner keeps what a
-// search learned, so all searches together read the text a bounded number of
-// times, which read counts.
+// inlineScanner finds where the code spans and the raw HTML of one text end, as cmark-gfm reads them in
+// inline Markdown. No search starts before the one before it, and the scanner keeps what each learned, so
+// together they read the text a bounded number of times.
 type inlineScanner struct {
 	src string
-	// lastRun[n] is where the last run of n backticks a search has passed
-	// starts, and searchedRuns records that one search reached the end of src:
-	// a later search for a length whose last run is behind it stops at once.
+	// lastRun[n] is where the last run of n backticks a search has passed starts, and searchedRuns records
+	// that one search reached the end of src.
 	lastRun      [maxBackticks + 1]int
 	searchedRuns bool
-	// absent[c] records that a search found no closer c in the rest of src,
-	// and closerAt[c] is where the closer c a search found starts, when found[c]
-	// is set: a later search that starts at or before it finds the same one.
+	// absent[c] records that a search found no closer c in the rest of src. When found[c] is set, closerAt[c]
+	// is where the closer c a search found starts.
 	absent   [closerCount]bool
 	found    [closerCount]bool
 	closerAt [closerCount]int
-	// quoteAfter[q][i] is where the first quote q at or after src[i] is, or
-	// len(src); nil until an attribute value quoted with q is read.
+	// quoteAfter[q][i] is where the first quote q at or after src[i] is, or len(src); nil until an attribute
+	// value quoted with q is read.
 	quoteAfter [2][]int
 	// read is how many bytes of src the searches have read.
 	read int
 }
 
-// codeSpanEnd returns where the code span that a run of n backticks ending at
-// from opens ends: after the next run of exactly n backticks. It returns -1
-// when the run opens none.
+// codeSpanEnd returns where the code span that a run of n backticks ending at from opens ends: after the next
+// run of exactly n backticks, or -1 when there is none.
 func (sc *inlineScanner) codeSpanEnd(from, n int) int {
 	if n > maxBackticks || (sc.searchedRuns && sc.lastRun[n] < from) {
 		return -1
@@ -68,10 +63,8 @@ func (sc *inlineScanner) codeSpanEnd(from, n int) int {
 	}
 }
 
-// htmlEnd returns where the autolink or the raw HTML that starts at src[i], a
-// "<", ends, and whether it is an autolink; it returns -1 when inline Markdown
-// reads the "<" as text. An autolink is tried first, then a start tag, an end
-// tag, a comment, a processing instruction, a declaration and a CDATA section.
+// htmlEnd returns where the autolink or the raw HTML that starts at src[i], a "<", ends, and whether it is an
+// autolink. It returns -1 when inline Markdown reads the "<" as text.
 func (sc *inlineScanner) htmlEnd(i int) (end int, autolink bool) {
 	rest := sc.src[i+1:]
 	if n := autolinkLength(rest); n > 0 {
@@ -108,9 +101,8 @@ func (sc *inlineScanner) htmlEnd(i int) (end int, autolink bool) {
 	return -1, false
 }
 
-// declarationNameLength returns the length of the "!" and the upper-case
-// letters a declaration starts with after its "<", or 0 when s starts none: the
-// letters are followed by white space.
+// declarationNameLength returns the length of the "!" and the upper-case letters a declaration starts with
+// after its "<", or 0 when white space does not follow them.
 func declarationNameLength(s string) int {
 	if s == "" || s[0] != '!' {
 		return 0
@@ -125,8 +117,7 @@ func declarationNameLength(s string) int {
 	return n
 }
 
-// through returns where the first closer c at or after from ends, or -1 when
-// the rest of src holds none.
+// through returns where the first closer c at or after from ends, or -1 when the rest of src holds none.
 func (sc *inlineScanner) through(from, c int) int {
 	if sc.absent[c] {
 		return -1
@@ -145,11 +136,8 @@ func (sc *inlineScanner) through(from, c int) int {
 	return from + i + len(closerText[c])
 }
 
-// startTagEnd returns where the start tag whose name ends at src[at] ends,
-// after its ">", or -1 when src holds no whole start tag there: attributes,
-// each after white space and with an optional value that is unquoted or quoted
-// with either quote, then optional white space and an optional "/". Outside a
-// quoted value it reads no further than the next "<".
+// startTagEnd returns where the start tag whose name ends at src[at] ends, after its ">", or -1 when src
+// holds no whole start tag there. Outside a quoted value it reads no further than the next "<".
 func (sc *inlineScanner) startTagEnd(at int) int {
 	s, start := sc.src, at
 	defer func() { sc.read += max(at, start) - start }()
@@ -180,8 +168,6 @@ func (sc *inlineScanner) startTagEnd(at int) int {
 	return -1
 }
 
-// attributeValueEnd returns where the attribute value that starts at src[at]
-// ends, or -1 when none starts there.
 func (sc *inlineScanner) attributeValueEnd(at int) int {
 	s := sc.src
 	if at == len(s) {
@@ -208,8 +194,8 @@ func (sc *inlineScanner) attributeValueEnd(at int) int {
 	return end
 }
 
-// positionsAfter returns, for each offset of s and for its end, where the
-// first c at or after it is, or len(s).
+// positionsAfter returns, for each offset of s and for its end, where the first c at or after it is, or
+// len(s).
 func positionsAfter(s string, c byte) []int {
 	after := make([]int, len(s)+1)
 	next := len(s)
@@ -223,9 +209,8 @@ func positionsAfter(s string, c byte) []int {
 	return after
 }
 
-// autolinkLength returns the length of the autolink s holds after its "<",
-// through the ">", or 0 when s starts none: a scheme of 2 to 32 characters, a
-// colon and no white space, or an email address.
+// autolinkLength returns the length of the autolink s holds after its "<", through the ">", or 0 when s
+// starts none.
 func autolinkLength(s string) int {
 	if n := uriAutolinkLength(s); n > 0 {
 		return n
@@ -282,8 +267,6 @@ func emailAutolinkLength(s string) int {
 	}
 }
 
-// tagNameLength returns the length of the tag name s starts with: an ASCII
-// letter, then ASCII letters, digits and hyphens.
 func tagNameLength(s string) int {
 	if s == "" || !isASCIILetter(s[0]) {
 		return 0
@@ -295,7 +278,6 @@ func tagNameLength(s string) int {
 	return n
 }
 
-// spaceLength returns the length of the white space s starts with.
 func spaceLength(s string) int {
 	n := 0
 	for n < len(s) && isHTMLSpace(s[n]) {
@@ -304,7 +286,6 @@ func spaceLength(s string) int {
 	return n
 }
 
-// runLength returns the length of the run of c that starts at s[i].
 func runLength(s string, i int, c byte) int {
 	n := 0
 	for i+n < len(s) && s[i+n] == c {
@@ -329,8 +310,7 @@ func isAttributeNameChar(c byte) bool {
 	return isASCIIAlnum(rune(c)) || strings.IndexByte("_:.-", c) >= 0
 }
 
-// isASCIIPunct reports whether c is a character a backslash escapes in
-// Markdown.
+// isASCIIPunct reports whether c is a character a backslash escapes in Markdown.
 func isASCIIPunct(c byte) bool {
 	return '!' <= c && c <= '/' || ':' <= c && c <= '@' || '[' <= c && c <= '`' || '{' <= c && c <= '~'
 }

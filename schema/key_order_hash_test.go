@@ -16,9 +16,7 @@ func mustLoad(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// TestStructuralHash_AKeysOrderIsHashed pins that two schemas whose composite
-// keys hold one set of properties in two orders hash apart: an instance reads
-// a composite key as a list, so the order decides which data is valid.
+// An instance reads a composite key as a list, so the order decides which data is valid.
 func TestStructuralHash_AKeysOrderIsHashed(t *testing.T) {
 	t.Parallel()
 	pairs := []struct{ name, first, second string }{
@@ -43,8 +41,7 @@ func TestStructuralHash_AKeysOrderIsHashed(t *testing.T) {
 	}
 }
 
-// TestType_PrimaryKeysAreInKeyOrder pins the key order: the type's own key
-// properties in declaration order, then inherited ones in linearization order.
+// The type's own key properties come first in declaration order, then inherited ones in linearization order.
 func TestType_PrimaryKeysAreInKeyOrder(t *testing.T) {
 	t.Parallel()
 	s := mustLoad(t, `schema "h"

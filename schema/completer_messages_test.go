@@ -12,10 +12,8 @@ import (
 	"testing"
 )
 
-// The completer's message helpers name a type as completer.typeRef does, so a
-// type of another schema reads as the source writes it, never by its bare name.
-// The package is type-checked from source and every argument of a helper call
-// that is a schema.Type's Name() is refused.
+// A type of another schema must read as the source writes it, never by its bare name. The package is
+// type-checked from source, and a helper call that takes a schema.Type's Name() is refused.
 func TestCompleterMessages_NameATypeByTypeRef(t *testing.T) {
 	t.Parallel()
 	helpers := map[string]bool{

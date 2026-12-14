@@ -16,8 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// writeDataFile writes content to data.json under a fresh directory and returns
-// its path.
 func writeDataFile(t *testing.T, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "data.json")
@@ -37,9 +35,7 @@ func wantSourceID(t *testing.T, path string) location.SourceID {
 	return id
 }
 
-// TestLoadAndParseJSON_MintsTheLoadersIdentity pins that a data file gets the
-// file-backed identity the schema loader gives a schema file, not a synthetic
-// one built by concatenation.
+// A data file gets the file-backed identity the schema loader gives, not a synthetic one.
 func TestLoadAndParseJSON_MintsTheLoadersIdentity(t *testing.T) {
 	t.Parallel()
 	p := writeDataFile(t, `{"Anchor": [{"id": "a1"}]}`)
@@ -62,14 +58,11 @@ func TestLoadAndParseJSON_MintsTheLoadersIdentity(t *testing.T) {
 	}
 }
 
-// TestLoadAndParse_OneSpellingOfOneFileGivesOneIdentity pins what a synthetic
-// identity built by concatenation cannot give: two spellings of one path are
-// one identity, so a diagnostic and a snapshot agree on which file they name.
+// A diagnostic and a snapshot must agree on which file they name.
 func TestLoadAndParse_OneSpellingOfOneFileGivesOneIdentity(t *testing.T) {
 	t.Parallel()
 	p := writeDataFile(t, `{"Anchor": [{"id": "a1"}]}`)
-	// An uncleaned spelling of the same file: a synthetic identity built by
-	// concatenation keeps it verbatim and gives a second identity.
+	// A synthetic identity would keep this uncleaned spelling verbatim.
 	dir := filepath.Dir(p)
 	indirect := dir + "/../" + filepath.Base(dir) + "/data.json"
 
@@ -89,7 +82,6 @@ func TestLoadAndParse_OneSpellingOfOneFileGivesOneIdentity(t *testing.T) {
 	}
 }
 
-// A path that cannot name a file is refused by the read of it.
 func TestLoadAndParse_RefusesAPathThatNamesNoFile(t *testing.T) {
 	t.Parallel()
 	regular := writeDataFile(t, `{"Anchor": [{"id": "a1"}]}`)
@@ -107,8 +99,6 @@ func TestLoadAndParse_RefusesAPathThatNamesNoFile(t *testing.T) {
 	}
 }
 
-// TestLoadAndParse_ReadsAMissingFileThroughTheReadArm pins that a missing file is
-// reported by the read.
 func TestLoadAndParse_ReadsAMissingFileThroughTheReadArm(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "nope", "data.json")
@@ -122,9 +112,6 @@ func TestLoadAndParse_ReadsAMissingFileThroughTheReadArm(t *testing.T) {
 	}
 }
 
-// TestLoadAndParseJSON_StopsAtACancelledContext pins that the parse takes the
-// caller's context: a cancelled one draws a fatal E_CONTEXT_CANCELLED and no
-// instances.
 func TestLoadAndParseJSON_StopsAtACancelledContext(t *testing.T) {
 	t.Parallel()
 	p := writeDataFile(t, `{"Anchor": [{"id": "a1"}], "Other": []}`)
@@ -143,10 +130,8 @@ func TestLoadAndParseJSON_StopsAtACancelledContext(t *testing.T) {
 	}
 }
 
-// TestLoadAndParseJSON_NamesARefusedPathOnce holds a resolve refusal to one
-// name for the operand: a file the kernel reads through two links, whose
-// resolved form is past darwin's PATH_MAX, has no identity, and the refusal
-// states the path as typed once, with the cause.
+// The kernel reads the file through two links, and its resolved form is past darwin's PATH_MAX, so it has no
+// identity.
 func TestLoadAndParseJSON_NamesARefusedPathOnce(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {

@@ -9,37 +9,19 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
-// SourceID identifies a source within a build. File-backed identities compare
-// up to NFC, and synthetic ones as written.
-//
-// A SourceID can represent:
-//   - File-backed source: Created via SourceIDFromPath or ResolveSourcePath
-//   - Synthetic source: Created via NewSourceID, such as
-//     "<stdin>", "inline:test", or "test://unit/person.yammm"
-//
-// SourceID is a value type with unexported fields. Always pass by value.
-// The zero value is invalid; use IsZero() to check.
-//
-// SourceID is comparable and safe for use as map keys. Equality is structural
-// (field-wise comparison).
+// SourceID identifies a source within a build: a file, or a synthetic source such as "<stdin>" or
+// "test://unit/person.yammm". It is comparable, so it can key a map. File-backed identities compare up to
+// NFC, and synthetic ones as written. The zero value is invalid.
 type SourceID struct {
 	cp        canonicalPath
 	synthetic string
 }
 
-// NewSourceID returns the identity of a synthetic (non-file) source named name.
-// It refuses a name that is empty ([ErrEmptySourceID]), starting as an absolute
-// path does on some host: with a slash, two backslashes, or an ASCII letter, a
-// colon and a separator ([ErrAbsolutePathSourceID]), not valid UTF-8
-// ([ErrInvalidUTF8Path]), or holding a character [strconv.IsPrint] reports does
-// not print ([ErrUnprintableSourceID]). A name refused for more than one reason
-// is refused for the first.
-//
-// Recommended synthetic identifier patterns:
-//   - test://unit/person.yammm (unit tests)
-//   - inline:fixture_schema (inline schemas)
-//   - embedded://app/builtin.yammm (embedded content)
-//   - <stdin> (standard input)
+// NewSourceID returns the identity of a synthetic source named name, such as "test://unit/person.yammm". It
+// refuses, in this order, an empty name ([ErrEmptySourceID]), one that starts with a slash, two backslashes,
+// or an ASCII letter, a colon and a separator ([ErrAbsolutePathSourceID]), one that is not valid UTF-8
+// ([ErrInvalidUTF8Path]), and one that holds a character [strconv.IsPrint] refuses
+// ([ErrUnprintableSourceID]).
 func NewSourceID(name string) (SourceID, error) {
 	if err := validateSynthetic(name); err != nil {
 		return SourceID{}, err
@@ -47,7 +29,6 @@ func NewSourceID(name string) (SourceID, error) {
 	return SourceID{synthetic: name}, nil
 }
 
-// validateSynthetic is the rule [NewSourceID] judges a name by.
 func validateSynthetic(name string) error {
 	if name == "" {
 		return ErrEmptySourceID
@@ -66,11 +47,9 @@ func validateSynthetic(name string) error {
 	return nil
 }
 
-// SourceIDFromPath returns the file-backed identity of path: the host path the
-// package documentation's resolution gives, in NFC with forward slashes. Two
-// spellings that resolve to one host path give one identity. A path that does
-// not exist yet is allowed. A path that does not resolve returns the resolver's
-// error, which names a non-empty path once.
+// SourceIDFromPath returns the file-backed identity of path, resolved by the package doc's rules. A path that
+// does not exist yet is allowed. A path that does not resolve returns the resolver's error, which names a
+// non-empty path once.
 func SourceIDFromPath(path string) (SourceID, error) {
 	host, err := hostpath.Resolve(path)
 	if err != nil {
@@ -79,10 +58,8 @@ func SourceIDFromPath(path string) (SourceID, error) {
 	return SourceID{cp: identityOf(host)}, nil
 }
 
-// ResolveSourcePath returns the identity of p and the host path it was derived
-// from, out of one resolution, so the two cannot disagree. It is
-// [SourceIDFromPath] for a caller that also reads the file, and it fails where
-// SourceIDFromPath does.
+// ResolveSourcePath returns the identity of p and the host path it was derived from, out of one resolution.
+// It fails where [SourceIDFromPath] does.
 func ResolveSourcePath(p string) (SourceID, string, error) {
 	host, err := hostpath.Resolve(p)
 	if err != nil {
@@ -91,8 +68,7 @@ func ResolveSourcePath(p string) (SourceID, string, error) {
 	return SourceID{cp: identityOf(host)}, host, nil
 }
 
-// String returns the source identifier: the identity of a file-backed source,
-// or a synthetic source's name.
+// String returns the identity of a file-backed source, or a synthetic source's name.
 func (s SourceID) String() string {
 	if s.synthetic != "" {
 		return s.synthetic
@@ -100,12 +76,10 @@ func (s SourceID) String() string {
 	return s.cp.String()
 }
 
-// Rel returns s written relative to the directory base, climbing with ".."
-// segments where s is not under base, and true, as [path/filepath.Rel] does
-// for two absolute paths. Both are identities, so they are compared segment by
-// segment, never through the host. A synthetic or zero source or base, s equal
-// to base or to one of its ancestors, and a source on another drive or network
-// share than base return false.
+// Rel returns s written relative to the directory base, climbing with ".." segments where s is not under
+// base, and true. It compares the two identities segment by segment, never through the host. It returns false
+// for a synthetic or zero source or base, for s equal to base or one of its ancestors, and for a source on
+// another volume.
 func (s SourceID) Rel(base SourceID) (string, bool) {
 	if s.cp.IsZero() || base.cp.IsZero() {
 		return "", false
@@ -140,8 +114,8 @@ func (s SourceID) Rel(base SourceID) (string, bool) {
 	return b.String(), true
 }
 
-// splitVolume splits an identity into its volume — a network share
-// "//server/share", a drive "C:", or "" — and the rest of the path.
+// splitVolume splits an identity into its volume, a network share "//server/share", a drive "C:" or "", and
+// the rest.
 func splitVolume(p string) (volume, rest string) {
 	if strings.HasPrefix(p, "//") {
 		i := strings.IndexByte(p[2:], '/')
@@ -160,13 +134,12 @@ func splitVolume(p string) (volume, rest string) {
 	return "", p
 }
 
-// IsZero reports whether this is a zero-value SourceID.
-// The zero value is invalid and should not be used.
+// IsZero reports whether s is the zero value, which identifies nothing.
 func (s SourceID) IsZero() bool {
 	return s.cp.IsZero() && s.synthetic == ""
 }
 
-// IsFilePath reports whether this SourceID represents a file-backed source.
+// IsFilePath reports whether s is file-backed.
 func (s SourceID) IsFilePath() bool {
 	return !s.cp.IsZero()
 }

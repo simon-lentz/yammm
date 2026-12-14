@@ -16,17 +16,12 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// keyRuleMain imports its sibling dep.yammm by a relative path, so both the
-// entry's key and an import's key are read in one store.
 const keyRuleMain = "schema \"main\"\n\nimport \"./dep\" as dep\n\ntype M {\n\tid String primary\n\t--> TO_D (one) dep.D\n}\n"
 
 const keyRuleDep = "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"
 
-// TestMarshal_KeyTheReloadCannotReadIsRefused pins the refusal of an entry
-// whose key the re-load's key rule refuses. A Unix file name may hold a
-// backslash, which Windows reads as a separator, and a directory may be named
-// like a drive; the key is refused naming the source, not reported as a store
-// that fails its own re-load.
+// A Unix file name may hold a backslash, which Windows reads as a separator, and a directory may be named
+// like a drive.
 func TestMarshal_KeyTheReloadCannotReadIsRefused(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -76,9 +71,7 @@ func TestMarshal_KeyTheReloadCannotReadIsRefused(t *testing.T) {
 	}
 }
 
-// TestMarshal_LoadStringKeyIsInNFC pins the one arm whose key is not already
-// normal: LoadString keeps the name it is given, so a decomposed base name is
-// written in NFC, the form the re-load registers it under.
+// LoadString keeps the name it is given, so this is the one key that is not already in NFC.
 func TestMarshal_LoadStringKeyIsInNFC(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(context.Background(), keyRuleDep, "cafe\u0301.yammm")
@@ -94,16 +87,12 @@ func TestMarshal_LoadStringKeyIsInNFC(t *testing.T) {
 	}
 }
 
-// TestEmbeddedKeys_AgreeWithTheLoadersKeyRule holds gogen's keys to the
-// loader's. gogen derives a key from a source's identity on disk and judges it
-// by the shared key rule; the loader reads a key as text under a synthetic root.
-// Over one set of layouts, gogen writes a key exactly when the loader accepts the
-// entry's key as text, and writes the keys the loader registers the entry and
-// its import under.
+// gogen derives a key from a source's identity on disk, and the loader reads a key as text under a synthetic
+// root. Both must accept and write the same keys.
 func TestEmbeddedKeys_AgreeWithTheLoadersKeyRule(t *testing.T) {
 	t.Parallel()
 	layouts := []struct {
-		entry    string // the entry's path under the module root, as text
+		entry    string // under the module root, as text
 		unixOnly bool   // a name Windows cannot hold
 	}{
 		{"main.yammm", false},
@@ -124,12 +113,11 @@ func TestEmbeddedKeys_AgreeWithTheLoadersKeyRule(t *testing.T) {
 			if l.unixOnly && runtime.GOOS == "windows" {
 				t.Skip("Windows cannot hold this name")
 			}
-			// The dependency's key is spelled as the entry's is, so the loader
-			// reads both through the one rule.
+			// The dependency's key is spelled as the entry's is, so the loader reads both through the one
+			// rule.
 			depKey := l.entry[:strings.LastIndex(l.entry, "/")+1] + "dep.yammm"
 
-			// The verdict is on the entry's key alone, so an import the key
-			// breaks cannot hide it.
+			// The verdict is on the entry's key alone, so an import the key breaks cannot hide it.
 			_, loadErr := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{l.entry: []byte(keyRuleDep)},
 				l.entry, schema.WithSourcesOnly(true), schema.WithSyntheticRoot(consumerRoot))
 			loaderAccepts := loadErr == nil
@@ -163,11 +151,8 @@ func TestEmbeddedKeys_AgreeWithTheLoadersKeyRule(t *testing.T) {
 	}
 }
 
-// TestMarshal_AnUnprintableIdentityIsNamedQuoted pins that a refusal naming a
-// file-backed source whose name holds a character that does not print writes
-// that character as its escape: a bidi control, a no-break space or a line
-// break printed raw would reorder the message, hide in it, or split it into a
-// second line.
+// Printed raw, a bidi control, a no-break space or a line break would reorder the message, hide in it, or
+// split it.
 func TestMarshal_AnUnprintableIdentityIsNamedQuoted(t *testing.T) {
 	t.Parallel()
 	names := []string{"a\u202eb.yammm", "a\u00a0b.yammm", "a\u200eb.yammm"}

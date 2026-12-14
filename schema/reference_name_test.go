@@ -21,9 +21,8 @@ const (
 	refNotAName
 )
 
-// referenceSpellings holds each datatype reference name with the answer the
-// DSL gives the nearest source, in a schema that declares the datatype T1 and
-// imports, as lib, a schema declaring the datatype Zip.
+// referenceSpellings holds each datatype reference name with the DSL's answer for the nearest source, in a
+// schema that declares the datatype T1 and imports, as lib, a schema declaring the datatype Zip.
 var referenceSpellings = []struct {
 	name string
 	want referenceAnswer
@@ -62,8 +61,7 @@ var referenceSpellings = []struct {
 
 const referenceLibSource = "schema \"lib\"\n\ntype Zip = Pattern[\"^[0-9]{5}$\"]\n"
 
-// referencePositions holds each place a source writes a datatype reference, as
-// the DSL text around the name.
+// referencePositions holds each place a source writes a datatype reference, as the DSL text around the name.
 var referencePositions = []struct {
 	name string
 	dsl  func(ref string) string
@@ -96,8 +94,6 @@ var referencePositions = []struct {
 	},
 }
 
-// dslStates loads the source that writes ref at one position and reports the
-// DSL's answer: whether a source states the name, and whether it resolves.
 func dslStates(t *testing.T, ref, body string) referenceAnswer {
 	t.Helper()
 	main := "schema \"main\"\n\nimport \"./lib\" as lib\n\ntype T1 = Integer[1, 5]\n\n" + body
@@ -120,8 +116,8 @@ func dslStates(t *testing.T, ref, body string) referenceAnswer {
 	return refNotAName
 }
 
-// statedReference returns the reference name the loaded source holds: in the
-// datatype X, or else at the property x of Car or of its NEAR edge.
+// statedReference reads the reference name from the datatype X, or else from the property x of Car or of its
+// NEAR edge.
 func statedReference(t *testing.T, s schema.Schema) string {
 	t.Helper()
 	held := func(c schema.Constraint) string {
@@ -148,8 +144,6 @@ func statedReference(t *testing.T, s schema.Schema) string {
 	return held(p.Constraint())
 }
 
-// Each reference spelling draws the DSL's recorded answer at every position a
-// source writes a reference.
 func TestReferenceName_TheDSLGivesTheRecordedAnswer(t *testing.T) {
 	for _, sp := range referenceSpellings {
 		for _, pos := range referencePositions {
@@ -162,8 +156,7 @@ func TestReferenceName_TheDSLGivesTheRecordedAnswer(t *testing.T) {
 	}
 }
 
-// The zero AliasConstraint meets no constructor; its empty name is refused as
-// NewAliasConstraint("", nil) is.
+// The zero AliasConstraint meets no constructor.
 func TestReferenceName_TheZeroReferenceIsRefusedAsAnEmptyName(t *testing.T) {
 	for name, c := range map[string]schema.Constraint{
 		"the zero value": schema.AliasConstraint{},

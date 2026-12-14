@@ -12,18 +12,14 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// maxLinks bounds the symbolic links one [DiskSpelling] call follows, so a
-// cycle of links is an error rather than a hang.
+// maxLinks bounds the symbolic links one [DiskSpelling] call follows, so a cycle of links is an error and not
+// a hang.
 const maxLinks = 255
 
-// errTooManyLinks is what [DiskSpelling] returns for a path that follows more
-// than maxLinks symbolic links.
 var errTooManyLinks = errors.New("too many levels of symbolic links")
 
-// CaseFoldingFilesystem reports whether dir's filesystem finds a file by
-// another spelling of its name. A test about two spellings of one file skips
-// where it reports false, because a case-sensitive filesystem cannot produce
-// them. The probe file it writes into dir is removed when the test ends.
+// CaseFoldingFilesystem reports whether dir's filesystem finds a file by another spelling of its name. It
+// writes a probe file into dir and removes it when the test ends.
 func CaseFoldingFilesystem(tb testing.TB, dir string) bool {
 	tb.Helper()
 	probe := filepath.Join(dir, "CaseProbe")
@@ -35,13 +31,10 @@ func CaseFoldingFilesystem(tb testing.TB, dir string) bool {
 	return err == nil
 }
 
-// DiskSpelling returns path as the filesystem lists it: absolute, every
-// symbolic link resolved, and each component written as its parent directory
-// lists it. It reads directory listings and never calls the location package,
-// so a test can hold that package's resolver to it. A ".." in path is removed
-// lexically first, as filepath.Abs removes it, and a ".." in a link target is
-// taken as the host's kernel takes it: on disk on Unix, and on the text of the
-// path on Windows; path must exist.
+// DiskSpelling returns path, which must exist, as the filesystem lists it: absolute, every symbolic link
+// resolved, and each component as its parent directory lists it. It never calls the location package, so a
+// test can hold that package's resolver to it. It cleans path lexically first, as filepath.Abs does. The
+// parent elements of a link target are taken on disk on Unix, and on the text of the path on Windows.
 func DiskSpelling(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -85,14 +78,12 @@ func DiskSpelling(path string) (string, error) {
 	return current, nil
 }
 
-// rootAndComponents splits the absolute path p into its volume root and its
-// components after the volume.
 func rootAndComponents(p string) (string, []string) {
 	return volumeRoot(p), components(p[len(filepath.VolumeName(p)):])
 }
 
-// volumeRoot returns the root directory of p's volume, with a drive letter in
-// upper case, as Windows spells a drive.
+// volumeRoot returns the root directory of p's volume, with a drive letter in upper case, as Windows spells a
+// drive.
 func volumeRoot(p string) string {
 	vol := filepath.VolumeName(p)
 	if len(vol) == 2 && vol[1] == ':' {
@@ -101,17 +92,15 @@ func volumeRoot(p string) string {
 	return vol + string(filepath.Separator)
 }
 
-// components splits p at every separator the host reads, dropping empty names:
-// a slash everywhere, and a backslash as well on Windows.
 func components(p string) []string {
 	return strings.FieldsFunc(p, func(r rune) bool {
 		return r == '/' || r == filepath.Separator
 	})
 }
 
-// listedName returns the name dir lists for the entry typed as name, whose
-// Lstat is info. An exact name wins, then a name equal under case folding and
-// NFC, then any entry that is the same file, as a Windows short name is.
+// listedName returns the name dir lists for the entry typed as name, whose Lstat is info. An exact name wins,
+// then a name equal under case folding and NFC, then any entry that is the same file, as a Windows short name
+// is.
 func listedName(dir, name string, info fs.FileInfo) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

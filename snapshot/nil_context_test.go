@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Each function that takes a context panics on a nil one, naming itself.
 // ScanDir panics when called, before its sequence runs.
 func TestNilContext_EachPanicNamesTheCall(t *testing.T) {
 	t.Parallel()

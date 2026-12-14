@@ -10,34 +10,27 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// nodeShape describes the Neo4j representation of a single yammm type.
+// nodeShape is the Neo4j representation of one yammm type.
 type nodeShape struct {
-	label       string   // Neo4j label (prefix + schema name + separator + type name)
-	primaryKeys []string // Property names forming the uniqueness constraint
+	label       string
+	primaryKeys []string
 
-	// immutableKeys are the type's @writeOnce properties (own and inherited),
-	// sorted and deduplicated, recorded so the write path derives them once per type.
+	// immutableKeys are the type's @writeOnce properties; see [immutableKeysFor].
 	immutableKeys []string
 
-	// keyConstraints maps each name in primaryKeys to the schema constraint its
-	// value must satisfy, so every write path coerces merge keys to the same
-	// driver-native types [propsToParamMap] produces for $props. A merge key
-	// bound raw where its property is coerced matches nothing: a Date primary
-	// key MERGEs on a string against DATE-valued nodes.
+	// keyConstraints maps each primary key to its constraint. A merge key bound raw where its property is
+	// coerced matches nothing.
 	keyConstraints map[string]schema.Constraint
 }
 
-// graphShape is each non-abstract closure type's [nodeShape], keyed by
-// [schema.TypeID]: a name is a rendering under one schema, and a snapshot's
-// instances carry the identity.
+// graphShape is each non-abstract closure type's [nodeShape], by identity, since two schemas can share a type
+// name.
 type graphShape struct {
 	types map[schema.TypeID]nodeShape
 }
 
-// shapeFor derives the [graphShape] of every non-abstract type across s's whole
-// import closure, each labeled from its own member's schema name by
-// [cypher.Config.Label]. An error is [cypher.Config.CheckLabels]' refusal, and
-// then no shape is derived.
+// shapeFor derives the [graphShape] of s's whole import closure. Its error is [cypher.Config.CheckLabels]'
+// refusal.
 func shapeFor(c cypher.Config, s schema.Schema) (*graphShape, error) {
 	if err := c.CheckLabels(s); err != nil {
 		return nil, err
@@ -50,8 +43,6 @@ func shapeFor(c cypher.Config, s schema.Schema) (*graphShape, error) {
 	return shape, nil
 }
 
-// writeShape refuses a zero snapshot with [ErrZeroSnapshot], whose schema no
-// shape can be derived from, and otherwise returns its schema's shape under c.
 func writeShape(c cypher.Config, snap graph.Snapshot) (*graphShape, error) {
 	if snap.IsZero() {
 		return nil, ErrZeroSnapshot
@@ -63,10 +54,7 @@ func writeShape(c cypher.Config, snap graph.Snapshot) (*graphShape, error) {
 	return shapes, nil
 }
 
-// recordShape computes and stores one type's [nodeShape].
 func recordShape(shape *graphShape, t schema.Type, label string) {
-	// Extract primary keys, keeping each one's constraint so the write path
-	// can coerce the value the MERGE matches on.
 	var primary []string
 	keyConstraints := make(map[string]schema.Constraint)
 	for pk := range t.PrimaryKeys() {

@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadSchema loads a test schema from testdata and returns the sealed schema.
 func loadSchema(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -22,7 +21,6 @@ func loadSchema(t *testing.T, name string) schema.Schema {
 	return s
 }
 
-// loadSource loads src as one schema and returns it sealed.
 func loadSource(t *testing.T, src string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), src, "source.yammm")
@@ -32,8 +30,8 @@ func loadSource(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// constraintStatements returns the statement of each constraint c emits for
-// s, and nil when the call fails or there is none, beside every issue it drew.
+// constraintStatements returns the statement of each constraint c emits for s, beside every issue the call
+// drew.
 func constraintStatements(tb testing.TB, c Config, s schema.Schema) ([]string, diag.Result) {
 	tb.Helper()
 	constraints, result := diagtest.Capture(tb, func(warn func(diag.Issue)) ([]Constraint, error) {
@@ -49,8 +47,7 @@ func constraintStatements(tb testing.TB, c Config, s schema.Schema) ([]string, d
 	return stmts, result
 }
 
-// indexStatements returns the statement of each index c emits for s, and nil
-// when the call fails or there is none, beside the failures it drew.
+// indexStatements returns the statement of each index c emits for s, beside the failures the call drew.
 func indexStatements(tb testing.TB, c Config, s schema.Schema) ([]string, diag.Result) {
 	tb.Helper()
 	indexes, result := diagtest.Issues(tb, func() ([]Index, error) {

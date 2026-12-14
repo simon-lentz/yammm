@@ -12,8 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// unprintableRoot returns a module root whose name holds a no-break space, a
-// character that does not print, so every source identity under it holds one.
+// unprintableRoot returns a module root whose name holds a no-break space, so every source identity under it
+// holds one.
 func unprintableRoot(t *testing.T) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "r\u00a0s")
@@ -23,8 +23,7 @@ func unprintableRoot(t *testing.T) string {
 	return root
 }
 
-// wantQuotedRefusal holds a Marshal refusal to its text and to every rune of
-// it printing: a source named raw would carry the root's no-break space.
+// wantQuotedRefusal holds a Marshal refusal to its text and to every rune of it printing.
 func wantQuotedRefusal(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {
@@ -41,14 +40,8 @@ func wantQuotedRefusal(t *testing.T, err error, want string) {
 	}
 }
 
-// TestMarshal_EveryRefusalQuotesTheSourcesItNames pins each refusal that names
-// a source or an importer of a schema loaded from files, other than the key
-// rule's, which TestMarshal_AnUnprintableIdentityIsNamedQuoted pins: a source
-// under two keys, two sources under one key, an import whose key the rule
-// refuses, and a source with no key under the root.
-// TestMarshal_LoadStringKeysByBaseName pins a LoadString name that names no
-// file, and a loaded schema always holds its sources' content. Each source sits under a root whose name
-// does not print.
+// [TestMarshal_AnUnprintableIdentityIsNamedQuoted] pins the key rule's refusal, and
+// [TestMarshal_LoadStringKeysByBaseName] a LoadString name that names no file.
 func TestMarshal_EveryRefusalQuotesTheSourcesItNames(t *testing.T) {
 	t.Parallel()
 	t.Run("a source under two keys", func(t *testing.T) {
@@ -108,9 +101,6 @@ func TestMarshal_EveryRefusalQuotesTheSourcesItNames(t *testing.T) {
 	})
 }
 
-// TestMarshal_ABuildLineEndingInAFormFeedEndsInASpace pins the bytes of a
-// build-line doc that ends in a form feed: the form feed is written as a
-// space, inside the block comment, as every other form feed in such a line is.
 func TestMarshal_ABuildLineEndingInAFormFeedEndsInASpace(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(context.Background(), "schema \"g\"\n\n/* +build x\f\n   tail. */\ntype Car {\n\tid String primary\n}\n", "gen.yammm")

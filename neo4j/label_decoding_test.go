@@ -13,10 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Schema "geo" with Regions__Region and schema "geo__Regions" with Region would
-// both write geo__Regions__Region. The label rule refuses the schema name that
-// holds the separator, so no label reads two ways, and the write path's shape
-// is refused with the rule's issue.
+// Schema "geo" with Regions__Region and schema "geo__Regions" with Region would both write
+// geo__Regions__Region.
 func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -42,9 +40,6 @@ func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 	}
 }
 
-// Both write calls refuse a closure whose labels break the rule, as shapeFor
-// does: the diagnostic reaches the caller through the error, and no query is
-// built.
 func TestBatchQueries_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	t.Parallel()
 	s, v := loadSchemaAndValidator(t, filepath.Join("labelcollide", "entry.yammm"))
@@ -68,8 +63,6 @@ func TestBatchQueries_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	}
 }
 
-// The constraint and index generators refuse the closure as the write path
-// does: each emits nothing and reports the rule's issue.
 func TestGenerators_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	t.Parallel()
 

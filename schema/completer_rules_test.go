@@ -36,9 +36,8 @@ func issueWith(res diag.Result, code diag.Code, fragment string) (diag.Issue, bo
 	return diag.Issue{}, false
 }
 
-// Relation targets resolve before inheritance merges, so an own relation that
-// shadows an inherited one under the same name is compared by target identity:
-// two same-named targets in different schemas are two definitions, not one.
+// Two same-named targets in different schemas are two definitions, so the relations compare by target
+// identity.
 func TestRelationCollision_ShadowingRelationWithADifferentTarget(t *testing.T) {
 	t.Parallel()
 
@@ -67,7 +66,6 @@ type Order extends HasCustomer {
 	}
 }
 
-// The same definition inherited twice is one relation, not a collision.
 func TestRelationCollision_IdenticalInheritedDefinitionsMerge(t *testing.T) {
 	t.Parallel()
 
@@ -96,9 +94,6 @@ type Order extends A, B {
 	}
 }
 
-// An invariant's message is its identity: declaring it twice on one type is a
-// duplicate, and inheriting two different expressions under one message from
-// two ancestors is a conflict. A subtype overriding its ancestor is neither.
 func TestInvariantIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -261,7 +256,6 @@ type T extends Base {
 	})
 }
 
-// A part type cannot carry an association, whether it declares or inherits it.
 func TestPartType_CannotInheritAnAssociation(t *testing.T) {
 	t.Parallel()
 
@@ -295,8 +289,6 @@ type Order {
 	}
 }
 
-// One inherited association is one mistake, reported on the first part type
-// in the chain that inherits it and on none of its part-type descendants.
 func TestPartType_InheritedAssociationReportedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -334,8 +326,6 @@ type Order {
 	}
 }
 
-// One declaration-site mistake is reported once, at the declaration that
-// introduced it, and never again in a descendant.
 func TestCollisions_ReportedOnceAtTheDeclaration(t *testing.T) {
 	t.Parallel()
 
@@ -365,8 +355,6 @@ type Grand extends Child {
 	}
 }
 
-// Two ancestors whose members collide are reported once, on the type that
-// combined them.
 func TestCollisions_TwoInheritedMembersReportedOnTheCombiningType(t *testing.T) {
 	t.Parallel()
 
@@ -397,10 +385,8 @@ type T extends A, B {
 	}
 }
 
-// The inherited-association refusal is reported once, on the first part type
-// in the chain, in a chain that puts an abstract type between two part types.
-// That chain is itself refused (E_INVALID_SUPERTYPE), and asking only the
-// direct supertypes would draw the association refusal twice there.
+// The chain puts an abstract type between two part types, where asking only the direct supertypes would draw
+// the refusal twice. The chain is itself refused (E_INVALID_SUPERTYPE).
 func TestPartType_InheritedAssociationReportedOncePerChain(t *testing.T) {
 	t.Parallel()
 	const src = `schema "s"

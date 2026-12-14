@@ -7,10 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// Equal properties inherited from two ancestors union their annotations, so a
-// data-integrity marker like @writeOnce survives regardless of extends order.
-// Here the *plain* ancestor is listed first — the ordering that previously
-// dropped @writeOnce via silent keep-first.
 func TestAnnotation_Union_ReverseOrderKeepsWriteOnce(t *testing.T) {
 	t.Parallel()
 	s, res := loadNoErr(t, `schema "main"
@@ -32,8 +28,6 @@ type Entity extends Base, Audited {
 	}
 }
 
-// The unioned annotation set is identical whichever order the ancestors are
-// listed: the fix removes the extends-order dependence entirely.
 func TestAnnotation_Union_OrderIndependent(t *testing.T) {
 	t.Parallel()
 	for _, order := range []string{"Base, Audited", "Audited, Base"} {
@@ -54,8 +48,6 @@ type Entity extends `+order+` {
 	}
 }
 
-// Distinct annotations contributed by two different Equal ancestors both land on
-// the child (set union, not keep-first).
 func TestAnnotation_Union_DistinctAnnotationsBothSurvive(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, `schema "main"
@@ -76,9 +68,6 @@ type C extends A, B {
 	}
 }
 
-// When an earlier ancestor's narrower (required) property survives over a later
-// ancestor's wider (optional) copy, the later ancestor's annotation still unions
-// in — the annotation set does not depend on which ancestor won the narrowing.
 func TestAnnotation_Union_NarrowingEarlierAncestorKeepsBothAnnotations(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, `schema "main"
@@ -99,9 +88,6 @@ type C extends A, B {
 	}
 }
 
-// When a later ancestor's narrower (required) property replaces an earlier
-// ancestor's wider (optional) copy, the earlier ancestor's annotation still
-// unions into the surviving narrower property.
 func TestAnnotation_Union_NarrowingLaterAncestorKeepsBothAnnotations(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, `schema "main"
@@ -126,10 +112,7 @@ type C extends A, B {
 	}
 }
 
-// A merged property is a synthesized copy, so it is NOT pointer-identical to the
-// declared property any type's own slice holds. Origin bridges the two views —
-// the contract every identity-keyed consumer of a merged property set depends on
-// (the generators key their datatype tables by the declared pointer).
+// A merged property is a synthesized copy, and the generators key their datatype tables by the declared one.
 func TestAnnotation_Union_OriginResolvesToDeclaredProperty(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, `schema "main"
@@ -155,16 +138,12 @@ type Entity extends A, Audited {
 	if declared.Origin() != declared {
 		t.Error("Origin() on a declared property should return the property itself")
 	}
-	// The identity-bearing fields survive the copy; only annotations differ.
 	if merged.Name() != declared.Name() || merged.Span() != declared.Span() ||
 		merged.DeclaringScope().String() != declared.DeclaringScope().String() {
 		t.Error("the synthesized copy should preserve name, span, and declaring scope")
 	}
 }
 
-// Two Equal Vector ancestors demanding different @vector similarities is a
-// genuine, unsatisfiable inheritance conflict — reported, not silently resolved
-// by extends order.
 func TestAnnotation_Union_ConflictingVectorSimilarity(t *testing.T) {
 	t.Parallel()
 	res := loadErr(t, `schema "main"
@@ -183,10 +162,8 @@ type C extends A, B {
 	}
 }
 
-// One inheritance conflict is one diagnostic, however deep the chains carrying
-// it are. mergeProperties visits every linearized ancestor and an ancestor that
-// merely inherits the annotated property yields the same Property, so the
-// conflict is re-detected once per ancestor; only the first report is emitted.
+// An ancestor that merely inherits the annotated property yields the same Property, so the conflict is found
+// once per ancestor.
 func TestAnnotation_Union_ConflictReportedOncePerConflict(t *testing.T) {
 	t.Parallel()
 	res := loadErr(t, `schema "main"

@@ -75,7 +75,6 @@ func TestDropStatements_RenderByName(t *testing.T) {
 	}
 }
 
-// A quoted name must not be able to close its own quoting and append Cypher.
 func TestDropStatements_QuotingContainsInjection(t *testing.T) {
 	t.Parallel()
 	got := DropConstraintStatement("x` IF EXISTS; DROP CONSTRAINT y")
@@ -83,8 +82,6 @@ func TestDropStatements_QuotingContainsInjection(t *testing.T) {
 	if got != want {
 		t.Fatalf("DropConstraintStatement = %q, want %q", got, want)
 	}
-	// One quoted identifier, so an even number of backtick runs and no bare
-	// statement separator outside the quotes.
 	if strings.Count(got, "`")%2 != 0 {
 		t.Errorf("unbalanced backticks in %q", got)
 	}

@@ -25,11 +25,8 @@ func offsetRefusal(text, offset string) string {
 	return "coerce Timestamp: cannot store " + diag.QuoteValue(text) + ": its UTC offset " + offset + " is past the 18 hours the server holds"
 }
 
-// The server holds an instant at a UTC offset of 18 hours at most, and the
-// validator takes a wider one. An instant past the bound is refused by name on
-// the write path and by CoerceParams, and one at the bound is sent at its
-// offset. A time.Time is judged by the offset its stored text holds, which
-// drops the offset's seconds.
+// The validator takes a wider offset than the server holds. A time.Time is judged by the offset its stored
+// text holds, which drops the offset's seconds.
 func TestCoerce_AnOffsetPastEighteenHoursIsRefusedOnBothPaths(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, offsetBoundSchema)
@@ -120,8 +117,6 @@ type Holder {
 }
 `
 
-// The bound holds wherever the write path coerces an instant: a primary key,
-// an edge's endpoint key, an edge property and a part's property.
 func TestCoerce_AnOffsetPastEighteenHoursIsRefusedAtEveryPlace(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, offsetBoundPlacesSchema)

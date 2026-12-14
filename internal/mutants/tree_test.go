@@ -18,10 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// copied returns a worker's tree of a checkout that holds a tracked script, a
-// tracked link (not on Windows), a tracked file in a nested directory, a
-// tracked file whose name git reads as a pattern, a tracked file its .gitignore matches, untracked files and an
-// ignored one.
 func copied(t *testing.T) *tree {
 	t.Helper()
 	f := newFixture(t)
@@ -120,8 +116,7 @@ func TestTree_RestorePutsBackWhatWasCopied(t *testing.T) {
 	if err := os.Remove(in("m/m_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	// A mode with no write bit changes the mode on every host: Windows keeps
-	// the write bit alone, as the read-only attribute.
+	// Windows keeps the write bit alone, as the read-only attribute.
 	if err := os.Chmod(in("go.mod"), 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +127,6 @@ func TestTree_RestorePutsBackWhatWasCopied(t *testing.T) {
 		if err := os.Symlink("m_test.go", in("m/link.go")); err != nil {
 			t.Fatal(err)
 		}
-		// A file a test replaced with a directory that holds a file.
 		if err := os.Remove(in("scripts/run.sh")); err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +167,6 @@ func TestTree_RestorePutsBackWhatWasCopied(t *testing.T) {
 	}
 }
 
-// A file that changed in the checkout cannot be put back as it was copied.
 func TestTree_RestoreFailsWhenTheCheckoutChanged(t *testing.T) {
 	t.Parallel()
 	tree := copied(t)
@@ -184,9 +177,6 @@ func TestTree_RestoreFailsWhenTheCheckoutChanged(t *testing.T) {
 	}
 }
 
-// Every failure of restore starts by saying the copy cannot be restored, and
-// says it once, whatever step failed: putting a file back, reading the index,
-// or the last read.
 func TestTree_RestoreNamesTheCopyInEveryFailure(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -243,9 +233,6 @@ func TestTree_RestoreNamesTheCopyInEveryFailure(t *testing.T) {
 	}
 }
 
-// A copy whose repository a test changed in any way gets it made again and
-// staged, so git in the copy, run as a later test runs it, sees the checkout's
-// tracked files; and git never reaches a repository above the copy.
 func TestTree_RestoreMakesTheCopysRepositoryAgain(t *testing.T) {
 	t.Parallel()
 	configured := func(setting string) func(repository string) error {
@@ -335,9 +322,7 @@ func TestTree_RestoreMakesTheCopysRepositoryAgain(t *testing.T) {
 	}
 }
 
-// An index a test changed, flags that git lists with no staged change among
-// them, is staged again, so git in the copy reads the index as copied; one git
-// wrote again with new stat data or at another version is left as it is.
+// An index git wrote again with new stat data or at another version is left as it is.
 func TestTree_RestoreMakesTheIndexAgain(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -416,8 +401,6 @@ func TestTree_RestoreMakesTheIndexAgain(t *testing.T) {
 	}
 }
 
-// Every prefix of an index git wrote, at version 2 and at version 4, is
-// refused without a panic, and the whole one reads as the copy's index.
 func TestReadIndex_RefusesEachPrefixOfAnIndex(t *testing.T) {
 	t.Parallel()
 	for _, version := range []string{"2", "4"} {
@@ -437,8 +420,8 @@ func TestReadIndex_RefusesEachPrefixOfAnIndex(t *testing.T) {
 			if whole == tree.index {
 				t.Error("an index with a file marked skip-worktree reads as the copy's")
 			}
-			// An index ends in a checksum of objectSize bytes, so a prefix one
-			// checksum short of the whole is the last that holds every entry.
+			// An index ends in a checksum of objectSize bytes, so a prefix one checksum short of the whole is
+			// the last that holds every entry.
 			for n := range len(content) - tree.objectSize {
 				if _, err := indexSum(content[:n], tree.objectSize); err == nil {
 					t.Fatalf("indexSum of the first %d of %d bytes = nil error", n, len(content))
@@ -448,9 +431,7 @@ func TestReadIndex_RefusesEachPrefixOfAnIndex(t *testing.T) {
 	}
 }
 
-// A repository is held as git init made it from its template: a link there
-// is held by its target, and a repository made again unlike the one held,
-// here from a template that gained a file, fails the restore.
+// The template gained a file, so the repository made again is unlike the one held.
 func TestTree_RestoreHoldsTheRepositoryGitInitMade(t *testing.T) {
 	t.Parallel()
 	templated := func(t *testing.T) (*tree, string) {
@@ -512,16 +493,13 @@ func TestTree_RestoreHoldsTheRepositoryGitInitMade(t *testing.T) {
 	})
 }
 
-// A path written while the copy is restored, as by a process a test left
-// running outside its group, leaves the copy unlike what was copied, and
-// restore fails.
+// A process a test left running outside its group can still write.
 func TestTree_RestoreFailsWhileAWriterAddsFiles(t *testing.T) {
 	t.Parallel()
 	tree := copied(t)
 	gittree.WriteFile(t, tree.dir, "m/m.go", []byte("package m\n"), 0o600)
 	stop, started, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	// The writer remakes ten names restore removes, so a write between its reads
-	// adds a file, and the copy never grows past ten extra files.
+	// The writer remakes ten names restore removes, so the copy never grows past ten extra files.
 	go func() {
 		defer close(done)
 		for i := 0; ; i++ {
@@ -541,14 +519,12 @@ func TestTree_RestoreFailsWhileAWriterAddsFiles(t *testing.T) {
 		<-done
 	}()
 	<-started
-	// Windows refuses to remove a file the writer holds open, so restore can
-	// fail there before its last read.
+	// Windows refuses to remove a file the writer holds open, so restore can fail there before its last read.
 	want := tree.dir + " cannot be restored: the copy still differs from what was copied after putting back "
 	if runtime.GOOS == "windows" {
 		want = tree.dir + " cannot be restored: "
 	}
-	// A call fails only when a write lands between its two reads, and the writer
-	// can sit idle through one call, so a success is checked and the next runs.
+	// A call fails only when a write lands between its two reads, so a success is checked and the next runs.
 	changed := map[string]bool{"m/m.go": true}
 	for i := range 10 {
 		changed[fmt.Sprintf("w%d.txt", i)] = true
@@ -571,8 +547,6 @@ func TestTree_RestoreFailsWhileAWriterAddsFiles(t *testing.T) {
 	t.Errorf("restore succeeded %d times while a writer added files; want it to fail once a write lands between its reads", calls)
 }
 
-// A directory a test left without read or search permission is given its mode
-// back before the copy is walked, so what it holds is restored too.
 func TestTree_RestoreGivesBackADirectoryItCannotWalk(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -600,8 +574,7 @@ func TestTree_RestoreGivesBackADirectoryItCannotWalk(t *testing.T) {
 	}
 }
 
-// A copied directory a test made a link or a file goes whole before the copy,
-// and no mode is changed through the link, outside the copy.
+// A change made through the link would land outside the copy.
 func TestTree_RestoreChangesNothingThroughADirectoryMadeALink(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -635,8 +608,6 @@ func TestTree_RestoreChangesNothingThroughADirectoryMadeALink(t *testing.T) {
 	}
 }
 
-// A copied file a test left unreadable is given its mode back and compared,
-// and a new one it left unreadable is removed unread.
 func TestTree_RestoreGivesBackAFileItCannotRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -701,7 +672,6 @@ func TestTree_MutateReplacesEveryMatchAndPutsTheBytesBack(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	// A mutant of a script a test runs keeps the script's mode.
 	undo, _, err := tree.mutate(mutant{file: "scripts/run.sh", search: []byte("#!/bin/sh"), replace: []byte("#!/bin/sh -e")})
 	if err != nil {
 		t.Fatal(err)
@@ -748,7 +718,6 @@ func TestWithin(t *testing.T) {
 	}
 }
 
-// removeAll removes a tree a test left with a directory it cannot write.
 func TestRemoveAll_RemovesADirectoryWithoutWritePermission(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -809,9 +778,7 @@ func TestTmpSpellings(t *testing.T) {
 	}
 }
 
-// unlike names the first held path, in order, that the copy does not hold as
-// copied, with its cause read from the checkout: a path the checkout still
-// holds as copied was removed or changed by a process the run did not stop.
+// A path the checkout still holds as copied was changed by a process the run did not stop.
 func TestTree_UnlikeNamesTheCauseFromTheCheckout(t *testing.T) {
 	t.Parallel()
 	other := sha256.Sum256([]byte("other\n"))
@@ -879,8 +846,8 @@ func TestTree_UnlikeNamesTheCauseFromTheCheckout(t *testing.T) {
 				"m/link.go is not what was copied back from the checkout, so a process the run did not stop changes it",
 			},
 			row{
-				// The file takes the link's permission bits as far as the umask lets
-				// it; checkoutHolds compares the kind of entry first.
+				// The file takes the link's permission bits as far as the umask lets it; checkoutHolds
+				// compares the kind of entry first.
 				"a held link, the checkout's link made a file holding its target", func(t *testing.T, checkout string) {
 					t.Helper()
 					link := filepath.Join(checkout, "m", "link.go")
@@ -916,7 +883,6 @@ func TestTree_UnlikeNamesTheCauseFromTheCheckout(t *testing.T) {
 		})
 	}
 
-	// With every held path gone, the first in path order is named, run after run.
 	t.Run("every held path gone", func(t *testing.T) {
 		t.Parallel()
 		tree := copied(t)

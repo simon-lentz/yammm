@@ -81,8 +81,7 @@ func loadedRecordsSnapshot(t *testing.T) graph.Snapshot {
 	return g.Snapshot()
 }
 
-// A .ys file persists no span and no validator claim:
-// [graph.Instance.Validated] documents the loaded answer.
+// A .ys file keeps no span and no validator claim.
 func loadedRecordsOptions() recordtest.Options {
 	return recordtest.Options{
 		OmitTypes: []reflect.Type{reflect.TypeFor[location.Span]()},
@@ -92,8 +91,8 @@ func loadedRecordsOptions() recordtest.Options {
 	}
 }
 
-// composedWalk reaches the composed children, which the walker cannot reach from a
-// root because [graph.Instance.Composed] takes an argument.
+// composedWalk reaches the composed children, since [graph.Instance.Composed] takes an argument the walker
+// cannot give.
 func composedWalk(t *testing.T, snap graph.Snapshot) [][]string {
 	t.Helper()
 	var walks [][]string
@@ -135,8 +134,7 @@ func TestLoad_EveryRecordAccessorAnswersAsTheBuiltSnapshot(t *testing.T) {
 	}
 }
 
-// checkRecordIdentity asks the accessors that take an argument, which the walker
-// cannot reach, and holds each reached record to the one its other accessors name.
+// checkRecordIdentity asks the accessors that take an argument, which the walker cannot call.
 func checkRecordIdentity(t *testing.T, snap graph.Snapshot) {
 	t.Helper()
 	order, ok := snap.Schema().Type("Order")
@@ -222,8 +220,8 @@ type Office {
 }
 `
 
-// The canonicalizer is active only for a schema that names Date, Timestamp or UUID,
-// so this fixture holds the same answers over the path [loadedRecordsSource] skips.
+// The canonicalizer runs only for a schema that names Date, Timestamp or UUID, which loadedRecordsSource does
+// not.
 func TestLoad_TypedValuesAnswerAsTheBuiltSnapshot(t *testing.T) {
 	ctx := t.Context()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// wireFloat.MarshalJSON is a copy of encoding/json's float encoder, kept for
-// its cost. This holds the two in lockstep so the copy cannot drift, and it is
-// the only coverage of the exponent branch and the e-09 → e-9 trim.
+// wireFloat.MarshalJSON is a copy of encoding/json's float encoder, kept for its cost.
 func TestWireFloat_MatchesEncodingJSON(t *testing.T) {
 	t.Parallel()
 
@@ -50,15 +48,14 @@ func TestWireFloat_MatchesEncodingJSON(t *testing.T) {
 		}
 		if bytes.ContainsAny(got, "eE") {
 			sawExponent = true
-			// The trim fires only on a zero-padded NEGATIVE exponent, so a
-			// positive one can never be a trim case.
+			// The trim fires only on a zero-padded negative exponent.
 			if bytes.Contains(got, []byte("e-9")) {
 				sawTrim = true
 			}
 		}
 	}
 
-	// Corpus floor: without these the comparison above can pass vacuously.
+	// Without these the comparison above can pass vacuously.
 	if !sawExponent {
 		t.Error("corpus never reached the exponent branch")
 	}
@@ -70,9 +67,6 @@ func TestWireFloat_MatchesEncodingJSON(t *testing.T) {
 	}
 }
 
-// Every float element of a vector emits with a float indicator, whole or
-// fractional, and an integer element is written as held: the reader reads every
-// number literal at a Vector element as its nearest float64.
 func TestWireValue_AVectorsFloatsEmitAsFloats(t *testing.T) {
 	t.Parallel()
 	got := wireValue([]any{float64(1), 2.5, int64(3)}, schema.VectorConstraint{})
@@ -92,8 +86,7 @@ func TestWireValue_AVectorsFloatsEmitAsFloats(t *testing.T) {
 		t.Errorf("element 2 is %#v, want the int64 as held", elems[2])
 	}
 
-	// A document can state a string under a Vector; it passes through untouched,
-	// or the assertions above would hold for anything.
+	// A document can state a string under a Vector, and it passes through untouched.
 	if got := wireValue("not a vector", schema.VectorConstraint{}); got != "not a vector" {
 		t.Errorf("wireValue over a string returned %#v, want it untouched", got)
 	}

@@ -19,9 +19,8 @@ func codeRules() doclint.CodeRules {
 	}
 }
 
-// runCodeGate runs the gate over a copy of testdata/codefixture. A run that
-// read no name fails, so a test asserting that a report is absent cannot pass
-// with nothing read.
+// runCodeGate runs the gate over a copy of testdata/codefixture. It fails on a run that read no name, so an
+// absent report is evidence.
 func runCodeGate(t *testing.T, rules doclint.CodeRules) (*recorder, doclint.CodeCitations) {
 	t.Helper()
 	r := &recorder{}
@@ -80,7 +79,6 @@ func TestAssertCitedCodesExist_ReadsRegisteredNamesSilently(t *testing.T) {
 	}
 }
 
-// The counts let a caller hold a floor, so a walk that reads nothing fails.
 func TestAssertCitedCodesExist_CountsWhatItRead(t *testing.T) {
 	t.Parallel()
 	_, n := runCodeGate(t, codeRules())
@@ -89,9 +87,7 @@ func TestAssertCitedCodesExist_CountsWhatItRead(t *testing.T) {
 	}
 }
 
-// An exclusion shadowed by another that matches the same file is still used,
-// and one that matches only a file the gate never reads is stale: the testdata
-// and extension filters come first.
+// An exclusion shadowed by another is still used. One that matches only a file the gate never reads is stale.
 func TestAssertCitedCodesExist_MarksEveryExclusionThatMatches(t *testing.T) {
 	t.Parallel()
 	rules := codeRules()
@@ -109,9 +105,6 @@ func TestAssertCitedCodesExist_MarksEveryExclusionThatMatches(t *testing.T) {
 	}
 }
 
-// A tracked shell script's lines that open on "#" are read; its commands and its
-// shebang are not.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertCitedCodesExist_ReadsShellComments(t *testing.T) {
 	isolateFromEnclosingRepository(t)
@@ -164,7 +157,6 @@ func TestAssertCitedCodesExist_ReportsStaleRules(t *testing.T) {
 	}
 }
 
-// A rule listed twice is one rule, so a stale one draws one report.
 func TestAssertCitedCodesExist_ReportsADuplicatedRuleOnce(t *testing.T) {
 	t.Parallel()
 	rules := codeRules()
@@ -188,7 +180,6 @@ func TestAssertCitedCodesExist_ReportsADuplicatedRuleOnce(t *testing.T) {
 	}
 }
 
-// Stale rules are reported in sorted order, whatever order the caller lists them in.
 func TestAssertCitedCodesExist_ReportsStaleRulesInOrder(t *testing.T) {
 	t.Parallel()
 	rules := codeRules()
@@ -238,9 +229,6 @@ func TestAssertCitedCodesExist_RefusesAMalformedExclusion(t *testing.T) {
 	}
 }
 
-// Rooted below the repository's top, the gate reads the tracked files under its
-// root, named from that root, and no untracked one.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertCitedCodesExist_ReadsATrackedTreeBelowTheRepositoryTop(t *testing.T) {
 	isolateFromEnclosingRepository(t)
@@ -282,9 +270,6 @@ func TestAssertCitedCodesExist_ReadsATrackedTreeBelowTheRepositoryTop(t *testing
 	}
 }
 
-// A tracked file the gate cannot read or parse is reported by its path from
-// the root, never skipped.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertCitedCodesExist_ReportsAFileItCannotRead(t *testing.T) {
 	isolateFromEnclosingRepository(t)

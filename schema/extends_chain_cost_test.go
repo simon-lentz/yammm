@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// extendsChain is a schema whose types extend one another n deep.
 func extendsChain(n int) string {
 	var b strings.Builder
 	b.WriteString("schema \"s\"\nabstract type T0 {\n\tid String primary\n\t! \"m\" id != \"\"\n}\n")
@@ -20,12 +19,8 @@ func extendsChain(n int) string {
 	return b.String()
 }
 
-// TestLoad_ADeepExtendsChainCostsItsAncestry pins that a load allocates in
-// proportion to the ancestry it records: each type holds its ancestors, so a
-// chain n deep holds about n²/2 of them, and four times the depth may cost at
-// most twice sixteen times the bytes. Rebuilding each supertype's subtypes at
-// every subtype costs the cube. It runs alone, since it reads the process's
-// allocation count.
+// A chain n deep holds about n²/2 ancestors, so four times the depth may cost at most twice sixteen times the
+// bytes. The test runs alone, since it reads the process's allocation count.
 func TestLoad_ADeepExtendsChainCostsItsAncestry(t *testing.T) {
 	allocated := func(n int) uint64 {
 		src := extendsChain(n)

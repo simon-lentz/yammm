@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 )
 
-// The snapshot's root is the root the loader resolved, whatever spelling the
-// operator typed — a link, a ".." element — so the hover's relative paths read
-// against the spelling the identities share.
+// The operator's spelling can hold a link or a ".." element, and the hover's relative paths need the spelling
+// the identities share.
 func TestAnalyze_TheSnapshotsRootIsTheLoadersSpelling(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -42,9 +41,8 @@ func TestAnalyze_TheSnapshotsRootIsTheLoadersSpelling(t *testing.T) {
 	}
 }
 
-// A load given a module root and no origin reads the root as given explicitly,
-// as Load.Origin states: the root is opened before any source is read, so a
-// root that is not on disk fails the load though the entry imports nothing.
+// An explicit root is opened before any source is read, so one that is not on disk fails the load though the
+// entry imports nothing.
 func TestAnalyze_AnEmptyOriginOpensTheRootAtTheStart(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()

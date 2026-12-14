@@ -19,27 +19,25 @@ import (
 	"github.com/simon-lentz/yammm/internal/testjson"
 )
 
-// header names the columns of results.tsv.
 func header() []string {
 	return []string{"id", "spelling", "verdict", "seconds", "worker", "failing tests", "packages", "configuration"}
 }
 
-// A worker judges its mutants one at a time in a tree of its own.
 type worker struct {
 	number   int
 	tree     *tree
 	control  *tree // an unmutated copy, made when a mutant is first stopped at a limit
 	mutants  []mutant
 	listings map[string][]listed // a configuration and package set to its listing of the tree as copied
-	// baselines holds, for a configuration, package set, spelling and run whose
-	// packages passed before the change, each package's time by import path.
+	// baselines holds each package's time by import path, for each configuration, package set, spelling and
+	// run whose packages passed before the change.
 	baselines map[string]map[string]time.Duration
 	out       io.Writer   // work/worker.N.out
 	rows      *csv.Writer // work/results.wN.tsv
 }
 
-// judge copies the checkout for each worker, runs the workers and writes
-// results.tsv. It returns the run's exit status.
+// judge copies the checkout for each worker, runs the workers and writes results.tsv. It returns the run's
+// exit status.
 func (r *run) judge(ctx context.Context, stdout, stderr io.Writer) int {
 	began := time.Now()
 	count := min(r.workers, len(r.mutants))
@@ -132,8 +130,8 @@ func (r *run) merge(workers int) ([][]string, error) {
 	return rows, nil
 }
 
-// work judges every mutant of the worker under each of its spellings. It
-// returns an error only when the worker's own files cannot be written.
+// work judges every mutant of the worker under each of its spellings. It returns an error only when the
+// worker's own files cannot be written.
 func (w *worker) work(ctx context.Context) error {
 	work := w.tree.run.work
 	out, err := os.Create(filepath.Join(work, fmt.Sprintf("worker.%d.out", w.number)))
@@ -181,7 +179,6 @@ func (w *worker) work(ctx context.Context) error {
 	return nil
 }
 
-// tmp returns the TMPDIR of a spelling.
 func (w *worker) tmp(spell string) string {
 	if spell == "folded" {
 		return w.tree.run.folded
@@ -189,7 +186,6 @@ func (w *worker) tmp(spell string) string {
 	return w.tree.run.asis
 }
 
-// A judgement is one mutant's row and log.
 type judgement struct {
 	verdict string
 	config  string
@@ -197,8 +193,8 @@ type judgement struct {
 	log     strings.Builder
 }
 
-// judge runs one mutant under one spelling. Whatever it finds is a verdict:
-// an error of the worker's own reads ERROR, with the error in the log.
+// judge runs one mutant under one spelling. An error of the worker's own reads ERROR, with the error in the
+// log.
 func (w *worker) judge(ctx context.Context, m mutant, spell string) *judgement {
 	j := &judgement{}
 	if spell == "folded" && w.tree.run.folded == "" {
@@ -235,8 +231,7 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 	}
 	j.config = config.name
 	for _, bench := range runs(config) {
-		// The benchmarks can only move a verdict the tests left open, so their
-		// run before the change is made only then.
+		// The benchmarks can only move a verdict the tests left open.
 		if bench && j.verdict != verdictSurvived && j.verdict != verdictNoTest {
 			break
 		}
@@ -288,15 +283,9 @@ func (w *worker) judgeInto(ctx context.Context, j *judgement, m mutant, tmp stri
 	return nil
 }
 
-// pair judges again a mutant whose test run was stopped at a limit. The
-// mutant's tree and an unmutated copy run at once, under the same limits, so
-// both meet the same load. A mutant stopped again beside a copy that passed
-// hangs: TIMEOUT. One stopped again beside a copy also stopped was judged by
-// the load: LOADED. A copy that fails by itself judges nothing, and the pair is
-// an error. A mutant whose run beside the copy reads ERROR keeps that verdict.
-// Any other that finishes beside the copy is judged again alone, since a run
-// beside the copy shares what no gate run shares; stopped again, it hangs
-// beside a copy that passed and is LOADED beside one that was stopped.
+// pair judges again a mutant stopped at a limit, beside an unmutated copy run at once under the same limits,
+// so both meet the same load. One that finishes beside the copy is judged again alone, since a run beside the
+// copy shares what no gate run shares.
 func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, before map[string]time.Duration) error {
 	fmt.Fprintf(&j.log, "\nstopped at the limit, so run again beside an unmutated copy under the same limits:\n")
 	if w.control == nil {
@@ -304,8 +293,8 @@ func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config config
 		if err != nil {
 			return err
 		}
-		// The copy is made at the first stop, so the checkout may have moved
-		// since the worker's tree was copied.
+		// The copy is made at the first stop, so the checkout may have moved since the worker's tree was
+		// copied.
 		if name, differs := w.tree.differsFrom(control); differs {
 			return fmt.Errorf("the unmutated copy's %s is not the worker's tree's, so the checkout changed during the run", name)
 		}
@@ -365,8 +354,6 @@ func (w *worker) pair(ctx context.Context, j *judgement, m mutant, config config
 	return nil
 }
 
-// logCopy writes the unmutated copy's run beside the mutant: each package's
-// time against its limit, then its report.
 func logCopy(j *judgement, control *testRun) {
 	fmt.Fprintf(&j.log, "\nthe unmutated copy beside it:\n")
 	for _, pkg := range control.packages {
@@ -377,8 +364,8 @@ func logCopy(j *judgement, control *testRun) {
 	control.report(&j.log)
 }
 
-// mutated runs fn with m applied to the worker's tree, then undoes m and
-// restores the tree, noting in the log what differed after.
+// mutated runs fn with m applied to the worker's tree, then undoes m and restores the tree, noting in the log
+// what differed after.
 func (w *worker) mutated(ctx context.Context, j *judgement, m mutant, after string, fn func() error) error {
 	undo, _, err := w.tree.mutate(m)
 	if err != nil {
@@ -394,8 +381,6 @@ func (w *worker) mutated(ctx context.Context, j *judgement, m mutant, after stri
 	return w.restore(ctx, j, after)
 }
 
-// runs returns the test runs a configuration's gate makes: its tests, then,
-// where scripts/test.sh runs them, its benchmarks.
 func runs(config configuration) []bool {
 	if config.bench {
 		return []bool{false, true}
@@ -411,10 +396,8 @@ func runName(bench bool) string {
 	return ""
 }
 
-// judgeChanged builds and tests the tree that holds the mutant. The benchmark
-// run comes after a test run that left the verdict SURVIVED or NOTEST, and its
-// verdict replaces that one unless it is NOTEST, or SURVIVED where the tests
-// left SURVIVED.
+// judgeChanged builds and tests the tree that holds the mutant. A benchmark run's verdict replaces the one
+// the tests left, unless no benchmark judged the change.
 func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, config configuration, tmp string, bench bool, before map[string]time.Duration) error {
 	if !bench {
 		env := setEnv(config.environment(w.tree.run.env), "TMPDIR", tmp)
@@ -461,10 +444,9 @@ func (w *worker) judgeChanged(ctx context.Context, j *judgement, m mutant, confi
 	return nil
 }
 
-// buildTree runs go build -json over every package of the tree in dir and
-// returns the packages the go command names in a build-fail event, sorted,
-// with what it printed. It fails when the exit status and the events disagree:
-// an exit that is not 0 with no package named says nothing about the change.
+// buildTree runs go build -json over every package of the tree in dir and returns the packages the go command
+// names in a build-fail event, sorted, with what it printed. It fails when the build fails and names no
+// package, which says nothing about the change.
 func buildTree(ctx context.Context, dir string, env, flags []string) (failed []string, text string, err error) {
 	var stdout, stderr bytes.Buffer
 	code, err := goCommand(ctx, dir, env, &stdout, &stderr, slices.Concat([]string{"build", "-json"}, flags, []string{"./..."})...)
@@ -492,8 +474,7 @@ func buildTree(ctx context.Context, dir string, env, flags []string) (failed []s
 	return failed, out.String(), nil
 }
 
-// take gives j the verdict of a test run over the changed tree, with its
-// tests and its report, in place of any earlier run's.
+// take gives j the verdict of a test run over the changed tree, in place of any earlier run's.
 func (w *worker) take(j *judgement, changed *testRun) {
 	j.verdict, j.tests = changed.verdict(), nil
 	switch j.verdict {
@@ -510,13 +491,9 @@ func (w *worker) take(j *judgement, changed *testRun) {
 	changed.report(&j.log)
 }
 
-// configure chooses the configuration m is judged under: the first in which a
-// test binary of its packages links its file, in the tree as copied or, failing
-// that, in the tree that holds the mutant; when no configuration has one, the
-// first in which the go test run of its packages builds the file, in the same
-// order. A file go list does not name is judged under the plain build when it
-// is not Go or [goIgnores] holds it to no package. ok is false when err is not
-// nil, or when the file reads NOTCOMPILED, which j then holds.
+// configure chooses the configuration m is judged under, by the rule the package doc states, in the tree as
+// copied or, failing that, in the tree that holds the mutant. ok is false when err is not nil, or when j
+// holds NOTCOMPILED.
 func (w *worker) configure(ctx context.Context, j *judgement, m mutant) (config configuration, ok bool, err error) {
 	known := filepath.Ext(m.file) == ".go" && !goIgnores(m.file)
 	var built *configuration
@@ -542,10 +519,9 @@ func (w *worker) configure(ctx context.Context, j *judgement, m mutant) (config 
 	return config, false, nil
 }
 
-// goIgnores reports whether file or a directory on its path is named testdata
-// or begins with "." or "_", which `go help packages` says the go command
-// ignores. It reads no build, so a Go file outside every package for another
-// reason, as in a nested module, still reads NOTCOMPILED.
+// goIgnores reports whether the go command ignores file by its name or a directory's on its path, as go help
+// packages says. A Go file outside every package for another reason, as in a nested module, reads
+// NOTCOMPILED.
 func goIgnores(file string) bool {
 	for part := range strings.SplitSeq(filepath.ToSlash(file), "/") {
 		if part == "testdata" || strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") {
@@ -555,10 +531,9 @@ func goIgnores(file string) bool {
 	return false
 }
 
-// compiledUnder returns how far the go test run of m's packages takes m's
-// file, in the tree as copied or with the mutant applied, with the first
-// configuration in which a test binary links it or, when none does, the first
-// in which the run builds it; and whether go list names the file under any.
+// compiledUnder returns how far the go test run of m's packages takes m's file and the first configuration
+// that takes it so far, in the tree as copied or with the mutant applied. known reports whether go list names
+// the file under any.
 func (w *worker) compiledUnder(ctx context.Context, m mutant, changed bool) (config configuration, r reach, known bool, err error) {
 	if changed {
 		undo, _, mutateErr := w.tree.mutate(m)
@@ -587,8 +562,7 @@ func (w *worker) compiledUnder(ctx context.Context, m mutant, changed bool) (con
 	return config, r, known, nil
 }
 
-// ownRoots fails when a package the listing names, and does not list only as
-// a dependency, lies outside the worker's tree: no run in the tree judges it.
+// ownRoots fails when a named package lies outside the worker's tree, where no run judges it.
 func (w *worker) ownRoots(config configuration, entries []listed) error {
 	for _, e := range entries {
 		if e.DepOnly || e.Dir == w.tree.dir || strings.HasPrefix(e.Dir, w.tree.dir+string(filepath.Separator)) {
@@ -603,13 +577,12 @@ func (w *worker) ownRoots(config configuration, entries []listed) error {
 	return nil
 }
 
-// restore holds the tree to what was copied and notes in the log what differed.
 func (w *worker) restore(ctx context.Context, j *judgement, when string) error {
 	return w.restoreTree(ctx, j, w.tree, when)
 }
 
-// restoreTree holds t, the worker's tree or its unmutated copy, to what was
-// copied and notes in the log what differed.
+// restoreTree holds t, the worker's tree or its unmutated copy, to what was copied and notes in the log what
+// differed.
 func (w *worker) restoreTree(ctx context.Context, j *judgement, t *tree, when string) error {
 	differed, err := t.restore(ctx)
 	if err != nil {

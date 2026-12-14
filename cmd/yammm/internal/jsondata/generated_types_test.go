@@ -20,9 +20,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// temporalDocument holds an empty list and an empty optional composition, each
-// of which the library keeps apart from an absent one, a to-many association, a
-// (one) composition, and a sensor whose required association is not yet set.
+// temporalDocument holds an empty list and an empty optional composition, each of which the library keeps
+// apart from an absent one, and a sensor whose required association is not set.
 const temporalDocument = `{"Sensor": [
 	{
 		"id": "s1", "installed": "2026-08-21", "decommissioned": "2026-08-22",
@@ -41,8 +40,8 @@ const temporalDocument = `{"Sensor": [
 	}
 ]}`
 
-// readSnapshot reads doc as the CLI reads a data file, adds every instance to
-// a graph, and returns the graph's .ys document. Any diagnostic fails the test.
+// readSnapshot reads doc as the CLI reads a data file and returns its graph's .ys document. Any diagnostic
+// fails the test.
 func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 	t.Helper()
 	ctx := t.Context()
@@ -72,9 +71,8 @@ func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 	return ys
 }
 
-// TestRoundTrip_Temporal is the sentence the generated types make true: a
-// document the CLI reads decodes into the generated Graph with no key left
-// over, and what the Graph encodes the CLI reads back to the same graph.
+// The document decodes into the generated Graph with no key left over, and the CLI reads what the Graph
+// encodes back to the same graph.
 func TestRoundTrip_Temporal(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "schema", "gogen", "testdata", "temporal.yammm"))
 	if err != nil {
@@ -135,9 +133,7 @@ func TestRoundTrip_Temporal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-encode: %v", err)
 	}
-	// An unset field is written null only when it is required, s2's feeds
-	// here; the graph comparison below shows the validator reads that null as
-	// the key left out.
+	// Only a required unset field is written null, and the validator reads that null as the key left out.
 	if bytes.Count(again, []byte("null")) != 1 || !bytes.Contains(again, []byte(`"feeds":null}`)) {
 		t.Errorf("the re-encoded document writes a null other than s2's unset feeds:\n%s", again)
 	}
@@ -146,9 +142,8 @@ func TestRoundTrip_Temporal(t *testing.T) {
 	}
 }
 
-// The generated Date codec reads YYYY-MM-DD alone, keeps its value at a JSON
-// null as time.Time's own codec does, and writes the text it reads. A
-// generated Timestamp datatype reads RFC 3339 and no date.
+// A JSON null leaves the value as it is, as time.Time's own codec does. A generated Timestamp reads RFC 3339
+// and no date.
 func TestGeneratedTemporal_ReadsItsOwnTextAndKeepsItsValueAtANull(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
@@ -188,8 +183,7 @@ func TestGeneratedTemporal_ReadsItsOwnTextAndKeepsItsValueAtANull(t *testing.T) 
 	}
 }
 
-// The generated Date codec writes no date it refuses to read: a year outside 0
-// to 9999 is refused at the encode, and the value's text is never written.
+// A year outside 0 to 9999 is refused at the encode.
 func TestGeneratedTemporal_WritesNoDateItCannotRead(t *testing.T) {
 	t.Parallel()
 	for _, year := range []int{-1, 10000} {
@@ -219,8 +213,7 @@ func TestGeneratedTemporal_WritesNoDateItCannotRead(t *testing.T) {
 	}
 }
 
-// compositionsOf validates each instance doc holds and returns, per instance,
-// the sorted names of the compositions its document states, an empty one
+// compositionsOf returns, per instance of doc, the sorted names of the compositions it states, an empty one
 // included.
 func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
 	t.Helper()
@@ -250,9 +243,7 @@ func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
 	return out
 }
 
-// A present empty optional composition survives the generated types' round
-// trip: the document keeps it apart from an absent one, which the graph's
-// snapshot does not show.
+// The document keeps an empty composition apart from an absent one, which the graph's snapshot does not show.
 func TestRoundTrip_TemporalKeepsAnEmptyComposition(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "schema", "gogen", "testdata", "temporal.yammm"))
 	if err != nil {

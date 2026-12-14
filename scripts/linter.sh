@@ -1,28 +1,15 @@
 #!/usr/bin/env bash
-# linter.sh — set `linter` to a build of the module's pinned golangci-lint that
-# this run can execute. SOURCE it after scripts/toolchain.sh, from the
-# repository root.
+# linter.sh — set `linter` to a build of the module's pinned golangci-lint. SOURCE it after scripts/toolchain.sh,
+# from the repository root.
 #
-# YAMMM_GOLANGCI_LINT names a build to take, a relative path read from the
-# repository root; whatever executable it names is run as the pinned linter.
-# CI's check job builds the linter once and hands it to its config check.
-# internal/scripttest takes the build CI's test job hands it, or else builds
-# one, once a test process, and hands it to the fixtures that run it. With none named, the linter is built here, for this
-# host, into a directory of this run's own that the EXIT trap removes. A path
-# go keeps in a shared cache, as `go tool -n` prints, is executed while another
-# run may still be writing it, which Linux refuses with "Text file busy".
+# YAMMM_GOLANGCI_LINT names a build to take. With none, the linter is built into a directory of this run's own,
+# which the EXIT trap removes: another run may still be writing the one `go tool -n` names, and Linux refuses to
+# execute such a file.
 #
-# The build runs under no GOEXPERIMENT. An experiment is a setting of the build
-# the linter reads, which the linter takes from the environment when it runs;
-# built under one, it would be another program. An empty GOEXPERIMENT clears
-# the caller's, and go then reads its env file, so a run whose go env file sets
-# one is refused, as internal/mutants refuses it.
+# GOEXPERIMENT is cleared for the build, since it would change the linter itself. The run stops with exit 2 when
+# the go env file sets one, when go cannot build the linter, and when the named path holds no executable.
 #
-# The run stops with exit 2, before it lints, when it builds the linter and the
-# go env file sets GOEXPERIMENT or go cannot build it, and when the named path
-# holds no executable.
-#
-# Usage: . scripts/linter.sh          (sets the EXIT trap when it builds)
+# Usage: . scripts/linter.sh
 
 if [ -n "${YAMMM_GOLANGCI_LINT:-}" ]; then
 	linter=${YAMMM_GOLANGCI_LINT}

@@ -10,9 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/parse"
 )
 
-// TestPreserves_RefusesEachCorruptionClass pins the postcondition against one
-// instance of every corruption the formatter has produced, and against the
-// changes it is allowed to make.
 func TestPreserves_RefusesEachCorruptionClass(t *testing.T) {
 	t.Parallel()
 
@@ -37,26 +34,23 @@ func TestPreserves_RefusesEachCorruptionClass(t *testing.T) {
 		}
 	}
 
-	// A comma the formatter does not own, before ")".
+	// Before ")" the formatter owns no comma.
 	if err := preserves("schema \"s\"\ntype T {\n\tid String primary\n\t--> R (one) T\n}\n",
 		"schema \"s\"\ntype T {\n\tid String primary\n\t--> R (one,) T\n}\n"); err == nil {
 		t.Error("a comma added before ) was accepted")
 	}
 
-	// The formatter owns whitespace and a trailing comma before "]" or "{".
 	owned := "schema \"s\"\n\n/*\n  a\n\n  b\n*/\ntype T {\n\tid   String primary   // note\n\tv Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t]\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n"
 	if err := preserves(src, owned); err != nil {
 		t.Errorf("formatter-owned changes were refused: %v", err)
 	}
 }
 
-// preserveSrc is formatted already, so a rewrite that returns it unchanged is
-// the identity and any other rewrite changes the text.
+// preserveSrc is formatted already, so a rewrite that returns it unchanged is the identity.
 const preserveSrc = "schema \"s\"\n\ntype T {\n\tid String primary // note\n\tv  Enum[\"a\", \"b\"]\n}\n"
 
-// TestSource_RefusesARewriteThatDoesNotPreserve drives the postcondition
-// through rewrites that break it, so it stays asserted once no live formatter
-// defect is left to trip it.
+// A rewrite that breaks the postcondition is passed in, since the formatter's own phases should never trip
+// it.
 func TestSource_RefusesARewriteThatDoesNotPreserve(t *testing.T) {
 	t.Parallel()
 
@@ -79,8 +73,6 @@ func TestSource_RefusesARewriteThatDoesNotPreserve(t *testing.T) {
 	}
 }
 
-// TestSource_AcceptsARewriteOfWhatItOwns pins the other direction: moving
-// whitespace and adding a trailing comma before "]" is what formatting is.
 func TestSource_AcceptsARewriteOfWhatItOwns(t *testing.T) {
 	t.Parallel()
 
@@ -94,9 +86,7 @@ func TestSource_AcceptsARewriteOfWhatItOwns(t *testing.T) {
 	}
 }
 
-// TestLexicalLines_TokensAreTheWholeSource pins that the tokens the
-// postcondition compares against are the whole source. A parse that stopped
-// early would let a dropped tail agree with itself.
+// A parse that stopped early would let a dropped tail agree with itself.
 func TestLexicalLines_TokensAreTheWholeSource(t *testing.T) {
 	t.Parallel()
 

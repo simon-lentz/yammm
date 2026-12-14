@@ -121,9 +121,7 @@ func TestPrintIndexDiff_DriftCreateDrop(t *testing.T) {
 	assert.Contains(t, buf.String(), "index drop: i3")
 }
 
-// TestPrintConstraintDiff_BlockersFollowTheirDrift pins each blocker line under its
-// own drift, constraints first, with every label and property joined, and names
-// a row whose type is unknown by its own kind.
+// A row whose type is unknown is named by its own kind.
 func TestPrintConstraintDiff_BlockersFollowTheirDrift(t *testing.T) {
 	t.Parallel()
 
@@ -159,10 +157,7 @@ func TestPrintConstraintDiff_BlockersFollowTheirDrift(t *testing.T) {
 		"  blocker: index \"range\" on app__T(b), which backs constraint \"k\": drop the constraint\n")
 }
 
-// TestPrintIndexDiff_BlockersFollowTheirDrift pins each index blocker line
-// under its own drift, constraints first, with every label and property joined,
-// names the owning constraint of a backing index, and names a row whose type is
-// unknown by its own kind.
+// A backing index names its owning constraint, and a row whose type is unknown is named by its own kind.
 func TestPrintIndexDiff_BlockersFollowTheirDrift(t *testing.T) {
 	t.Parallel()
 
@@ -199,28 +194,15 @@ func TestPrintIndexDiff_BlockersFollowTheirDrift(t *testing.T) {
 }
 
 func TestNeo4jDiff_EnvVarSatisfiesURI(t *testing.T) {
-	// Cannot run in parallel due to env var mutation.
-	//
-	// Loopback port 1 is essentially never listening (binding it requires
-	// root) and refuses connections immediately, so the connection failure
-	// is deterministic and fast — unlike a real localhost:7687, where a
-	// developer's running Neo4j would change the outcome, or an unroutable
-	// TEST-NET address, where the dial would hang until timeout.
+	// Loopback port 1 refuses a connection at once. A localhost:7687 can have a running Neo4j.
 	t.Setenv("YAMMM_NEO4J_URI", "neo4j://127.0.0.1:1")
 
 	code := executeCmd(t, "neo4j", "diff", "testdata/valid.yammm")
-	// The command passes the --uri guard and fails at the connection: exit 3
-	// (runtime), where a URI it never read is exit 2 (usage).
+	// A URI the command never read would be exit 2.
 	assert.Equal(t, cli.ExitRuntime, code)
 }
 
-// TestNeo4jDiff_AcceptsConfigFlags proves the --edition and --separator flags
-// are wired: the command
-// proceeds past flag parsing to the connection attempt (which fails on the
-// refused loopback port), so the exit code is not the usage code. The targeted
-// "invalid edition" message (written to os.Stderr, which in-process cobra
-// buffers cannot capture) is asserted by the neo4j_diff_bad_edition.txtar
-// script instead.
+// The command gets past flag parsing to the refused port, so the exit is not the usage code.
 func TestNeo4jDiff_AcceptsConfigFlags(t *testing.T) {
 	t.Parallel()
 	code := executeCmd(t, "neo4j", "diff", "--uri", "neo4j://127.0.0.1:1",
@@ -228,9 +210,6 @@ func TestNeo4jDiff_AcceptsConfigFlags(t *testing.T) {
 	assert.NotEqual(t, 2, code)
 }
 
-// An index whose configuration the database did not report is printed as
-// unverified, never folded into the matched count: "we could not check this" and
-// "this is in sync" are different claims.
 func TestPrintIndexDiff_Unverified(t *testing.T) {
 	t.Parallel()
 
@@ -254,10 +233,6 @@ func TestPrintIndexDiff_Unverified(t *testing.T) {
 	}
 }
 
-// TestNeo4jDiffExit pins the exit-code contract of the plan. A change on
-// either half outranks an unverified index, and an unverified index must not
-// report success: a drift gate would otherwise read exit 0 as "no
-// drift" from a comparison that never ran.
 func TestNeo4jDiffExit(t *testing.T) {
 	t.Parallel()
 
@@ -301,9 +276,6 @@ func TestNeo4jDiffExit(t *testing.T) {
 	}
 }
 
-// TestReportPlan_WritesBothHalves pins that the report names the index half
-// beside the constraint half: a plan whose only change is an index must not
-// print as a constraint report alone.
 func TestReportPlan_WritesBothHalves(t *testing.T) {
 	t.Parallel()
 
@@ -326,10 +298,8 @@ func TestReportPlan_WritesBothHalves(t *testing.T) {
 	}
 }
 
-// A generation warning reaches the operator of neo4j diff once, from Diff's
-// result: the pre-connect checks add a result on its error alone. Community
-// omits the schema's NOT NULL and TYPE constraints, which
-// W_NEO4J_EDITION_CONSTRAINT_OMITTED reports.
+// Community omits the schema's NOT NULL and TYPE constraints, which W_NEO4J_EDITION_CONSTRAINT_OMITTED
+// reports.
 func TestDiffSchema_PrintsEachGenerationWarningOnce(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n}\n", "app.yammm")
@@ -357,7 +327,6 @@ func TestDiffSchema_PrintsEachGenerationWarningOnce(t *testing.T) {
 	}
 }
 
-// A schema the generators refuse is reported without a connection.
 func TestDiffSchema_RefusesTheDesiredSideBeforeConnecting(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"a__B\"\n\ntype C {\n\tid String primary\n}\n", "a.yammm")
@@ -382,9 +351,6 @@ func TestDiffSchema_RefusesTheDesiredSideBeforeConnecting(t *testing.T) {
 	}
 }
 
-// TestPrintDiffSummary_TotalsEveryBucket pins each half's whole summary line:
-// every bucket in order, joined by ", ", and their sum, the index half's
-// unverified bucket included.
 func TestPrintDiffSummary_TotalsEveryBucket(t *testing.T) {
 	t.Parallel()
 
@@ -411,8 +377,7 @@ func TestPrintDiffSummary_TotalsEveryBucket(t *testing.T) {
 	}
 }
 
-// A remote object that reports no label prints as on "no label": a LOOKUP
-// index holding a declared name is such a blocker on a live server.
+// A LOOKUP index that holds a declared name is such a blocker on a live server.
 func TestPrintBlockers_AnObjectWithNoLabel(t *testing.T) {
 	t.Parallel()
 
@@ -433,7 +398,6 @@ func TestPrintBlockers_AnObjectWithNoLabel(t *testing.T) {
 		"  index blocker: LOOKUP index \"i1\" on no label()\n")
 }
 
-// An index Drop names every label it carries.
 func TestPrintIndexDiff_ADropNamesItsLabel(t *testing.T) {
 	t.Parallel()
 
@@ -444,8 +408,6 @@ func TestPrintIndexDiff_ADropNamesItsLabel(t *testing.T) {
 	assert.Contains(t, buf.String(), "index drop: i3 (RANGE on test__Foo|test__Bar)\n")
 }
 
-// A blocker on a relationship row is named as a relationship type, never
-// written as a label.
 func TestPrintBlockers_ARelationshipRowNamesItsType(t *testing.T) {
 	t.Parallel()
 
@@ -459,8 +421,6 @@ func TestPrintBlockers_ARelationshipRowNamesItsType(t *testing.T) {
 	assert.Contains(t, buf.String(), "  blocker: RANGE index \"i\" on no relationship type(since)\n")
 }
 
-// Each half's note counts the rows the plan left out and says why a row is
-// left out: its label or relationship type, or its kind.
 func TestPrintDiffSummary_TheNoteNamesWhatIsLeftOut(t *testing.T) {
 	t.Parallel()
 
@@ -474,7 +434,6 @@ func TestPrintDiffSummary_TheNoteNamesWhatIsLeftOut(t *testing.T) {
 	assert.Contains(t, buf.String(), "index note: 2 database index(es) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express\n")
 }
 
-// diffSchema reads both introspection queries from the database it is given.
 func TestDiffSchema_ReadsTheNamedDatabase(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n}\n", "app.yammm")
@@ -500,7 +459,6 @@ func TestDiffSchema_ReadsTheNamedDatabase(t *testing.T) {
 	}
 }
 
-// On one stream, a generation warning prints before the plan it belongs to.
 func TestDiffSchema_FlushesWarningsBeforeThePlan(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n}\n", "app.yammm")
@@ -523,8 +481,7 @@ func TestDiffSchema_FlushesWarningsBeforeThePlan(t *testing.T) {
 	}
 }
 
-// A generation error does not hide the constraint generation's warnings: diff
-// reports what gen --to cypher reports, before any connection.
+// diff reports what gen --to cypher reports, before any connection.
 func TestDiffSchema_ReportsConstraintWarningsBesideAGenerationError(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n\tnested List<List<String>>\n}\n", "app.yammm")
@@ -551,7 +508,6 @@ func TestDiffSchema_ReportsConstraintWarningsBesideAGenerationError(t *testing.T
 	}
 }
 
-// A generation warning is reported when the connection then fails.
 func TestDiffSchema_ReportsGenerationWarningsWhenTheConnectionFails(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n}\n", "app.yammm")
@@ -576,9 +532,8 @@ func TestDiffSchema_ReportsGenerationWarningsWhenTheConnectionFails(t *testing.T
 	}
 }
 
-// A database answer Diff cannot plan from, two index rows under one name, is
-// printed and exits 3, as an unreadable answer does; the generation warning
-// already printed is not printed again.
+// Two index rows under one name is an answer Diff cannot plan from. The generation warning is not printed
+// again.
 func TestDiffSchema_ReportsARemoteRowDiffRefusesAtExitThree(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n\tname String required\n}\n", "app.yammm")
@@ -617,9 +572,6 @@ func TestDiffSchema_ReportsARemoteRowDiffRefusesAtExitThree(t *testing.T) {
 	}
 }
 
-// TestBindNeo4jFlags_TheCommandLineThenANonEmptyVariable pins the order a
-// connection flag is read in: the command line, then its variable, then the
-// default. A variable set to the empty string is unset.
 func TestBindNeo4jFlags_TheCommandLineThenANonEmptyVariable(t *testing.T) {
 	bound := func(t *testing.T, args ...string) map[string]string {
 		t.Helper()
@@ -651,10 +603,6 @@ func TestBindNeo4jFlags_TheCommandLineThenANonEmptyVariable(t *testing.T) {
 		bound(t), "an empty variable is unset, so the default stands")
 }
 
-// TestPrintConstraintDiff_RemoteTextCannotActOnTheTerminal pins that a name,
-// a label and a reason the database states are written as the text renderer
-// writes a diagnostic: a control character neither reaches the terminal nor
-// starts a line.
 func TestPrintConstraintDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -679,10 +627,8 @@ func TestPrintConstraintDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 	}
 }
 
-// TestPrintIndexDiff_RemoteTextCannotActOnTheTerminal is the index half of
-// [TestPrintConstraintDiff_RemoteTextCannotActOnTheTerminal]: a drift's reason,
-// a drop's name, type and labels, an unverified index's reason and a blocker's
-// type, labels and properties.
+// The texts are a drift's reason, a drop's name, type and labels, an unverified index's reason and a
+// blocker's type, labels and properties.
 func TestPrintIndexDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -708,8 +654,6 @@ func TestPrintIndexDiff_RemoteTextCannotActOnTheTerminal(t *testing.T) {
 	}
 }
 
-// TestPrintDiffSummary_ABlankLineSetsTheSummaryOff pins the blank line above
-// each half's summary.
 func TestPrintDiffSummary_ABlankLineSetsTheSummaryOff(t *testing.T) {
 	t.Parallel()
 
@@ -718,8 +662,7 @@ func TestPrintDiffSummary_ABlankLineSetsTheSummaryOff(t *testing.T) {
 	assert.True(t, strings.HasPrefix(buf.String(), "\nsummary: "), "got %q", buf.String())
 }
 
-// TestDiffSchema_JSONDocumentStatesTheDrift pins that a plan with drift, whose
-// exit no diagnostic states, is accounted for in the --json document.
+// No diagnostic states the drift, so the document must.
 func TestDiffSchema_JSONDocumentStatesTheDrift(t *testing.T) {
 	t.Parallel()
 	s, loadErr := schema.LoadString(t.Context(), "schema \"app\"\n\ntype T {\n\tid String primary\n}\n", "app.yammm")
@@ -740,9 +683,6 @@ func TestDiffSchema_JSONDocumentStatesTheDrift(t *testing.T) {
 	assertStatesTheExit(t, stderr.String(), "1", "the database differs from the schema")
 }
 
-// TestNeo4jDiffReason_StatesWhatTheExitReads pins the reason for each failing
-// exit of [neo4jDiffExit]: the changes of each half, or the unverified
-// indexes.
 func TestNeo4jDiffReason_StatesWhatTheExitReads(t *testing.T) {
 	t.Parallel()
 	changes := func(constraints, indexes int) string {

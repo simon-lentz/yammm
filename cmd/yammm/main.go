@@ -12,19 +12,16 @@ import (
 	"github.com/simon-lentz/yammm/internal/buildversion"
 )
 
-// version is the ldflags-injected release version; [buildversion.Resolve]
-// falls back to the build-info module version for `go install pkg@tag` builds,
-// which never receive ldflags.
+// version is set by ldflags. [buildversion.Resolve] falls back to the build-info version for `go install
+// pkg@tag` builds, which receive none.
 var version = "dev"
 
 func main() {
 	os.Exit(run())
 }
 
-// run executes the CLI and is the write site for a failure no command's sink
-// closed over, and for a command's failure under text output. Under --json a
-// command's sink has already folded its failure into the document, so a message
-// reaching here is cobra's or help's, and it becomes a document.
+// run executes the CLI and writes a failure no command's sink wrote. Under --json that is cobra's or help's,
+// and it becomes a document.
 func run() int {
 	rootCmd := newRootCmd(buildversion.Resolve(version))
 	found, err := executeC(rootCmd)
@@ -37,11 +34,8 @@ func run() int {
 	return cli.ExitForError(err)
 }
 
-// executeC runs cmd and classifies what it returns, with the command cobra
-// found for the arguments: cmd itself when it found none. Every error a command
-// returns carries an exit code ([withDiagnostics], [initHelpAndCompletion]), so
-// any other error is cobra's own — an unknown command or flag, a wrong operand
-// count — and is a usage error.
+// executeC runs cmd and returns the command cobra found, cmd itself when it found none. Every error a command
+// returns carries an exit code, so any other error is cobra's own and is a usage error.
 func executeC(cmd *cobra.Command) (*cobra.Command, error) {
 	helpRefusal := initHelpAndCompletion(cmd)
 	found, err := cmd.ExecuteC()
@@ -54,12 +48,8 @@ func executeC(cmd *cobra.Command) (*cobra.Command, error) {
 	return found, cli.Usage(helpRefusal())
 }
 
-// jsonRequested reports whether args ask for --json, read with the flags of
-// found, the command cobra found. It reads the flag itself, because cobra
-// parses no flag before it fails to find a command and stops at a flag error,
-// and an unknown command or flag is still owed a document. Each of found's
-// flags is defined, so a flag's value that reads "--json" is that flag's value,
-// and an unknown flag is skipped.
+// jsonRequested reports whether args ask for --json, read with found's flags, so a flag's value that reads
+// "--json" does not count. cobra parses no flag before it fails to find a command, and stops at a flag error.
 func jsonRequested(found *cobra.Command, args []string) bool {
 	probe := pflag.NewFlagSet("", pflag.ContinueOnError)
 	probe.SetOutput(io.Discard)

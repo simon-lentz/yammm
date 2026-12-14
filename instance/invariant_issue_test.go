@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// Each invariant issue names its invariant in a detail, beside the type. A
-// failure's message is the invariant's name, and an evaluation error's message
-// names the invariant before its cause.
+// A failure's message is the invariant's name, and an evaluation error's names it before the cause.
 func TestValidateOne_InvariantIssuesNameTheirInvariant(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "s"
@@ -37,7 +35,7 @@ type T {
 	yammmtest.Diff(t, []string{"ten over n is whole"}, detailValues(errored, diag.DetailKeyInvariant))
 	yammmtest.Diff(t, []string{"T"}, detailValues(errored, diag.DetailKeyType))
 
-	// The key's text and the details' order are what a JSON reader sees.
+	// A JSON reader sees the key's text and the details' order.
 	yammmtest.Diff(t, []diag.Detail{{Key: "type", Value: "T"}, {Key: "invariant", Value: "n is positive"}}, failed.Details())
 	yammmtest.Diff(t, []diag.Detail{{Key: "type", Value: "T"}, {Key: "invariant", Value: "ten over n is whole"}}, errored.Details())
 
@@ -46,9 +44,7 @@ type T {
 	}
 }
 
-// An evaluation error's message writes the invariant's name as a quoted
-// string, so a quote mark in the name is escaped there. The failure's message
-// and the detail hold the name as the schema wrote it.
+// The failure's message and the detail hold the name as the schema wrote it.
 func TestValidateOne_AnEvaluationErrorQuotesTheInvariantName(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "s"
@@ -73,9 +69,7 @@ type T {
 	yammmtest.Diff(t, []string{`ten over "n" is whole`}, detailValues(errored, diag.DetailKeyInvariant))
 }
 
-// Max with an argument yields the lower-ranked side when the higher is absent,
-// so the check judges no later stage by the higher side alone: the invariant
-// loads, holds without the string and errors with it.
+// The higher side can be absent, so the check judges no later stage by it alone.
 func TestValidateOne_MaxYieldsTheLowerSideWhenTheHigherIsAbsent(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "s"
@@ -100,8 +94,7 @@ type T {
 	mustIssue(t, res, diag.E_EVAL_ERROR)
 }
 
-// A lambda over the empty list literal never binds its parameter, so the check
-// judges no operand in its body by the parameter.
+// A lambda over the empty list literal never binds its parameter.
 func TestValidateOne_ALambdaOverTheEmptyListIsNotJudgedByItsParameter(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, `schema "s"

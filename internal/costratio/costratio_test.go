@@ -11,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/costratio"
 )
 
-// The ratio is the large size's fastest try over the small size's fastest, and
-// the sizes take turns, so neither size's tries fall in one busy stretch.
+// The sizes take turns, so neither size's tries fall in one busy stretch.
 func TestRatio_DividesEachSizesFastestTry(t *testing.T) {
 	t.Parallel()
 	tries := map[int][]time.Duration{
@@ -34,7 +33,6 @@ func TestRatio_DividesEachSizesFastestTry(t *testing.T) {
 	}
 }
 
-// recorder is a testing.TB whose Fatalf records its message and returns.
 type recorder struct {
 	testing.TB
 	fatal string
@@ -46,9 +44,7 @@ func (r *recorder) Fatalf(format string, args ...any) {
 	r.fatal = format
 }
 
-// A size that measures no time gives no ratio: dividing by the small size would
-// fail a linear run as infinitely superlinear, and a large size at zero would
-// pass a quadratic one.
+// A zero small cost would fail a linear run, and a zero large cost would pass a quadratic one.
 func TestRatio_FailsARunThatMeasuresNoTime(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -79,8 +75,6 @@ func TestRatio_FailsARunThatMeasuresNoTime(t *testing.T) {
 	}
 }
 
-// A size whose eight-times size is not a positive int gives no ratio, and no run
-// is timed.
 func TestRatio_RefusesASizeWithNoEightTimesSize(t *testing.T) {
 	t.Parallel()
 	for _, small := range []int{0, -1, math.MaxInt/8 + 1} {

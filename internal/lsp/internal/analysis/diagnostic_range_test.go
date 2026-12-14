@@ -14,8 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// rangeLine is line 5 of the fixture. Its regex literal does not compile, and
-// the diagnostic starts at the literal, where bytes, runes and units disagree:
+// rangeLine is line 5 of the fixture. Its regex literal does not compile, and the diagnostic starts at the
+// literal:
 //
 //	! "🎉日🎉日🎉日" title =~ /(/
 //	                         ^24   UTF-16 units
@@ -35,17 +35,10 @@ const rangeSource = "schema \"ranges\"\n" +
 // wantDiagnosticStarts holds the fixture's diagnostic columns in UTF-16 units.
 var wantDiagnosticStarts = []uint32{24}
 
-// A parse diagnostic's span survives the conversion into an editor range.
-//
-// This is the one place a parse span meets the client's UTF-16 count: hover and
-// go-to-definition convert symbol spans, not diagnostics. The parser reports
-// byte offsets and rune columns, so a span that is right in bytes can still land
-// in the wrong column, and only a multibyte fixture shows it.
+// The parser reports byte offsets and rune columns, and hover and go-to-definition convert only symbol spans.
 func TestAnalyze_DiagnosticRangesConvertFromParseSpans(t *testing.T) {
 	t.Parallel()
 
-	// The defect sits after four-byte emoji and three-byte kanji on its line,
-	// so the byte column, the rune column and the UTF-16 column all differ.
 	const src = rangeSource
 
 	dir := t.TempDir()
@@ -54,8 +47,7 @@ func TestAnalyze_DiagnosticRangesConvertFromParseSpans(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	// A failing load still returns its snapshot: the diagnostics are the
-	// point, and converting them is what this exercises.
+	// A failing load still returns its snapshot.
 	a := NewAnalyzer(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	snap, _ := analyzePaths(t.Context(), t, a, path, map[string][]byte{path: []byte(src)}, dir, true)
 	if snap == nil {
@@ -88,18 +80,13 @@ func TestAnalyze_DiagnosticRangesConvertFromParseSpans(t *testing.T) {
 	}
 }
 
-// TestAnalyze_DiagnosticRangesConvertAcrossSymlinkedPaths pins the conversion
-// when the client's path crosses a symlink (macOS /tmp → /private): each
-// diagnostic's range is counted in UTF-16 units, not in rune columns. The
-// workspace path is deliberately NOT pre-resolved, so the analysis meets the
-// path the client sent.
+// The workspace path is not resolved first, so the analysis meets the symlinked path the client sent.
 func TestAnalyze_DiagnosticRangesConvertAcrossSymlinkedPaths(t *testing.T) {
 	t.Parallel()
 
 	const src = rangeSource
 
-	// Spell the base as the filesystem lists it, so the symlink below is the
-	// only indirection in play.
+	// Spell the base as the filesystem lists it, so the symlink below is the only indirection.
 	base, err := yammmtest.DiskSpelling(t.TempDir())
 	if err != nil {
 		t.Fatalf("spell temp base: %v", err)
@@ -135,7 +122,7 @@ func TestAnalyze_DiagnosticRangesConvertAcrossSymlinkedPaths(t *testing.T) {
 	}
 }
 
-// The fixture only proves anything while its three column counts disagree.
+// The fixture proves nothing unless its three column counts disagree.
 func TestAnalyze_DiagnosticRangeFixtureDistinguishesItsCounts(t *testing.T) {
 	t.Parallel()
 

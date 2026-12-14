@@ -13,9 +13,8 @@ import (
 	"github.com/alecthomas/participle/v2/lexer"
 )
 
-// rules is the complete YAMMM token vocabulary. The order is load-bearing, not
-// stylistic; the package doc's Lexical discipline section states why, rule by
-// rule, and no entry may be reordered without reading it.
+// rules is the token vocabulary. The order is load-bearing: the package doc's Lexical discipline section
+// states why.
 var rules = lexer.Rules{"Root": {
 	{Name: "WS", Pattern: `[ \t\r\n]+`},
 	{Name: "DOC_COMMENT", Pattern: `/\*(?s:.)*?\*/`},
@@ -66,8 +65,7 @@ var rules = lexer.Rules{"Root": {
 	{Name: "ANY_OTHER", Pattern: `(?s:.)`},
 }}
 
-// Token is one lexed token with its byte extent. Kind names the rule that
-// matched it, as spelled in the rule table.
+// Token is one lexed token with its byte extent. Kind is its rule's name in the rule table.
 type Token struct {
 	Kind  string
 	Value string
@@ -75,14 +73,11 @@ type Token struct {
 	End   int // byte offset, exclusive
 }
 
-// byteOrderMark is U+FEFF. A source can start with one, as Go's scanner
-// allows; [lexStart] skips it. A mark anywhere else lexes as ANY_OTHER, or
-// inside a comment or a literal, where the source rules refuse it.
+// byteOrderMark can start a source, as Go's scanner allows, and [lexStart] skips it.
 const byteOrderMark = "\uFEFF"
 
-// lexStart returns the byte offset the lexer starts at: past one leading byte
-// order mark, else 0. Every offset the lexer reports is shifted by it, so a
-// token's offsets index the whole source and not the text the lexer saw.
+// lexStart returns the byte offset the lexer starts at: past one leading byte order mark, else 0. Every
+// offset the lexer reports is shifted by it, so a token's offsets index the whole source.
 func lexStart(src string) int {
 	if strings.HasPrefix(src, byteOrderMark) {
 		return len(byteOrderMark)
@@ -90,15 +85,12 @@ func lexStart(src string) int {
 	return 0
 }
 
-// textFault is one run of source text the source rules refuse, as byte
-// offsets into the text scanned.
+// textFault is one run of source text the source rules refuse, as byte offsets into the text scanned.
 type textFault struct {
 	start, end int
 	why        string
 }
 
-// The three kinds of text the source rules refuse inside a comment or a
-// literal. No other character is one.
 const (
 	faultNone = iota
 	faultInvalid
@@ -112,8 +104,7 @@ var faultMessages = [...]string{
 	faultNUL:     `NUL character (U+0000) in the source; a string writes it as \0`,
 }
 
-// faultAt returns the kind of refused text s starts with, and its length in
-// bytes: one byte that is not valid UTF-8, one byte order mark, or one NUL.
+// faultAt returns the kind of refused text s starts with, and its length in bytes.
 func faultAt(s string) (kind, size int) {
 	r, size := utf8.DecodeRuneInString(s)
 	switch {
@@ -127,10 +118,8 @@ func faultAt(s string) (kind, size int) {
 	return faultNone, size
 }
 
-// nextTextFault returns the first run at or after from that the source rules
-// refuse: bytes that are not valid UTF-8, byte order marks, or NULs. Adjacent
-// faults of one kind are one run, so a source reports as many faults as it
-// has runs and not as many as it has bytes.
+// nextTextFault returns the first run at or after from that the source rules refuse. Adjacent faults of one
+// kind are one run.
 func nextTextFault(s string, from int) (textFault, bool) {
 	for i := from; i < len(s); {
 		kind, size := faultAt(s[i:])
@@ -151,14 +140,10 @@ func nextTextFault(s string, from int) (textFault, bool) {
 	return textFault{}, false
 }
 
-// Lex returns every token in src, in source order, with nothing elided —
-// whitespace and comments included, EOF excluded. A caller needing the stream
-// alongside the node tree uses [LexAndParse] instead, which returns both from
-// one lex; Lex is the stream on its own. One leading byte order mark is no
-// token, and the first token's offsets count its bytes.
-//
-// The lexer is total: no input fails to lex, because the last rule matches any
-// single rune, so Lex reports no error and never rejects src.
+// Lex returns every token in src, in source order, white space and comments included and the end-of-input
+// token excluded. It never rejects src, because the last rule matches any single rune. One leading byte order
+// mark is no token, and the first token's offsets count its bytes. A caller that needs the node tree too uses
+// [LexAndParse].
 func Lex(src string) []Token {
 	ps := mustParsers()
 	toks, err := lexAll(ps, src)
@@ -180,16 +165,9 @@ func Lex(src string) []Token {
 	return out
 }
 
-// definition is the lexer [lexer.Definition] the parsers use. It matches a
-// table of one state, whose rules carry no action and no lower-case name, as
-// participle's stateful lexer matches the same table, first listed first
-// matched, with the same token types and positions, and differs in cost alone. A failed scan of an unbounded rule records how far it proved
-// the rule cannot match, and the lexer skips that rule at every later opener
-// inside that extent. Without the record, an unterminated "/*" rescans to the
-// end of the source at every later "/*", and a quote or a slash with no closer
-// rescans to the line's end at every later one, so a lex costs time quadratic
-// in the source's length. It is immutable once built and safe for concurrent
-// lexing.
+// definition matches the rule table as participle's stateful lexer does, and is safe for concurrent lexing. A
+// failed scan records how far it proved its rule cannot match, since rescanning from every unterminated
+// opener costs the square of the source's length.
 type definition struct {
 	rules   []compiledRule
 	symbols map[string]lexer.TokenType
@@ -203,8 +181,8 @@ type compiledRule struct {
 	kind scanKind
 }
 
-// scanKind names the rules whose failed scan can run past one token: to the
-// end of the source for a block comment, to the line's end for a literal.
+// scanKind names the rules whose failed scan can run past one token: to the end of the source for a block
+// comment, to the line's end for a literal.
 type scanKind int
 
 const (
@@ -220,10 +198,9 @@ var unboundedRules = map[string]scanKind{
 	"STRING":      stringScan,
 }
 
-// newDefinition compiles table's one state. Token types are numbered as
-// participle numbers them: EOF is -1 and the rules count down from -2 in
-// table order. It refuses another state and a rule's action, which it does not
-// run, and a name participle reads as lower-case, whose tokens participle drops.
+// newDefinition compiles table's one state, numbering token types as participle does: EOF is -1 and the rules
+// count down from -2. It refuses another state, a rule's action, and a lower-case name, whose tokens
+// participle drops.
 func newDefinition(table lexer.Rules) (*definition, error) {
 	root := table["Root"]
 	if len(table) != 1 || len(root) == 0 {
@@ -252,12 +229,10 @@ func newDefinition(table lexer.Rules) (*definition, error) {
 	return d, nil
 }
 
-// Symbols returns each rule's token type by name, EOF included.
 func (d *definition) Symbols() map[string]lexer.TokenType {
 	return d.symbols
 }
 
-// Lex lexes everything r holds.
 func (d *definition) Lex(filename string, r io.Reader) (lexer.Lexer, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {
@@ -275,8 +250,8 @@ func (d *definition) LexString(filename, src string) (lexer.Lexer, error) {
 	}, nil
 }
 
-// scanner is one lex of one source. Each field below records an extent a
-// failed scan proved: no opener inside it can begin a match of its rule.
+// scanner is one lex of one source. Its extents are what failed scans proved: no opener inside one can begin
+// a match of its rule.
 type scanner struct {
 	d   *definition
 	src string
@@ -288,7 +263,6 @@ type scanner struct {
 	regexpFailsBefore, doubleFailsBefore, singleFailsBefore int
 }
 
-// Next returns the next token, or EOF at the end of the source.
 func (s *scanner) Next() (lexer.Token, error) {
 	off := s.pos.Offset
 	if off >= len(s.src) {
@@ -316,8 +290,8 @@ func (s *scanner) Next() (lexer.Token, error) {
 	return lexer.Token{}, fmt.Errorf("no lexer rule matches at offset %d", off)
 }
 
-// provedFailing reports whether an earlier failed scan proved that the rule of
-// kind cannot match at off, where data begins.
+// provedFailing reports whether an earlier failed scan proved that the rule of kind cannot match at off,
+// where data begins.
 func (s *scanner) provedFailing(kind scanKind, off int, data string) bool {
 	switch kind {
 	case blockCommentScan:
@@ -331,11 +305,8 @@ func (s *scanner) provedFailing(kind scanKind, off int, data string) bool {
 	return false
 }
 
-// recordFailure records what the failed scan of the rule of kind at off
-// proved. A literal's scan from its opener stops where it fails; any opener
-// of the same kind before that stop is the second character of an escape the
-// scan stepped over, so a scan from it walks the same steps and fails at the
-// same stop.
+// recordFailure records what the failed scan of the rule of kind at off proved. An opener of the same kind
+// before a literal's stop is an escaped character the scan stepped over, so a scan from it fails there too.
 func (s *scanner) recordFailure(kind scanKind, off int, data string) {
 	switch kind {
 	case blockCommentScan:
@@ -356,11 +327,8 @@ func (s *scanner) recordFailure(kind scanKind, off int, data string) {
 	}
 }
 
-// failedLiteralEnd returns where a literal opened at data[0] stops scanning
-// when it does not close: the first line break, the end of data, or a
-// backslash before a character escapes cannot take. It reads the REGEXP and
-// STRING rules' bodies: a backslash and a character escapes takes are one
-// step, and any character but a backslash, closer or line break is one step.
+// failedLiteralEnd returns where a literal opened at data[0] stops scanning when it does not close: the first
+// line break, the end of data, or a backslash before a character escapes cannot take.
 func failedLiteralEnd(data string, closer byte, escapes func(byte) bool) int {
 	i := 1
 	for i < len(data) {
@@ -377,16 +345,12 @@ func failedLiteralEnd(data string, closer byte, escapes func(byte) bool) int {
 	return i
 }
 
-// regexpEscape is the REGEXP rule's escape set: any character but a line break.
 func regexpEscape(c byte) bool { return c != '\r' && c != '\n' }
 
-// stringEscape is the STRING rule's escape set.
 func stringEscape(c byte) bool { return strings.IndexByte(`btnfrux0"'\`, c) >= 0 }
 
-// tokenTypes holds every rule name this package looks up, resolved once. A
-// bare map lookup yields 0 for a name that is absent, and participle numbers
-// rule types from -2 downward, so 0 matches nothing and a renamed rule would
-// degrade silently instead of failing.
+// tokenTypes holds every rule name this package looks up, resolved once. A map lookup yields 0 for an absent
+// name, which matches no token, so a renamed rule would degrade silently.
 type tokenTypes struct {
 	ws, slComment                   lexer.TokenType
 	lbrace, rbrace, lbrack, rbrack  lexer.TokenType
@@ -399,14 +363,11 @@ type tokenTypes struct {
 	docComment                      lexer.TokenType
 }
 
-// trivia reports whether t is a token the grammar never sees: white space, a
-// line comment or a block comment, which the builder attaches by position.
+// trivia reports whether t is a token the grammar never sees.
 func (tok tokenTypes) trivia(t *lexer.Token) bool {
 	return t.Type == tok.ws || t.Type == tok.slComment || t.Type == tok.docComment
 }
 
-// resolveTokens reports every name the rule table does not define, rather than
-// the first, so a rename is fixed in one pass.
 func resolveTokens(syms map[string]lexer.TokenType) (tokenTypes, error) {
 	var t tokenTypes
 	var missing []string
@@ -437,8 +398,6 @@ func resolveTokens(syms map[string]lexer.TokenType) (tokenTypes, error) {
 	return t, nil
 }
 
-// tokenNames inverts the symbol table so a token type can be reported by the
-// name its rule carries.
 func tokenNames(syms map[string]lexer.TokenType) map[lexer.TokenType]string {
 	out := make(map[lexer.TokenType]string, len(syms))
 	for name, t := range syms {
@@ -447,9 +406,7 @@ func tokenNames(syms map[string]lexer.TokenType) map[lexer.TokenType]string {
 	return out
 }
 
-// lexerOnce guards the one-time build of the shared lexer definition and
-// parser set. Everything it produces is read-only afterwards, which is what
-// makes Parse and Lex safe for concurrent use.
+// lexerOnce guards the one-time build of shared and sharedErr, which are read-only afterwards.
 var (
 	lexerOnce sync.Once
 	shared    *parsers

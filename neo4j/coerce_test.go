@@ -61,10 +61,6 @@ func TestCoerceScalar_NilPassThrough(t *testing.T) {
 
 func TestCoerceScalar_NilConstraintPassThrough(t *testing.T) {
 	t.Parallel()
-	// A nil constraint means "no type to coerce against": pass the value through,
-	// matching coerceValue. A bad/unhandled kind is unreachable — schema.Constraint
-	// is a sealed interface, so every value carries a valid kind, and the
-	// exhaustiveness lint guards the switch.
 	got, err := coerceScalar(nil, "x")
 	if err != nil || got != "x" {
 		t.Fatalf("nil constraint should pass through: got %#v, err %v", got, err)
@@ -78,7 +74,7 @@ func TestCoerceParams_FloatRepairAndUnknownKey(t *testing.T) {
 	}
 	types := ParamTypes{
 		"principal": schematest.Constraint(t, "Float"),
-		"missing":   schematest.Constraint(t, "Float"), // names a key params doesn't carry: no-op
+		"missing":   schematest.Constraint(t, "Float"), // names a key params lacks
 	}
 	out, err := CoerceParams(params, types)
 	if err != nil {
@@ -133,8 +129,6 @@ func TestCoerceParams_TemporalGood(t *testing.T) {
 }
 
 func TestCoerceParams_BadTemporalErrors(t *testing.T) {
-	// yammm's coerceScalar returns an error on an unparseable Timestamp/Date; the
-	// param boundary surfaces it (a naive passthrough would let these through).
 	if _, err := CoerceParams(
 		map[string]any{"ts": "not-a-timestamp"},
 		ParamTypes{"ts": schematest.Constraint(t, "Timestamp")},
@@ -151,9 +145,6 @@ func TestCoerceParams_BadTemporalErrors(t *testing.T) {
 
 func TestCoerceParams_NilOrEmptyTypesPassThrough(t *testing.T) {
 	t.Parallel()
-	// With no constraints to apply, every value passes through unchanged — but
-	// the result is still a fresh, independent map (see
-	// TestCoerceParams_ReturnsIndependentMap), not the input aliased.
 	params := map[string]any{"x": int64(1), "y": "hi"}
 	out, err := CoerceParams(params, nil)
 	if err != nil || len(out) != 2 || out["x"] != int64(1) || out["y"] != "hi" {
@@ -165,9 +156,6 @@ func TestCoerceParams_NilOrEmptyTypesPassThrough(t *testing.T) {
 	}
 }
 
-// CoerceParams reads one flat map: a key of types names a key of params, and no
-// value is walked. A nested map, rows and a list of maps under an undeclared
-// key pass as given, whatever a dotted key of types names.
 func TestCoerceParams_WalksNoValue(t *testing.T) {
 	t.Parallel()
 	nested := map[string]any{"release_date": "2026-04-22", "principal": int64(5), "none": []any(nil)}
@@ -193,9 +181,7 @@ func TestCoerceParams_WalksNoValue(t *testing.T) {
 	}
 }
 
-// A map, rows and a list of maps under a declared key are each judged as the
-// value they are: the validator stores none of them, so each is refused in the
-// class of every refused value. A nil constraint judges nothing.
+// The validator stores no map and no rows. A nil constraint judges nothing.
 func TestCoerceParams_JudgesAMapOrRowsAtADeclaredKey(t *testing.T) {
 	t.Parallel()
 	strings := schematest.Constraint(t, "List<String>")
@@ -242,8 +228,6 @@ func TestCoerceParams_NilValuePassThrough(t *testing.T) {
 
 func TestCoerceParams_TopLevelListCoerced(t *testing.T) {
 	t.Parallel()
-	// A top-level []any list param is element-coerced against its List element
-	// type, exactly like a nested one — no boundary silently passes lists through.
 	params := map[string]any{
 		"scores": []any{int64(1), int64(2)}, // List<Float>
 		"labels": []any{"x", "y"},           // List<String>
@@ -271,7 +255,6 @@ func TestParamTypesForType(t *testing.T) {
 		t.Fatal("Entity type not found in basic.yammm")
 	}
 
-	// Each key is a property name, and the stored value is the full constraint.
 	flat := ParamTypesForType(st)
 	if schema.ResolveAlias(flat["score"]).Kind() != schema.KindFloat {
 		t.Errorf("score: got %v, want KindFloat", flat["score"])
@@ -283,7 +266,6 @@ func TestParamTypesForType(t *testing.T) {
 		t.Errorf("birth_date: got %v, want KindDate", flat["birth_date"])
 	}
 
-	// End-to-end: the derived map feeds CoerceParams and a row of properties coerces.
 	out, err := CoerceParams(map[string]any{"score": int64(3)}, flat)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -301,10 +283,7 @@ func TestCoerceParams_ListElementCoercion(t *testing.T) {
 		t.Fatal("Entity type not found in list_properties.yammm")
 	}
 
-	// One row of a direct-Cypher UNWIND $rows write of node properties. List
-	// values arrive as []any with un-coerced elements (int64 for Float, strings
-	// for Date/Timestamp) — exactly what a JSON decode or a hand-built param map
-	// produces. CoerceParams must element-coerce them, not pass them through.
+	// A JSON decode or a hand-built row holds a list as []any with elements no coercion has read.
 	params := map[string]any{
 		"id":     "e1",
 		"ratios": []any{int64(1), int64(2)},         // List<Float>
@@ -339,8 +318,6 @@ func TestCoerceParams_ListElementError(t *testing.T) {
 	if !ok {
 		t.Fatal("Entity type not found in list_properties.yammm")
 	}
-	// An unparseable element in a List<Date> param must surface as an error,
-	// not reach the driver as a raw string.
 	params := map[string]any{"id": "e1", "dates": []any{"not-a-date"}}
 	if _, err := CoerceParams(params, ParamTypesForType(st)); err == nil {
 		t.Fatal("want error for an unparseable List<Date> element, got nil")
@@ -349,9 +326,6 @@ func TestCoerceParams_ListElementError(t *testing.T) {
 
 func TestCoerceParams_ListElementTypeMismatchErrors(t *testing.T) {
 	t.Parallel()
-	// A direct-Cypher List<Float> param carrying a non-numeric element cannot be
-	// built into a []float64; CoerceParams must error rather than hand the driver
-	// a heterogeneous []any it will reject.
 	params := map[string]any{"scores": []any{float64(1), "oops"}}
 	types := ParamTypes{"scores": schematest.Constraint(t, "List<Float>")}
 	if _, err := CoerceParams(params, types); err == nil {
@@ -361,8 +335,6 @@ func TestCoerceParams_ListElementTypeMismatchErrors(t *testing.T) {
 
 func TestCoerceParams_ReturnsIndependentMap(t *testing.T) {
 	t.Parallel()
-	// The returned map's top level must be independent of the input on every
-	// path, so a caller mutating the result cannot corrupt its own input.
 	t.Run("NoCoercionPath", func(t *testing.T) {
 		t.Parallel()
 		in := map[string]any{"a": int64(1)}
@@ -391,9 +363,6 @@ func TestCoerceParams_ReturnsIndependentMap(t *testing.T) {
 
 func TestCoerceParams_DeterministicError(t *testing.T) {
 	t.Parallel()
-	// With more than one failing key, the reported error must be stable across
-	// runs (keys processed in sorted order), not a function of map iteration
-	// order — so a coercion failure is reproducible and testable.
 	types := ParamTypes{
 		"a_date": schematest.Constraint(t, "Date"),
 		"z_date": schematest.Constraint(t, "Date"),
@@ -421,8 +390,6 @@ func TestCoerceParams_DeterministicError(t *testing.T) {
 
 func TestCoerceScalar_StrictRejectsUnrepairableInput(t *testing.T) {
 	t.Parallel()
-	// A Float, a Timestamp and a Date each refuse a value in another kind's
-	// form, as a list element of that kind does.
 	cases := []struct {
 		name       string
 		constraint schema.Constraint
@@ -447,7 +414,6 @@ func TestCoerceScalar_StrictRejectsUnrepairableInput(t *testing.T) {
 
 func TestCoerceParams_StrictRejectsWrongScalarType(t *testing.T) {
 	t.Parallel()
-	// CoerceParams refuses a string at a Float, as the validator does.
 	if _, err := CoerceParams(
 		map[string]any{"principal": "not-a-number"},
 		ParamTypes{"principal": schematest.Constraint(t, "Float")},
@@ -464,10 +430,6 @@ func TestCoerceParams_StrictRejectsWrongScalarType(t *testing.T) {
 
 func TestCoerceParams_VectorElementCoercion(t *testing.T) {
 	t.Parallel()
-	// A Vector value carried as []any{int64...} — a hand-built direct-Cypher
-	// param — must element-coerce to []float64, the same
-	// rule the List paths apply. A Vector is float-valued, so reaching the driver
-	// as []any (or a list of int64) would be rejected against its FLOAT-list type.
 	params := map[string]any{"embedding": []any{int64(1), int64(2), int64(3)}}
 	types := ParamTypes{"embedding": schematest.Constraint(t, "Vector[3]")}
 	out, err := CoerceParams(params, types)
@@ -485,10 +447,6 @@ func TestCoerceParams_VectorElementCoercion(t *testing.T) {
 
 func TestCoerceParams_ListValueUnderScalarConstraintErrors(t *testing.T) {
 	t.Parallel()
-	// A []any value declared under a scalar constraint is a shape mismatch: a
-	// scalar param cannot hold a list. Coercion errors rather than silently
-	// handing the driver a []any it will reject — the same fail-fast contract the
-	// element-type checks already enforce, applied to the container shape.
 	params := map[string]any{"score": []any{int64(1), int64(2)}}
 	types := ParamTypes{"score": schematest.Constraint(t, "Float")}
 	if _, err := CoerceParams(params, types); err == nil {
@@ -496,9 +454,7 @@ func TestCoerceParams_ListValueUnderScalarConstraintErrors(t *testing.T) {
 	}
 }
 
-// A type declaring a property literally named key_<pk> keeps it: the derived
-// map describes the type's properties alone, so key_id is the declared String
-// property and never the merge key a batch row spells the same way.
+// A batch row spells the merge key of `id` as key_id, which is also a legal property name.
 func TestParamTypes_AKeyNamedPropertyIsTheProperty(t *testing.T) {
 	s := loadSchema(t, "temporal_pk.yammm")
 	st, ok := s.Type("Order")
@@ -510,10 +466,6 @@ func TestParamTypes_AKeyNamedPropertyIsTheProperty(t *testing.T) {
 	}
 }
 
-// coerceScalar and CoerceParams judge a caller's constraint before they coerce
-// anything, refusing a zero value that needs an argument and a constraint of a
-// type the schema package does not construct, so neither reaches the driver as
-// a value in the wrong type.
 func TestCoerceParams_RefusesAConstraintNoSchemaHolds(t *testing.T) {
 	list := schematest.Constraint(t, "List<String>").(schema.ListConstraint)
 	for name, tc := range map[string]struct {
@@ -534,7 +486,6 @@ func TestCoerceParams_RefusesAConstraintNoSchemaHolds(t *testing.T) {
 	}
 }
 
-// A constraint judged sound passes, resolved or not wrapped in a reference.
 func TestCoerceParams_CoercesThroughAResolvedReference(t *testing.T) {
 	days := schematest.Constraint(t, "List<Day>", "type Day = Date")
 	got, err := CoerceParams(map[string]any{"days": []any{"2026-01-01"}}, ParamTypes{"days": days})
@@ -546,10 +497,6 @@ func TestCoerceParams_CoercesThroughAResolvedReference(t *testing.T) {
 	}
 }
 
-// CoerceParams judges every constraint types holds before it reads params: a
-// refused key params does not hold is an error, params empty or not, and of
-// several refused keys the first in sorted order is named. A nil constraint is
-// "no type to coerce against" and passes its value through.
 func TestCoerceParams_JudgesEveryTypeBeforeAnyValue(t *testing.T) {
 	bad := schema.VectorConstraint{}
 	for name, params := range map[string]map[string]any{

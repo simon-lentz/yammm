@@ -64,10 +64,8 @@ type T {
 
 const sourceUUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
 
-// danglingKeyDoc marshals a graph whose root t1 holds one edge under each of
-// its associations, every one resolving, the one under TO_U to u1 with an edge
-// property, a composed Line, and a target_missing record under TO_U naming u9;
-// and whose root S, keyed by sourceUUID, holds one edge to u2.
+// danglingKeyDoc marshals a root t1 with a resolved edge under each association, a composed Line and a
+// target_missing record under TO_U naming u9. A second root S, keyed by sourceUUID, holds one edge to u2.
 func danglingKeyDoc(t *testing.T) (schema.Schema, []byte) {
 	t.Helper()
 	ctx := t.Context()
@@ -122,11 +120,8 @@ func readIssues(res diag.Result) []string {
 	return got
 }
 
-// An edge that names no root draws the one reference issue, whatever its target
-// key's components hold, and revalidation judges no component of it: the key is
-// judged at its address, and the root holding the edge is judged whole. A
-// target_missing record's key is judged unless a refused unit stands at its
-// target.
+// The edge's key is judged at its address, so revalidation judges no component of it. A target_missing
+// record's key is judged unless a refused unit stands at its target.
 func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 	t.Parallel()
 	s, doc := danglingKeyDoc(t)
@@ -369,8 +364,7 @@ func matchIssues(t *testing.T, got, want []string) {
 	}
 }
 
-// Each relation of a root is judged for its own dangling edges, whichever order
-// the root's relations are visited in, so the read repeats.
+// The read repeats, since the order the relations are visited in is not fixed.
 func TestRead_EachRelationsDanglingEdgesAreJudged(t *testing.T) {
 	t.Parallel()
 	s, doc := danglingKeyDoc(t)

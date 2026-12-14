@@ -8,11 +8,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// PropertyScopeFromMap wraps the members once: $self reads the same wrapped
-// values the property lookup reads, and building the scope costs the one
-// wrap plus the scope's own bookkeeping — not a second recursive wrap.
+// $self reads the same wrapped values the property lookup reads.
 func TestPropertyScopeFromMap_BindsSelfWithoutRewrapping(t *testing.T) {
-	// Not parallel: AllocsPerRun refuses to run inside a parallel test.
+	// AllocsPerRun refuses to run in a parallel test.
 	m := map[string]any{"x": int64(1), "nested": map[string]any{"y": "z"}, "xs": []any{int64(1), int64(2)}}
 	scope := eval.PropertyScopeFromMap(m)
 
@@ -24,8 +22,6 @@ func TestPropertyScopeFromMap_BindsSelfWithoutRewrapping(t *testing.T) {
 	if !ok {
 		t.Fatalf("$self is %T, want a map", self.Any())
 	}
-	// A wrapped map is not comparable, so sharing is read through a scalar
-	// member: the same entries answer both lookups.
 	viaSelf, _ := sm.Get("x")
 	viaProp, _ := scope.Lookup("x")
 	if viaSelf != viaProp {
@@ -47,11 +43,8 @@ func TestPropertyScopeFromMap_BindsSelfWithoutRewrapping(t *testing.T) {
 		t.Errorf("$self.x = %v, %v; want 1", got, err)
 	}
 
-	// On a 40-property instance the one wrap is ~405 allocations and the
-	// scope's bookkeeping (the self binding, the struct) under 20; a second
-	// recursive wrap adds ~400 again. The old
-	// construction — WrapProperties beside Wrap of the raw map — is the
-	// figure this must beat.
+	// On 40 properties the one wrap is about 405 allocations and the scope's own cost under 20. A second wrap
+	// would add about 400.
 	big := map[string]any{}
 	for i := range 40 {
 		big["p"+string(rune('a'+i%26))+string(rune('a'+i/26))] = map[string]any{"x": int64(i), "y": "s", "z": []any{int64(1), int64(2), int64(3)}}

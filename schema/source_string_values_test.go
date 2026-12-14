@@ -13,8 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// escaped writes every byte of v as a \xHH escape, so the DSL can write any
-// byte string as a literal, whether or not it then accepts it.
+// escaped writes every byte of v as a \xHH escape, so the DSL can write any byte string as a literal, whether
+// or not it then accepts it.
 func escaped(v string) string {
 	var b strings.Builder
 	for i := range len(v) {
@@ -23,8 +23,8 @@ func escaped(v string) string {
 	return b.String()
 }
 
-// jsonKeeps reports whether v survives a JSON round trip byte for byte, which
-// is what every generator and wire a string value reaches requires of it.
+// jsonKeeps reports whether v survives a JSON round trip byte for byte, which every generator and wire a
+// string value reaches requires of it.
 func jsonKeeps(t *testing.T, v string) bool {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -38,10 +38,7 @@ func jsonKeeps(t *testing.T, v string) bool {
 	return back == v
 }
 
-// TestStringValues_TheDSLAcceptsWhatJSONKeeps holds three places a schema holds a
-// string value to one rule, against a second reading: a value is accepted
-// exactly when encoding/json writes it back unchanged, as it does every valid
-// UTF-8 string and no other.
+// The second reading is encoding/json, which writes back unchanged every valid UTF-8 string and no other.
 func TestStringValues_TheDSLAcceptsWhatJSONKeeps(t *testing.T) {
 	values := []string{"café", "a\xffb", "a\xe2\x82", "\xc3", "a\x00b", "a\uFEFFb", "\U0001F600"}
 	places := []struct {
@@ -71,8 +68,6 @@ func TestStringValues_TheDSLAcceptsWhatJSONKeeps(t *testing.T) {
 	}
 }
 
-// TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse pins E_SYNTAX on a doc
-// comment holding what the source rules refuse.
 func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 	for _, doc := range []string{"a\uFEFFb", "a\x00b", "a\xffb", "a\xe2\x82"} {
 		src := "schema \"s\"\n\n/* " + doc + " */\ntype Car {\n\tid String primary\n}\n"
@@ -84,9 +79,7 @@ func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 	}
 }
 
-// TestPattern_ASurrogateEscapeLoads pins that a pattern is what regexp.Compile
-// accepts: an escape that names a surrogate code point compiles, and it
-// matches no string.
+// The escape compiles under regexp.Compile and matches no string.
 func TestPattern_ASurrogateEscapeLoads(t *testing.T) {
 	c := schema.TestParsedPatternConstraint(regexp.MustCompile(`a\x{D800}`))
 	if err := schema.CheckConstraint(c); err != nil {

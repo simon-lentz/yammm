@@ -10,41 +10,20 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A data command's verdict is about the document it reads, while the graph
-// answers for the instances it was given, and it is given only the ones the
-// validator accepted and [graph.Graph.Add] installed. Three answers differ:
-//
-//   - A required association whose target the document holds, but which the
-//     pipeline refused, is reported by [graph.Graph.Check] as a missing target.
-//     The target's own refusal already states the cause, so the command drops
-//     that E_UNRESOLVED_REQUIRED; the exit code does not move.
-//   - A key the document states twice, where one of the two was refused, never
-//     reaches the graph's duplicate check. The command reports E_DUPLICATE_PK
-//     at every later holder of the key the graph did not already report.
-//   - After an E_DATA_PARSE the read stopped or refused an element, which may
-//     be a target's instance, so the command drops every E_UNRESOLVED_REQUIRED
-//     that reports a missing target.
-//
-// A root the pipeline refused counts only when [instance.Validator.PrimaryKeyOf]
-// reads its key. The graph API is unchanged: its answer is true of the graph.
+// The graph answers for the instances it was given, and a data command for the document it reads.
 
-// heldKey addresses a root instance by its type and its key's [graph.FormatKey]
-// form, the form an E_UNRESOLVED_REQUIRED's target key detail carries.
 type heldKey struct {
 	id  schema.TypeID
 	key string
 }
 
-// holder is one root instance the document lists under a key the validator
-// reads, in validation order.
+// holder is one root instance the document lists under a key the validator reads.
 type holder struct {
 	at       heldKey
 	typeName string
 	prov     instance.Provenance
-	// valid is the instance the validator built, zero for a refused root.
-	valid instance.ValidInstance
-	// installed reports that Add put the instance in the graph; graphDuplicate
-	// that Add refused it as a duplicate and said so.
+	valid    instance.ValidInstance
+	// Whether Add put the instance in the graph, or refused it as a duplicate and said so.
 	installed      bool
 	graphDuplicate bool
 }
@@ -52,21 +31,18 @@ type holder struct {
 // verdict is what [documentVerdict] adds to and removes from a graph's answer.
 type verdict struct {
 	s schema.Schema
-	// refused holds the keys of roots the pipeline refused for a reason other
-	// than a duplicate.
+	// The keys of roots refused for a reason other than a duplicate.
 	refused    map[heldKey]bool
 	duplicates diag.Result
-	// renamed holds each instance whose Add duplicate the verdict raises in
-	// place of the graph's: the graph named a later holder than the key's first.
+	// The instances whose Add duplicate names a later holder than the key's first. The verdict replaces it.
 	renamed map[instance.ValidInstance]bool
-	// rendered maps each closure type's [schema.TagForm] under s, the name the
-	// graph's issues carry, to its identity.
+	// Each closure type's identity by its [schema.TagForm] under s, the name the graph's issues carry.
 	rendered map[string]schema.TypeID
 }
 
-// documentVerdict reads the document's roots against g once every valid one was
-// added; added holds each valid instance's Add error. fromBase reports that g
-// held instances before the document's, which count as earlier holders of a key.
+// documentVerdict judges the document's roots against g once every valid one was added; added holds each Add
+// error. fromBase reports that g held instances before the document's, which count as earlier holders of a
+// key.
 func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc Validated, added map[instance.ValidInstance]error) verdict {
 	var holders []holder
 	for _, b := range doc.batches {
@@ -105,9 +81,7 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc Validat
 	if fromBase {
 		snap = g.Snapshot()
 	}
-	// first holds each key's earliest holder: a base instance, else the
-	// document's first holder of the key. The graph names the holder it holds,
-	// which is the first one unless the validator refused the first one.
+	// The graph names the holder it holds, which is not the key's first when the validator refused that one.
 	first := make(map[heldKey]firstHolder, len(holders))
 	collector := diag.NewCollector(diag.NoLimit)
 	for _, h := range holders {
@@ -133,17 +107,13 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc Validat
 	return v
 }
 
-// firstHolder is the earliest holder of a key: its provenance, and whether the
-// graph holds it.
 type firstHolder struct {
 	prov    instance.Provenance
 	inGraph bool
 }
 
-// explain returns check without each E_UNRESOLVED_REQUIRED whose missing target
-// is a root the document holds and the pipeline refused. [graph.Graph.Check]
-// keeps every issue; a truncated result would be returned whole, since the
-// issues it dropped cannot be judged.
+// explain returns check without each E_UNRESOLVED_REQUIRED whose missing target is a root the document holds
+// and the pipeline refused: the target's own refusal states the cause. A truncated result is returned whole.
 func (v verdict) explain(check diag.Result) diag.Result {
 	if len(v.refused) == 0 || !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
 		return check
@@ -164,9 +134,8 @@ func (v verdict) explain(check diag.Result) diag.Result {
 	return collector.Result()
 }
 
-// withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose
-// reason is target_missing. A truncated check is returned as it is, since a
-// filter cannot keep its dropped counts.
+// withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose reason is target_missing. A
+// truncated check is returned whole, since a filter cannot keep its dropped counts.
 func withoutMissingTargets(check diag.Result) diag.Result {
 	if !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
 		return check
@@ -181,7 +150,6 @@ func withoutMissingTargets(check diag.Result) diag.Result {
 	return collector.Result()
 }
 
-// reasonOf returns the reason detail an issue carries, or "".
 func reasonOf(issue diag.Issue) string {
 	for _, d := range issue.Details() {
 		if d.Key == diag.DetailKeyReason {
@@ -191,9 +159,8 @@ func reasonOf(issue diag.Issue) string {
 	return ""
 }
 
-// missingTarget returns the target an E_UNRESOLVED_REQUIRED names as missing,
-// typed by the relation it is reported under, or the zero key when it names
-// none. The source type is the one whose rendering the issue carries.
+// missingTarget returns the target an E_UNRESOLVED_REQUIRED names as missing, typed by the relation it is
+// reported under, or the zero key when it names none.
 func (v verdict) missingTarget(issue diag.Issue) heldKey {
 	details := make(map[string]string, len(issue.Details()))
 	for _, d := range issue.Details() {

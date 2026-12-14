@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Each constant renders as its word and any other value as its type and number.
 func TestConfigEnums_RenderTheirWords(t *testing.T) {
 	t.Parallel()
 	for want, got := range map[string]string{
@@ -22,8 +21,8 @@ func TestConfigEnums_RenderTheirWords(t *testing.T) {
 	}
 }
 
-// A field outside its domain is a plain error, the edition's first and before any
-// label. mapping.CheckConfig is the same check under another call's name.
+// The edition's refusal comes first, and before any label's. mapping.CheckConfig is the same check under
+// another call's name.
 func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"s\"\n\ntype T {\n\tid String primary\n}\n", "s.yammm")

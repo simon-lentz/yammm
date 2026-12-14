@@ -41,7 +41,7 @@ func TestZeroValidRecords_ReportZeroAndHoldNothing(t *testing.T) {
 	}
 }
 
-// A handle is a struct, so no zero handle reads as an absent value at a property.
+// A handle is a struct, so a zero one is a value.
 func TestValidate_AZeroHandleAtAPropertyIsAMismatchAndNotAbsent(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), `schema "v"
 

@@ -8,9 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// TestParse_SkipsOneLeadingByteOrderMark pins that a data file starting
-// with U+FEFF parses as the same document without it, and that a second mark is
-// still a parse error.
 func TestParse_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
 	src := sourcetest.ID("data.json")

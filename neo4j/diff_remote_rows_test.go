@@ -11,8 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Diff refuses each remote row it cannot plan from, one issue per break, and
-// returns no plan.
 func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 	t.Parallel()
 
@@ -113,8 +111,6 @@ func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 	}
 }
 
-// A constraint and the index that backs it share one name, which Diff takes:
-// the two are of different kinds.
 func TestDiff_AConstraintAndItsBackingIndexShareTheirName(t *testing.T) {
 	t.Parallel()
 
@@ -146,8 +142,6 @@ func TestDiff_AConstraintAndItsBackingIndexShareTheirName(t *testing.T) {
 	}
 }
 
-// A remote row's break and a schema's break are independent, so Diff reports
-// both.
 func TestDiff_ReportsARemoteRowBesideASchemaError(t *testing.T) {
 	t.Parallel()
 
@@ -163,8 +157,6 @@ func TestDiff_ReportsARemoteRowBesideASchemaError(t *testing.T) {
 	}
 }
 
-// The remote rows' issues arrive in one order on every run, so a collector
-// that keeps the first issue keeps the same one each time.
 func TestDiff_RemoteRowIssuesArriveInOneOrder(t *testing.T) {
 	t.Parallel()
 

@@ -11,22 +11,17 @@ import (
 	"github.com/simon-lentz/yammm/neo4j"
 )
 
-// recordedCall is one query a command issued.
 type recordedCall struct {
 	database string
 	query    string
 }
 
-// queryReply is one recorded server answer.
 type queryReply struct {
 	records []map[string]any
 	err     error
 }
 
-// queryLog answers each call from a queue of recorded replies and remembers
-// what was asked. It is the whole test double the neo4j commands need: past the
-// connection every step is pure, so recorded records drive the parsers and the
-// diff exactly as a server would.
+// queryLog answers each call from a queue of recorded replies and remembers what was asked.
 type queryLog struct {
 	replies []queryReply
 	calls   []recordedCall
@@ -41,9 +36,7 @@ func (q *queryLog) run(_ context.Context, database, query string) ([]map[string]
 	return reply.records, reply.err
 }
 
-// recordedConstraints is a [neo4j.ShowConstraints] reading of a database
-// written under the default mapping: a primary key, a required property, a scalar type
-// constraint, and a relationship-scoped constraint.
+// recordedConstraints is a [neo4j.ShowConstraints] reading of a database written under the default mapping.
 func recordedConstraints() []map[string]any {
 	return []map[string]any{
 		{
@@ -86,10 +79,8 @@ func recordedConstraints() []map[string]any {
 	}
 }
 
-// TestFetchRemoteState_AnIndexReadFailureIsRuntime: the plan's constraint half
-// needs the index rows, since both kinds share one namespace, so an index read
-// that fails or returns records the parser refuses fails the command and names
-// its step.
+// Constraints and indexes share one namespace, so the plan's constraint half needs the index rows. The
+// failure names its step.
 func TestFetchRemoteState_AnIndexReadFailureIsRuntime(t *testing.T) {
 	t.Parallel()
 
@@ -118,9 +109,7 @@ func TestFetchRemoteState_AnIndexReadFailureIsRuntime(t *testing.T) {
 	}
 }
 
-// TestFetchRemoteState_RefusesAnUnreadableProjection pins the other outcome: a
-// record that parsed but carries no type means the projection went stale, and
-// no comparison is reported rather than one built from a partial reading.
+// A record with no type means the projection went stale.
 func TestFetchRemoteState_RefusesAnUnreadableProjection(t *testing.T) {
 	t.Parallel()
 
@@ -162,8 +151,6 @@ func TestFetchRemoteState_RefusesAnUnreadableProjection(t *testing.T) {
 	}
 }
 
-// TestFetchRemoteState_ReadsBothHalvesWhenTheServerAnswers is the clean control
-// the failing cases are read against.
 func TestFetchRemoteState_ReadsBothHalvesWhenTheServerAnswers(t *testing.T) {
 	t.Parallel()
 
@@ -196,8 +183,6 @@ func TestFetchRemoteState_ReadsBothHalvesWhenTheServerAnswers(t *testing.T) {
 	}
 }
 
-// A constraint read that fails, or returns records the parser refuses, is a
-// runtime failure naming its step: the diff cannot run without the constraints.
 func TestFetchRemoteState_ConstraintFailuresAreRuntime(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

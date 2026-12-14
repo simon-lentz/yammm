@@ -9,15 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// docs/SPEC.md says `yammm gen --to cypher` rejects a list whose element is
-// itself a collection with E_NEO4J_UNSUPPORTED_TYPE and emits nothing for the
-// whole schema. No flag gives Neo4j a nested collection type, so the refusal
-// holds under each one, and `neo4j diff`, whose desired side is the same
-// emitter's output, refuses the schema before it reaches for a server: the
-// address here answers nothing, and a command that dialled it would exit 3.
-//
-// Driven through runCLI because the exit code is what run() derives; it swaps
-// process streams, so nothing here runs in parallel.
+// No flag gives Neo4j a nested collection type. `neo4j diff` must refuse the schema before it dials: the
+// address here answers nothing, so a command that dialled would exit 3.
 func TestNeo4jCommands_RefuseANestedCollectionUnderEveryFlag(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {

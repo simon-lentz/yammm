@@ -23,9 +23,7 @@ func sourceID(t *testing.T, name string) location.SourceID {
 	return sourcetest.ID("test://" + name)
 }
 
-// buildAndComplete runs TestCompleteModel with a fresh collector and a
-// test-name-derived SourceID — the canonical completion harness for every
-// case that needs no loaded schemas or resolved imports.
+// buildAndComplete completes a model that needs no loaded schemas or resolved imports.
 func buildAndComplete(t *testing.T, model *schema.TestModel) (schema.Schema, diag.Result) {
 	t.Helper()
 	collector := diag.NewCollector(0)
@@ -34,10 +32,6 @@ func buildAndComplete(t *testing.T, model *schema.TestModel) (schema.Schema, dia
 	return s, collector.Result()
 }
 
-// projectSchema renders a completed schema into a stable, JSON-serializable
-// shape for golden comparison: type flags, supertype names, the full merged
-// property/relation surface (constraints via their canonical String form),
-// invariant names, datatypes, and imports.
 func projectSchema(s schema.Schema) map[string]any {
 	project := func(props []schema.Property) []map[string]any {
 		out := make([]map[string]any, 0, len(props))
@@ -76,9 +70,8 @@ func projectSchema(s schema.Schema) map[string]any {
 		for ref := range typ.SuperTypes() {
 			supers = append(supers, ref.Name())
 		}
-		// AllInvariants, not Invariants: every sibling field here
-		// projects the MERGED view, and projecting own-only invariants beside
-		// them left inheritance invisible to the whole golden suite.
+		// Every sibling field projects the merged view, and own-only invariants would hide inheritance from
+		// the goldens.
 		var invariants []string
 		for inv := range typ.AllInvariants() {
 			invariants = append(invariants, inv.Name())
@@ -117,9 +110,6 @@ func projectSchema(s schema.Schema) map[string]any {
 	}
 }
 
-// completeGolden completes model via buildAndComplete, requires success,
-// and pins the resolved schema's full projection as a JSON golden named
-// after the test.
 func completeGolden(t *testing.T, model *schema.TestModel) {
 	t.Helper()
 	s, result := buildAndComplete(t, model)
@@ -189,10 +179,6 @@ func TestComplete_SimpleInheritance(t *testing.T) {
 	completeGolden(t, model)
 }
 
-// TestComplete_Errors drives every uniform completion-failure scenario
-// through one table: each model must fail to complete (zero schema), carry
-// the expected diagnostic code when one is pinned, and mention the
-// expected message fragments on the first issue.
 func TestComplete_Errors(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -251,7 +237,7 @@ func TestComplete_Errors(t *testing.T) {
 						},
 						Properties: []*schema.TestPropertyDecl{
 							{
-								Name:       "Name", // Case collision with inherited "name"
+								Name:       "Name",
 								Constraint: schema.TestNewStringConstraint(),
 							},
 						},
@@ -266,7 +252,7 @@ func TestComplete_Errors(t *testing.T) {
 				Name: "test",
 				Types: []*schema.TestTypeDecl{
 					{
-						Name: "Regular", // Not a part type
+						Name: "Regular",
 					},
 					{
 						Name: "Container",
@@ -365,7 +351,7 @@ func TestComplete_Errors(t *testing.T) {
 						Relations: []*schema.TestRelationDecl{
 							{
 								Kind:   schema.RelationAssociation,
-								Name:   "Friend", // Normalizes to "friend", collides with property
+								Name:   "Friend",
 								Target: &schema.TestASTTypeRef{Name: "Target"},
 							},
 						},
@@ -388,7 +374,7 @@ func TestComplete_Errors(t *testing.T) {
 						Relations: []*schema.TestRelationDecl{
 							{
 								Kind:   schema.RelationComposition,
-								Name:   "Items", // Normalizes to "items", collides with property
+								Name:   "Items",
 								Target: &schema.TestASTTypeRef{Name: "PartType"},
 							},
 						},
@@ -438,9 +424,9 @@ func TestComplete_Errors(t *testing.T) {
 						Relations: []*schema.TestRelationDecl{
 							{
 								Kind:     schema.RelationAssociation,
-								Name:     "ref", // Same field name, different optional flag
+								Name:     "ref",
 								Target:   &schema.TestASTTypeRef{Name: "Target"},
-								Optional: true, // Different from BaseA
+								Optional: true,
 							},
 						},
 					},
@@ -461,7 +447,7 @@ func TestComplete_Errors(t *testing.T) {
 				Name: "test",
 				Imports: []*schema.TestImportDecl{
 					{Path: "first", Alias: "other"},
-					{Path: "second", Alias: "other"}, // Duplicate alias
+					{Path: "second", Alias: "other"},
 				},
 			},
 		},
@@ -470,7 +456,7 @@ func TestComplete_Errors(t *testing.T) {
 			model: &schema.TestModel{
 				Name: "test",
 				Imports: []*schema.TestImportDecl{
-					{Path: "other", Alias: "Person"}, // Collides with local type
+					{Path: "other", Alias: "Person"},
 				},
 				Types: []*schema.TestTypeDecl{
 					{Name: "Person"},
@@ -485,7 +471,7 @@ func TestComplete_Errors(t *testing.T) {
 					{
 						Name: "Derived",
 						Inherits: []*schema.TestASTTypeRef{
-							{Name: "NonExistent"}, // Unknown local type
+							{Name: "NonExistent"},
 						},
 					},
 				},
@@ -622,7 +608,7 @@ func TestComplete_Errors(t *testing.T) {
 							{
 								Name:       "field",
 								Constraint: schema.TestNewStringConstraint(),
-								Optional:   false, // required
+								Optional:   false,
 							},
 						},
 					},
@@ -635,7 +621,7 @@ func TestComplete_Errors(t *testing.T) {
 							{
 								Name:       "field",
 								Constraint: schema.TestNewStringConstraint(),
-								Optional:   true, // optional (widens)
+								Optional:   true,
 							},
 						},
 					},
@@ -675,7 +661,6 @@ func TestComplete_NilModel(t *testing.T) {
 }
 
 func TestComplete_DiamondInheritance(t *testing.T) {
-	// Diamond pattern: D -> B, C -> A
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -715,7 +700,6 @@ func TestComplete_DiamondInheritance(t *testing.T) {
 }
 
 func TestComplete_ForwardReferenceInheritance(t *testing.T) {
-	// Derived declared BEFORE Base - tests declaration order independence
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -748,8 +732,6 @@ func TestComplete_ForwardReferenceInheritance(t *testing.T) {
 }
 
 func TestComplete_DeepChainForwardReference(t *testing.T) {
-	// Types declared in REVERSE order: D -> C -> B -> A
-	// Tests multi-level inheritance chain with forward references
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -806,7 +788,6 @@ func TestComplete_DeepChainForwardReference(t *testing.T) {
 }
 
 func TestComplete_CompositionTarget_Valid(t *testing.T) {
-	// Valid composition: targeting a concrete part type
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -838,7 +819,6 @@ func TestComplete_CompositionTarget_Valid(t *testing.T) {
 }
 
 func TestComplete_CrossSchemaInheritance_ThroughTheLoadedSchemas(t *testing.T) {
-	// Create base schema with a type we'll inherit from
 	baseSourceID := sourceID(t, "base.yammm")
 	baseModel := &schema.TestModel{
 		Name: "base",
@@ -862,7 +842,6 @@ func TestComplete_CrossSchemaInheritance_ThroughTheLoadedSchemas(t *testing.T) {
 
 	loaded := map[location.SourceID]schema.Schema{baseSourceID: baseSchema}
 
-	// Create derived schema that inherits from base
 	derivedSourceID := sourceID(t, "derived.yammm")
 	derivedModel := &schema.TestModel{
 		Name: "derived",
@@ -888,7 +867,6 @@ func TestComplete_CrossSchemaInheritance_ThroughTheLoadedSchemas(t *testing.T) {
 		},
 	}
 
-	// Map of alias -> resolution for resolved imports
 	resolvedImports := schema.TestResolvedImportMap{
 		"base": schema.TestResolvedImport(baseSourceID),
 	}
@@ -902,18 +880,15 @@ func TestComplete_CrossSchemaInheritance_ThroughTheLoadedSchemas(t *testing.T) {
 	derived, ok := derivedSchema.Type("DerivedType")
 	require.True(t, ok)
 
-	// Derived should have both own and inherited properties
 	propCount := 0
 	for range derived.AllProperties() {
 		propCount++
 	}
 	assert.Equal(t, 2, propCount, "DerivedType should have 2 properties (id + name)")
 
-	// Verify inherited property is accessible
 	_, hasID := derived.Property("id")
 	assert.True(t, hasID, "inherited property 'id' should be accessible")
 
-	// Verify own property
 	_, hasName := derived.Property("name")
 	assert.True(t, hasName, "own property 'name' should be accessible")
 }
@@ -949,7 +924,7 @@ func TestComplete_DataType_NilSkipped(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "test",
 		DataTypes: []*schema.TestDataTypeDecl{
-			nil, // nil entry should be skipped
+			nil,
 			{Name: "Email", Constraint: schema.TestNewStringConstraint()},
 		},
 	}
@@ -977,11 +952,6 @@ func TestComplete_Invariant_Single(t *testing.T) {
 	completeGolden(t, model)
 }
 
-// TestComplete_InvariantInheritanceChain pins the merged invariant set down a
-// three-level chain. Until the projection read AllInvariants, no golden in
-// this suite showed an inherited invariant at all — and no fixture declared one
-// to show, so the blind spot was in the corpus as much as in the projection.
-//
 // The expected order is child-first by distance: C's own, then B's, then A's.
 func TestComplete_InvariantInheritanceChain(t *testing.T) {
 	model := &schema.TestModel{
@@ -1044,7 +1014,7 @@ func TestComplete_Invariant_NilSkipped(t *testing.T) {
 					{Name: "id", Constraint: schema.TestNewStringConstraint(), IsPrimaryKey: true},
 				},
 				Invariants: []*schema.TestInvariantDecl{
-					nil, // nil entry should be skipped
+					nil,
 					{Name: "check", Expr: expr.NewLiteral(true)},
 				},
 			},
@@ -1054,8 +1024,8 @@ func TestComplete_Invariant_NilSkipped(t *testing.T) {
 	completeGolden(t, model)
 }
 
-// An invariant without an expression is refused by the completer — the one
-// layer that constructs an Invariant — so nothing downstream tolerates it.
+// The completer is the one layer that constructs an Invariant, so nothing downstream tolerates a nil
+// expression.
 func TestComplete_Invariant_NilExpressionRefused(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "test",
@@ -1080,7 +1050,6 @@ func TestComplete_Invariant_NilExpressionRefused(t *testing.T) {
 }
 
 func TestComplete_Association_ValidTarget(t *testing.T) {
-	// Test that a valid association with proper target works
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -1110,7 +1079,6 @@ func TestComplete_Association_ValidTarget(t *testing.T) {
 }
 
 func TestComplete_Composition_ValidTarget(t *testing.T) {
-	// Test that a valid composition with a part type target works
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -1192,10 +1160,8 @@ func TestComplete_AssociationTarget_CrossSchema_DeferredWithoutRegistry(t *testi
 	collector := diag.NewCollector(0)
 	srcID := sourceID(t, "assoc_cross.yammm")
 
-	// Without registry, cross-schema refs are deferred
 	s := schema.TestCompleteModel(model, srcID, collector, nil, nil)
 
-	// Should not error - deferred to linking phase
 	if !s.IsZero() {
 		assert.False(t, collector.HasErrors())
 	}
@@ -1281,10 +1247,6 @@ func TestComplete_RelationInheritance_Compositions(t *testing.T) {
 	completeGolden(t, model)
 }
 
-// Duplicate resolved SourceIDs are validated by the loader, not during
-// completion: [TestLoad_SameFileTwoSpellings_SingleDuplicateReport] pins it. A
-// resolution map reaching completion is already deduplicated.
-
 func TestComplete_Import_MissingResolution(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "test",
@@ -1293,7 +1255,6 @@ func TestComplete_Import_MissingResolution(t *testing.T) {
 		},
 	}
 
-	// Provide empty resolved imports - alias should fail resolution
 	resolvedImports := schema.TestResolvedImportMap{}
 
 	collector := diag.NewCollector(0)
@@ -1307,7 +1268,7 @@ func TestComplete_Import_MissingResolution(t *testing.T) {
 	assert.True(t, res.HasCode(diag.E_INTERNAL), "%s", res)
 }
 
-// Completion with no model is a loader defect, reported as Fatal E_INTERNAL.
+// Completion with no model is a loader defect.
 func TestComplete_NoModelIsAnInternalFault(t *testing.T) {
 	collector := diag.NewCollector(0)
 	s := schema.TestCompleteModel(nil, sourceID(t, "no_model.yammm"), collector, nil, schema.TestResolvedImportMap{})
@@ -1372,7 +1333,7 @@ func TestComplete_Association_EdgePropertyNilSkipped(t *testing.T) {
 						Name:   "friend",
 						Target: &schema.TestASTTypeRef{Name: "Target"},
 						Properties: []*schema.TestPropertyDecl{
-							nil, // nil should be skipped
+							nil,
 							{Name: "since", Constraint: schema.TestNewDateConstraint()},
 						},
 					},
@@ -1388,7 +1349,7 @@ func TestComplete_NilTypeDecl_Skipped(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
-			nil, // nil entry should be skipped
+			nil,
 			{
 				Name: "Valid",
 				Properties: []*schema.TestPropertyDecl{
@@ -1408,7 +1369,7 @@ func TestComplete_NilPropertyDecl_Skipped(t *testing.T) {
 			{
 				Name: "Person",
 				Properties: []*schema.TestPropertyDecl{
-					nil, // nil should be skipped
+					nil,
 					{Name: "name", Constraint: schema.TestNewStringConstraint(), IsPrimaryKey: true},
 				},
 			},
@@ -1434,7 +1395,7 @@ func TestComplete_NilRelationDecl_Skipped(t *testing.T) {
 					{Name: "id", Constraint: schema.TestNewStringConstraint(), IsPrimaryKey: true},
 				},
 				Relations: []*schema.TestRelationDecl{
-					nil, // nil should be skipped
+					nil,
 					{
 						Kind:   schema.RelationAssociation,
 						Name:   "friend",
@@ -1461,7 +1422,7 @@ func TestComplete_NilInheritsRef_Skipped(t *testing.T) {
 			{
 				Name: "Derived",
 				Inherits: []*schema.TestASTTypeRef{
-					nil, // nil should be skipped
+					nil,
 					{Name: "Base"},
 				},
 			},
@@ -1474,7 +1435,6 @@ func TestComplete_NilInheritsRef_Skipped(t *testing.T) {
 func TestNarrowing_ValidConstraintNarrowing(t *testing.T) {
 	t.Parallel()
 
-	// Abstract Entity{age Integer[0,150] optional}, Adult extends Entity{age Integer[18,150] optional}
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -1516,7 +1476,6 @@ func TestNarrowing_ValidConstraintNarrowing(t *testing.T) {
 func TestNarrowing_ValidModifierOverride(t *testing.T) {
 	t.Parallel()
 
-	// Abstract Base{name String[1,100] optional}, Child extends Base{name String[1,100] required}
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -1545,7 +1504,7 @@ func TestNarrowing_ValidModifierOverride(t *testing.T) {
 					{
 						Name:       "name",
 						Constraint: schema.TestStringLenBetween(1, 100),
-						Optional:   false, // required overrides optional
+						Optional:   false,
 					},
 				},
 			},
@@ -1558,7 +1517,6 @@ func TestNarrowing_ValidModifierOverride(t *testing.T) {
 func TestNarrowing_EnumSubset(t *testing.T) {
 	t.Parallel()
 
-	// Base{status Enum["a","b","c"]}, Restricted extends Base{status Enum["a","b"]} -> compiles
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{

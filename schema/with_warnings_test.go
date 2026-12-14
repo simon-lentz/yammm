@@ -11,9 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError holds the
-// callback to the issues below failure severity, each delivered once in the
-// order the load finds them, and the load's error to its failures alone.
 func TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError(t *testing.T) {
 	t.Parallel()
 	var src strings.Builder
@@ -49,8 +46,6 @@ func TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError(t *testing.T)
 	}
 }
 
-// TestWithWarnings_NilDiscards pins that a nil callback loads as the option's
-// absence does: the warnings are dropped and the load succeeds.
 func TestWithWarnings_NilDiscards(t *testing.T) {
 	t.Parallel()
 	const src = "schema \"main\"\ntype T {\n\tid String primary\n\tn Integer[-_, 5]\n}"

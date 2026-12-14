@@ -2,42 +2,37 @@ package markdown
 
 import "strings"
 
-// maxLinkParens is how many "(" a bare link destination may hold open at once
-// in cmark-gfm.
+// maxLinkParens is how many "(" a bare link destination may hold open at once in cmark-gfm.
 const maxLinkParens = 32
 
-// linkTail is where the parts of an inline link's "(destination title)" tail
-// are. A line break in the destination or the title is part of its value; any
-// other is white space.
+// linkTail is where the parts of an inline link's "(destination title)" tail are. A line break in the
+// destination or the title is part of its value; any other is white space.
 type linkTail struct {
 	destFrom, destTo, titleFrom, titleTo, end int
 }
 
-// text reports whether src[i] is in the tail's destination or title.
 func (t linkTail) text(i int) bool {
 	return t.destFrom <= i && i < t.destTo || t.titleFrom <= i && i < t.titleTo
 }
 
-// parenRun indexes the parentheses of one run of text with no white space, in
-// which bare link destinations are read: each byte of the text is indexed at
-// most once, however many destinations start in its run.
+// parenRun indexes the parentheses of one run of text with no white space, in which bare link destinations
+// are read. It indexes each byte at most once, however many destinations start in the run.
 type parenRun struct {
 	from, to int
 	opens    []parenOpen
 	stack    []int
 	next     int
-	// close and deep are, for a destination that starts at from, the first
-	// ")" that closes nothing and the "(" one level too deep; -1 when none.
+	// close and deep are, for a destination that starts at from, the first ")" that closes nothing and the
+	// "(" one level too deep; -1 when none.
 	close, deep int
 }
 
-// parenOpen is one "(" of a parenRun: where its ")" is, and where the "(" one
-// level too deep for a destination that starts after it is; -1 when none.
+// parenOpen is one "(" of a parenRun: where its ")" is, and where the "(" one level too deep for a
+// destination that starts after it is; -1 when none.
 type parenOpen struct {
 	at, close, deep int
 }
 
-// index reads the run of src that starts at from up to its first white space.
 func (r *parenRun) index(src string, from int, read *int) {
 	to := from
 	for to < len(src) && !isLinkSpace(src[to]) {
@@ -81,10 +76,9 @@ func (r *parenRun) index(src string, from int, read *int) {
 	}
 }
 
-// bareDestinationEnd returns where the bare destination that starts at
-// src[from] ends, or -1 when cmark-gfm reads none there. With no white space
-// after the tail's "(" at src[open], the destination ends at that
-// parenthesis' ")"; after white space, at the first ")" that closes nothing.
+// bareDestinationEnd returns where the bare destination that starts at src[from] ends, or -1 when cmark-gfm
+// reads none there. It ends at the ")" of the tail's "(" at src[open], or, when white space follows that "(",
+// at the first ")" that closes nothing.
 func (f *lineFolder) bareDestinationEnd(open, from int) int {
 	r := &f.parens
 	var end, deep int
@@ -112,10 +106,9 @@ func (f *lineFolder) bareDestinationEnd(open, from int) int {
 	return r.to
 }
 
-// linkTailAt reads the inline link tail that opens at src[i], a "(" right
-// after a link text's "]", as cmark-gfm reads it in one paragraph, so no
-// white space or title in it holds a blank line. It returns false when the
-// text there is no tail.
+// linkTailAt reads the inline link tail that opens at src[i], a "(" right after a link text's "]", as
+// cmark-gfm reads it, and returns false when the text there is no tail. No white space or title in it holds a
+// blank line.
 func (f *lineFolder) linkTailAt(i int) (linkTail, bool) {
 	s := f.src
 	var t linkTail
@@ -140,9 +133,8 @@ func (f *lineFolder) linkTailAt(i int) (linkTail, bool) {
 	return t, t.end > 0
 }
 
-// linkTitleAndEnd reads the white space, the title and the ")" after a link
-// destination that ends at src[from]. It returns 0 for end when they are no
-// tail's end.
+// linkTitleAndEnd reads the white space, the title and the ")" after a link destination that ends at
+// src[from]. It returns 0 for end when they are no tail's end.
 func (f *lineFolder) linkTitleAndEnd(from int) (titleFrom, titleTo, end int) {
 	titleFrom = f.linkSpaceEnd(from)
 	if titleFrom < 0 {
@@ -159,9 +151,8 @@ func (f *lineFolder) linkTitleAndEnd(from int) (titleFrom, titleTo, end int) {
 	return titleFrom, titleTo, end + 1
 }
 
-// pointyDestinationEnd returns where the destination in angle brackets that
-// starts at src[from] ends, or -1 when it has none. A backslash takes the
-// byte after it into the destination, a line break too.
+// pointyDestinationEnd returns where the destination in angle brackets that starts at src[from] ends, or -1
+// when it has none. A backslash takes the byte after it into the destination, a line break too.
 func (f *lineFolder) pointyDestinationEnd(from int) int {
 	s := f.src
 	p := from + 1
@@ -182,9 +173,8 @@ func (f *lineFolder) pointyDestinationEnd(from int) int {
 	return p + 1
 }
 
-// linkTitleEnd returns where the link title that starts at src[from] ends, or
-// from when none does. A closing quote or ")" with a backslash before it may
-// also be text, and cmark-gfm takes the longest title it can.
+// linkTitleEnd returns where the link title that starts at src[from] ends, or from when none does. A closing
+// quote or ")" with a backslash before it may also be text, and cmark-gfm takes the longest title it can.
 func (f *lineFolder) linkTitleEnd(from int) int {
 	s := f.src
 	if from == len(s) {
@@ -219,8 +209,7 @@ func (f *lineFolder) linkTitleEnd(from int) int {
 	return end
 }
 
-// linkSpaceEnd returns where the white space that starts at src[from] ends,
-// or -1 when it holds a blank line.
+// linkSpaceEnd returns where the white space that starts at src[from] ends, or -1 when it holds a blank line.
 func (f *lineFolder) linkSpaceEnd(from int) int {
 	s := f.src
 	p := from
@@ -235,22 +224,19 @@ func (f *lineFolder) linkSpaceEnd(from int) int {
 	return p
 }
 
-// isLinkSpace reports whether c is white space to cmark-gfm's cmark_isspace,
-// which ends a bare link destination.
+// isLinkSpace is cmark-gfm's cmark_isspace.
 func isLinkSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
-// blankLineAfter reports whether the line after the line break at s[i] holds
-// only spaces and tabs and is followed by another line.
+// blankLineAfter reports whether the line after the line break at s[i] holds only spaces and tabs and is
+// followed by another line.
 func blankLineAfter(s string, i int) bool {
 	return strings.HasPrefix(strings.TrimLeft(s[i+1:], " \t"), "\n")
 }
 
-// writeLinkTail writes an inline link tail on one line, with the next line's
-// leading white space dropped as a paragraph drops it. A line break in a
-// destination or title is a character reference, a lone backslash before it
-// doubled, and any other line break is a space.
+// writeLinkTail writes an inline link tail on one line. A line break in a destination or title is a character
+// reference, with a lone backslash before it doubled, and any other line break is a space.
 func (f *lineFolder) writeLinkTail(from int, t linkTail) {
 	s := f.src
 	for p := from; p < t.end; p++ {

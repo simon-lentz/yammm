@@ -8,9 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 )
 
-// A duplicate declaration in a Markdown code block names its first declaration
-// by a related location, which stands at the document's line and not the
-// block's. The message holds no position.
+// The related location stands at the document's line and not the block's. The message holds no position.
 func TestMarkdown_ADuplicateNamesItsFirstDeclarationAtTheDocumentLine(t *testing.T) {
 	t.Parallel()
 

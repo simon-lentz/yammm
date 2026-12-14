@@ -14,24 +14,19 @@ import (
 	"sync"
 )
 
-// contentType is the Content-Type the server writes on every message.
 const contentType = "application/vscode-jsonrpc; charset=utf-8"
 
-// maxHeaderLine bounds one header line, terminator included, so a peer that never
-// ends a line cannot grow the read without limit.
+// maxHeaderLine bounds one header line, terminator included.
 const maxHeaderLine = 4096
 
-// bodyStep is the body buffer a read starts with. Past it the buffer doubles as
-// bytes arrive, so it holds at most twice what arrived, or bodyStep.
+// bodyStep is the body buffer a read starts with. Past it the buffer doubles as bytes arrive.
 const bodyStep = 1 << 20
 
-// errFraming is the class of every framing fault that ends the session: the
-// stream holds no message boundary the server can trust after it.
+// errFraming is the class of every framing fault that ends the session.
 var errFraming = errors.New("invalid message framing")
 
-// charsetError reports a message whose Content-Type names an encoding other than
-// UTF-8. The message is read whole, so the stream stays framed and the session
-// goes on; the session gate answers a request it carries with an error.
+// charsetError reports a message whose Content-Type names an encoding other than UTF-8. The message is read
+// whole, so the session goes on and the gate answers a request it carries.
 type charsetError struct {
 	header string
 }
@@ -40,10 +35,8 @@ func (e *charsetError) Error() string {
 	return fmt.Sprintf("content type %q: the server reads UTF-8 alone", e.header)
 }
 
-// framing is the protocol's base framing over r and w, with the header rules the
-// package documentation's "# Transport" states. It replaces jrpc2's, which
-// allocates twice a length the peer states and refuses every Content-Type but one
-// spelling.
+// framing is the protocol's base framing over r and w. jrpc2's own allocates twice a length the peer states,
+// and refuses every Content-Type but one spelling.
 type framing struct {
 	rd  *bufio.Reader
 	wmu sync.Mutex
@@ -55,8 +48,8 @@ func newFraming(r io.Reader, w io.WriteCloser) *framing {
 	return &framing{rd: bufio.NewReaderSize(r, maxHeaderLine), w: w}
 }
 
-// Recv returns the next message's body. It returns [io.EOF] when the input ends
-// before a header starts, and [io.ErrUnexpectedEOF] when it ends inside one.
+// Recv returns the next message's body. It returns [io.EOF] when the input ends before a header starts, and
+// [io.ErrUnexpectedEOF] when it ends inside a message.
 func (f *framing) Recv() ([]byte, error) {
 	length, ctype, typed, err := f.readHeader()
 	if err != nil {
@@ -79,8 +72,8 @@ func (f *framing) Recv() ([]byte, error) {
 	return body, nil
 }
 
-// readHeader returns the header's Content-Length and its Content-Type, with typed
-// set when a Content-Type was given, empty or not.
+// readHeader returns the header's Content-Length and its Content-Type, with typed set when a Content-Type was
+// given, empty or not.
 func (f *framing) readHeader() (length int, ctype string, typed bool, err error) {
 	length = -1
 	for first := true; ; first = false {
@@ -127,8 +120,8 @@ func (f *framing) readHeader() (length int, ctype string, typed bool, err error)
 	return length, ctype, typed, nil
 }
 
-// readBody reads n bytes, growing its buffer as they arrive, so a length the
-// peer states and does not send costs at most bodyStep.
+// readBody reads n bytes, growing its buffer as they arrive, so a length the peer states and does not send
+// costs at most bodyStep.
 func (f *framing) readBody(n int) ([]byte, error) {
 	body := make([]byte, 0, min(n, bodyStep))
 	for len(body) < n {
@@ -147,10 +140,8 @@ func (f *framing) readBody(n int) ([]byte, error) {
 	return body, nil
 }
 
-// readsUTF8 reports whether a Content-Type value lets the body be read as UTF-8,
-// and an error for a value that is no media type, type/subtype (RFC 7231
-// 3.1.1.1). [mime.ParseMediaType] alone takes a bare token, as a
-// Content-Disposition holds.
+// readsUTF8 reports whether a Content-Type value lets the body be read as UTF-8. [mime.ParseMediaType] takes
+// a bare token, so a value that is no type/subtype is refused here.
 func readsUTF8(value string) (bool, error) {
 	mediaType, params, err := mime.ParseMediaType(value)
 	if err != nil {

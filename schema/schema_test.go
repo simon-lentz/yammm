@@ -13,8 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestSchema_Seal_PreventsMutation drives every post-seal mutation through
-// one panic table: a sealed Schema must reject each setter.
 func TestSchema_Seal_PreventsMutation(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -38,13 +36,10 @@ func TestSchema_Seal_PreventsMutation(t *testing.T) {
 func TestSchema_SettersWorkBeforeSeal(t *testing.T) {
 	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
 
-	// These should not panic before sealing
 	schema.TestSetSchemaTypes(s, []schema.Type{})
 	schema.TestSetSchemaDataTypes(s, []schema.DataType{})
 	schema.TestSetSchemaImports(s, []schema.Import{})
 	schema.TestSetSchemaSources(s, schema.Sources{})
-
-	// Verify no panic occurred by reaching this point
 }
 
 func TestNewSchema(t *testing.T) {
@@ -359,17 +354,14 @@ func TestSchema_Sources_Set(t *testing.T) {
 
 	schema.TestSetSchemaSources(s, sources)
 
-	// NewSources(nil) returns nil
 	assert.True(t, s.Sources().IsZero())
 }
 
 func TestSchema_IsSealed(t *testing.T) {
 	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
 
-	// New schema should not be sealed
 	assert.False(t, schema.TestIsSealedSchema(s), "new schema should not be sealed")
 
-	// After sealing, IsSealed should return true
 	schema.TestSealSchema(s)
 	assert.True(t, schema.TestIsSealedSchema(s), "sealed schema should report IsSealed() == true")
 }

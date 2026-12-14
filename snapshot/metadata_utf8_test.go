@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// encoding/json writes an invalid byte as U+FFFD, so metadata holding one would
-// read back as other text, and two such keys as one.
+// encoding/json writes an invalid byte as U+FFFD, so two such keys would read back as one.
 func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -45,8 +44,6 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 	}
 }
 
-// Valid text, U+FFFD and characters past ASCII among it, is written and read
-// back as it was given, by Marshal and by UpdateMetadata.
 func TestMetadata_ValidTextReadsBackAsWritten(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

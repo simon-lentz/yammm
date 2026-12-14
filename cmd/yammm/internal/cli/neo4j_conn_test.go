@@ -12,8 +12,7 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
-// closedPort returns an address nothing is listening on, by binding one and
-// releasing it. A hard-coded port could be in use and make the test lie.
+// closedPort returns an address nothing is listening on, by binding one and releasing it.
 func closedPort(t *testing.T) string {
 	t.Helper()
 	var lc net.ListenConfig
@@ -28,10 +27,8 @@ func closedPort(t *testing.T) string {
 	return addr
 }
 
-// refusedBeforeAnySocket reports whether a dial of the address the driver
-// would dial for uri fails before net creates a socket, asked of the driver
-// and of net and not of this package. A bolt+unix target dials its path. The
-// hosts are IP literals, so no name is looked up.
+// refusedBeforeAnySocket asks the driver and net, not this package, whether a dial for uri fails before net
+// creates a socket. The hosts are IP literals, so no name is looked up.
 func refusedBeforeAnySocket(t *testing.T, uri string) bool {
 	t.Helper()
 	driver, err := neo4j.NewDriver(uri, neo4j.BasicAuth("a", "b", ""))
@@ -57,11 +54,8 @@ func refusedBeforeAnySocket(t *testing.T, uri string) bool {
 	return sockets == 0
 }
 
-// TestNewNeo4jDriver_JudgesTheURIOnItsText holds the usage class of a --uri to
-// one question: can its text name a server. Each row's answer is written here
-// and then asked of the driver and of net, so a URI the driver accepts and no
-// dial can use is a usage error as one the driver refuses is, and a URI
-// nothing listens at is not.
+// A URI the driver accepts and no dial can use is a usage error, and one nothing listens at is not. Each
+// row's answer is also asked of the driver and of net.
 func TestNewNeo4jDriver_JudgesTheURIOnItsText(t *testing.T) {
 	t.Parallel()
 	closed := closedPort(t)
@@ -114,8 +108,7 @@ func TestNewNeo4jDriver_JudgesTheURIOnItsText(t *testing.T) {
 	}
 }
 
-// assertURIVerdict checks what [NewNeo4jDriver] answered for uri against the
-// verdict usage: a refusal hands back no driver, exits 2 and names the URI.
+// assertURIVerdict checks that a refusal hands back no driver, exits 2 and names the URI.
 func assertURIVerdict(t *testing.T, uri string, driver neo4j.Driver, err error, usage bool) {
 	t.Helper()
 	if (err != nil) != usage {
@@ -135,9 +128,6 @@ func assertURIVerdict(t *testing.T, uri string, driver neo4j.Driver, err error, 
 	}
 }
 
-// TestVerifyNeo4j_RefusesAnUnreachableServer pins the connectivity check: a
-// driver for a server that is not listening is a runtime failure that names
-// the check.
 func TestVerifyNeo4j_RefusesAnUnreachableServer(t *testing.T) {
 	t.Parallel()
 
@@ -160,7 +150,6 @@ func TestVerifyNeo4j_RefusesAnUnreachableServer(t *testing.T) {
 	}
 }
 
-// The diff reads the database it was asked for and can write nothing there.
 func TestReadSession_ReadsTheNamedDatabaseOnly(t *testing.T) {
 	t.Parallel()
 	got := readSession("analytics")

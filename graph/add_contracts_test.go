@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A cancelled Add returns its cancellation and installs nothing, so a graph a
-// cancellation interrupted holds only what earlier calls installed.
+// A graph a cancellation interrupted holds only what earlier calls installed.
 func TestAdd_ACancelledContextInstallsNothing(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -35,8 +34,7 @@ func TestAdd_ACancelledContextInstallsNothing(t *testing.T) {
 	}
 }
 
-// TestAdd_DuplicatePK_CarriesTheProvenanceSpan pins the span attachment, which
-// is what lets the renderer show the offending record's excerpt.
+// The span lets the renderer show the offending record's excerpt.
 func TestAdd_DuplicatePK_CarriesTheProvenanceSpan(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -72,9 +70,7 @@ func TestAdd_DuplicatePK_CarriesTheProvenanceSpan(t *testing.T) {
 	t.Fatal("no E_DUPLICATE_PK issue")
 }
 
-// TestAdd_DuplicatePK_NamesTheEarlierHolder pins that a duplicate names the
-// key's earlier holder as a related location at whatever place that holder
-// carries, a span or its document's path, and names none when it carries none.
+// A holder that carries no place draws no related location.
 func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -132,8 +128,6 @@ func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 	}
 }
 
-// TestAdd_ComposedRecordAttestsValues pins that a record with a composed child
-// keeps the Values attestation true.
 func TestAdd_ComposedRecordAttestsValues(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -167,10 +161,7 @@ part type Wheel {
 	}
 }
 
-// TestDiagnosticDetails_CarryBareValues pins two detail surfaces. A consumer
-// matches on details, not wording, so a
-// detail must carry a value it can compare: the graph's canonical tag form for
-// a type name, and an unquoted name for expected / got.
+// A consumer matches on details, so each holds a bare value it can compare.
 func TestDiagnosticDetails_CarryBareValues(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -190,9 +181,7 @@ func TestDiagnosticDetails_CarryBareValues(t *testing.T) {
 		return ""
 	}
 
-	// type_name must be the tag form the graph renders, not the name the
-	// instance carries: a validator over the imported schema names the type
-	// bare, and the importing graph qualifies it.
+	// The common schema's validator names the type bare, and the importing graph qualifies it.
 	main, common := testMultiSchemaSetup(t)
 	mislabelled := instancetest.Valid(t, common, "Entity", map[string]any{"id": "e1", "name": "n"})
 	g := graph.New(main)

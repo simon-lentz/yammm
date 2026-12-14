@@ -6,10 +6,8 @@ import (
 	"testing"
 )
 
-// wireStructCases pins every wire struct's field order and tags —
-// encoding/json serializes in declaration order and the integrity hash
-// covers the exact bytes, so a reordering invalidates every saved .ys hash.
-// Goldens catch it only where a fixture carries the field; this names it.
+// encoding/json writes fields in declaration order and the integrity hash covers the bytes, so a reordering
+// invalidates every saved .ys hash. A golden catches it only where a fixture carries the field.
 var wireStructCases = []struct {
 	typ  reflect.Type
 	tags []string
@@ -27,7 +25,6 @@ var wireStructCases = []struct {
 	{reflect.TypeFor[attestationWire](), []string{"values", "associations"}},
 	{reflect.TypeFor[provenanceWire](), []string{"source_name", "path"}},
 
-	// Body structs.
 	{reflect.TypeFor[typeTableEntry](), []string{"schema", "name"}},
 	{reflect.TypeFor[instanceGroupWire](), []string{"type", "items"}},
 	{reflect.TypeFor[instWire](), []string{
@@ -47,9 +44,8 @@ var wireStructCases = []struct {
 	{reflect.TypeFor[diagWire](), []string{"duplicates", "unresolved"}},
 }
 
-// wireRoots are the types Marshal serializes directly: the two header forms
-// and the three body sections. Every other wire struct must be reachable
-// from one of these, or it is not on the wire at all.
+// wireRoots are the types Marshal serializes directly, and every other wire struct must be reachable from one
+// of them.
 var wireRoots = []reflect.Type{
 	reflect.TypeFor[headerWire](), reflect.TypeFor[marshalHeaderWire](),
 	reflect.TypeFor[typeTableEntry](), reflect.TypeFor[instanceGroupWire](),
@@ -74,10 +70,7 @@ func TestWireStructs_FieldOrder(t *testing.T) {
 	}
 }
 
-// TestWireStructs_EveryStructIsPinned holds the case inventory and the wire
-// closed over each other: every struct reachable from the document roots
-// must have a field-order row, and every row must be reachable — so a
-// stale row and an unpinned struct both fail, from one inventory.
+// A stale row and an unpinned struct both fail.
 func TestWireStructs_EveryStructIsPinned(t *testing.T) {
 	t.Parallel()
 
@@ -123,9 +116,7 @@ func TestWireStructs_EveryStructIsPinned(t *testing.T) {
 	}
 }
 
-// Marshal refuses an unresolved record whose target key graph.ParseKey cannot
-// read, as an invariant break: no snapshot holds one and no caller can write one,
-// so the guard is reached here alone.
+// No caller can write such a record, so the guard is reached here alone.
 func TestParseTargetKey_RefusesAKeyParseKeyCannotRead(t *testing.T) {
 	t.Parallel()
 	for _, keyStr := range []string{`[["nested"]]`, `[{"a":1}]`, `["unterminated`, `[1e400]`} {

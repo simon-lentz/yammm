@@ -26,10 +26,6 @@ func wantPanic(t *testing.T, what string, call func()) {
 	call()
 }
 
-// TestBuild_PanicsOnABuilderNoConstructorMade holds Build to refusing a builder
-// the package did not construct. Such a builder yields a zero Issue, which its
-// own godoc calls valid and which Collect then panics on — one call further from
-// the mistake.
 func TestBuild_PanicsOnABuilderNoConstructorMade(t *testing.T) {
 	t.Parallel()
 
@@ -39,9 +35,6 @@ func TestBuild_PanicsOnABuilderNoConstructorMade(t *testing.T) {
 	})
 }
 
-// TestNewCode_PanicsOnAnEmptyValue holds NewCode to refusing an empty code, as
-// it refuses a duplicate. No issue can carry an empty code: IsZero reports it
-// unset.
 func TestNewCode_PanicsOnAnEmptyValue(t *testing.T) {
 	t.Parallel()
 
@@ -50,8 +43,6 @@ func TestNewCode_PanicsOnAnEmptyValue(t *testing.T) {
 	})
 }
 
-// TestNewIssue_PanicsOnTheZeroSeverity holds NewIssue to refusing the zero
-// Severity, which names no severity.
 func TestNewIssue_PanicsOnTheZeroSeverity(t *testing.T) {
 	t.Parallel()
 

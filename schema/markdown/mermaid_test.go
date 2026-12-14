@@ -61,10 +61,6 @@ part type Wheel {
 	}
 }
 
-// TestEmitClassDiagram_MembersOff pins WithClassMembers(false): classes,
-// stereotypes and edges survive; member lines do not. A stereotyped class
-// keeps the braced form with the stereotype alone, an unstereotyped one
-// declares in the compact form.
 func TestEmitClassDiagram_MembersOff(t *testing.T) {
 	t.Parallel()
 
@@ -195,10 +191,7 @@ abstract type Located {
 	}
 }
 
-// TestEmitClassDiagram_FloorSentenceOnlyWhenLabelled pins that the emitter
-// states the Mermaid floor exactly when it wrote a labelled class — which a
-// schema without imports never does, so such a document keeps rendering on
-// Mermaid 9 and its bytes do not move.
+// A document with no labelled class keeps rendering on Mermaid 9.
 func TestEmitClassDiagram_FloorSentenceOnlyWhenLabelled(t *testing.T) {
 	t.Parallel()
 
@@ -241,9 +234,6 @@ type Person {
 	}
 }
 
-// TestCheckDiagram pins the diagram lines the self-check accepts: the forms the
-// emitter writes, with entity codes read as Mermaid reads them, and nothing a
-// Mermaid lexer reads another way.
 func TestCheckDiagram(t *testing.T) {
 	t.Parallel()
 
@@ -289,10 +279,8 @@ func TestCheckDiagram(t *testing.T) {
 	}
 }
 
-// TestMarshal_PropertyNamedDirectionIsAMember pins that a property named
-// direction renders as a class member, whatever its type is named. Mermaid
-// reads "direction" and a direction keyword as a statement only outside a
-// class body, so a member line needs no escape for it.
+// Mermaid reads "direction" and a direction keyword as a statement only outside a class body, so a member
+// line needs no escape for it.
 func TestMarshal_PropertyNamedDirectionIsAMember(t *testing.T) {
 	t.Parallel()
 

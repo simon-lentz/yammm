@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// TestMarshal_PanicsOnAZeroSchema pins the programmer error's report: the
-// package and the cause, as graph.New names them.
 func TestMarshal_PanicsOnAZeroSchema(t *testing.T) {
 	t.Parallel()
 	got := yammmtest.AssertPanics(t, func() { _, _ = gogen.Marshal(schema.Schema{}) })

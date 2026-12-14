@@ -7,9 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// overrideChain declares "bound" on A and re-declares it on B, with C inheriting
-// silently. Depth two is the shallowest depth at which the defect appears: at
-// depth one the child's own declaration wins by keep-first.
+// Depth two is the shallowest at which a merge can pick the wrong declaration: at depth one the child's own
+// wins by keep-first.
 const overrideChain = `schema "x"
 
 abstract type A {
@@ -46,17 +45,8 @@ func invariantNamed(t *testing.T, typ schema.Type, name string) schema.Invariant
 	return schema.Invariant{}
 }
 
-// A subtype inherits its DIRECT parent's override, not the grandparent's
-// original. The merge walked the linearized ancestor list, which is
-// ancestors-first, so the grandparent's declaration won the keep-first race and
-// every type below the overriding one silently evaluated the wrong rule.
-//
-// The projection in complete_test.go records invariant NAMES, and both
-// declarations are named "bound", so no golden can see this. Identity is what
-// distinguishes them.
-//
-// Mutation: reverting mergeInvariants to walk the linearized `supers` turns this
-// red — C carries A's declaration.
+// The linearized ancestor list puts the grandparent first, so a merge that walked it would pick the
+// grandparent's declaration. Both are named "bound", so the goldens, which record names, cannot see it.
 func TestInvariantOverride_SubtypeInheritsTheNearestDeclaration(t *testing.T) {
 	s := loadOverrideChain(t)
 
@@ -79,7 +69,6 @@ func TestInvariantOverride_SubtypeInheritsTheNearestDeclaration(t *testing.T) {
 	}
 }
 
-// The override does not multiply: C carries one "bound", not both.
 func TestInvariantOverride_TheShadowedDeclarationIsNotAlsoInherited(t *testing.T) {
 	s := loadOverrideChain(t)
 
@@ -99,10 +88,8 @@ func TestInvariantOverride_TheShadowedDeclarationIsNotAlsoInherited(t *testing.T
 	}
 }
 
-// Properties never had this defect, and the reason is worth pinning: their
-// merge has a narrowing-replacement arm that reinstates the nearer declaration.
-// Invariant expressions admit no narrowing relation, so nothing there could
-// rescue a wrong pick — which is why the fix had to change the walk itself.
+// A property's nearer declaration narrows the farther one, and invariant expressions admit no narrowing
+// relation.
 func TestInvariantOverride_PropertiesWereAlreadyCorrect(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), `schema "x"
 

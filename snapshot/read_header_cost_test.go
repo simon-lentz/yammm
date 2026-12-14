@@ -10,9 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// ReadHeader decodes the header into its fields once. A decode that first
-// copies the header's bytes allocates one more header's worth, which a
-// metadata value of 1 MiB makes the bulk of the cost.
+// A copy of the header's bytes costs one more header, which a metadata value of 1 MiB makes the bulk of the
+// cost.
 func TestReadHeader_AllocatesNoCopyOfTheHeader(t *testing.T) {
 	// The race detector changes what the runtime allocates.
 	raceskip.Skip(t)

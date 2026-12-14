@@ -2,6 +2,5 @@
 
 package cli
 
-// platformTargetCases returns no case: the host cannot create a FIFO, or its
-// syscall package has no Mkfifo to create one with.
+// platformTargetCases returns no case: the host or its syscall package has no Mkfifo.
 func platformTargetCases() []writeTargetCase { return nil }

@@ -11,13 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestLoad_RefusesAnOldHashAlgorithm pins the v0.15.0 severity split: a
-// body-reading surface refuses a document whose schema identity it cannot
-// check, and a header-only read stays classifiable for dispatch. The old
-// algorithm is the current one minus one, so the test follows every bump:
-// a document written under the previous algorithm draws this signal — and NOT
-// E_SNAPSHOT_INCOMPATIBLE_SCHEMA, because a version mismatch skips the
-// hash comparison — which is what a consumer's cutover routes on.
+// The old algorithm is the current one minus one, so the test follows every bump. The document draws this
+// code and not E_SNAPSHOT_INCOMPATIBLE_SCHEMA, and a consumer routes on the difference.
 func TestLoad_RefusesAnOldHashAlgorithm(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)

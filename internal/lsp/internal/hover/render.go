@@ -14,9 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
 )
 
-// RenderSymbol generates Markdown hover content for the given symbol. A type's
-// hover names source as the place it is declared, and no place when source is
-// "". Returns empty string if the symbol kind is unknown or has no renderable data.
+// RenderSymbol returns Markdown hover content for sym, or "" for an unknown kind or a symbol without its
+// data. A type's hover names source as the place it is declared, and no place when source is "".
 func RenderSymbol(sym *symbols.Symbol, source string) string {
 	switch sym.Kind {
 	case symbols.SymbolSchema:
@@ -38,7 +37,6 @@ func RenderSymbol(sym *symbols.Symbol, source string) string {
 	}
 }
 
-// renderSchema generates hover content for a schema symbol.
 func renderSchema(sym *symbols.Symbol) string {
 	var b strings.Builder
 	b.WriteString("**schema** ")
@@ -47,7 +45,6 @@ func renderSchema(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// renderImport generates hover content for an import symbol.
 func renderImport(sym *symbols.Symbol) string {
 	imp, ok := sym.Data.(schema.Import)
 	if !ok {
@@ -67,7 +64,6 @@ func renderImport(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// renderType generates hover content for a type symbol.
 func renderType(sym *symbols.Symbol, source string) string {
 	t, ok := sym.Data.(schema.Type)
 	if !ok {
@@ -76,7 +72,6 @@ func renderType(sym *symbols.Symbol, source string) string {
 
 	var b strings.Builder
 
-	// Type header with modifiers
 	b.WriteString("**")
 	if t.IsAbstract() {
 		b.WriteString("abstract ")
@@ -87,7 +82,6 @@ func renderType(sym *symbols.Symbol, source string) string {
 	b.WriteString("type** ")
 	b.WriteString(codeSpan(t.Name()))
 
-	// Inheritance
 	inherits := slices.Collect(t.Inherits())
 	if len(inherits) > 0 {
 		b.WriteString(" extends ")
@@ -100,15 +94,13 @@ func renderType(sym *symbols.Symbol, source string) string {
 	}
 	b.WriteString("\n")
 
-	// Documentation: embedded as-is, allowing markdown formatting in comments.
-	// DSL block comments (/* ... */) may contain markdown for rich hover display.
+	// A doc comment may hold Markdown.
 	if doc := t.Documentation(); doc != "" {
 		b.WriteString("\n")
 		b.WriteString(doc)
 		b.WriteString("\n")
 	}
 
-	// Summary counts
 	propCount := len(slices.Collect(t.Properties()))
 	assocCount := len(slices.Collect(t.Associations()))
 	compCount := len(slices.Collect(t.Compositions()))
@@ -125,7 +117,6 @@ func renderType(sym *symbols.Symbol, source string) string {
 		fmt.Fprintf(&b, "- Compositions: %d\n", compCount)
 	}
 
-	// Source location
 	if source != "" {
 		fmt.Fprintf(&b, "- Source: %s\n", codeSpan(source))
 	}
@@ -133,7 +124,6 @@ func renderType(sym *symbols.Symbol, source string) string {
 	return b.String()
 }
 
-// renderDataType generates hover content for a datatype symbol.
 func renderDataType(sym *symbols.Symbol) string {
 	dt, ok := sym.Data.(schema.DataType)
 	if !ok {
@@ -156,7 +146,6 @@ func renderDataType(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// renderProperty generates hover content for a property symbol.
 func renderProperty(sym *symbols.Symbol) string {
 	p, ok := sym.Data.(schema.Property)
 	if !ok {
@@ -165,20 +154,16 @@ func renderProperty(sym *symbols.Symbol) string {
 
 	var b strings.Builder
 
-	// Property header with owner
 	b.WriteString("**property** ")
 	b.WriteString(codeSpan(qualified(sym.ParentName, p.Name())))
 	b.WriteString("\n\n")
 
-	// Type/constraint
 	if c := p.Constraint(); c != nil {
 		b.WriteString("- Type: ")
 		b.WriteString(codeSpan(c.String()))
 		b.WriteString("\n")
 	}
 
-	// Modifiers: only show actual DSL keywords (primary, required).
-	// Optional is the default state, not a keyword—omit it to avoid confusion.
 	var modifiers []string
 	if p.IsPrimaryKey() {
 		modifiers = append(modifiers, "primary")
@@ -192,7 +177,6 @@ func renderProperty(sym *symbols.Symbol) string {
 		b.WriteString("\n")
 	}
 
-	// Documentation
 	if doc := p.Documentation(); doc != "" {
 		b.WriteString("\n")
 		b.WriteString(doc)
@@ -202,7 +186,6 @@ func renderProperty(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// renderRelation generates hover content for a relation symbol.
 func renderRelation(sym *symbols.Symbol) string {
 	r, ok := sym.Data.(schema.Relation)
 	if !ok {
@@ -211,7 +194,6 @@ func renderRelation(sym *symbols.Symbol) string {
 
 	var b strings.Builder
 
-	// Relation header
 	kind := "association"
 	arrow := "-->"
 	if r.IsComposition() {
@@ -225,7 +207,6 @@ func renderRelation(sym *symbols.Symbol) string {
 	b.WriteString(codeSpan(qualified(sym.ParentName, r.Name())))
 	b.WriteString("\n\n")
 
-	// Target and multiplicity
 	mult := "one"
 	if r.IsMany() {
 		mult = "many"
@@ -252,7 +233,6 @@ func renderRelation(sym *symbols.Symbol) string {
 		b.WriteString("- Optional\n")
 	}
 
-	// Documentation
 	if doc := r.Documentation(); doc != "" {
 		b.WriteString("\n")
 		b.WriteString(doc)
@@ -262,7 +242,6 @@ func renderRelation(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// renderInvariant generates hover content for an invariant symbol.
 func renderInvariant(sym *symbols.Symbol) string {
 	inv, ok := sym.Data.(schema.Invariant)
 	if !ok {
@@ -290,16 +269,13 @@ func renderInvariant(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// relativeSourcePath returns a relative path for display in hover.
-// Paths are normalized to forward slashes for consistent cross-platform display.
+// relativeSourcePath returns sourceID's path under moduleRoot, with forward slashes on every host.
 func relativeSourcePath(sourceID location.SourceID, moduleRoot string) string {
 	if moduleRoot == "" {
 		return sourceID.String()
 	}
 
-	// SourceID.String() always uses forward slashes.
-	// moduleRoot uses OS-native separators. Normalize both to OS-native
-	// for filepath.Rel, then convert result to forward slashes for display.
+	// A SourceID is written with forward slashes and moduleRoot with the host's separators.
 	path := filepath.FromSlash(sourceID.String())
 	root := filepath.FromSlash(moduleRoot)
 
@@ -312,26 +288,19 @@ func relativeSourcePath(sourceID location.SourceID, moduleRoot string) string {
 		return sourceID.String()
 	}
 
-	// Use forward slashes for consistent display across platforms
 	return "./" + filepath.ToSlash(rel)
 }
 
-// codeFence returns a backtick fence longer than every backtick run in body,
-// so a string literal holding backticks cannot close the block.
+// codeFence returns a fence that no backtick run in body can close.
 func codeFence(body string) string {
 	return strings.Repeat("`", max(3, longestBacktickRun(body)+1))
 }
 
-// spanLineBreaks writes a line break as its escape, so a code span stays on
-// one line and opens no block.
+// spanLineBreaks writes a line break as its escape, so a code span stays on one line and opens no block.
 var spanLineBreaks = strings.NewReplacer("\r", `\r`, "\n", `\n`)
 
-// codeSpan writes text as one CommonMark code span on one line. A line break
-// shows as its escape, so text holding one and text holding the escape show
-// alike. Its backtick run is one longer than every run in text. One space pads
-// each side when text begins or ends with a backtick, or begins and ends with a
-// space without being spaces alone, since CommonMark strips one such pair.
-// Empty text gives two backticks, which CommonMark reads as text.
+// codeSpan writes text as one CommonMark code span on one line. CommonMark strips one space from each side of
+// some spans, so a space is added where text would lose its own or where a backtick would join the fence.
 func codeSpan(text string) string {
 	text = spanLineBreaks.Replace(text)
 	fence := strings.Repeat("`", longestBacktickRun(text)+1)
@@ -355,7 +324,6 @@ func longestBacktickRun(s string) int {
 	return longest
 }
 
-// qualified returns name, preceded by its owner and a dot when it has one.
 func qualified(owner, name string) string {
 	if owner == "" {
 		return name

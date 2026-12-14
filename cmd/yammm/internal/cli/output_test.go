@@ -64,8 +64,7 @@ func TestRenderResult_OKResultWritesNothing(t *testing.T) {
 	assert.Empty(t, buf.String())
 }
 
-// truncatedResult builds a Result whose collector hit its issue limit:
-// `total` issues of the given severity collected against a limit of `limit`.
+// truncatedResult collects total issues of one severity against a limit of limit.
 func truncatedResult(severity diag.Severity, total, limit int) diag.Result {
 	c := diag.NewCollector(limit)
 	for i := range total {
@@ -92,8 +91,7 @@ func TestRenderResult_Text_SurfacesTruncation(t *testing.T) {
 func TestRenderResult_Text_SurfacesTruncationOnOKResult(t *testing.T) {
 	t.Parallel()
 
-	// All-warning truncation: the result is OK (no errors), and the drop must be
-	// visible alongside the retained warnings.
+	// The result is OK, and the drop must show beside the retained warnings.
 	res := truncatedResult(diag.Warning, 7, 5)
 	require.True(t, res.LimitReached())
 	require.NoError(t, diagtest.Err(res))
@@ -122,9 +120,7 @@ func TestRenderResult_JSON_CarriesTruncationFields(t *testing.T) {
 func TestRenderResult_JSON_SurfacesTruncationOnOKResult(t *testing.T) {
 	t.Parallel()
 
-	// All-warning truncation: the result is OK, and JSON must emit the truncation
-	// wire fields, or a machine consumer cannot distinguish a truncated result
-	// from a clean one.
+	// Without the truncation fields a machine consumer cannot tell this result from a clean one.
 	res := truncatedResult(diag.Warning, 8, 6)
 	require.True(t, res.LimitReached())
 	require.NoError(t, diagtest.Err(res))
@@ -138,10 +134,7 @@ func TestRenderResult_JSON_SurfacesTruncationOnOKResult(t *testing.T) {
 	assert.Contains(t, buf.String(), `"droppedCount":2`)
 }
 
-// A warnings-only result renders. A load warning exists because the loader chose
-// not to reject, so gating rendering on error severity would make every warning
-// unreachable from the CLI — including the only signal that an inherited
-// annotation was silently dropped.
+// Gating the render on error severity would hide every load warning.
 func TestRenderResult_Text_RendersWarningOnlyResult(t *testing.T) {
 	t.Parallel()
 

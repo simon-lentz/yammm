@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// revalDocumentWithFailures is a document of n Things, each violating the count
-// bound, so re-validation reports at least one finding per Thing.
+// revalDocumentWithFailures is a document of n Things that each violate the count bound.
 func revalDocumentWithFailures(t *testing.T, s schema.Schema, n int) []byte {
 	t.Helper()
 	insts := make([]instance.ValidInstance, 0, n)
@@ -28,9 +27,7 @@ func revalDocumentWithFailures(t *testing.T, s schema.Schema, n int) []byte {
 	return revalDocumentOf(t, s, insts, revalEdit{`"count":5`, `"count":99`})
 }
 
-// refusedLoad loads data with each finding revalidated at Error and returns the
-// failures the refusal holds. Every finding is then a failure the error carries,
-// so the load's issue limit caps it.
+// refusedLoad revalidates at Error, so every finding is a failure the issue limit caps.
 func refusedLoad(t *testing.T, s schema.Schema, data []byte, opts ...snapshot.Option) diag.Result {
 	t.Helper()
 	snap, err := snapshot.Unmarshal(t.Context(), data, s, append([]snapshot.Option{snapshot.WithRevalidation(diag.Error)}, opts...)...)
@@ -40,8 +37,6 @@ func refusedLoad(t *testing.T, s schema.Schema, data []byte, opts ...snapshot.Op
 	return diagtest.Failures(t, err)
 }
 
-// unlimitedFindings is the oracle for the capped runs: the whole walk's count,
-// taken with no limit, is what a capped run's stored + dropped must add up to.
 func unlimitedFindings(t *testing.T, s schema.Schema, data []byte) int {
 	t.Helper()
 	res := refusedLoad(t, s, data, snapshot.WithIssueLimit(0))
@@ -51,10 +46,7 @@ func unlimitedFindings(t *testing.T, s schema.Schema, data []byte) int {
 	return res.Len()
 }
 
-// TestLoad_WithIssueLimit_BoundsTheStoredIssuesNotTheWalk pins the limit's shape:
-// the collector stops storing at the limit, the walk continues, and the
-// dropped count is therefore exact — stored plus dropped equals the unlimited
-// total. An early exit when the collector fills would undercount the drops.
+// Stored plus dropped equals the unlimited total, so the walk does not stop when the collector fills.
 func TestLoad_WithIssueLimit_BoundsTheStoredIssuesNotTheWalk(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -82,9 +74,6 @@ func TestLoad_WithIssueLimit_BoundsTheStoredIssuesNotTheWalk(t *testing.T) {
 	}
 }
 
-// TestLoad_IssueLimitDefaultsTo100 pins parity with schema.Load's cap:
-// a refusal from a load that passes no limit holds at most 100 failures and
-// counts the rest.
 func TestLoad_IssueLimitDefaultsTo100(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -103,8 +92,6 @@ func TestLoad_IssueLimitDefaultsTo100(t *testing.T) {
 	}
 }
 
-// TestLoad_WithIssueLimitZero_IsUnlimited pins the sibling's contract: 0 is
-// diag.NoLimit, not a cap of zero.
 func TestLoad_WithIssueLimitZero_IsUnlimited(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -117,9 +104,6 @@ func TestLoad_WithIssueLimitZero_IsUnlimited(t *testing.T) {
 	}
 }
 
-// TestLoad_WarningsTakeNoIssueLimit pins that the limit caps failures alone: a
-// revalidation below Error delivers every finding of the walk to WithWarnings
-// whatever the limit, and the load succeeds.
 func TestLoad_WarningsTakeNoIssueLimit(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -138,8 +122,6 @@ func TestLoad_WarningsTakeNoIssueLimit(t *testing.T) {
 	}
 }
 
-// findingProperties lists the property each E_CONSTRAINT_FAIL finding in res
-// names, in res's own order.
 func findingProperties(res diag.Result) []string {
 	var props []string
 	for issue := range res.Issues() {
@@ -155,11 +137,8 @@ func findingProperties(res diag.Result) []string {
 	return props
 }
 
-// TestLoad_WithIssueLimit_KeepsTheFindingsRaisedFirst pins which findings a
-// capped refusal keeps. One Thing violates count, state and code, which the
-// validator raises in that declaration order while a result sorts them code
-// first; the cap keeps the findings raised first. Its owner edge resolves and
-// its items are valid, so those three are the load's only findings.
+// The validator raises count, state and code in declaration order, and a result sorts code first. The
+// document draws no other finding.
 func TestLoad_WithIssueLimit_KeepsTheFindingsRaisedFirst(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -196,8 +175,7 @@ func TestLoad_WithIssueLimit_KeepsTheFindingsRaisedFirst(t *testing.T) {
 	}
 }
 
-// revalThreeFindings is a document of one Thing that violates count, state and
-// code, and nothing else.
+// revalThreeFindings is a document of one Thing that violates count, state and code, and nothing else.
 func revalThreeFindings(t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	owned := revalThing()
@@ -209,10 +187,7 @@ func revalThreeFindings(t *testing.T, s schema.Schema) []byte {
 	)
 }
 
-// TestLoad_WarningsArriveInTheOrderFound pins that WithWarnings receives each
-// finding of a revalidation below Error in the order the validator raised it,
-// before Unmarshal returns, under a limit smaller than the findings. The
-// callback holds no lock, so a concurrent delivery fails under -race.
+// The callback holds no lock, so a concurrent delivery fails under -race.
 func TestLoad_WarningsArriveInTheOrderFound(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -241,8 +216,6 @@ func TestLoad_WarningsArriveInTheOrderFound(t *testing.T) {
 	}
 }
 
-// TestVerify_HonorsIssueLimit pins that the option reaches Verify through the
-// same decoder Load uses.
 func TestVerify_HonorsIssueLimit(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -262,9 +235,8 @@ func TestVerify_HonorsIssueLimit(t *testing.T) {
 	}
 }
 
-// revalItemsDocument is one Thing whose 101 composed Items each violate the sku
-// pattern: 101 findings in one row, and one more for its unresolved required
-// association.
+// revalItemsDocument draws 102 findings in one row: 101 Items that violate the sku pattern, and one
+// unresolved association.
 func revalItemsDocument(t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	items := make([]any, 0, 101)
@@ -276,10 +248,6 @@ func revalItemsDocument(t *testing.T, s schema.Schema) []byte {
 	}, revalEdit{`"sku":"sku-`, `"sku":"bad-`})
 }
 
-// TestLoad_RevalidationSharesTheLoadsIssueLimit pins that at Error a
-// revalidation's failures take the load's limit and no other. Unlimited, every
-// one of the 102 failures is stored; under a limit, the refusal counts what it
-// dropped.
 func TestLoad_RevalidationSharesTheLoadsIssueLimit(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -310,9 +278,6 @@ func TestLoad_RevalidationSharesTheLoadsIssueLimit(t *testing.T) {
 	}
 }
 
-// TestLoad_RevalidatorTakesNoCapBelowFailure pins that below failure severity
-// no cap drops a finding of a row before it is delivered: each of the row's 102
-// findings reaches WithWarnings at every limit, the row's own included.
 func TestLoad_RevalidatorTakesNoCapBelowFailure(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)

@@ -138,8 +138,7 @@ type bag struct{ *bagState }
 func (b bag) IsZero() bool                { return b.bagState == nil }
 func (b bag) Props() immutable.Properties { return b.props }
 
-// TestWalk_RendersPropertiesByContent holds two Properties of one content to one
-// rendering, whatever was read of either: a read fills a cache, not content.
+// A read fills a cache, not content.
 func TestWalk_RendersPropertiesByContent(t *testing.T) {
 	src := map[string]any{"b": int64(2), "a": int64(1)}
 	read := bag{&bagState{props: immutable.WrapProperties(src)}}

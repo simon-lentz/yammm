@@ -17,8 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// createYSFixtureWithMetadata builds a .ys file pre-populated with one
-// metadata key so the exit-code tests have a valid file to operate on.
+// createYSFixtureWithMetadata builds a .ys file with one metadata key.
 func createYSFixtureWithMetadata(t *testing.T, tmpDir string) string {
 	t.Helper()
 	ysPath := filepath.Join(tmpDir, "test.ys")
@@ -58,9 +57,6 @@ func TestSnapshotUpdateMetadata_MalformedInput(t *testing.T) {
 	assert.Contains(t, errOut, "error[E_SNAPSHOT_MALFORMED]: expected JSON object")
 }
 
-// TestSnapshotUpdateMetadata_SetAndUnsetLandInTheHeader pins what the header
-// holds after a --set and after an --unset, and that the command prints
-// nothing on success.
 func TestSnapshotUpdateMetadata_SetAndUnsetLandInTheHeader(t *testing.T) {
 	t.Parallel()
 
@@ -88,15 +84,13 @@ func TestSnapshotUpdateMetadata_SetAndUnsetLandInTheHeader(t *testing.T) {
 	assert.Equal(t, before, keys())
 }
 
-// sortedWith returns keys and more, sorted.
 func sortedWith(keys []string, more ...string) []string {
 	all := append(slices.Clone(keys), more...)
 	slices.Sort(all)
 	return all
 }
 
-// The command reads the metadata it edits with no size cap, so a header past
-// snapshot.MaxHeaderSize, which snapshot.ReadHeader refuses, is updated.
+// [snapshot.ReadHeader] refuses a header past snapshot.MaxHeaderSize, and the command must not.
 func TestSnapshotUpdateMetadata_UpdatesAHeaderPastTheHeaderCap(t *testing.T) {
 	t.Parallel()
 	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
@@ -117,8 +111,6 @@ func TestSnapshotUpdateMetadata_UpdatesAHeaderPastTheHeaderCap(t *testing.T) {
 	assert.Equal(t, map[string]string{"big": big, "k": "v"}, info.Metadata)
 }
 
-// A document whose header reads but whose outer shape breaks past it is
-// refused as malformed, as every whole-document read refuses it.
 func TestSnapshotUpdateMetadata_AShapeBreakPastTheHeaderIsMalformed(t *testing.T) {
 	t.Parallel()
 	ysPath := createYSFixtureWithMetadata(t, t.TempDir())
@@ -135,8 +127,7 @@ func TestSnapshotUpdateMetadata_AShapeBreakPastTheHeaderIsMalformed(t *testing.T
 	assert.True(t, bytes.Equal(data, after), "a refused document is not rewritten")
 }
 
-// The update seals the body under a fresh hash, so a document whose stored hash
-// does not match its content is refused and left as it was.
+// The update seals the body under a fresh hash.
 func TestSnapshotUpdateMetadata_AnIntegrityMismatchIsRefused(t *testing.T) {
 	t.Parallel()
 	ysPath := createYSFixtureWithMetadata(t, t.TempDir())

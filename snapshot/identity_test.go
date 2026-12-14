@@ -13,8 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// crossSchemaSources declares an entry schema importing a second one, so the
-// graph carries an instance whose tag form is alias-qualified.
+// crossSchemaSources gives the graph an instance whose tag form is alias-qualified.
 var crossSchemaSources = map[string][]byte{
 	"entry.yammm": []byte(`schema "geo"
 
@@ -43,9 +42,8 @@ func loadCrossSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// A composed child's type identity survives a round trip even when the
-// relation is named differently from the type it targets — a reader that
-// derived the child's type from the relation name would rebind it.
+// The relation's name differs from its target's, so a reader that derived the type from it would rebind the
+// child.
 func TestRoundTrip_ComposedChildKeepsTypeIdentity(t *testing.T) {
 	ctx := context.Background()
 	s := loadWireTestSchema(t)
@@ -80,8 +78,6 @@ func TestRoundTrip_ComposedChildKeepsTypeIdentity(t *testing.T) {
 	}
 }
 
-// DiffSnapshots must fail on the identity loss above, not only on properties.
-// The projection carried PK and properties alone until it did.
 func TestDiffSnapshots_SeesComposedChildType(t *testing.T) {
 	ctx := context.Background()
 	s := loadWireTestSchema(t)
@@ -99,9 +95,6 @@ func TestDiffSnapshots_SeesComposedChildType(t *testing.T) {
 	snapshottest.DiffSnapshots(t, snap, loaded)
 }
 
-// A document holding an instance of an imported type loads back. The types
-// table carries the imported type's own identity — declaring schema path
-// plus name — and the loaded instance's rendered name is derived from it.
 func TestRoundTrip_CrossSchemaInstance(t *testing.T) {
 	ctx := context.Background()
 	s := loadCrossSchema(t)

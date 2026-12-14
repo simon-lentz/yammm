@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// fourPackages reports b and d at the same seconds, a below them and c last. A
-// test of c ran longer than every package, and a test's seconds are no
-// package's.
+// fourPackages reports b and d at the same seconds, a below them and c last. A test of c ran longer than
+// every package, and a test's seconds are no package's.
 func fourPackages(t *testing.T) []string {
 	t.Helper()
 	return []string{
@@ -59,8 +58,6 @@ func TestRun_PrintsEveryPackageWhenFewerRanThanAsked(t *testing.T) {
 	assertContains(t, "stdout", stdout, "test: the 2 slowest of 2 packages:\n     0.2s  a\n     0.0s  b\n")
 }
 
-// The report prints the list whichever of its three findings fails the run: a
-// package that ran out of time is the one its reader looks for.
 func TestRun_PrintsTheSlowestPackagesOfAFailedRun(t *testing.T) {
 	const list = "test: the 1 slowest of 2 packages:\n   600.5s  b\n"
 	for _, tt := range []struct {
@@ -92,8 +89,7 @@ func TestRun_PrintsTheSlowestPackagesOfAFailedRun(t *testing.T) {
 	}
 }
 
-// The order is by the seconds go test reported, which the list shows to a
-// tenth: two packages can print alike and one still precede the other.
+// The list shows the seconds to a tenth, so two packages can print alike and one still precede the other.
 func TestRun_OrdersTheSlowestPackagesByTheirReportedSeconds(t *testing.T) {
 	lines := []string{
 		timed(t, "pass", "a", "", 1.21),
@@ -134,8 +130,7 @@ func TestRun_PrintsNoSlowestPackagesWhenNoneReportedSeconds(t *testing.T) {
 	}
 }
 
-// The refusal comes before any event is read: a plain-text line would
-// otherwise pass through to stdout.
+// A plain-text line would otherwise pass through to stdout before the refusal.
 func TestRun_RefusesANegativeSlowestCount(t *testing.T) {
 	lines := append([]string{"go: cannot find main module"}, fourPackages(t)...)
 	code, stdout, stderr := runSummary(t, lines, "-slowest=-1", "a", "b", "c", "d")

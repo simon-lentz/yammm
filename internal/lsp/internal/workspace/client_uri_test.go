@@ -14,9 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// respell returns uri spelled as another client may send it for the same file:
-// on Windows with the drive letter in lower case, or as its percent escape;
-// elsewhere with the file name's first letter as its percent escape.
+// respell returns uri as another client may spell it. On Windows the drive letter is in lower case or
+// percent-escaped, and elsewhere the file name's first letter is percent-escaped.
 func respell(t *testing.T, uri string, escapeDrive bool) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -40,9 +39,7 @@ func hexByte(b byte) string {
 	return string([]byte{digits[b>>4], digits[b&0xf]})
 }
 
-// A publication for an open document goes out under the URI the client sent,
-// byte for byte, however that URI spells the file: an ordinary document, a
-// document the resolver refuses, and an import that is open.
+// The documents are an ordinary one, one the resolver refuses and an import that is open.
 func TestOpenDocument_PublishesUnderTheURITheClientSent(t *testing.T) {
 	t.Parallel()
 	for _, escapeDrive := range []bool{false, true} {
@@ -90,8 +87,8 @@ func TestOpenDocument_PublishesUnderTheURITheClientSent(t *testing.T) {
 	}
 }
 
-// assertPublishedUnder opens every document of open, depURI's first, and holds
-// every publication to a URI the client sent, with at least one under want.
+// assertPublishedUnder opens every document of open, depURI's first, and holds every publication to a URI the
+// client sent, with at least one under want.
 func assertPublishedUnder(t *testing.T, want string, open map[string]string) {
 	t.Helper()
 	ws := newTestWorkspace(t, quietLogger(), Config{})
@@ -113,8 +110,6 @@ func assertPublishedUnder(t *testing.T, want string, open map[string]string) {
 	}
 }
 
-// The refusal of a document's path is published as the resolver words it, with
-// no prefix or path added on the way.
 func TestOpenDocument_ARefusedPathsMessageIsTheResolvers(t *testing.T) {
 	t.Parallel()
 	regular := filepath.Join(t.TempDir(), "regular")
@@ -139,9 +134,7 @@ func TestOpenDocument_ARefusedPathsMessageIsTheResolvers(t *testing.T) {
 	}
 }
 
-// A root the workspace discovers is opened at the first import that needs it,
-// so a document in a directory that does not exist yet, which imports nothing,
-// loads; only a configured root is opened at the start.
+// The directory does not exist yet, and the document imports nothing.
 func TestOpenDocument_ADiscoveredRootIsNotOpenedAtTheStart(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "missing", "unsaved.yammm")
@@ -158,8 +151,7 @@ func TestOpenDocument_ADiscoveredRootIsNotOpenedAtTheStart(t *testing.T) {
 	}
 }
 
-// On a host with no network paths a file URI's authority names a file this
-// host cannot open, so the document is not opened under another path.
+// Off Windows an authority names a file this host cannot open.
 func TestOpenDocument_AnAuthorityURIIsRefusedOffWindows(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -178,8 +170,7 @@ func TestOpenDocument_AnAuthorityURIIsRefusedOffWindows(t *testing.T) {
 	}
 }
 
-// An import no document holds, on a network share, is named by a URI with the
-// server as its authority, never file:////server/....
+// The URI is never file:////server/....
 func TestOpenDocument_AnUnopenedImportOnAShareIsNamedByItsServer(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "windows" {
@@ -215,9 +206,8 @@ func TestOpenDocument_AnUnopenedImportOnAShareIsNamedByItsServer(t *testing.T) {
 	}
 }
 
-// An analysis that fails keeps the entry's dependencies, an Error or a Fatal
-// failure: a dependency broken and repaired still names its importer, and the
-// importer's next analysis clears the failure.
+// A dependency broken and repaired must still name its importer, or the importer's failure would stay on
+// screen.
 func TestAnalyzeAndPublish_AFailedAnalysisKeepsTheEntrysDependencies(t *testing.T) {
 	t.Parallel()
 	main := "schema \"main\"\n\nimport \"./dep\" as d\n\ntype B extends d.A {\n}\n"
@@ -281,9 +271,7 @@ func TestAnalyzeAndPublish_AFailedAnalysisKeepsTheEntrysDependencies(t *testing.
 	}
 }
 
-// An entry whose analysis failed is analysed again at any schema file's change,
-// since it may depend on a file it could not read or that did not exist; an
-// entry whose analysis succeeded waits for a change in its imports.
+// An entry that failed may depend on a file it could not read or that did not exist.
 func TestFileChanged_AFailedEntryIsAnalysedAgainAtAnySchemaChange(t *testing.T) {
 	t.Parallel()
 	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
@@ -342,8 +330,7 @@ func isScheduled(ws *Workspace, uri string) bool {
 	return ok
 }
 
-// Closing a document analyses again each entry whose last analysis read its
-// text, though that analysis published nothing under it, and no other entry.
+// An entry that read the closed text is analysed again though it published nothing under the closed document.
 func TestCloseDocument_AnalysesOnlyTheEntriesThatReadTheClosedText(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

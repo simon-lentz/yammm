@@ -9,17 +9,16 @@ import (
 	"syscall"
 )
 
-// Lookups is what [ClassifyIn] asks of a filesystem: the host's own, or an
-// [os.Root]'s, which answers a name relative to its root and refuses one that
-// leaves it.
+// Lookups is what [ClassifyIn] asks of a filesystem: the host's own, or an [os.Root]'s, which answers a name
+// relative to its root and refuses one that leaves it.
 type Lookups interface {
 	Stat(name string) (fs.FileInfo, error)
 	Lstat(name string) (fs.FileInfo, error)
 	Readlink(name string) (string, error)
 }
 
-// hostLookups is the host's filesystem. With extended set, an absolute clean
-// path is looked up in its extended form on Windows ([lookupName]).
+// hostLookups is the host's filesystem. With extended set, an absolute path is looked up in its extended form
+// on Windows ([lookupName]).
 type hostLookups struct{ extended bool }
 
 func (h hostLookups) name(p string) string {
@@ -34,12 +33,9 @@ func (h hostLookups) Stat(p string) (fs.FileInfo, error)  { return os.Stat(h.nam
 func (h hostLookups) Lstat(p string) (fs.FileInfo, error) { return os.Lstat(h.name(p)) }    //nolint:wrapcheck // the host's path error
 func (h hostLookups) Readlink(p string) (string, error)   { return os.Readlink(h.name(p)) } //nolint:wrapcheck // the host's path error
 
-// Stat is the host's answer for p, a path [Text] returned: p's element when the
-// host reaches one, [ErrNotDirectory] when p names a directory ([NamesDirectory])
-// and its element is not one, or sits under a file, and otherwise the error the
-// host gave, which [Classify] has judged. Windows drops a directory-form ending,
-// so there the element is stat'ed without it and judged as a Unix kernel judges
-// it.
+// Stat is the host's answer for p, a path [Text] returned. It refuses with [ErrNotDirectory] a p that names a
+// directory ([NamesDirectory]) when its element is not one, and any other failure is judged by [Classify].
+// Windows drops a directory-form ending, so there the element is stat'ed without it.
 func Stat(p string) (fs.FileInfo, error) {
 	return statIn(hostLookups{}, p)
 }
@@ -60,20 +56,16 @@ func statIn(l Lookups, p string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-// Classify returns the error a stat or open of p reports when the host answered
-// it with err: [ErrNotDirectory] when an element p needs as a directory exists
-// and is not one, which a Unix kernel answers ENOTDIR and Windows answers as a
-// missing path, and err itself otherwise.
+// Classify returns the error a stat or open of p reports when the host answered it with err:
+// [ErrNotDirectory] when an element p needs as a directory exists and is not one, and err itself otherwise. A
+// Unix kernel answers ENOTDIR there, and Windows answers a missing path.
 func Classify(p string, err error) error {
 	return ClassifyIn(hostLookups{}, p, err)
 }
 
-// ClassifyIn is [Classify] over l. A missing p is judged by the first element
-// above it that exists, each dangling link on the way followed to the path the
-// kernel reaches through it: a file there is [ErrNotDirectory], and a directory
-// leaves err standing. A lookup answered ENOTDIR is [ErrNotDirectory]; one that
-// fails otherwise, other than as missing, ends the climb with err, as does a
-// chain of more than maxLinkHops links.
+// ClassifyIn is [Classify] over l. It judges a missing p by the first element above it that exists, and
+// follows each dangling link on the way as the kernel does. A lookup that fails other than as missing, or a
+// chain of more than maxLinkHops links, leaves err standing.
 func ClassifyIn(l Lookups, p string, err error) error {
 	switch {
 	case unixNotDirectory(err):
@@ -113,8 +105,8 @@ func ClassifyIn(l Lookups, p string, err error) error {
 	}
 }
 
-// danglingHop returns the path the kernel reaches through the link at element,
-// when element is a link whose target [readLinkIn] reads.
+// danglingHop returns the path the kernel reaches through element, when element is a link with a target to
+// read.
 func danglingHop(l Lookups, element string) (string, bool) {
 	info, err := l.Lstat(element)
 	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
@@ -127,12 +119,8 @@ func danglingHop(l Lookups, element string) (string, bool) {
 	return followLink(element, dest), true
 }
 
-// loopUnder reports whether a lookup the kernel refuses as a chain of links
-// ([kernelLoop]) lies on the way to p, which it answered missing: p and each
-// element above it are stat'ed, each dangling link on the way followed to the
-// path the kernel reaches through it, until one exists or is refused. Windows
-// answers a lookup under a cycle as missing and refuses only the cyclic
-// element, and a dangling link can lead there from outside the path's text.
+// loopUnder reports whether a chain of links the kernel refuses lies on the way to p, which it answered
+// missing. Windows answers a lookup under a cycle as missing and refuses only the cyclic element.
 func loopUnder(l Lookups, p string) bool {
 	element := p
 	for hops := 0; ; {
@@ -158,11 +146,9 @@ func loopUnder(l Lookups, p string) bool {
 	}
 }
 
-// OpenFile opens p, a path [Text] returned, for reading with flag, and judges a
-// failure as [Classify] does. A path that names a directory is refused when its
-// element is not one, on every host, by [Stat] before the open: Windows opens
-// the file a directory-form ending names, and macOS 26 opens a device through
-// a link in that form. An error is an [fs.PathError] naming p.
+// OpenFile opens p, a path [Text] returned, with flag, and judges a failure as [Classify] does. An error is
+// an [fs.PathError] naming p. A path that names a directory is judged by [Stat] before the open: Windows
+// opens the file a directory-form ending names, and macOS 26 opens a device through a link in that form.
 func OpenFile(p string, flag int) (*os.File, error) {
 	if NamesDirectory(p) {
 		if _, err := Stat(p); err != nil {
@@ -176,10 +162,8 @@ func OpenFile(p string, flag int) (*os.File, error) {
 	return f, nil
 }
 
-// Hop returns the path the kernel reaches through the symbolic link at link:
-// its target, read as [readLinkIn] reads it, from the link's own directory and
-// uncleaned. Every walk that follows links by hand takes each hop through it,
-// or, as [LinkWalk] does in a directory it holds, by [nonEmptyTarget]'s rule.
+// Hop returns the path the kernel reaches through the symbolic link at link: its target, read from the link's
+// own directory and uncleaned. An empty target is refused as ENOENT.
 func Hop(link string) (string, error) {
 	dest, err := readLinkIn(hostLookups{}, link)
 	if err != nil {
@@ -188,7 +172,6 @@ func Hop(link string) (string, error) {
 	return followLink(link, dest), nil
 }
 
-// readLinkIn reads the target of the link at name, by [nonEmptyTarget]'s rule.
 func readLinkIn(l Lookups, name string) (string, error) {
 	dest, err := l.Readlink(name)
 	if err != nil {
@@ -197,9 +180,7 @@ func readLinkIn(l Lookups, name string) (string, error) {
 	return nonEmptyTarget(name, dest)
 }
 
-// nonEmptyTarget returns dest, the target read from the link at name. An empty
-// target reaches no file, as darwin's kernel answers it, so it is read as
-// ENOENT on every host.
+// nonEmptyTarget refuses an empty target with ENOENT on every host, as darwin's kernel answers it.
 func nonEmptyTarget(name, dest string) (string, error) {
 	if dest == "" {
 		return "", &fs.PathError{Op: "readlink", Path: name, Err: syscall.ENOENT}
@@ -207,15 +188,12 @@ func nonEmptyTarget(name, dest string) (string, error) {
 	return dest, nil
 }
 
-// ErrNotRegularFile is what [OpenRegular] returns for a path that names
-// anything but a regular file.
+// ErrNotRegularFile is what [OpenRegular] returns for anything but a regular file.
 var ErrNotRegularFile = errors.New("not a regular file")
 
-// OpenRegular opens a file for reading through open and refuses anything but a
-// regular file. The open is non-blocking so a FIFO cannot stall it, and the
-// kind is read from the open descriptor so nothing can change between check and
-// read. stat classifies a failed open, which a socket produces: there is no
-// descriptor to read the kind from, and nothing is opened afterwards.
+// OpenRegular opens a file for reading through open and refuses anything but a regular file. The open is
+// non-blocking so a FIFO cannot stall it, and the kind is read from the descriptor so nothing can change
+// between check and read. stat classifies a failed open, which a socket produces.
 func OpenRegular(open func(flag int) (*os.File, error), stat func() (fs.FileInfo, error)) (*os.File, error) {
 	f, err := open(os.O_RDONLY | syscall.O_NONBLOCK)
 	if err != nil {

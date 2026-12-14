@@ -16,17 +16,15 @@ import (
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 )
 
-// version is the ldflags-injected release version; [buildversion.Resolve]
-// falls back to the build-info module version for `go install pkg@tag` builds,
-// which never receive ldflags.
+// version is set by ldflags. [buildversion.Resolve] falls back to the build-info version for `go install
+// pkg@tag` builds, which receive none.
 var version = "dev"
 
-// LevelTrace is a custom log level below debug for verbose tracing.
+// LevelTrace is a log level below debug.
 const LevelTrace = slog.Level(-8)
 
-// isCleanShutdown reports whether err is a normal client disconnect: LSP
-// clients commonly close stdio on exit. It judges the error's chain alone,
-// never its text, since a framing fault quotes the client's own header.
+// isCleanShutdown reports whether err is a normal client disconnect. It judges the error's chain and never
+// its text, since a framing fault quotes the client's own header.
 func isCleanShutdown(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE)
 }
@@ -40,7 +38,7 @@ func main() {
 
 func run(stdout, stderr io.Writer, args []string) error {
 	fs := flag.NewFlagSet("yammm-lsp", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // Suppress default output; we print usage ourselves
+	fs.SetOutput(io.Discard)
 
 	var (
 		logLevel      = fs.String("log-level", "info", "log level: error|warn|info|debug|trace")
@@ -55,18 +53,13 @@ func run(stdout, stderr io.Writer, args []string) error {
 		fmt.Fprintf(stderr, "Usage: yammm-lsp [options]\n\n")
 		fmt.Fprintf(stderr, "YAMMM Language Server Protocol implementation.\n\n")
 		fmt.Fprintf(stderr, "Options:\n")
-		// The flagset's own output is Discard so its error messages stay
-		// suppressed; PrintDefaults is the one thing that must be visible, so
-		// it borrows the writer and gives it back.
+		// The flagset discards its error messages, so the options borrow the writer.
 		fs.SetOutput(stderr)
 		fs.PrintDefaults()
 		fs.SetOutput(io.Discard)
 	}
 
-	// flag calls Usage itself on both paths — ErrHelp and a parse failure — so
-	// calling it again here printed the whole option list twice for a bad flag
-	// and once for -help, the two disagreeing about what a usage error looks
-	// like.
+	// flag calls Usage itself on ErrHelp and on a parse failure.
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -81,7 +74,6 @@ func run(stdout, stderr io.Writer, args []string) error {
 		return nil
 	}
 
-	// Set up logging
 	logger, cleanup, err := setupLogger(*logLevel, *logFile)
 	if err != nil {
 		return fmt.Errorf("setup logger: %w", err)
@@ -108,12 +100,10 @@ func run(stdout, stderr io.Writer, args []string) error {
 
 	server := lsp.NewServer(logger, cfg)
 
-	// Handle shutdown signals
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	// Run the server in a goroutine so we can select on signals
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.RunStdio() }()
 
@@ -130,7 +120,7 @@ func run(stdout, stderr io.Writer, args []string) error {
 			logger.Debug("RunStdio returned after close", slog.Any("error", err))
 		}
 		logger.Info("server shutdown complete")
-		// Return nil for exit code 0: LSP clients interpret this as clean shutdown.
+		// LSP clients read exit code 0 as a clean shutdown.
 		return nil
 	}
 }
@@ -179,7 +169,6 @@ func setupLogger(level, logFile string) (*slog.Logger, func(), error) {
 		w = f
 		cleanup = func() { _ = f.Close() }
 	} else {
-		// Write to stderr when no log file specified
 		w = os.Stderr
 		cleanup = func() {}
 	}

@@ -12,9 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestRun_UsageIsPrintedOnce pins that a bad flag prints the usage text once.
-// The flag parser already calls Usage on a bad flag, so run must not call it
-// again, and a bad flag and -help then print the option list alike.
+// The flag parser already calls Usage on a bad flag, so run must not call it again.
 func TestRun_UsageIsPrintedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +64,7 @@ func TestRun_InvalidLogLevel(t *testing.T) {
 func TestRun_DebounceDelayFlag(t *testing.T) {
 	t.Parallel()
 
-	// --version short-circuits before the server starts, so success here
-	// proves the duration flag parses and is accepted.
+	// --version returns before the server starts, so success proves the duration flag parses.
 	var buf bytes.Buffer
 	err := run(&buf, io.Discard, []string{"--debounce-delay", "5ms", "--version"})
 	require.NoError(t, err)

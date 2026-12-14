@@ -10,9 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// A data operand reads as JSON whatever its name: no ending selects a format, so
-// a JSON document passes under any name and any other text draws a parse failure
-// at exit 1, never a usage refusal.
+// No ending selects a format: text that is not JSON draws a parse failure at exit 1, never a usage refusal.
 func TestDataOperand_ReadsAsJSONWhateverItsName(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -51,8 +49,6 @@ func TestDataOperand_ReadsAsJSONWhateverItsName(t *testing.T) {
 	}
 }
 
-// No data command takes a flag that names a data format or a type for one, so
-// each draws a usage refusal rather than a read.
 func TestDataCommands_RefuseTheFlagsOfAnotherFormat(t *testing.T) {
 	t.Parallel()
 	commands := map[string][]string{
@@ -72,7 +68,6 @@ func TestDataCommands_RefuseTheFlagsOfAnotherFormat(t *testing.T) {
 	}
 }
 
-// No help text names a format the commands do not read.
 func TestDataCommandHelp_NamesNoOtherFormat(t *testing.T) {
 	t.Parallel()
 	for _, command := range [][]string{{"check"}, {"snapshot", "save"}, {}} {

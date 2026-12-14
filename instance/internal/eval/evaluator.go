@@ -11,33 +11,28 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// Evaluator evaluates compiled expressions.
-//
-// Evaluator is stateless and safe for concurrent use. All evaluation state
-// is contained in the Scope passed to each evaluation.
+// Evaluator evaluates compiled expressions. It is stateless and safe for concurrent use.
 type Evaluator struct{}
 
-// NewEvaluator creates a new expression evaluator.
+// NewEvaluator returns an Evaluator.
 func NewEvaluator() *Evaluator {
 	return &Evaluator{}
 }
 
-// Evaluate evaluates an expression with the given scope. Cancellation is the
-// caller's to check between evaluations.
-// Returns the result value, or an error if evaluation fails.
+// Evaluate returns the expression's value under scope. Cancellation is the caller's to check between
+// evaluations.
 func (e *Evaluator) Evaluate(ctx context.Context, expression expr.Expression, scope Scope) (any, error) {
 	return e.evaluate(ctx, expression, scope)
 }
 
-// EvaluateBool evaluates an expression and returns it as a boolean.
-// Returns an error if the result is not a boolean.
+// EvaluateBool returns the expression's boolean value. Nil reads as false, and any other value is an error.
 func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression, scope Scope) (bool, error) {
 	result, err := e.Evaluate(ctx, expression, scope)
 	if err != nil {
 		return false, err
 	}
 	if result == nil {
-		return false, nil // nil is "falsey"
+		return false, nil
 	}
 	b, ok := result.(bool)
 	if !ok {
@@ -46,11 +41,7 @@ func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression
 	return b, nil
 }
 
-// evaluate is the internal evaluation dispatcher. A nil expression is an
-// error, as [Evaluator.Evaluate] states; an absent lambda body never reaches
-// it, because the builtins that take a body test for nil first. An Op is not
-// an expression: the parser places one only at an S-expression's head, read
-// through [expr.SExpr.Op].
+// evaluate dispatches on the expression's kind. A nil expression is an error.
 func (e *Evaluator) evaluate(ctx context.Context, expression expr.Expression, scope Scope) (any, error) {
 	switch ex := expression.(type) {
 	case *expr.Literal:
@@ -62,20 +53,17 @@ func (e *Evaluator) evaluate(ctx context.Context, expression expr.Expression, sc
 	}
 }
 
-// operatorOps are the operators evalSExpr dispatches after evaluating every
-// child; a special form or a builtin is handled before this set is consulted.
+// operatorOps are the operators evalSExpr dispatches after it evaluates every child.
 var operatorOps = map[string]bool{
 	"+": true, "-": true, "*": true, "/": true, "%": true, "-x": true,
 	"==": true, "!=": true, "<": true, "<=": true, ">": true, ">=": true,
 	"=~": true, "!~": true, "in": true, "!": true,
 }
 
-// evalSExpr evaluates an S-expression.
 func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope) (any, error) {
 	op := sexpr.Op()
 	children := sexpr.Children()
 
-	// Special forms that don't evaluate all children upfront
 	switch op {
 	case "&&":
 		return e.evalAnd(ctx, children, scope)
@@ -95,18 +83,16 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 		return e.evalList(ctx, children, scope)
 	}
 
-	// Check if it's a builtin
 	if def, ok := lookupBuiltin(op); ok {
 		return e.evalBuiltin(ctx, def, children, scope)
 	}
 
-	// An unknown function is reported before any child is evaluated: a
-	// parsed call carries a nil body slot, which is no expression to evaluate.
+	// An unknown function is reported first: a parsed call carries a nil body, which is no expression to
+	// evaluate.
 	if !operatorOps[op] {
 		return nil, fmt.Errorf("unknown function: %s", op)
 	}
 
-	// Evaluate children for operators that need all args evaluated
 	args := make([]any, len(children))
 	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
@@ -116,9 +102,7 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 		args[i] = val
 	}
 
-	// Dispatch to operator
 	switch op {
-	// Arithmetic
 	case "+":
 		return e.add(args)
 	case "-":
@@ -132,7 +116,6 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 	case "-x":
 		return e.negate(args)
 
-	// Comparison
 	case "==":
 		return e.equal(args)
 	case "!=":
@@ -146,7 +129,6 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 	case ">=":
 		return e.greaterOrEqual(args)
 
-	// Pattern matching
 	case "=~", "!~":
 		matched, err := e.match(op, args)
 		if err != nil {
@@ -156,7 +138,6 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 	case "in":
 		return e.inOp(args)
 
-	// Logical
 	case "!":
 		return e.not(args)
 
@@ -164,8 +145,6 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 		return nil, fmt.Errorf("unknown function: %s", op)
 	}
 }
-
-// --- Special forms ---
 
 func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
 	for i, child := range children {
@@ -178,7 +157,7 @@ func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, sco
 			return nil, operandError("&&", "a boolean", operandPosition(i), val)
 		}
 		if !b {
-			return false, nil // short-circuit
+			return false, nil
 		}
 	}
 	return true, nil
@@ -195,7 +174,7 @@ func (e *Evaluator) evalOr(ctx context.Context, children []expr.Expression, scop
 			return nil, operandError("||", "a boolean", operandPosition(i), val)
 		}
 		if b {
-			return true, nil // short-circuit
+			return true, nil
 		}
 	}
 	return false, nil
@@ -222,10 +201,8 @@ func (e *Evaluator) evalTernary(ctx context.Context, children []expr.Expression,
 	return e.evaluate(ctx, children[2], scope)
 }
 
-// evalVar reads a variable: a binding of exactly that name, then a member by
-// its declared name. A name neither binds reads nil, as a bare name does: load
-// refuses a named variable that is neither a parameter nor a member, so what
-// reaches here unbound is an unset member or an unset positional variable.
+// evalVar reads a $ variable by [Scope.Lookup]. Load refuses a name nothing binds, so an unbound name here is
+// an unset member or an unset positional variable, and reads nil.
 func (e *Evaluator) evalVar(children []expr.Expression, scope Scope) (any, error) {
 	if len(children) != 1 {
 		return nil, errors.New("variable lookup requires 1 operand")
@@ -243,13 +220,7 @@ func (e *Evaluator) evalVar(children []expr.Expression, scope Scope) (any, error
 	return val.Any(), nil
 }
 
-// evalProperty reads a bare name within the current scope by [Scope.Lookup],
-// as a $ variable reads.
-//
-// Missing optional properties evaluate to nil, enabling patterns like:
-//
-//	age -> Lest { 0 }                 (default value)
-//	age -> Then |$a| { $a > 18 }      (conditional validation)
+// evalProperty reads a bare name by [Scope.Lookup], and an unset member reads nil.
 func (e *Evaluator) evalProperty(children []expr.Expression, scope Scope) (any, error) {
 	if len(children) != 1 {
 		return nil, errors.New("property lookup requires 1 operand")
@@ -267,9 +238,7 @@ func (e *Evaluator) evalProperty(children []expr.Expression, scope Scope) (any, 
 	return val.Any(), nil
 }
 
-// evalMember reads one named member of the receiver. The member position holds
-// a name and nothing else: a builtin's name there is an ordinary member, never
-// a call — the pipeline is the only call form.
+// evalMember reads a member of the receiver. A builtin's name after the dot is a member too, never a call.
 func (e *Evaluator) evalMember(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
 	if len(children) != 2 {
 		return nil, errors.New("member access requires exactly 2 operands")
@@ -288,10 +257,8 @@ func (e *Evaluator) evalMember(ctx context.Context, children []expr.Expression, 
 	return e.accessMember(obj, memberName)
 }
 
-// accessMember reads name from obj. A map a member is read from is an
-// immutable.Properties — a stored value unwraps to one and every scope wraps
-// its map — and it reads the member by its declared name, as a bare name does.
-// Nil reads nil, and any other value is an error.
+// accessMember reads name from obj by its declared name. Nil reads nil, and a value that is no map is an
+// error.
 func (e *Evaluator) accessMember(obj any, name string) (any, error) {
 	if obj == nil {
 		return nil, nil //nolint:nilnil // member access on nil returns nil
@@ -311,13 +278,11 @@ func (e *Evaluator) evalSlice(ctx context.Context, children []expr.Expression, s
 		return nil, errors.New("index access requires exactly 2 operands")
 	}
 
-	// Evaluate the receiver
 	obj, err := e.evaluate(ctx, children[0], scope)
 	if err != nil {
 		return nil, err
 	}
 
-	// Evaluate the index
 	idx, err := e.evaluate(ctx, children[1], scope)
 	if err != nil {
 		return nil, err
@@ -331,13 +296,11 @@ func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
 		return nil, nil //nolint:nilnil // indexing nil returns nil
 	}
 
-	// Get index as int64
 	i, ok := value.GetInt64(idx)
 	if !ok {
 		return nil, operandError("indexing", "an integer", "its index", idx)
 	}
 
-	// Handle []any
 	if slice, ok := obj.([]any); ok {
 		if i < 0 || i >= int64(len(slice)) {
 			return nil, nil //nolint:nilnil // out of bounds returns nil
@@ -345,19 +308,15 @@ func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
 		return slice[int(i)], nil
 	}
 
-	// A List-typed property arrives as immutable.Slice, not []any — that is
-	// what Value.Any returns for a collection.
 	if slice, ok := obj.(immutable.Slice); ok {
-		// Bounds-check in int64 like the arms above: narrowing first would
-		// wrap a large index into range on a 32-bit build.
+		// Compare in int64: narrowing first would wrap a large index into range on a 32-bit build.
 		if i < 0 || i >= int64(slice.Len()) {
 			return nil, nil //nolint:nilnil // out of bounds returns nil
 		}
 		return slice.At(int(i)).Any(), nil
 	}
 
-	// Handle string - index by rune, not byte (per SPEC)
-	// SPEC line 687 states string length is "counted in runes, not bytes"
+	// A string is indexed by rune.
 	if s, ok := obj.(string); ok {
 		runes := []rune(s)
 		if i < 0 || i >= int64(len(runes)) {
@@ -381,23 +340,16 @@ func (e *Evaluator) evalList(ctx context.Context, children []expr.Expression, sc
 	return result, nil
 }
 
-// --- Builtins ---
-
-// callBuiltin validates builtin constraints and invokes the function. It is the
-// single helper that enforces minArgs, maxArgs, maxParams and acceptBody for
-// every builtin call; the pipeline is the only call form.
+// callBuiltin checks a call against the builtin's spec and runs it.
 func (e *Evaluator) callBuiltin(ctx context.Context, def builtinDef, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error) {
-	// Validate args count
 	if len(args) < def.spec.MinArgs {
 		return nil, fmt.Errorf("%s requires at least %d arguments", def.spec.Name, def.spec.MinArgs)
 	}
-	// maxArgs == -1 means unlimited arguments
 	if def.spec.MaxArgs >= 0 && len(args) > def.spec.MaxArgs {
 		return nil, fmt.Errorf("%s accepts at most %d arguments", def.spec.Name, def.spec.MaxArgs)
 	}
 
-	// The lambda's shape, in the order the static checker reports it: a body
-	// the builtin never takes is the mistake, not the parameters written on it.
+	// The order is the static checker's: a body the builtin never takes is reported before its parameters.
 	switch {
 	case body != nil && !def.spec.AcceptBody:
 		return nil, fmt.Errorf("%s does not accept a lambda expression", def.spec.Name)
@@ -411,7 +363,6 @@ func (e *Evaluator) callBuiltin(ctx context.Context, def builtinDef, lhs any, ar
 }
 
 func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []expr.Expression, scope Scope) (any, error) {
-	// First child (if present) is the receiver (lhs)
 	var lhs any
 	var err error
 	childStart := 0
@@ -424,7 +375,6 @@ func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []
 		childStart = 1
 	}
 
-	// Parse remaining children for args, params, body
 	var args []any
 	var params []string
 	var body expr.Expression
@@ -432,7 +382,6 @@ func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []
 	for i := childStart; i < len(children); i++ {
 		child := children[i]
 
-		// Check if it's an args literal
 		if argList, ok := expr.ArgsLiteral(child); ok {
 			for _, arg := range argList {
 				val, err := e.evaluate(ctx, arg, scope)
@@ -444,20 +393,17 @@ func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []
 			continue
 		}
 
-		// Check if it's a params literal
 		if paramList, ok := expr.ParamsLiteral(child); ok {
 			params = paramList
 			continue
 		}
 
-		// Otherwise it's the body expression (don't evaluate yet). The
-		// parser leaves an absent body nil; a nil LITERAL is a body.
+		// The parser leaves an absent body nil, and a nil literal is a body.
 		if child != nil {
 			body = child
 		}
 	}
 
-	// Use unified validation and dispatch
 	return e.callBuiltin(ctx, def, lhs, args, params, body, scope)
 }
 
@@ -468,12 +414,10 @@ func (e *Evaluator) add(args []any) (any, error) {
 
 	left, right := args[0], args[1]
 	if left == nil || right == nil {
-		// asSlice's nil-is-empty rule is the collection builtins', not an
-		// operator's.
+		// asSlice reads nil as empty, which holds for a collection builtin and not for an operator.
 		return nil, operandsError("+", "two numbers, two strings or two lists", left, right)
 	}
 
-	// Try numeric addition
 	result, err := e.numericOp(left, right, expr.AddInt64, func(a, b float64) any { return a + b })
 	if err != nil {
 		return nil, err
@@ -482,14 +426,12 @@ func (e *Evaluator) add(args []any) (any, error) {
 		return result, nil
 	}
 
-	// Try string concatenation
 	if ls, lok := left.(string); lok {
 		if rs, rok := right.(string); rok {
 			return ls + rs, nil
 		}
 	}
 
-	// Try slice concatenation
 	if lSlice, err := asSlice("+", left); err == nil {
 		if rSlice, err := asSlice("+", right); err == nil {
 			result := make([]any, 0, len(lSlice)+len(rSlice))
@@ -532,9 +474,8 @@ func (e *Evaluator) mul(args []any) (any, error) {
 	return result, nil
 }
 
-// div divides: the integer domain through expr.DivInt64, which refuses a zero
-// divisor and the one overflowing quotient; the float domain by IEEE 754,
-// which gives ±Inf for a zero divisor, or NaN when the dividend is zero or NaN.
+// div divides integers through expr.DivInt64, which refuses a zero divisor, and floats by IEEE 754, where one
+// gives ±Inf or NaN.
 func (e *Evaluator) div(args []any) (any, error) {
 	if len(args) != 2 {
 		return nil, errors.New("/ requires 2 operands")
@@ -555,7 +496,6 @@ func (e *Evaluator) mod(args []any) (any, error) {
 		return nil, errors.New("% requires 2 operands")
 	}
 
-	// Modulo only works on integers
 	left, lok := value.GetInt64(args[0])
 	right, rok := value.GetInt64(args[1])
 	if !lok || !rok {
@@ -587,11 +527,8 @@ func (e *Evaluator) negate(args []any) (any, error) {
 	return nil, operandError("unary -", "a number", "its operand", args[0])
 }
 
-// numericOp applies the integer operation when both operands are integers
-// and the float operation when either is a float, promoting the other. It
-// returns (nil, nil) when neither operand is numeric. Integer arithmetic is
-// exact within int64 (docs/SPEC.md): an integer operation that leaves the
-// domain returns its error, and the caller never sees a wrapped result.
+// numericOp applies intOp to two integers, and floatOp when either operand is a float. It returns (nil, nil)
+// when an operand is not numeric.
 func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, error), floatOp func(float64, float64) any) (any, error) {
 	li, liok := value.GetInt64(left)
 	ri, riok := value.GetInt64(right)
@@ -606,7 +543,6 @@ func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, 
 	lf, lfok := value.GetFloat64(left)
 	rf, rfok := value.GetFloat64(right)
 
-	// Promote integers to floats if needed
 	if liok && rfok {
 		return floatOp(float64(li), rf), nil
 	}
@@ -620,9 +556,7 @@ func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, 
 	return nil, nil //nolint:nilnil // neither operand is numeric; the caller names the operator
 }
 
-// equal and notEqual never error (docs/SPEC.md): [value.Equal] decides
-// equality structurally, for instances the total order cannot rank as for
-// the scalars and lists it can.
+// equal never errors, for instances the total order cannot rank too.
 func (e *Evaluator) equal(args []any) (any, error) {
 	if len(args) != 2 {
 		return nil, errors.New("== requires 2 operands")
@@ -681,10 +615,7 @@ func (e *Evaluator) greaterOrEqual(args []any) (any, error) {
 	return cmp >= 0, nil
 }
 
-// --- Pattern matching ---
-
-// match reports whether args, the operands of op, are a string and a pattern
-// that matches it. op is =~ or !~, and an error names it.
+// match reports whether the string matches the pattern. An error names op, =~ or !~.
 func (e *Evaluator) match(op string, args []any) (bool, error) {
 	if len(args) != 2 {
 		return false, fmt.Errorf("%s requires 2 operands", op)

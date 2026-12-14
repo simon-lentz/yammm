@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 )
 
-// TestValidate_AnImportTheFilesystemCannotReadExitsAsTheEntry holds an
-// import's failed read to the entry's exit: an import that is a directory is
-// the filesystem's refusal, exit 3, and one that names no file is the schema's
+// An import that is a directory is the filesystem's refusal, exit 3. One that names no file is the schema's
 // to correct, exit 1.
 func TestValidate_AnImportTheFilesystemCannotReadExitsAsTheEntry(t *testing.T) {
 	t.Parallel()
@@ -39,8 +37,6 @@ func TestValidate_AnImportTheFilesystemCannotReadExitsAsTheEntry(t *testing.T) {
 	}
 }
 
-// TestModuleRoot_ARootThatIsNotUTF8IsNamedOnce holds the refusal of a
-// --module-root that is not valid UTF-8 to one quoted spelling of the root.
 func TestModuleRoot_ARootThatIsNotUTF8IsNamedOnce(t *testing.T) {
 	code, _, stderr := runCLI(t, "validate", "--module-root", "r\xff", "testdata/valid.yammm")
 	if code != cli.ExitUsage {

@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 )
 
-// TestAnalyze_PublishesTheLoadsWarningsUnderTheCap pins that a load's warnings
-// reach the editor as Warning diagnostics, and that past 100 the
-// analysis publishes 100 of them.
+// Past 100 warnings the analysis publishes 100 of them.
 func TestAnalyze_PublishesTheLoadsWarningsUnderTheCap(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{1, 120} {

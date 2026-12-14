@@ -14,11 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The emitted set and its order are pinned verbatim by indexes_all.golden, so
-// this asserts only what a Cypher string cannot express: the structured metadata
-// each Index carries. Statement text belongs to the golden alone — asserted in
-// both places, one shape change fails twice for one cause, and the literals here
-// drift the moment anyone regenerates only the golden.
+// indexes_all.golden pins the statements, so this asserts only the metadata a statement cannot express.
 func TestIndexes_Metadata(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
@@ -36,24 +32,19 @@ func TestIndexes_Metadata(t *testing.T) {
 		name string
 		want Index
 	}{
-		// Property-level @index on an own property.
 		{"index_test__Document_state_idx", Index{
 			Kind: IndexRange, Label: "index_test__Document", Properties: []string{"state"},
 		}},
-		// Type-level @@index composite; declared order preserved.
 		{"index_test__Document_state_published_on_idx", Index{
 			Kind: IndexRange, Label: "index_test__Document", Properties: []string{"state", "published_on"},
 		}},
-		// @vector(cosine) with its dimension read off Vector[768].
 		{"index_test__Document_embedding_vector_idx", Index{
 			Kind: IndexVector, Label: "index_test__Document", Properties: []string{"embedding"},
 			VectorDimensions: 768, VectorSimilarity: "cosine",
 		}},
-		// Property-level @fulltext.
 		{"index_test__Document_title_fulltext_idx", Index{
 			Kind: IndexFulltext, Label: "index_test__Document", Properties: []string{"title"},
 		}},
-		// Type-level @@fulltext composite; declared order preserved.
 		{"index_test__Document_title_state_fulltext_idx", Index{
 			Kind: IndexFulltext, Label: "index_test__Document", Properties: []string{"title", "state"},
 		}},
@@ -61,7 +52,7 @@ func TestIndexes_Metadata(t *testing.T) {
 		{"index_test__Note_first_seen_idx", Index{
 			Kind: IndexRange, Label: "index_test__Note", Properties: []string{"first_seen"},
 		}},
-		// Part types are not skipped: they get a label and constraints today.
+		// A part type is emitted like any other.
 		{"index_test__Section_heading_idx", Index{
 			Kind: IndexRange, Label: "index_test__Section", Properties: []string{"heading"},
 		}},
@@ -92,7 +83,6 @@ func TestIndexes_Metadata(t *testing.T) {
 		})
 	}
 
-	// Abstract types emit nothing directly.
 	for _, idx := range indexes {
 		if strings.Contains(idx.Label, "index_test__Tracked") {
 			t.Errorf("abstract type emitted an index: %s", idx.Statement)
@@ -100,7 +90,6 @@ func TestIndexes_Metadata(t *testing.T) {
 	}
 }
 
-// TestIndexes_Golden pins the complete emission list and order.
 func TestIndexes_Golden(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
@@ -111,14 +100,7 @@ func TestIndexes_Golden(t *testing.T) {
 	yammmtest.Golden(t, "indexes_all", []byte(strings.Join(stmts, "\n")+"\n"))
 }
 
-// Emission is stable across independent LOADS of the same source, not merely
-// across two calls on one loaded schema.
-//
-// Reloading is what gives the assertion power. Nothing in the emission path
-// ranges a map in a way that reaches the output, so calling a pure function
-// twice on one already-loaded schema cannot fail whatever the emitter does;
-// schema construction is where map iteration genuinely decides slice order, and
-// that order is what the emitter walks.
+// Schema construction is where map iteration could decide an order, so each run loads the source again.
 func TestIndexes_DeterministicAcrossLoads(t *testing.T) {
 	t.Parallel()
 	a := Config{}
@@ -138,12 +120,8 @@ func TestIndexes_DeterministicAcrossLoads(t *testing.T) {
 	}
 }
 
-// Two @@index composites whose readable names collide (underscore-join
-// ambiguity: (a, b_c) and (a_b, c) both render {label}_a_b_c_idx) are emitted
-// with distinct disambiguated names rather than reported as an error. Because
-// CREATE ... IF NOT EXISTS silently skips a duplicate name, both must reach the
-// database under names of their own; and because index emission is
-// all-or-nothing, erroring here suppressed every unrelated index in the schema.
+// (a, b_c) and (a_b, c) both join to {label}_a_b_c_idx, and CREATE ... IF NOT EXISTS silently skips a name in
+// use.
 func TestIndexes_CollidingNamesAreDisambiguated(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes_collision.yammm")
@@ -164,12 +142,8 @@ func TestIndexes_CollidingNamesAreDisambiguated(t *testing.T) {
 	}
 }
 
-// Disambiguation must be deterministic ACROSS LOADS: the emitted DDL is a build
-// artifact tooling diffs, and a name that changed run to run would read as drift
-// forever. Re-running the emitter on one already-loaded schema re-runs a pure
-// function on identical inputs and cannot fail; reloading re-runs schema
-// construction, where map iteration decides the slice order the digest would
-// pick up if it were derived from position rather than identity.
+// A name that changed between runs would read as drift. Each run loads the source again, since schema
+// construction is where map iteration could decide an order.
 func TestIndexes_DisambiguationIsDeterministic(t *testing.T) {
 	t.Parallel()
 	a := Config{}
@@ -195,8 +169,6 @@ func TestIndexes_DisambiguationIsDeterministic(t *testing.T) {
 	}
 }
 
-// A schema with no collisions keeps its readable names — disambiguation must
-// touch only the names that would actually clash.
 func TestIndexes_NonCollidingNamesUnchanged(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
@@ -211,14 +183,8 @@ func TestIndexes_NonCollidingNamesUnchanged(t *testing.T) {
 	}
 }
 
-// TestIndexes_DuplicateDeclarationDedups pins that declaring the same index
-// twice — @index on a property plus a single-property @@index over it, and
-// @fulltext plus a single-property @@fulltext — emits one index per KIND
-// rather than tripping the name-collision check. Load-time validation accepts
-// both placements (neither checks the other), so a hard emit failure would
-// leave a schema the loader called valid unable to emit any index DDL. The
-// dedup key carries the kind, so the range and fulltext declarations over one
-// property stay two distinct indexes.
+// The loader accepts @index on a property beside @@index over it alone, so the pair must emit one index and
+// not fail.
 func TestIndexes_DuplicateDeclarationDedups(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes_duplicate_decl.yammm")
@@ -241,10 +207,7 @@ func TestIndexes_DuplicateDeclarationDedups(t *testing.T) {
 	}
 }
 
-// A fulltext name can collide with a range name through the underscore join —
-// @fulltext on `body` and @index on `body_fulltext` both render
-// {label}_body_fulltext_idx — and must disambiguate exactly as range-range
-// collisions do.
+// @fulltext on body and @index on body_fulltext both render {label}_body_fulltext_idx.
 func TestIndexes_FulltextRangeNameCollisionDisambiguated(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes_fulltext_collision.yammm")
@@ -265,13 +228,7 @@ func TestIndexes_FulltextRangeNameCollisionDisambiguated(t *testing.T) {
 	}
 }
 
-// TestIndexes_DanglingSupertypeRejectedAtBuild pins that the state
-// the generator's emission-time property re-check was written for — a sealed
-// schema whose supertype never resolved, hiding whether an @@index argument
-// names a real property — is rejected at load: the unresolved reference draws
-// E_UNKNOWN_TYPE and nils the schema. The re-check in Indexes
-// stays as defense against internal callers, but no public entry point can
-// hand the generator a model it cannot trust.
+// An unresolved supertype would hide whether an @@index argument names a real property.
 func TestIndexes_DanglingSupertypeRejectedAtBuild(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "probe"
@@ -289,7 +246,6 @@ type Entity extends common.Base {
 	}
 }
 
-// The property and type spellings of fulltext both round-trip to emitted DDL.
 func TestIndexes_FulltextRoundTrip(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "probe"
@@ -331,10 +287,6 @@ type Entity {
 	}
 }
 
-// TestIndexes_DanglingAliasTargetRejectedAtBuild pins the sibling
-// state on the datatype path: @fulltext on a property whose type is a dangling
-// qualified alias is rejected at construction rather than sealing into a model
-// whose eligibility the generator would have to re-derive.
 func TestIndexes_DanglingAliasTargetRejectedAtBuild(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "probe"
@@ -352,10 +304,6 @@ type Entity {
 	}
 }
 
-// Every emitted index name must be distinct. disambiguateIndexNames is the sole
-// guarantor of that, and a fixed-width digest asserts uniqueness without
-// checking it — so the property is asserted here directly, over the whole
-// emitted set rather than within a collision group.
 func TestIndexes_EmittedNamesAreUnique(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range []string{"indexes.yammm", "indexes_collision.yammm", "indexes_inherited.yammm"} {
@@ -377,15 +325,9 @@ func TestIndexes_EmittedNamesAreUnique(t *testing.T) {
 	}
 }
 
-// A disambiguated name must not land on a name some other object already holds
-// unsuffixed, which is why the non-colliding names are reserved before any
-// suffix is chosen.
 func TestUniqueDigestName_AvoidsReservedNames(t *testing.T) {
 	t.Parallel()
-	// The seed has to be a name uniqueDigestName would OTHERWISE return, or the
-	// reservation check is never reached and the assertion holds by construction
-	// whether or not the guard exists. Take the unreserved answer first, then
-	// reserve exactly it.
+	// The seed is a name uniqueDigestName would otherwise return, or the reservation is never reached.
 	free := uniqueDigestName("n", "identity-one", map[string]bool{})
 
 	taken := map[string]bool{free: true}
@@ -397,7 +339,7 @@ func TestUniqueDigestName_AvoidsReservedNames(t *testing.T) {
 		t.Errorf("uniqueDigestName = %q; want %q lengthened, so the name stays derived from the same identity", got, free)
 	}
 
-	// And again, so a group of three cannot collapse to two names.
+	// A group of three must not collapse to two names.
 	taken[got] = true
 	third := uniqueDigestName("n", "identity-one", taken)
 	if third == free || third == got {
@@ -405,13 +347,10 @@ func TestUniqueDigestName_AvoidsReservedNames(t *testing.T) {
 	}
 }
 
-// Constraint names are disambiguated by the same helper, with the same
-// reservation set. Emitted statements carry IF NOT EXISTS, so two constraints
-// sharing a name make the server silently skip the second and the NOT NULL or
-// TYPE guarantee it encodes is simply absent from the database.
+// A statement carries IF NOT EXISTS, so of two constraints sharing a name the server silently skips the
+// second.
 func TestConstraints_DisambiguationIsUniqueAndReserves(t *testing.T) {
 	t.Parallel()
-	// `a_b` on Item and `b` on Item_a both render {schema}__Item_a_b_not_null.
 	s, err := schema.LoadString(context.Background(), `schema "col"
 type Item { id String primary
             a_b String required }
@@ -435,8 +374,6 @@ type Item_a { id String primary
 				c.Name, prev.LabelOrType, prev.Properties, c.LabelOrType, c.Properties)
 		}
 		seen[c.Name] = c
-		// The statement must carry the final name, or the server creates it under
-		// the pre-disambiguation one and the diff never pairs it.
 		if !strings.Contains(c.Statement, "CREATE CONSTRAINT `"+c.Name+"` ") {
 			t.Errorf("statement %q does not carry its own name %q, quoted", c.Statement, c.Name)
 		}
