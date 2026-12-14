@@ -364,7 +364,12 @@ func (fp fingerprint) constraint(c *Constraint) {
 	fmt.Fprintf(fp.out, "%v/%v/%v/%v/%v/%v/%v",
 		deref(c.IntMin), deref(c.IntMax), deref(c.FloatMin), deref(c.FloatMax),
 		deref(c.LenMin), deref(c.LenMax), deref(c.VectorDims))
-	fmt.Fprintf(fp.out, "%v/%v", c.EnumValues(), c.PatternRegexp())
+	fmt.Fprintf(fp.out, "%v/", c.EnumValues())
+	// fmt recovers a nil dereference to print a nil regexp, and on Windows that can end the process
+	// (golang/go#81238).
+	if re := c.PatternRegexp(); re != nil {
+		fp.out.WriteString(re.String())
+	}
 	if c.Alias != nil {
 		fmt.Fprintf(fp.out, "a%s.%s", c.Alias.Qualifier, c.Alias.Name)
 	}

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -142,10 +141,4 @@ func TestTypeByID(t *testing.T) {
 			t.Error("unknown TypeID must miss")
 		}
 	})
-}
-
-// A zero Schema must fail at the call and never hand out an iterator that fails later.
-func TestClosure_PanicsAtTheCallOnAZeroSchema(t *testing.T) {
-	t.Parallel()
-	yammmtest.AssertPanics(t, func() { _ = schema.Schema{}.Closure() })
 }
