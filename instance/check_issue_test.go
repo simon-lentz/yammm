@@ -12,7 +12,7 @@ import (
 // anything else E_TYPE_MISMATCH.
 func TestCheckIssue_ClassifiesEveryKind(t *testing.T) {
 	t.Parallel()
-	internal := &InternalError{Kind: KindConstraintPanic, Stack: "goroutine 1"}
+	internal := &internalError{Kind: kindConstraintPanic, Stack: "goroutine 1"}
 	is := checkIssue(internal, "FK field \"x\"").Build()
 	if is.Code() != diag.E_INTERNAL || is.Severity() != diag.Fatal {
 		t.Errorf("a recovered panic is %s %s, want Fatal E_INTERNAL", is.Severity(), is.Code())

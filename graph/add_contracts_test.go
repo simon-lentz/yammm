@@ -73,8 +73,8 @@ func TestAdd_DuplicatePK_CarriesTheProvenanceSpan(t *testing.T) {
 }
 
 // TestAdd_DuplicatePK_NamesTheEarlierHolder pins that a duplicate names the
-// key's earlier holder as a related location when that holder carries a span,
-// and names none when it carries no span.
+// key's earlier holder as a related location at whatever place that holder
+// carries, a span or its document's path, and names none when it carries none.
 func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
@@ -91,19 +91,23 @@ func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 			End:    location.Position{Line: line, Column: 9},
 		}
 	}
-	holder := func(span location.Span) instance.ValidInstance {
+	holder := func(p instance.Provenance) instance.ValidInstance {
 		return instancetest.ValidRaw(t, s, "Parent", instance.RawInstance{
 			Properties: map[string]any{"id": "p1", "name": "Parent 1"},
-			Provenance: instance.NewProvenance("people.json", path.Root.Key("people").Index(0), span),
+			Provenance: p,
 		})
+	}
+	from := func(span location.Span) instance.Provenance {
+		return instance.NewProvenance("people.json", path.Root.Key("people").Index(0), span)
 	}
 	for _, tc := range []struct {
 		name    string
-		earlier location.Span
+		earlier instance.Provenance
 		want    []diag.RelatedInfo
 	}{
-		{"an earlier holder with a span", at(3), []diag.RelatedInfo{{Span: at(3), Message: "first declared here"}}},
-		{"an earlier holder with no span", location.Span{}, nil},
+		{"an earlier holder with a span", from(at(3)), []diag.RelatedInfo{{Span: at(3), SourceName: "people.json", Path: "$.people[0]", Message: "first declared here"}}},
+		{"an earlier holder with no span", from(location.Span{}), []diag.RelatedInfo{{SourceName: "people.json", Path: "$.people[0]", Message: "first declared here"}}},
+		{"an earlier holder with no provenance", instance.Provenance{}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -111,7 +115,7 @@ func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 			if err := g.Add(ctx, holder(tc.earlier)); err != nil {
 				t.Fatalf("first add: %s", err)
 			}
-			res := diagtest.Failures(t, g.Add(ctx, holder(at(4))))
+			res := diagtest.Failures(t, g.Add(ctx, holder(from(at(4)))))
 			var dups []diag.Issue
 			for issue := range res.Issues() {
 				if issue.Code() == diag.E_DUPLICATE_PK {
@@ -196,7 +200,7 @@ func TestDiagnosticDetails_CarryBareValues(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 	res := diagtest.Failures(t, g.Add(ctx, mislabelled))
-	if got := detail(res, diag.E_DUPLICATE_PK, diag.DetailKeyTypeName); got != "c.Entity" {
+	if got := detail(res, diag.E_DUPLICATE_PK, diag.DetailKeyType); got != "c.Entity" {
 		t.Errorf("type_name = %q, want the canonical tag form %q", got, "c.Entity")
 	}
 }

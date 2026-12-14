@@ -23,6 +23,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -30,11 +31,10 @@ import (
 // errorToFatalIssue converts a Go error to a Fatal diagnostic issue.
 // Context errors use E_CONTEXT_CANCELLED; all others use E_LOAD_IO_FAILURE.
 func errorToFatalIssue(err error) diag.Issue {
-	code := diag.E_LOAD_IO_FAILURE
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		code = diag.E_CONTEXT_CANCELLED
+		return diagbuild.Cancelled(err, err.Error()).Build()
 	}
-	return diag.NewIssue(diag.Fatal, code, err.Error()).Build()
+	return diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, err.Error()).Build()
 }
 
 // fatalErr returns the error of a load that err stopped: the failures prior
@@ -672,30 +672,11 @@ func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Opti
 	return ldr.finish(ldr.loadSource(ctx, sourceID, []byte(sourceCode)))
 }
 
-// LoadSourcesWithEntry loads a schema from in-memory sources with an explicit entry point.
-//
-// The sources map keys are paths, a relative one resolved under the
-// [WithModuleRoot] root, under the working directory without one, or under the
-// synthetic root with [WithSyntheticRoot]; values are the file
-// contents. The provided entryPath selects the entry point; an empty
-// entryPath falls back to sorted key order.
-//
-// This is useful when the caller knows which file should be the entry point,
-// particularly in LSP scenarios where multiple documents may be open but only
-// one is being analyzed.
-//
-// The entryPath must exist in the sources map (as either an absolute path
-// or a relative one, resolved as a relative key is). Under [WithSyntheticRoot] an absolute key is an
-// error, so the entry must be given in its relative form there. If entryPath is
-// empty, the lexicographically smallest key is selected.
-//
-// ctx must not be nil. Passing nil will panic.
-// A load that fails returns a zero Schema and a *[diag.ResultError] holding its
-// failures, or, for [WithSyntheticRoot] beside [WithModuleRoot], an error naming
-// both. A Fatal failure is a load that could not start or finish — an I/O
-// failure, a cancellation, an internal fault, input a load cannot begin from,
-// or a source whose header cannot be parsed; the package documentation
-// enumerates them. LoadSourcesWithEntry takes every [Option].
+// LoadSourcesWithEntry loads a schema from in-memory sources, a map of paths to
+// contents. A relative path resolves under [WithModuleRoot]'s root, else the
+// working directory, or joins [WithSyntheticRoot]'s. entryPath names one of the
+// sources, and when it is empty the first key in sorted order is the entry. It
+// takes every [Option], and panics on a nil ctx.
 func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryPath string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadSourcesWithEntry: nil context")
@@ -707,13 +688,13 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 		return Schema{}, errors.New("schema.LoadSourcesWithEntry does not take the WithSyntheticRoot option with WithModuleRoot: the synthetic root stands in for the module root")
 	}
 
-	if len(sources) == 0 {
-		return Schema{}, fatalErr(errors.New("no sources provided"), nil)
-	}
-
 	syntheticRoot, err := normalizeSyntheticRoot(cfg)
 	if err != nil {
-		return Schema{}, fatalErr(err, nil)
+		return Schema{}, err
+	}
+
+	if len(sources) == 0 {
+		return Schema{}, fatalErr(errors.New("no sources provided"), nil)
 	}
 
 	// Resolve the module root, so a relative key joins the host path every
@@ -1643,7 +1624,8 @@ func normalizeSyntheticRoot(cfg *loadConfig) (string, error) {
 	}
 	root, err := syntheticRootForm(cfg.syntheticRoot)
 	if err != nil {
-		return "", fmt.Errorf("invalid synthetic root %q: %w", cfg.syntheticRoot, err)
+		return "", fmt.Errorf("schema.LoadSourcesWithEntry: WithSyntheticRoot(%s): want a root of the form scheme://authority, such as embedded://app: %w",
+			diag.QuoteValue(cfg.syntheticRoot), err)
 	}
 	cfg.sourcesOnly = true
 	return root, nil
@@ -1660,7 +1642,7 @@ const stringScheme = "string"
 func syntheticRootForm(root string) (string, error) {
 	scheme, rest, ok := strings.Cut(root, "://")
 	if !ok || !isURIScheme(scheme) {
-		return "", errors.New("a synthetic root has the form scheme://authority, such as embedded://app")
+		return "", errors.New("the root names no scheme")
 	}
 	scheme = strings.ToLower(scheme)
 	switch {

@@ -510,19 +510,3 @@ type T {
 		})
 	}
 }
-
-// WithRevalidation refuses a severity outside Fatal to Hint when it is called,
-// so a clean document cannot hide the bug until a row fails.
-func TestWithRevalidation_PanicsOnAnInvalidSeverity(t *testing.T) {
-	t.Parallel()
-	for _, sev := range []diag.Severity{0, diag.Hint + 1} {
-		func() {
-			defer func() {
-				if r := recover(); r == nil || !strings.Contains(r.(string), "snapshot.WithRevalidation: invalid severity") {
-					t.Errorf("WithRevalidation(%d): recovered %v, want the option's panic", sev, r)
-				}
-			}()
-			snapshot.WithRevalidation(sev)
-		}()
-	}
-}

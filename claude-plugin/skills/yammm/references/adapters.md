@@ -66,12 +66,12 @@ Property-level `@index` emits a single-property range index; type-level `@@index
 ```go
 // Batch node queries for an entire snapshot
 nodeQueries, err := neo4j.NodeQueries(ctx, c, snapshot,
-    neo4j.WithNodeChunkSize(5000), // max nodes per UNWIND batch; EdgeQueries refuses it
+    neo4j.WithNodeChunkSize(5000), // max nodes per UNWIND batch, 1 or more; EdgeQueries refuses it
 )
 
 // Batch edge queries
 edgeQueries, err := neo4j.EdgeQueries(ctx, c, snapshot,
-    neo4j.WithEdgeChunkSize(5000), // NodeQueries refuses it
+    neo4j.WithEdgeChunkSize(5000), // 1 or more; NodeQueries refuses it
 )
 ```
 

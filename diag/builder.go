@@ -2,9 +2,11 @@ package diag
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/issuecause"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -22,6 +24,11 @@ import (
 //	    Build()
 type IssueBuilder struct {
 	issue Issue
+}
+
+func init() {
+	issuecause.Set = func(builder any, cause error) { builder.(*IssueBuilder).issue.cause = cause } //nolint:errcheck // the hook's contract names the type
+	issuecause.Of = func(issue any) error { return issue.(Issue).cause }                            //nolint:errcheck // the hook's contract names the type
 }
 
 // NewIssue starts building an issue with required fields.
@@ -56,22 +63,8 @@ func NewIssue(severity Severity, code Code, message string) *IssueBuilder {
 	}
 }
 
-// FromIssue creates an IssueBuilder initialized from an existing issue.
-//
-// This enables augmenting issues with additional details while preserving
-// all original fields. The returned builder creates a new issue; the
-// original is not modified.
-//
-// FromIssue panics if the input issue is zero or invalid. This maintains
-// the builder's "valid input → valid output" contract and catches errors
-// at the augmentation site rather than at collection time.
-//
-// Example use case: when merging child validation issues into a parent
-// context, additional relation context can be added:
-//
-//	augmented := diag.FromIssue(childIssue).
-//	    WithDetails(diag.PathRelation(rel.Name(), rel.FieldName())...).
-//	    Build()
+// FromIssue creates an IssueBuilder that starts from issue, which it leaves
+// unchanged. It panics on a zero issue.
 func FromIssue(issue Issue) *IssueBuilder {
 	if issue.IsZero() {
 		panic("diag.FromIssue: zero-value Issue")
@@ -88,6 +81,7 @@ func FromIssue(issue Issue) *IssueBuilder {
 			sourceName: issue.sourceName,
 			path:       issue.path,
 			span:       issue.span,
+			cause:      issue.cause,
 		},
 	}
 	// Deep copy slices to preserve original issue immutability
@@ -129,54 +123,29 @@ func (b *IssueBuilder) WithHint(hint string) *IssueBuilder {
 	return b
 }
 
-// WithRelated adds related location information.
-//
-// Related locations provide context like "previous definition here" for
-// duplicate type errors or showing edges of an import cycle.
-//
-// When adding an ordered sequence (e.g., import cycle), provide entries in
-// chain order: the first argument is the first step, the last is the final step.
-//
-// Multiple calls to WithRelated append to the existing related list.
-//
-// Ordering note: Related entries are compared lexicographically during issue
-// sorting (by span, then message). For deterministic output, add entries in
-// a consistent order.
+// WithRelated appends related locations, such as a previous definition or the
+// steps of an import cycle in chain order.
 func (b *IssueBuilder) WithRelated(related ...RelatedInfo) *IssueBuilder {
 	b.issue.related = append(b.issue.related, related...)
 	return b
 }
 
-// WithDetail adds a single key-value detail.
-//
-// This is a convenience method equivalent to WithDetails(Detail{Key: key, Value: value}).
-// Use the standard DetailKey* constants for consistent key naming.
-//
-// Multiple calls to WithDetail append to the existing details list.
+// WithDetail sets one detail, as [IssueBuilder.WithDetails] does.
 func (b *IssueBuilder) WithDetail(key, value string) *IssueBuilder {
-	b.issue.details = append(b.issue.details, Detail{Key: key, Value: detailText(value)})
-	return b
+	return b.WithDetails(Detail{Key: key, Value: value})
 }
 
-// WithDetails adds key-value context.
-//
-// Details provide structured information that can be programmatically
-// inspected by tools. Use the standard DetailKey* constants for consistent
-// key naming.
-//
-// Multiple calls to WithDetails append to the existing details list.
-//
-// Ordering note: Details are compared lexicographically during issue sorting
-// (by key, then value). For deterministic output, add details in a consistent
-// order.
-//
-// A detail value is held as given when it is valid UTF-8, and otherwise as the
-// quoted Go string [strconv.Quote] returns, so every detail value of a built
-// issue is valid UTF-8 whatever the data held; a key is held as given.
-// [IssueBuilder.WithDetail] holds its value to the same rule.
+// WithDetails sets details. A key the issue already holds takes the new value
+// in its place. A value that is not valid UTF-8 is held as [strconv.Quote]
+// spells it.
 func (b *IssueBuilder) WithDetails(details ...Detail) *IssueBuilder {
 	for _, d := range details {
-		b.issue.details = append(b.issue.details, Detail{Key: d.Key, Value: detailText(d.Value)})
+		d.Value = detailText(d.Value)
+		if i := slices.IndexFunc(b.issue.details, func(held Detail) bool { return held.Key == d.Key }); i >= 0 {
+			b.issue.details[i] = d
+			continue
+		}
+		b.issue.details = append(b.issue.details, d)
 	}
 	return b
 }
@@ -188,13 +157,6 @@ func detailText(value string) string {
 		return value
 	}
 	return strconv.Quote(value)
-}
-
-// WithExpectedGot is a convenience for type mismatch issues.
-//
-// It adds the [DetailKeyExpected] and [DetailKeyGot] details.
-func (b *IssueBuilder) WithExpectedGot(expected, got string) *IssueBuilder {
-	return b.WithDetails(expectedGot(expected, got)...)
 }
 
 // Build returns the constructed issue.

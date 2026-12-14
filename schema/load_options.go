@@ -151,52 +151,11 @@ func WithSourcesOnly(only bool) Option {
 	}
 }
 
-// WithSyntheticRoot makes in-memory source identities synthetic rather than
-// filesystem-derived: each source key is joined to root, so a type's SchemaPath
-// reads "embedded://app/a/b/x.yammm" instead of a path that moves with the
-// working directory, the checkout, or the container mount point. It is the way
-// to load embedded sources that import one another and whose identities must
-// stay fixed: a SourceID
-// from the filesystem, and every TypeID built on it, changes as the process
-// moves. The root has the form scheme://authority, optionally followed by a
-// path, such as "embedded://app", and is judged whole. Its scheme is an RFC
-// 3986 scheme of two characters or more, and not "string" in any case, which [LoadString]
-// mints. The text after the scheme is judged in NFC, where it holds letters,
-// digits, the marks - . _ ~ ! $ & ' ( ) * + , ; = and characters past ASCII
-// that print, as strconv.IsPrint reports; "/" separates the authority from
-// the path and the path's segments, and ":" and "@" are taken in the path
-// alone. So a query, a fragment, a percent escape, a space, a character that does not print
-// and a backslash are each refused, and so are text that is not valid UTF-8,
-// an authority that is "." or ".." and a path climbing above the authority. It
-// is normalized once: the scheme in lower case, the text in NFC, and the path
-// cleaned as path.Clean cleans it; the authority keeps its case and is not
-// cleaned.
-//
-// The root also stands in for the module root, so module-style imports resolve
-// under it. A root names every identity the load mints, so the given sources
-// are every source the load reads: the load resolves imports as under
-// [WithSourcesOnly] with true, whether or not that option is passed, and a miss
-// fails with E_IMPORT_RESOLVE and reads no disk. The load is rejected outright,
-// rather than silently degraded, in three cases: a root not of that form; the
-// option beside [WithModuleRoot], which names the same concept twice; and the
-// option passed to [Load] or [LoadString], where it can only ever be a no-op.
-// The last two are refusals of an option the load does not take. A key the key
-// rule below refuses is rejected outright too.
-//
-// A key is read by one rule:
-// it is valid UTF-8, holds no backslash and no character that does not print, does not end in
-// a separator or a "." or ".." element, and once cleaned
-// and in NFC it is relative and names a file, not the root or a directory above it. A source key that escapes the root is
-// permitted and yields a ".."-bearing identity, which stays stable and
-// distinct. A relative import ("./x", "../x") resolves against the importing
-// source's key, as text, and the root bounds it: an import whose key is
-// absolute once cleaned and in NFC or climbs above the root is E_PATH_ESCAPE,
-// whatever the sources hold, unless the import-path rule refuses its text first
-// (E_IMPORT_RESOLVE, as for the ":" of a drive). [Schema.ModuleRoot] reports the
-// synthetic root, because the root is the one this load resolved imports
-// against; a schema loaded this way is a supported input to
-// [github.com/simon-lentz/yammm/schema/gogen.Marshal], whose embedded keys
-// are then relative to that root.
+// WithSyntheticRoot names in-memory sources under root, such as
+// "embedded://app", so their identities do not move with the working directory.
+// The load then reads no import from disk. root has the form scheme://authority
+// with an optional path; a root of another form, an absolute source key, and
+// [WithModuleRoot] beside this option are refused.
 func WithSyntheticRoot(root string) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optSyntheticRoot)

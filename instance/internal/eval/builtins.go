@@ -1006,6 +1006,12 @@ func operandError(op, what, position string, v any) error {
 	return fmt.Errorf("%s takes %s as %s, and it is %s", op, what, position, described(v))
 }
 
+// operandsError reports that op takes what, and its operands are of other
+// kinds: "- takes two numbers, and its operands are a string and an integer".
+func operandsError(op, what string, left, right any) error {
+	return fmt.Errorf("%s takes %s, and its operands are %s and %s", op, what, described(left), described(right))
+}
+
 // orderError reports that name met a pair of values the total order does not
 // rank, naming both kinds; any other error from the order is wrapped as is.
 func orderError(name string, err error) error {

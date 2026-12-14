@@ -2,7 +2,7 @@ package snapshot_test
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,10 +32,11 @@ func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 
 	// A vertical tab, a form feed and a no-break space are whitespace to Go and
 	// not to JSON, which allows only the four the control uses.
-	for _, bad := range []string{"xx", "\v", "\f", "\u00a0"} {
+	for _, bad := range []string{"xx", "\v", "\f", "\u00a0", " x", "\tx\t"} {
 		out, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(bad))
-		if !errors.Is(err, diag.E_SNAPSHOT_MALFORMED) {
-			t.Errorf("Marshal accepted the indent %q and returned %d bytes: %s", bad, len(out), err)
+		want := fmt.Sprintf("snapshot.Marshal: WithIndent(%q): want JSON white space: spaces, tabs, line feeds and carriage returns", bad)
+		if err == nil || err.Error() != want {
+			t.Errorf("Marshal given the indent %q returned %d bytes and %v; want %q", bad, len(out), err, want)
 		}
 		if out != nil {
 			t.Errorf("Marshal returned bytes alongside its refusal of %q", bad)

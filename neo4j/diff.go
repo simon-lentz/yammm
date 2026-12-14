@@ -108,25 +108,20 @@ type Plan struct {
 	Indexes     IndexDiff
 }
 
-// Diff plans the database objects constraints and indexes, as SHOW
-// CONSTRAINTS and SHOW INDEXES report them, against what s declares under c:
-// the desired constraints and indexes and the ownership all derive from (c, s),
-// and s describes the whole database (the cypher package doc's One Schema
-// Describes the Database). The plan converges in one apply; the package doc's Applying a Plan
-// section says how. Beside an option it does not take, which it refuses with a
-// plain error, a refusal returns a *[diag.ResultError] holding an
-// [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows that Diff
-// cannot plan from, the constraint generation's failures, and the index
-// generation's when the constraints' are none; the package doc's Diff Scope
-// section states the order. Diff takes [WithWarnings], which receives the
-// constraint generation's warnings, and refuses any other option with an error
-// naming it. A zero Schema is a programmer error, and Diff panics on one.
+// Diff plans the changes that bring a database's constraints and indexes, as SHOW
+// CONSTRAINTS and SHOW INDEXES report them, to what s declares under c. s
+// describes the whole database; the package doc's Diff Scope states what a plan
+// drops and what Diff refuses. It takes [WithWarnings] alone, and panics on a
+// zero s.
 func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, indexes []RemoteIndex, opts ...Option) (Plan, error) {
 	if s.IsZero() {
 		panic("neo4j.Diff: zero Schema")
 	}
 	cfg := newConfig(opts)
 	if err := cfg.refuse("Diff", optWarnings); err != nil {
+		return Plan{}, err
+	}
+	if err := checkConfig("Diff", c); err != nil {
 		return Plan{}, err
 	}
 	collector := diag.NewCollector(diag.NoLimit)

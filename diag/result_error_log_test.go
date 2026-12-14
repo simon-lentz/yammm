@@ -186,8 +186,8 @@ func TestResultErrorLogValue_AttributeGolden(t *testing.T) {
 		WithPath("data.json", "$.Foo[0].bar").
 		WithHint("fix it").
 		WithDetails(
-			diag.Detail{Key: diag.DetailKeyTypeName, Value: "Foo"},
-			diag.Detail{Key: diag.DetailKeyPropertyName, Value: "bar"},
+			diag.Detail{Key: diag.DetailKeyType, Value: "Foo"},
+			diag.Detail{Key: diag.DetailKeyProperty, Value: "bar"},
 		).
 		Build()
 	c := diag.NewCollector(0)

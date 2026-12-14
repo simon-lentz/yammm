@@ -1,7 +1,6 @@
 package path
 
 import (
-	"math"
 	"strings"
 	"testing"
 )
@@ -16,28 +15,6 @@ func TestParse_ValidPaths(t *testing.T) {
 			name:     "root only",
 			input:    "$",
 			expected: "$",
-		},
-		// Numeric PK values canonicalize on output: scientific notation and
-		// trailing-zero forms parse, then render in the canonical decimal form.
-		{
-			name:     "scientific notation canonicalizes",
-			input:    "$[value=1.5e10]",
-			expected: "$[value=15000000000.0]",
-		},
-		{
-			name:     "negative scientific canonicalizes",
-			input:    "$[value=-2.5e-5]",
-			expected: "$[value=-0.000025]",
-		},
-		{
-			name:     "very small float",
-			input:    "$[value=0.0000001]",
-			expected: "$[value=0.0000001]",
-		},
-		{
-			name:     "zero integer pk value",
-			input:    "$[count=0]",
-			expected: "$[count=0]",
 		},
 		{
 			name:     "single key",
@@ -114,54 +91,6 @@ func TestParse_ValidPaths(t *testing.T) {
 			input:    `$["\u0041"]`,
 			expected: `$.A`, // \u0041 = 'A', which is identifier-safe
 		},
-		// Typed PK values round-trip through their formatted form — the type
-		// distinction is observable only in the rendered text (quoted string
-		// vs bare int vs decimal float vs bool keyword).
-		{
-			name:     "PK integer",
-			input:    "$[id=42]",
-			expected: "$[id=42]",
-		},
-		{
-			name:     "PK string",
-			input:    `$[name="Alice"]`,
-			expected: `$[name="Alice"]`,
-		},
-		{
-			name:     "PK boolean true",
-			input:    "$[active=true]",
-			expected: "$[active=true]",
-		},
-		{
-			name:     "PK boolean false",
-			input:    "$[active=false]",
-			expected: "$[active=false]",
-		},
-		{
-			name:     "composite PK",
-			input:    `$[region="us",studentId=12345]`,
-			expected: `$[region="us",studentId=12345]`,
-		},
-		{
-			name:     "PK with float",
-			input:    "$[score=3.14]",
-			expected: "$[score=3.14]",
-		},
-		{
-			name:     "PK with negative integer",
-			input:    "$[offset=-10]",
-			expected: "$[offset=-10]",
-		},
-		{
-			name:     "PK with negative float",
-			input:    "$[delta=-0.5]",
-			expected: "$[delta=-0.5]",
-		},
-		{
-			name:     "complex path with PK",
-			input:    `$.Company[id="acme"].employees[0].name`,
-			expected: `$.Company[id="acme"].employees[0].name`,
-		},
 		{
 			name:     "underscore key",
 			input:    "$._private",
@@ -173,19 +102,9 @@ func TestParse_ValidPaths(t *testing.T) {
 			expected: "$.item123",
 		},
 		{
-			name:     "PK field with underscore",
-			input:    "$[_id=1]",
-			expected: "$[_id=1]",
-		},
-		{
 			name:     "multiple indices",
 			input:    "$[0][1][2]",
 			expected: "$[0][1][2]",
-		},
-		{
-			name:     "PK with exponent",
-			input:    "$[x=1e10]",
-			expected: "$[x=10000000000.0]", // parsed as float, rendered canonical
 		},
 		{
 			name:     "max int64 array index",
@@ -207,16 +126,6 @@ func TestParse_ValidPaths(t *testing.T) {
 			name:     "mixed nesting",
 			input:    "$.data[0].items[1].value[2].name",
 			expected: "$.data[0].items[1].value[2].name",
-		},
-		{
-			name:     "PK then navigation",
-			input:    `$.User[id="abc123"].profile.settings.theme`,
-			expected: `$.User[id="abc123"].profile.settings.theme`,
-		},
-		{
-			name:     "multiple PKs",
-			input:    `$.Order[id=1].items[sku="ABC"].variants[color="red"]`,
-			expected: `$.Order[id=1].items[sku="ABC"].variants[color="red"]`,
 		},
 		// Unicode in quoted keys.
 		{
@@ -336,26 +245,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 			errMsg: `unexpected character "\xff" in bracket`,
 		},
 		{
-			name:   "a non-ASCII character in a PK value names its rune",
-			input:  "$[x=\u00e9]",
-			errMsg: "unexpected character '\u00e9' in PK value",
-		},
-		{
-			name:   "an invalid byte in a PK value is quoted as one byte",
-			input:  "$[x=\xff]",
-			errMsg: `unexpected character "\xff" in PK value`,
-		},
-		{
-			name:   "a non-ASCII character after a PK value names its rune",
-			input:  "$[x=1\u00e9]",
-			errMsg: "expected ']' or ',' after PK value, got '\u00e9'",
-		},
-		{
-			name:   "an invalid byte after a PK value is quoted as one byte",
-			input:  "$[x=1\xff]",
-			errMsg: `expected ']' or ',' after PK value, got "\xff"`,
-		},
-		{
 			name:   "an unknown escape of a non-ASCII character names its rune",
 			input:  "$[\"\\\u00e9\"]",
 			errMsg: "unknown escape sequence: a backslash then '\u00e9'",
@@ -369,11 +258,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 			name:   "a non-ASCII character starting a key names its rune",
 			input:  "$.\u00e9",
 			errMsg: "identifier must start with letter or underscore, got '\u00e9'",
-		},
-		{
-			name:   "a non-ASCII character starting a later PK field name names its rune",
-			input:  "$[a=1,\u00e9=2]",
-			errMsg: "PK field name: identifier must start with letter or underscore, got '\u00e9'",
 		},
 		{
 			name:   "an invalid byte starting a key is quoted as one byte",
@@ -391,11 +275,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 			errMsg: `identifier must start with letter or underscore, got '\n'`,
 		},
 		{
-			name:   "an invalid byte starting a later PK field name is quoted as one byte",
-			input:  "$[a=1,\xff=2]",
-			errMsg: `PK field name: identifier must start with letter or underscore, got "\xff"`,
-		},
-		{
 			name:   "a high surrogate then a backslash at the end of the path",
 			input:  `$["\ud83d\`,
 			errMsg: `unpaired surrogate \ud83d`,
@@ -406,21 +285,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 			errMsg: "invalid unicode",
 		},
 		{
-			name:   "PK missing equals",
-			input:  "$[id]",
-			errMsg: "expected '='",
-		},
-		{
-			name:   "PK missing value",
-			input:  "$[id=]",
-			errMsg: "unexpected character ']' in PK value",
-		},
-		{
-			name:   "PK incomplete composite",
-			input:  `$[a="x",]`,
-			errMsg: "PK field name",
-		},
-		{
 			name:   "unexpected character",
 			input:  "$ .name",
 			errMsg: "unexpected character",
@@ -429,16 +293,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 			name:   "double dot",
 			input:  "$..name",
 			errMsg: "identifier must start",
-		},
-		{
-			name:   "invalid PK value",
-			input:  "$[id=@]",
-			errMsg: "unexpected character",
-		},
-		{
-			name:   "decimal point without digits",
-			input:  "$[x=.]",
-			errMsg: "unexpected character '.' in PK value",
 		},
 		{
 			name:   "unexpected character after dollar",
@@ -489,15 +343,7 @@ func TestParse_RoundTrip(t *testing.T) {
 		Root.Index(0),
 		Root.Index(0).Index(1),
 		Root.Key("items").Index(0),
-		Root.Key("Person").PK(PKField{Name: "id", Value: int64(42)}),
-		Root.Key("Person").PK(PKField{Name: "name", Value: "Alice"}),
-		Root.Key("Enrollment").PK(
-			PKField{Name: "region", Value: "us"},
-			PKField{Name: "studentId", Value: int64(12345)},
-		),
 		Root.Key("data").Key("users").Index(0).Key("profile"),
-		Root.Key("Person").PK(PKField{Name: "id", Value: uint64(math.MaxUint64)}),
-		Root.Key("Person").PK(PKField{Name: "tags", Value: []string{`a"b\c`}}),
 		Root.Key("a\xffb"),
 	}
 
@@ -680,100 +526,6 @@ func TestParseQuotedString(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if got, want := str, tt.expected; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-			if got, want := newPos, tt.newPos; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-func TestParseNumber(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		pos      int
-		expected string
-		newPos   int
-		wantErr  bool
-	}{
-		{
-			name:     "integer",
-			input:    "42]",
-			pos:      0,
-			expected: "42",
-			newPos:   2,
-		},
-		{
-			name:     "negative",
-			input:    "-42]",
-			pos:      0,
-			expected: "-42",
-			newPos:   3,
-		},
-		{
-			name:     "zero",
-			input:    "0]",
-			pos:      0,
-			expected: "0",
-			newPos:   1,
-		},
-		{
-			name:     "float",
-			input:    "3.14]",
-			pos:      0,
-			expected: "3.14",
-			newPos:   4,
-		},
-		{
-			name:     "exponent",
-			input:    "1e10]",
-			pos:      0,
-			expected: "1e10",
-			newPos:   4,
-		},
-		{
-			name:     "negative exponent",
-			input:    "1e-10]",
-			pos:      0,
-			expected: "1e-10",
-			newPos:   5,
-		},
-		{
-			name:     "full float",
-			input:    "-3.14e-2]",
-			pos:      0,
-			expected: "-3.14e-2",
-			newPos:   8,
-		},
-		{
-			name:    "just minus",
-			input:   "-]",
-			pos:     0,
-			wantErr: true,
-		},
-		{
-			name:    "decimal point only",
-			input:   ".]",
-			pos:     0,
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			num, newPos, err := parseNumber(tt.input, tt.pos)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("want an error, got none")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got, want := num, tt.expected; got != want {
 				t.Errorf("got %v, want %v", got, want)
 			}
 			if got, want := newPos, tt.newPos; got != want {

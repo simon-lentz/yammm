@@ -112,6 +112,9 @@ type Result struct {
 	limitReached bool
 	droppedCount int
 
+	// The causes of the dropped issues.
+	droppedCauses []droppedCause
+
 	// Precomputed severity counts, set at construction time. Holds the same
 	// [SeverityCounts] the producing [Collector] carries (rather than mirroring
 	// it into separate fields), so the two cannot drift. Under truncation these
@@ -212,14 +215,15 @@ func (c codeCounts) clone() codeCounts {
 // collector's, so they include issues dropped past its limit; arrival is the
 // collection order that sorting issues discarded. The Result owns issues, so
 // the caller passes a slice no other code holds.
-func newResult(issues []Issue, limitReached bool, droppedCount int, counts SeverityCounts, codes codeCounts, arrival []uint64) Result {
+func newResult(issues []Issue, limitReached bool, droppedCount int, causes []droppedCause, counts SeverityCounts, codes codeCounts, arrival []uint64) Result {
 	return Result{
-		issues:       issues,
-		limitReached: limitReached,
-		droppedCount: droppedCount,
-		counts:       counts,
-		codeCounts:   codes,
-		arrival:      arrival,
+		issues:        issues,
+		limitReached:  limitReached,
+		droppedCount:  droppedCount,
+		droppedCauses: causes,
+		counts:        counts,
+		codeCounts:    codes,
+		arrival:       arrival,
 	}
 }
 
@@ -363,6 +367,23 @@ func (e *ResultError) Is(target error) bool {
 		}
 	}
 	return false
+}
+
+// Unwrap returns the context's error behind each cancellation the Result saw, so
+// errors.Is(err, context.Canceled) holds of a cancelled call's error.
+func (e *ResultError) Unwrap() []error {
+	var causes []error
+	for issue := range e.Result.Errors() {
+		if issue.cause != nil {
+			causes = append(causes, issue.cause)
+		}
+	}
+	for _, dropped := range e.Result.droppedCauses {
+		if dropped.severity.isFailure() {
+			causes = append(causes, dropped.err)
+		}
+	}
+	return causes
 }
 
 // LogValue implements [slog.LogValuer]. The group holds "code", the first

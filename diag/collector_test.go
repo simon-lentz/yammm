@@ -2,6 +2,7 @@ package diag
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"sync"
 	"testing"
@@ -503,21 +504,6 @@ func TestCollector_NoLimit(t *testing.T) {
 	}
 }
 
-func TestCollector_NegativeLimit(t *testing.T) {
-	c := NewCollector(-1) // Negative means no limit
-
-	for range 100 {
-		c.Collect(NewIssue(Error, E_SYNTAX, "test").Build())
-	}
-
-	if len(c.issues) != 100 {
-		t.Errorf("len(c.issues) = %d; want 100", len(c.issues))
-	}
-	if c.limitReached {
-		t.Error("LimitReached() = true; want false (negative = no limit)")
-	}
-}
-
 func TestCompareIssues_SpanBackedBeforePathOnly(t *testing.T) {
 	source := sourcetest.ID("test://a.yammm")
 
@@ -866,16 +852,32 @@ func TestCollector_DeterministicOrdering_MixedIssueTypes(t *testing.T) {
 	}
 }
 
-// TestNewCollector_LimitAtOrBelowZeroStoresEverything holds the limit rule over
-// three collected issues: a limit of zero or less stores all three.
-func TestNewCollector_LimitAtOrBelowZeroStoresEverything(t *testing.T) {
+// TestNewCollector_PanicsOnANegativeLimit holds the domain of the limit, 0 or
+// more: a negative one is a programmer error the panic names.
+func TestNewCollector_PanicsOnANegativeLimit(t *testing.T) {
+	for limit, want := range map[int]string{
+		-1:          "diag.NewCollector: negative limit -1",
+		math.MinInt: fmt.Sprintf("diag.NewCollector: negative limit %d", math.MinInt),
+	} {
+		func() {
+			defer func() {
+				if got := recover(); got != want {
+					t.Errorf("NewCollector(%d) panicked with %v, want %q", limit, got, want)
+				}
+			}()
+			NewCollector(limit)
+		}()
+	}
+}
+
+// TestNewCollector_NoLimitStoresEverything holds the limit rule over three
+// collected issues: NoLimit, which is zero, stores all three.
+func TestNewCollector_NoLimitStoresEverything(t *testing.T) {
 	tests := []struct {
 		input  int
 		stored int // of three issues collected
 	}{
-		{-100, 3},
-		{-1, 3},
-		{0, 3},
+		{NoLimit, 3},
 		{1, 1},
 		{100, 3},
 	}
@@ -893,27 +895,5 @@ func TestNewCollector_LimitAtOrBelowZeroStoresEverything(t *testing.T) {
 					tt.input, result.Len(), result.LimitReached(), tt.stored, tt.stored < 3)
 			}
 		})
-	}
-}
-
-// TestNewCollector_NegativeLimitActsAsUnlimited verifies that negative limits
-// result in unlimited collection (no issues are dropped).
-func TestNewCollector_NegativeLimitActsAsUnlimited(t *testing.T) {
-	c := NewCollector(-1)
-
-	// Collect many issues
-	for i := range 100 {
-		issue := NewIssue(Error, E_SYNTAX, fmt.Sprintf("error %d", i)).Build()
-		c.Collect(issue)
-	}
-
-	if len(c.issues) != 100 {
-		t.Errorf("len(c.issues) = %d; want 100 (unlimited)", len(c.issues))
-	}
-	if c.limitReached {
-		t.Error("LimitReached() = true; want false (unlimited)")
-	}
-	if c.droppedCount != 0 {
-		t.Errorf("DroppedCount() = %d; want 0 (unlimited)", c.droppedCount)
 	}
 }

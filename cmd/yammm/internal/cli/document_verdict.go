@@ -2,11 +2,11 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -123,10 +123,10 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc Validat
 		case !earlier:
 			first[h.at] = firstHolder{prov: h.prov, inGraph: h.installed}
 		case !h.graphDuplicate:
-			collector.Collect(duplicateIssue(h, earliest.prov))
+			collector.Collect(diagbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
 		case !earliest.inGraph:
 			v.renamed[h.valid] = true
-			collector.Collect(duplicateIssue(h, earliest.prov))
+			collector.Collect(diagbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
 		}
 	}
 	v.duplicates = collector.Result()
@@ -138,21 +138,6 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc Validat
 type firstHolder struct {
 	prov    instance.Provenance
 	inGraph bool
-}
-
-// duplicateIssue is the E_DUPLICATE_PK [graph.Graph.Add] raises, for a holder
-// of a key an earlier holder states where the graph reported no duplicate. It
-// names the earlier holder as a related location when that holder has a span.
-func duplicateIssue(h holder, earlier instance.Provenance) diag.Issue {
-	b := diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
-		fmt.Sprintf("duplicate primary key %s for type %q", diag.CutValue(h.at.key), h.typeName)).
-		WithDetail(diag.DetailKeyTypeName, h.typeName).
-		WithDetail(diag.DetailKeyPrimaryKey, h.at.key).
-		WithSpan(h.prov.Span())
-	if span := earlier.Span(); !span.IsZero() {
-		b.WithRelated(diag.RelatedInfo{Span: span, Message: "first declared here"})
-	}
-	return b.Build()
 }
 
 // explain returns check without each E_UNRESOLVED_REQUIRED whose missing target
@@ -217,12 +202,12 @@ func (v verdict) missingTarget(issue diag.Issue) heldKey {
 	if details[diag.DetailKeyReason] != "target_missing" {
 		return heldKey{}
 	}
-	id, ok := v.rendered[details[diag.DetailKeyTypeName]]
+	id, ok := v.rendered[details[diag.DetailKeyType]]
 	if !ok {
 		return heldKey{}
 	}
 	source, _ := v.s.TypeByID(id)
-	rel, ok := source.Relation(details[diag.DetailKeyRelationName])
+	rel, ok := source.Relation(details[diag.DetailKeyRelation])
 	if !ok {
 		return heldKey{}
 	}

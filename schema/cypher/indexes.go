@@ -51,54 +51,15 @@ func (k IndexKind) String() string {
 	return fmt.Sprintf("IndexKind(%d)", int(k))
 }
 
-// Indexes generates Neo4j index statements from a yammm schema's
-// @index, @@index, @vector, @fulltext, and @@fulltext annotations and returns
-// them as structured [Index] values.
-//
-// Property-level @index yields a single-property range index; type-level
-// @@index yields a composite range index (declared order significant);
-// property-level @vector yields an ANN vector index whose dimension comes from
-// the property's Vector[N] constraint; property-level @fulltext and type-level
-// @@fulltext yield fulltext indexes over text properties. Load-time validation
-// guarantees target
-// eligibility for every schema a public entry point returns, so none of them
-// draws the generator's own re-check that each named property exists and that its
-// type can carry the index it was annotated with.
-//
-// Abstract types are skipped: no node carries their label. Part types are NOT
-// skipped: they receive a label and constraints today, so they receive index
-// DDL too. Inherited annotations emit for
-// each concrete or part subtype's own label, matching how constraints treat
-// inherited properties.
-//
-// Unlike constraints, indexes are emitted for every edition: range, vector,
-// and fulltext indexes are core query features on both Community and
-// Enterprise.
-//
-// Index names are always emitted; diff and DROP tooling need stable names and
-// a new surface has no unnamed back-compat to preserve. Because statements
-// carry IF NOT EXISTS, two indexes sharing an emitted name would make the
-// database silently skip the second, so names that would collide are
-// disambiguated with a short deterministic digest — see
-// [disambiguateIndexNames], which also explains why the readable name cannot be
-// made injective.
-//
-// Returns the index statements in deterministic order: types in import closure
-// order, then declaration order; within each type range indexes, then vector indexes, then
-// fulltext indexes (each in property order), then type-level composites —
-// @@index and @@fulltext interleaved, in annotation order.
-//
-// Each statement writes every name, the index's, the label and each property
-// key, through [QuoteIdentifier].
-//
-// The labels are judged first by [Config.CheckLabels], and on its error the call
-// returns that error alone. A refused schema returns nil beside a
-// *[diag.ResultError] holding every failure, each [E_NEO4J_UNKNOWN_PROPERTY] or
-// [E_NEO4J_INVALID_INDEX_TARGET]. Indexes draws no issue below failure severity,
-// so it takes no [Option]. A zero Schema, a programmer error, panics.
+// Indexes generates the Neo4j index statements for s's index annotations, in a
+// deterministic order, on every edition. A refused schema returns nil beside a
+// *[diag.ResultError]. It panics on a zero s.
 func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Indexes: zero Schema")
+	}
+	if err := c.check("cypher.Config.Indexes"); err != nil {
+		return nil, err
 	}
 	if err := c.CheckLabels(s); err != nil {
 		return nil, err
@@ -281,13 +242,13 @@ func reportIndexTarget(
 	b := diag.NewIssue(diag.Error, code, msg).
 		WithSpan(ann.Span()).
 		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyPropertyName, ref.name).
+		WithDetail(diag.DetailKeyProperty, ref.name).
 		WithDetail(diag.DetailKeyDetail, detail)
 	if subj.TypeName != "" {
-		b = b.WithDetail(diag.DetailKeyTypeName, subj.TypeName)
+		b = b.WithDetail(diag.DetailKeyType, subj.TypeName)
 	}
 	if subj.Relation != "" {
-		b = b.WithDetail(diag.DetailKeyRelationName, subj.Relation)
+		b = b.WithDetail(diag.DetailKeyRelation, subj.Relation)
 	}
 	collector.Collect(b.Build())
 }

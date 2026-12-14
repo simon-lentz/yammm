@@ -281,11 +281,12 @@
 // invariant no listing breaks: two listings of one vendor each pass
 // `VENDORS -> Len <= 1`, and the root holds two. An invariant is a fact of the
 // held root, so [Graph.Check] judges each root a merge grew whose type declares
-// or inherits one. It rebuilds the root's held form as the snapshot package's revalidation
-// does, runs it through the validator the reader would choose, and returns what
-// that draws, each issue carrying the root's type name and key. A lower bound
-// needs no such check: the validator refuses a listing under it before any
-// graph sees it. Until Check runs, a grown root stands unjudged: a caller that
+// or inherits one. It rebuilds the root's held form as the snapshot package's
+// revalidation does, runs it through the validator the reader would choose, and
+// returns what that draws, each message naming the root by type and key. A lower
+// bound needs no such check: the validator
+// refuses a listing under it before any graph sees it. Until Check runs, a
+// grown root stands unjudged: a caller that
 // never calls Check writes it under the Values attestation. Check judges only
 // the roots a merge in this graph grew: a root seeded by [NewFromSnapshot]
 // stands on the seed's claim, one an earlier graph grew included, until a
@@ -352,7 +353,9 @@
 // [Instance.TypeName] still carries the rendered name beside the identity
 // ([Instance.TypeID]). Every constructor renders it from the identity under the
 // bound schema with [github.com/simon-lentz/yammm/schema.TagForm], and so does
-// the type-name detail of every graph diagnostic.
+// the type detail of every graph diagnostic but one: an issue [Graph.Check]
+// draws on a composed child of a root a merge grew names the child as the
+// schema that judges the root does.
 // Where output needs a name the bound schema resolves, render the identity with
 // [github.com/simon-lentz/yammm/schema.AddressableTag], which refuses an
 // identity the bound schema cannot name.
@@ -383,9 +386,9 @@
 // one beside whether it merged. A refusal is a *[diag.ResultError] holding each
 // failure as an issue with a stable code: read it with errors.AsType, and test
 // it for a code with errors.Is. A cancellation is a Fatal E_CONTEXT_CANCELLED,
-// and a validator defect [Graph.Check] meets on a grown root a Fatal
-// E_INTERNAL; every other refusal is an Error. The graph draws no issue below failure severity,
-// so its calls take no warnings callback.
+// and a validator defect [Graph.Check] meets on a grown root a Fatal E_INTERNAL; every other refusal is
+// an Error. The graph draws no issue below failure severity, so its calls take
+// no warnings callback.
 //
 // Programmer errors panic: a nil receiver at a method that adds or checks, a
 // zero instance at [Graph.Add] or [Graph.AddOrMerge], a nil context, a zero
@@ -403,13 +406,15 @@
 //   - E_GRAPH_INVALID_COMPOSITION: the root is a keyed part read out of
 //     [instance.ValidInstance.Composed]
 //   - E_DUPLICATE_PK: the primary key already exists for this type; its related
-//     location is the held instance's span, when that instance carries one
+//     location is the held instance's provenance, when it carries one
 //   - E_CONTEXT_CANCELLED: the context was cancelled
 //
 // [Graph.AddOrMerge] emits what [Graph.Add] emits, with two
 // differences at a held key: E_DUPLICATE_PK only for an incoming instance
 // carrying composed children, and E_GRAPH_CARDINALITY for a merge that would
 // give a (one) association a second target.
+//
+// An issue about an instance stands at that instance's provenance.
 //
 // [Graph.Check] emits E_UNRESOLVED_REQUIRED, E_CONTEXT_CANCELLED, each failure
 // a validator draws on a root a merge grew, such as E_INVARIANT_FAIL (Merge on
@@ -466,5 +471,5 @@
 // # Dependencies
 //
 //	graph  ──imports──▶  schema, instance, diag, immutable
-//	graph  ──imports──▶  internal/value, internal/snapparts, internal/typeorder
+//	graph  ──imports──▶  internal/value, internal/snapparts, internal/typeorder, internal/diagbuild
 package graph

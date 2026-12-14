@@ -1,15 +1,14 @@
 package cypher
 
 import (
+	"fmt"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
-// Config is the storage mapping from a schema to a Neo4j graph: how a type's
-// label is composed and which constraints its properties get. Its zero value is
-// the default mapping. The DDL, the ownership set, the diff and the write path
-// each take a Config, so a caller that passes one value to each diffs a graph
-// under the mapping it was written with.
+// Config is the storage mapping from a schema to a Neo4j graph. Its zero value
+// is the default. Pass one value to the DDL, the diff and the write path.
 type Config struct {
 	// LabelPrefix is prepended to every label. Default: "" (no prefix).
 	LabelPrefix string
@@ -41,6 +40,19 @@ const (
 	Community
 )
 
+// String returns "enterprise" or "community", and Edition(n) for any other
+// value.
+func (e Edition) String() string {
+	switch e {
+	case Enterprise:
+		return "enterprise"
+	case Community:
+		return "community"
+	default:
+		return fmt.Sprintf("Edition(%d)", uint8(e))
+	}
+}
+
 // TypeConstraints decides which properties, node and edge alike, get a property
 // type constraint, REQUIRE n.`prop` IS :: T or REQUIRE r.`p` IS :: T. The
 // package doc's Property Type Constraints section states what each value emits.
@@ -55,6 +67,39 @@ const (
 	// NoProperties emits no type constraint.
 	NoProperties
 )
+
+// String returns "all", "required" or "none", and TypeConstraints(n) for any
+// other value.
+func (t TypeConstraints) String() string {
+	switch t {
+	case AllProperties:
+		return "all"
+	case RequiredProperties:
+		return "required"
+	case NoProperties:
+		return "none"
+	default:
+		return fmt.Sprintf("TypeConstraints(%d)", uint8(t))
+	}
+}
+
+func init() {
+	mapping.CheckConfig = func(call string, config any) error {
+		return config.(Config).check(call) //nolint:errcheck // the hook's contract names the type
+	}
+}
+
+// check returns an error naming call and the first field that holds no constant
+// of its type, or nil.
+func (c Config) check(call string) error {
+	if c.Edition > Community {
+		return fmt.Errorf("%s: Config.Edition is %v: want Enterprise or Community", call, c.Edition)
+	}
+	if c.TypeConstraints > NoProperties {
+		return fmt.Errorf("%s: Config.TypeConstraints is %v: want AllProperties, RequiredProperties or NoProperties", call, c.TypeConstraints)
+	}
+	return nil
+}
 
 // labels returns the label composition c configures.
 func (c Config) labels() mapping.Labels {

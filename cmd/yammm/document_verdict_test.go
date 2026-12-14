@@ -345,11 +345,9 @@ func TestSnapshotSaveInto_TheMergedFileHoldsItsKeys(t *testing.T) {
 	}
 }
 
-// TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesNoLocation pins that under
-// --into a key the merged file holds draws E_DUPLICATE_PK at each new holder,
-// a refused one and a valid one, with no related location: the merged file's
-// instance has no span to name.
-func TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesNoLocation(t *testing.T) {
+// Under --into, a key the merged file holds draws E_DUPLICATE_PK at each new holder.
+// Its related location is the path the merged file records.
+func TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesItsDocumentPath(t *testing.T) {
 	t.Parallel()
 
 	dir, schemaPath := verdictFixture(t, map[string]string{
@@ -373,8 +371,14 @@ func TestSnapshotSaveInto_ADuplicateOfAMergedKeyNamesNoLocation(t *testing.T) {
 		t.Errorf("E_DUPLICATE_PK at lines %v, want [2 3]", got)
 	}
 	for _, iss := range doc.Issues {
-		if iss.Code == "E_DUPLICATE_PK" && iss.Related != nil {
-			t.Errorf("the E_DUPLICATE_PK at %+v names related locations %+v, want none", iss.Span, iss.Related)
+		if iss.Code != "E_DUPLICATE_PK" {
+			continue
+		}
+		if len(iss.Related) != 1 {
+			t.Fatalf("the E_DUPLICATE_PK at %+v names related locations %+v, want one", iss.Span, iss.Related)
+		}
+		if rel := iss.Related[0]; rel.Span != nil || filepath.Base(rel.SourceName) != "base.json" || rel.Path != "$.Person[0]" {
+			t.Errorf("the E_DUPLICATE_PK at %+v names %+v, want $.Person[0] of base.json with no span", iss.Span, rel)
 		}
 	}
 }

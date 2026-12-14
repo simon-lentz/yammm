@@ -168,9 +168,7 @@ func (l *loader) loaderRoot() (root, origin string) {
 }
 
 // duplicateImportIssue builds E_DUPLICATE_IMPORT: second imports the file
-// sourceID that first imported. Its path detail is second's path as written,
-// as at every import diagnostic; the message names the file both reach. Each
-// alias detail is present when its declaration declares an alias.
+// sourceID that first imported.
 func duplicateImportIssue(first, second *importDecl, sourceID location.SourceID) diag.Issue {
 	b := diag.NewIssue(diag.Error, diag.E_DUPLICATE_IMPORT,
 		fmt.Sprintf("schema %q imported multiple times", sourceID.String())).

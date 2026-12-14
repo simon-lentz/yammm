@@ -39,8 +39,10 @@ type positionWire struct {
 
 // relatedInfoWire is the JSON wire format for RelatedInfo.
 type relatedInfoWire struct {
-	Message string    `json:"message"`
-	Span    *spanWire `json:"span,omitzero"`
+	Message    string    `json:"message"`
+	Span       *spanWire `json:"span,omitzero"`
+	SourceName string    `json:"sourceName,omitzero"`
+	Path       string    `json:"path,omitzero"`
 }
 
 // detailWire is the JSON wire format for Detail.
@@ -174,7 +176,9 @@ func toPositionWire(pos location.Position) positionWire {
 // toRelatedInfoWire converts a RelatedInfo to its JSON wire format.
 func toRelatedInfoWire(rel RelatedInfo) relatedInfoWire {
 	wire := relatedInfoWire{
-		Message: rel.Message,
+		Message:    rel.Message,
+		SourceName: rel.SourceName,
+		Path:       rel.Path,
 	}
 	if !rel.Span.IsZero() {
 		wire.Span = toSpanWire(rel.Span)

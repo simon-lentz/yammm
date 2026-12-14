@@ -1,9 +1,7 @@
 // Package diag provides structured diagnostics for the YAMMM validation pipeline.
 //
 // This package provides the single diagnostic infrastructure used across schema
-// loading, parsing, compilation, and instance validation. It depends only on
-// [github.com/simon-lentz/yammm/location], internal/termtext,
-// golang.org/x/text/width and the standard library.
+// loading, parsing, compilation, and instance validation.
 //
 // # Design Principles
 //
@@ -34,8 +32,9 @@
 // instance.Validator.PrimaryKeyOf, returns false as its last value. A failure
 // that draws issues is one *[ResultError] holding the Fatal and Error issues
 // the call drew, and the call returns the zero T beside it unless its doc
-// states a partial value. An option a call refuses is a plain error, as is any
-// failure of a call that draws no issues, such as markdown.Marshal or
+// states a partial value. A cancelled call's error matches its context's under
+// errors.Is. An option a call does not take, or a value outside an option's
+// domain, is a plain error, as is any failure of a call that draws no issues, such as markdown.Marshal or
 // neo4j.ParseConstraints. A call that can draw an issue below
 // failure severity takes a WithWarnings option in its package's Option type: the
 // callback receives each such issue on the calling goroutine, before the call
@@ -55,7 +54,7 @@
 //   - [Result.HasFatal]: any Fatal issue, such as an I/O failure, a cancellation,
 //     an internal fault (E_INTERNAL, which every producer raises at Fatal), input
 //     a reader cannot go past (a schema header that does not parse), an argument
-//     or option value a loader refuses, or a finding that snapshot.WithRevalidation
+//     or a module root a loader refuses, or a finding that snapshot.WithRevalidation
 //     raises at Fatal
 //   - [Result.SeverityCounts] and [Result.CodeCounts]: every issue seen, stored
 //     or dropped
@@ -96,7 +95,7 @@
 // already-built issues to return as a failure — collect into an unlimited one
 // and build its error immediately:
 //
-//	c := diag.NewCollector(0)
+//	c := diag.NewCollector(diag.NoLimit)
 //	c.Collect(issue)
 //	return nil, c.Err()
 //
@@ -164,7 +163,7 @@
 //
 // # Dependencies
 //
-//	diag  ──imports──▶  location, internal/termtext, golang.org/x/text/width
+//	diag  ──imports──▶  location, internal/issuecause, internal/termtext, golang.org/x/text/width
 //
 // It must not import schema, instance, graph, schema/cypher, or neo4j.
 //

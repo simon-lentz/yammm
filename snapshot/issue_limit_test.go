@@ -147,7 +147,7 @@ func findingProperties(res diag.Result) []string {
 			continue
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyPropertyName {
+			if d.Key == diag.DetailKeyProperty {
 				props = append(props, d.Value)
 			}
 		}
@@ -227,7 +227,7 @@ func TestLoad_WarningsArriveInTheOrderFound(t *testing.T) {
 				t.Error("a warning arrived after Unmarshal returned")
 			}
 			for _, d := range issue.Details() {
-				if issue.Code() == diag.E_CONSTRAINT_FAIL && d.Key == diag.DetailKeyPropertyName {
+				if issue.Code() == diag.E_CONSTRAINT_FAIL && d.Key == diag.DetailKeyProperty {
 					order = append(order, d.Value)
 				}
 			}

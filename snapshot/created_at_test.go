@@ -3,6 +3,7 @@ package snapshot_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -210,26 +211,43 @@ func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
 }
 
 // A time with no RFC 3339 form would make a document no reader accepts, so
-// Marshal refuses it.
+// Marshal refuses it, with an error that names the option and the fault and
+// carries no diagnostic code.
 func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := testSchema(t)
 	snap := buildSnapshot(t, s)
-	for name, at := range map[string]time.Time{
-		"a five-digit year":     time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
-		"a year before 0":       time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC),
-		"an offset of 24 hours": time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 24*60*60)),
-		"an offset of 30 s":     time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 30)),
-		"an offset of -3645 s":  time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", -3645)),
-		"a local mean time":     time.Date(1900, 1, 1, 12, 0, 0, 0, time.FixedZone("LMT", 1172)),
+	for fault, at := range map[string]time.Time{
+		"year outside of range":                                  time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+		"year outside of range [0,9999]":                         time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC),
+		"timezone hour outside of range":                         time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 24*60*60)),
+		"its offset of 30 seconds is no whole number of minutes": time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 30)),
+		"its offset of -3645 seconds is no whole":                time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", -3645)),
+		"its offset of 1172 seconds is no whole":                 time.Date(1900, 1, 1, 12, 0, 0, 0, time.FixedZone("LMT", 1172)),
 	} {
-		data, res := diagtest.Issues(t, func() ([]byte, error) {
-			return snapshot.Marshal(ctx, snap, snapshot.WithCreatedAt(at))
-		})
-		if data != nil || !maps.Equal(errorCodes(res), map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}) {
-			t.Errorf("%s: Marshal returned %d bytes and %s, want none and one %s", name, len(data), res, diag.E_SNAPSHOT_MALFORMED)
+		data, err := snapshot.Marshal(ctx, snap, snapshot.WithCreatedAt(at))
+		want := "snapshot.Marshal: WithCreatedAt(" + diag.QuoteValue(at.String()) + "): want a time with an RFC 3339 form: "
+		if data != nil || err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), fault) {
+			t.Errorf("%s: Marshal returned %d bytes and %v", at, len(data), err)
 		}
+		if _, ok := errors.AsType[*diag.ResultError](err); ok {
+			t.Errorf("%s: err = %#v; want an error with no diagnostics", at, err)
+		}
+	}
+	// The last time given is the one judged and written.
+	bad := snapshot.WithCreatedAt(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+	worse := snapshot.WithCreatedAt(time.Date(-5, 1, 1, 0, 0, 0, 0, time.UTC))
+	if _, err := snapshot.Marshal(ctx, snap, bad, snapshot.WithCreatedAt(time.Time{})); err != nil {
+		t.Errorf("a zero time after a refused one: %v", err)
+	}
+	if _, err := snapshot.Marshal(ctx, snap, bad, worse); err == nil || !strings.Contains(err.Error(), `WithCreatedAt("-0005`) {
+		t.Errorf("two refused times: %v, want the last one named", err)
+	}
+	good := snapshot.WithCreatedAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	data, err := snapshot.Marshal(ctx, snap, good, snapshot.WithCreatedAt(time.Time{}))
+	if err != nil || bytes.Contains(data, []byte(`"created_at"`)) {
+		t.Errorf("a zero time after a good one: %v, and a document that holds created_at: %t", err, bytes.Contains(data, []byte(`"created_at"`)))
 	}
 }
 

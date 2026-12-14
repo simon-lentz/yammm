@@ -28,9 +28,6 @@ type Holder {
 }
 `
 
-// JSON would write invalid provenance text as U+FFFD, and the document would read
-// back as other text. Marshal refuses it at every position an instance stands, as it
-// refuses such metadata, and writes no bytes.
 func TestMarshal_RefusesProvenanceTextThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

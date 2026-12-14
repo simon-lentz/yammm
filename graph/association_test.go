@@ -727,7 +727,7 @@ func TestGraph_Check_MultipleUnresolved_SameTarget(t *testing.T) {
 			count++
 			// Extract source from details (using standard pk key per)
 			for _, d := range issue.Details() {
-				if d.Key == diag.DetailKeyPrimaryKey {
+				if d.Key == diag.DetailKeyPK {
 					sources[d.Value] = true
 				}
 			}

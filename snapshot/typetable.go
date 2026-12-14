@@ -186,7 +186,7 @@ func (sd *streamDecoder) resolveTypeTable() {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNKNOWN_TYPE,
 			fmt.Sprintf("types table row %d names %s, which the import closure does not declare",
 				i, sd.entryText(e))).
-			WithDetail(diag.DetailKeyTypeName, TypeRef(e).String()).
+			WithDetail(diag.DetailKeyType, TypeRef(e).String()).
 			Build())
 	}
 }

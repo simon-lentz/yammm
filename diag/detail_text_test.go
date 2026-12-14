@@ -45,12 +45,9 @@ func TestIssueBuilder_HoldsEveryDetailValueToValidUTF8(t *testing.T) {
 	base := NewIssue(Error, E_UNKNOWN_FIELD, "m").Build()
 	for _, v := range detailInputs {
 		builds := map[string]Issue{
-			"WithDetail":      NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetail(DetailKeyField, v).Build(),
-			"WithDetails":     NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetails(Detail{Key: DetailKeyField, Value: v}).Build(),
-			"TypeField":       NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetails(TypeField(v, v)...).Build(),
-			"RelationField":   NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetails(RelationField(v, v)...).Build(),
-			"WithExpectedGot": NewIssue(Error, E_UNKNOWN_FIELD, "m").WithExpectedGot(v, v).Build(),
-			"FromIssue":       FromIssue(base).WithDetail(DetailKeyField, v).Build(),
+			"WithDetail":  NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetail(DetailKeyField, v).Build(),
+			"WithDetails": NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetails(Detail{Key: DetailKeyField, Value: v}).Build(),
+			"FromIssue":   FromIssue(base).WithDetail(DetailKeyField, v).Build(),
 		}
 		for how, issue := range builds {
 			if len(issue.Details()) == 0 {

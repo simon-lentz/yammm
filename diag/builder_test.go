@@ -112,42 +112,42 @@ func TestIssueBuilder_WithRelated_Variadic(t *testing.T) {
 
 func TestIssueBuilder_WithDetail(t *testing.T) {
 	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
-		WithDetail(DetailKeyTypeName, "Person").
-		WithDetail(DetailKeyPropertyName, "name").
+		WithDetail(DetailKeyType, "Person").
+		WithDetail(DetailKeyProperty, "name").
 		Build()
 
 	details := issue.Details()
 	if len(details) != 2 {
 		t.Fatalf("len(Details()) = %d; want 2", len(details))
 	}
-	if details[0].Key != DetailKeyTypeName || details[0].Value != "Person" {
-		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyTypeName, "Person")
+	if details[0].Key != DetailKeyType || details[0].Value != "Person" {
+		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyType, "Person")
 	}
-	if details[1].Key != DetailKeyPropertyName || details[1].Value != "name" {
-		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyPropertyName, "name")
+	if details[1].Key != DetailKeyProperty || details[1].Value != "name" {
+		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyProperty, "name")
 	}
 }
 
 func TestIssueBuilder_WithDetails(t *testing.T) {
 	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
-		WithDetails(Detail{Key: DetailKeyTypeName, Value: "Person"}).
-		WithDetails(Detail{Key: DetailKeyPropertyName, Value: "name"}).
+		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
+		WithDetails(Detail{Key: DetailKeyProperty, Value: "name"}).
 		Build()
 
 	details := issue.Details()
 	if len(details) != 2 {
 		t.Fatalf("len(Details()) = %d; want 2", len(details))
 	}
-	if details[0].Key != DetailKeyTypeName || details[0].Value != "Person" {
-		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyTypeName, "Person")
+	if details[0].Key != DetailKeyType || details[0].Value != "Person" {
+		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyType, "Person")
 	}
-	if details[1].Key != DetailKeyPropertyName || details[1].Value != "name" {
-		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyPropertyName, "name")
+	if details[1].Key != DetailKeyProperty || details[1].Value != "name" {
+		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyProperty, "name")
 	}
 }
 
 func TestIssueBuilder_WithDetails_Variadic(t *testing.T) {
-	details := TypeProp("Person", "name")
+	details := []Detail{{Key: DetailKeyType, Value: "Person"}, {Key: DetailKeyProperty, Value: "name"}}
 
 	issue := NewIssue(Error, E_UNKNOWN_PROPERTY, "test").
 		WithDetails(details...).
@@ -156,23 +156,6 @@ func TestIssueBuilder_WithDetails_Variadic(t *testing.T) {
 	got := issue.Details()
 	if len(got) != 2 {
 		t.Fatalf("len(Details()) = %d; want 2", len(got))
-	}
-}
-
-func TestIssueBuilder_WithExpectedGot(t *testing.T) {
-	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
-		WithExpectedGot("string", "int").
-		Build()
-
-	details := issue.Details()
-	if len(details) != 2 {
-		t.Fatalf("len(Details()) = %d; want 2", len(details))
-	}
-	if details[0].Key != DetailKeyExpected || details[0].Value != "string" {
-		t.Errorf("Details()[0] = %v; want expected=string", details[0])
-	}
-	if details[1].Key != DetailKeyGot || details[1].Value != "int" {
-		t.Errorf("Details()[1] = %v; want got=int", details[1])
 	}
 }
 
@@ -188,7 +171,7 @@ func TestIssueBuilder_FluentChaining(t *testing.T) {
 		WithSpan(span).
 		WithHint("rename one of the types").
 		WithRelated(related).
-		WithDetails(Detail{Key: DetailKeyTypeName, Value: "Person"}).
+		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
 		Build()
 
 	// Verify all fields are set
@@ -217,7 +200,7 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 			Message: "original",
 		}).
-		WithDetails(Detail{Key: DetailKeyTypeName, Value: "original"})
+		WithDetails(Detail{Key: DetailKeyType, Value: "original"})
 
 	// Build first issue
 	issue1 := builder.Build()
@@ -227,7 +210,7 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 		Span:    location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}},
 		Message: "added",
 	})
-	builder.WithDetails(Detail{Key: DetailKeyPropertyName, Value: "added"})
+	builder.WithDetails(Detail{Key: DetailKeyProperty, Value: "added"})
 
 	issue2 := builder.Build()
 
@@ -259,7 +242,7 @@ func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 			Message: "related",
 		}).
-		WithDetails(Detail{Key: DetailKeyTypeName, Value: "type"})
+		WithDetails(Detail{Key: DetailKeyType, Value: "type"})
 
 	issue := builder.Build()
 

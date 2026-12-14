@@ -20,6 +20,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
@@ -264,7 +265,7 @@ func (sd *streamDecoder) decodeHeader() error {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA,
 				"schema structural hash mismatch for "+diag.QuoteValue(sd.header.SchemaName)).
 				WithDetail(diag.DetailKeyExpectedHash, expectedHash).
-				WithDetail(diag.DetailKeyActualHash, sd.header.SchemaHash).
+				WithDetail(diag.DetailKeyGotHash, sd.header.SchemaHash).
 				WithDetail(diag.DetailKeySchemaName, sd.header.SchemaName).
 				Build())
 		}
@@ -668,7 +669,7 @@ func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGro
 	seenRows := make(map[int]int, len(groups))
 	for gi, g := range groups {
 		if err := ctx.Err(); err != nil {
-			sd.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED, err.Error()).Build())
+			sd.collector.Collect(diagbuild.Cancelled(err, err.Error()).Build())
 			return nil, fmt.Errorf("context cancelled: %w", err)
 		}
 		row, ok := sd.requireRow(g.Type, func() string { return fmt.Sprintf("instances entry %d", gi) })
@@ -746,7 +747,7 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 	refuse()
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_ROOT,
 		fmt.Sprintf("%s denotes %s, which %s", position, sd.refText(row), rule)).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
+		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		Build())
 	return false
 }
@@ -760,7 +761,7 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DEPTH_EXCEEDED,
 			fmt.Sprintf("composed nesting depth %d exceeds limit %d", depth, maxComposedDepth)).
 			WithDetail(diag.DetailKeyDepth, strconv.Itoa(depth)).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
 			Build())
 		return false
 	}
@@ -774,7 +775,7 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 	if depth > 0 && len(inst.Edges) > 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_COMPOSED,
 			fmt.Sprintf("composed child %s has edges (composed children must not carry edges)", sd.refText(row))).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
 			Build())
 	}
 
@@ -831,8 +832,8 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 			// reported two and every edge on that key bound to one.
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
 				fmt.Sprintf("duplicate primary key %s for type %s", diag.CutValue(keyStr), sd.refQuoted(row))).
-				WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-				WithDetail(diag.DetailKeyPrimaryKey, keyStr).
+				WithDetail(diag.DetailKeyType, sd.refAt(row)).
+				WithDetail(diag.DetailKeyPK, keyStr).
 				Build())
 		}
 	}
@@ -927,8 +928,8 @@ func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) 
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_UNKNOWN_RELATION,
 		fmt.Sprintf("the empty edge list of %s[%s] under %s, which the type does not declare as an association",
 			sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(relation))).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-		WithDetail(diag.DetailKeyRelationName, relation).
+		WithDetail(diag.DetailKeyType, sd.refAt(row)).
+		WithDetail(diag.DetailKeyRelation, relation).
 		Build())
 }
 
@@ -954,8 +955,8 @@ func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants i
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_COMPOSED,
 			fmt.Sprintf("%s holds composed children under %s, which the type does not declare as a composition",
 				sd.refText(row), diag.QuoteValue(relation))).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-			WithDetail(diag.DetailKeyRelationName, relation).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
+			WithDetail(diag.DetailKeyRelation, relation).
 			Build())
 		return schema.TypeID{}, false
 	}
@@ -963,8 +964,8 @@ func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants i
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_COMPOSED_PK,
 			fmt.Sprintf("composition %q under %s: (one) cardinality violated, got %d children",
 				relation, sd.refText(row), occupants)).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-			WithDetail(diag.DetailKeyRelationName, relation).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
+			WithDetail(diag.DetailKeyRelation, relation).
 			WithDetail(diag.DetailKeyJSONField, rel.FieldName()).Build())
 	}
 	return rel.TargetID(), true
@@ -994,9 +995,9 @@ func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, t
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_COMPOSED_PK,
 				fmt.Sprintf("composition %q under %s[%s] holds children %d and %d at key %s",
 					relation, sd.refText(row), diag.CutValue(parentKey), first, i, diag.CutValue(key))).
-				WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-				WithDetail(diag.DetailKeyRelationName, relation).
-				WithDetail(diag.DetailKeyPrimaryKey, key).
+				WithDetail(diag.DetailKeyType, sd.refAt(row)).
+				WithDetail(diag.DetailKeyRelation, relation).
+				WithDetail(diag.DetailKeyPK, key).
 				Build())
 			continue
 		}
@@ -1020,8 +1021,8 @@ func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, 
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
 		fmt.Sprintf("composed child %s under %s.%s is typed %s, which the composition declares as %s",
 			diag.CutValue(formatWireKey(key)), sd.refText(parentRow), relation, sd.refText(childRow), sd.identRef(want))).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(parentRow)).
-		WithDetail(diag.DetailKeyRelationName, relation).
+		WithDetail(diag.DetailKeyType, sd.refAt(parentRow)).
+		WithDetail(diag.DetailKeyRelation, relation).
 		WithDetail(diag.DetailKeyExpected, sd.identRef(want)).
 		WithDetail(diag.DetailKeyGot, sd.refAt(childRow)).
 		Build())
@@ -1041,8 +1042,8 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	if i := unreadableWireComponent(inst.Key); i >= 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("instance of %s stores key %s, whose component %d is not a scalar graph.ParseKey reads back", sd.refText(row), diag.CutValue(literalWireKey(inst.Key)), i)).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-			WithDetail(diag.DetailKeyPrimaryKey, literalWireKey(inst.Key)).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
+			WithDetail(diag.DetailKeyPK, literalWireKey(inst.Key)).
 			Build())
 		return false
 	}
@@ -1091,8 +1092,8 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("instance of %s stores key %s, which %s", sd.refText(row), diag.CutValue(formatWireKey(inst.Key)), reason)).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-		WithDetail(diag.DetailKeyPrimaryKey, formatWireKey(inst.Key)).
+		WithDetail(diag.DetailKeyType, sd.refAt(row)).
+		WithDetail(diag.DetailKeyPK, formatWireKey(inst.Key)).
 		Build())
 	return false
 }
@@ -1110,8 +1111,8 @@ func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("composed child of %s stores key %s, which its type, declaring no primary key, cannot hold", sd.refText(row), diag.CutValue(literalWireKey(inst.Key)))).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-		WithDetail(diag.DetailKeyPrimaryKey, literalWireKey(inst.Key)).
+		WithDetail(diag.DetailKeyType, sd.refAt(row)).
+		WithDetail(diag.DetailKeyPK, literalWireKey(inst.Key)).
 		Build())
 }
 
@@ -1191,7 +1192,7 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 	if i := unreadableWireComponent(key); i >= 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("%s %s, whose component %d is not a scalar graph.ParseKey reads back", what, diag.CutValue(literalWireKey(key)), i)).
-			WithDetail(diag.DetailKeyPrimaryKey, literalWireKey(key)).
+			WithDetail(diag.DetailKeyPK, literalWireKey(key)).
 			Build())
 		return false
 	}
@@ -1201,8 +1202,8 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("%s %s, which %s", what, diag.CutValue(literalWireKey(key)), respelledReason(pos, text))).
-		WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-		WithDetail(diag.DetailKeyPrimaryKey, literalWireKey(key)).
+		WithDetail(diag.DetailKeyType, sd.refAt(row)).
+		WithDetail(diag.DetailKeyPK, literalWireKey(key)).
 		Build())
 	return false
 }
@@ -1389,7 +1390,7 @@ func (sd *streamDecoder) revalidate(ctx context.Context, unresolved []unresolved
 	for _, r := range idx.revalidate {
 		if err := ctx.Err(); err != nil {
 			if !sd.cancelReported {
-				sd.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED, err.Error()).Build())
+				sd.collector.Collect(diagbuild.Cancelled(err, err.Error()).Build())
 			}
 			return fmt.Errorf("context cancelled: %w", err)
 		}
@@ -1479,7 +1480,8 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 	}
 	// MergeRetag keeps the validator's order, so a capped collector evicts by
 	// when a finding was raised, not by how its message sorts.
-	sev, typeText := sd.loadCfg.revalidateSeverity, sd.refText(row)
+	sev := sd.loadCfg.revalidateSeverity
+	root := diagbuild.Root{Name: sd.refText(row), Type: schema.TagForm(sd.schema, t.ID()), Judged: target.name, Key: keyStr}
 	sd.collector.MergeRetag(res,
 		func(s diag.Severity, code diag.Code) (diag.Severity, bool) {
 			if code == diag.E_CONTEXT_CANCELLED {
@@ -1494,7 +1496,7 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 			if reportsTheRun(issue.Code()) {
 				return issue
 			}
-			return retagIssue(issue, sev, typeText, keyStr)
+			return diagbuild.OnRoot(issue, sev, "revalidation of", root)
 		})
 }
 
@@ -1668,28 +1670,6 @@ func (sd *streamDecoder) identRef(id schema.TypeID) string {
 	return TypeRef{Schema: id.SchemaPath().String(), Name: id.Name()}.String()
 }
 
-// retagIssue rebuilds a validator issue at the revalidation severity,
-// prefixed with the loaded instance it came from, typeText as refText renders
-// it. diag.Issue is immutable
-// after Build, so a rebuild is the only way to move the severity; details,
-// hint, span, path and related locations all travel.
-func retagIssue(issue diag.Issue, sev diag.Severity, typeText, keyStr string) diag.Issue {
-	b := diag.NewIssue(sev, issue.Code(),
-		fmt.Sprintf("revalidation of %s[%s]: %s", typeText, diag.CutValue(keyStr), issue.Message())).
-		WithDetails(issue.Details()...).
-		WithRelated(issue.Related()...)
-	if issue.HasSpan() {
-		b = b.WithSpan(issue.Span())
-	}
-	if issue.Hint() != "" {
-		b = b.WithHint(issue.Hint())
-	}
-	if issue.SourceName() != "" || issue.Path() != "" {
-		b = b.WithPath(issue.SourceName(), issue.Path())
-	}
-	return b.Build()
-}
-
 // checkDeclaredProperties refuses a stored property name the row's type does not
 // declare, own or inherited. The validator stores values under declared names
 // alone, so such a document describes a
@@ -1708,7 +1688,8 @@ func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[s
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("instance %s[%s] holds property %s, which its type does not declare",
 				sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(name))).
-			WithDetails(diag.TypeProp(sd.refAt(row), name)...).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
+			WithDetail(diag.DetailKeyProperty, name).
 			Build())
 	}
 }
@@ -1733,9 +1714,9 @@ func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relatio
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("edge %q of %s[%s] holds edge property %s, which the association does not declare",
 				relation, sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(name))).
-			WithDetail(diag.DetailKeyTypeName, sd.refAt(row)).
-			WithDetail(diag.DetailKeyRelationName, relation).
-			WithDetail(diag.DetailKeyPropertyName, name).
+			WithDetail(diag.DetailKeyType, sd.refAt(row)).
+			WithDetail(diag.DetailKeyRelation, relation).
+			WithDetail(diag.DetailKeyProperty, name).
 			Build())
 	}
 }
@@ -1818,18 +1799,18 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 		if len(dup.Instance.Composed) > 0 {
 			b := diag.NewIssue(diag.Error, diag.E_SNAPSHOT_COMPOSED_ON_DUPLICATE,
 				fmt.Sprintf("duplicate instance %s[%s] must not have composed children", dupText, diag.CutValue(keyStr))).
-				WithDetail(diag.DetailKeyPrimaryKey, keyStr)
+				WithDetail(diag.DetailKeyPK, keyStr)
 			if rowOK {
-				b = b.WithDetail(diag.DetailKeyTypeName, dupRef)
+				b = b.WithDetail(diag.DetailKeyType, dupRef)
 			}
 			sd.collector.Collect(b.Build())
 		}
 		if len(dup.Instance.Edges) > 0 {
 			b := diag.NewIssue(diag.Error, diag.E_SNAPSHOT_EDGES_ON_DUPLICATE,
 				fmt.Sprintf("duplicate instance %s[%s] must not have edges", dupText, diag.CutValue(keyStr))).
-				WithDetail(diag.DetailKeyPrimaryKey, keyStr)
+				WithDetail(diag.DetailKeyPK, keyStr)
 			if rowOK {
-				b = b.WithDetail(diag.DetailKeyTypeName, dupRef)
+				b = b.WithDetail(diag.DetailKeyType, dupRef)
 			}
 			sd.collector.Collect(b.Build())
 		}
@@ -1866,8 +1847,8 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DANGLING_REFERENCE,
 				fmt.Sprintf("duplicate conflict %s[%s] names no root instance",
 					sd.refText(conflictRow), diag.CutValue(conflictKey))).
-				WithDetail(diag.DetailKeyTypeName, sd.refAt(conflictRow)).
-				WithDetail(diag.DetailKeyPrimaryKey, conflictKey).
+				WithDetail(diag.DetailKeyType, sd.refAt(conflictRow)).
+				WithDetail(diag.DetailKeyPK, conflictKey).
 				Build())
 			continue
 		}
@@ -1928,8 +1909,8 @@ func (sd *streamDecoder) checkRecord(ui int, u unresolvedWire, idx *docIndex) (s
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DANGLING_REFERENCE,
 				fmt.Sprintf("unresolved edge source %s[%s] names no root instance",
 					sd.refText(sourceRow), diag.CutValue(sourceKey))).
-				WithDetail(diag.DetailKeyTypeName, sd.refAt(sourceRow)).
-				WithDetail(diag.DetailKeyPrimaryKey, sourceKey).
+				WithDetail(diag.DetailKeyType, sd.refAt(sourceRow)).
+				WithDetail(diag.DetailKeyPK, sourceKey).
 				Build())
 		}
 	}
@@ -2007,9 +1988,9 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 				sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 					fmt.Sprintf("unresolved record %d names target %s[%s] under %q of %s[%s], which a record before it names, where graph.Add records one per target",
 						ui, sd.refText(targetRow), diag.CutValue(key), u.Relation, sd.refText(rec.slot.row), diag.CutValue(rec.slot.key))).
-					WithDetail(diag.DetailKeyTypeName, sd.refAt(rec.slot.row)).
-					WithDetail(diag.DetailKeyPrimaryKey, rec.slot.key).
-					WithDetail(diag.DetailKeyRelationName, u.Relation).
+					WithDetail(diag.DetailKeyType, sd.refAt(rec.slot.row)).
+					WithDetail(diag.DetailKeyPK, rec.slot.key).
+					WithDetail(diag.DetailKeyRelation, u.Relation).
 					WithDetail(diag.DetailKeyTargetPK, key).
 					Build())
 			}
@@ -2195,7 +2176,7 @@ func (sd *streamDecoder) warnUnresolvedRequired(sourceRow int, u unresolvedWire)
 	sd.collector.Collect(diag.NewIssue(sd.loadCfg.revalidateSeverity, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED,
 		fmt.Sprintf("required association %q of %s[%s] is unresolved (%s)",
 			u.Relation, sd.refText(sourceRow), diag.CutValue(formatWireKey(u.SourceKey)), u.Reason)).
-		WithDetail(diag.DetailKeyRelationName, u.Relation).
+		WithDetail(diag.DetailKeyRelation, u.Relation).
 		Build())
 }
 
@@ -2236,7 +2217,7 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("%s of %s under %s carries target key %s, whose component %d is not a scalar graph.ParseKey reads back",
 					what, diag.CutValue(literalWireKey(sourceKey)), relationText, diag.CutValue(literalWireKey(targetKey)), i)).
-				WithDetail(diag.DetailKeyRelationName, relation).
+				WithDetail(diag.DetailKeyRelation, relation).
 				Build())
 			return false
 		}
@@ -2257,8 +2238,8 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if !ok || !rel.IsAssociation() {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_UNKNOWN_RELATION,
 			at+relationText+", which the type does not declare as an association").
-			WithDetail(diag.DetailKeyTypeName, source).
-			WithDetail(diag.DetailKeyRelationName, relation).
+			WithDetail(diag.DetailKeyType, source).
+			WithDetail(diag.DetailKeyRelation, relation).
 			Build())
 		return schema.Relation{}
 	}
@@ -2268,8 +2249,8 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
 			fmt.Sprintf("%s targets %s, which the association declares as %s",
 				at, sd.wireTypeText(targetRow), sd.identRef(rel.TargetID()))).
-			WithDetail(diag.DetailKeyTypeName, source).
-			WithDetail(diag.DetailKeyRelationName, relation).
+			WithDetail(diag.DetailKeyType, source).
+			WithDetail(diag.DetailKeyRelation, relation).
 			WithDetail(diag.DetailKeyExpected, sd.identRef(rel.TargetID())).
 			WithDetail(diag.DetailKeyGot, sd.wireTypeRef(targetRow)).
 			Build())
@@ -2282,8 +2263,8 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if declared := keyArity(target); len(targetKey) != declared {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("%s carries a %d-part target key; the target declares %d", at, len(targetKey), declared)).
-			WithDetail(diag.DetailKeyTypeName, source).
-			WithDetail(diag.DetailKeyRelationName, relation).
+			WithDetail(diag.DetailKeyType, source).
+			WithDetail(diag.DetailKeyRelation, relation).
 			Build())
 		return rel
 	}
@@ -2296,8 +2277,8 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 		if pos, text, ok := sd.respelledAt(row, targetKey); ok {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("%s carries target key %s, which %s", at, diag.CutValue(literalWireKey(targetKey)), respelledReason(pos, text))).
-				WithDetail(diag.DetailKeyTypeName, source).
-				WithDetail(diag.DetailKeyRelationName, relation).
+				WithDetail(diag.DetailKeyType, source).
+				WithDetail(diag.DetailKeyRelation, relation).
 				WithDetail(diag.DetailKeyTargetPK, literalWireKey(targetKey)).
 				Build())
 		}
@@ -2321,9 +2302,9 @@ func (sd *streamDecoder) checkOnes(idx *docIndex) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_CARDINALITY,
 				fmt.Sprintf("(one) association %q of %s[%s] holds %d records",
 					slot.relation, sd.refText(slot.row), diag.CutValue(slot.key), n)).
-				WithDetail(diag.DetailKeyTypeName, sd.refAt(slot.row)).
-				WithDetail(diag.DetailKeyPrimaryKey, slot.key).
-				WithDetail(diag.DetailKeyRelationName, slot.relation).
+				WithDetail(diag.DetailKeyType, sd.refAt(slot.row)).
+				WithDetail(diag.DetailKeyPK, slot.key).
+				WithDetail(diag.DetailKeyRelation, slot.relation).
 				Build())
 		}
 	}
@@ -2346,9 +2327,9 @@ func (sd *streamDecoder) validateEdgeRefs(idx *docIndex) {
 					fmt.Sprintf("edge %d under %q of %s[%s] names target %s[%s], which an edge before it names, where graph.Add records one edge per target",
 						ref.index, ref.slot.relation, sd.refText(ref.slot.row), diag.CutValue(ref.slot.key),
 						sd.refText(ref.targetRow), diag.CutValue(ref.targetKey))).
-					WithDetail(diag.DetailKeyTypeName, sd.refAt(ref.slot.row)).
-					WithDetail(diag.DetailKeyPrimaryKey, ref.slot.key).
-					WithDetail(diag.DetailKeyRelationName, ref.slot.relation).
+					WithDetail(diag.DetailKeyType, sd.refAt(ref.slot.row)).
+					WithDetail(diag.DetailKeyPK, ref.slot.key).
+					WithDetail(diag.DetailKeyRelation, ref.slot.relation).
 					WithDetail(diag.DetailKeyTargetPK, ref.targetKey).
 					Build())
 				continue
@@ -2373,8 +2354,8 @@ func (sd *streamDecoder) validateEdgeRefs(idx *docIndex) {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DANGLING_REFERENCE,
 			fmt.Sprintf("edge target %s[%s] in %s[%s] names no root instance",
 				sd.refText(ref.targetRow), diag.CutValue(ref.targetKey), sd.refText(ref.slot.row), diag.CutValue(ref.slot.key))).
-			WithDetail(diag.DetailKeyTypeName, sourceRef).
-			WithDetail(diag.DetailKeyPrimaryKey, ref.slot.key).
+			WithDetail(diag.DetailKeyType, sourceRef).
+			WithDetail(diag.DetailKeyPK, ref.slot.key).
 			WithDetail(diag.DetailKeyTargetType, targetRef).
 			WithDetail(diag.DetailKeyTargetPK, ref.targetKey).
 			WithHint("ensure the target instance is included in the snapshot").
@@ -2565,7 +2546,7 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 			"integrity_hash holds no hash, so nothing attests the document's content").
 			WithDetail(diag.DetailKeyExpectedHash, "")
 		if ok {
-			issue = issue.WithDetail(diag.DetailKeyActualHash, sha256Sum(prefix, emptyJSONString, suffix))
+			issue = issue.WithDetail(diag.DetailKeyGotHash, sha256Sum(prefix, emptyJSONString, suffix))
 		}
 		sd.collector.Collect(issue.
 			WithHint("a writer stores the hash it computed; skip the check to read an unsigned document").
@@ -2578,7 +2559,7 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INTEGRITY_MISMATCH,
 			"integrity hash does not match document content").
 			WithDetail(diag.DetailKeyExpectedHash, sd.header.IntegrityHash).
-			WithDetail(diag.DetailKeyActualHash, h).
+			WithDetail(diag.DetailKeyGotHash, h).
 			WithHint("the file may be corrupted, truncated, or modified").
 			Build())
 		return IntegrityMismatch

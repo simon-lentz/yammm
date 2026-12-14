@@ -87,7 +87,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | Code | Meaning |
 | ---- | ------- |
 | `E_INTERNAL` | Unexpected internal failure (likely a bug) |
-| `E_CONTEXT_CANCELLED` | Operation cancelled via context |
+| `E_CONTEXT_CANCELLED` | Operation cancelled via context; the error matches `context.Canceled` or `context.DeadlineExceeded` too |
 
 ### Command line
 
@@ -141,7 +141,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 | `E_INVALID_EDGE_PROPERTY_TYPE` | A relationship property of a type an edge does not hold: a `List` or a `Vector`, written or through a datatype |
 | `E_INVALID_PRIMARY_KEY_TYPE` | Type not allowed as primary key |
 | `E_NO_PRIMARY_KEY` | Concrete type declares or inherits no primary key |
-| `E_LOAD_IO_FAILURE` | I/O error during schema loading, or a load whose arguments or option values the loader refuses (an option a load does not take is refused with an error that carries no code) |
+| `E_LOAD_IO_FAILURE` | I/O error during schema loading, or a load whose arguments or module root the loader refuses (an option a load does not take, and a `WithSyntheticRoot` root not of its form, are refused with an error that carries no code) |
 | `E_LOAD_SOURCE_TOO_LARGE` | A schema file a load reads from disk, the entry or an import, is larger than 16 MiB (16777216 bytes); an error with no position for the entry and at the declaration for an import |
 | `E_LOAD_MODULE_ROOT_MALFORMED` | A `yammm.mod` module-root marker holds content other than blank lines and comment lines, is not a regular file, is larger than the size limit, or is a link that resolves to no file |
 | `E_UNKNOWN_ANNOTATION` | Annotation name yammm defines at neither placement (one defined only at the other placement is `E_INVALID_ANNOTATION`) |
@@ -190,7 +190,7 @@ The all-or-nothing contract is unchanged: any error still yields a zero schema.
 
 | Code | Meaning |
 | ---- | ------- |
-| `E_SNAPSHOT_MALFORMED` | `.ys` file not valid JSON, a wrong outer shape (the four top-level keys in order, each once and none null, nothing after them, and no object repeating a member name or spelling a declared one in another case), or content a structural rule refuses, such as an undeclared name, a stored key its key properties contradict, a key or target key component `graph.ParseKey` cannot read back, a `Timestamp`, `Date` or `UUID` key component spelled other than the text its kind stores (at a stored key, a target key, a record's source key, or a duplicate's key or conflict key), a target key of the wrong arity, an undocumented reason, a record contradicting itself, records `graph.Add` would not derive (two edges or `target_missing` records of one source naming one target under a `(many)` association among them), a duplicate with no conflict or another one, a duplicate stating a parent or a relation, a string holding invalid UTF-8 or half a surrogate pair, a `created_at` that is not an RFC 3339 time or that states a leap second or the zero instant, or a header past `MaxHeaderSize` where `snapshot.ReadHeader` reads; from `snapshot.Marshal`, an indent that is not JSON whitespace, a metadata key or value that is not valid UTF-8, a provenance source name or path that is not valid UTF-8, or a `WithCreatedAt` time with no RFC 3339 form; from `snapshot.UpdateMetadata`, such metadata too |
+| `E_SNAPSHOT_MALFORMED` | `.ys` file not valid JSON, a wrong outer shape (the four top-level keys in order, each once and none null, nothing after them, and no object repeating a member name or spelling a declared one in another case), or content a structural rule refuses, such as an undeclared property name, a stored key its key properties contradict, a key or target key component `graph.ParseKey` cannot read back, a `Timestamp`, `Date` or `UUID` key component spelled other than the text its kind stores (at a stored key, a target key, a record's source key, or a duplicate's key or conflict key), a target key of the wrong arity, an undocumented reason, a record contradicting itself, records `graph.Add` would not derive (two edges or `target_missing` records of one source naming one target under a `(many)` association among them), a duplicate with no conflict or another one, a duplicate stating a parent or a relation, a string holding invalid UTF-8 or half a surrogate pair, a `created_at` that is not an RFC 3339 time or that states a leap second or the zero instant, or a header past `MaxHeaderSize` where `snapshot.ReadHeader` reads; from `snapshot.Marshal`, a provenance source name or path that is not valid UTF-8; from `snapshot.UpdateMetadata`, a metadata key or value that is not valid UTF-8 |
 | `E_SNAPSHOT_UNSUPPORTED_VERSION` | Format version not recognized |
 | `E_SNAPSHOT_UNSUPPORTED_FEATURE` | Unrecognized feature flag in header |
 | `E_SNAPSHOT_INCOMPATIBLE_SCHEMA` | Schema structural hash mismatch |

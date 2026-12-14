@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -86,13 +87,13 @@ func TestCapturePC_SucceedsFromABuilderMethod(t *testing.T) {
 	}
 
 	b.Property("nope", 1)
-	if len(b.errors) != 1 {
-		t.Fatalf("recorded %d errors, want 1", len(b.errors))
+	if len(b.faults) != 1 {
+		t.Fatalf("recorded %d faults, want 1", len(b.faults))
 	}
-	if b.errors[0].callerPC == 0 {
+	if b.faults[0].callerPC == 0 {
 		t.Fatal("capturePC returned the zero PC from a real builder call")
 	}
-	if got := symbolizePC(b.errors[0].callerPC); !strings.Contains(got, "schema_builder_pc_test.go:") {
+	if got := symbolizePC(b.faults[0].callerPC); !strings.Contains(got, "schema_builder_pc_test.go:") {
 		t.Errorf("locator = %q, want a line in this file", got)
 	}
 }
@@ -144,17 +145,16 @@ func TestSchemaBuilder_EdgeTo_AllocatesOnlyItsEdge(t *testing.T) {
 // edgeSink keeps the measured map on the heap, as the builder's edge object is.
 var edgeSink map[string]any
 
-// TestBuildError_Error_OmitsLocatorForZeroPC pins the degradation contract: a
-// capture that failed renders the message with no locator and no stray prefix,
-// rather than a bogus one.
-func TestBuildError_Error_OmitsLocatorForZeroPC(t *testing.T) {
+// A fault whose call site was not captured renders with the type's name alone
+// in front, and no stray locator.
+func TestBuildFault_Render_OmitsLocatorForZeroPC(t *testing.T) {
 	t.Parallel()
-	e := &buildError{kind: kindUnknownProperty, typ: "Person", target: "nope"}
-	const want = `Person: unknown property "nope"`
-	if got := e.Error(); got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
+	issue := unknownField("Person", "nope", Provenance{}, path.Root)
+	got := buildFault{issue: issue}.render("Person")
+	if want := "Person: " + issue.Message(); got.Message() != want {
+		t.Errorf("Message() = %q, want %q", got.Message(), want)
 	}
-	if strings.HasPrefix(e.Error(), ":") {
-		t.Error("a zero PC must not leave a bare colon prefix")
+	if got.Code() != issue.Code() || got.Severity() != issue.Severity() || got.Path() != issue.Path() {
+		t.Errorf("render changed the issue's code, severity or path: %v, want %v", got, issue)
 	}
 }

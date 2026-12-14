@@ -27,7 +27,7 @@ func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing
 		}); diagtest.Err(res) == nil || !strings.Contains(firstError(res), doesNotPrint) {
 			t.Errorf("key %q: %s", bad, firstError(res))
 		}
-		if _, msg := loadUnderRoot(t, "embedded://a"+bad+"b"); !strings.Contains(msg, "invalid synthetic root") {
+		if _, msg := loadUnderRoot(t, "embedded://a"+bad+"b"); !strings.Contains(msg, "WithSyntheticRoot(") {
 			t.Errorf("root %q: %s", bad, msg)
 		}
 		if _, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

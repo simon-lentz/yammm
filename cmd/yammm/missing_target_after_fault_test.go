@@ -63,13 +63,13 @@ func TestCheck_ReportsNoMissingTargetAfterAParseFault(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr, c.fault) {
 			t.Fatalf("%s: exit %d, want 1 with %s: %s", c.name, code, c.fault, stderr)
 		}
-		if got := strings.Contains(stderr, "target instance not found"); got != c.missing {
+		if got := strings.Contains(stderr, "] not found"); got != c.missing {
 			t.Errorf("%s: reports a missing target %v, want %v: %s", c.name, got, c.missing, stderr)
 		}
 		if len(c.files) > 1 {
 			continue
 		}
-		for _, reason := range []string{`"TEAM" is unresolved: association field is absent`, `"CLUBS" is unresolved: association array is empty`} {
+		for _, reason := range []string{`"TEAM" of Person[["q"]] is unresolved: association field is absent`, `"CLUBS" of Person[["q"]] is unresolved: association array is empty`} {
 			if !strings.Contains(stderr, reason) {
 				t.Errorf("%s: %s is not reported: %s", c.name, reason, stderr)
 			}

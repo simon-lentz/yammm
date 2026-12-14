@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -142,14 +143,14 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 	_, err = neo4j.CoerceParams(nil, neo4j.ParamTypes{longText: schema.ListConstraint{}})
 	c.err("neo4j.CoerceParams", err)
 
-	_, mr = diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithMetadata(map[string]string{longText + "\xff": "v"}))
-	})
-	c.result("snapshot.Marshal", mr)
-	_, mr = diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithMetadata(map[string]string{longText: "\xff"}))
-	})
-	c.result("snapshot.Marshal", mr)
+	_, err = snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithMetadata(map[string]string{longText + "\xff": "v"}))
+	c.err("snapshot.Marshal", err)
+	_, err = snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithMetadata(map[string]string{longText: "\xff"}))
+	c.err("snapshot.Marshal", err)
+	_, err = snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithCreatedAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone(longText+"\n\xff", 30))))
+	c.err("snapshot.Marshal", err)
+	_, err = snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithIndent(longText))
+	c.err("snapshot.Marshal", err)
 	unknown := bytes.Replace(data, []byte(`"U"`), long, 1)
 	_, r = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(ctx, unknown, s, snapshot.WithWarnings(warn))

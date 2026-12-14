@@ -16,7 +16,7 @@ func TestIssue_Accessors(t *testing.T) {
 		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "previous definition here"},
 	}
 	details := []Detail{
-		{Key: DetailKeyTypeName, Value: "Person"},
+		{Key: DetailKeyType, Value: "Person"},
 	}
 
 	issue := Issue{
@@ -292,7 +292,7 @@ func TestIssue_Related_NilForEmpty(t *testing.T) {
 
 func TestIssue_Details_DefensiveCopy(t *testing.T) {
 	original := []Detail{
-		{Key: DetailKeyTypeName, Value: "original"},
+		{Key: DetailKeyType, Value: "original"},
 	}
 
 	issue := Issue{
@@ -395,8 +395,8 @@ func TestIssue_LogValue_FullIssue(t *testing.T) {
 		WithPath("data.json", "$.Widget[0].name").
 		WithHint("rename it").
 		WithDetails(
-			Detail{Key: DetailKeyTypeName, Value: "Widget"},
-			Detail{Key: DetailKeyPropertyName, Value: "name"},
+			Detail{Key: DetailKeyType, Value: "Widget"},
+			Detail{Key: DetailKeyProperty, Value: "name"},
 		).
 		Build()
 	val := issue.LogValue()
@@ -438,11 +438,11 @@ func TestIssue_LogValue_FullIssue(t *testing.T) {
 	if !ok || det.Kind() != slog.KindGroup {
 		t.Fatalf("details group missing or wrong kind: %v", det.Kind())
 	}
-	typeVal, _ := issueLogAttr(t, det, DetailKeyTypeName)
+	typeVal, _ := issueLogAttr(t, det, DetailKeyType)
 	if typeVal.String() != "Widget" {
 		t.Errorf("details.type = %q, want Widget", typeVal.String())
 	}
-	propVal, _ := issueLogAttr(t, det, DetailKeyPropertyName)
+	propVal, _ := issueLogAttr(t, det, DetailKeyProperty)
 	if propVal.String() != "name" {
 		t.Errorf("details.property = %q, want name", propVal.String())
 	}

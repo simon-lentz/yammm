@@ -187,7 +187,7 @@ func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
 	}
 	for issue := range res.Issues() {
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyTypeName && d.Value != "base.Basin" {
+			if d.Key == diag.DetailKeyType && d.Value != "base.Basin" {
 				t.Errorf("the finding names type %q, want %q", d.Value, "base.Basin")
 			}
 		}

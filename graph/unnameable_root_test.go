@@ -216,7 +216,7 @@ func TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 					t.Fatalf("Add raised %s, want only E_DUPLICATE_PK", issue.Code())
 				}
 				for _, d := range issue.Details() {
-					if d.Key == diag.DetailKeyTypeName {
+					if d.Key == diag.DetailKeyType {
 						named = append(named, d.Value)
 					}
 				}
@@ -230,6 +230,31 @@ func TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	for inst := range g.Snapshot().InstancesOf(deepBeacon) {
 		if got := inst.TypeName(); got != "deep#Beacon" {
 			t.Errorf("the deep root's TypeName = %q, want %q", got, "deep#Beacon")
+		}
+	}
+}
+
+// An unresolved association names its source and its target as the graph renders
+// each, whatever schema declares them.
+func TestCheck_NamesAnUnnameableTargetAsTheGraphRendersIt(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"entry.yammm": []byte("schema \"entry\"\n\nimport \"base.yammm\" as base\n\ntype Peer {\n\tid String primary\n}\n"),
+		"base.yammm":  []byte("schema \"base\"\n\nimport \"deep.yammm\" as deep\n\ntype Link {\n\tid String primary\n}\n"),
+		"deep.yammm":  []byte("schema \"deep\"\n\ntype Peer {\n\tid String primary\n}\n\ntype Beacon {\n\tid String primary\n\t--> MATE (one) Peer\n}\n"),
+	}, "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := s.ImportByAlias("base")
+	deep, _ := base.Schema().ImportByAlias("deep")
+	g := graph.New(s)
+	mustAdd(t, g, instancetest.Valid(t, deep.Schema(), "Beacon", map[string]any{"id": "b", "mate": map[string]any{"_target_id": "gone"}}))
+	for issue := range diagtest.Failures(t, g.Check(t.Context())).Issues() {
+		for _, want := range []diag.Detail{{Key: diag.DetailKeyType, Value: "deep#Beacon"}, {Key: diag.DetailKeyTargetType, Value: "deep#Peer"}} {
+			if !slices.Contains(issue.Details(), want) {
+				t.Errorf("details = %v, want %v among them", issue.Details(), want)
+			}
 		}
 	}
 }
@@ -316,7 +341,7 @@ func refusedTypeNames(res diag.Result) []string {
 	var names []string
 	for issue := range res.Issues() {
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyTypeName {
+			if d.Key == diag.DetailKeyType {
 				names = append(names, d.Value)
 			}
 		}

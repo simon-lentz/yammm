@@ -8,6 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -142,24 +143,25 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	opCollector := diag.NewCollector(0)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED,
-			name+" cancelled: "+err.Error()).Build())
+		opCollector.Collect(diagbuild.Cancelled(err, name+" cancelled: "+err.Error()).Build())
 		return false, opCollector.Err()
 	}
 
 	// A validator refuses a part type at a root, so only a child read out of
 	// [instance.ValidInstance.Composed] arrives here.
 	if !typ.HasPrimaryKey() {
-		opCollector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_MISSING_PK,
+		issue := diag.NewIssue(diag.Error, diag.E_GRAPH_MISSING_PK,
 			fmt.Sprintf("type %s has no primary key; cannot add to graph", diag.QuoteValue(g.tagForm(typeID)))).
-			WithDetail(diag.DetailKeyTypeName, g.tagForm(typeID)).Build())
+			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
+		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
 		return false, opCollector.Err()
 	}
 
 	if typ.IsPart() {
-		opCollector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_INVALID_COMPOSITION,
+		issue := diag.NewIssue(diag.Error, diag.E_GRAPH_INVALID_COMPOSITION,
 			fmt.Sprintf("part type %s cannot be added directly; add it in its parent's composition", diag.QuoteValue(g.tagForm(typeID)))).
-			WithDetail(diag.DetailKeyTypeName, g.tagForm(typeID)).Build())
+			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
+		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
 		return false, opCollector.Err()
 	}
 
@@ -176,7 +178,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	if typeInstances != nil {
 		if existing, found := typeInstances[pkString]; found {
 			if merge && len(graphInst.composed) == 0 {
-				plan, refused := g.planMerge(typ, existing, staged)
+				plan, refused := g.planMerge(typ, existing, inst.Provenance(), staged)
 				if len(refused) > 0 {
 					for _, issue := range refused {
 						opCollector.Collect(issue)
@@ -192,16 +194,8 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 			// Duplicate.Instance is documented as carrying no composed
 			// children, so the record gets its own childless instance.
 			rejected := newInstance(typeName, typeID, graphInst.PrimaryKey(), graphInst.Properties(), inst.Provenance(), true)
-			diagBuilder := diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
-				fmt.Sprintf("duplicate primary key %s for type %q", diag.CutValue(pkString), typeName)).
-				WithDetail(diag.DetailKeyTypeName, typeName).
-				WithDetail(diag.DetailKeyPrimaryKey, pkString).
-				WithSpan(inst.Provenance().Span())
-			if span := existing.Provenance().Span(); !span.IsZero() {
-				diagBuilder.WithRelated(diag.RelatedInfo{Span: span, Message: "first declared here"})
-			}
 			g.duplicates = append(g.duplicates, newDuplicate(rejected, existing))
-			opCollector.Collect(diagBuilder.Build())
+			opCollector.Collect(diagbuild.DuplicateRoot(typeName, pkString, inst.Provenance(), existing.Provenance()))
 			return false, opCollector.Err()
 		}
 	} else {
@@ -247,7 +241,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 // E_UNRESOLVED_REQUIRED for each target of a required association that is not
 // in the graph, one for each required association whose field is absent or
 // whose array is empty, and each failure a grown root draws, such as
-// E_INVARIANT_FAIL, carrying the root's key; a cancelled ctx returns a Fatal
+// E_INVARIANT_FAIL; a cancelled ctx returns a Fatal
 // E_CONTEXT_CANCELLED. Each call validates each grown root again, and a root
 // seeded by [NewFromSnapshot] is judged only once a merge in this graph grows it.
 func (g *Graph) Check(ctx context.Context) error {
@@ -262,8 +256,7 @@ func (g *Graph) Check(ctx context.Context) error {
 	opCollector := diag.NewCollector(0)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED,
-			"graph.Check cancelled: "+err.Error()).Build())
+		opCollector.Collect(diagbuild.Cancelled(err, "graph.Check cancelled: "+err.Error()).Build())
 		return opCollector.Err()
 	}
 
@@ -279,6 +272,7 @@ func (g *Graph) Check(ctx context.Context) error {
 			if !pend.isRequired {
 				continue
 			}
+			targetType := g.tagForm(pend.targetType)
 			var reason string
 			switch pend.reasonDetail {
 			case ReasonAbsent:
@@ -286,25 +280,25 @@ func (g *Graph) Check(ctx context.Context) error {
 			case ReasonEmpty:
 				reason = "association array is empty"
 			default:
-				reason = "target instance not found"
+				reason = fmt.Sprintf("target %s[%s] not found", targetType, diag.CutValue(pend.targetKey))
 			}
 
+			typeName, key := pend.source.TypeName(), pend.source.PrimaryKey().String()
 			builder := diag.NewIssue(diag.Error, diag.E_UNRESOLVED_REQUIRED,
-				fmt.Sprintf("required association %q is unresolved: %s", pend.relation, reason)).
-				WithDetail(diag.DetailKeyTypeName, pend.source.TypeName()).
-				WithDetail(diag.DetailKeyPrimaryKey, pend.source.PrimaryKey().String()).
-				WithDetail(diag.DetailKeyRelationName, pend.relation).
+				fmt.Sprintf("required association %q of %s[%s] is unresolved: %s", pend.relation, typeName, diag.CutValue(key), reason)).
+				WithDetail(diag.DetailKeyType, typeName).
+				WithDetail(diag.DetailKeyPK, key).
+				WithDetail(diag.DetailKeyRelation, pend.relation).
 				WithDetail(diag.DetailKeyJSONField, pend.jsonField).
 				WithDetail(diag.DetailKeyReason, pend.reasonDetail.String())
 
 			// The absent and empty reasons carry no target to name.
 			if pend.reasonDetail == ReasonTargetMissing {
-				builder = builder.WithDetail(diag.DetailKeyTargetType, schema.TagForm(g.schema, pend.targetType)).
+				builder = builder.WithDetail(diag.DetailKeyTargetType, targetType).
 					WithDetail(diag.DetailKeyTargetPK, pend.targetKey)
 			}
 
-			opCollector.Collect(builder.WithSpan(pend.source.Provenance().Span()).Build())
-
+			opCollector.Collect(diagbuild.Place(builder, pend.source.Provenance()).Build())
 		}
 	}
 

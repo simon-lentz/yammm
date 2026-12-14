@@ -219,8 +219,8 @@ func TestRelationKind_String(t *testing.T) {
 	}{
 		{"association", schema.RelationAssociation, "association"},
 		{"composition", schema.RelationComposition, "composition"},
-		{"unknown", schema.RelationKind(99), "unknown"},
-		{"zero names no kind", schema.RelationKind(0), "unknown"},
+		{"out of range", schema.RelationKind(99), "RelationKind(99)"},
+		{"zero names no kind", schema.RelationKind(0), "RelationKind(0)"},
 	}
 
 	for _, tt := range tests {

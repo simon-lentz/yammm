@@ -353,15 +353,8 @@ func TestWithSyntheticRoot_RootNamesAnAuthority(t *testing.T) {
 	} {
 		t.Run("root="+root, func(t *testing.T) {
 			t.Parallel()
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-				return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
-					schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
-			})
-			if diagtest.Err(res) == nil {
-				t.Fatalf("expected root %q to be rejected", root)
-			}
-			if msg := firstError(res); !strings.Contains(msg, "invalid synthetic root") {
-				t.Errorf("expected the invalid-root error, got: %s", msg)
+			if _, msg := loadUnderRoot(t, root); !strings.HasPrefix(msg, refusedRoot(root)) {
+				t.Errorf("root %q: %q, want it refused by its form", root, msg)
 			}
 		})
 	}
@@ -412,15 +405,8 @@ func TestWithSyntheticRoot_InvalidRoot(t *testing.T) {
 	for _, root := range []string{"", "/", "/embedded", "C:/embedded"} {
 		t.Run("root="+root, func(t *testing.T) {
 			t.Parallel()
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-				return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
-					schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
-			})
-			if diagtest.Err(res) == nil {
-				t.Fatalf("expected root %q to be rejected", root)
-			}
-			if msg := firstError(res); !strings.Contains(msg, "invalid synthetic root") {
-				t.Errorf("expected the invalid-root error, got: %s", msg)
+			if _, msg := loadUnderRoot(t, root); !strings.HasPrefix(msg, refusedRoot(root)) {
+				t.Errorf("root %q: %q, want it refused by its form", root, msg)
 			}
 		})
 	}

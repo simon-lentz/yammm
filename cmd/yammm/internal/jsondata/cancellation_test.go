@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -119,4 +121,14 @@ func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 	if want := "json parse cancelled after 3 top-level keys"; msg != want {
 		t.Errorf("message %q, want %q", msg, want)
 	}
+}
+
+// A parse's cancellation reads as its context's error, at every check the
+// parse makes and past a deadline.
+func TestParse_ACancellationReadsAsTheContextsError(t *testing.T) {
+	t.Parallel()
+	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
+		_, res := Parse(ctx, sourcetest.ID("c.json"), []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`))
+		return diagtest.Err(res)
+	})
 }

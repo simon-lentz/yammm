@@ -68,14 +68,14 @@ func TestEvaluator_ArithmeticErrors(t *testing.T) {
 	}{
 		{"divide_by_zero_int", sx("/", lit(int64(10)), lit(int64(0))), "division by zero"},
 		{"mod_by_zero", sx("%", lit(int64(10)), lit(int64(0))), "modulo by zero"},
-		{"mod_with_float", sx("%", lit(5.5), lit(2.0)), "integer operands"},
+		{"mod_with_float", sx("%", lit(5.5), lit(2.0)), "% takes two integers, and its operands are a float and a float"},
 		// The unary-minus op token is "-x" (the compiler's spelling); a
 		// non-numeric operand must fail in negate itself, not fall through
 		// to "unknown function".
-		{"negate_non_numeric", sx("-x", lit("not a number")), "-x of non-numeric"},
-		{"sub_non_numeric", sx("-", lit("a"), lit("b")), "non-numeric"},
-		{"mul_non_numeric", sx("*", lit("a"), lit("b")), "non-numeric"},
-		{"add_bools", sx("+", lit(true), lit(false)), "non-numeric"},
+		{"negate_non_numeric", sx("-x", lit("not a number")), "unary - takes a number as its operand, and it is a string"},
+		{"sub_non_numeric", sx("-", lit("a"), lit("b")), "- takes two numbers, and its operands are a string and a string"},
+		{"mul_non_numeric", sx("*", lit("a"), lit("b")), "* takes two numbers, and its operands are a string and a string"},
+		{"add_bools", sx("+", lit(true), lit(false)), "+ takes two numbers, two strings or two lists, and its operands are a boolean and a boolean"},
 	}
 
 	for _, tt := range tests {

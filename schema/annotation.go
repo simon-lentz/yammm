@@ -35,7 +35,7 @@ func (k AnnotationArgKind) String() string {
 	case ArgKeyword:
 		return "keyword"
 	default:
-		return "unknown"
+		return fmt.Sprintf("AnnotationArgKind(%d)", uint8(k))
 	}
 }
 

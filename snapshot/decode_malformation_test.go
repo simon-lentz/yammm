@@ -62,7 +62,7 @@ func TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero(t *testing.T) {
 			t.Errorf("a duplicate naming no type reported: %s", iss.Message())
 		}
 		for _, d := range iss.Details() {
-			if d.Key == diag.DetailKeyTypeName {
+			if d.Key == diag.DetailKeyType {
 				t.Errorf("an unresolved row still carried a type detail: %q", d.Value)
 			}
 		}

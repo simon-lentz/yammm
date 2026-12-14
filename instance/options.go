@@ -1,5 +1,7 @@
 package instance
 
+import "fmt"
+
 // Option configures the Validator.
 type Option func(*validatorConfig)
 
@@ -13,17 +15,23 @@ func defaultConfig() *validatorConfig {
 	return &validatorConfig{maxIssuesPerInstance: 100}
 }
 
-// WithIssueLimit sets the maximum number of failures the error holds for one
-// instance, with 0 for unlimited and 100 by default. Reaching the limit stops no
-// validation: the error keeps the most severe failures seen, and its
-// [github.com/simon-lentz/yammm/diag.Result.DroppedCount] and
-// [github.com/simon-lentz/yammm/diag.Result.LimitReached] count the drops
-// exactly, over a batch as well, save a cancelled row's, as [Validator.Validate]
-// states.
+// WithIssueLimit sets how many failures the error holds for one instance: 100
+// by default, 0 for no limit. The most severe are kept and the rest counted,
+// and no validation stops early. A negative limit is refused by the call that
+// validates.
 func WithIssueLimit(limit int) Option {
 	return func(c *validatorConfig) {
-		c.maxIssuesPerInstance = max(limit, 0)
+		c.maxIssuesPerInstance = limit
 	}
+}
+
+// refuse returns an error naming call and the option whose value is outside its
+// domain, or nil.
+func (c *validatorConfig) refuse(call string) error {
+	if c.maxIssuesPerInstance < 0 {
+		return fmt.Errorf("instance.%s: WithIssueLimit(%d): want 0 or more", call, c.maxIssuesPerInstance)
+	}
+	return nil
 }
 
 // applyOptions applies the given options to a config.

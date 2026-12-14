@@ -10,11 +10,8 @@ type Detail struct {
 	Value string
 }
 
-// Standard detail keys for consistent diagnostic metadata.
-//
-// Use these constants to avoid stringly-typed drift and enable programmatic
-// inspection of diagnostic details. Custom detail keys are permitted for
-// domain-specific diagnostics; use lower_snake_case for custom keys.
+// Standard detail keys. Each constant is named for its value:
+// DetailKeyTargetType is "target_type". A custom key uses lower_snake_case.
 const (
 	// DetailKeyExpected is the expected value or type.
 	DetailKeyExpected = "expected"
@@ -22,22 +19,21 @@ const (
 	// DetailKeyGot is the actual value or type received.
 	DetailKeyGot = "got"
 
-	// DetailKeyTypeName is the type name involved in the diagnostic.
-	DetailKeyTypeName = "type"
+	// DetailKeyType is the type name involved in the diagnostic.
+	DetailKeyType = "type"
 
-	// DetailKeyPropertyName is the property name involved.
-	DetailKeyPropertyName = "property"
+	// DetailKeyProperty is the property name involved.
+	DetailKeyProperty = "property"
 
-	// DetailKeyRelationName is the relation name involved.
-	DetailKeyRelationName = "relation"
+	// DetailKeyRelation is the relation name involved.
+	DetailKeyRelation = "relation"
 
-	// DetailKeyInvariantName is the name of the invariant an instance failed
-	// or the evaluator could not run. [E_INVARIANT_FAIL] and [E_EVAL_ERROR]
-	// carry it.
-	DetailKeyInvariantName = "invariant"
+	// DetailKeyInvariant is the name of an invariant that failed or did not
+	// evaluate.
+	DetailKeyInvariant = "invariant"
 
-	// DetailKeyPrimaryKey is the primary key value.
-	DetailKeyPrimaryKey = "pk"
+	// DetailKeyPK is the primary key value.
+	DetailKeyPK = "pk"
 
 	// DetailKeyReason is the failure reason discriminant. Used with
 	// E_UNRESOLVED_REQUIRED ("absent", "empty", "target_missing") and
@@ -69,10 +65,9 @@ const (
 	DetailKeyTargetPK = "target_pk"
 
 	// DetailKeyImportPath is the import path (for import resolution errors).
-	DetailKeyImportPath = "path"
+	DetailKeyImportPath = "import_path"
 
-	// DetailKeyFilePath is a file's path on disk, as a directory scan reports
-	// it. [DetailKeyImportPath] names an import path and is not this key.
+	// DetailKeyFilePath is a file's path on disk.
 	DetailKeyFilePath = "file_path"
 
 	// DetailKeyAlias is the alias an import declares, absent for one that
@@ -115,11 +110,9 @@ const (
 	// E_SNAPSHOT_INTEGRITY_MISMATCH (empty where it holds none).
 	DetailKeyExpectedHash = "expected_hash"
 
-	// DetailKeyActualHash is the hash a check found: the schema hash the header
-	// states at E_SNAPSHOT_INCOMPATIBLE_SCHEMA, and the hash computed over the
-	// document at E_SNAPSHOT_INTEGRITY_MISMATCH. A header with no integrity_hash
-	// member has no computed hash, so its issue carries no actual_hash.
-	DetailKeyActualHash = "actual_hash"
+	// DetailKeyGotHash is the hash a check found: the one the header states, or
+	// the one computed over the document.
+	DetailKeyGotHash = "got_hash"
 
 	// DetailKeySchemaName is a schema's declared name: the snapshot header's for
 	// E_SNAPSHOT_INCOMPATIBLE_SCHEMA, the colliding one for E_DUPLICATE_SCHEMA, and
@@ -184,57 +177,3 @@ const (
 	// ModuleRootNone means the load had no module root at all.
 	ModuleRootNone = "none"
 )
-
-// expectedGot returns the "expected X, got Y" pair of details.
-func expectedGot(expected, got string) []Detail {
-	return []Detail{
-		{Key: DetailKeyExpected, Value: expected},
-		{Key: DetailKeyGot, Value: got},
-	}
-}
-
-// TypeProp creates detail entries for type+property diagnostics.
-//
-// Use for diagnostics involving a specific property on a type.
-func TypeProp(typeName, propName string) []Detail {
-	return []Detail{
-		{Key: DetailKeyTypeName, Value: typeName},
-		{Key: DetailKeyPropertyName, Value: propName},
-	}
-}
-
-// RelationField creates detail entries for edge field diagnostics.
-//
-// Use for diagnostics like E_UNKNOWN_EDGE_FIELD.
-func RelationField(relationName, fieldName string) []Detail {
-	return []Detail{
-		{Key: DetailKeyRelationName, Value: relationName},
-		{Key: DetailKeyField, Value: fieldName},
-	}
-}
-
-// TypeField creates detail entries for unknown field diagnostics.
-//
-// Use for diagnostics like E_UNKNOWN_FIELD.
-func TypeField(typeName, fieldName string) []Detail {
-	return []Detail{
-		{Key: DetailKeyTypeName, Value: typeName},
-		{Key: DetailKeyField, Value: fieldName},
-	}
-}
-
-// PathRelation creates detail entries for diagnostics involving relation path
-// segments.
-//
-// Provides both the schema relation name and the normalized JSON
-// field name (for direct lookup in instance data). The jsonFieldName is
-// the relation name in lower case.
-//
-// Use with a relation-path diagnostic, as the validator's E_EDGE_SHAPE_MISMATCH
-// does, so a user can locate the field in the JSON input.
-func PathRelation(relationName, jsonFieldName string) []Detail {
-	return []Detail{
-		{Key: DetailKeyRelationName, Value: relationName},
-		{Key: DetailKeyJSONField, Value: jsonFieldName},
-	}
-}

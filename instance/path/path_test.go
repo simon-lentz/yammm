@@ -1,10 +1,8 @@
 package path
 
 import (
-	"math"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestRoot(t *testing.T) {
@@ -156,135 +154,8 @@ func TestPath_Key(t *testing.T) {
 	}
 }
 
-func TestPath_PK(t *testing.T) {
-	tests := []struct {
-		name     string
-		fields   []PKField
-		expected string
-	}{
-		{
-			name:     "integer PK",
-			fields:   []PKField{{Name: "id", Value: 42}},
-			expected: "$.Person[id=42]",
-		},
-		{
-			name:     "string PK",
-			fields:   []PKField{{Name: "name", Value: "Alice"}},
-			expected: `$.Person[name="Alice"]`,
-		},
-		{
-			name:     "boolean PK true",
-			fields:   []PKField{{Name: "active", Value: true}},
-			expected: "$.Person[active=true]",
-		},
-		{
-			name:     "boolean PK false",
-			fields:   []PKField{{Name: "active", Value: false}},
-			expected: "$.Person[active=false]",
-		},
-		{
-			name: "composite PK",
-			fields: []PKField{
-				{Name: "region", Value: "us"},
-				{Name: "studentId", Value: 12345},
-			},
-			expected: `$.Person[region="us",studentId=12345]`,
-		},
-		{
-			name:     "int8 PK",
-			fields:   []PKField{{Name: "id", Value: int8(127)}},
-			expected: "$.Person[id=127]",
-		},
-		{
-			name:     "int64 PK",
-			fields:   []PKField{{Name: "id", Value: int64(9223372036854775807)}},
-			expected: "$.Person[id=9223372036854775807]",
-		},
-		{
-			name:     "uint PK",
-			fields:   []PKField{{Name: "id", Value: uint(100)}},
-			expected: "$.Person[id=100]",
-		},
-		{
-			name: "every other sized integer is written bare",
-			fields: []PKField{
-				{Name: "a", Value: int16(-5)},
-				{Name: "b", Value: int32(6)},
-				{Name: "c", Value: uint8(7)},
-				{Name: "d", Value: uint16(8)},
-				{Name: "e", Value: uint32(9)},
-				{Name: "f", Value: uint64(10)},
-			},
-			expected: "$.Person[a=-5,b=6,c=7,d=8,e=9,f=10]",
-		},
-		{
-			name:     "a uintptr is quoted",
-			fields:   []PKField{{Name: "id", Value: uintptr(100)}},
-			expected: `$.Person[id="100"]`,
-		},
-		{
-			name:     "a defined integer type is quoted",
-			fields:   []PKField{{Name: "id", Value: time.Duration(100)}},
-			expected: `$.Person[id="100ns"]`,
-		},
-		{
-			name:     "float64 PK",
-			fields:   []PKField{{Name: "score", Value: 3.14159}},
-			expected: "$.Person[score=3.14159]",
-		},
-		{
-			name:     "float64 PK integer value",
-			fields:   []PKField{{Name: "score", Value: float64(1.0)}},
-			expected: "$.Person[score=1.0]",
-		},
-		{
-			name:     "float64 PK zero",
-			fields:   []PKField{{Name: "score", Value: float64(0.0)}},
-			expected: "$.Person[score=0.0]",
-		},
-		{
-			name:     "float32 PK integer value",
-			fields:   []PKField{{Name: "score", Value: float32(2.0)}},
-			expected: "$.Person[score=2.0]",
-		},
-		{
-			name:     "string with quotes",
-			fields:   []PKField{{Name: "name", Value: `O'Brien`}},
-			expected: `$.Person[name="O'Brien"]`,
-		},
-		{
-			name:     "string with escapes",
-			fields:   []PKField{{Name: "path", Value: "a\\b"}},
-			expected: `$.Person[path="a\\b"]`,
-		},
-		{
-			name:     "empty fields",
-			fields:   []PKField{},
-			expected: "$.Person",
-		},
-		{
-			name:     "a value of another type is quoted and escaped",
-			fields:   []PKField{{Name: "tags", Value: []string{`a"b\c`}}},
-			expected: `$.Person[tags="[a\"b\\c]"]`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b := Root.Key("Person").PK(tt.fields...)
-			if got, want := b.String(), tt.expected; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-// Each names the refusal in a Path method's panic message.
-const (
-	refusesNegativeIndex = "Index: negative index"
-	refusesPKName        = "is not an identifier"
-	refusesPKFloat       = "which the grammar does not spell"
-)
+// refusesNegativeIndex names the refusal in Path.Index's panic message.
+const refusesNegativeIndex = "Index: negative index"
 
 // wantPanic runs call and asserts it panicked with a string message naming what.
 func wantPanic(t *testing.T, what string, call func()) {
@@ -307,61 +178,10 @@ func wantPanic(t *testing.T, what string, call func()) {
 	call()
 }
 
-// TestPath_RefusesWhatTheGrammarCannotSpell holds the methods to the grammar
-// their own output must satisfy: every input below would write a path the
-// grammar does not spell, so each method panics instead.
-func TestPath_RefusesWhatTheGrammarCannotSpell(t *testing.T) {
-	tests := []struct {
-		name    string
-		build   func() Path
-		refusal string
-	}{
-		{"negative index", func() Path { return Root.Index(-1) }, refusesNegativeIndex},
-		{"PK name with a space", func() Path {
-			return Root.PK(PKField{Name: "my field", Value: 1})
-		}, refusesPKName},
-		{"PK name starting with a digit", func() Path {
-			return Root.PK(PKField{Name: "1st", Value: 1})
-		}, refusesPKName},
-		{"empty PK name", func() Path {
-			return Root.PK(PKField{Name: "", Value: 1})
-		}, refusesPKName},
-		{"a later field of a composite PK with a name that is not an identifier", func() Path {
-			return Root.PK(PKField{Name: "region", Value: "us"}, PKField{Name: "my field", Value: 1})
-		}, refusesPKName},
-		{"NaN float64 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: math.NaN()})
-		}, refusesPKFloat},
-		{"+Inf float64 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: math.Inf(1)})
-		}, refusesPKFloat},
-		{"-Inf float64 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: math.Inf(-1)})
-		}, refusesPKFloat},
-		{"NaN float32 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: float32(math.NaN())})
-		}, refusesPKFloat},
-		{"+Inf float32 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: float32(math.Inf(1))})
-		}, refusesPKFloat},
-		{"-Inf float32 PK value", func() Path {
-			return Root.PK(PKField{Name: "score", Value: float32(math.Inf(-1))})
-		}, refusesPKFloat},
-		{"a later field of a composite PK holding NaN", func() Path {
-			return Root.PK(PKField{Name: "id", Value: 1}, PKField{Name: "score", Value: math.NaN()})
-		}, refusesPKFloat},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			wantPanic(t, tt.refusal, func() {
-				s := tt.build().String()
-				if _, err := parse(s); err != nil {
-					t.Errorf("no panic, and the path it wrote does not parse: %q: %v", s, err)
-				}
-			})
-		})
-	}
+// TestPath_IndexRefusesANegativeIndex holds Index to the grammar its own
+// output must satisfy, which spells no negative index.
+func TestPath_IndexRefusesANegativeIndex(t *testing.T) {
+	wantPanic(t, refusesNegativeIndex, func() { _ = Root.Index(-1) })
 }
 
 func TestPath_Chaining(t *testing.T) {
@@ -385,25 +205,11 @@ func TestPath_Chaining(t *testing.T) {
 			expected: "$[0].name",
 		},
 		{
-			name: "key then PK",
-			build: func() Path {
-				return Root.Key("Person").PK(PKField{Name: "id", Value: 1})
-			},
-			expected: "$.Person[id=1]",
-		},
-		{
 			name: "complex path",
 			build: func() Path {
 				return Root.Key("data").Key("users").Index(0).Key("profile").Key("address")
 			},
 			expected: "$.data.users[0].profile.address",
-		},
-		{
-			name: "nested with PK",
-			build: func() Path {
-				return Root.Key("Company").PK(PKField{Name: "id", Value: "acme"}).Key("employees").Index(0).Key("name")
-			},
-			expected: `$.Company[id="acme"].employees[0].name`,
 		},
 	}
 

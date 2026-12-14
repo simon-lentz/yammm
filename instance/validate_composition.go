@@ -3,11 +3,11 @@ package instance
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -18,35 +18,6 @@ import (
 // refuses a document nested past the same number, so no validated instance is
 // nested deeper than a snapshot can carry.
 const MaxComposedDepth = 32
-
-// pkPathFromInstance builds a PK-based path segment for a validated instance.
-// Returns basePath.PK(...) if the child type has a primary key, otherwise basePath.Index(i).
-// This is used for post-validation diagnostic paths where PK data is available.
-func pkPathFromInstance(basePath path.Path, child ValidInstance, childType schema.Type, index int) path.Path {
-	if !childType.HasPrimaryKey() {
-		return basePath.Index(index)
-	}
-
-	pk := child.PrimaryKey()
-	pks := slices.Collect(childType.PrimaryKeys())
-
-	if pk.Len() == 0 || len(pks) == 0 {
-		return basePath.Index(index)
-	}
-
-	fields := make([]path.PKField, 0, pk.Len())
-	for i, prop := range pks {
-		if i >= pk.Len() {
-			break
-		}
-		fields = append(fields, path.PKField{
-			Name:  prop.Name(),
-			Value: pk.At(i).Any(),
-		})
-	}
-
-	return basePath.PK(fields...)
-}
 
 // validateCompositions validates all composition relations for an instance
 // at the given composed depth. Returns each relation's composed children by
@@ -78,9 +49,9 @@ func (v *Validator) validateCompositions(
 					diag.E_UNRESOLVED_REQUIRED_COMPOSITION,
 					fmt.Sprintf("missing required composition %q", rel.Name()),
 				).WithDetail(diag.DetailKeyReason, "absent").
-					WithDetail(diag.DetailKeyRelationName, rel.Name()).
+					WithDetail(diag.DetailKeyRelation, rel.Name()).
 					WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-				withProvenance(issue, prov, base.String())
+				diagbuild.PlaceAt(issue, prov, base)
 				collector.Collect(issue.Build())
 			}
 			continue
@@ -125,9 +96,9 @@ func (v *Validator) validateComposition(
 				diag.E_UNRESOLVED_REQUIRED_COMPOSITION,
 				fmt.Sprintf("composition %q: required composition cannot be empty", rel.Name()),
 			).WithDetail(diag.DetailKeyReason, "empty").
-				WithDetail(diag.DetailKeyRelationName, rel.Name()).
+				WithDetail(diag.DetailKeyRelation, rel.Name()).
 				WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-			withProvenance(issue, prov, relPath.String())
+			diagbuild.PlaceAt(issue, prov, relPath)
 			collector.Collect(issue.Build())
 			return nil
 		}
@@ -143,10 +114,10 @@ func (v *Validator) validateComposition(
 			diag.Error,
 			diag.E_DUPLICATE_COMPOSED_PK,
 			fmt.Sprintf("composition %q: (one) cardinality violated, got %d children", rel.Name(), len(arr)),
-		).WithExpectedGot("1 child", fmt.Sprintf("%d children", len(arr))).
-			WithDetail(diag.DetailKeyRelationName, rel.Name()).
+		).WithDetails(expectedGot("1 child", fmt.Sprintf("%d children", len(arr)))...).
+			WithDetail(diag.DetailKeyRelation, rel.Name()).
 			WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-		withProvenance(issue, prov, relPath.String())
+		diagbuild.PlaceAt(issue, prov, relPath)
 		collector.Collect(issue.Build())
 		return nil
 	}
@@ -158,9 +129,9 @@ func (v *Validator) validateComposition(
 			diag.E_COMPOSITION_DEPTH_EXCEEDED,
 			fmt.Sprintf("composition %q: composed nesting depth %d exceeds limit %d", rel.Name(), childDepth, MaxComposedDepth),
 		).WithDetail(diag.DetailKeyDepth, strconv.Itoa(childDepth)).
-			WithDetail(diag.DetailKeyRelationName, rel.Name()).
+			WithDetail(diag.DetailKeyRelation, rel.Name()).
 			WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-		withProvenance(issue, prov, relPath.String())
+		diagbuild.PlaceAt(issue, prov, relPath)
 		collector.Collect(issue.Build())
 		return nil
 	}
@@ -194,10 +165,10 @@ func (v *Validator) validateComposition(
 	// The relation detail is the innermost one — the relation that reached
 	// the faulty child; an outer level must not stack a second entry under
 	// the same keys.
-	relationDetails := diag.PathRelation(rel.Name(), rel.FieldName())
+	relationDetails := pathRelation(rel.Name(), rel.FieldName())
 	validChildren, childType := v.validateComposedBatch(ctx, rel, childRaws, childBases, childDepth, func(res diag.Result) {
 		collector.MergeFunc(res, func(issue diag.Issue) diag.Issue {
-			if hasDetailKey(issue, diag.DetailKeyRelationName) || hasDetailKey(issue, diag.DetailKeyJSONField) {
+			if hasDetailKey(issue, diag.DetailKeyRelation) || hasDetailKey(issue, diag.DetailKeyJSONField) {
 				return issue
 			}
 			return diag.FromIssue(issue).WithDetails(relationDetails...).Build()
@@ -220,10 +191,10 @@ func (v *Validator) validateComposition(
 						diag.Error,
 						diag.E_DUPLICATE_COMPOSED_PK,
 						fmt.Sprintf("duplicate primary key in composed children at indices %d and %d", firstIdx, inputIndex[i]),
-					).WithDetail(diag.DetailKeyRelationName, rel.Name()).
+					).WithDetail(diag.DetailKeyRelation, rel.Name()).
 						WithDetail(diag.DetailKeyJSONField, rel.FieldName()).
-						WithDetail(diag.DetailKeyPrimaryKey, pkStr)
-					withProvenance(issue, prov, pkPathFromInstance(relPath, child, childType, inputIndex[i]).String())
+						WithDetail(diag.DetailKeyPK, pkStr)
+					diagbuild.PlaceAt(issue, prov, relPath.Index(inputIndex[i]))
 					collector.Collect(issue.Build())
 				} else {
 					seenPKs[pkStr] = inputIndex[i]

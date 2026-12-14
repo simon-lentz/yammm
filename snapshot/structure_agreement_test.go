@@ -290,6 +290,34 @@ func hasRule(res diag.Result, code, phrase string) bool {
 	return false
 }
 
+// A property the document holds and the schema does not declare is named in the
+// refusal's details, beside the type, and the association when an edge holds it.
+func TestStructuralFacts_AnUndeclaredPropertyIsNamedInTheDetails(t *testing.T) {
+	t.Parallel()
+	base := loadRevisionSchema(t, revisionBase)
+	r := revision{nickname: 1, since: 1}
+	target := loadRevisionSchema(t, r.source())
+	res := loadClaimingSchema(t, target, revisionGraph(t, base))
+	person := diag.Detail{Key: diag.DetailKeyType, Value: target.Name() + "#Person"}
+	for phrase, want := range map[string][]diag.Detail{
+		`holds property "nickname"`:   {person, {Key: diag.DetailKeyProperty, Value: "nickname"}},
+		`holds edge property "since"`: {person, {Key: diag.DetailKeyRelation, Value: "WORKS_AT"}, {Key: diag.DetailKeyProperty, Value: "since"}},
+	} {
+		seen := false
+		for issue := range res.Issues() {
+			if strings.Contains(issue.Message(), phrase) {
+				seen = true
+				if !slices.Equal(issue.Details(), want) {
+					t.Errorf("%s: details = %v, want %v", phrase, issue.Details(), want)
+				}
+			}
+		}
+		if !seen {
+			t.Errorf("no issue says %s: %s", phrase, res)
+		}
+	}
+}
+
 func TestStructuralFacts_TheReaderJudgesEveryRevision(t *testing.T) {
 	t.Parallel()
 	base := loadRevisionSchema(t, revisionBase)

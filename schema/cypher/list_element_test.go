@@ -169,7 +169,7 @@ func TestConstraints_UnsupportedListElementNamesAnImportedTypeByItsAlias(t *test
 	if got, want := issues[0].Message(), `unsupported list element type for property "matrix" on type "g.A": list element kind List`; got != want {
 		t.Errorf("message = %q; want %q", got, want)
 	}
-	i := slices.IndexFunc(issues[0].Details(), func(d diag.Detail) bool { return d.Key == diag.DetailKeyTypeName })
+	i := slices.IndexFunc(issues[0].Details(), func(d diag.Detail) bool { return d.Key == diag.DetailKeyType })
 	if i < 0 || issues[0].Details()[i].Value != "g.A" {
 		t.Errorf("type_name detail in %v, want g.A", issues[0].Details())
 	}

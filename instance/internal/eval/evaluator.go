@@ -468,9 +468,9 @@ func (e *Evaluator) add(args []any) (any, error) {
 
 	left, right := args[0], args[1]
 	if left == nil || right == nil {
-		// nil is an error under + as under -, * and /; asSlice's nil-is-empty
-		// rule is the collection builtins', not an operator's.
-		return nil, errors.New("+ of nil operand")
+		// asSlice's nil-is-empty rule is the collection builtins', not an
+		// operator's.
+		return nil, operandsError("+", "two numbers, two strings or two lists", left, right)
 	}
 
 	// Try numeric addition
@@ -499,7 +499,7 @@ func (e *Evaluator) add(args []any) (any, error) {
 		}
 	}
 
-	return nil, errors.New("+ of non-numeric values")
+	return nil, operandsError("+", "two numbers, two strings or two lists", left, right)
 }
 
 func (e *Evaluator) sub(args []any) (any, error) {
@@ -512,7 +512,7 @@ func (e *Evaluator) sub(args []any) (any, error) {
 		return nil, err
 	}
 	if result == nil {
-		return nil, errors.New("- of non-numeric values")
+		return nil, operandsError("-", "two numbers", args[0], args[1])
 	}
 	return result, nil
 }
@@ -527,7 +527,7 @@ func (e *Evaluator) mul(args []any) (any, error) {
 		return nil, err
 	}
 	if result == nil {
-		return nil, errors.New("* of non-numeric values")
+		return nil, operandsError("*", "two numbers", args[0], args[1])
 	}
 	return result, nil
 }
@@ -545,7 +545,7 @@ func (e *Evaluator) div(args []any) (any, error) {
 		return nil, err
 	}
 	if result == nil {
-		return nil, errors.New("/ of non-numeric values")
+		return nil, operandsError("/", "two numbers", args[0], args[1])
 	}
 	return result, nil
 }
@@ -559,7 +559,7 @@ func (e *Evaluator) mod(args []any) (any, error) {
 	left, lok := value.GetInt64(args[0])
 	right, rok := value.GetInt64(args[1])
 	if !lok || !rok {
-		return nil, errors.New("% requires integer operands")
+		return nil, operandsError("%", "two integers", args[0], args[1])
 	}
 
 	r, err := expr.ModInt64(left, right)
@@ -584,7 +584,7 @@ func (e *Evaluator) negate(args []any) (any, error) {
 	if f, ok := value.GetFloat64(args[0]); ok {
 		return -f, nil
 	}
-	return nil, errors.New("-x of non-numeric value")
+	return nil, operandError("unary -", "a number", "its operand", args[0])
 }
 
 // numericOp applies the integer operation when both operands are integers

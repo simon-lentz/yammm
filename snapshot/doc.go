@@ -43,7 +43,7 @@
 // hold the last from validator output alone: [graph.Graph.Check] reports it and
 // changes no record. [WithRevalidation] is the option that reports them —
 // the real validator, run at load time over each root the structural checks
-// left whole, as the option's doc defines it.
+// left whole.
 // Duplicates and unresolved records ride the document as data
 // ([graph.Snapshot.Duplicates], [graph.Snapshot.Unresolved]); a rejected
 // duplicate's payload is outside the attestation, and whether an unresolved
@@ -211,8 +211,9 @@
 //
 // [Marshal], [Unmarshal], [Verify] and [UpdateMetadata] take the one [Option]
 // type, and each refuses an option it does not take with an error, with no
-// diagnostic code, that names the option and the call. [Stat], [ReadHeader],
-// [ScanDir] and [WriteFile] take none.
+// diagnostic code, that names the option and the call. An option value outside
+// its domain is refused the same way. [Stat], [ReadHeader], [ScanDir] and
+// [WriteFile] take none.
 //
 // [Marshal] takes:
 //
@@ -278,7 +279,7 @@
 // # Error Handling
 //
 // The read, write and update functions return an error: nil on success, an
-// error naming a refused option, or a *[diag.ResultError] whose Result holds
+// error naming a refused option or option value, or a *[diag.ResultError] whose Result holds
 // the failures. Read it with errors.AsType, and test a code with errors.Is.
 // [WriteFile] returns its own error. [ScanDir] yields a per-entry error in
 // [ScanEntry.Err], and an *[fs.PathError] or the context's error when the
@@ -289,12 +290,11 @@
 //     (E_INTERNAL)
 //   - Error: the input is refused. Among the causes are a schema hash
 //     mismatch, an integrity check failure, a structural break, and a
-//     version, feature or type this library does not read; at [Marshal], an
-//     indent that is not JSON whitespace, a provenance source name or path
-//     that is not valid UTF-8, or a creation time with no RFC 3339 form; at
-//     every reader, a created_at that is not an RFC 3339 time or that states
-//     a leap second or the zero instant; and at [Marshal]
-//     and the metadata update, a metadata key or value that is not valid UTF-8
+//     version, feature or type this library does not read; at [Marshal], a
+//     provenance source name or path that is not valid UTF-8; at every
+//     reader, a created_at that is not an RFC 3339 time or that states a leap
+//     second or the zero instant; and at [UpdateMetadata], a metadata key or
+//     value that is not valid UTF-8
 //   - Any severity: a [WithRevalidation] finding takes the severity the
 //     caller passed; below Error it reaches [WithWarnings]
 //
@@ -341,7 +341,7 @@
 //
 // # Dependencies
 //
-//	snapshot  ──imports──▶  graph, instance, schema, diag, location, instance/path, immutable, internal/value, internal/hostpath, internal/snapparts, internal/snapread, internal/jsonstring
+//	snapshot  ──imports──▶  graph, instance, schema, diag, location, instance/path, immutable, internal/diagbuild, internal/value, internal/hostpath, internal/snapparts, internal/snapread, internal/jsonstring
 //
 // The instance edge exists for [WithRevalidation], whose re-validation runs
 // the real validator, so the option's fidelity is the validator's own, for

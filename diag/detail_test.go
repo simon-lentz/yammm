@@ -1,104 +1,50 @@
 package diag
 
-import "testing"
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
+	"strings"
+	"testing"
+)
 
-func TestDetailKeyConstants(t *testing.T) {
-	// Verify all standard detail keys are non-empty and follow naming conventions
-	keys := []struct {
-		name  string
-		value string
-	}{
-		{"DetailKeyExpected", DetailKeyExpected},
-		{"DetailKeyGot", DetailKeyGot},
-		{"DetailKeyTypeName", DetailKeyTypeName},
-		{"DetailKeyPropertyName", DetailKeyPropertyName},
-		{"DetailKeyRelationName", DetailKeyRelationName},
-		{"DetailKeyInvariantName", DetailKeyInvariantName},
-		{"DetailKeyPrimaryKey", DetailKeyPrimaryKey},
-		{"DetailKeyReason", DetailKeyReason},
-		{"DetailKeyField", DetailKeyField},
-		{"DetailKeyJSONField", DetailKeyJSONField},
-		{"DetailKeyDetail", DetailKeyDetail},
-		{"DetailKeyFormat", DetailKeyFormat},
-		{"DetailKeyTargetType", DetailKeyTargetType},
-		{"DetailKeyTargetPK", DetailKeyTargetPK},
-		{"DetailKeyImportPath", DetailKeyImportPath},
-		{"DetailKeyAlias", DetailKeyAlias},
+// A DetailKey constant's name is its wire value in Go's spelling, so no two
+// keys share a value and a renamed key moves its constant.
+func TestDetailKeyConstants_AreNamedForTheirWireValues(t *testing.T) {
+	t.Parallel()
+	file, err := parser.ParseFile(token.NewFileSet(), "detail.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, k := range keys {
-		t.Run(k.name, func(t *testing.T) {
-			if k.value == "" {
-				t.Errorf("%s is empty", k.name)
-			}
-			// Verify lower_snake_case (no uppercase letters)
-			for _, r := range k.value {
-				if r >= 'A' && r <= 'Z' {
-					t.Errorf("%s contains uppercase: %q", k.name, k.value)
-					break
-				}
-			}
-		})
-	}
-}
-
-func TestDetailKeyConstants_Uniqueness(t *testing.T) {
-	keys := []string{
-		DetailKeyExpected,
-		DetailKeyGot,
-		DetailKeyTypeName,
-		DetailKeyPropertyName,
-		DetailKeyRelationName,
-		DetailKeyInvariantName,
-		DetailKeyPrimaryKey,
-		DetailKeyReason,
-		DetailKeyField,
-		DetailKeyJSONField,
-		DetailKeyDetail,
-		DetailKeyFormat,
-		DetailKeyTargetType,
-		DetailKeyTargetPK,
-		DetailKeyImportPath,
-		DetailKeyAlias,
-	}
-
-	seen := make(map[string]bool)
-	for _, k := range keys {
-		if seen[k] {
-			t.Errorf("duplicate key: %q", k)
+	initialisms := map[string]string{"pk": "PK", "json": "JSON"}
+	judged := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok || !strings.HasPrefix(spec.Names[0].Name, "DetailKey") {
+			return true
 		}
-		seen[k] = true
-	}
-}
-
-// TestDetailPairBuilders covers every two-detail convenience constructor:
-// each returns exactly two details with its documented key pair in order.
-func TestDetailPairBuilders(t *testing.T) {
-	tests := []struct {
-		name            string
-		got             []Detail
-		wantKey0, want0 string
-		wantKey1, want1 string
-	}{
-		{"expectedGot", expectedGot("string", "int"), DetailKeyExpected, "string", DetailKeyGot, "int"},
-		{"TypeProp", TypeProp("Person", "name"), DetailKeyTypeName, "Person", DetailKeyPropertyName, "name"},
-		{"RelationField", RelationField("owns", "unknownField"), DetailKeyRelationName, "owns", DetailKeyField, "unknownField"},
-		{"TypeField", TypeField("Car", "invalidField"), DetailKeyTypeName, "Car", DetailKeyField, "invalidField"},
-		{"PathRelation", PathRelation("OwnedCars", "owned_cars"), DetailKeyRelationName, "OwnedCars", DetailKeyJSONField, "owned_cars"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if len(tt.got) != 2 {
-				t.Fatalf("%s returned %d details; want 2", tt.name, len(tt.got))
+		judged++
+		value, err := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		words := strings.Split(value, "_")
+		for i, word := range words {
+			if initialism, ok := initialisms[word]; ok {
+				words[i] = initialism
+			} else if word != "" {
+				words[i] = strings.ToUpper(word[:1]) + word[1:]
 			}
-			if tt.got[0].Key != tt.wantKey0 || tt.got[0].Value != tt.want0 {
-				t.Errorf("first detail = {%q, %q}; want {%q, %q}", tt.got[0].Key, tt.got[0].Value, tt.wantKey0, tt.want0)
-			}
-			if tt.got[1].Key != tt.wantKey1 || tt.got[1].Value != tt.want1 {
-				t.Errorf("second detail = {%q, %q}; want {%q, %q}", tt.got[1].Key, tt.got[1].Value, tt.wantKey1, tt.want1)
-			}
-		})
+		}
+		want := "DetailKey" + strings.Join(words, "")
+		if got := spec.Names[0].Name; got != want {
+			t.Errorf("%s = %q, whose constant is %s", got, value, want)
+		}
+		return true
+	})
+	if judged == 0 {
+		t.Fatal("detail.go declares no DetailKey constant")
 	}
 }
 

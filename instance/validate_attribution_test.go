@@ -124,7 +124,7 @@ func TestComposition_ShapeMismatchCarriesTheRelationPairOnce(t *testing.T) {
 		}})
 	})
 	is := mustIssue(t, res, diag.E_EDGE_SHAPE_MISMATCH)
-	if rel, _ := detail(is, diag.DetailKeyRelationName); rel != "ITEM" {
+	if rel, _ := detail(is, diag.DetailKeyRelation); rel != "ITEM" {
 		t.Errorf("relation = %q, want the innermost ITEM", rel)
 	}
 	var fields []string

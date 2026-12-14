@@ -10,6 +10,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 // detailFor returns the named detail on the first issue carrying code.
@@ -81,6 +82,23 @@ func TestScanDir_AnExpiredDeadlineIsOneFatalCancellation(t *testing.T) {
 	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) || res.HasCode(diag.E_SNAPSHOT_IO) {
 		t.Errorf("result = %s, want a fatal E_CONTEXT_CANCELLED alone", res)
 	}
+}
+
+// A scan's cancellation reads as its context's error, at every check the scan
+// makes and past a deadline.
+func TestScanDir_ACancellationReadsAsTheContextsError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	createYSFixture(t, dir)
+	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
+		entries, res := scanDir(ctx, dir)
+		for _, entry := range entries {
+			if entry.Err != nil {
+				return entry.Err
+			}
+		}
+		return diagtest.Err(res)
+	})
 }
 
 // A file the scan cannot parse fails on its own entry, and the scan's result

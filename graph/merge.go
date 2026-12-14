@@ -9,6 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -166,11 +167,10 @@ func (h *heldRecords) targets() int {
 	return len(h.edges) + len(h.pending)
 }
 
-// planMerge returns the incoming records a merge into held installs: each one
-// that names a target held does not already hold. It refuses with one
-// issue for each (one) association the merge would give a second target, in
-// relation-name order. Called under g.mu.
-func (g *Graph) planMerge(typ schema.Type, held Instance, staged []stagedEdge) ([]stagedEdge, []diag.Issue) {
+// planMerge returns the records of a merge that held does not already have, or
+// an issue for each (one) association the merge would overfill. Called under
+// g.mu.
+func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Provenance, staged []stagedEdge) ([]stagedEdge, []diag.Issue) {
 	g.sourceIndex()
 	var plan []stagedEdge
 	added := make(map[recordSlot]int)
@@ -200,12 +200,16 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, staged []stagedEdge) (
 			continue
 		}
 		if h := g.bySource[slot]; n+h.targets() > 1 {
-			refused = append(refused, diag.NewIssue(diag.Error, diag.E_GRAPH_CARDINALITY,
+			issue := diag.NewIssue(diag.Error, diag.E_GRAPH_CARDINALITY,
 				fmt.Sprintf("association %q on type %q is (one), and %s[%s] already holds a target the duplicate does not name",
 					slot.relation, held.TypeName(), held.TypeName(), diag.CutValue(held.PrimaryKey().String()))).
-				WithDetail(diag.DetailKeyTypeName, held.TypeName()).
-				WithDetail(diag.DetailKeyPrimaryKey, held.PrimaryKey().String()).
-				WithDetail(diag.DetailKeyRelationName, slot.relation).Build())
+				WithDetail(diag.DetailKeyType, held.TypeName()).
+				WithDetail(diag.DetailKeyPK, held.PrimaryKey().String()).
+				WithDetail(diag.DetailKeyRelation, slot.relation)
+			if rel, ok := diagbuild.Related(held.provenance, "first declared here"); ok {
+				issue.WithRelated(rel)
+			}
+			refused = append(refused, diagbuild.Place(issue, incoming).Build())
 		}
 	}
 	if len(refused) > 0 {
