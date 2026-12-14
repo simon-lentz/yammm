@@ -26,7 +26,7 @@ const (
 	optImportsAllowed
 	optCaptureSources
 	optCaptureHostPaths
-	optOpenRootAtStart
+	optRootOrigin
 	optWarnings
 )
 
@@ -37,7 +37,7 @@ var optionNames = [...]string{
 	optImportsAllowed:   "WithImportsAllowed",
 	optCaptureSources:   "CaptureSources",
 	optCaptureHostPaths: "CaptureHostPaths",
-	optOpenRootAtStart:  "OpenRootAtStart",
+	optRootOrigin:       "ModuleRoot",
 	optWarnings:         "WithWarnings",
 }
 
@@ -51,8 +51,11 @@ type loadConfig struct {
 	sourcesOnly     bool
 	sourcesOut      *Sources
 	hostPathsOut    *map[location.SourceID]string
-	openRootAtStart bool
-	warnings        func(diag.Issue)
+	// moduleRootOrigin is the origin the module's own programs found
+	// moduleRoot by (loadopt.ModuleRoot). WithModuleRoot clears it, so the
+	// option passed last names both the root and its origin.
+	moduleRootOrigin string
+	warnings         func(diag.Issue)
 	// syntheticRootSet separates "WithSyntheticRoot not passed" from
 	// "WithSyntheticRoot passed an empty root", which is an error rather than
 	// a no-op.
@@ -100,8 +103,8 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 //
 // It is the first rung of the ladder [Load] resolves a root by: this option,
 // then the directory of the nearest ancestor holding a yammm.mod
-// marker file, then the entry schema's own directory. The editor inserts its
-// workspace folder between the second and the third.
+// marker file, then the entry schema's own directory. The language server
+// resolves its root by the same ladder.
 //
 // Under a non-empty root no marker is read at all — not even a malformed one, which
 // would otherwise fail the load. That is what "explicit wins" means: a caller
@@ -126,6 +129,7 @@ func WithModuleRoot(root string) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optModuleRoot)
 		c.moduleRoot = root
+		c.moduleRootOrigin = ""
 	}
 }
 
@@ -147,51 +151,11 @@ func WithSourcesOnly(only bool) Option {
 	}
 }
 
-// WithSyntheticRoot makes in-memory source identities synthetic rather than
-// filesystem-derived: each source key is joined to root, so a type's SchemaPath
-// reads "embedded://app/a/b/x.yammm" instead of a path that moves with the
-// working directory, the checkout, or the container mount point. It is the way
-// to load embedded sources that import one another and whose identities must
-// stay fixed: a SourceID
-// from the filesystem, and every TypeID built on it, changes as the process
-// moves. The root has the form scheme://authority, optionally followed by a
-// path, such as "embedded://app", and is judged whole. Its scheme is an RFC
-// 3986 scheme of two characters or more, and not "string" in any case, which [LoadString]
-// mints. The text after the scheme is judged in NFC, where it holds letters,
-// digits, the marks - . _ ~ ! $ & ' ( ) * + , ; = and characters past ASCII
-// that print, as strconv.IsPrint reports; "/" separates the authority from
-// the path and the path's segments, and ":" and "@" are taken in the path
-// alone. So a query, a fragment, a percent escape, a space, a character that does not print
-// and a backslash are each refused, and so are text that is not valid UTF-8,
-// an authority that is "." or ".." and a path climbing above the authority. It
-// is normalized once: the scheme in lower case, the text in NFC, and the path
-// cleaned as path.Clean cleans it; the authority keeps its case and is not
-// cleaned.
-//
-// The root also stands in for the module root, so module-style imports resolve
-// under it. A root names every identity the load mints, so the given sources
-// are every source the load reads: the load resolves imports as under
-// [WithSourcesOnly] with true, whether or not that option is passed, and a miss
-// fails with E_IMPORT_RESOLVE and reads no disk. The load is rejected outright,
-// rather than silently degraded, in three cases: a root not of that form; the
-// option beside [WithModuleRoot], which names the same concept twice; and the
-// option passed to [Load] or [LoadString], where it can only ever be a no-op.
-// The last two are refusals of an option the load does not take. A key the key
-// rule below refuses is rejected outright too.
-//
-// A key is read by one rule:
-// it is valid UTF-8, holds no backslash and no character that does not print, does not end in
-// a separator or a "." or ".." element, and once cleaned
-// and in NFC it is relative and names a file, not the root or a directory above it. A source key that escapes the root is
-// permitted and yields a ".."-bearing identity, which stays stable and
-// distinct. A relative import ("./x", "../x") resolves against the importing
-// source's key, as text, and the root bounds it: an import whose key is
-// absolute once cleaned and in NFC or climbs above the root is E_PATH_ESCAPE,
-// whatever the sources hold. [Schema.ModuleRoot] reports the
-// synthetic root, because the root is the one this load resolved imports
-// against; a schema loaded this way is a supported input to
-// [github.com/simon-lentz/yammm/schema/gogen.Marshal], whose embedded keys
-// are then relative to that root.
+// WithSyntheticRoot names in-memory sources under root, such as
+// "embedded://app", so their identities do not move with the working directory.
+// The load then reads no import from disk. root has the form scheme://authority
+// with an optional path; a root of another form, an absolute source key, and
+// [WithModuleRoot] beside this option are refused.
 func WithSyntheticRoot(root string) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optSyntheticRoot)
@@ -206,7 +170,7 @@ func init() {
 	loadopt.CaptureHostPathsHook = func(dst any) any {
 		return captureHostPaths(dst.(*map[location.SourceID]string)) //nolint:errcheck // loadopt.CaptureHostPaths names the map
 	}
-	loadopt.OpenRootAtStartHook = func() any { return openRootAtStart() }
+	loadopt.ModuleRootHook = func(root, origin string) any { return moduleRootFrom(root, origin) }
 }
 
 // withImportsAllowed selects whether import declarations are processed. With
@@ -248,14 +212,17 @@ func captureHostPaths(dst *map[location.SourceID]string) Option {
 	}
 }
 
-// openRootAtStart makes [LoadSourcesWithEntry] open its [WithModuleRoot] root
-// before it reads a source, as [Load] opens an explicit root, so a root that can
-// serve no import fails a load that imports nothing with Load's Fatal. The
-// module's programs reach it as loadopt.OpenRootAtStart.
-func openRootAtStart() Option {
+// moduleRootFrom is [WithModuleRoot] for a root its caller found by
+// moduleroot.Resolve, with the origin that ladder gave, so the load's import
+// diagnostics state where the root came from, and an explicit root is opened
+// before a source is read, as [Load] opens one. Load runs the ladder itself and
+// refuses it.
+// The module's programs reach it as loadopt.ModuleRoot.
+func moduleRootFrom(root, origin string) Option {
 	return func(c *loadConfig) {
-		c.given = append(c.given, optOpenRootAtStart)
-		c.openRootAtStart = true
+		WithModuleRoot(root)(c)
+		c.given = append(c.given, optRootOrigin)
+		c.moduleRootOrigin = origin
 	}
 }
 

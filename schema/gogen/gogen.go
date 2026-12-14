@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,6 +57,7 @@ func CheckPackageName(name string) error {
 // [ErrInvalidInitialism]. Registered acronyms MERGE with gogen's default golint
 // set and are matched case-insensitively.
 func WithInitialisms(names ...string) Option {
+	names = slices.Clone(names)
 	return func(c *config) { c.initialisms = append(c.initialisms, names...) }
 }
 

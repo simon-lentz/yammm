@@ -38,8 +38,8 @@
 //	// LSP, and for a generated package's embedded sources)
 //	s, err := schema.LoadSourcesWithEntry(ctx, sources, entryPath, schema.WithModuleRoot(moduleRoot))
 //
-// A load that fails returns a zero Schema and, save for an option it does not
-// take (see Load Options), a *[diag.ResultError] holding its failures, read with errors.AsType and tested by code with errors.Is. A Fatal
+// A load that fails returns a zero Schema and, save for an option it refuses
+// (see Load Options), a *[diag.ResultError] holding its failures, read with errors.AsType and tested by code with errors.Is. A Fatal
 // failure, which [diag.Result.HasFatal] reports on the error's Result, is a
 // load that could not start or finish for one of these reasons: an I/O failure, a cancellation, an
 // internal fault (E_INTERNAL), or input a load cannot begin from, such as no sources, a source key the loader
@@ -65,7 +65,7 @@
 // code, that names the option and the load: [LoadString] does not take
 // [WithModuleRoot], [Load] and [LoadString] take
 // neither [WithSourcesOnly] nor [WithSyntheticRoot], and [LoadSourcesWithEntry]
-// refuses [WithSyntheticRoot] beside [WithModuleRoot].
+// refuses [WithSyntheticRoot] beside [WithModuleRoot] or with a malformed root.
 //
 // # Constraint System
 //
@@ -188,7 +188,7 @@
 //
 // # Dependencies
 //
-//	schema  ──imports──▶  diag, internal/annotation, internal/expr, internal/hostpath, internal/loadopt,
+//	schema  ──imports──▶  diag, internal/annotation, internal/diagbuild, internal/expr, internal/hostpath, internal/loadopt,
 //	                      location, internal/moduleroot, internal/parse, internal/source,
 //	                      internal/typekind, golang.org/x/text/cases,
 //	                      golang.org/x/text/unicode/norm

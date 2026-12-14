@@ -13,10 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// encoding/json writes each byte of a string that is not UTF-8 as U+FFFD, so a
-// metadata key or value holding one would read back as other text, and two such
-// keys as one repeated member. Marshal and UpdateMetadata refuse the metadata
-// instead of writing a document that reads back as another.
+// encoding/json writes an invalid byte as U+FFFD, so metadata holding one would
+// read back as other text, and two such keys as one.
 func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -33,25 +31,15 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			data, mres := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.Marshal(ctx, g.Snapshot(), snapshot.WithMetadata(c.meta))
-			})
-			out, ures := diagtest.Issues(t, func() ([]byte, error) {
+			data, err := snapshot.Marshal(ctx, g.Snapshot(), snapshot.WithMetadata(c.meta))
+			if want := "snapshot.Marshal: WithMetadata: " + c.want; data != nil || err == nil || err.Error() != want {
+				t.Errorf("Marshal returned %d bytes and %v, want none and %q", len(data), err, want)
+			}
+			out, res := diagtest.Issues(t, func() ([]byte, error) {
 				return snapshot.UpdateMetadata(ctx, []byte(doc), c.meta)
 			})
-			for surface, r := range map[string]struct {
-				bytes []byte
-				res   diag.Result
-			}{"Marshal": {data, mres}, "UpdateMetadata": {out, ures}} {
-				issues := r.res.Len()
-				if r.bytes != nil || issues != 1 || diagtest.Err(r.res) == nil || !strings.Contains(r.res.String(), c.want) {
-					t.Errorf("%s returned %d bytes and %s, want none and one Error naming %s", surface, len(r.bytes), r.res, c.want)
-				}
-				for issue := range r.res.Issues() {
-					if issue.Code() != diag.E_SNAPSHOT_MALFORMED {
-						t.Errorf("%s: %s, want %s", surface, issue.Code(), diag.E_SNAPSHOT_MALFORMED)
-					}
-				}
+			if out != nil || res.Len() != 1 || !res.HasCode(diag.E_SNAPSHOT_MALFORMED) || !strings.Contains(res.String(), c.want) {
+				t.Errorf("UpdateMetadata returned %d bytes and %s, want none and one E_SNAPSHOT_MALFORMED naming %s", len(out), res, c.want)
 			}
 		})
 	}

@@ -38,6 +38,9 @@
 //   - [Config.TypeConstraints]: which properties get a property type
 //     constraint
 //
+// [Config.Constraints] and [Config.Indexes] refuse an Edition or a
+// TypeConstraints that is none of its constants.
+//
 // A Config is a value. Every method reads it and writes only to values it
 // allocates, so one Config is safe for concurrent use.
 //
@@ -101,6 +104,10 @@
 // [Enterprise], unless a drift names it as a blocker.
 //
 // # Constraint Generation
+//
+// Each non-abstract type gets NOT NULL on each required property, the property
+// type constraints below, and UNIQUE on its primary key. A part type is keyed on
+// its composed path instead: UNIQUE and NOT NULL on that path's property.
 //
 // [Config.Constraints] returns [Constraint] values: name, kind, label or
 // relationship type, properties, type expression and the CREATE CONSTRAINT IF

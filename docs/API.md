@@ -10,6 +10,8 @@ A call that can fail returns `(T, error)`, or an `error` alone when it has no va
 
 **A failure is a `*diag.ResultError`.** A call that judges its input returns the Fatal and Error issues it drew as one `*diag.ResultError`, whose `Result` holds those failures alone. Read it with `errors.AsType[*diag.ResultError](err)`, which finds it through a `fmt.Errorf` `%w` tag and through `errors.Join`. Test it by code with `errors.Is(err, diag.E_IMPORT_CYCLE)`: a `diag.Code` is an error, and a `ResultError` matches every code among the failures it saw, a dropped one included. A refusal of the call itself, such as an option the call does not take, is an error with no diagnostic code. Some calls return a plain error for every failure, such as `markdown.Marshal` and `neo4j.CoerceParams`; each call's doc names what it returns.
 
+**A cancelled call's error matches its context's under `errors.Is`.** It holds a Fatal `E_CONTEXT_CANCELLED`, save from `snapshot.ScanDir` and the `neo4j` calls, which return no diagnostic.
+
 **Warnings go to a callback, never into the error.** A Warning, Info or Hint is not a failure, so no error holds one. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option, as `go/types` takes each error through `Config.Error`: `schema.WithWarnings` for every load, `snapshot.WithWarnings` for `Unmarshal` and `Verify`, `cypher.WithWarnings` for `Config.Constraints` and `neo4j.WithWarnings` for `Diff`. The callback runs on the calling goroutine, once per issue in the order the call finds them, before the call returns. Without the option, and with a nil callback, such issues are discarded. A call that draws none takes no such option.
 
 ```go
@@ -37,7 +39,7 @@ if err != nil {
 The exported API holds to these shapes, each the standard library's where it has one:
 
 - **Results.** `(T, error)`, with a warnings callback for issues below failure severity: the `go/types` `Config.Error` precedent ([Error Handling Conventions](#error-handling-conventions)).
-- **Settings and knobs.** A setting every call of a package shares is a field of a config struct whose zero value is the default, as `cypher.Config` is. A knob of one call is an option, one `Option` type per package. In `schema`, `snapshot` and `neo4j`, where several calls share that type, a call refuses an option it does not take with an error, with no diagnostic code, that names the option and the call. A nil `Option` is a programmer error, and the call that applies it panics, as calling a nil func does.
+- **Settings and knobs.** A setting every call of a package shares is a field of a config struct whose zero value is the default, as `cypher.Config` is. A knob of one call is an option, one `Option` type per package. In `schema`, `snapshot` and `neo4j`, where several calls share that type, a call refuses an option it does not take with an error, with no diagnostic code, that names the option and the call. A value outside the domain its option documents is refused the same way, before the call judges its context or its input: `neo4j.NodeQueries: WithNodeChunkSize(0): want 1 or more`. No value is moved into its domain. An option that takes a map or a slice copies it. A nil `Option` is a programmer error, and the call that applies it panics, as calling a nil func does.
 - **Collections.** An accessor over records returns `iter.Seq` or `iter.Seq2` and is named for what it yields, as `Schema.Types` and `Snapshot.Instances` are; a container names its iterators as `maps` and `slices` name theirs: `All`, `Keys` and `Values`. An indexed container adds `Len` and `At(i)`, as `immutable.Slice` and `immutable.Key` do ([Values](#values)).
 - **Text.** A type with a display form implements `fmt.Stringer`, and one with a wire text form `encoding.TextMarshaler` too, as `snapshot.TypeRef` does.
 - **Lookups.** A lookup that can miss returns `(T, bool)`, as a map index does: `Schema.TypeByID`, `Snapshot.InstanceByKey`, `immutable.Properties.Get`.
@@ -103,14 +105,18 @@ Every load takes `schema.Option` values. A load refuses an option it does not ta
 
 The module root is the directory that module-style imports (`import "lib/dep"`)
 resolve against, and the boundary the import sandbox is opened at. `Load`
-resolves it over four tiers:
+resolves it over three tiers, and each names the root's origin in an import
+diagnostic's `module_root_origin` detail:
 
-| Tier | Source of the root | Where it applies |
-| ---- | ------------------ | ---------------- |
-| 1 | Explicit — `WithModuleRoot`, the `--module-root` flag, or the LSP's `ModuleRoot` config | everywhere |
-| 2 | Discovered — the nearest ancestor directory holding a `yammm.mod` marker | everywhere |
-| 3 | The editor workspace folder containing the file | the LSP only |
-| 4 | The entry schema's own directory | everywhere |
+| Tier | Source of the root | Origin |
+| ---- | ------------------ | ------ |
+| 1 | Explicit — `WithModuleRoot`, the `--module-root` flag, or the language server's `ModuleRoot` config | `explicit` |
+| 2 | Discovered — the nearest ancestor directory holding a `yammm.mod` marker | `discovered` |
+| 3 | The entry schema's own directory | `default` |
+
+An editor's workspace folder is no tier: with no marker above it, a document's
+module-style import resolves against the document's own directory, in the editor
+as on the command line.
 
 Discovery is additive: with no marker anywhere above the entry file, behaviour
 is exactly what it was before — the entry schema's own directory.
@@ -161,7 +167,8 @@ the five origin values `explicit`, `discovered`, `synthetic`, `default` and
 `none`, and states the same provenance in its message for the text renderer.
 
 **A failed import read is classed by its cause.** An import path that names nothing —
-no file, or an element the path needs as a directory that is not one — draws
+no file, a name longer than the host allows, or an element the path needs as a
+directory that is not one — draws
 `E_IMPORT_RESOLVE`, the schema's to correct. A file the filesystem refuses to
 read, such as a directory or a file the process may not read, draws a Fatal
 `E_LOAD_IO_FAILURE` at the declaration, as the entry's failed read does, and
@@ -199,7 +206,9 @@ on every machine. The root also stands in for the module root, so module-style
 imports resolve under it. The root names every identity the load mints, so the
 given sources are every source the load reads: an import they do not hold fails
 as not among them, an import whose key is absolute once cleaned and in NFC or
-climbs above the root is `E_PATH_ESCAPE` whether or not they hold it, and the load reads no disk, whether or not `WithSourcesOnly`
+climbs above the root is `E_PATH_ESCAPE` whether or not they hold it, unless
+the import-path rule refuses its text first (`E_IMPORT_RESOLVE`, as for the `:`
+of a drive), and the load reads no disk, whether or not `WithSourcesOnly`
 is passed.
 
 The option refuses rather than degrades. Each of these is an error:
@@ -218,9 +227,11 @@ The option refuses rather than degrades. Each of these is an error:
 A relative import (`"./x"`, `"../x"`) resolves against the importing source's
 key, as text: `"../dep"` from `a/b/main.yammm` is `a/dep.yammm`. The root bounds
 an import: one whose key is absolute once cleaned
-and in NFC, such as `"/dep"`, `"./C:/dep"` or a drive spelled with U+212A KELVIN
-SIGN, or climbs above the root, such as `"../dep"` from `main.yammm`, is
-`E_PATH_ESCAPE` whatever the sources hold, while a source key may climb above it. `gogen.Marshal` keys each source
+and in NFC, such as `"/dep"`, or climbs above the root, such as `"../dep"` from
+`main.yammm`, is `E_PATH_ESCAPE` whatever the sources hold, while a source key
+may climb above it. An import path is first held to the rule SPEC's File
+Extension and Conventions states on every host, so a drive spelling such as
+`"C:/dep"` holds a colon and is `E_IMPORT_RESOLVE` on its text. `gogen.Marshal` keys each source
 it embeds through an import by the loader's own rule, so the re-load asks for
 the key it wrote; the entry and a source nothing imports key from their
 identities. One key rule serves both: it returns a key cleaned and in NFC, or
@@ -239,7 +250,7 @@ name and the type's name, and no path.
 
 All load functions return `(Schema, error)`:
 
-- A zero `Schema` and an error: failure. The error is a `*diag.ResultError` holding the load's failures, such as syntax errors and type resolution failures, or, for an option the load does not take, an error naming it.
+- A zero `Schema` and an error: failure. The error is a `*diag.ResultError` holding the load's failures, such as syntax errors and type resolution failures, or, for an option the load refuses, an error naming it.
 - A `Schema` that is not zero and a nil error: success. The load's warnings went to `WithWarnings`.
 
 ```go
@@ -284,8 +295,10 @@ closure — each exactly once:
   imports of one missing file each draw `E_IMPORT_RESOLVE`, and two of one
   unreadable file each draw its Fatal `E_LOAD_IO_FAILURE`, unless the later
   declares an alias already bound, which the next rule judges. Every reference
-  through the alias of a failed import is skipped silently. A qualifier that names no
-  declared import at all remains a genuine `E_UNKNOWN_TYPE`.
+  through the alias of a failed import is skipped silently, and so is one through
+  the alias a path the import-path rule refuses would derive, when that path names
+  a file and no declaration holds the alias. A qualifier that names no declared import at all remains a
+  genuine `E_UNKNOWN_TYPE`.
 - **An alias binds once (keep-first).** The first declaration of an alias
   wins at every layer; a later declaration of the same alias is reported
   with `E_DUPLICATE_IMPORT` and stays inert — not loaded, not resolved,
@@ -396,7 +409,7 @@ validator := instance.NewValidator(schema, opts...)
 
 | Option | Description |
 | ------ | ----------- |
-| `WithIssueLimit` | Cap the issues one instance stores, and count the rest as dropped (default: 100, and 0 is unlimited). [Validation](#validation) states what the batch error keeps of that count |
+| `WithIssueLimit` | Cap the issues one instance stores, and count the rest as dropped (default: 100, and 0 is unlimited). `Validate` and `ValidateOne` refuse a negative limit. [Validation](#validation) states what the batch error keeps of that count |
 
 ### Validation
 
@@ -451,7 +464,7 @@ Instance data is a top-level object keyed by type names whose values are arrays 
 
 ### Schema-Aware Raw Instance Builder
 
-`instance.BuilderFor(schema, typeName)` returns a `*SchemaBuilder` that constructs `RawInstance` values while enforcing schema shape at build time — unknown properties, unknown relations, edge shapes it cannot build (a composition, an edge property the association does not declare, an empty target key, a target type that is missing or has no primary key, a target key of the wrong arity), and cardinality mismatches all surface from `Build()` with file:line locators captured via `runtime.Callers`. This shifts shape failures out of `ValidateOne`'s domain:
+`instance.BuilderFor(schema, typeName)` returns a `*SchemaBuilder` that constructs `RawInstance` values while enforcing schema shape at build time — unknown properties, unknown relations, edge shapes it cannot build (a composition, an edge property the association does not declare, an empty target key, a target key of the wrong arity), and a second target on a `(one)` association all surface from `Build()`:
 
 ```go
 b, err := instance.BuilderFor(s, "Person")
@@ -475,19 +488,29 @@ the association declares, by its declared spelling, and the validator judges
 the values and reports a required edge property left out, as it does for raw
 data. `EdgeTo` is `EdgeWith` with no properties.
 
-The builder does not construct composed children. `EdgeTo` on a composition is refused with a shape error reading *"is a composition; the builder does not support composed children — construct the instance from raw data"*, and there is no other entry point that takes a child builder. A type with a **required** composition therefore builds clean here and fails `ValidateOne` with `E_UNRESOLVED_REQUIRED_COMPOSITION`; construct those instances from raw data.
+The builder does not construct composed children. `EdgeTo` on a composition is refused with `E_EDGE_SHAPE_MISMATCH`. A type with a **required** composition therefore builds clean here and fails `ValidateOne` with `E_UNRESOLVED_REQUIRED_COMPOSITION`; construct those instances from raw data.
 
 #### Methods
 
 | Method | Purpose |
 | ------ | ------- |
-| `BuilderFor(s, typeName)` | Construct a builder bound to a schema type. Errors on an unknown or abstract type, and panics on a zero schema. |
-| `Property(name, value)` | Set a property value. Unknown names accumulate as errors surfaced at Build. |
+| `BuilderFor(s, typeName)` | Construct a builder bound to a schema type. Refuses an unknown name or an abstract type with the error `ValidateOne` returns for it, and panics on a zero schema. |
+| `Property(name, value)` | Set a property value. An unknown name is an issue of Build's error. |
 | `EdgeTo(name, targetKey...)` | Add an edge target on an association, with no edge properties. Variadic key supports composite PKs. |
-| `EdgeWith(name, props, targetKey...)` | Add an edge target on an association with the edge's properties. An undeclared edge property accumulates as an error surfaced at Build; the builder copies `props`. |
-| `Build()` | Produce the `RawInstance`. Its property map and each edge object are copies (a value is shared), so a change to their entries does not reach the builder. Returns the first accumulated error, suffixed `(and N more build error(s))` when more exist. |
+| `EdgeWith(name, props, targetKey...)` | Add an edge target on an association with the edge's properties. An undeclared edge property is an issue of Build's error; the builder copies `props`. |
+| `Build()` | Produce the `RawInstance`. Its property map and each edge object are copies. Returns a `*diag.ResultError` holding one issue for each fault of every call when there is one. |
 
-Build errors include the bound type's name, the offending property/relation, and the caller's file:line.
+Each message leads with the file and line of the call that made the fault and the bound type: `/src/load.go:42: Person: unknown field "nme"`. An edge of a `(many)` association stands at the index of its call among that association's calls.
+
+| Fault | Code |
+| ----- | ---- |
+| A name the type does not declare, or declares as the other kind (`"works_at" is a relation, not a property`) | `E_UNKNOWN_FIELD` |
+| An undeclared edge property, a `_target_` key among them | `E_UNKNOWN_EDGE_FIELD` |
+| An empty target key | `E_MISSING_FK_TARGET` |
+| A target key with too few components | `E_PARTIAL_COMPOSITE_FK` |
+| An edge on a composition | `E_EDGE_SHAPE_MISMATCH` |
+| A target key with too many components | `E_EDGE_SHAPE_MISMATCH` |
+| A second or later target on a `(one)` association, at each such call | `E_EDGE_SHAPE_MISMATCH` |
 
 `SchemaBuilder` is NOT concurrent-safe; construct one per goroutine. The bound `schema.Schema` remains safe to share across many concurrent builders.
 
@@ -521,7 +544,7 @@ for _, typeID := range snap.Types() {
 
 **Type resolution.** No lookup in this package takes a rendered type name: a lookup takes the identity, and a name is its rendering for output. `Add` judges an instance by the schema object that validated it: the instance holds its `schema.Type` (`ValidInstance.Type()`), and `Add` compares that handle with the one `Schema.TypeByID` returns for its identity. A mismatch panics, as each programmer error the package doc's Error Handling section lists does: the type is outside the graph's import closure, or another load validated the instance. One text loaded twice is two loads, so an instance crossed between them panics whether or not the texts differ. A load holds one handle per type however many import paths reach it, so a validator over any member of a closure serves a graph over any schema of that load whose own closure holds the type. Past that check, a root's type is any type of the closure that can hold a root — concrete, not a part, and keyed — one the schema reaches only through an intermediate import included. The graph holds it by identity, so it stays apart from an entry type of its name. `snapshot.Unmarshal` and `snapshot.Verify` apply the same root rule to every type a snapshot *denotes* — `Snapshot.Types`, whether or not the type holds instances. A composed child reaches the whole import closure too: its type comes from a relation the schema already resolved, so a schema where an imported type composes a part type from a further import loads, validates and builds.
 
-**What `Add` checks.** `Add` checks the instance's load and its root type, then assembles the tree to install and commits it under the graph's lock. It checks no structure below the root type: the validator of the same load already judged the property names, the names, property names, multiplicities and target keys of a root's edges, and every slot and child of its composition tree at any depth. A refused record installs nothing: no instance, no child and no edge, and the call's error holds its issue. A key a held instance states is such a refusal, and the one that changes the graph: `Add` returns `E_DUPLICATE_PK` and appends a `Duplicate` record of the refused instance (`Snapshot.Duplicates`). The issue's span is the refused instance's, and its related location ("first declared here") is the held instance's span, when that instance carries one.
+**What `Add` checks.** `Add` checks the instance's load and its root type, then assembles the tree to install and commits it under the graph's lock. It checks no structure below the root type: the validator of the same load already judged the property names, the names, property names, multiplicities and target keys of a root's edges, and every slot and child of its composition tree at any depth. A refused record installs nothing: no instance, no child and no edge, and the call's error holds its issue. A key a held instance states is such a refusal, and the one that changes the graph: `Add` returns `E_DUPLICATE_PK` and appends a `Duplicate` record of the refused instance (`Snapshot.Duplicates`). Each issue about an instance stands at that instance's provenance, and a duplicate's related location ("first declared here") is the held instance's.
 
 `Add` panics on a nil receiver or context, a zero instance, and an instance whose type handle fails the check above: another load's, or one outside the graph's import closure. It raises `E_GRAPH_MISSING_PK` and `E_GRAPH_INVALID_COMPOSITION` (a keyless or a keyed part read out of `ValidInstance.Composed` and added as a root), `E_DUPLICATE_PK`, and `E_CONTEXT_CANCELLED`. `E_GRAPH_UNKNOWN_RELATION`, `E_UNKNOWN_FIELD`, `E_UNKNOWN_EDGE_FIELD`, `E_DUPLICATE_COMPOSED_PK` and `E_DUPLICATE_EDGE` have no route through `Add`: the validator or the schema load refuses those shapes first. The `.ys` reader raises `E_GRAPH_UNKNOWN_RELATION` and `E_DUPLICATE_COMPOSED_PK`, and refuses the other shapes as `E_SNAPSHOT_MALFORMED`. A validator defect reaches the graph, because `Add` does not judge the record again; `snapshot.WithRevalidation` runs a validator over a document's roots when it loads. See the package doc's Error Handling section for the full per-method list.
 
@@ -554,7 +577,7 @@ snap := g.Snapshot()
 
 **What `Check` and the snapshot report.** `Check` reports each required association left unresolved, each failure a root `AddOrMerge` grew draws when a validator judges it whole (below), and a cancelled context, and nothing else. It accumulates nothing, which is what makes it idempotent. The graph keeps no diagnostics and a `Snapshot` holds none: each refusal is in the error of the `Add` or `AddOrMerge` that drew it, so a caller that needs a record of every refusal keeps those errors. A clean `Check` means the completeness check passed and every grown root whose type carries an invariant passed its validator, not that every record was added. `Duplicates` and `Unresolved` are the persistent structural records.
 
-**Merging a duplicate key.** `g.AddOrMerge(ctx, valid)` adds `valid` as `Add` does, and returns `(merged bool, err error)`, `merged` false whenever `err` is not nil, so a caller counts its merges without racing other workers. When the graph already holds a root of `valid`'s type at its primary key, it merges instead of refusing: `valid`'s association records install on the held root, and `valid`'s properties and provenance are dropped, so the held root's stand. A merge records no `Duplicate` and raises no error. A target the held root already names under that association adds nothing. A merge that would give a `(one)` association a second target is refused whole, before anything installs, with an `E_GRAPH_CARDINALITY` for each such association. A `valid` carrying composed children is refused as `Add` refuses a duplicate: `E_DUPLICATE_PK`, and a `Duplicate` record of it. **The commit rule.** `AddOrMerge`, as `Add` does, decides every refusal before it installs anything, the duplicate and cardinality refusals under the graph's lock, so a refused call installs no instance, child or edge. A duplicate-key refusal appends its `Duplicate` record, and a merge refused for cardinality records nothing. The merge is decided and installed under the graph's lock, so N workers adding listings of one key to one graph keep every listing's edges. It is for a source that lists one record under several parents, each listing naming its own association targets; the graph package doc's "Merge on a Duplicate Key" section states every rule. A merge adds no instance. `AddOrMerge` panics as `Add` does, and its panics and its cancellation message name `graph.AddOrMerge`. **A grown root's invariants.** A validator judges each listing alone, so merges can grow a root past an invariant no listing breaks: two listings of one vendor each pass `VENDORS -> Len <= 1`, and the root holds two. `Check` judges each root a merge grew whose type declares an invariant: it rebuilds the root's held form as `snapshot.WithRevalidation` does, so the graph and the document it writes draw one verdict, and returns each failure with the root's `type` and `pk` details, such as `E_INVARIANT_FAIL`. A lower bound needs no such check, since the validator refuses a listing under it. The `Values` attestation does not wait for `Check`: a caller that never calls it writes a grown root under `Values` true.
+**Merging a duplicate key.** `g.AddOrMerge(ctx, valid)` adds `valid` as `Add` does, and returns `(merged bool, err error)`, `merged` false whenever `err` is not nil, so a caller counts its merges without racing other workers. When the graph already holds a root of `valid`'s type at its primary key, it merges instead of refusing: `valid`'s association records install on the held root, and `valid`'s properties and provenance are dropped, so the held root's stand. A merge records no `Duplicate` and raises no error. A target the held root already names under that association adds nothing. A merge that would give a `(one)` association a second target is refused whole, before anything installs, with an `E_GRAPH_CARDINALITY` for each such association. A `valid` carrying composed children is refused as `Add` refuses a duplicate: `E_DUPLICATE_PK`, and a `Duplicate` record of it. **The commit rule.** `AddOrMerge`, as `Add` does, decides every refusal before it installs anything, the duplicate and cardinality refusals under the graph's lock, so a refused call installs no instance, child or edge. A duplicate-key refusal appends its `Duplicate` record, and a merge refused for cardinality records nothing. The merge is decided and installed under the graph's lock, so N workers adding listings of one key to one graph keep every listing's edges. It is for a source that lists one record under several parents, each listing naming its own association targets; the graph package doc's "Merge on a Duplicate Key" section states every rule. A merge adds no instance. `AddOrMerge` panics as `Add` does, and its panics and its cancellation message name `graph.AddOrMerge`. **A grown root's invariants.** A validator judges each listing alone, so merges can grow a root past an invariant no listing breaks: two listings of one vendor each pass `VENDORS -> Len <= 1`, and the root holds two. `Check` judges each root a merge grew whose type declares an invariant: it rebuilds the root's held form as `snapshot.WithRevalidation` does, so the graph and the document it writes draw one verdict, and returns each failure, such as `E_INVARIANT_FAIL`, with a message that names the root (`merged root Vendor[["v1"]]: …`). An issue about the root's own property or invariant carries the root's `type` and `pk`. One about a composed child carries the child's `type`, and one about an edge or a missing required composition carries neither. `snapshot.WithRevalidation` states them the same way, under `revalidation of`. A lower bound needs no such check, since the validator refuses a listing under it. The `Values` attestation does not wait for `Check`: a caller that never calls it writes a grown root under `Values` true.
 
 **Resuming from a prior snapshot.** Consumers that persist a batch and continue it on a later run seed a graph from the loaded snapshot with `graph.NewFromSnapshot` (see [Seeding from a Snapshot](#seeding-from-a-snapshot)) and add only the outstanding records:
 
@@ -706,7 +729,7 @@ The `snapshot` package serializes and deserializes `graph.Snapshot` values to an
 
 ### File Format
 
-The `.ys` format is JSON-based and preserves structural fidelity: instances with properties, primary keys, edges, compositions, provenance, duplicates, and unresolved edge records all survive a `Marshal`/`Unmarshal` round-trip, with two qualifications. Provenance survives as source name and path only: a loaded instance's `Provenance().Span()` is zero. `Marshal` refuses a source name or path that is not valid UTF-8 (`E_SNAPSHOT_MALFORMED`), and writes no bytes. It stops at its first refusal. The wire carries a number's value, not its width, for a value a validator admits. `Unmarshal` reads each number by the rule in [Values](#values) at the kind its position declares: at a `Float` or a `Vector` element a number literal is its nearest `float64`, an integer past `int64` included, and elsewhere an integer literal an `int64` holds is an `int64`, a float literal a `float64` and an integer literal past `int64` the `json.Number` its text spells. A literal no finite `float64` holds (`1e400`) is the `json.Number` at any position. `Marshal` writes each `json.Number` back unchanged. A snapshot holds what a validator stored or the reader read, and the wire carries each as itself, so `Marshal` refuses no value a snapshot holds. It returns nil bytes with Error `E_SNAPSHOT_MALFORMED` for an indent that is not JSON whitespace, a `WithCreatedAt` time with no RFC 3339 form, or a metadata key or value, or a provenance source name or path, that is not valid UTF-8. Fatal `E_INTERNAL` marks only a broken invariant of the snapshot itself.
+The `.ys` format is JSON-based and preserves structural fidelity: instances with properties, primary keys, edges, compositions, provenance, duplicates, and unresolved edge records all survive a `Marshal`/`Unmarshal` round-trip, with two qualifications. Provenance survives as source name and path only: a loaded instance's `Provenance().Span()` is zero. The wire carries a number's value, not its width, for a value a validator admits. `Unmarshal` reads each number by the rule in [Values](#values) at the kind its position declares: at a `Float` or a `Vector` element a number literal is its nearest `float64`, an integer past `int64` included, and elsewhere an integer literal an `int64` holds is an `int64`, a float literal a `float64` and an integer literal past `int64` the `json.Number` its text spells. A literal no finite `float64` holds (`1e400`) is the `json.Number` at any position. `Marshal` writes each `json.Number` back unchanged. A snapshot holds what a validator stored or the reader read, and the wire carries each as itself, so `Marshal` refuses no value a snapshot holds. It returns nil bytes with Error `E_SNAPSHOT_MALFORMED` for a provenance source name or path that is not valid UTF-8. Fatal `E_INTERNAL` marks only a broken invariant of the snapshot itself.
 
 The format includes:
 
@@ -756,9 +779,9 @@ A document a call refuses returns a `*diag.ResultError` holding its failures. `S
 
 | Option | Description |
 | ------ | ----------- |
-| `WithIndent` | Indentation string (`""` for compact, `"\t"` for tabs) |
-| `WithCreatedAt` | Set `created_at`, written as `t.Format(time.RFC3339Nano)` in the time's own offset (omitted by default for determinism; a zero time writes none). `Marshal` refuses a time with no RFC 3339 form, such as a year past 9999 or an offset that is no whole number of minutes (`E_SNAPSHOT_MALFORMED`) |
-| `WithMetadata` | User-provided key-value annotations; `Marshal` refuses a key or value that is not valid UTF-8 (`E_SNAPSHOT_MALFORMED`) |
+| `WithIndent` | Indentation string of JSON white space (`""` for compact, `"\t"` for tabs) |
+| `WithCreatedAt` | Set `created_at`, written as `t.Format(time.RFC3339Nano)` in the time's own offset (omitted by default for determinism; a zero time writes none). A time with no RFC 3339 form, such as a year past 9999, is refused |
+| `WithMetadata` | User-provided key-value annotations, each key and value valid UTF-8 |
 
 ### Load Options
 
@@ -768,7 +791,7 @@ A document a call refuses returns a `*diag.ResultError` holding its failures. `S
 | ------ | ----------- |
 | `WithIssueLimit` | Maximum failures the error of `Unmarshal` and `Verify` stores (default 100, the cap `schema.Load` holds; 0 for unlimited). The limit never ends the walk, so a completed walk's `DroppedCount` is exact. A warning takes no cap |
 | `WithIntegrityCheck` | Whether the integrity hash is verified (default `true`); `false` skips it for debugging hand-edited files, and `UpdateMetadata` then seals under a new hash any body whose shape and text it accepts |
-| `WithRevalidation` | Run each root the reader walks and the structural checks left whole (no check refused its type, its tree, its edges, its unresolved records, or its required and `(one)` associations, no record whose types-table row the reader refused could be its, and no other root the reader walks stands at its address; an edge that names no root does not stop it, unless it stands beside another record under a `(one)` association; no edge draws an issue for its target key, which the root at that address, the refusal of a unit there or the edge's reference issue judges, nor does a `target_missing` record whose target a refused unit stands at or states; a listing that repeats a target no sound root holds alone is left out of the run, the target's own issue standing for the repeat) — composed children, edges, `target_missing` records and invariants included — back through `instance.Validator`, reporting its findings about the data at the given severity (a cancellation or an `E_INTERNAL` keeps its own); `Error` refuses the load, below failure severity each finding goes to `WithWarnings`, and a severity outside `diag.Fatal` to `diag.Hint` panics at the call. An unresolved record no check refused, under an association the schema declares required, draws `W_SNAPSHOT_UNRESOLVED_REQUIRED` |
+| `WithRevalidation` | Run each root the reader walks and the structural checks left whole (no check refused its type, its tree, its edges, its unresolved records, or its required and `(one)` associations, no record whose types-table row the reader refused could be its, and no other root the reader walks stands at its address; an edge that names no root does not stop it, unless it stands beside another record under a `(one)` association; no edge draws an issue for its target key, which the root at that address, the refusal of a unit there or the edge's reference issue judges, nor does a `target_missing` record whose target a refused unit stands at or states; a listing that repeats a target no sound root holds alone is left out of the run, the target's own issue standing for the repeat) — composed children, edges, `target_missing` records and invariants included — back through `instance.Validator`, reporting its findings about the data at the given severity (a cancellation or an `E_INTERNAL` keeps its own); `Error` refuses the load, below failure severity each finding goes to `WithWarnings`. An unresolved record no check refused, under an association the schema declares required, draws `W_SNAPSHOT_UNRESOLVED_REQUIRED` |
 | `WithWarnings(fn)` | Receive each Warning, Info and Hint the read draws, which only `WithRevalidation` below failure severity produces: a row's findings when its run ends, on the calling goroutine and before the call returns. None is in the error, and none is capped |
 
 ### Snapshot Info
@@ -937,7 +960,7 @@ func UpdateMetadata(
 - `E_SNAPSHOT_UNSUPPORTED_FEATURE` — the header's `features` array holds an entry this version does not recognize. One issue per unrecognized entry.
 - `E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM` — the header's `schema_hash_algorithm` is not `schema.StructuralHashVersion`. `ReadHeader` and `ScanDir` accept such a header and draw nothing: `Header.SchemaHashAlgorithm` states the algorithm, and the CLI reports it as a Warning. A header that fails another way returns no `Header`, so beside that failure the CLI reports no such Warning.
 - `E_SNAPSHOT_INTEGRITY_MISMATCH` — the stored integrity hash does not match the document, or the header holds an empty, `null` or absent hash.
-- `E_CONTEXT_CANCELLED` — ctx was cancelled at entry.
+- `E_CONTEXT_CANCELLED` — ctx was cancelled at entry; the error matches `context.Canceled` or `context.DeadlineExceeded` too.
 
 **Wire-format contracts.** The function depends on the field-order contract stated in the comment block after `snapshot/wire.go`'s imports (top-level keys are `{yammm_snapshot, types, instances, diagnostics}` in that order), pinned by `TestWireFormat_TopLevelKeyOrder` in `snapshot/wire_test.go`, and on the header-splice contract: the header is the first top-level value, and every byte outside it is kept.
 
@@ -993,7 +1016,7 @@ result.String()           // "OK" when there is no issue at all; otherwise a sum
 
 A message repeats a data value, or a name the data writes, through `diag.QuoteValue` or `diag.CutValue`. A property value, a key and a number literal are each held to this one rule. `QuoteValue` quotes the text as `strconv.Quote` does. `CutValue` leaves text the message shows unquoted, such as a key's JSON or a type identity. Text longer than 32 bytes is cut to its longest prefix of whole characters within 32 bytes, and its length in bytes follows: `"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"… (4096 bytes)`. A name the data writes, such as an unknown member name, is cut by the same rule. A name the schema declares, and a type identity the schema resolves, are shown whole. `CutValue` renders text that is not valid UTF-8 as `QuoteValue` does, whatever its length.
 
-`IssueBuilder.WithDetail`, `WithDetails` and `WithExpectedGot` hold every detail value to valid UTF-8. A value that is valid UTF-8 is held as given. Any other value is held as the quoted Go string `strconv.Quote` returns, so every detail value of a built `Issue` is valid UTF-8.
+An issue holds each detail key once: setting it again replaces the value in its place. A detail value that is not valid UTF-8 is held as `strconv.Quote` spells it. A `diag.DetailKey` constant is named for its wire value: `DetailKeyInstanceIndex` is `instance_index`.
 
 ### Rendering Diagnostics
 
@@ -1013,7 +1036,7 @@ raw := renderer.FormatResultJSON(result)
 
 `FormatResult` and `FormatResultJSON` are the whole rendering surface. The per-issue renderers (`FormatIssue`, `FormatIssues`, `FormatIssueJSON`) were removed in v0.12.0.
 
-`FormatResultJSON` writes each issue's span as `{"source", "start", "end"}`, and each position as `{"line", "column", "offset"}`: `offset` is `location.Position.Offset`, the 0-based byte offset, written whenever the position is valid, 0 included, and left out when it is not. v0.21.1 wrote the member as `"byte"`. The text renderer writes a control character other than a tab, a C1 control, a bidirectional control and a byte that is not valid UTF-8 as a visible glyph or U+FFFD (the `diag` package doc). The JSON output keeps every text's own bytes, but `encoding/json` writes a byte that is not valid UTF-8 as U+FFFD.
+`FormatResultJSON` writes each issue's span as `{"source", "start", "end"}`, and each position as `{"line", "column", "offset"}`: `offset` is `location.Position.Offset`, the 0-based byte offset, written whenever the position is valid, 0 included, and left out when it is not. v0.21.1 wrote the member as `"byte"`. A `related` entry holds a `message` and, each when it has one, a `span`, a `sourceName` and a `path`, as an issue does; the text renderer writes it as a note with its location beneath. The text renderer writes a control character other than a tab, a C1 control, a bidirectional control and a byte that is not valid UTF-8 as a visible glyph or U+FFFD (the `diag` package doc). The JSON output keeps every text's own bytes, but `encoding/json` writes a byte that is not valid UTF-8 as U+FFFD.
 
 All renderer options are optional. The zero-config `diag.NewRenderer()` produces plain-text output without excerpts or colors.
 
@@ -1061,6 +1084,8 @@ c := cypher.Config{Edition: cypher.Community, LabelPrefix: "app_"}
 | `Edition` | Neo4j edition (`Enterprise`, the zero value, or `Community`); controls constraint kinds |
 | `NodeKeys` | Emit one `NODE KEY` in place of `UNIQUE` and `NOT NULL` for the primary key of a type that is not a part (Enterprise) |
 | `TypeConstraints` | Which properties, node and edge alike, get a `PROPERTY_TYPE` constraint, ``REQUIRE n.`p` IS :: T`` or ``REQUIRE r.`p` IS :: T``: `AllProperties` (the zero value), `RequiredProperties` or `NoProperties` |
+
+`Constraints`, `Indexes`, `neo4j.Diff`, `neo4j.NodeQueries` and `neo4j.EdgeQueries` refuse an `Edition` or a `TypeConstraints` that is none of its constants, as an option value outside its domain is refused.
 
 The supported floor is Neo4j 5.26, the oldest server the integration matrix runs (the Makefile's `NEO4J_TEST_IMAGES`). Every statement a `schema/cypher` `Config` emits runs on it in the edition the `Config` names; a Community server refuses the existence, type and NODE KEY constraints an Enterprise `Config` emits, and `Community` emits none of them. The `neo4j` package's writes, introspection queries and diff hold to the same floor.
 
@@ -1197,7 +1222,7 @@ Assemble rows through the constants rather than through literals. A prefix the c
 
 ### Write Options
 
-The `neo4j` package has one `Option` type. Each call takes the options its row names, and refuses any other with an error, with no diagnostic code, that names the option and the call: `NodeQueries` refuses `WithEdgeChunkSize`, and `EdgeQueries` refuses `WithNodeChunkSize`.
+The `neo4j` package has one `Option` type. Each call takes the options its row names, and refuses any other with an error, with no diagnostic code, that names the option and the call: `NodeQueries` refuses `WithEdgeChunkSize`, and `EdgeQueries` refuses `WithNodeChunkSize`. A chunk size below 1 is refused the same way.
 
 | Option | Taken by | Description |
 | ------ | -------- | ----------- |
@@ -1285,7 +1310,7 @@ plan, err := neo4j.Diff(c, s, actualConstraints, actualIndexes, neo4j.WithWarnin
 diff := plan.Constraints
 ```
 
-`Diff` derives the desired constraints, the desired indexes and what the schema owns from `c` and `s`, so the three agree by construction; `s` describes the whole database ([Relationship Constraints](#relationship-constraints)). A zero `Schema` is a programmer error, and `Diff` panics on one. It returns a `Plan` that holds a `ConstraintDiff` and an `IndexDiff`, or a zero `Plan` beside an error: a plain error naming an option `Diff` does not take, or else a `*diag.ResultError`. That error holds one `E_NEO4J_INVALID_REMOTE_OBJECT` for each break in the remote rows that `Diff` cannot plan from: each row with no name, each name that two or more rows of one kind share, each row whose entity type is not `NODE` or `RELATIONSHIP` in any case, and each property type constraint that reports no property type. A plan pairs, blocks and drops a row by its name, and one server read holds none of these; a constraint and the index backing it share their name. Beside them the error holds the constraint generation's failures; when there are none, the indexes are generated and their failures join, sorted with the rest as every `diag.Result` is, so a constraint failure returns before the index generation runs. The constraint generation's warnings go to `WithWarnings`. A plan is returned only when there is no failure. Index and constraint names share one Neo4j namespace, and a constraint's drop also removes its backing index. A drop that one side needs can therefore remove an object that the other side matched, so one fixed point settles both sides. A schema that declares no indexes has an index half with no `Match`, `Drift`, `Create` or `Unverified`, and each owned index that `RemoteIndex.Declarable` accepts and no drift names is a `Drop`. Rows of both kinds still block creates on either side. Pass every row `ShowIndexes` returns as `actualIndexes`: index rows block constraint creates, so a plan computed without them is wrong on the constraint side too.
+`Diff` derives the desired constraints, the desired indexes and what the schema owns from `c` and `s`, so the three agree by construction; `s` describes the whole database ([Relationship Constraints](#relationship-constraints)). A zero `Schema` is a programmer error, and `Diff` panics on one. It returns a `Plan` that holds a `ConstraintDiff` and an `IndexDiff`, or a zero `Plan` beside an error: a plain error naming an option `Diff` does not take, or an `Edition` or `TypeConstraints` that is none of its constants, or else a `*diag.ResultError`. That error holds one `E_NEO4J_INVALID_REMOTE_OBJECT` for each break in the remote rows that `Diff` cannot plan from: each row with no name, each name that two or more rows of one kind share, each row whose entity type is not `NODE` or `RELATIONSHIP` in any case, and each property type constraint that reports no property type. A plan pairs, blocks and drops a row by its name, and one server read holds none of these; a constraint and the index backing it share their name. Beside them the error holds the constraint generation's failures; when there are none, the indexes are generated and their failures join, sorted with the rest as every `diag.Result` is, so a constraint failure returns before the index generation runs. The constraint generation's warnings go to `WithWarnings`. A plan is returned only when there is no failure. Index and constraint names share one Neo4j namespace, and a constraint's drop also removes its backing index. A drop that one side needs can therefore remove an object that the other side matched, so one fixed point settles both sides. A schema that declares no indexes has an index half with no `Match`, `Drift`, `Create` or `Unverified`, and each owned index that `RemoteIndex.Declarable` accepts and no drift names is a `Drop`. Rows of both kinds still block creates on either side. Pass every row `ShowIndexes` returns as `actualIndexes`: index rows block constraint creates, so a plan computed without them is wrong on the constraint side too.
 
 `Constraints` has **four** sets: `Match` (identical), `Drift` (a desired constraint a `CREATE` alone cannot realise), `Create` (missing from the database, and blocked by nothing), and `Drop` (in the database but not in the schema, and named by no drift on either side). Every constraint row is compared whole: `ParseConstraints` and `Diff` refuse a TYPE record that reports no `propertyType`.
 
@@ -1502,7 +1527,7 @@ One document per invocation, covering the entry schema plus its whole import clo
 
 - **Title + schema doc** — `# Schema <Name>`, then the schema's doc-comment as its author wrote it, its raw HTML escaped to text.
 - **Class diagram** — a `## Class Diagram` heading, then one Mermaid `classDiagram` fence over the entire closure. Classes carry each type's **own** members as `name KindLabel` pairs (named DataTypes show their name; constraint detail stays out of the diagram) — `WithClassMembers(false)` drops the member lines and keeps the classes, stereotypes and edges; an abstract type carries `<<Abstract>>` and a part type that is not abstract `<<Part>>`; edges are `Parent <|-- Child` for inheritance and DSL-labeled `Owner --> Target : NAME (mult)` / `Owner *-- Child : NAME (mult)` for each type's own associations and compositions — inherited structure is conveyed by the inheritance edges, not redrawn. A class id is the display sanitized to ASCII letters, digits and underscores, with every `direction` in it written `direc_tion` — Mermaid reads a line ending in `direction` before a line starting with a direction keyword as one direction statement — and two displays that sanitize to one id stay two classes, the later suffixed `_2`, `_3`, …. A class whose id differs from its display emits the form `class common_Region["common.Region"]`; Mermaid namespaces are deliberately not used (some Markdown renderers do not support them in class diagrams). **The labelled form needs Mermaid 10.1.0 or later**, the oldest release the `mermaid` test below runs; Mermaid 9 fails it with a lexical error. An imported type is always labelled, and an entry-schema type only when its id differs from its name, so an import-free schema in which no id differs renders on Mermaid 9. When the emitter has written a labelled class it says so in the document: one sentence under the `## Class Diagram` heading, before the fence — *This diagram uses Mermaid's labelled class form and needs Mermaid 10.1.0 or later.* A document with no labelled class carries no such sentence. The generator writes a diagram of any length and splits none. Mermaid's default `maxTextSize` is 50,000 characters, and Mermaid shows its size message in place of a longer diagram; `WithClassMembers(false)` shortens the text.
-- **Type sections** — a `## Types` heading, then one `### <TypeName>` per type in declaration order: a badge line (`*Abstract type*` / `*Part type*` / `Extends: [Parent](#parent)`), the doc-comment, then a **flattened property table** (Property | Type | Modifiers | Description) over the full inheritance chain — the Type column renders each constraint's DSL form (`String[1, 100]`, `List<FipsCode>`), and inherited rows carry `from <Owner>` in Modifiers. Associations and compositions follow as DSL-notation bullets with linked targets, an inherited relation carrying the same provenance as a ` — from <Owner>` marker; a relation's doc-comment nests as an indented block under its bullet, and its edge properties as a sub-table. A bullet is `-` and three spaces, so what nests under it starts at column 4, a tab stop, and a doc comment there reads as it does at column 0, a tab in it included.
+- **Type sections** — a `## Types` heading, then one `### <TypeName>` per type in declaration order: a badge line (`*Abstract type*` / `*Part type*` / `Extends: [Parent](#parent)`), the doc-comment, then a **flattened property table** (Property | Type | Modifiers | Description) over the full inheritance chain — the Type column renders each constraint's DSL form (`String[1, 100]`, `List<FipsCode>`), each string in it a literal the loader reads back as its value, with a character that does not print written as an escape, and inherited rows carry `from <Owner>` in Modifiers. Associations and compositions follow as DSL-notation bullets with linked targets, an inherited relation carrying the same provenance as a ` — from <Owner>` marker; a relation's doc-comment nests as an indented block under its bullet, and its edge properties as a sub-table. A bullet is `-` and three spaces, so what nests under it starts at column 4, a tab stop, and a doc comment there reads as it does at column 0, a tab in it included.
 - **Invariants** — the failure message as a bullet, written as a quoted Go string literal and escaped for Markdown (an inherited invariant carrying the ` — from <Owner>` marker), the doc-comment beneath, then the declaration source in a `yammm` fence extracted via the invariant's span, laid out as written: each continuation line loses as much of the white space up to the declaration's column as it starts with, and keeps the rest, and a CR LF or a lone CR is a line end. The span starts at the `!`, so the doc comment, which renders separately, is not in the fence.
 - **Data Types** — a Name | Definition | Description table for each schema that declares a data type.
 - **Imported schemas** — one `## Schema <Name> (imported as <alias>)` section per import in closure order (transitive imports, which have no entry alias, head as plain `## Schema <Name>`), the schema's doc-comment beneath the heading when it has one, then its type sections and data types.

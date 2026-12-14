@@ -9,19 +9,9 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// A cardinality mismatch names the call site that caused it. Every other
-// builder error carried the caller's file:line and this one did not, because a
-// mismatch is detected in Build — after every call has returned — so there is
-// no "current" call to attribute it to. Build's own godoc promises the locator
-// unconditionally.
-//
-// The attributed call is the FIRST EXCESS one: the call that made a
-// single-valued relation multi-valued is the one the caller has to delete.
-//
-// Mutation: clearing edgeState.excessCallerPC, or reverting the literal to omit
-// callerPC, turns this red — symbolizePC returns "" for a zero PC and the
-// message renders with no prefix.
-func TestCardinalityLocator_NamesTheFirstExcessCall(t *testing.T) {
+// Each excess target of a (one) association is reported at its own call, the
+// one the caller has to delete.
+func TestCardinalityLocator_NamesEachExcessCall(t *testing.T) {
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
 	if err != nil {
@@ -33,31 +23,22 @@ func TestCardinalityLocator_NamesTheFirstExcessCall(t *testing.T) {
 
 	_, _, captureLine, ok := runtime.Caller(0)
 	mustCaller(t, ok)
-	b.EdgeTo("WORKS_AT", "c2") // DO NOT MOVE: the offset below counts from captureLine.
-	excessLine := captureLine + 2
-
+	b.EdgeTo("WORKS_AT", "c2") // DO NOT MOVE: the offsets below count from captureLine.
 	b.EdgeTo("WORKS_AT", "c3")
 
 	_, err = b.Build()
 	if err == nil {
 		t.Fatal("three targets on a single-valued relation must fail")
 	}
-	if !strings.Contains(err.Error(), "cardinality mismatch") {
-		t.Fatalf("wrong error: %v", err)
+	for i, offset := range []int{2, 3} {
+		want := "cardinality_locator_test.go:" + strconv.Itoa(captureLine+offset) +
+			": Person: edge WORKS_AT: expected object, got array: this call adds target " + strconv.Itoa(i+2)
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to hold %q", err, want)
+		}
 	}
-
-	want := "schema_builder_test.go:"
-	if strings.Contains(err.Error(), want) {
-		t.Errorf("the locator names the wrong file: %v", err)
-	}
-	wantLine := "cardinality_locator_test.go:" + strconv.Itoa(excessLine)
-	if !strings.Contains(err.Error(), wantLine) {
-		t.Errorf("error = %v, want it to name the first excess call at %s", err, wantLine)
-	}
-	// Every excess call is an error at its own call: three targets are two
-	// errors, so Build's count is true and names the second beside the first.
-	if !strings.Contains(err.Error(), "this call adds target 2") || !strings.Contains(err.Error(), "and 1 more") {
-		t.Errorf("error = %v, want the first excess call's own wording and a count of one more", err)
+	if got := strings.Count(err.Error(), "E_EDGE_SHAPE_MISMATCH"); got != 2 {
+		t.Errorf("%d issues, want one per excess call: %v", got, err)
 	}
 }
 

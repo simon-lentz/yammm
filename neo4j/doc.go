@@ -245,7 +245,8 @@
 //
 //	plan, err := neo4j.Diff(c, s, constraints, indexes, neo4j.WithWarnings(warn))
 //
-// An option Diff does not take is refused with an error that names it. Any
+// An option Diff does not take, or a [cypher.Edition] or [cypher.TypeConstraints]
+// that is none of its constants, is refused with an error that names it. Any
 // other refusal is one *[diag.ResultError]. It holds one
 // [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows that [Diff]
 // cannot plan from: each row with no name, each row whose entity type is not
@@ -412,8 +413,8 @@
 // [WithNodeChunkSize] and [WithEdgeChunkSize] set the most rows one UNWIND
 // batch holds, the first at [NodeQueries] and the second at [EdgeQueries].
 // [WithWarnings] is [Diff]'s. One [Option] type serves every call, and a call
-// refuses an option it does not take with an error naming the option and the
-// call.
+// refuses an option it does not take, a size below 1, and a Config whose Edition
+// or TypeConstraints is none of its constants, with an error naming it.
 //
 // # Neo4j Version
 //

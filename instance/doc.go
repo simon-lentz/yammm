@@ -37,9 +37,8 @@
 //
 // [BuilderFor] and [SchemaBuilder] provide fluent, schema-aware construction
 // of [RawInstance] values. Unlike a free-form map literal, SchemaBuilder
-// validates property names, relation names, cardinality and each edge's shape at
-// [SchemaBuilder.Build] time with call-site
-// file:line locators — shifting shape errors out of ValidateOne's domain:
+// validates property names, relation names, cardinality and each edge's shape,
+// and [SchemaBuilder.Build] returns each fault led by the file:line of its call:
 //
 //	b, err := instance.BuilderFor(s, "Person")
 //	if err != nil {
@@ -86,5 +85,6 @@
 // # Dependencies
 //
 //	instance  ──imports──▶  schema, diag, location, instance/path, immutable,
-//	                        instance/internal/eval, internal/expr, internal/value
+//	                        instance/internal/eval, internal/diagbuild, internal/expr,
+//	                        internal/value
 package instance

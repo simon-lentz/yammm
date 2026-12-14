@@ -45,53 +45,16 @@ type Constraint struct {
 	Statement   string         // Complete CREATE CONSTRAINT IF NOT EXISTS ... Cypher statement
 }
 
-// Constraints generates Neo4j 5 constraint statements from a yammm schema
-// and returns them as structured [Constraint] values.
-//
-// The function produces these constraints:
-//
-//   - UNIQUE:    For a primary key, on a type that is not a part: a key of one
-//     property is a simple UNIQUE, and a composite key a tuple UNIQUE,
-//     REQUIRE (n.`a`, n.`b`) IS UNIQUE.
-//   - NODE KEY:  In place of UNIQUE under [Config.NodeKeys], on an
-//     edition that holds it.
-//   - NOT NULL:  For required properties, and for primary keys other than
-//     those a NODE KEY constraint covers.
-//   - TYPE:      For List<T> and Vector properties
-//     (REQUIRE n.`prop` IS :: LIST<TYPE>), and for scalar properties
-//     (REQUIRE n.`prop` IS :: STRING), on the properties [Config.TypeConstraints]
-//     selects.
-//   - Relationship NOT NULL and TYPE: for each edge property of a relationship
-//     type the closure writes, FOR ()-[r:`T`]-() REQUIRE r.`p` IS NOT NULL and
-//     IS :: <type>; the package doc's Relationship Constraints section states
-//     when each is emitted.
-//
-// A part type is keyed on its composed path: it emits a UNIQUE and a NOT NULL
-// constraint on that path's property in place of its primary key's UNIQUE.
-// Abstract types are skipped: no node carries their label.
-// The labels are judged first by [Config.CheckLabels], and on its error the
-// call returns that error alone. Each statement writes every name, the
-// constraint's, the label or relationship type and each property key, through
-// [QuoteIdentifier].
-//
-// Returns the constraint statements in deterministic order: types in import
-// closure order, then schema declaration order; within each type: UNIQUE/NODE
-// KEY -> NOT NULL -> TYPE. The relationship constraints follow, each
-// relationship type in the order the walk first reaches it, NOT NULL before
-// TYPE.
-//
-// Once the labels pass, a refused schema returns nil beside a
-// *[diag.ResultError] holding every failure, each [E_NEO4J_UNSUPPORTED_TYPE].
-// The warnings [W_NEO4J_NODE_KEY_UNSUPPORTED],
-// [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED] and
-// [W_NEO4J_EDITION_CONSTRAINT_OMITTED] name the guarantees the output omits;
-// they go to [WithWarnings] once the labels pass [Config.CheckLabels], beside a
-// later failure too, and never into the error.
-// Constraints takes [WithWarnings], the one [Option], and panics on a zero
-// Schema, a programmer error.
+// Constraints generates the Neo4j 5 constraint statements for s, in a
+// deterministic order; the package doc states which constraints each type gets.
+// A refused schema returns nil beside a *[diag.ResultError]. It takes
+// [WithWarnings], and panics on a zero s.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Constraints: zero Schema")
+	}
+	if err := c.check("cypher.Config.Constraints"); err != nil {
+		return nil, err
 	}
 	cfg := newCallConfig(opts)
 	if err := c.CheckLabels(s); err != nil {
@@ -107,7 +70,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 
 	var constraints []Constraint
 	for t, label := range c.labels().LabeledTypes(s) {
-		constraints = append(constraints, c.constraintsForType(t, label, collector)...)
+		constraints = append(constraints, c.constraintsForType(s, t, label, collector)...)
 	}
 	for _, rel := range mapping.Relationships(s) {
 		constraints = append(constraints, c.relationshipConstraints(s, rel, collector)...)
@@ -144,7 +107,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 // primary key: sibling-scoped uniqueness is not a Neo4j constraint, so a
 // UNIQUE there would reject legal data. The declared key's NOT NULL and
 // TYPE constraints still emit through the ordinary walks below.
-func (c Config) constraintsForType(t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 
 	// 1. PRIMARY KEY constraints (UNIQUE or NODE KEY); the composed-key
@@ -169,7 +132,7 @@ func (c Config) constraintsForType(t schema.Type, label string, collector *diag.
 	//
 	// The list walk runs under either setting: it is the pass that judges a
 	// list's element, and the gate is on emission, never on that judgement.
-	constraints = append(constraints, c.listTypeConstraints(t, label, collector)...)
+	constraints = append(constraints, c.listTypeConstraints(s, t, label, collector)...)
 	if c.TypeConstraints != NoProperties {
 		constraints = append(constraints, c.scalarTypeConstraints(t, label)...)
 	}
@@ -389,8 +352,9 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 
 // listTypeConstraints generates IS :: LIST<T> constraints for List properties,
 // and refuses a list whose element Neo4j cannot hold under every setting, the
-// ones that emit no such constraint included.
-func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag.Collector) []Constraint {
+// ones that emit no such constraint included. The refusal names t as
+// [schema.TagForm] renders it for s.
+func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 	seen := make(map[string]struct{})
 
@@ -411,10 +375,10 @@ func (c Config) listTypeConstraints(t schema.Type, label string, collector *diag
 		elemType, err := mapping.ListElementType(lc.Element())
 		if err != nil {
 			issue := diag.NewIssue(diag.Error, E_NEO4J_UNSUPPORTED_TYPE,
-				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", propName, t.Name(), err)).
+				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", propName, schema.TagForm(s, t.ID()), err)).
 				WithDetail(diag.DetailKeyFormat, "neo4j").
-				WithDetail(diag.DetailKeyTypeName, t.Name()).
-				WithDetail(diag.DetailKeyPropertyName, propName).
+				WithDetail(diag.DetailKeyType, schema.TagForm(s, t.ID())).
+				WithDetail(diag.DetailKeyProperty, propName).
 				WithDetail(diag.DetailKeyDetail, err.Error()).
 				Build()
 			collector.Collect(issue)

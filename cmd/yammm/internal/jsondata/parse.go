@@ -15,6 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/clicode"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
@@ -95,8 +96,7 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 	for dec.More() {
 		// Checked per top-level key, the unit of work this loop reads.
 		if err := ctx.Err(); err != nil {
-			collector.Collect(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED,
-				fmt.Sprintf("json parse cancelled after %d top-level keys", keys)).Build())
+			collector.Collect(diagbuild.Cancelled(err, fmt.Sprintf("json parse cancelled after %d top-level keys", keys)).Build())
 			return result, collector.Result()
 		}
 

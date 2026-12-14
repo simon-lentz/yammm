@@ -41,6 +41,8 @@ type documentIssue struct {
 				Line int `json:"line"`
 			} `json:"start"`
 		} `json:"span"`
+		SourceName string `json:"sourceName"`
+		Path       string `json:"path"`
 	} `json:"related"`
 }
 

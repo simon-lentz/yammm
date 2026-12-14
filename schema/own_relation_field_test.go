@@ -1,9 +1,12 @@
 package schema_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/schema"
 )
 
 // A type declares one relation per field. A later own relation of the field is
@@ -121,14 +124,118 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 	}
 }
 
+// A value that may be an association's key or a value the check knows no kind of
+// may be an instance, so a member reads through it, whether or not the key's
+// shape is settled. Beside a value that is no instance, the key keeps the
+// refusal.
+func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
+	t.Parallel()
+	const (
+		settled   = "type T {\n    id String primary\n}\n"
+		unsettled = "type T {\n    id String primary\n    n Integer primary\n}\n"
+		part      = "part type Q {\n    q String\n}\n"
+	)
+	tests := map[string]struct {
+		target, read string
+		want         map[diag.Code]int
+	}{
+		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{}},
+		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{}},
+		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{}},
+		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\n" + tt.target + part +
+				"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    *-> PS (many) Q\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadString(t.Context(), body, "main.yammm", schema.WithWarnings(warn))
+			})
+			wantCounts(t, res, tt.want)
+			if tt.want[diag.E_INVALID_INVARIANT] > 0 && !strings.Contains(res.String(), "is read through an association") {
+				t.Errorf("the refusal names no association: %v", res)
+			}
+		})
+	}
+}
+
+// An unsettled key is a string or a list of strings, so no position a key of
+// either shape may stand at refuses it: the key's own issue is the one break.
+func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
+	t.Parallel()
+	for _, read := range []string{
+		`(R -> Upper) == ""`, `(R -> Len) == 1`, `(R -> Join(",")) == ""`, `(R -> Sort -> First) == ""`, `(R[0] -> Upper) == ""`,
+		`R`, `(R + ["a"]) -> Len == 1`, `(["a"] + R) -> Len == 1`, `(R + "a") == ""`, `"a" in R`, `R < "b"`, `(R -> Compare("a")) == 0`, `(R -> Min("a")) == ""`, `(R -> Default(["a"])) != nil`,
+		`RS -> All |$r| { $r -> Upper != "" }`, `(RS -> Join(",")) == ""`, `(RS -> Flatten -> First) == ""`, `(RS -> Sort -> Len) == 1`,
+	} {
+		t.Run(read, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\ntype T {\n    id String primary\n    n Integer primary\n}\n" +
+				"type S {\n    id String primary\n    --> R (one) T\n    --> RS (many) T\n    ! \"k\" " + read + "\n}\n"
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+			wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1})
+		})
+	}
+}
+
 // A guard's fallback of another kind than an association to a type whose key
 // shape is unsettled is refused, as it is for a settled key: the key is never
 // an instance.
 func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
 	t.Parallel()
-	body := "schema \"main\"\ntype T {\n    id String primary\n    n Integer primary\n}\n" +
-		"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    ! \"m\" (R -> Default(P)) != nil\n}\n" +
-		"part type Q {\n    q String\n}\n"
-	res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1})
+	for _, read := range []string{"(R -> Default(P)) != nil", "(P -> Default(R)) != nil"} {
+		body := "schema \"main\"\ntype T {\n    id String primary\n    n Integer primary\n}\n" +
+			"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    ! \"m\" " + read + "\n}\n" +
+			"part type Q {\n    q String\n}\n"
+		res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+		wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1})
+	}
+}
+
+// What no key could answer is refused beside the key's own issue: Min over a
+// collection that keeps nothing, and a numeric variable no lambda binds, on a
+// type whose own chain is incomplete.
+func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body  string
+		cause diag.Code
+	}{
+		"a filter that keeps nothing of an unsettled key": {
+			"type T {\n    id String primary\n    n Integer primary\n}\ntype S {\n    id String primary\n    --> R (one) T\n    ! \"k\" (R -> Filter { false } -> Min) == nil\n}\n",
+			diag.E_INVALID_PRIMARY_KEY_TYPE,
+		},
+		"an unbound numeric variable below an unresolved supertype": {
+			"type S extends Nope {\n    id String primary\n    ! \"k\" $0 + 1 == 2\n}\n",
+			diag.E_UNKNOWN_TYPE,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + tt.body)})
+			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, diag.E_INVALID_INVARIANT: 1})
+		})
+	}
+}
+
+// A member of two instance types is the join of both declarations, whichever
+// type is named first: a Float beside an Integer is a number, which % takes.
+func TestLoad_AUnionMemberJoinsEveryDeclaration(t *testing.T) {
+	t.Parallel()
+	for _, kinds := range [][2]string{{"Float", "Integer"}, {"Integer", "Float"}} {
+		body := "schema \"main\"\npart type A {\n    n " + kinds[0] + "\n}\npart type B {\n    n " + kinds[1] + "\n}\n" +
+			"type S {\n    id String primary\n    *-> X (one) A\n    *-> Y (one) B\n    ! \"k\" (X -> Default(Y)).n % 2 == 0\n}\n"
+		if _, err := schema.LoadString(t.Context(), body, "main.yammm"); err != nil {
+			t.Errorf("%v: %v", kinds, err)
+		}
+	}
 }

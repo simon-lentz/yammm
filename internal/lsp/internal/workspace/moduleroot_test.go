@@ -98,12 +98,13 @@ func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 	}
 
 	ws := newTestWorkspace(t, quietLogger(), Config{})
-	editor, err := ws.FindModuleRoot(mustHostPath(t, entry))
+	editor, origin, err := ws.FindModuleRoot(mustHostPath(t, entry))
 	if err != nil {
 		t.Fatalf("Workspace.FindModuleRoot: %v", err)
 	}
-	if editor != canonical {
-		t.Errorf("Workspace.FindModuleRoot = %q, want %q — the editor and the CLI must answer one root", editor, canonical)
+	if editor != canonical || origin != diag.ModuleRootDiscovered {
+		t.Errorf("Workspace.FindModuleRoot = (%q, %q), want (%q, %q) — the editor and the CLI must answer one root",
+			editor, origin, canonical, diag.ModuleRootDiscovered)
 	}
 
 	s, loadErr := schema.Load(t.Context(), entry)
@@ -112,92 +113,6 @@ func TestModuleRoot_EditorAndLoaderAgree(t *testing.T) {
 	}
 	if s.ModuleRoot() != canonical {
 		t.Errorf("Load recorded %q, want %q", s.ModuleRoot(), canonical)
-	}
-}
-
-// TestModuleRoot_MarkerBeatsWorkspaceFolder pins the ladder's third rung: the
-// marker is a file the author committed, the folder is wherever the editor
-// happened to be opened.
-func TestModuleRoot_MarkerBeatsWorkspaceFolder(t *testing.T) {
-	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	root, entry := markerTree(t, "")
-	outer := filepath.Dir(root)
-
-	ws := newTestWorkspace(t, quietLogger(), Config{})
-	ws.AddRoot(lsputil.PathToURI(outer))
-
-	got, err := ws.FindModuleRoot(mustHostPath(t, entry))
-	if err != nil {
-		t.Fatalf("Workspace.FindModuleRoot: %v", err)
-	}
-	if want := mustDiskSpelling(t, root); got != want {
-		t.Errorf("FindModuleRoot = %q, want the marker's directory %q over the workspace folder %q", got, want, outer)
-	}
-}
-
-// TestModuleRoot_WorkspaceFolderHoldsAnotherSpellingOfItsDocument pins the
-// folder rung for a document the client names through a symlink or in another
-// case. The folder is stored as the disk spells it, so the document's path must
-// be spelled the same way before it is matched against the folder.
-func TestModuleRoot_WorkspaceFolderHoldsAnotherSpellingOfItsDocument(t *testing.T) {
-	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	tests := []struct {
-		name  string
-		typed func(t *testing.T, dir, folder string) string
-	}{
-		{"through a symlinked directory", func(t *testing.T, dir, folder string) string {
-			t.Helper()
-			link := filepath.Join(dir, "link")
-			if err := os.Symlink(folder, link); err != nil {
-				t.Skip("symlinks not supported: " + err.Error())
-			}
-			return link
-		}},
-		{"in another case", func(t *testing.T, dir, folder string) string {
-			t.Helper()
-			if !yammmtest.CaseFoldingFilesystem(t, dir) {
-				t.Skip("the filesystem does not fold case")
-			}
-			return filepath.Join(dir, strings.ToLower(filepath.Base(folder)))
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			folder := filepath.Join(dir, "Project")
-			entry := importTree(t, folder)
-			content, err := os.ReadFile(entry)
-			if err != nil {
-				t.Fatal(err)
-			}
-			rel, err := filepath.Rel(folder, entry)
-			if err != nil {
-				t.Fatal(err)
-			}
-			uri := lsputil.PathToURI(filepath.Join(tt.typed(t, dir, folder), rel))
-
-			ws := newTestWorkspace(t, quietLogger(), Config{})
-			ws.AddRoot(lsputil.PathToURI(folder))
-			ws.OpenDocument(uri, 1, string(content))
-
-			snap := ws.LatestSnapshot(uri)
-			if snap == nil {
-				t.Fatalf("no snapshot for %s", uri)
-			}
-			if want := mustDiskSpelling(t, folder); snap.Root != want {
-				t.Errorf("analysis root = %q, want the workspace folder %q", snap.Root, want)
-			}
-			if snap.Schema.IsZero() {
-				t.Errorf("the module-style import did not resolve against the workspace folder: %v", snap.Result)
-			}
-		})
 	}
 }
 
@@ -211,12 +126,12 @@ func TestModuleRoot_ExplicitConfigBeatsMarker(t *testing.T) {
 
 	configured := yammmtest.HostAbs("/configured/root")
 	ws := newTestWorkspace(t, quietLogger(), Config{ModuleRoot: configured})
-	got, err := ws.FindModuleRoot(mustHostPath(t, entry))
+	got, origin, err := ws.FindModuleRoot(mustHostPath(t, entry))
 	if err != nil {
 		t.Fatalf("Workspace.FindModuleRoot: %v", err)
 	}
-	if got != configured {
-		t.Errorf("FindModuleRoot = %q, want the configured root", got)
+	if got != configured || origin != diag.ModuleRootExplicit {
+		t.Errorf("FindModuleRoot = (%q, %q), want the configured root, explicit", got, origin)
 	}
 }
 
@@ -241,7 +156,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	// The editor half: discovery fails, and the failure becomes a document
 	// diagnostic rather than a dropped analysis.
 	ws := newTestWorkspace(t, quietLogger(), Config{})
-	if _, err := ws.FindModuleRoot(mustHostPath(t, entry)); err == nil {
+	if _, _, err := ws.FindModuleRoot(mustHostPath(t, entry)); err == nil {
 		t.Fatal("Workspace.FindModuleRoot returned no error for a malformed marker")
 	} else {
 		issue := moduleroot.Issue(err)
@@ -251,6 +166,25 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 		if issue.Severity() != diag.Error {
 			t.Errorf("editor issue severity = %v, want Error", issue.Severity())
 		}
+	}
+}
+
+// A discovery failure that is no malformed marker reaches the editor as the
+// error the loader receives, so the editor's issue is the command line's.
+func TestModuleRoot_ADiscoveryFailureReadsAsTheLoadersOwn(t *testing.T) {
+	t.Parallel()
+	entry := filepath.Join(t.TempDir(), strings.Repeat("n", 300), "main.yammm")
+	_, _, want := moduleroot.Resolve("", entry)
+	if want == nil {
+		t.Skip("this host resolves a 300-byte path element")
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	_, _, got := ws.FindModuleRoot(entry)
+	if got == nil {
+		t.Fatalf("Workspace.FindModuleRoot returned no error where moduleroot.Resolve returned %v", want)
+	}
+	if g, w := moduleroot.Issue(got), moduleroot.Issue(want); g.Code() != w.Code() || g.Message() != w.Message() {
+		t.Errorf("the editor reports %s %q, the loader %s %q", g.Code(), g.Message(), w.Code(), w.Message())
 	}
 }
 
@@ -337,12 +271,6 @@ func TestHostPath_RefusedPathMintsNoKey(t *testing.T) {
 	if got != "" {
 		t.Errorf("hostpath.Resolve(%q) = %q, want no key", refused, got)
 	}
-
-	ws := newTestWorkspace(t, quietLogger(), Config{})
-	ws.AddRoot(lsputil.PathToURI(refused))
-	if len(ws.roots) != 0 {
-		t.Errorf("AddRoot of a refused folder registered %q", ws.roots)
-	}
 }
 
 // TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath pins that a
@@ -380,4 +308,83 @@ func mustHostPath(t *testing.T, path string) string {
 		t.Fatalf("hostpath.Resolve(%q): %v", path, err)
 	}
 	return resolved
+}
+
+// TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes pins that an
+// import the root cannot serve draws one message in the editor and the CLI:
+// the editor's load states the origin its ladder found, never "given
+// explicitly" for a root the editor discovered or defaulted.
+func TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes(t *testing.T) {
+	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+
+	for _, tt := range []struct {
+		name   string
+		marker bool
+		origin string
+	}{
+		{"under a marker", true, diag.ModuleRootDiscovered},
+		{"with no marker", false, diag.ModuleRootDefault},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			if tt.marker {
+				if err := os.WriteFile(filepath.Join(root, moduleroot.Marker), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entry := filepath.Join(root, "entry.yammm")
+			content := "schema \"entry\"\n\nimport \"lib/absent\" as absent\n\ntype T {\n\tid String primary\n}\n"
+			if err := os.WriteFile(entry, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, loadErr := schema.Load(t.Context(), entry)
+			want := onlyIssue(t, loadErr)
+
+			uri := lsputil.PathToURI(entry)
+			ws := newTestWorkspace(t, quietLogger(), Config{})
+			ws.OpenDocument(uri, 1, content)
+			snap := ws.LatestSnapshot(uri)
+			if snap == nil {
+				t.Fatalf("no snapshot for %s", uri)
+			}
+			var got []diag.Issue
+			for issue := range snap.Result.Issues() {
+				if issue.Code() == want.Code() {
+					got = append(got, issue)
+				}
+			}
+			if len(got) != 1 || got[0].Message() != want.Message() {
+				t.Fatalf("the editor reported %v, want the loader's %q", got, want.Message())
+			}
+			if origin := detailValue(got[0], diag.DetailKeyModuleRootOrigin); origin != tt.origin {
+				t.Errorf("the editor's origin = %q, want %q", origin, tt.origin)
+			}
+		})
+	}
+}
+
+// onlyIssue returns the one issue of a failed load.
+func onlyIssue(t *testing.T, err error) diag.Issue {
+	t.Helper()
+	re, ok := errors.AsType[*diag.ResultError](err)
+	if !ok || re.Result.Len() != 1 {
+		t.Fatalf("the load returned %v, want one issue", err)
+	}
+	for issue := range re.Result.Issues() {
+		return issue
+	}
+	panic("unreachable")
+}
+
+// detailValue returns the value of the issue's detail under key, or "".
+func detailValue(issue diag.Issue, key string) string {
+	for _, d := range issue.Details() {
+		if d.Key == key {
+			return d.Value
+		}
+	}
+	return ""
 }

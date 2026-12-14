@@ -29,13 +29,13 @@ type T {
 
 	failed := mustIssue(t, res, diag.E_INVARIANT_FAIL)
 	yammmtest.Diff(t, "n is positive", failed.Message())
-	yammmtest.Diff(t, []string{"n is positive"}, detailValues(failed, diag.DetailKeyInvariantName))
-	yammmtest.Diff(t, []string{"T"}, detailValues(failed, diag.DetailKeyTypeName))
+	yammmtest.Diff(t, []string{"n is positive"}, detailValues(failed, diag.DetailKeyInvariant))
+	yammmtest.Diff(t, []string{"T"}, detailValues(failed, diag.DetailKeyType))
 
 	errored := mustIssue(t, res, diag.E_EVAL_ERROR)
 	yammmtest.Diff(t, `invariant "ten over n is whole": modulo by zero`, errored.Message())
-	yammmtest.Diff(t, []string{"ten over n is whole"}, detailValues(errored, diag.DetailKeyInvariantName))
-	yammmtest.Diff(t, []string{"T"}, detailValues(errored, diag.DetailKeyTypeName))
+	yammmtest.Diff(t, []string{"ten over n is whole"}, detailValues(errored, diag.DetailKeyInvariant))
+	yammmtest.Diff(t, []string{"T"}, detailValues(errored, diag.DetailKeyType))
 
 	// The key's text and the details' order are what a JSON reader sees.
 	yammmtest.Diff(t, []diag.Detail{{Key: "type", Value: "T"}, {Key: "invariant", Value: "n is positive"}}, failed.Details())
@@ -66,11 +66,11 @@ type T {
 
 	failed := mustIssue(t, res, diag.E_INVARIANT_FAIL)
 	yammmtest.Diff(t, `"n" is positive`, failed.Message())
-	yammmtest.Diff(t, []string{`"n" is positive`}, detailValues(failed, diag.DetailKeyInvariantName))
+	yammmtest.Diff(t, []string{`"n" is positive`}, detailValues(failed, diag.DetailKeyInvariant))
 
 	errored := mustIssue(t, res, diag.E_EVAL_ERROR)
 	yammmtest.Diff(t, `invariant "ten over \"n\" is whole": modulo by zero`, errored.Message())
-	yammmtest.Diff(t, []string{`ten over "n" is whole`}, detailValues(errored, diag.DetailKeyInvariantName))
+	yammmtest.Diff(t, []string{`ten over "n" is whole`}, detailValues(errored, diag.DetailKeyInvariant))
 }
 
 // Max with an argument yields the lower-ranked side when the higher is absent,

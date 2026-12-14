@@ -18,6 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -397,14 +398,12 @@ func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
 		if err != nil {
 			err = cli.NameOperand(err, dir)
-			code := diag.E_SNAPSHOT_IO
+			issue := diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO, err.Error())
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				code = diag.E_CONTEXT_CANCELLED
+				issue = diagbuild.Cancelled(err, err.Error())
 			}
-			c := diag.NewCollector(0)
-			c.Collect(diag.NewIssue(diag.Fatal, code, err.Error()).
-				WithDetail(diag.DetailKeyDetail, err.Error()).
-				Build())
+			c := diag.NewCollector(diag.NoLimit)
+			c.Collect(issue.WithDetail(diag.DetailKeyDetail, err.Error()).Build())
 			return nil, c.Result()
 		}
 		entries = append(entries, entry)

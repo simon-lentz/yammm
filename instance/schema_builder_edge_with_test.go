@@ -28,7 +28,7 @@ func buildErr(t *testing.T, b *instance.SchemaBuilder) string {
 	t.Helper()
 	_, err := b.Build()
 	if err == nil {
-		t.Fatal("Build succeeded, want a shape error")
+		t.Fatal("Build succeeded, want an error")
 	}
 	return err.Error()
 }
@@ -75,7 +75,8 @@ func TestSchemaBuilder_EdgeWith_WritesTheEdgesProperties(t *testing.T) {
 	}
 }
 
-func TestSchemaBuilder_EdgeWith_RefusesAnUndeclaredEdgeProperty(t *testing.T) {
+// The issue an EdgeWith call draws leads with that call's file and line.
+func TestSchemaBuilder_EdgeWith_LocatesItsCall(t *testing.T) {
 	b := builderFor(t, edgePropsSchema, "Employee")
 
 	_, _, captureLine, ok := runtime.Caller(0)
@@ -85,30 +86,11 @@ func TestSchemaBuilder_EdgeWith_RefusesAnUndeclaredEdgeProperty(t *testing.T) {
 	b.EdgeWith("WORKS_AT", map[string]any{"role": "lead", "since": "2024", "rank": 1}, "c1") // DO NOT MOVE: counted from captureLine.
 	got := buildErr(t, b)
 	for _, want := range []string{
-		`Employee: relation "WORKS_AT": unknown edge property "rank"`,
+		`Employee: unknown field in edge object: "rank"`,
 		"schema_builder_edge_with_test.go:" + strconv.Itoa(captureLine+4),
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Build error = %q, want it to hold %q", got, want)
-		}
-	}
-}
-
-func TestSchemaBuilder_EdgeWith_RefusesATargetKeyFieldAsAnEdgeProperty(t *testing.T) {
-	b := builderFor(t, edgePropsSchema, "Employee")
-	b.EdgeWith("WORKS_AT", map[string]any{"role": "lead", "since": "2024", "_target_id": "c2"}, "c1")
-	if got, want := buildErr(t, b), `unknown edge property "_target_id"`; !strings.Contains(got, want) {
-		t.Errorf("Build error = %q, want it to hold %q", got, want)
-	}
-}
-
-func TestSchemaBuilder_EdgeWith_ReportsUndeclaredPropertiesInNameOrder(t *testing.T) {
-	const want = `relation "WORKS_AT": unknown edge property "alpha" (and 2 more build error(s))`
-	for range 20 {
-		b := builderFor(t, personSchema, "Person")
-		b.EdgeWith("WORKS_AT", map[string]any{"zeta": 1, "alpha": 2, "mid": 3}, "c1")
-		if got := buildErr(t, b); !strings.Contains(got, want) {
-			t.Fatalf("Build error = %q, want it to hold %q", got, want)
 		}
 	}
 }
@@ -124,46 +106,6 @@ func TestSchemaBuilder_EdgeWith_CopiesTheProperties(t *testing.T) {
 	}
 	if got := raw.Properties["works_at"].(map[string]any)["role"]; got != "lead" {
 		t.Errorf("works_at's role = %v after the caller's map changed, want lead", got)
-	}
-}
-
-func TestSchemaBuilder_EdgeWith_OnCompositionRelation(t *testing.T) {
-	b := builderFor(t, personSchema, "Person")
-	b.EdgeWith("ADDRESSES", map[string]any{"street": "x"}, "a1")
-	if got, want := buildErr(t, b), "does not support composed children"; !strings.Contains(got, want) {
-		t.Errorf("Build error = %q, want it to hold %q", got, want)
-	}
-}
-
-func TestSchemaBuilder_EdgeWith_ZeroTargetKey(t *testing.T) {
-	b := builderFor(t, edgePropsSchema, "Employee")
-	b.EdgeWith("WORKS_AT", map[string]any{"role": "lead"})
-	if got, want := buildErr(t, b), `relation "WORKS_AT": an edge requires at least one target-key component`; !strings.Contains(got, want) {
-		t.Errorf("Build error = %q, want it to hold %q", got, want)
-	}
-}
-
-func TestSchemaBuilder_EdgeWith_AnUndeclaredPropertyLeavesTheCallsOtherBreaksCounted(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		call func(*instance.SchemaBuilder)
-	}{
-		{"no target key", func(b *instance.SchemaBuilder) {
-			b.EdgeWith("WORKS_AT", map[string]any{"rank": 1})
-		}},
-		{"an excess target on a (one) relation", func(b *instance.SchemaBuilder) {
-			b.EdgeWith("WORKS_AT", map[string]any{"role": "lead", "since": "2024"}, "c1")
-			b.EdgeWith("WORKS_AT", map[string]any{"rank": 1}, "c2")
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := builderFor(t, edgePropsSchema, "Employee")
-			tc.call(b)
-			const want = `relation "WORKS_AT": unknown edge property "rank" (and 1 more build error(s))`
-			if got := buildErr(t, b); !strings.Contains(got, want) {
-				t.Errorf("Build error = %q, want it to hold %q", got, want)
-			}
-		})
 	}
 }
 

@@ -9,18 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// parse reads a path's text by the grammar the package documentation states and
-// returns the path the package's own methods write for it, so a test can check
-// that every path the methods write reads back as itself.
-//
-// The path must start with "$" and may contain:
-//   - Property keys: $.name or $["complex key"]
-//   - Array indices: $[0], $[42] (zero-based, non-negative)
-//   - PK-based indices: $[id=123], $[name="Alice"], $[a="x",b=1]
-//
-// parse does not validate PK field names or value types against a schema.
-//
-// Returns an error if the path syntax is invalid.
+// parse reads a path by the grammar the package doc states and returns the path
+// the package's own methods write for it.
 func parse(s string) (Path, error) {
 	if s == "" {
 		return "", errors.New("empty path")
@@ -53,7 +43,7 @@ func parse(s string) (Path, error) {
 			pos = newPos
 
 		case '[':
-			// Bracket notation: ["key"], [0], [id=123], [a="x",b=1]
+			// Bracket notation: ["key"] or [0]
 			pos++
 			if pos >= len(s) {
 				return "", errors.New("unexpected end after '['")
@@ -74,8 +64,6 @@ func parse(s string) (Path, error) {
 				pos++
 				b = b.Key(str)
 			case isDigit(rune(s[pos])) || s[pos] == '-':
-				// Array index. A PK field name starts with a letter or '_', so a
-				// digit or '-' can start nothing else.
 				idx, newPos, err := parseInteger(s, pos)
 				if err != nil {
 					return "", err
@@ -89,14 +77,6 @@ func parse(s string) (Path, error) {
 				}
 				pos++
 				b = b.Index(idx)
-			case isLetter(rune(s[pos])) || s[pos] == '_':
-				// PK-based index: [id=123] or [name="Alice"]
-				fields, newPos, err := parsePKFields(s, pos)
-				if err != nil {
-					return "", err
-				}
-				b = b.PK(fields...)
-				pos = newPos
 			default:
 				return "", fmt.Errorf("unexpected character %s in bracket", charAt(s, pos))
 			}
@@ -259,154 +239,4 @@ func parseInteger(s string, pos int) (int, int, error) {
 		return 0, pos, fmt.Errorf("invalid integer: %w", err)
 	}
 	return val, pos, nil
-}
-
-// parsePKFields parses comma-separated PK fields like "id=123" or "a=\"x\",b=1".
-// pos should be at the start of the first field name.
-// Returns the fields, the position after the closing ']', and any error.
-func parsePKFields(s string, pos int) ([]PKField, int, error) {
-	var fields []PKField
-
-	for {
-		// Parse field name (identifier)
-		name, newPos, err := parseIdentifier(s, pos)
-		if err != nil {
-			return nil, pos, fmt.Errorf("PK field name: %w", err)
-		}
-		pos = newPos
-
-		// Expect '='
-		if pos >= len(s) || s[pos] != '=' {
-			return nil, pos, errors.New("expected '=' after PK field name")
-		}
-		pos++
-
-		// Parse value
-		var value any
-		if pos >= len(s) {
-			return nil, pos, errors.New("expected PK value")
-		}
-
-		switch {
-		case s[pos] == '"':
-			// String value
-			str, newPos, err := parseQuotedString(s, pos)
-			if err != nil {
-				return nil, pos, fmt.Errorf("PK string value: %w", err)
-			}
-			value = str
-			pos = newPos
-		case s[pos] == 't' && pos+4 <= len(s) && s[pos:pos+4] == "true":
-			// Boolean true
-			value = true
-			pos += 4
-		case s[pos] == 'f' && pos+5 <= len(s) && s[pos:pos+5] == "false":
-			// Boolean false
-			value = false
-			pos += 5
-		case isDigit(rune(s[pos])) || s[pos] == '-':
-			// Numeric value (could be int or float)
-			numStr, newPos, err := parseNumber(s, pos)
-			if err != nil {
-				return nil, pos, fmt.Errorf("PK numeric value: %w", err)
-			}
-			pos = newPos
-
-			// Determine if int or float
-			if strings.Contains(numStr, ".") || strings.Contains(numStr, "e") || strings.Contains(numStr, "E") {
-				f, err := strconv.ParseFloat(numStr, 64)
-				if err != nil {
-					return nil, pos, fmt.Errorf("invalid float: %w", err)
-				}
-				value = f
-			} else {
-				value, err = parsePKInteger(numStr)
-				if err != nil {
-					return nil, pos, err
-				}
-			}
-		default:
-			return nil, pos, fmt.Errorf("unexpected character %s in PK value", charAt(s, pos))
-		}
-
-		fields = append(fields, PKField{Name: name, Value: value})
-
-		// Check for more fields or end
-		if pos >= len(s) {
-			return nil, pos, errors.New("expected ']' or ','")
-		}
-		if s[pos] == ']' {
-			pos++
-			break
-		}
-		if s[pos] == ',' {
-			pos++
-			continue
-		}
-		return nil, pos, fmt.Errorf("expected ']' or ',' after PK value, got %s", charAt(s, pos))
-	}
-
-	return fields, pos, nil
-}
-
-// parsePKInteger reads an integer PK value as an int64, or as a uint64 when it
-// is above int64's range, which is how Path.PK writes a uint64.
-func parsePKInteger(numStr string) (any, error) {
-	i, err := strconv.ParseInt(numStr, 10, 64)
-	if err == nil {
-		return i, nil
-	}
-	if u, uerr := strconv.ParseUint(numStr, 10, 64); uerr == nil {
-		return u, nil
-	}
-	return nil, fmt.Errorf("invalid integer: %w", err)
-}
-
-// parseNumber parses a JSON number (integer or float) starting at pos.
-func parseNumber(s string, pos int) (string, int, error) {
-	start := pos
-
-	// Optional negative sign
-	if pos < len(s) && s[pos] == '-' {
-		pos++
-	}
-
-	// Integer part
-	switch {
-	case pos < len(s) && s[pos] == '0':
-		pos++
-	case pos < len(s) && isDigit(rune(s[pos])):
-		for pos < len(s) && isDigit(rune(s[pos])) {
-			pos++
-		}
-	default:
-		return "", start, errors.New("expected digit in number")
-	}
-
-	// Fractional part
-	if pos < len(s) && s[pos] == '.' {
-		pos++
-		if pos >= len(s) || !isDigit(rune(s[pos])) {
-			return "", start, errors.New("expected digit after decimal point")
-		}
-		for pos < len(s) && isDigit(rune(s[pos])) {
-			pos++
-		}
-	}
-
-	// Exponent part
-	if pos < len(s) && (s[pos] == 'e' || s[pos] == 'E') {
-		pos++
-		if pos < len(s) && (s[pos] == '+' || s[pos] == '-') {
-			pos++
-		}
-		if pos >= len(s) || !isDigit(rune(s[pos])) {
-			return "", start, errors.New("expected digit in exponent")
-		}
-		for pos < len(s) && isDigit(rune(s[pos])) {
-			pos++
-		}
-	}
-
-	return s[start:pos], pos, nil
 }

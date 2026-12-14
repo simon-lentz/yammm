@@ -431,7 +431,7 @@ type P {
 		}
 		rel := []string{}
 		for _, d := range is.Details() {
-			if d.Key == diag.DetailKeyRelationName {
+			if d.Key == diag.DetailKeyRelation {
 				rel = append(rel, d.Value)
 			}
 		}

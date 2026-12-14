@@ -112,8 +112,8 @@ func requiredOnType(s schema.Schema, rel mapping.Relationship, p edgeProperty, c
 			WithSpan(at).
 			WithRelated(diag.RelatedInfo{Span: requiring.Span(), Message: "declared required here"}).
 			WithDetail(diag.DetailKeyFormat, "neo4j").
-			WithDetail(diag.DetailKeyRelationName, rel.Type).
-			WithDetail(diag.DetailKeyPropertyName, p.name).
+			WithDetail(diag.DetailKeyRelation, rel.Type).
+			WithDetail(diag.DetailKeyProperty, p.name).
 			Build())
 		return false
 	}

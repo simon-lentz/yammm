@@ -345,13 +345,13 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 		schema.WithWarnings(collected.Collect),
 		loadopt.WithImportsAllowed[schema.Option](!load.NoImports),
 	}
-	if load.SyntheticRoot != "" {
+	switch {
+	case load.SyntheticRoot != "":
 		opts = append(opts, schema.WithSyntheticRoot(load.SyntheticRoot))
-	} else {
+	case load.Origin != "" || moduleRoot != "":
+		opts = append(opts, loadopt.ModuleRoot[schema.Option](moduleRoot, cmp.Or(load.Origin, diag.ModuleRootExplicit)))
+	default:
 		opts = append(opts, schema.WithModuleRoot(moduleRoot))
-	}
-	if load.OpenRootAtStart {
-		opts = append(opts, loadopt.OpenRootAtStart[schema.Option]())
 	}
 	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entry.Key, opts...)
 	// The load takes every option given here, so its error is a
@@ -441,10 +441,11 @@ type Load struct {
 	// synthetic root in place of ModuleRoot: each Key is a key under it, and
 	// no source is read from disk.
 	SyntheticRoot string
-	// OpenRootAtStart opens ModuleRoot before a source is read, as the command
-	// line opens a root the operator gave, so a root that can serve no import
-	// fails a load that imports nothing.
-	OpenRootAtStart bool
+	// Origin is where ModuleRoot came from, one of diag's ModuleRoot values, as
+	// moduleroot.Resolve gave it; "" reads as explicit. The load states it in
+	// every import diagnostic, and opens an explicit root before it reads a
+	// source, as the command line opens a root the operator gave.
+	Origin string
 	// NoImports refuses every import declaration with one E_IMPORT_NOT_ALLOWED.
 	NoImports bool
 }

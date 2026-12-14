@@ -88,22 +88,10 @@ type DocumentFormattingClientCapabilities struct{}
 
 // ServerCapabilities define capabilities provided by the server.
 type ServerCapabilities struct {
-	TextDocumentSync           any                          `json:"textDocumentSync,omitempty"`
-	CompletionProvider         *CompletionOptions           `json:"completionProvider,omitempty"`
-	HoverProvider              any                          `json:"hoverProvider,omitempty"`
-	DefinitionProvider         any                          `json:"definitionProvider,omitempty"`
-	DocumentSymbolProvider     any                          `json:"documentSymbolProvider,omitempty"`
-	DocumentFormattingProvider any                          `json:"documentFormattingProvider,omitempty"`
-	Workspace                  *ServerCapabilitiesWorkspace `json:"workspace,omitempty"`
-}
-
-// ServerCapabilitiesWorkspace describes workspace-specific server capabilities.
-type ServerCapabilitiesWorkspace struct {
-	WorkspaceFolders *WorkspaceFoldersServerCapabilities `json:"workspaceFolders,omitempty"`
-}
-
-// WorkspaceFoldersServerCapabilities describes workspace folder capabilities.
-type WorkspaceFoldersServerCapabilities struct {
-	Supported           *bool         `json:"supported,omitempty"`
-	ChangeNotifications *BoolOrString `json:"changeNotifications,omitempty"`
+	TextDocumentSync           any                `json:"textDocumentSync,omitempty"`
+	CompletionProvider         *CompletionOptions `json:"completionProvider,omitempty"`
+	HoverProvider              any                `json:"hoverProvider,omitempty"`
+	DefinitionProvider         any                `json:"definitionProvider,omitempty"`
+	DocumentSymbolProvider     any                `json:"documentSymbolProvider,omitempty"`
+	DocumentFormattingProvider any                `json:"documentFormattingProvider,omitempty"`
 }

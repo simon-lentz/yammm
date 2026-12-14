@@ -23,14 +23,3 @@ const (
 	FileChangeTypeChanged UInteger = 2
 	FileChangeTypeDeleted UInteger = 3
 )
-
-// DidChangeWorkspaceFoldersParams are the parameters of a workspace/didChangeWorkspaceFolders notification.
-type DidChangeWorkspaceFoldersParams struct {
-	Event WorkspaceFoldersChangeEvent `json:"event"`
-}
-
-// WorkspaceFoldersChangeEvent describes workspace folder change events.
-type WorkspaceFoldersChangeEvent struct {
-	Added   []WorkspaceFolder `json:"added"`
-	Removed []WorkspaceFolder `json:"removed"`
-}

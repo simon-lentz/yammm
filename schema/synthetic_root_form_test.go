@@ -1,13 +1,13 @@
 package schema_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -125,14 +125,40 @@ var syntheticRootRows = []struct {
 
 func loadUnderRoot(t *testing.T, root string) (schema.Schema, string) {
 	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
-			schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
-	})
-	if diagtest.Err(res) != nil {
-		return schema.Schema{}, firstError(res)
+	s, err := schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+		schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root))
+	if err != nil {
+		return schema.Schema{}, err.Error()
 	}
 	return s, ""
+}
+
+// refusedRoot is the text that leads the refusal of a root with no form.
+func refusedRoot(root string) string {
+	return "schema.LoadSourcesWithEntry: WithSyntheticRoot(" + diag.QuoteValue(root) +
+		"): want a root of the form scheme://authority, such as embedded://app: "
+}
+
+// A root with no form is an option value outside its domain: the load refuses it
+// with no diagnostics, before it reads the sources it is given.
+func TestWithSyntheticRoot_ARefusedRootDrawsNoIssue(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		root    string
+		sources map[string][]byte
+	}{
+		{"app", nil},
+		{"app", syntheticRootSources()},
+		{strings.Repeat("app", 2000), syntheticRootSources()},
+	} {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), row.sources, "main.yammm", schema.WithSyntheticRoot(row.root))
+		if want := refusedRoot(row.root) + "the root names no scheme"; !s.IsZero() || err == nil || err.Error() != want {
+			t.Errorf("err = %v; want %q", err, want)
+		}
+		if _, ok := errors.AsType[*diag.ResultError](err); ok {
+			t.Errorf("err = %#v; want an error with no diagnostics", err)
+		}
+	}
 }
 
 // A synthetic root is judged whole: a root with a form loads under that form,
@@ -147,8 +173,8 @@ func TestWithSyntheticRoot_IsJudgedWhole(t *testing.T) {
 				if !s.IsZero() {
 					t.Fatalf("the root loaded as %q; want a refusal (%s)", s.ModuleRoot(), row.why)
 				}
-				if !strings.Contains(msg, "invalid synthetic root") {
-					t.Errorf("refused with %q; want the invalid-root error", msg)
+				if want := refusedRoot(row.root); !strings.HasPrefix(msg, want) {
+					t.Errorf("refused with %q; want %q first", msg, want)
 				}
 				return
 			}
@@ -237,7 +263,7 @@ func TestWithSyntheticRoot_OneIdentityMeansOneForm(t *testing.T) {
 func TestWithSyntheticRoot_RefusalNamesItsReason(t *testing.T) {
 	t.Parallel()
 	for root, want := range map[string]string{
-		"app":                 "has the form scheme://authority",
+		"app":                 "of the form scheme://authority, such as embedded://app: the root names no scheme",
 		"embedded://":         "names no authority",
 		"C://app":             "one letter, which reads as a drive",
 		"string://a":          "names a LoadString source",

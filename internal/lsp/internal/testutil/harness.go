@@ -64,32 +64,13 @@ func NewHarness(t *testing.T, mux handler.Map, root string) *Harness {
 	return h
 }
 
-// Initialize performs LSP initialization handshake with a single root.
+// Initialize performs the LSP initialization handshake, naming h.Root as the
+// client's one workspace folder.
 func (h *Harness) Initialize() error {
-	return h.InitializeWithFolders(nil)
-}
-
-// InitializeWithFolders performs LSP initialization handshake with multiple workspace folders.
-// If folders is nil or empty, uses h.Root as the single workspace folder.
-func (h *Harness) InitializeWithFolders(folders []string) error {
 	h.t.Helper()
 
-	// Default to h.Root if no folders specified
-	if len(folders) == 0 {
-		folders = []string{h.Root}
-	}
-
-	rootURI := PathToURI(folders[0])
-
-	// Build workspace folders
-	workspaceFolders := make([]protocol.WorkspaceFolder, len(folders))
-	for i, folder := range folders {
-		uri := PathToURI(folder)
-		workspaceFolders[i] = protocol.WorkspaceFolder{
-			URI:  uri,
-			Name: filepath.Base(folder),
-		}
-	}
+	rootURI := PathToURI(h.Root)
+	workspaceFolders := []protocol.WorkspaceFolder{{URI: rootURI, Name: filepath.Base(h.Root)}}
 
 	params := &protocol.InitializeParams{
 		RootURI:          &rootURI,

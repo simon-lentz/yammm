@@ -23,11 +23,13 @@ func TestDeclaringScopeKind_String_Relation(t *testing.T) {
 	assert.Equal(t, "relation", kind.String())
 }
 
-func TestDeclaringScopeKind_String_Unknown(t *testing.T) {
-	// Use an invalid value to test default case
-	kind := schema.DeclaringScopeKind(99)
-
-	assert.Equal(t, "unknown", kind.String())
+func TestDeclaringScopeKind_String_OutOfRange(t *testing.T) {
+	for kind, want := range map[schema.DeclaringScopeKind]string{
+		0:  "DeclaringScopeKind(0)",
+		99: "DeclaringScopeKind(99)",
+	} {
+		assert.Equal(t, want, kind.String())
+	}
 }
 
 func TestTypeScope(t *testing.T) {

@@ -1,10 +1,9 @@
 // Package loadopt carries the schema load options that only this module's own
 // programs pass: the command line keeps a failed load's sources to render its
 // excerpts, and the language server refuses imports in an isolated block,
-// writes each source's URI from the host path it was read from, and opens its
-// configured module root before the load reads a source, as the command line's
-// load does. No consumer outside the module needs any of them, so none is
-// public API.
+// writes each source's URI from the host path it was read from, and gives the
+// load the module root moduleroot.Resolve found with that root's origin. No
+// consumer outside the module needs any of them, so none is public API.
 //
 // The schema package sets each hook in its init, and a caller that imports
 // schema to load with the option has run that init.
@@ -26,10 +25,10 @@ var CaptureSourcesHook func(dst any) any
 // load read or was given. It returns a schema.Option as any.
 var CaptureHostPathsHook func(dst any) any
 
-// OpenRootAtStartHook returns schema's option that makes LoadSourcesWithEntry
-// open its module root before it reads a source, as Load opens an explicit
-// root. It returns a schema.Option as any.
-var OpenRootAtStartHook func() any
+// ModuleRootHook returns schema's option that sets the load's module root to
+// root, found with the origin origin, one of diag's ModuleRoot values. It
+// returns a schema.Option as any.
+var ModuleRootHook func(root, origin string) any
 
 // WithImportsAllowedHook returns schema's option that, with false, refuses
 // every import declaration with one E_IMPORT_NOT_ALLOWED at the first of
@@ -48,10 +47,9 @@ func WithImportsAllowed[O any](allowed bool) O {
 	return WithImportsAllowedHook(allowed).(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
 }
 
-// OpenRootAtStart calls [OpenRootAtStartHook]. O is schema.Option at every
-// call site.
-func OpenRootAtStart[O any]() O {
-	return OpenRootAtStartHook().(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
+// ModuleRoot calls [ModuleRootHook]. O is schema.Option at every call site.
+func ModuleRoot[O any](root, origin string) O {
+	return ModuleRootHook(root, origin).(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
 }
 
 // CaptureHostPaths calls [CaptureHostPathsHook]. O is schema.Option and M is

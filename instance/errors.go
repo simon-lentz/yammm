@@ -6,46 +6,37 @@ import (
 	"runtime/debug"
 )
 
-// Internal error sentinels for programmatic detection via errors.Is().
-// These represent system-level failures, not validation failures.
-var (
-	// ErrInternalFailure is the parent sentinel for all internal failures.
-	// Use errors.Is(err, ErrInternalFailure) to detect any internal error.
-	ErrInternalFailure = errors.New("instance: internal validation failure")
-)
-
-// InternalErrorKind classifies internal errors for programmatic handling. The
-// zero InternalErrorKind names no kind.
-type InternalErrorKind int
+// internalErrorKind names the pass that panicked. The zero value names none.
+type internalErrorKind int
 
 const (
-	// KindInvariantPanic indicates a panic during invariant evaluation.
-	KindInvariantPanic InternalErrorKind = iota + 1
-	// KindConstraintPanic indicates a panic during constraint checking.
-	KindConstraintPanic
+	// kindInvariantPanic indicates a panic during invariant evaluation.
+	kindInvariantPanic internalErrorKind = iota + 1
+	// kindConstraintPanic indicates a panic during constraint checking.
+	kindConstraintPanic
 )
 
 // String returns a human-readable name for the error kind.
-func (k InternalErrorKind) String() string {
+func (k internalErrorKind) String() string {
 	switch k {
-	case KindInvariantPanic:
+	case kindInvariantPanic:
 		return "invariant evaluation panic"
-	case KindConstraintPanic:
+	case kindConstraintPanic:
 		return "constraint checking panic"
 	default:
-		return "unknown"
+		return fmt.Sprintf("internalErrorKind(%d)", int(k))
 	}
 }
 
-// InternalError wraps internal failures with context for debugging.
-// Use errors.AsType[*InternalError](err) to extract debugging context.
-type InternalError struct {
-	Kind  InternalErrorKind
+// internalError is a panic recovered inside the validator, which each check
+// site reports as a Fatal E_INTERNAL.
+type internalError struct {
+	Kind  internalErrorKind
 	Cause error
 	Stack string // Stack trace from panic recovery, empty otherwise
 }
 
-func (e *InternalError) Error() string {
+func (e *internalError) Error() string {
 	kindStr := e.Kind.String()
 	if e.Cause != nil {
 		return kindStr + ": " + e.Cause.Error()
@@ -53,22 +44,13 @@ func (e *InternalError) Error() string {
 	return kindStr
 }
 
-func (e *InternalError) Unwrap() error {
+func (e *internalError) Unwrap() error {
 	return e.Cause
 }
 
-// Is reports whether the error matches target.
-// InternalError always matches ErrInternalFailure, enabling
-// errors.Is(err, ErrInternalFailure) to work for all internal errors
-// including panic-derived ones.
-func (e *InternalError) Is(target error) bool {
-	return target == ErrInternalFailure
-}
-
-// wrapPanicValue wraps a recovered panic value into an InternalError with a
-// stack trace. r is the non-nil value recover returned: every caller tests
-// recover's result before calling, so a nil r is a programmer error.
-func wrapPanicValue(r any, kind InternalErrorKind) *InternalError {
+// wrapPanicValue wraps a recovered panic value, which is not nil, with a stack
+// trace.
+func wrapPanicValue(r any, kind internalErrorKind) *internalError {
 	var cause error
 	switch v := r.(type) {
 	case error:
@@ -78,7 +60,7 @@ func wrapPanicValue(r any, kind InternalErrorKind) *InternalError {
 	default:
 		cause = fmt.Errorf("panic: %v", v)
 	}
-	return &InternalError{
+	return &internalError{
 		Kind:  kind,
 		Cause: cause,
 		Stack: string(debug.Stack()),

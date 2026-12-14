@@ -67,9 +67,7 @@ var (
 	E_INTERNAL = NewCode("E_INTERNAL")
 
 	// E_CONTEXT_CANCELLED indicates the operation was cancelled via context.
-	// An operation that checks its context and reports through a [Result]
-	// raises it when ctx.Err() returns a non-nil error; one that returns another
-	// Go error returns ctx.Err() or wraps it instead.
+	// Its error matches the context's under errors.Is.
 	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
 )
 
@@ -177,12 +175,7 @@ var (
 	E_NO_PRIMARY_KEY = NewCode("E_NO_PRIMARY_KEY")
 
 	// E_LOAD_IO_FAILURE indicates an I/O error during schema loading, or a load
-	// whose arguments or option values the loader refuses. It covers a failed read
-	// of the entry, of an import's file or of a module root, an entry path the
-	// host cannot resolve, and other filesystem issues; an import path that names
-	// no file is E_IMPORT_RESOLVE and a file over the size bound is
-	// E_LOAD_SOURCE_TOO_LARGE. An option a load does not take is refused with an
-	// error that carries no code.
+	// whose arguments or module root the loader refuses.
 	E_LOAD_IO_FAILURE = NewCode("E_LOAD_IO_FAILURE")
 
 	// E_LOAD_SOURCE_TOO_LARGE indicates a schema file over the source bound,
@@ -247,7 +240,10 @@ var (
 	// reserved keyword as its alias. A written reserved alias is E_SYNTAX.
 	E_INVALID_ALIAS = NewCode("E_INVALID_ALIAS")
 
-	// E_PATH_ESCAPE indicates an import path escapes the allowed directory.
+	// E_PATH_ESCAPE indicates an import path that leaves the module root, by its
+	// text or through a symbolic link that leads out, or that meets a symbolic
+	// link whose target is absolute, or more links than the root follows after
+	// one that leads out, which every root refuses.
 	E_PATH_ESCAPE = NewCode("E_PATH_ESCAPE")
 
 	// E_IMPORT_NOT_ALLOWED indicates imports are not allowed in this context.
@@ -370,23 +366,9 @@ var (
 
 // Snapshot persistence codes.
 var (
-	// E_SNAPSHOT_MALFORMED indicates the .ys file is not valid JSON, has a
-	// header past snapshot.MaxHeaderSize where only the header is read, has the
-	// wrong outer shape (the four top-level keys, in order, each once and none
-	// null, with nothing after them, and no object repeating a member name or
-	// spelling a declared one in another case), or states content a structural
-	// rule refuses, such as an undeclared name, a stored key its key properties
-	// contradict, a key or target key component graph.ParseKey cannot read back,
-	// a target key of the wrong arity, an undocumented reason, a record
-	// contradicting itself, records graph.Add would not derive, a duplicate with
-	// no conflict or another one, a duplicate stating a parent or a relation, a
-	// string holding invalid UTF-8 or half a surrogate pair, which encoding/json
-	// would silently read as U+FFFD, or a created_at that is not an RFC 3339
-	// time or that states a leap second or the zero instant.
-	// snapshot.Marshal raises it for input it refuses to write: an indent that is
-	// not JSON whitespace, a created_at time with no RFC 3339 form, or a metadata
-	// key or value, a source name or a path that is not valid UTF-8;
-	// snapshot.UpdateMetadata raises it for such metadata too.
+	// E_SNAPSHOT_MALFORMED indicates a .ys document that is not valid JSON, has
+	// the wrong outer shape or breaks a structural rule, or snapshot text that is
+	// not valid UTF-8.
 	E_SNAPSHOT_MALFORMED = NewCode("E_SNAPSHOT_MALFORMED")
 
 	// E_SNAPSHOT_UNSUPPORTED_VERSION indicates the format version is not recognized.

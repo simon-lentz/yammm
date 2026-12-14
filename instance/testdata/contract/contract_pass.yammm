@@ -64,7 +64,7 @@ type T {
 	! "d_trimprefix_absent_noop" "abc" -> TrimPrefix("x") == "abc"
 	! "p_trimsuffix" "abc" -> TrimSuffix("bc") == "a"
 	! "p_match_captures" "abc" -> Match(/b(c)/) -> Len == 2
-	! "p_match_miss_nil" ("abc" -> Match(/z/)) == nil
+	! "p_match_miss_empty" ("abc" -> Match(/z/)) == []
 
 	// --- Control flow ---
 	! "p_then_nil_shortcircuit" (nil -> Then |$v| { false }) == nil

@@ -27,7 +27,7 @@ timestamp accepted
 	CoerceParams: map[], param "v": invalid timestamp format: "x"
 timestamp in a List
 	CheckConstraint: ok
-	CoerceParams: map[], param "v": expected array for list, got string
+	CoerceParams: map[], param "v": expected a slice for list, got string
 timestamp pointer
 	CheckConstraint: schema: a constraint of Go type *schema.TimestampConstraint is none this package constructs
 	CoerceParams: map[], param type "v": schema: a constraint of Go type *schema.TimestampConstraint is none this package constructs
@@ -42,7 +42,7 @@ string accepted
 	CoerceParams: map[v:x], ok
 list accepted
 	CheckConstraint: ok
-	CoerceParams: map[], param "v": expected array for list, got string
+	CoerceParams: map[], param "v": expected a slice for list, got string
 list zero value
 	CheckConstraint: schema: list has no element constraint
 	CoerceParams: map[], param type "v": schema: list has no element constraint
@@ -60,7 +60,7 @@ pattern surrogate escape accepted
 	CoerceParams: map[], param "v": value "x" does not match pattern "\\x{D800}"
 vector accepted
 	CheckConstraint: ok
-	CoerceParams: map[], param "v": expected array for vector, got string
+	CoerceParams: map[], param "v": expected a slice for vector, got string
 vector zero value
 	CheckConstraint: schema: vector dimensions must be between 1 and 65536 (got 0)
 	CoerceParams: map[], param type "v": schema: vector dimensions must be between 1 and 65536 (got 0)
@@ -75,4 +75,4 @@ reference zero value
 	CoerceParams: map[], param type "v": schema: datatype reference "" is not one a .yammm source can write; a reference is a datatype name, or an import alias, a dot and a datatype name
 reference in a List
 	CheckConstraint: ok
-	CoerceParams: map[], param "v": expected array for list, got string
+	CoerceParams: map[], param "v": expected a slice for list, got string

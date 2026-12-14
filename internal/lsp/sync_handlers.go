@@ -67,19 +67,3 @@ func handleDidChangeWatchedFiles(ws DocumentManager, logger *slog.Logger) jrpc2.
 		return nil
 	})
 }
-
-// handleDidChangeWorkspaceFolders returns a handler for workspace/didChangeWorkspaceFolders notifications.
-func handleDidChangeWorkspaceFolders(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
-	return handler.New(func(_ context.Context, params *protocol.DidChangeWorkspaceFoldersParams) error {
-		for _, folder := range params.Event.Removed {
-			logger.Debug("workspace folder removed", slog.String("uri", folder.URI))
-			ws.RemoveRoot(folder.URI)
-		}
-		for _, folder := range params.Event.Added {
-			logger.Debug("workspace folder added", slog.String("uri", folder.URI))
-			ws.AddRoot(folder.URI)
-		}
-		ws.ReanalyzeOpenDocuments()
-		return nil
-	})
-}

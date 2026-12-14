@@ -46,10 +46,12 @@ type resolvedImportMap map[string]importResolution
 // datatypes, validates and indexes imports, resolves datatype-alias constraints,
 // and linearizes inheritance to merge inherited members; it then validates
 // primary keys, relation edge properties, name collisions, relation targets, and
-// invariant expressions. Inheritance-cycle detection is the one hard gate — it
-// aborts completion, because the downstream phases cannot run on a cyclic graph;
-// every other phase collects its diagnostics and continues, so one schema reports
-// every independent error in a single pass.
+// invariant expressions. Every phase collects its diagnostics and continues, so
+// one schema reports every independent error in a single pass. An inheritance
+// cycle is reported and its inner references are not followed, so linearization
+// walks an acyclic graph; a type whose merged view is partial for it, or for a
+// supertype that did not resolve or a member lost to a syntax error, is judged
+// on what it holds ([completer.chainIncomplete]).
 //
 // Errors are collected in the provided collector. completeModel returns the
 // completed Schema, or the zero Schema if this completion contributed any Fatal or Error
@@ -82,13 +84,15 @@ func completeModel(
 		// this completion is judged on the errors IT contributes, not on
 		// errors collected before it began (a sibling import's failure must
 		// not zero an unrelated clean schema).
-		gate:                    newErrorGate(collector),
-		unresolvedSupertypeMemo: make(map[Type]bool),
-		diagnosedAnnotations:    make(map[Annotation]bool),
-		conflictedProperties:    make(map[Property]bool),
-		failedProperties:        make(map[propertyKey][]Property),
-		failedRelations:         make(map[relationKey][]Relation),
-		dataTypeReferences:      make(map[DataType]location.Span),
+		gate:                 newErrorGate(collector),
+		incompleteMemo:       make(map[Type]bool),
+		diagnosedAnnotations: make(map[Annotation]bool),
+		conflictedProperties: make(map[Property]bool),
+		failedProperties:     make(map[propertyKey][]Property),
+		failedRelations:      make(map[relationKey][]Relation),
+		failedInvariants:     make(map[invariantKey][]Invariant),
+		failedInvariantNames: make(map[Type][]string),
+		dataTypeReferences:   make(map[DataType]location.Span),
 	}
 
 	return c.complete()
@@ -149,11 +153,16 @@ type completer struct {
 	// silent, since the refused declaration's issue is its root cause.
 	invalidNames map[string]bool
 
-	// unresolvedSupertypeMemo caches [completer.hasUnresolvedSupertype] per type:
-	// the inheritance graph and resolution state are fixed across the phases that
-	// query it (validatePrimaryKeys, validateInvariantExpressions,
-	// validateAnnotations), so a type's answer cannot change between calls.
-	unresolvedSupertypeMemo map[Type]bool
+	// cycleGroup numbers, from 1, the inheritance cycle group of each local type
+	// in one ([completer.markCycles]); a type in none is absent.
+	cycleGroup map[Type]int
+	// cycleMembers lists each cycle group's members, indexed by group number.
+	cycleMembers [][]Type
+
+	// incompleteMemo caches [completer.chainIncomplete] per type: the
+	// inheritance graph and resolution state are fixed once completeTypes has
+	// run, so a type's answer cannot change between calls.
+	incompleteMemo map[Type]bool
 
 	// staticMembers caches [completer.membersOf] per type: the merged members
 	// keyed as an invariant expression writes them.
@@ -183,12 +192,20 @@ type completer struct {
 	// report. The shadow warning does not advise editing such a declaration.
 	conflictedProperties map[Property]bool
 
-	// failedProperties and failedRelations hold, for each type and member the
-	// merge found a conflict on, the definitions it judged, so a descendant
-	// that reaches no other draws nothing: the conflict is reported where it
-	// forms.
+	// failedProperties, failedRelations and failedInvariants hold, for each
+	// type and member the merge found a conflict on, the definitions it judged,
+	// so a descendant that reaches no other draws nothing: the conflict is
+	// reported where it forms. failedInvariants also holds, for a type that
+	// inherits such a member and does not re-declare it, the records of its
+	// direct supertypes.
 	failedProperties map[propertyKey][]Property
 	failedRelations  map[relationKey][]Relation
+	failedInvariants map[invariantKey][]Invariant
+	// failedInvariantNames lists, per type, the names failedInvariants holds a
+	// record for, so a subtype carries the records without probing every name.
+	failedInvariantNames map[Type][]string
+	// expressionForms caches [completer.expressionForm] per definition.
+	expressionForms map[Invariant]string
 
 	// dtStates holds each datatype's resolution state, for
 	// [completer.resolveDataType].
@@ -213,8 +230,11 @@ func (c *completer) complete() Schema {
 	// (keep-first indexing, deferred references, poisoned-chain skips), so
 	// one phase's failures do not hide another phase's findings. The final
 	// error gate — not per-phase aborts — decides whether a schema is
-	// produced. The one exception is detectCycles, whose gate guards a
-	// genuine data dependency.
+	// produced. A type whose merged view is partial — in or below an
+	// inheritance cycle of two or more types, below a supertype that did not
+	// resolve, or holding a member lost to a syntax error — is judged on what
+	// it holds, and every verdict that a missing member would decide reads
+	// chainIncomplete.
 
 	// Phase 1: Index types and datatypes
 	c.indexDeclarations()
@@ -236,14 +256,9 @@ func (c *completer) complete() Schema {
 	// when the targets differ.
 	c.resolveRelationTargets()
 
-	// Phase 4: Detect inheritance cycles. This gate stays: linearization
-	// requires cycle-free input. completeTypes' DFS would terminate on a
-	// cycle (early-mark plus seen-dedup), but the merged member sets it
-	// produced would be garbage, and every downstream phase that reads
-	// merged members would generate noise from them.
-	if !c.detectCycles() {
-		return Schema{}
-	}
+	// Phase 4: Report inheritance cycles. Linearization does not follow an
+	// extends reference inside a cycle, so it walks an acyclic graph.
+	c.markCycles()
 
 	// Phase 5: Complete each type (linearize, merge, validate)
 	c.completeTypes()
@@ -480,7 +495,8 @@ func (c *completer) indexDataTypes() {
 // local type/datatype name is marked deferred instead, so references through its
 // alias defer to the rejection's single root-cause diagnostic rather than
 // silently resolving against the import the loader did resolve, or re-blaming
-// E_UNKNOWN_TYPE at each reference site.
+// E_UNKNOWN_TYPE at each reference site. A reference through the alias a
+// refused path would derive defers the same way ([importDecl.RefusedAlias]).
 func (c *completer) indexImports() {
 	imports := make([]Import, 0, len(c.model.Imports))
 	aliasIndex := make(map[string]*importDecl)
@@ -532,6 +548,17 @@ func (c *completer) indexImports() {
 		// Import, with no further diagnostic: the loader already reported why the
 		// alias has no resolution.
 		imports = append(imports, newImport(id.Path, id.Alias, resolved.sourceID, id.Span))
+	}
+
+	// A refused path's alias claims no slot, so one a declaration holds keeps
+	// its binding; any other defers its references to the refusal.
+	for _, id := range c.model.Imports {
+		if id.RefusedAlias == "" {
+			continue
+		}
+		if _, held := aliasIndex[id.RefusedAlias]; !held {
+			c.resolvedImports[id.RefusedAlias] = importResolution{deferred: true}
+		}
 	}
 
 	c.schema.setImports(imports)
@@ -771,13 +798,13 @@ func (c *completer) resolveAliasConstraints() {
 	}
 	for _, t := range c.schema.types {
 		for p := range t.Properties() {
-			if resolved, ok := c.resolveConstraint(p.Constraint(), p.Span()); ok && c.listWithinBound(resolved, p.Span()) {
+			if resolved, ok := c.resolveConstraint(p.Constraint(), p.DataTypeRef().Span()); ok && c.listWithinBound(resolved, p.Span()) {
 				p.setConstraint(resolved)
 			}
 		}
 		for rel := range t.Associations() {
 			for p := range rel.Properties() {
-				if resolved, ok := c.resolveConstraint(p.Constraint(), p.Span()); ok {
+				if resolved, ok := c.resolveConstraint(p.Constraint(), p.DataTypeRef().Span()); ok {
 					p.setConstraint(resolved)
 				}
 			}
@@ -822,7 +849,7 @@ walk:
 		if c.dtStates[member] == dtFailed {
 			continue
 		}
-		resolved, ok := c.resolveConstraint(member.Constraint(), member.Span())
+		resolved, ok := c.resolveConstraint(member.Constraint(), c.dataTypeReferences[member])
 		switch {
 		case !ok:
 			c.dtStates[member] = dtFailed
@@ -915,7 +942,7 @@ func (c *completer) listWithinBound(con Constraint, span location.Span) bool {
 }
 
 // resolveConstraint resolves every datatype reference in con, at any List
-// depth.
+// depth, and reports an unknown name at span, the reference's.
 func (c *completer) resolveConstraint(con Constraint, span location.Span) (Constraint, bool) {
 	switch x := con.(type) {
 	case AliasConstraint:
@@ -1149,7 +1176,7 @@ func (c *completer) validatePropertyNames() {
 			}
 			c.errorf(p.Span(), diag.E_INVALID_NAME,
 				"property %q in type %q cannot be named %s: %s",
-				p.Name(), t.Name(), expr.SelfVariable, why)
+				p.Name(), c.typeRef(t), expr.SelfVariable, why)
 		}
 	}
 }
@@ -1174,35 +1201,15 @@ func (c *completer) validatePrimaryKeys() {
 		if hasDeclaredPrimary(t) {
 			continue
 		}
-		// Skip a type whose supertype chain has an unresolved link: its primary
-		// key may be inherited from an ancestor not yet visible, and the link's
-		// root cause is already reported.
-		if c.hasUnresolvedSupertype(t) {
-			continue
-		}
-		// A member that did not parse, here or in a supertype, may be the key;
-		// its E_SYNTAX is the report.
-		if c.lostAMember(t) {
+		// A type whose merged view is partial may hold its key in what it
+		// cannot see; the cause is already reported.
+		if c.chainIncomplete(t) {
 			continue
 		}
 		c.errorf(t.Span(), diag.E_NO_PRIMARY_KEY,
 			"concrete type %q has no primary key; declare a 'primary' property or inherit one from a parent type",
-			t.Name())
+			c.typeRef(t))
 	}
-}
-
-// lostAMember reports whether t or one of its supertypes lost a member of its
-// body to a syntax error.
-func (c *completer) lostAMember(t Type) bool {
-	if t.lostMember {
-		return true
-	}
-	for super := range t.SuperTypes() {
-		if st := c.resolveTypeID(super); !st.IsZero() && st.lostMember {
-			return true
-		}
-	}
-	return false
 }
 
 // hasDeclaredPrimary reports whether any merged property carries the
@@ -1224,57 +1231,43 @@ func hasDeclaredPrimary(t Type) bool {
 	return false
 }
 
-// hasUnresolvedSupertype reports whether t, or any type in its declared-inheritance
-// closure, names an `extends` supertype that does not resolve at this point in
-// completion — a deferred cross-schema reference, an invalid name, or an unknown
-// type already reported elsewhere. The walk is transitive, not just over t's
-// direct supertypes: a primary key may be inherited through a local parent that itself
-// extends an unresolved root, so the presence check must skip the whole chain, not only
-// types that declare the unresolved reference directly. Recursion follows local
-// supertypes only — a resolved cross-schema supertype is already linearized and its
-// members merged, so it is a leaf here.
+// chainIncomplete reports whether t's merged view may lack a member it has:
+// t or a type in its declared-inheritance closure is in an inheritance cycle
+// with another type (whose inner references linearization does not follow; a
+// type that extends only itself loses nothing by it), names an extends
+// supertype that does not resolve here, or lost a member of its body to a
+// syntax error. Each cause is already reported, so a verdict a missing member
+// would decide — an absent key, an unknown member, an unsettled key shape —
+// defers on it, as go/types defers on an operand of type Invalid.
 //
-// Every type reached is memoized, not just the entry: the recursion routes back through
-// this method, so each supertype's answer is recorded as it is determined and a chain is
-// walked once across all queries rather than re-walked per query. The three phases that
-// call this (validatePrimaryKeys, validateInvariantExpressions, and validateAnnotations)
-// run after inheritance and resolution are fixed, so a type's answer cannot change
-// between calls.
-//
-// detectCycles rejects inheritance cycles before this runs, so the graph is acyclic; the
-// memo is seeded false before recursing purely so the walk still terminates should that
-// ever cease to hold, then overwritten with the real answer.
-func (c *completer) hasUnresolvedSupertype(t Type) bool {
-	if cached, ok := c.unresolvedSupertypeMemo[t]; ok {
+// The walk follows local supertypes only: a resolved cross-schema supertype
+// completed in its own schema, where it lost nothing, so it is a leaf. Every
+// type reached is memoized, so a chain is walked once across all queries. Like
+// linearization, the walk does not follow a reference inside a cycle group
+// ([completer.cycleEdge]), so it terminates.
+func (c *completer) chainIncomplete(t Type) bool {
+	if cached, ok := c.incompleteMemo[t]; ok {
 		return cached
 	}
-	// A type from another schema completed in its own, where its supertypes
-	// resolved or the import would have failed. Its refs do not resolve here.
 	if t.SourceID() != c.schema.SourceID() {
-		c.unresolvedSupertypeMemo[t] = false
 		return false
 	}
-	c.unresolvedSupertypeMemo[t] = false // cycle-termination guard; overwritten below
-
-	result := false
+	result := t.lostMember || len(c.cycleMembers[c.cycleGroup[t]]) > 1
 	for ref := range t.Inherits() {
+		if result {
+			break
+		}
 		super := c.resolveTypeRef(ref)
-		if super.IsZero() {
-			result = true
-			break
-		}
-		// Recurse only into local supertypes; a resolved cross-schema supertype is a
-		// fully-merged leaf. A qualified ref that resolved cannot be local.
-		if ref.Qualifier() == "" && c.hasUnresolvedSupertype(super) {
-			result = true
-			break
-		}
+		result = super.IsZero() || !c.cycleEdge(t, super) && c.chainIncomplete(super)
 	}
-	c.unresolvedSupertypeMemo[t] = result
+	c.incompleteMemo[t] = result
 	return result
 }
 
-// errorf reports an error at the given span.
+// errorf reports an error at the given span. A message names a type as
+// [completer.typeRef] does, so a type of another schema reads as the source
+// writes it; TestCompleterMessages_NameATypeByTypeRef refuses a call that
+// passes a Type's Name directly.
 func (c *completer) errorf(span location.Span, code diag.Code, format string, args ...any) {
 	c.collector.Collect(diag.NewIssue(diag.Error, code, fmt.Sprintf(format, args...)).WithSpan(span).Build())
 }

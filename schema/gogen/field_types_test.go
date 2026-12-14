@@ -512,3 +512,15 @@ func TestMarshal_ADatatypeBesideAnImportedTypeOfItsNameKeepsItsOwnGoName(t *test
 	assertHolds(t, string(got), []string{"type DataType_geo__Region string", "type Type_lib__Region struct", "R      *DataType_geo__Region "},
 		[]string{"R      *Type_lib__Region "})
 }
+
+// WithInitialisms copies its acronyms when the option is built.
+func TestWithInitialisms_CopiesItsNamesAtConstruction(t *testing.T) {
+	t.Parallel()
+	names := []string{"JWT"}
+	opt := gogen.WithInitialisms(names...)
+	names[0] = "S3"
+	got, err := gogen.Marshal(loadSchema(t, "initialisms"), opt)
+	if err != nil || !bytes.Contains(got, []byte("JWTToken string")) {
+		t.Errorf("Marshal = %v, want JWTToken from the acronyms as they stood when the option was built:\n%s", err, got)
+	}
+}

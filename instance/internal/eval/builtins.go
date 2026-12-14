@@ -459,7 +459,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	var sum int64
 	for _, elem := range slice {
 		i, _ := value.GetInt64(elem)
-		next, err := checkedAdd(sum, i)
+		next, err := expr.AddInt64(sum, i)
 		if err != nil {
 			return nil, errors.New("integer overflow in Sum")
 		}
@@ -958,11 +958,7 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	}
 
 	matches := re.FindStringSubmatch(s)
-	if matches == nil {
-		return nil, nil //nolint:nilnil // no match returns nil
-	}
-
-	// Convert to []any for consistency
+	// Match is a list on every string, the empty list when nothing matches.
 	result := make([]any, len(matches))
 	for i, m := range matches {
 		result[i] = m
@@ -1008,6 +1004,12 @@ func elementError(name, what string, i int, v any) error {
 // kind: "&& takes a boolean as its left operand, and it is a string".
 func operandError(op, what, position string, v any) error {
 	return fmt.Errorf("%s takes %s as %s, and it is %s", op, what, position, described(v))
+}
+
+// operandsError reports that op takes what, and its operands are of other
+// kinds: "- takes two numbers, and its operands are a string and an integer".
+func operandsError(op, what string, left, right any) error {
+	return fmt.Errorf("%s takes %s, and its operands are %s and %s", op, what, described(left), described(right))
 }
 
 // orderError reports that name met a pair of values the total order does not

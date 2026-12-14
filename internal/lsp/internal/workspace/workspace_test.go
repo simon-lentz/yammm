@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/hostpath"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -136,170 +137,6 @@ func TestNewWorkspace(t *testing.T) {
 	require.NotNil(t, ws, "NewWorkspace() returned nil")
 }
 
-func TestWorkspace_AddRoot(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	ws.AddRoot(yammmtest.FileURI("/project/one"))
-	ws.AddRoot(yammmtest.FileURI("/project/two"))
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	require.Len(t, ws.roots, 2)
-	assert.Equal(t, yammmtest.HostAbs("/project/one"), ws.roots[0])
-	assert.Equal(t, yammmtest.HostAbs("/project/two"), ws.roots[1])
-}
-
-func TestWorkspace_AddRoot_InvalidURI(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Invalid URI should be logged but not added
-	ws.AddRoot("http://not-a-file-uri")
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	assert.Empty(t, ws.roots, "invalid URI should not be added to roots")
-}
-
-func TestWorkspace_AddRoot_SymlinkResolution(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with a symlink
-	tmpDir := t.TempDir()
-	realDir := tmpDir + "/real"
-	require.NoError(t, os.MkdirAll(realDir, 0o750), "failed to create real dir")
-
-	linkDir := tmpDir + "/link"
-	if err := os.Symlink(realDir, linkDir); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	canonicalRealDir := mustDiskSpelling(t, realDir)
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Add root via symlink path
-	ws.AddRoot(lsputil.PathToURI(linkDir))
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	require.Len(t, ws.roots, 1)
-
-	// Root should be stored as canonical (resolved) path
-	assert.Equal(t, canonicalRealDir, ws.roots[0], "root should be canonical path")
-}
-
-func TestWorkspace_RemoveRoot(t *testing.T) {
-	t.Parallel()
-
-	t.Run("removes existing root", func(t *testing.T) {
-		t.Parallel()
-		ws := newTestWorkspace(t, nil, Config{})
-		ws.AddRoot(yammmtest.FileURI("/project/one"))
-		ws.AddRoot(yammmtest.FileURI("/project/two"))
-		ws.RemoveRoot(yammmtest.FileURI("/project/one"))
-		ws.mu.RLock()
-		defer ws.mu.RUnlock()
-		require.Len(t, ws.roots, 1)
-		assert.Equal(t, yammmtest.HostAbs("/project/two"), ws.roots[0])
-	})
-
-	t.Run("removing non-existent root is no-op", func(t *testing.T) {
-		t.Parallel()
-		ws := newTestWorkspace(t, nil, Config{})
-		ws.AddRoot("file:///project/one")
-		ws.RemoveRoot("file:///project/missing")
-		ws.mu.RLock()
-		defer ws.mu.RUnlock()
-		require.Len(t, ws.roots, 1)
-	})
-
-	t.Run("removing all roots empties list", func(t *testing.T) {
-		t.Parallel()
-		ws := newTestWorkspace(t, nil, Config{})
-		ws.AddRoot("file:///project/one")
-		ws.RemoveRoot("file:///project/one")
-		ws.mu.RLock()
-		defer ws.mu.RUnlock()
-		assert.Empty(t, ws.roots)
-	})
-}
-
-func TestWorkspace_AddRoot_Deduplication(t *testing.T) {
-	t.Parallel()
-	ws := newTestWorkspace(t, nil, Config{})
-	ws.AddRoot("file:///project/one")
-	ws.AddRoot("file:///project/one")
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-	require.Len(t, ws.roots, 1, "duplicate root should not be added")
-}
-
-func TestWorkspace_FindModuleRoot_CrossSymlink(t *testing.T) {
-	t.Parallel()
-
-	// Create temp directory with real project and symlink
-	tmpDir := t.TempDir()
-	realProject := tmpDir + "/real/project"
-	require.NoError(t, os.MkdirAll(realProject, 0o750), "failed to create real project dir")
-
-	// One level down: a file directly in the project makes FindModuleRoot's
-	// fallback to its own directory equal the root, hiding a missed match.
-	realSub := realProject + "/sub"
-	require.NoError(t, os.MkdirAll(realSub, 0o750), "failed to create sub dir")
-	realFile := realSub + "/schema.yammm"
-	require.NoError(t, os.WriteFile(realFile, []byte("content"), 0o600), "failed to create file")
-
-	linkProject := tmpDir + "/link"
-	if err := os.Symlink(realProject, linkProject); err != nil {
-		t.Skip("symlinks not supported: " + err.Error())
-	}
-
-	canonicalProject := mustDiskSpelling(t, realProject)
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Add root via canonical path
-	ws.AddRoot(lsputil.PathToURI(canonicalProject))
-
-	// File path via symlink should still match (after canonicalization)
-	symlinkFilePath := linkProject + "/sub/schema.yammm"
-
-	// Canonicalize the file path as analyzeAndPublish does
-	canonicalFilePath := mustHostPath(t, symlinkFilePath)
-
-	got := mustFindRoot(t, ws, canonicalFilePath)
-	assert.Equal(t, canonicalProject, got, "FindModuleRoot(%q)", canonicalFilePath)
-}
-
-func TestWorkspace_FindModuleRoot_NonExistentRoot(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// A root that does not exist resolves to its existing ancestor's spelling with
-	// the missing tail kept as typed.
-	ws.AddRoot(yammmtest.FileURI("/nonexistent/project"))
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	// The root is stored under that answer, which here is the path as typed.
-	require.Len(t, ws.roots, 1)
-	assert.Equal(t, yammmtest.HostAbs("/nonexistent/project"), ws.roots[0])
-}
-
 func TestWorkspace_DocumentLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -384,19 +221,9 @@ func TestWorkspace_FindModuleRoot_Configured(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{ModuleRoot: yammmtest.HostAbs("/configured/root")})
 
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/any/path/file.yammm"))
+	got, origin := mustFindRoot(t, ws, yammmtest.HostAbs("/any/path/file.yammm"))
 	assert.Equal(t, yammmtest.HostAbs("/configured/root"), got)
-}
-
-func TestWorkspace_FindModuleRoot_WorkspaceFolder(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	ws.AddRoot(yammmtest.FileURI("/project"))
-
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/project/subdir/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project"), got)
+	assert.Equal(t, diag.ModuleRootExplicit, origin)
 }
 
 func TestWorkspace_FindModuleRoot_Fallback(t *testing.T) {
@@ -404,69 +231,10 @@ func TestWorkspace_FindModuleRoot_Fallback(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
-	ws.AddRoot(yammmtest.FileURI("/other/project"))
 
-	// Path not under any workspace folder
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/unrelated/path/file.yammm"))
+	got, origin := mustFindRoot(t, ws, yammmtest.HostAbs("/unrelated/path/file.yammm"))
 	assert.Equal(t, yammmtest.HostAbs("/unrelated/path"), got)
-}
-
-func TestWorkspace_FindModuleRoot_NestedWorkspaceFolders(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Add nested workspace folders (order shouldn't matter)
-	ws.AddRoot(yammmtest.FileURI("/project"))
-	ws.AddRoot(yammmtest.FileURI("/project/submodule"))
-
-	// File in the nested submodule should use the deepest matching root
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/project/submodule/schemas/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project/submodule"), got, "should use deepest match")
-
-	// File in the parent project should use the parent root
-	got = mustFindRoot(t, ws, yammmtest.HostAbs("/project/other/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project"), got)
-}
-
-func TestWorkspace_FindModuleRoot_NestedWorkspaceFolders_ReverseOrder(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	// Add nested workspace folders in reverse order (deepest first)
-	// to ensure the algorithm doesn't depend on iteration order
-	ws.AddRoot(yammmtest.FileURI("/project/submodule"))
-	ws.AddRoot(yammmtest.FileURI("/project"))
-
-	// File in the nested submodule should still use the deepest matching root
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/project/submodule/schemas/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project/submodule"), got, "should use deepest match")
-}
-
-func TestWorkspace_FindModuleRoot_SimilarPrefixRoots(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	ws.AddRoot(yammmtest.FileURI("/project"))
-	ws.AddRoot(yammmtest.FileURI("/project-extra"))
-
-	// File in /project2 should NOT match /project (they share a string prefix
-	// but /project2 is not under /project). Should fall back to file's directory.
-	got := mustFindRoot(t, ws, yammmtest.HostAbs("/project2/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project2"), got, "should fallback for /project2")
-
-	// File in /project-extra should match /project-extra, not /project
-	got = mustFindRoot(t, ws, yammmtest.HostAbs("/project-extra/subdir/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project-extra"), got)
-
-	// File directly in /project should still match /project
-	got = mustFindRoot(t, ws, yammmtest.HostAbs("/project/file.yammm"))
-	assert.Equal(t, yammmtest.HostAbs("/project"), got)
+	assert.Equal(t, diag.ModuleRootDefault, origin)
 }
 
 func TestWorkspace_LatestSnapshot(t *testing.T) {
@@ -723,13 +491,14 @@ func TestAnalyzeAndPublish_ALinkedDocumentPublishesUnderItsOwnURI(t *testing.T) 
 		"nothing is published under a URI the client did not send")
 }
 
-// mustFindRoot resolves a module root and fails the test on a discovery
-// error, which these tier tests never provoke: none of them plants a marker.
-func mustFindRoot(t *testing.T, ws *Workspace, path string) string {
+// mustFindRoot resolves a module root and its origin, and fails the test on a
+// discovery error, which these tier tests never provoke: none of them plants a
+// marker.
+func mustFindRoot(t *testing.T, ws *Workspace, path string) (root, origin string) {
 	t.Helper()
-	root, err := ws.FindModuleRoot(path)
+	root, origin, err := ws.FindModuleRoot(path)
 	require.NoError(t, err, "FindModuleRoot(%q)", path)
-	return root
+	return root, origin
 }
 
 // mustDiskSpelling returns path as the filesystem lists it, spelled by

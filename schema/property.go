@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"iter"
 	"slices"
 
@@ -26,7 +27,7 @@ func (k DeclaringScopeKind) String() string {
 	case ScopeRelation:
 		return "relation"
 	default:
-		return "unknown"
+		return fmt.Sprintf("DeclaringScopeKind(%d)", uint8(k))
 	}
 }
 

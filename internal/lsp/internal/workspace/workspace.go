@@ -6,15 +6,12 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 
@@ -28,8 +25,7 @@ import (
 type Config struct {
 	// ModuleRoot overrides the computed module root for import resolution.
 	// What it overrides, in order: the directory of the nearest ancestor
-	// holding a yammm.mod marker, then the workspace folder containing the
-	// file, then the file's own directory.
+	// holding a yammm.mod marker, then the file's own directory.
 	ModuleRoot string
 
 	// DebounceDelay is the delay between a document change and the analysis
@@ -47,7 +43,7 @@ type NotifyFunc func(method string, params any)
 // Lock ordering: debounceMu must never be acquired while holding mu.
 // Methods that need both must release mu before acquiring debounceMu.
 type Workspace struct {
-	// mu protects: docs, snapshots, deps, mapper, roots.
+	// mu protects: docs, snapshots, deps, mapper.
 	mu sync.RWMutex
 
 	logger *slog.Logger
@@ -59,9 +55,6 @@ type Workspace struct {
 	// dropped). Protected by notifyMu for safe concurrent read access.
 	notifyMu sync.RWMutex
 	notifyFn NotifyFunc
-
-	// Workspace roots (from workspaceFolders)
-	roots []string
 
 	// docs stores open .yammm document state (overlays, snapshots, line state).
 	docs docstate.Overlay
@@ -106,7 +99,6 @@ func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 	return &Workspace{
 		logger:    logger.With(slog.String("component", "workspace")),
 		config:    cfg,
-		roots:     make([]string, 0),
 		snapshots: make(map[string]*analysis.Snapshot),
 		diagHash: diagHashState{
 			hashes: make(map[string]uint64),
@@ -176,70 +168,6 @@ func (w *Workspace) CloseDocument(uri string) {
 	}
 }
 
-// AddRoot adds a workspace root.
-func (w *Workspace) AddRoot(uri string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	path, err := lsputil.URIToPath(uri)
-	if err != nil {
-		w.logger.Warn(
-			"failed to parse workspace root URI",
-			slog.String("uri", uri),
-			slog.Any("error", err),
-		)
-		return
-	}
-
-	canonicalPath, err := hostpath.Resolve(path)
-	if err != nil {
-		w.logger.Warn("failed to resolve workspace root", slog.String("uri", uri), slog.Any("error", err))
-		return
-	}
-
-	if slices.Contains(w.roots, canonicalPath) {
-		w.logger.Debug("workspace root already exists", slog.String("path", canonicalPath))
-		return
-	}
-
-	w.roots = append(w.roots, canonicalPath)
-	w.logger.Debug("added workspace root", slog.String("path", canonicalPath))
-}
-
-// RemoveRoot removes a workspace root.
-func (w *Workspace) RemoveRoot(uri string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	path, err := lsputil.URIToPath(uri)
-	if err != nil {
-		w.logger.Warn(
-			"failed to parse workspace root URI for removal",
-			slog.String("uri", uri),
-			slog.Any("error", err),
-		)
-		return
-	}
-
-	canonicalPath, err := hostpath.Resolve(path)
-	if err != nil {
-		w.logger.Warn("failed to resolve workspace root for removal", slog.String("uri", uri), slog.Any("error", err))
-		return
-	}
-
-	lenBefore := len(w.roots)
-	w.roots = slices.DeleteFunc(w.roots, func(root string) bool {
-		return root == canonicalPath
-	})
-	removed := len(w.roots) < lenBefore
-
-	if removed {
-		w.logger.Debug("removed workspace root", slog.String("path", canonicalPath))
-	} else {
-		w.logger.Debug("workspace root not found for removal", slog.String("path", canonicalPath))
-	}
-}
-
 // documentOpened opens a document under the URI the client sent. Each analysis
 // resolves it: a path the resolver refuses is still opened, so its analysis
 // reports the refusal.
@@ -304,8 +232,8 @@ func (w *Workspace) documentClosed(uri string) {
 	}
 }
 
-// ReanalyzeOpenDocuments triggers re-analysis of all open documents.
-func (w *Workspace) ReanalyzeOpenDocuments() {
+// reanalyzeOpenDocuments triggers re-analysis of all open documents.
+func (w *Workspace) reanalyzeOpenDocuments() {
 	w.mu.RLock()
 	uris := w.docs.AllOpenURIs()
 	w.mu.RUnlock()
@@ -361,20 +289,18 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	// moduleroot.Issue builds it for both.
 	var snapshot *analysis.Snapshot
 	var err error
-	var moduleRoot string
+	var moduleRoot, origin string
 	rootErr := resolveErr
 	if rootErr == nil {
-		moduleRoot, rootErr = w.FindModuleRoot(entry.Key)
+		moduleRoot, origin, rootErr = w.FindModuleRoot(entry.Key)
 	}
 	if rootErr != nil {
 		result := diag.NewCollector(diag.NoLimit)
 		result.Collect(moduleroot.Issue(rootErr))
 		snapshot, err = w.sched.analyzer.SnapshotForResult(entry, open, result.Result())
 	} else {
-		// A configured root is the operator's, judged as the command line
-		// judges --module-root; every other root is the root discovery found.
 		snapshot, err = w.sched.analyzer.Analyze(analyzeCtx, entry, open,
-			analysis.Load{ModuleRoot: moduleRoot, OpenRootAtStart: w.config.ModuleRoot != ""})
+			analysis.Load{ModuleRoot: moduleRoot, Origin: origin})
 	}
 
 	if analyzeCtx.Err() != nil {
@@ -471,7 +397,7 @@ func (w *Workspace) FileChanged(uri string, changeType protocol.UInteger) {
 	// because a marker is not a source. Nothing is stored: this is a refresh,
 	// not a cache.
 	if path, err := lsputil.URIToPath(uri); err == nil && filepath.Base(path) == moduleroot.Marker {
-		w.ReanalyzeOpenDocuments()
+		w.reanalyzeOpenDocuments()
 		return
 	}
 
@@ -532,63 +458,27 @@ func (w *Workspace) Shutdown() {
 	w.sched.shutdown()
 }
 
-// FindModuleRoot finds the module root for a file path, over four tiers: the
-// configured root, then the directory of the nearest ancestor holding a
-// module-root marker, then the nearest workspace folder containing the file,
-// then the file's own directory.
-//
-// The marker beats the workspace folder because the marker is a file the
-// author committed and the folder is wherever the editor happened to be
-// opened. The folder tier survives for a workspace carrying no marker, and
-// goes dead the moment one is added.
+// FindModuleRoot finds the module root for a file path and its origin by the
+// loader's own ladder, moduleroot.Resolve: the configured root, then the
+// directory of the nearest ancestor holding a module-root marker, then the
+// file's own directory. The command line resolves the same root for the same
+// file, so one schema gets one root.
 //
 // An error means a marker exists and cannot be honoured. It is returned rather
-// than swallowed: falling through to the folder would be the silently ignored
-// marker that discovery exists to remove.
+// than swallowed: falling through to the file's directory would be the silently
+// ignored marker that discovery exists to remove.
 //
-// This method acquires its own lock to safely read w.roots and w.config.
-// Callers must NOT hold w.mu when calling this method to avoid deadlock.
-func (w *Workspace) FindModuleRoot(path string) (string, error) {
-	// The configured root and a copy of the folder list are read under the
-	// lock; the marker walk is filesystem I/O and runs outside it, on every
-	// debounced analysis.
+// No cache: the editor cannot see a marker being created or deleted, and a
+// cached miss would be the ignored marker again. A marker event re-analyzes
+// instead (see FileChanged). The marker walk is filesystem I/O and runs outside
+// the lock; callers must NOT hold w.mu.
+func (w *Workspace) FindModuleRoot(path string) (root, origin string, err error) {
 	w.mu.RLock()
 	configured := w.config.ModuleRoot
-	roots := slices.Clone(w.roots)
 	w.mu.RUnlock()
-
-	if configured != "" {
-		return configured, nil
-	}
-
-	// No cache: the editor cannot see a marker being created or deleted, and
-	// a cached miss would be the ignored marker again. A marker event
-	// re-analyzes instead (see FileChanged).
-	switch root, found, err := moduleroot.Find(filepath.Dir(path)); {
-	case err != nil:
-		return "", fmt.Errorf("discover module root for %q: %w", path, err)
-	case found:
-		return root, nil
-	}
-
-	var nearest string
-	for _, root := range roots {
-		// A folder holds the file only when the file lies below it, so a folder
-		// that names the document itself is no module root. A volume root such
-		// as / or C:\ already ends in the separator.
-		below := root
-		if !strings.HasSuffix(below, string(filepath.Separator)) {
-			below += string(filepath.Separator)
-		}
-		if strings.HasPrefix(path, below) && len(root) > len(nearest) {
-			nearest = root
-		}
-	}
-	if nearest != "" {
-		return nearest, nil
-	}
-
-	return filepath.Dir(path), nil
+	// Resolve's error is returned as the loader receives it, so moduleroot.Issue
+	// gives the editor the message the command line prints.
+	return moduleroot.Resolve(configured, path) //nolint:wrapcheck // the error is the loader's, unwrapped
 }
 
 // LatestSnapshot returns the latest snapshot for a URI.

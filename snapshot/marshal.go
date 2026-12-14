@@ -16,26 +16,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Marshal serializes a Snapshot to the yammm snapshot persistence format
-// (.ys). Output is deterministic by default — created_at is omitted unless
-// [WithCreatedAt] opts in — so one snapshot and one
-// option set always produce identical bytes. Marshal checks ctx.Err() at the
-// start and once per type group during emission, returning Fatal
-// E_CONTEXT_CANCELLED on cancellation.
-//
-// Every snapshot came from a validator or a document, so the wire has a form for
-// every value it holds, and no tree in it is nested deeper than the reader
-// accepts. Fatal E_INTERNAL marks only a broken invariant of the snapshot
-// itself. Panics if snap is zero or ctx is nil.
-//
-// Four further refusals, each Error [diag.E_SNAPSHOT_MALFORMED]: an indent that is
-// not JSON whitespace, which would produce bytes that are not JSON; a created_at
-// time that has no RFC 3339 form, which no reader would return as that time;
-// and a metadata key or value, or an instance provenance's source name or
-// path, that is not valid UTF-8, which encoding/json would write as U+FFFD.
-// Each failure returns nil and a *[diag.ResultError]; Marshal draws no warning.
-// It takes [WithIndent], [WithCreatedAt] and [WithMetadata], and refuses any
-// other option with an error naming it.
+// Marshal writes snap as a .ys document. The same snapshot and options always
+// give the same bytes. It takes [WithIndent], [WithCreatedAt] and
+// [WithMetadata], and refuses a provenance source name or path that is not
+// valid UTF-8 with [diag.E_SNAPSHOT_MALFORMED]. It panics if snap is zero or
+// ctx is nil.
 func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, error) {
 	if snap.IsZero() {
 		panic("snapshot.Marshal: zero Snapshot")
@@ -51,18 +36,6 @@ func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, 
 		return nil, cancelled(err)
 	}
 
-	if bad, ok := nonWhitespaceIndent(cfg.indent); ok {
-		return nil, failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
-			fmt.Sprintf("indent must be JSON whitespace; it is written between JSON tokens and %q produces a document that is not JSON", bad)).
-			Build())
-	}
-	createdAt, err := createdAtMember(cfg.createdAt)
-	if err != nil {
-		return nil, failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
-	}
-	if err := invalidMetadata(cfg.metadata); err != nil {
-		return nil, failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
-	}
 	s := snap.Schema()
 
 	// Step 1: Compute schema structural hash.
@@ -115,7 +88,7 @@ func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, 
 	}
 
 	return assembleDocument(
-		schemaHash, s.Name(), createdAt, features, metadata,
+		schemaHash, s.Name(), cfg.createdAtMember, features, metadata,
 		attWire,
 		typesJSON, instancesJSON, diagJSON,
 		cfg.indent, currentVersion,
@@ -374,8 +347,6 @@ func marshalDiagnostics(view *writerView, s schema.Schema, tt *typeTable) (diagW
 	return diagWire{Duplicates: dupWires, Unresolved: unresWires}, nil
 }
 
-// errInvalidProvenance marks a provenance text that is not valid UTF-8, which
-// [Marshal] refuses as it refuses such metadata.
 var errInvalidProvenance = errors.New("provenance text is not valid UTF-8")
 
 // marshalProvenance converts an instance's provenance to its wire form. The
@@ -438,29 +409,13 @@ func createdAtMember(t time.Time) (json.RawMessage, error) {
 	// RFC 3339 states an offset in whole minutes, and Format drops the seconds
 	// of any other, so the time a reader returned would not equal t.
 	if _, offset := t.Zone(); offset%60 != 0 {
-		return nil, fmt.Errorf("created_at %s has no RFC 3339 form: its offset of %d seconds is no whole number of minutes", t.String(), offset)
+		return nil, fmt.Errorf("its offset of %d seconds is no whole number of minutes", offset)
 	}
 	member, err := json.Marshal(t)
 	if err != nil {
-		return nil, fmt.Errorf("created_at %s has no RFC 3339 form: %w", t.String(), err)
+		return nil, err //nolint:wrapcheck // the option's refusal names the call and the time
 	}
 	return member, nil
-}
-
-// nonWhitespaceIndent reports the first rune in an indent that is not JSON
-// whitespace, if any: space, tab, line feed and carriage return are the four
-// RFC 8259 allows between tokens. The indent is emitted verbatim between JSON
-// tokens, so anything else, a vertical tab or a no-break space among them,
-// makes the output unparseable.
-func nonWhitespaceIndent(indent string) (string, bool) {
-	for _, r := range indent {
-		switch r {
-		case ' ', '\t', '\n', '\r':
-		default:
-			return string(r), true
-		}
-	}
-	return "", false
 }
 
 // buildDocument assembles a complete .ys document from pre-serialized sections.

@@ -35,12 +35,12 @@ type Doc {
 
 	inst := newValidInstance("Doc", typ, immutable.Key{}, immutable.WrapProperties(map[string]any{"id": "d"}), nil, nil, Provenance{})
 	err := v.evaluateInvariants(panicContext{t.Context()}, typ, "Doc", inst, collector, Provenance{}, path.Root)
-	var internalErr *InternalError
+	var internalErr *internalError
 	if !errors.As(err, &internalErr) {
-		t.Fatalf("err = %v, want *InternalError", err)
+		t.Fatalf("err = %v, want *internalError", err)
 	}
-	if internalErr.Kind != KindInvariantPanic || internalErr.Stack == "" || !errors.Is(err, ErrInternalFailure) {
-		t.Errorf("kind=%v has-stack=%v is-internal=%v", internalErr.Kind, internalErr.Stack != "", errors.Is(err, ErrInternalFailure))
+	if internalErr.Kind != kindInvariantPanic || internalErr.Stack == "" {
+		t.Errorf("kind=%v has-stack=%v", internalErr.Kind, internalErr.Stack != "")
 	}
 	if collector.HasErrors() {
 		t.Errorf("the panic was reported as an ordinary diagnostic: %s", collector.Result())

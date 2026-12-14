@@ -33,9 +33,9 @@ func unsupportedTypeIssues(res diag.Result) []string {
 		var typeName, property string
 		for _, d := range issue.Details() {
 			switch d.Key {
-			case diag.DetailKeyTypeName:
+			case diag.DetailKeyType:
 				typeName = d.Value
-			case diag.DetailKeyPropertyName:
+			case diag.DetailKeyProperty:
 				property = d.Value
 			}
 		}

@@ -130,7 +130,7 @@ func TestRenderedLocations_RelativeToTheRoot(t *testing.T) {
 			if code != cli.ExitValidation {
 				t.Fatalf("exit %d, want %d; stderr:\n%s", code, cli.ExitValidation, stderr)
 			}
-			if want := hostRelative(t, root, file) + ":5:2: "; !strings.HasPrefix(stderr, want) {
+			if want := hostRelative(t, root, file) + ":5:7: "; !strings.HasPrefix(stderr, want) {
 				t.Errorf("stderr:\n%s\nwant the prefix %s", stderr, want)
 			}
 		})

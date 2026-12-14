@@ -44,29 +44,26 @@ func reportSchemaLoad(sink *cli.DiagnosticSink, s schema.Schema, explicitRoot, a
 // diagRootFor returns the host path rendered locations are relativized
 // against, which the renderer turns into an identity: a completed load's
 // ModuleRoot unless it is a synthetic scheme string, and for a failed load the
-// root the loader would have used — the explicit root, then the nearest
-// yammm.mod, then the directory of the host path the schema file resolves to.
+// root the loader would have used ([moduleroot.Resolve]) for the host path the
+// schema file resolves to.
 func diagRootFor(s schema.Schema, explicitRoot, absSchemaPath string) string {
 	if !s.IsZero() {
 		if root := s.ModuleRoot(); root != "" && filepath.IsAbs(root) {
 			return root
 		}
 	}
-	base := explicitRoot
-	if base == "" {
-		file := filepath.Clean(absSchemaPath)
-		if resolved, err := hostpath.Resolve(absSchemaPath); err == nil {
-			file = resolved
-		}
-		base = filepath.Dir(file)
-		// A discovery error is deliberately ignored: the load already
-		// reported it, and the renderer's job is to relativize what it can.
-		if root, found, err := moduleroot.Find(base); err == nil && found {
-			return root
-		}
+	file := filepath.Clean(absSchemaPath)
+	if resolved, err := hostpath.Resolve(absSchemaPath); err == nil {
+		file = resolved
 	}
-	if resolved, err := hostpath.Resolve(base); err == nil {
+	root, _, err := moduleroot.Resolve(explicitRoot, file)
+	if err != nil {
+		// The load already reported the discovery error; the renderer
+		// relativizes against the entry's directory, as a defaulted root.
+		root = filepath.Dir(file)
+	}
+	if resolved, err := hostpath.Resolve(root); err == nil {
 		return resolved
 	}
-	return filepath.Clean(base)
+	return filepath.Clean(root)
 }

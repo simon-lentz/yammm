@@ -17,7 +17,6 @@ import (
 	"github.com/creachadair/jrpc2/handler"
 
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
 )
@@ -28,8 +27,7 @@ const serverName = "yammm-lsp"
 type Config struct {
 	// ModuleRoot overrides the computed module root for import resolution.
 	// What it overrides, in order: the directory of the nearest ancestor
-	// holding a yammm.mod marker, then the editor workspace folder containing
-	// the file, then the file's own directory.
+	// holding a yammm.mod marker, then the file's own directory.
 	ModuleRoot string
 
 	// Version is the server version reported during LSP initialization.
@@ -76,9 +74,6 @@ type DocumentManager interface {
 	ChangeDocument(uri string, version int, text string)
 	CloseDocument(uri string)
 	FileChanged(uri string, changeType protocol.UInteger)
-	AddRoot(uri string)
-	RemoveRoot(uri string)
-	ReanalyzeOpenDocuments()
 }
 
 // Server is the YAMMM language server. It handles both standalone .yammm
@@ -139,8 +134,7 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 		"textDocument/didClose":  handleDidClose(s.workspace, s.logger),
 
 		// Workspace
-		"workspace/didChangeWatchedFiles":     handleDidChangeWatchedFiles(s.workspace, s.logger),
-		"workspace/didChangeWorkspaceFolders": handleDidChangeWorkspaceFolders(s.workspace, s.logger),
+		"workspace/didChangeWatchedFiles": handleDidChangeWatchedFiles(s.workspace, s.logger),
 	}
 
 	// Apply middleware to all handlers for latency-based log escalation.
@@ -297,19 +291,6 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 	// Log client capabilities summary
 	s.logClientCapabilities(params.Capabilities)
 
-	// Extract workspace folders
-	switch {
-	case params.WorkspaceFolders != nil:
-		for _, folder := range params.WorkspaceFolders {
-			s.workspace.AddRoot(folder.URI)
-			s.logger.Debug("workspace folder", slog.String("uri", folder.URI))
-		}
-	case params.RootURI != nil:
-		s.workspace.AddRoot(*params.RootURI)
-	case params.RootPath != nil:
-		s.workspace.AddRoot(lsputil.PathToURI(*params.RootPath))
-	}
-
 	// Build capabilities manually (replaces CreateServerCapabilities)
 	syncKind := protocol.TextDocumentSyncKindFull
 	capabilities := protocol.ServerCapabilities{
@@ -324,12 +305,6 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 		DefinitionProvider:         true,
 		DocumentSymbolProvider:     true,
 		DocumentFormattingProvider: true,
-		Workspace: &protocol.ServerCapabilitiesWorkspace{
-			WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
-				Supported:           new(true),
-				ChangeNotifications: &protocol.BoolOrString{Value: true},
-			},
-		},
 	}
 
 	version := s.config.Version

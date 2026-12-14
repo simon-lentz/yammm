@@ -19,12 +19,12 @@ import (
 // rather than through the validator: an end-to-end test would need an input no
 // caller can construct.
 //
-// Mutation: dropping the InternalError arm turns the first subtest red, and the
+// Mutation: dropping the internalError arm turns the first subtest red, and the
 // panic is reported as an ordinary type mismatch with no stack.
 func TestCoercionIssue_ClassifiesAPanicApartFromAConversionFailure(t *testing.T) {
 	t.Run("recovered panic is Fatal E_INTERNAL carrying its stack", func(t *testing.T) {
-		internal := &InternalError{
-			Kind:  KindConstraintPanic,
+		internal := &internalError{
+			Kind:  kindConstraintPanic,
 			Cause: errors.New("boom"),
 			Stack: "goroutine 1 [running]:\nmain.main()",
 		}

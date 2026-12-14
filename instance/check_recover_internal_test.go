@@ -18,16 +18,13 @@ func TestCheckValueRecovering_RecoversAPanicIntoAnInternalError(t *testing.T) {
 		"coerce": func() error { _, err := coerceValueRecovering([]any{"x"}, schema.ListConstraint{}); return err },
 	} {
 		err := run()
-		if !errors.Is(err, ErrInternalFailure) {
-			t.Errorf("%s: error %v does not match ErrInternalFailure", name, err)
-		}
-		internal, ok := errors.AsType[*InternalError](err)
+		internal, ok := errors.AsType[*internalError](err)
 		if !ok {
-			t.Errorf("%s: error is %T, want *InternalError", name, err)
+			t.Errorf("%s: error is %T, want *internalError", name, err)
 			continue
 		}
-		if internal.Kind != KindConstraintPanic {
-			t.Errorf("%s: kind = %v, want KindConstraintPanic", name, internal.Kind)
+		if internal.Kind != kindConstraintPanic {
+			t.Errorf("%s: kind = %v, want kindConstraintPanic", name, internal.Kind)
 		}
 	}
 }

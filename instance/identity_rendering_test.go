@@ -70,5 +70,12 @@ func TestDiagnosticTypeName_IsTheEntryRelativeForm(t *testing.T) {
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return instance.NewValidator(s).ValidateOne(t.Context(), "common.Region", instance.RawInstance{Properties: map[string]any{"id": "r"}})
 	})
-	yammmtest.Diff(t, []string{"common.Region"}, detailValues(mustIssue(t, res, diag.E_MISSING_REQUIRED), diag.DetailKeyTypeName))
+	yammmtest.Diff(t, []string{"common.Region"}, detailValues(mustIssue(t, res, diag.E_MISSING_REQUIRED), diag.DetailKeyType))
+
+	b, err := instance.BuilderFor(s, "common.Region")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.EdgeTo("id", "x").Build()
+	yammmtest.Diff(t, []string{"common.Region"}, detailValues(mustIssue(t, diagtest.Failures(t, err), diag.E_UNKNOWN_FIELD), diag.DetailKeyType))
 }

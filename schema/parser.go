@@ -71,14 +71,19 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 		return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Span: imp.Span}
 	}
 	if !imp.HasAlias {
-		// A path with no value derives no alias, and nor does one that names no
-		// file: the loader refuses that path at its declaration, and an alias
-		// derived from it would draw a duplicate the source never wrote.
+		// A path with no value derives no alias, and nor does one the
+		// import-path rule refuses: the loader refuses that path at its
+		// declaration, and an alias derived from it would draw a duplicate the
+		// source never wrote.
 		if imp.PathRefused {
 			return &importDecl{PathRefused: true, Span: imp.Span}
 		}
-		if source.NamesNoFile(imp.Path) {
-			return &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
+		if source.CheckImportPath(imp.Path) != nil {
+			decl := &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
+			if !source.NamesNoFile(imp.Path) {
+				decl.RefusedAlias = deriveAliasFromPath(imp.Path)
+			}
+			return decl
 		}
 		alias = deriveAliasFromPath(imp.Path)
 		if parse.IsReserved(alias) {

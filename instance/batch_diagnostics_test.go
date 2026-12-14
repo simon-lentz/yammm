@@ -96,7 +96,7 @@ func TestComposition_DuplicateKeyIndicesAreInputIndices(t *testing.T) {
 	if !strings.Contains(is.Message(), "indices 0 and 2") {
 		t.Errorf("message = %q", is.Message())
 	}
-	if want := `$.lines[n="a"]`; is.Path() != want {
+	if want := "$.lines[2]"; is.Path() != want {
 		t.Errorf("path = %q, want %s", is.Path(), want)
 	}
 }
@@ -119,5 +119,5 @@ type Person extends Base {
 		return v.ValidateOne(t.Context(), "Person", instance.RawInstance{Properties: map[string]any{"id": "p", "age": 3}})
 	})
 	is := mustIssue(t, res, diag.E_MISSING_REQUIRED)
-	yammmtest.Diff(t, []string{"name"}, detailValues(is, diag.DetailKeyPropertyName))
+	yammmtest.Diff(t, []string{"name"}, detailValues(is, diag.DetailKeyProperty))
 }

@@ -22,7 +22,7 @@ func TestAnchorIssue_RewritesTheIndexAlone(t *testing.T) {
 			WithPath("d.json", "$.Person[2]").
 			WithHint("add it").
 			WithRelated(diag.RelatedInfo{Span: span, Message: "declared here"}).
-			WithDetail(diag.DetailKeyTypeName, "Person").
+			WithDetail(diag.DetailKeyType, "Person").
 			WithDetail(diag.DetailKeyInstanceIndex, index).
 			Build()
 	}
@@ -30,8 +30,10 @@ func TestAnchorIssue_RewritesTheIndexAlone(t *testing.T) {
 	if got, want := restamp(issue("1")), issue("2"); !reflect.DeepEqual(got, want) {
 		t.Errorf("restamped %#v\nwant %#v", got, want)
 	}
-	if got, want := restamp(issue("0")), issue("0"); !reflect.DeepEqual(got, want) {
-		t.Errorf("an unmoved index became %#v", got)
+	for _, kept := range []string{"0", "-1", "2", "x"} {
+		if got, want := restamp(issue(kept)), issue(kept); !reflect.DeepEqual(got, want) {
+			t.Errorf("index %q, which names no moved element, became %#v", kept, got)
+		}
 	}
 }
 
@@ -45,11 +47,11 @@ func TestAnchorIssue_PlacesATypeIssueAtTheSourceRoot(t *testing.T) {
 	issue := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
 		WithSpan(elsewhere).
 		WithPath("e.json", "$.Nope[0]").
-		WithDetail(diag.DetailKeyTypeName, "Nope").
+		WithDetail(diag.DetailKeyType, "Nope").
 		Build()
 	want := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
 		WithPath(source.String(), "$").
-		WithDetail(diag.DetailKeyTypeName, "Nope").
+		WithDetail(diag.DetailKeyType, "Nope").
 		Build()
 	if got := anchorIssue(source, []int{0})(issue); !reflect.DeepEqual(got, want) {
 		t.Errorf("anchored %#v\nwant %#v", got, want)

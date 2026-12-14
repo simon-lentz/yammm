@@ -75,7 +75,7 @@
 //
 // [Parse] checks its context once per top-level key and returns the types read
 // so far beside a Fatal E_CONTEXT_CANCELLED, which [diag.Result.HasFatal]
-// reports.
+// reports and whose cause is the context's error.
 //
 // # Provenance
 //
@@ -149,7 +149,7 @@
 // # Dependencies
 //
 //	cmd/yammm/internal/jsondata  ──imports──▶  instance, diag, location, instance/path,
-//	                                           internal/value, internal/jsonstring, internal/clicode,
+//	                                           internal/diagbuild, internal/value, internal/jsonstring, internal/clicode,
 //	                                           github.com/tidwall/jsonc
 //
 // [tidwall/jsonc]: https://github.com/tidwall/jsonc

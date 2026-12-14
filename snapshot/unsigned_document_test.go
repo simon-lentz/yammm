@@ -62,7 +62,7 @@ func TestRead_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 				// actual hash is the one Marshal wrote; an absent one has none.
 				wantDetails := []diag.Detail{{Key: diag.DetailKeyExpectedHash, Value: ""}}
 				if form != "absent" {
-					wantDetails = append(wantDetails, diag.Detail{Key: diag.DetailKeyActualHash, Value: hash})
+					wantDetails = append(wantDetails, diag.Detail{Key: diag.DetailKeyGotHash, Value: hash})
 				}
 				for issue := range lres.Errors() {
 					if !strings.Contains(issue.Message(), "holds no hash") || !strings.Contains(issue.Hint(), "skip the check") {

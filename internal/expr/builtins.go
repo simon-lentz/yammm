@@ -17,9 +17,16 @@ const (
 	// ResultReceiverNumber is a number, a float when the receiver is one (Abs,
 	// Floor, Ceil, Round).
 	ResultReceiverNumber
-	// ResultReceiver is a list: the receiver's type, and the empty list for a
-	// receiver that is always nil (Filter, Compact, Unique, Sort, Reverse).
+	// ResultReceiver is a list of the receiver's elements: the receiver's type,
+	// and the empty list for a receiver that is always nil (Unique, Sort,
+	// Reverse).
 	ResultReceiver
+	// ResultFiltered is a list of the receiver's elements the body answers true
+	// for, so it is empty under a body that is always false (Filter).
+	ResultFiltered
+	// ResultCompacted is a list of the receiver's elements that are not nil, so
+	// it is empty over elements that are always nil (Compact).
+	ResultCompacted
 	// ResultElement is one element of the receiver, and nil for a receiver that
 	// holds none (First, Last).
 	ResultElement
@@ -32,7 +39,8 @@ const (
 	// and nil over an absent one, where the builtin runs no body (Then).
 	ResultPresentBody
 	// ResultFlattened is the receiver with one level of nesting removed; a
-	// list whose elements are not lists is unchanged.
+	// list whose elements are not lists is unchanged, and one whose elements
+	// are always the empty list is empty (Flatten).
 	ResultFlattened
 	// ResultList is a list of scalars (Split, Match).
 	ResultList
@@ -43,15 +51,16 @@ const (
 	ResultElementOrArg
 	// ResultReceiverOrArg is the receiver's type when the receiver holds a
 	// value and the first non-nil argument's when it is nil (Default,
-	// Coalesce). The static checker types the result as the join of the
-	// receiver and every argument and refuses alternatives of disjoint kinds,
-	// so the stage after the call is typed by a value it predicted.
+	// Coalesce). The static checker refuses two alternatives of disjoint kinds
+	// and types the result as the join of those the call can yield, so the
+	// stage after the call is typed by a value it predicted.
 	ResultReceiverOrArg
-	// ResultUnknown makes no claim (Reduce).
-	ResultUnknown
+	// ResultReduced is the seed over a receiver that holds no element, and no
+	// claim otherwise (Reduce).
+	ResultReduced
 	// ResultReceiverOrBody is the receiver's type when the receiver holds a
-	// value and the body's when it is nil (Lest), typed as their join under
-	// the rule [ResultReceiverOrArg] states.
+	// value and the body's when it is nil (Lest), typed by the rule
+	// [ResultReceiverOrArg] states.
 	ResultReceiverOrBody
 	// ResultString is a string (Upper, Lower, Trim, TrimPrefix, TrimSuffix,
 	// Join, Replace, Substring, TypeOf).
@@ -242,14 +251,14 @@ func predicate(name string, result BuiltinResult) {
 
 func init() {
 	// Collection
-	spec("Reduce", 0, 1, 2, true, RecvSeededList, ResultUnknown, BindAccumulatorElement, ArgAny)
+	spec("Reduce", 0, 1, 2, true, RecvSeededList, ResultReduced, BindAccumulatorElement, ArgAny)
 	spec("Map", 0, 0, 1, true, RecvList, ResultBodyList, BindElement)
-	predicate("Filter", ResultReceiver)
+	predicate("Filter", ResultFiltered)
 	predicate("Count", ResultNumber)
 	predicate("All", ResultBoolean)
 	predicate("Any", ResultBoolean)
 	predicate("AllOrNone", ResultBoolean)
-	spec("Compact", 0, 0, 0, false, RecvList, ResultReceiver, BindNone)
+	spec("Compact", 0, 0, 0, false, RecvList, ResultCompacted, BindNone)
 	spec("Unique", 0, 0, 0, false, RecvList, ResultReceiver, BindNone)
 	spec("Len", 0, 0, 0, false, RecvSized, ResultNumber, BindNone)
 	spec("Sum", 0, 0, 0, false, RecvNumericList, ResultNumber, BindNone)

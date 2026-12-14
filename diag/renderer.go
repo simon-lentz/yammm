@@ -133,7 +133,7 @@ func (r *Renderer) FormatResult(res Result) string {
 // source name, path or schema text acts on the terminal.
 func (r *Renderer) formatIssueToBuilder(sb *strings.Builder, issue Issue) {
 	// Location prefix; an issue with no location has none, as in JSON.
-	if loc := r.location(issue); loc != "" {
+	if loc := r.location(issue.Span(), issue.SourceName(), issue.Path()); loc != "" {
 		sb.WriteString(termtext.String(loc))
 		sb.WriteString(": ")
 	}
@@ -160,29 +160,28 @@ func (r *Renderer) formatIssueToBuilder(sb *strings.Builder, issue Issue) {
 	for _, rel := range issue.Related() {
 		sb.WriteString("\n  note: ")
 		sb.WriteString(termtext.String(rel.Message))
-		if !rel.Span.IsZero() {
+		if loc := r.location(rel.Span, rel.SourceName, rel.Path); loc != "" {
 			sb.WriteString("\n    --> ")
-			sb.WriteString(termtext.String(r.formatSpanLocation(rel.Span)))
+			sb.WriteString(termtext.String(loc))
 		}
 	}
 }
 
-// location renders where an issue is: its span then its instance path, else
-// its path after its source name, else its source name, else nothing. The span
-// locates the record and the path the field; the source name names the span's
-// document, so it is not repeated beside one.
-func (r *Renderer) location(issue Issue) string {
+// location renders a place: the span and the path, else the source name and the
+// path. A span already names its document, so the source name is not repeated
+// beside one.
+func (r *Renderer) location(span location.Span, sourceName, path string) string {
 	switch {
-	case issue.HasSpan() && issue.Path() != "":
-		return r.formatSpanLocation(issue.Span()) + " " + issue.Path()
-	case issue.HasSpan():
-		return r.formatSpanLocation(issue.Span())
-	case issue.Path() != "" && issue.SourceName() != "":
-		return r.sourceName(issue.SourceName()) + " " + issue.Path()
-	case issue.Path() != "":
-		return issue.Path()
+	case !span.IsZero() && path != "":
+		return r.formatSpanLocation(span) + " " + path
+	case !span.IsZero():
+		return r.formatSpanLocation(span)
+	case path != "" && sourceName != "":
+		return r.sourceName(sourceName) + " " + path
+	case path != "":
+		return path
 	default:
-		return r.sourceName(issue.SourceName())
+		return r.sourceName(sourceName)
 	}
 }
 

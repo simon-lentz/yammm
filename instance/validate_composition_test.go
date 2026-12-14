@@ -344,45 +344,10 @@ func TestValidateCompositions_ReasonDetail_Empty(t *testing.T) {
 	yammmtest.GoldenJSON(t, "composition_diag_reason_empty", issueProjection(result))
 }
 
-func TestValidateCompositions_DuplicatePK_PathFormat(t *testing.T) {
-	// Verify that duplicate PK errors use PK-based path format, not array index.
-	s := compositionSchema(t, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"addresses": []any{
-				map[string]any{"id": "100"},
-				map[string]any{"id": "100"}, // Duplicate PK
-			},
-		},
-	}
-
-	_, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	require.Error(t, diagtest.Err(result))
-
-	// Find the duplicate PK error and check its path
-	var foundPath string
-	for issue := range result.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_COMPOSED_PK {
-			foundPath = issue.Path()
-			break
-		}
-	}
-
-	// Path should use PK format: $.addresses[id="100"], not $.addresses[1]
-	assert.Contains(t, foundPath, `[id="100"]`, "path should use PK-based format")
-	assert.NotContains(t, foundPath, "[1]", "path should not use array index")
-}
-
-func TestValidateCompositions_CompositePK_PathFormat(t *testing.T) {
-	// Verify that composite PKs are properly formatted in paths.
-	s := mustLoad(t, `schema "test"
+// A repeated key among composed children is anchored at the repeat, the token
+// the caller's document holds, under a simple key and a composite one.
+func TestValidateCompositions_ARepeatedKeyIsAnchoredAtTheRepeat(t *testing.T) {
+	composite := mustLoad(t, `schema "test"
 
 part type Enrollment {
 	region String primary
@@ -394,37 +359,26 @@ type School {
 	*-> ENROLLMENTS (many) Enrollment
 }
 `)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollments": []any{
-				map[string]any{"region": "us", "studentId": "123"},
-				map[string]any{"region": "us", "studentId": "123"}, // Duplicate
-			},
-		},
+	address, enrollment := map[string]any{"id": "100"}, map[string]any{"region": "us", "studentId": "123"}
+	for _, c := range []struct {
+		name, typeName, field string
+		schema                schema.Schema
+		children              []any
+		want, pk              string
+	}{
+		{"one key property", "Person", "addresses", compositionSchema(t, true), []any{address, address}, "$.addresses[1]", `["100"]`},
+		{"two key properties", "School", "enrollments", composite, []any{enrollment, enrollment}, "$.enrollments[1]", `["us","123"]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			raw := instance.RawInstance{Properties: map[string]any{"id": "1", c.field: c.children}}
+			_, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+				return instance.NewValidator(c.schema).ValidateOne(t.Context(), c.typeName, raw)
+			})
+			issue := mustIssue(t, result, diag.E_DUPLICATE_COMPOSED_PK)
+			assert.Equal(t, c.want, issue.Path())
+			assert.Equal(t, []string{c.pk}, detailValues(issue, diag.DetailKeyPK))
+		})
 	}
-
-	_, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "School", raw)
-	})
-
-	require.Error(t, diagtest.Err(result))
-
-	// Find the duplicate PK error and check its path
-	var foundPath string
-	for issue := range result.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_COMPOSED_PK {
-			foundPath = issue.Path()
-			break
-		}
-	}
-
-	// Path should include composite PK: region="us",studentId=123
-	assert.Contains(t, foundPath, `region="us"`, "path should include string PK field")
-	assert.Contains(t, foundPath, `studentId="123"`, "path should include string PK field")
 }
 
 // TestValidateCompositions_OneCardinality pins this package's own enforcement

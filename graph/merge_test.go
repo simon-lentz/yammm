@@ -921,11 +921,11 @@ func TestMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 			for _, d := range iss.Details() {
 				details[d.Key] = d.Value
 			}
-			if details[diag.DetailKeyTypeName] != "Issue" || details[diag.DetailKeyPrimaryKey] != `["i1"]` {
+			if details[diag.DetailKeyType] != "Issue" || details[diag.DetailKeyPK] != `["i1"]` {
 				t.Errorf("run %d: details %v; want type_name Issue and primary_key [\"i1\"]", run, details)
 			}
-			relations = append(relations, details[diag.DetailKeyRelationName])
-			if !strings.Contains(iss.Message(), strconv.Quote(details[diag.DetailKeyRelationName])) {
+			relations = append(relations, details[diag.DetailKeyRelation])
+			if !strings.Contains(iss.Message(), strconv.Quote(details[diag.DetailKeyRelation])) {
 				t.Errorf("run %d: message %q does not name its association", run, iss.Message())
 			}
 		}
@@ -937,7 +937,7 @@ func TestMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 		capped.Merge(res)
 		for iss := range capped.Result().Issues() {
 			for _, d := range iss.Details() {
-				if d.Key == diag.DetailKeyRelationName && d.Value != "HOME" {
+				if d.Key == diag.DetailKeyRelation && d.Value != "HOME" {
 					t.Fatalf("run %d: a one-issue collector kept %s; the refusals arrive in relation-name order", run, d.Value)
 				}
 			}

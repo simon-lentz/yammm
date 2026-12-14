@@ -232,9 +232,9 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 			edit: [2]string{`"target_key":["u3"]`, `"target_key":["u1"]`},
 			code: diag.E_SNAPSHOT_MALFORMED,
 			want: []diag.Detail{
-				{Key: diag.DetailKeyTypeName, Value: "de#T"},
-				{Key: diag.DetailKeyPrimaryKey, Value: `["t1"]`},
-				{Key: diag.DetailKeyRelationName, Value: "TO_U"},
+				{Key: diag.DetailKeyType, Value: "de#T"},
+				{Key: diag.DetailKeyPK, Value: `["t1"]`},
+				{Key: diag.DetailKeyRelation, Value: "TO_U"},
 				{Key: diag.DetailKeyTargetPK, Value: `["u1"]`},
 			},
 		},
@@ -243,9 +243,9 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 			edit: [2]string{`"target_key":["u8"]`, `"target_key":["u9"]`},
 			code: diag.E_SNAPSHOT_MALFORMED,
 			want: []diag.Detail{
-				{Key: diag.DetailKeyTypeName, Value: "de#T"},
-				{Key: diag.DetailKeyPrimaryKey, Value: `["t1"]`},
-				{Key: diag.DetailKeyRelationName, Value: "TO_U"},
+				{Key: diag.DetailKeyType, Value: "de#T"},
+				{Key: diag.DetailKeyPK, Value: `["t1"]`},
+				{Key: diag.DetailKeyRelation, Value: "TO_U"},
 				{Key: diag.DetailKeyTargetPK, Value: `["u9"]`},
 			},
 		},
@@ -254,9 +254,9 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 			edit: [2]string{`"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}}]`, `"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}},{"target_type":2,"target_key":["u3"],"properties":{}}]`},
 			code: diag.E_GRAPH_CARDINALITY,
 			want: []diag.Detail{
-				{Key: diag.DetailKeyTypeName, Value: "de#T"},
-				{Key: diag.DetailKeyPrimaryKey, Value: `["t1"]`},
-				{Key: diag.DetailKeyRelationName, Value: "ONE_U"},
+				{Key: diag.DetailKeyType, Value: "de#T"},
+				{Key: diag.DetailKeyPK, Value: `["t1"]`},
+				{Key: diag.DetailKeyRelation, Value: "ONE_U"},
 			},
 		},
 	} {

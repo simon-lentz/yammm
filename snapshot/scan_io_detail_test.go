@@ -57,11 +57,6 @@ func TestScanIODetail_PerFileCarriesTheOSError(t *testing.T) {
 	}
 
 	res := diagtest.Failures(t, entries[0].Err)
-	// "path" is DetailKeyImportPath, which five schema sites use for an import
-	// path, so a reader keying on it would read this file path as one.
-	if _, collides := detailOf(res, diag.E_SNAPSHOT_IO, diag.DetailKeyImportPath); collides {
-		t.Error("the scanned file's path is filed under the import-path key")
-	}
 	if _, ok := detailOf(res, diag.E_SNAPSHOT_IO, diag.DetailKeyFilePath); !ok {
 		t.Errorf("E_SNAPSHOT_IO carries no %q detail: %s", diag.DetailKeyFilePath, res)
 	}

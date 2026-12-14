@@ -44,6 +44,9 @@ type Collector struct {
 	// by the same rule and for the same reason.
 	codeCounts codeCounts
 
+	// The causes of the issues seen and not stored.
+	droppedCauses []droppedCause
+
 	// Severity counts over the STORED issues only. Unlike counts, these shrink
 	// when an issue is evicted, so storeLocked can answer "which severity is
 	// currently the least severe stored?" in O(1) and only scan the slice when an
@@ -81,6 +84,14 @@ func (c *Collector) route() func(Issue) {
 	return c.warn
 }
 
+// droppedCause is the Go error behind a dropped issue, with its severity and
+// code.
+type droppedCause struct {
+	severity Severity
+	code     Code
+	err      error
+}
+
 // storedIssue is an issue in the collector's store with the sequence number it
 // arrived under. Eviction overwrites a slot in place, so slice position stops
 // tracking arrival order after the first eviction; the victim among equally
@@ -96,14 +107,13 @@ type storedIssue struct {
 //	c := diag.NewCollector(diag.NoLimit)
 const NoLimit = 0
 
-// NewCollector creates a collector with an optional issue limit.
-//
-// A limit of 0 or less means no limit (use [NoLimit] constant for clarity).
-// Once the limit is reached the collector retains
-// the most severe issues collected into it — evicting a stored issue for a more
-// severe incoming one — and counts the rest as dropped, queryable via
-// [Result.DroppedCount]. See [Collector.storeLocked] for the retention rule.
+// NewCollector creates a collector that stores at most limit issues, keeping
+// the most severe; [NoLimit] stores every one. The rest are counted by
+// [Result.DroppedCount]. It panics on a negative limit.
 func NewCollector(limit int) *Collector {
+	if limit < 0 {
+		panic(fmt.Sprintf("diag.NewCollector: negative limit %d", limit))
+	}
 	return &Collector{
 		limit: limit,
 	}
@@ -183,7 +193,7 @@ func (c *Collector) CollectAll(issues []Issue) {
 // and [Result.DroppedCount] are the truncation facts, and they hold across a
 // merge.
 func (c *Collector) Merge(res Result) {
-	c.fold("Merge", res.SeverityCounts(), res.codeCounts, res.droppedCount, res.inArrivalOrder())
+	c.fold("Merge", res.SeverityCounts(), res.codeCounts, res.droppedCount, res.droppedCauses, res.inArrivalOrder())
 }
 
 // MergeFunc is [Collector.Merge] with fn applied to each of res's surviving
@@ -210,7 +220,7 @@ func (c *Collector) MergeFunc(res Result, fn func(Issue) Issue) {
 		}
 		transformed[i] = out
 	}
-	c.fold("MergeFunc", res.SeverityCounts(), res.codeCounts, res.droppedCount, transformed)
+	c.fold("MergeFunc", res.SeverityCounts(), res.codeCounts, res.droppedCount, res.droppedCauses, transformed)
 }
 
 // MergeRetag is [Collector.MergeFunc] for a merge that changes what an issue is:
@@ -253,6 +263,12 @@ func (c *Collector) MergeRetag(res Result, retag func(Severity, Code) (Severity,
 			seen += n
 		}
 	}
+	var causes []droppedCause
+	for _, cause := range res.droppedCauses {
+		if d := decisions[key{cause.severity, cause.code}]; d.keep {
+			causes = append(causes, droppedCause{severity: d.to, code: cause.code, err: cause.err})
+		}
+	}
 	ordered := res.inArrivalOrder()
 	kept := make([]Issue, 0, len(ordered))
 	for _, issue := range ordered {
@@ -268,22 +284,20 @@ func (c *Collector) MergeRetag(res Result, retag func(Severity, Code) (Severity,
 		}
 		kept = append(kept, out)
 	}
-	c.fold("MergeRetag", counts, codes, seen-len(kept), kept)
+	c.fold("MergeRetag", counts, codes, seen-len(kept), causes, kept)
 }
 
-// fold folds a merged result's seen counts, its drops and its surviving issues,
-// as the caller wants them stored, into c. Under [Collector.RouteWarnings] it
-// keeps the failure half alone and delivers each surviving issue below failure
-// severity to the route, after the lock is released and in arrival order. It
-// panics, naming entry, when the result saw more such issues than it holds,
-// because the route cannot be handed an issue the result dropped.
-func (c *Collector) fold(entry string, counts SeverityCounts, codes codeCounts, dropped int, issues []Issue) {
+// fold adds a merged result's counts, dropped causes and issues to c. Under
+// [Collector.RouteWarnings] it sends each issue below failure severity to the
+// route, and panics when the result dropped one, which the route could not
+// receive.
+func (c *Collector) fold(entry string, counts SeverityCounts, codes codeCounts, dropped int, causes []droppedCause, issues []Issue) {
 	warn := c.route()
 	seenBelow := counts.Warnings + counts.Info + counts.Hints
 	if warn == nil || seenBelow == 0 {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.foldLocked(counts, codes, dropped, issues)
+		c.foldLocked(counts, codes, dropped, causes, issues)
 		return
 	}
 	var failures, below []Issue
@@ -300,7 +314,7 @@ func (c *Collector) fold(entry string, counts SeverityCounts, codes codeCounts, 
 	}
 	if failureCounts := (SeverityCounts{Fatal: counts.Fatal, Errors: counts.Errors}); failureCounts.Fatal+failureCounts.Errors > 0 {
 		c.mu.Lock()
-		c.foldLocked(failureCounts, codes.failures(), failureCounts.Fatal+failureCounts.Errors-len(failures), failures)
+		c.foldLocked(failureCounts, codes.failures(), failureCounts.Fatal+failureCounts.Errors-len(failures), causes, failures)
 		c.mu.Unlock()
 	}
 	for _, issue := range below {
@@ -308,10 +322,9 @@ func (c *Collector) fold(entry string, counts SeverityCounts, codes codeCounts, 
 	}
 }
 
-// foldLocked folds a merged result's seen counts and drops into c and stores
-// issues, its surviving issues as the caller wants them stored. Caller must hold
-// c.mu.
-func (c *Collector) foldLocked(counts SeverityCounts, codes codeCounts, dropped int, issues []Issue) {
+// foldLocked adds a merged result's counts, dropped causes and issues to c.
+// Caller must hold c.mu.
+func (c *Collector) foldLocked(counts SeverityCounts, codes codeCounts, dropped int, causes []droppedCause, issues []Issue) {
 	c.cachedResult = nil
 
 	// Fold in the seen-severity counts wholesale. A Result's counts reflect every
@@ -326,6 +339,7 @@ func (c *Collector) foldLocked(counts SeverityCounts, codes codeCounts, dropped 
 	if dropped > 0 {
 		c.limitReached = true
 		c.droppedCount += dropped
+		c.droppedCauses = append(c.droppedCauses, causes...)
 	}
 
 	// Store the surviving issues, honoring c's own limit. storeLocked does not
@@ -384,13 +398,12 @@ func (c *Collector) collectLocked(issue Issue) {
 // [Result.TruncationNote] stays accurate.
 func (c *Collector) storeLocked(issue Issue) {
 	if c.limit > 0 && len(c.issues) >= c.limit {
-		c.limitReached = true
-		c.droppedCount++
-
 		idx, ok := c.evictionSlotLocked(issue.Severity())
 		if !ok {
-			return // Nothing stored is less severe; the incoming issue is the drop.
+			c.dropLocked(issue) // Nothing stored is less severe.
+			return
 		}
+		c.dropLocked(c.issues[idx].issue)
 		c.storedCounts.sub(c.issues[idx].issue.Severity())
 		c.storedCounts.add(issue.Severity())
 		// Overwrite in place: Result sorts before returning, so slice position
@@ -403,6 +416,16 @@ func (c *Collector) storeLocked(issue Issue) {
 	c.issues = append(c.issues, storedIssue{issue: issue, arrival: c.nextArrival})
 	c.nextArrival++
 	c.storedCounts.add(issue.Severity())
+}
+
+// dropLocked records that issue, already counted, is not stored. Caller must
+// hold c.mu.
+func (c *Collector) dropLocked(issue Issue) {
+	c.limitReached = true
+	c.droppedCount++
+	if issue.cause != nil {
+		c.droppedCauses = append(c.droppedCauses, droppedCause{issue.severity, issue.code, issue.cause})
+	}
 }
 
 // evictionSlotLocked returns the index of the stored issue that must yield to an
@@ -448,7 +471,7 @@ func (c *Collector) Result() Result {
 	// slice: under truncation the dropped issues are absent from sorted, and
 	// counting the slice would make Result.SeverityCounts blind to a dropped
 	// error.
-	result := newResult(sorted, c.limitReached, c.droppedCount, c.counts, c.codeCounts.clone(), arrival)
+	result := newResult(sorted, c.limitReached, c.droppedCount, slices.Clone(c.droppedCauses), c.counts, c.codeCounts.clone(), arrival)
 	c.cachedResult = &result
 	return result
 }
@@ -475,7 +498,7 @@ func (c *Collector) Err() error {
 	sorted, arrival := sortStored(stored)
 	dropped := seen - len(sorted)
 	counts := SeverityCounts{Fatal: c.counts.Fatal, Errors: c.counts.Errors}
-	return &ResultError{Result: newResult(sorted, dropped > 0, dropped, counts, c.codeCounts.failures(), arrival)}
+	return &ResultError{Result: newResult(sorted, dropped > 0, dropped, slices.Clone(c.droppedCauses), counts, c.codeCounts.failures(), arrival)}
 }
 
 // sortStored returns the issues of stored in [compareIssues] order beside the
@@ -588,7 +611,11 @@ func compareRelated(a, b []RelatedInfo) int {
 		if c := a[i].Span.Compare(b[i].Span); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a[i].Message, b[i].Message); c != 0 {
+		if c := cmp.Or(
+			cmp.Compare(a[i].SourceName, b[i].SourceName),
+			cmp.Compare(a[i].Path, b[i].Path),
+			cmp.Compare(a[i].Message, b[i].Message),
+		); c != 0 {
 			return c
 		}
 	}

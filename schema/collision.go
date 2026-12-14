@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -37,7 +38,7 @@ func (c *completer) checkEdgePropertyCaseCollisions(t Type) {
 			if prior, seen := first[lower]; seen {
 				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: prior.Span(), Message: "collides with this declaration"}},
-					"edge property %q on relation %q in type %q collides with %q (case-insensitive)", p.Name(), r.Name(), t.Name(), prior.Name())
+					"edge property %q on relation %q in type %q collides with %q (case-insensitive)", p.Name(), r.Name(), c.typeRef(t), prior.Name())
 				continue
 			}
 			first[lower] = p
@@ -78,11 +79,11 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 			case own[p.Origin()]:
 				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: first.Span(), Message: "collides with this declaration"}},
-					"property %q in type %q collides with %q (case-insensitive)", p.Name(), t.Name(), first.Name())
+					"property %q in type %q collides with %q (case-insensitive)", p.Name(), c.typeRef(t), first.Name())
 			case own[first.Origin()]:
 				c.errorfRelated(first.Span(), diag.E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: p.Span(), Message: "collides with this declaration"}},
-					"property %q in type %q collides with %q (case-insensitive)", first.Name(), t.Name(), p.Name())
+					"property %q in type %q collides with %q (case-insensitive)", first.Name(), c.typeRef(t), p.Name())
 			case c.aSuperCarries(t, func(s Type) bool {
 				_, a := s.Property(first.Name())
 				_, b := s.Property(p.Name())
@@ -95,7 +96,7 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 						{Span: first.Span(), Message: "declared here"},
 						{Span: p.Span(), Message: "and here"},
 					},
-					"type %q inherits properties %q and %q that collide (case-insensitive)", t.Name(), first.Name(), p.Name())
+					"type %q inherits properties %q and %q that collide (case-insensitive)", c.typeRef(t), first.Name(), p.Name())
 			}
 		}
 	}
@@ -133,11 +134,11 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 		case ownRels[r]:
 			c.errorfRelated(r.Span(), diag.E_PROPERTY_RELATION_COLLISION,
 				[]diag.RelatedInfo{{Span: prop.Span(), Message: "property declared here"}},
-				msg, r.Name(), r.FieldName(), t.Name(), prop.Name())
+				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case ownProps[prop.Origin()]:
 			c.errorfRelated(prop.Span(), diag.E_PROPERTY_RELATION_COLLISION,
 				[]diag.RelatedInfo{{Span: r.Span(), Message: "relation declared here"}},
-				msg, r.Name(), r.FieldName(), t.Name(), prop.Name())
+				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case c.aSuperCarries(t, func(s Type) bool {
 			_, a := s.Relation(r.Name())
 			_, b := s.Property(prop.Name())
@@ -150,7 +151,7 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 					{Span: r.Span(), Message: "relation declared here"},
 					{Span: prop.Span(), Message: "property declared here"},
 				},
-				msg, r.Name(), r.FieldName(), t.Name(), prop.Name())
+				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		}
 	}
 	for r := range t.AllAssociations() {
@@ -197,20 +198,13 @@ func (c *completer) checkRelationCollisions(t Type) {
 		case ownAssocs[assoc]:
 			anchor = assoc.Span()
 		case c.aSuperCarries(t, func(s Type) bool {
-			var hasAssoc, hasComp bool
-			for r := range s.AllAssociations() {
-				hasAssoc = hasAssoc || r == assoc
-			}
-			for r := range s.AllCompositions() {
-				hasComp = hasComp || r == comp
-			}
-			return hasAssoc && hasComp
+			return carriesField(s.AllAssociations(), comp.FieldName()) && carriesField(s.AllCompositions(), comp.FieldName())
 		}):
 			continue // an ancestor already holds both, so the collision was reported there
 		}
 		c.errorfRelated(anchor, diag.E_RELATION_COLLISION, related,
 			"type %q carries an association and a composition both named %q",
-			t.Name(), comp.Name())
+			c.typeRef(t), comp.Name())
 	}
 }
 
@@ -244,7 +238,10 @@ func (c *completer) detectRequiredCompositionCycles() {
 			if r.IsOptional() {
 				continue
 			}
-			if target := c.resolveTypeID(r.TargetID()); !target.IsZero() && c.typeIndex[target.Name()] == target {
+			// A target the composition rule refuses (E_INVALID_COMPOSITION_TARGET)
+			// holds no child, so it closes no cycle.
+			target := c.resolveTypeID(r.TargetID())
+			if !target.IsZero() && c.typeIndex[target.Name()] == target && typekind.Targets(typekind.Composition, target.kind()) {
 				links[t] = append(links[t], r)
 			}
 		}
@@ -366,7 +363,7 @@ func (c *completer) reportCompositionCycle(group []Type, links map[Type][]Relati
 	}
 	c.errorfRelated(anchor.Span(), diag.E_COMPOSITION_CYCLE, related,
 		"composition cycle detected: %s; every composition on it is required, so no instance of %q is finite",
-		strings.Join(names, " -> "), anchor.Name())
+		strings.Join(names, " -> "), c.typeRef(anchor))
 }
 
 // requiredParts returns the successor function of the required composition
@@ -393,7 +390,7 @@ func (c *completer) validateAssociationTargets() {
 			for r := range t.Associations() {
 				own[r] = true
 				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
-					"part type %q cannot declare association %q", t.Name(), r.Name())
+					"part type %q cannot declare association %q", c.typeRef(t), r.Name())
 			}
 			for r := range t.AllAssociations() {
 				if own[r] {
@@ -409,7 +406,7 @@ func (c *completer) validateAssociationTargets() {
 				c.errorfRelated(t.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					[]diag.RelatedInfo{{Span: r.Span(), Message: "association declared here"}},
 					"part type %q inherits association %q from %s; a part type cannot carry an association",
-					t.Name(), r.Name(), c.typeIDRef(r.OwnerID()))
+					c.typeRef(t), r.Name(), c.typeIDRef(r.OwnerID()))
 			}
 		}
 
@@ -426,20 +423,18 @@ func (c *completer) validateAssociationTargets() {
 			case target.IsPart():
 				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target part type %q",
-					r.Name(), t.Name(), target.Name())
+					r.Name(), c.typeRef(t), c.typeRef(target))
 			default:
 				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target abstract type %q (associations must reference a concrete type)",
-					r.Name(), t.Name(), target.Name())
+					r.Name(), c.typeRef(t), c.typeRef(target))
 			}
 		}
 	}
 }
 
-// validateRelationTarget checks that a relation target exists and, when it
-// resolves, records the target's semantic identity on the relation.
-// resolveRelationTargets binds every own relation to its target's identity
-// (phase 3c). A target that does not exist is reported here once; a target
+// resolveRelationTargets binds every own relation to its target's identity.
+// A target that does not exist is reported here once; a target
 // behind an import the loader could not resolve, or one whose type declaration
 // names an invalid name, is deferred, since the import failure, the duplicate
 // or the lost declaration already carries the root cause.
@@ -454,13 +449,15 @@ func (c *completer) resolveRelationTargets() {
 	}
 }
 
+// resolveRelationTarget checks that r's target exists and, when it resolves,
+// records the target's identity on r; kind names r in the message.
 func (c *completer) resolveRelationTarget(r Relation, kind string) {
 	target := c.resolveTypeRef(r.Target())
 	if target.IsZero() {
 		if c.referenceDeferred(r.Target()) {
 			return
 		}
-		c.errorf(r.Span(), diag.E_UNKNOWN_TYPE,
+		c.errorf(r.Target().Span(), diag.E_UNKNOWN_TYPE,
 			"type %q referenced in %s %q does not exist",
 			r.Target().String(), kind, r.Name())
 		return
@@ -479,16 +476,29 @@ func (c *completer) validateCompositionTarget(t Type, r Relation) {
 	if !typekind.Targets(typekind.Composition, target.kind()) {
 		c.errorf(r.Span(), diag.E_INVALID_COMPOSITION_TARGET,
 			"composition %q in type %q must reference a part type, but %q is not a part",
-			r.Name(), t.Name(), target.Name())
+			r.Name(), c.typeRef(t), c.typeRef(target))
 	}
 }
 
 // aPartAncestorCarries reports whether a part type anywhere in t's linearized
-// ancestry already carries r, and so has already drawn the refusal.
+// ancestry already carries an association of r's field, and so has already
+// drawn the refusal. The field, not the record, is compared: the merge keeps
+// the first of equal definitions in linearization order, so which record a type
+// holds depends on its extends order.
 func (c *completer) aPartAncestorCarries(t Type, r Relation) bool {
 	for ref := range t.SuperTypes() {
 		s := c.resolveTypeID(ref)
-		if !s.IsZero() && s.IsPart() && slices.Contains(slices.Collect(s.AllAssociations()), r) {
+		if !s.IsZero() && s.IsPart() && carriesField(s.AllAssociations(), r.FieldName()) {
+			return true
+		}
+	}
+	return false
+}
+
+// carriesField reports whether rels holds a relation of the field name field.
+func carriesField(rels iter.Seq[Relation], field string) bool {
+	for r := range rels {
+		if r.FieldName() == field {
 			return true
 		}
 	}

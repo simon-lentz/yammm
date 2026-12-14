@@ -1,6 +1,7 @@
 package lsp_test
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/diag"
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
@@ -22,6 +24,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -124,7 +127,7 @@ func TestServer_WorkspaceCreated(t *testing.T) {
 	require.NotNil(t, server.Workspace())
 
 	// The workspace should inherit the config's module root
-	root, err := server.Workspace().FindModuleRoot(yammmtest.HostAbs("/any/path/file.yammm"))
+	root, _, err := server.Workspace().FindModuleRoot(yammmtest.HostAbs("/any/path/file.yammm"))
 	require.NoError(t, err)
 	assert.Equal(t, configured, root)
 }
@@ -280,47 +283,46 @@ func TestIntegration_OpenedImportOverridesDisk(t *testing.T) {
 	testutil.AssertDocumentSymbolExists(t, symbols, "OverlayWheel")
 }
 
-func TestIntegration_MultiRootInitialize(t *testing.T) {
+// A workspace folder is not a module root: with no yammm.mod above it, a
+// document's module-style import resolves against the document's own directory,
+// as the command line resolves it, and the editor reports what the command line
+// reports.
+func TestIntegration_AWorkspaceFolderIsNoModuleRoot(t *testing.T) {
 	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
-	root1 := t.TempDir()
-	root2 := t.TempDir()
+	folder := t.TempDir()
+	for _, d := range []string{"lib", "sub"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(folder, d), 0o750))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "lib", "dep.yammm"),
+		[]byte("schema \"dep\"\n\ntype P {\n\tpid String primary\n}\n"), 0o600))
+	content := "schema \"entry\"\n\nimport \"lib/dep\" as dep\n\ntype T {\n\tid String primary\n}\n"
+	entry := filepath.Join(folder, "sub", "entry.yammm")
+	require.NoError(t, os.WriteFile(entry, []byte(content), 0o600))
 
-	content1 := "schema \"app\"\n\ntype User {\n\tid UUID primary\n\tname String required\n}\n"
-	file1 := filepath.Join(root1, "app.yammm")
-	err := os.WriteFile(file1, []byte(content1), 0o600)
-	require.NoError(t, err, "failed to write file1")
-
-	content2 := "schema \"lib\"\n\ntype Common {\n\tcreatedAt Timestamp primary\n}\n"
-	file2 := filepath.Join(root2, "lib.yammm")
-	err = os.WriteFile(file2, []byte(content2), 0o600)
-	require.NoError(t, err, "failed to write file2")
-
-	h := newTestHarness(t, root1)
-	defer h.Close()
-
-	err = h.InitializeWithFolders([]string{root1, root2})
-	require.NoError(t, err, "InitializeWithFolders failed")
-
-	err = h.OpenDocument(file1, content1)
-	require.NoError(t, err, "OpenDocument root1 failed")
-
-	symbols1, err := h.DocumentSymbols(file1)
-	require.NoError(t, err, "DocumentSymbols root1 failed")
-	testutil.AssertDocumentSymbolExists(t, symbols1, "User")
-
-	err = h.OpenDocument(file2, content2)
-	require.NoError(t, err, "OpenDocument root2 failed")
-
-	symbols2, err := h.DocumentSymbols(file2)
-	require.NoError(t, err, "DocumentSymbols root2 failed")
-
-	if symbols2 == nil {
-		t.Log("DocumentSymbols returned nil for root2 document")
-		return
+	_, loadErr := schema.Load(t.Context(), entry)
+	re, ok := errors.AsType[*diag.ResultError](loadErr)
+	require.True(t, ok, "the command line's load = %v, want a refusal", loadErr)
+	var want []string
+	for issue := range re.Result.Issues() {
+		want = append(want, issue.Message())
 	}
 
-	testutil.AssertDocumentSymbolExists(t, symbols2, "Common")
+	h, _ := newTestHarnessWithServerConfig(t, folder, lsp.Config{})
+	defer h.Close()
+	require.NoError(t, h.OpenDocument(entry, content))
+
+	uri := testutil.PathToURI(entry)
+	require.Eventually(t, func() bool {
+		h.Sync()
+		return len(h.Diagnostics(uri)) > 0
+	}, analysisTimeout, 10*time.Millisecond, "the unresolved import should produce a diagnostic")
+	var got []string
+	for _, d := range h.Diagnostics(uri) {
+		got = append(got, d.Message)
+	}
+	assert.Equal(t, want, got, "the editor and the command line report one refusal")
 }
 
 func TestIntegration_MultiDocumentWorkflow(t *testing.T) {

@@ -105,32 +105,16 @@ func ValidateInstances(ctx context.Context, s schema.Schema, parsed map[string]j
 // file when it judged none and a later file than source when the first stated none.
 func anchorIssue(source location.SourceID, at []int) func(diag.Issue) diag.Issue {
 	return func(issue diag.Issue) diag.Issue {
-		details := issue.Details()
-		indexed := false
-		changed := false
-		for k, d := range details {
+		for _, d := range issue.Details() {
 			if d.Key != diag.DetailKeyInstanceIndex {
 				continue
 			}
-			indexed = true
-			if j, err := strconv.Atoi(d.Value); err == nil && j >= 0 && j < len(at) && at[j] != j {
-				details[k].Value = strconv.Itoa(at[j])
-				changed = true
+			if j, err := strconv.Atoi(d.Value); err == nil && j >= 0 && j < len(at) {
+				return diag.FromIssue(issue).WithDetail(d.Key, strconv.Itoa(at[j])).Build()
 			}
-		}
-		switch {
-		case !indexed:
-			return diag.FromIssue(issue).WithSpan(location.Span{}).WithPath(source.String(), path.Root.String()).Build()
-		case !changed:
 			return issue
 		}
-		return diag.NewIssue(issue.Severity(), issue.Code(), issue.Message()).
-			WithSpan(issue.Span()).
-			WithPath(issue.SourceName(), issue.Path()).
-			WithHint(issue.Hint()).
-			WithRelated(issue.Related()...).
-			WithDetails(details...).
-			Build()
+		return diag.FromIssue(issue).WithSpan(location.Span{}).WithPath(source.String(), path.Root.String()).Build()
 	}
 }
 

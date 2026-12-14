@@ -202,13 +202,12 @@ type Document {
 	}
 }
 
-// AnnotationArgKind.String renders each kind as a stable lowercase label, so a
-// consumer formatting one — or a test failure message — reads a name, not a bare
-// integer.
+// AnnotationArgKind.String renders each kind as a stable lowercase label, and a
+// value that is no kind as its type and number.
 func TestAnnotationArgKind_String(t *testing.T) {
 	t.Parallel()
 	cases := map[schema.AnnotationArgKind]string{
-		0:                     "unknown",
+		0:                     "AnnotationArgKind(0)",
 		schema.ArgPropertyRef: "property-ref",
 		schema.ArgKeyword:     "keyword",
 	}
@@ -217,8 +216,8 @@ func TestAnnotationArgKind_String(t *testing.T) {
 			t.Errorf("AnnotationArgKind(%d).String() = %q, want %q", k, got, want)
 		}
 	}
-	if got := schema.AnnotationArgKind(99).String(); got != "unknown" {
-		t.Errorf("out-of-range String() = %q, want %q", got, "unknown")
+	if got := schema.AnnotationArgKind(99).String(); got != "AnnotationArgKind(99)" {
+		t.Errorf("out-of-range String() = %q, want %q", got, "AnnotationArgKind(99)")
 	}
 	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind
 	// reads the same across the release.

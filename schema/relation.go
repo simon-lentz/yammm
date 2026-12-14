@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"iter"
 	"slices"
 
@@ -28,7 +29,7 @@ func (k RelationKind) String() string {
 	case RelationComposition:
 		return "composition"
 	default:
-		return "unknown"
+		return fmt.Sprintf("RelationKind(%d)", uint8(k))
 	}
 }
 

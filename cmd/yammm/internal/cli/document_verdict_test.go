@@ -133,13 +133,13 @@ func observed(result diag.Result) expectedVerdict {
 		case diag.E_DUPLICATE_PK:
 			got.duplicates++
 		case diag.E_UNRESOLVED_REQUIRED:
-			parts, err := graph.ParseKey(details[diag.DetailKeyPrimaryKey])
+			parts, err := graph.ParseKey(details[diag.DetailKeyPK])
 			if err != nil || len(parts) != 1 {
-				panic(fmt.Sprintf("unreadable source key %q", details[diag.DetailKeyPrimaryKey]))
+				panic(fmt.Sprintf("unreadable source key %q", details[diag.DetailKeyPK]))
 			}
 			part, ok := parts[0].(string)
 			if !ok {
-				panic(fmt.Sprintf("source key %q is not a string", details[diag.DetailKeyPrimaryKey]))
+				panic(fmt.Sprintf("source key %q is not a string", details[diag.DetailKeyPK]))
 			}
 			if details[diag.DetailKeyReason] == "absent" {
 				got.absent = append(got.absent, part)

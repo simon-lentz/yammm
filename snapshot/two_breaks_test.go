@@ -770,7 +770,7 @@ func TestRead_ARefusedKeyIsNamedAsSpelled(t *testing.T) {
 					continue
 				}
 				for _, d := range issue.Details() {
-					if d.Key == diag.DetailKeyPrimaryKey && d.Value != c.pk {
+					if d.Key == diag.DetailKeyPK && d.Value != c.pk {
 						t.Errorf("the detail names %s, want %s", d.Value, c.pk)
 					}
 				}

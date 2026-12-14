@@ -6,6 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/schema"
@@ -36,41 +37,10 @@ func init() {
 // readTakes is the options [Unmarshal] and [Verify] take.
 var readTakes = []optionKind{optIssueLimit, optRevalidation, optIntegrityCheck, optWarnings}
 
-// Unmarshal deserializes a previously-saved snapshot from the yammm snapshot
-// persistence format (.ys).
-//
-// A document Unmarshal refuses returns a zero Snapshot and a
-// *[diag.ResultError] holding the failures, Error and Fatal issues with stable
-// codes. An issue below failure severity is never in the error: it goes to
-// [WithWarnings]. Unmarshal takes [WithIssueLimit], [WithRevalidation],
-// [WithIntegrityCheck] and [WithWarnings], and refuses any other option with an
-// error naming it.
-//
-// The schema parameter must be the same schema (or a compatible schema)
-// used when the data was originally validated. Unmarshal verifies compatibility
-// using [schema.StructuralHash].
-//
-// Unmarshal does not re-validate instance data by default: whether a value
-// satisfies its constraint, and whether an invariant holds, is the writer's
-// claim (see the package's Validity Contract). [WithRevalidation] runs each
-// root the structural checks left whole, with its composed children, edges and
-// target_missing records, back through the real validator. Whatever the
-// options say, Unmarshal refuses a document that breaks the .ys format, a string of
-// invalid UTF-8 or half a surrogate pair among such breaks, or a fact of the
-// graph package doc's "Structural facts", save that
-// [WithIntegrityCheck](false) skips the integrity hash.
-//
-// A number materializes by the value rule at the kind its position declares. At
-// a Float, and at a Vector element, a number literal is its nearest float64, so
-// 5 loads as 5.0, -0 keeps its sign and an integer past int64 rounds. Elsewhere
-// an integer literal an int64 holds is an int64, a float literal a float64, and
-// an integer literal past int64 stays the json.Number its text spells. At any
-// position, a literal no finite float64 holds stays the json.Number.
-//
-// The returned Snapshot's Schema() method returns the schema provided to
-// Unmarshal, not the schema used at original construction time.
-//
-// Panics if s is zero or ctx is nil (programming error).
+// Unmarshal reads a .ys document into a Snapshot of s, whose structural hash must
+// match the document's. It refuses a document that breaks the format or the
+// graph's structural facts, and trusts the writer for values and invariants
+// unless [WithRevalidation] is given. It panics if s is zero or ctx is nil.
 func Unmarshal(ctx context.Context, data []byte, s schema.Schema, opts ...Option) (graph.Snapshot, error) {
 	checkUnmarshalArgs(ctx, s)
 	cfg := newConfig(opts)
@@ -129,10 +99,9 @@ func (sd *streamDecoder) readDocument(ctx context.Context) ([]instanceGroupWire,
 	return sd.runPipeline(ctx)
 }
 
-// cancelled returns the failure a call reports when ctx is already done at its
-// entry: one Fatal E_CONTEXT_CANCELLED.
+// cancelled returns the failure of a call whose ctx is done at its entry.
 func cancelled(err error) error {
-	return failure(diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED, err.Error()).Build())
+	return failure(diagbuild.Cancelled(err, err.Error()).Build())
 }
 
 // failure returns the error that holds issue alone.

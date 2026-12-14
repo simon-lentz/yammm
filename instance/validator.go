@@ -12,6 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance/internal/eval"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
@@ -46,23 +47,20 @@ func NewValidator(s schema.Schema, opts ...Option) *Validator {
 	}
 }
 
-// Validate validates a batch of raw instances of typeName. A batch that runs
-// returns one entry per raw, the zero instance where the validator refused it,
-// beside a *[diag.ResultError] holding every refusal, or nil when it refused
-// none; a batch that does not run (a type name that does not resolve, an
-// abstract or part type, a cancellation) returns a nil slice beside its error.
-// An issue about one element of raws carries one [diag.DetailKeyInstanceIndex]
-// detail naming it, and one about typeName itself, anchored at the batch's
-// root, carries none. The error carries each instance's truncation facts
-// ([diag.Result.LimitReached], [diag.Result.DroppedCount]), save a cancelled
-// row's, whose issues other than E_INTERNAL it drops, and Validate panics if
-// the receiver or ctx is nil.
+// Validate validates a batch. It returns one entry for each raw, zero where it
+// was refused, beside a *[diag.ResultError] holding every refusal; each issue
+// about one element names it by [diag.DetailKeyInstanceIndex]. A batch that
+// cannot run, for its type name or a cancellation, returns a nil slice. It
+// panics if the receiver or ctx is nil.
 func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawInstance) ([]ValidInstance, error) {
 	if v == nil {
 		panic("instance.Validate: nil validator receiver")
 	}
 	if ctx == nil {
 		panic("instance.Validate: nil context")
+	}
+	if err := v.cfg.refuse("Validate"); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, resultErr(cancelledResult(err, batchProvenance(raws)))
@@ -97,7 +95,7 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 			batchCollector.MergeFunc(cancelledResult(err, raws[i].Provenance), stampIndex(i))
 			return nil, batchCollector.Err()
 		}
-		inst, result := v.validateComposedInstance(ctx, typeName, typ, raws[i], basePath(raws[i].Provenance), false, 0)
+		inst, result := v.validateComposedInstance(ctx, typeName, typ, raws[i], diagbuild.Base(raws[i].Provenance), false, 0)
 		if err := ctx.Err(); err != nil {
 			batchCollector.MergeFunc(keepInternalErrors(result), stampIndex(i))
 			batchCollector.MergeFunc(cancelledResult(err, raws[i].Provenance), stampIndex(i))
@@ -110,15 +108,18 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 	return valids, batchCollector.Err()
 }
 
-// ValidateOne validates a single raw instance of typeName. It returns the valid
-// instance, or the zero instance beside a *[diag.ResultError] holding its
-// refusals. It panics if the receiver or ctx is nil.
+// ValidateOne validates one instance of typeName. It returns the zero instance
+// beside a *[diag.ResultError] when it refuses raw, and panics if the receiver
+// or ctx is nil.
 func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawInstance) (ValidInstance, error) {
 	if v == nil {
 		panic("instance.ValidateOne: nil validator receiver")
 	}
 	if ctx == nil {
 		panic("instance.ValidateOne: nil context")
+	}
+	if err := v.cfg.refuse("ValidateOne"); err != nil {
+		return ValidInstance{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return ValidInstance{}, resultErr(cancelledResult(err, raw.Provenance))
@@ -128,7 +129,7 @@ func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawIns
 	if !found {
 		return ValidInstance{}, resultErr(createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
 	}
-	inst, res := v.validateComposedInstance(ctx, typeName, typ, raw, basePath(raw.Provenance), false, 0)
+	inst, res := v.validateComposedInstance(ctx, typeName, typ, raw, diagbuild.Base(raw.Provenance), false, 0)
 	// The batch rule holds at this entry too, which the snapshot revalidator
 	// uses: a row the caller is told did not run reports the cancellation and no
 	// partial finding, so a timeout's leftovers are never read as findings about
@@ -161,28 +162,16 @@ func stampIndex(i int) func(diag.Issue) diag.Issue {
 	}
 }
 
-// basePath returns the path an instance's diagnostics start from: its
-// provenance's path, or [path.Root] when the provenance records none. A
-// provenance keeps an empty path as given, so a snapshot writes it back.
-func basePath(prov Provenance) path.Path {
-	if p := prov.Path(); p != "" {
-		return p
-	}
-	return path.Root
-}
-
 // cancelledResult is the Fatal E_CONTEXT_CANCELLED result, anchored on the
 // provenance in hand so a cancelled batch still names the row it stopped on.
 func cancelledResult(err error, prov Provenance) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(cancelledIssue(err, prov, basePath(prov)))
+	c.Collect(cancelledIssue(err, prov, diagbuild.Base(prov)))
 	return c.Result()
 }
 
 func cancelledIssue(err error, prov Provenance, base path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Fatal, diag.E_CONTEXT_CANCELLED, err.Error())
-	withProvenance(issue, prov, base.String())
-	return issue.Build()
+	return diagbuild.PlaceAt(diagbuild.Cancelled(err, err.Error()), prov, base).Build()
 }
 
 // cancelled reports whether ctx is done and, when it is, records the one
@@ -216,12 +205,12 @@ func keepInternalErrors(res diag.Result) diag.Result {
 	return c.Result()
 }
 
-// internalIssue is the Fatal E_INTERNAL an InternalError becomes, carrying
+// internalIssue is the Fatal E_INTERNAL an internalError becomes, carrying
 // its stack and the provenance in hand.
-func internalIssue(internalErr *InternalError, prov Provenance, base path.Path) diag.Issue {
+func internalIssue(internalErr *internalError, prov Provenance, base path.Path) diag.Issue {
 	issue := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
 		WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	withProvenance(issue, prov, base.String())
+	diagbuild.PlaceAt(issue, prov, base)
 	return issue.Build()
 }
 
@@ -357,8 +346,8 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 				diag.Error,
 				diag.E_MISSING_REQUIRED,
 				fmt.Sprintf("missing required property %q", prop.Name()),
-			).WithDetails(diag.TypeProp(typeName, prop.Name())...)
-			withProvenance(issue, prov, base.String())
+			).WithDetails(typeProp(typeName, prop.Name())...)
+			diagbuild.PlaceAt(issue, prov, base)
 			collector.Collect(issue.Build())
 			continue
 		}
@@ -367,13 +356,13 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 			continue
 		}
 
-		propPath := base.Key(prop.Name()).String()
+		propPath := base.Key(prop.Name())
 
 		// Validate property type
 		if err := checkValueRecovering(rawValue, prop.Constraint()); err != nil {
 			issue := checkIssue(err, fmt.Sprintf("property %q", prop.Name())).
-				WithDetails(diag.TypeProp(typeName, prop.Name())...)
-			withProvenance(issue, prov, propPath)
+				WithDetails(typeProp(typeName, prop.Name())...)
+			diagbuild.PlaceAt(issue, prov, propPath)
 			built := issue.Build()
 			collector.Collect(built)
 			if built.Severity() == diag.Fatal {
@@ -386,7 +375,7 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 		// Coerce to canonical type (int64, float64, []float64)
 		coercedValue, err := coerceValueRecovering(rawValue, prop.Constraint())
 		if err != nil {
-			if internalErr, ok := errors.AsType[*InternalError](err); ok {
+			if internalErr, ok := errors.AsType[*internalError](err); ok {
 				collector.Collect(internalIssue(internalErr, prov, base))
 				cancelled(ctx, collector, prov, base)
 				return ValidInstance{}, collector.Result()
@@ -396,8 +385,8 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 				diag.Error,
 				diag.E_TYPE_MISMATCH,
 				fmt.Sprintf("property %q: coercion error: %s", prop.Name(), err.Error()),
-			).WithDetails(diag.TypeProp(typeName, prop.Name())...)
-			withProvenance(issue, prov, propPath)
+			).WithDetails(typeProp(typeName, prop.Name())...)
+			diagbuild.PlaceAt(issue, prov, propPath)
 			collector.Collect(issue.Build())
 			continue
 		}
@@ -458,7 +447,7 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 	// may name a relation, and evaluating before the relations were computed
 	// left every one of them reading nil.
 	if err := v.evaluateInvariants(ctx, typ, typeName, validInstance, collector, prov, base); err != nil {
-		if internalErr, ok := errors.AsType[*InternalError](err); ok {
+		if internalErr, ok := errors.AsType[*internalError](err); ok {
 			collector.Collect(internalIssue(internalErr, prov, base))
 		} else {
 			cancelled(ctx, collector, prov, base)
@@ -483,14 +472,16 @@ func checkUnknownFields(typ schema.Type, typeName string, props map[string]any, 
 		if _, ok := typ.RelationByField(inputName); ok {
 			continue
 		}
-		issue := diag.NewIssue(
-			diag.Error,
-			diag.E_UNKNOWN_FIELD,
-			"unknown field "+diag.QuoteValue(inputName),
-		).WithDetails(diag.TypeField(typeName, inputName)...)
-		withProvenance(issue, prov, base.Key(inputName).String())
-		collector.Collect(issue.Build())
+		collector.Collect(unknownField(typeName, inputName, prov, base))
 	}
+}
+
+// unknownField is the E_UNKNOWN_FIELD for a key of the instance at base that
+// names no member of its type.
+func unknownField(typeName, name string, prov Provenance, base path.Path) diag.Issue {
+	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
+		WithDetails(typeField(typeName, name)...)
+	return diagbuild.PlaceAt(issue, prov, base.Key(name)).Build()
 }
 
 // scopeOf returns inst's invariant scope, built once per instance and shared:
@@ -622,14 +613,9 @@ func keyValue(k immutable.Key) any {
 	return parts
 }
 
-// evaluateInvariants evaluates every invariant of typ against inst's members.
-// The scope is inst's memo, built here under the recover that turns an
-// invariant-path panic into an InternalError, and only for a type that
-// declares an invariant to read it.
-//
-// Invariants are evaluated independently - a failure in one invariant does not
-// prevent evaluation of subsequent invariants. All failures are collected before
-// returning, enabling comprehensive error reporting in a single validation pass.
+// evaluateInvariants evaluates every invariant of typ against inst, and returns
+// each failure. The scope is built under the recover, since building it can
+// panic.
 func (v *Validator) evaluateInvariants(
 	ctx context.Context,
 	typ schema.Type,
@@ -641,7 +627,7 @@ func (v *Validator) evaluateInvariants(
 ) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = wrapPanicValue(r, KindInvariantPanic)
+			err = wrapPanicValue(r, kindInvariantPanic)
 		}
 	}()
 
@@ -662,9 +648,9 @@ func (v *Validator) evaluateInvariants(
 				diag.Error,
 				diag.E_EVAL_ERROR,
 				fmt.Sprintf("invariant %q: %v", inv.Name(), err),
-			).WithDetail(diag.DetailKeyTypeName, typeName).
-				WithDetail(diag.DetailKeyInvariantName, inv.Name())
-			withProvenance(issue, prov, base.String())
+			).WithDetail(diag.DetailKeyType, typeName).
+				WithDetail(diag.DetailKeyInvariant, inv.Name())
+			diagbuild.PlaceAt(issue, prov, base)
 			collector.Collect(issue.Build())
 			continue
 		}
@@ -674,9 +660,9 @@ func (v *Validator) evaluateInvariants(
 				diag.Error,
 				diag.E_INVARIANT_FAIL,
 				inv.Name(),
-			).WithDetail(diag.DetailKeyTypeName, typeName).
-				WithDetail(diag.DetailKeyInvariantName, inv.Name())
-			withProvenance(issue, prov, base.String())
+			).WithDetail(diag.DetailKeyType, typeName).
+				WithDetail(diag.DetailKeyInvariant, inv.Name())
+			diagbuild.PlaceAt(issue, prov, base)
 			collector.Collect(issue.Build())
 		}
 	}
@@ -702,12 +688,9 @@ func (v *Validator) extractPrimaryKey(typ schema.Type, props map[string]any) []a
 	return pkComponents
 }
 
-// PrimaryKeyOf returns the type and primary key raw would carry as a valid root
-// instance of typeName, whether or not the validator accepts the rest of raw:
-// each key property is read, checked and coerced as [Validator.Validate] reads
-// it. It reports false when typeName names no type that can hold a root, or a
-// key component is absent or fails its constraint. Panics if the
-// receiver is nil.
+// PrimaryKeyOf returns the type and primary key raw would have as a root
+// instance of typeName, whether or not the rest of raw is valid. It reports
+// false when there is no such key. It panics if the receiver is nil.
 func (v *Validator) PrimaryKeyOf(typeName string, raw RawInstance) (schema.TypeID, immutable.Key, bool) {
 	if v == nil {
 		panic("instance.PrimaryKeyOf: nil validator receiver")
@@ -737,27 +720,10 @@ func (v *Validator) PrimaryKeyOf(typeName string, raw RawInstance) (schema.TypeI
 	return typ.ID(), immutable.WrapKey(components), true
 }
 
-// withProvenance sets an issue's path and source name, and its span when the
-// provenance carries one. pathStr is the issue's own location in the input
-// document; prov supplies the document's name and span.
-func withProvenance(b *diag.IssueBuilder, prov Provenance, pathStr string) *diag.IssueBuilder {
-	b.WithPath(prov.SourceName(), pathStr)
-	if !prov.Span().IsZero() {
-		b.WithSpan(prov.Span())
-	}
-	return b
-}
-
 // createErrorResult creates a diag.Result with a single error issue at the
 // provenance's own location.
 func createErrorResult(code diag.Code, message string, prov Provenance) diag.Result {
 	collector := diag.NewCollector(diag.NoLimit)
-	issue := diag.NewIssue(
-		diag.Error,
-		code,
-		message,
-	)
-	withProvenance(issue, prov, basePath(prov).String())
-	collector.Collect(issue.Build())
+	collector.Collect(diagbuild.Place(diag.NewIssue(diag.Error, code, message), prov).Build())
 	return collector.Result()
 }

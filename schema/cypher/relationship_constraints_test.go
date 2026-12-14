@@ -100,10 +100,10 @@ func TestConstraints_ARequirednessDisagreementIsNamed(t *testing.T) {
 	if !strings.Contains(w.Message(), `the relation EMPLOYS declared on type "Company" holds it optional`) {
 		t.Errorf("message %q does not name the optional declaration", w.Message())
 	}
-	if rel := detailOf(w, diag.DetailKeyRelationName); rel != "EMPLOYS" {
+	if rel := detailOf(w, diag.DetailKeyRelation); rel != "EMPLOYS" {
 		t.Errorf("relation detail %q, want EMPLOYS", rel)
 	}
-	if prop := detailOf(w, diag.DetailKeyPropertyName); prop != "title" {
+	if prop := detailOf(w, diag.DetailKeyProperty); prop != "title" {
 		t.Errorf("property detail %q, want title", prop)
 	}
 	related := w.Related()

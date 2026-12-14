@@ -144,7 +144,7 @@ func invariantFailures(t *testing.T, err error) []string {
 			continue
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyInvariantName {
+			if d.Key == diag.DetailKeyInvariant {
 				names = append(names, d.Value)
 			}
 		}
@@ -175,10 +175,10 @@ func TestCheck_JudgesARootAMergeGrewPastAnUpperBound(t *testing.T) {
 			}
 			details[d.Key] = d.Value
 		}
-		if details[diag.DetailKeyTypeName] != "Account" || details[diag.DetailKeyPrimaryKey] != `["a1"]` {
+		if details[diag.DetailKeyType] != "Account" || details[diag.DetailKeyPK] != `["a1"]` {
 			t.Errorf("issue details = %v, want type Account and key [\"a1\"]", details)
 		}
-		if want := "few_vendors"; issue.Message() != want {
+		if want := `merged root Account[["a1"]]: few_vendors`; issue.Message() != want {
 			t.Errorf("message = %q, want %q", issue.Message(), want)
 		}
 	}
@@ -392,7 +392,7 @@ const grownEntry = `schema "entry"
 
 import "base.yammm" as base
 
-type Holder {
+type Beacon {
 	id String primary
 }
 `
@@ -419,8 +419,8 @@ type Beacon {
 }
 `
 
-// A root the entry schema cannot name is judged under its declared name by a
-// validator over its declaring schema, and its issues carry the graph's name.
+// A root the entry schema cannot name is judged by its own schema, and its issues
+// name it as the graph does, though the entry schema declares another Beacon.
 func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -451,11 +451,31 @@ func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	}
 	for issue := range diagtest.Failures(t, err).Issues() {
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyTypeName && d.Value != "deep#Beacon" {
-				t.Errorf("type-name detail = %q, want deep#Beacon", d.Value)
+			if d.Key == diag.DetailKeyType && d.Value != "deep#Beacon" {
+				t.Errorf("type detail = %q, want deep#Beacon", d.Value)
 			}
 		}
+		if want := `merged root deep#Beacon[["b1"]]: one_peer`; issue.Message() != want {
+			t.Errorf("message = %q, want %q", issue.Message(), want)
+		}
 	}
+	data, marshalErr := snapshot.Marshal(t.Context(), g.Snapshot())
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	_, reread := snapshot.Unmarshal(t.Context(), data, s, snapshot.WithRevalidation(diag.Error))
+	if got, want := detailsOf(t, reread), detailsOf(t, err); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("a revalidating read's details = %v, Check's = %v", got, want)
+	}
+}
+
+func detailsOf(t *testing.T, err error) [][]diag.Detail {
+	t.Helper()
+	var all [][]diag.Detail
+	for issue := range diagtest.Failures(t, err).Issues() {
+		all = append(all, issue.Details())
+	}
+	return all
 }
 
 func loadSchema(t *testing.T, src string) schema.Schema {
@@ -643,7 +663,7 @@ func failedKeys(t *testing.T, err error) []string {
 			continue
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyPrimaryKey {
+			if d.Key == diag.DetailKeyPK {
 				keys = append(keys, d.Value)
 			}
 		}
@@ -819,7 +839,7 @@ func TestCheck_TakesAHeldTargetsKeyAsJudged(t *testing.T) {
 	_, read := snapshot.Unmarshal(t.Context(), data, s, snapshot.WithRevalidation(diag.Error))
 	for issue := range diagtest.Failures(t, read).Issues() {
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyTypeName && d.Value == "Bounded" {
+			if d.Key == diag.DetailKeyType && d.Value == "Bounded" {
 				t.Errorf("the reader judged the source's held key: %v", issue)
 			}
 		}

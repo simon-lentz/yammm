@@ -2457,9 +2457,7 @@ func TestRelationKind_AllValues(t *testing.T) {
 	assert.Equal(t, "association", schema.RelationAssociation.String())
 	assert.Equal(t, "composition", schema.RelationComposition.String())
 
-	// Test unknown value
-	var unknown schema.RelationKind = 99
-	assert.Equal(t, "unknown", unknown.String())
+	assert.Equal(t, "RelationKind(99)", schema.RelationKind(99).String())
 }
 
 func TestParse_QualifiedInherits(t *testing.T) {

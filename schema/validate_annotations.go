@@ -39,7 +39,7 @@ var annotationValidators = map[annotation.Key]func(c *completer, t Type, prop Pr
 // Type.Annotations and each own property's annotations — never the linearized
 // AllAnnotations/AllProperties, so an own-body duplicate cannot be masked by
 // inheritance dedup. Validated argument kinds are stamped on success, before
-// the type is sealed. This is the third caller of hasUnresolvedSupertype.
+// the type is sealed.
 func (c *completer) validateAnnotations() {
 	for _, t := range c.schema.types {
 		c.validateTypeAnnotations(t)
@@ -61,7 +61,10 @@ func (c *completer) validateAnnotations() {
 //
 // The diagnostic anchors at the part type's name, not at the ancestor's
 // declaration: the annotation is legal where it was declared, and the fix is on
-// the part type (re-declare the property without it, or stop extending). The
+// the part type (re-declare the property without it, or stop extending). It is
+// reported at each part type it enters through a direct supertype that is not a
+// part ([completer.writeOnceEntry]): a part type that inherits it from a direct
+// part supertype alone draws nothing, since the fix there clears it below. The
 // ancestor's annotation is not marked in diagnosedAnnotations for the same
 // reason reportAnnotationDisagreement does not mark — it was not rejected at
 // its declaration, and a shadow warning about it elsewhere stays legitimate.
@@ -77,15 +80,38 @@ func (c *completer) validateInheritedHolderRules(t Type) {
 		if own[p.Origin()] {
 			continue
 		}
-		a, ok := p.Annotation("writeOnce")
+		if _, ok := p.Annotation("writeOnce"); !ok {
+			continue
+		}
+		a, ok := c.writeOnceEntry(t, p.Name())
 		if !ok {
 			continue
 		}
 		c.errorfRelated(t.NameSpan(), diag.E_INVALID_ANNOTATION_TARGET,
 			[]diag.RelatedInfo{{Span: a.Span(), Message: "@writeOnce declared here"}},
 			"@writeOnce cannot annotate property %q inherited by part type %q; a part is replaced on every parent write",
-			p.Name(), t.Name())
+			p.Name(), c.typeRef(t))
 	}
+}
+
+// writeOnceEntry returns the @writeOnce that the first direct supertype of t
+// that is not a part carries on property name, and whether one does. The
+// annotation enters t through that supertype, whichever record t's merged view
+// keeps. A supertype another direct supertype extends is not one
+// ([completer.directSuperTypes]): t reaches it through that one, whose fix
+// clears it.
+func (c *completer) writeOnceEntry(t Type, name string) (Annotation, bool) {
+	for _, s := range c.directSuperTypes(t) {
+		if s.IsPart() {
+			continue
+		}
+		if q, ok := s.Property(name); ok {
+			if a, ok := q.Annotation("writeOnce"); ok {
+				return a, true
+			}
+		}
+	}
+	return Annotation{}, false
 }
 
 // validatePropertyAnnotations validates the property-trailing annotations on
@@ -284,8 +310,8 @@ func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, e
 // primary ([Type.hasRejectedPrimary]) means a composite the user intended
 // currently reads as sole, so the check defers there rather than stacking a
 // redundancy error on the E_INVALID_PRIMARY_KEY_TYPE the user has to fix first.
-// A member lost to a syntax error, in the emitter's body or a supertype's, may
-// be a co-key in the same way ([completer.lostAMember]).
+// A member the emitter's merged view may lack ([completer.chainIncomplete]) may
+// be a co-key in the same way.
 //
 // It also stays silent when there is no concrete emitter (nothing is emitted, so
 // nothing is redundant) and when any emitter still has an unresolved supertype
@@ -319,11 +345,11 @@ func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 }
 
 // keyShapeUnsettled reports whether t's key is sole or composite has no
-// stable answer yet: an unresolved supertype may add a co-key, a rejected
-// primary means the intended composite reads as sole, and a member lost to a
-// syntax error may be a co-key. Each cause is already reported.
+// stable answer yet: a member its merged view may lack may be a co-key
+// ([completer.chainIncomplete]), and a rejected primary means the intended
+// composite reads as sole. Each cause is already reported.
 func (c *completer) keyShapeUnsettled(t Type) bool {
-	return c.hasUnresolvedSupertype(t) || t.hasRejectedPrimary() || c.lostAMember(t)
+	return c.chainIncomplete(t) || t.hasRejectedPrimary()
 }
 
 // concreteEmitters yields the types that emit store-level constraints covering
@@ -401,7 +427,7 @@ func validateWriteOnceProperty(c *completer, t Type, prop Property, a Annotation
 		// A part is replaced whole on every parent write, so create-once
 		// semantics cannot hold there.
 		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
-			"@writeOnce cannot annotate property %q of part type %q; a part is replaced on every parent write", prop.Name(), t.Name())
+			"@writeOnce cannot annotate property %q of part type %q; a part is replaced on every parent write", prop.Name(), c.typeRef(t))
 		return
 	}
 	if a.argCount() > 0 {
@@ -440,8 +466,8 @@ func validateFulltextProperty(c *completer, _ Type, prop Property, a Annotation)
 // argument, no duplicate references, and each reference resolving to a text
 // property of the type (own or inherited; primary-key members are allowed —
 // see validateFulltextProperty for why the @index redundancy rule does not
-// transfer). Unknown-property reporting defers when the type has an unresolved
-// supertype, mirroring validateIndexType.
+// transfer). Unknown-property reporting defers when the type's merged view may
+// lack the member ([completer.chainIncomplete]), mirroring validateIndexType.
 //
 // Literal arguments are rejected, and that rejection is a reserved surface,
 // not just hygiene: a trailing string literal is the extension slot for a
@@ -451,7 +477,7 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, "@@fulltext requires at least one property reference")
 		return
 	}
-	deferUnknown := c.hasUnresolvedSupertype(t)
+	deferUnknown := c.chainIncomplete(t)
 	seenRef := make(map[string]bool)
 	for i := range a.args {
 		arg := a.args[i]
@@ -471,7 +497,7 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 		if !ok {
 			if !deferUnknown {
 				c.annotationErrorf(a, arg.span, diag.E_UNKNOWN_ANNOTATION_TARGET,
-					"@@fulltext references unknown property %q of type %q", arg.text, t.Name())
+					"@@fulltext references unknown property %q of type %q", arg.text, c.typeRef(t))
 			}
 			continue
 		}
@@ -492,14 +518,15 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 // no duplicate references, and each reference resolving to a scalar property of
 // the type, own or inherited. A primary-key member is allowed, but a one-member
 // @@index over a sole key is redundant where @index on it would be. Unknown-property
-// reporting defers when the type has an unresolved supertype, since the
-// reference may live on a not-yet-visible cross-schema ancestor.
+// reporting defers when the type's merged view may lack the member
+// ([completer.chainIncomplete]): it may live on an ancestor not visible here, or
+// be the member a syntax error lost.
 func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 	if a.argCount() == 0 {
 		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, "@@index requires at least one property reference")
 		return
 	}
-	deferUnknown := c.hasUnresolvedSupertype(t)
+	deferUnknown := c.chainIncomplete(t)
 	seenRef := make(map[string]bool)
 	for i := range a.args {
 		arg := a.args[i]
@@ -519,7 +546,7 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 		if !ok {
 			if !deferUnknown {
 				c.annotationErrorf(a, arg.span, diag.E_UNKNOWN_ANNOTATION_TARGET,
-					"@@index references unknown property %q of type %q", arg.text, t.Name())
+					"@@index references unknown property %q of type %q", arg.text, c.typeRef(t))
 			}
 			continue
 		}

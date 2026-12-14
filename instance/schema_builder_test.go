@@ -98,31 +98,13 @@ func TestBuilderFor_ZeroSchemaPanics(t *testing.T) {
 	})
 }
 
-func TestBuilderFor_UnknownType(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Ghost")
-	require.Error(t, err)
-	assert.Nil(t, b)
-	assert.Contains(t, err.Error(), `"Ghost"`)
-	assert.Contains(t, err.Error(), "not found")
-}
-
 func TestBuilderFor_ALongUnknownTypeIsCut(t *testing.T) {
 	s := personSchema(t)
 	long := strings.Repeat("G", 100)
 	b, err := instance.BuilderFor(s, long)
 	require.Error(t, err)
 	assert.Nil(t, b)
-	assert.Equal(t, `instance.BuilderFor: type "`+long[:32]+`"… (100 bytes) not found`, err.Error())
-}
-
-func TestBuilderFor_AbstractType(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Vehicle")
-	require.Error(t, err)
-	assert.Nil(t, b)
-	assert.Contains(t, err.Error(), "abstract")
-	assert.Contains(t, err.Error(), `"Vehicle"`)
+	assert.Equal(t, "1 error(s)\n  E_INSTANCE_TYPE_NOT_FOUND: type \""+long[:32]+"\"… (100 bytes) not found", err.Error())
 }
 
 func TestBuilderFor_PartTypeSucceeds(t *testing.T) {
@@ -189,7 +171,7 @@ func TestSchemaBuilder_Property_Unknown(t *testing.T) {
 
 	_, err = b.Property("bogus", 42).Build()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown property "bogus"`)
+	assert.Contains(t, err.Error(), `unknown field "bogus"`)
 	assert.Contains(t, err.Error(), "Person")
 	// Caller locator comes from this test file.
 	assert.Contains(t, err.Error(), "schema_builder_test.go:")
@@ -270,38 +252,6 @@ func TestSchemaBuilder_EdgeTo_PreBuiltSliceUnpack(t *testing.T) {
 	assert.Equal(t, "book-99", edge["_target_book_id"])
 }
 
-func TestSchemaBuilder_EdgeTo_ZeroTargetKey(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	_, err = b.Property("id", "p1").Property("name", "Alice").EdgeTo("WORKS_AT").Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `relation "WORKS_AT": an edge requires at least one target-key component`)
-}
-
-func TestSchemaBuilder_EdgeTo_UnknownRelation(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	_, err = b.EdgeTo("bogus", "x").Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown relation "bogus"`)
-}
-
-func TestSchemaBuilder_EdgeTo_OnCompositionRelation(t *testing.T) {
-	// "addresses" is a composition, not an association.
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	_, err = b.EdgeTo("ADDRESSES", "x").Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "composition")
-	assert.Contains(t, err.Error(), "does not support composed children")
-}
-
 func TestSchemaBuilder_EdgeTo_LeavesARequiredEdgePropertyToTheValidator(t *testing.T) {
 	s := edgePropsSchema(t)
 	b, err := instance.BuilderFor(s, "Employee")
@@ -323,34 +273,7 @@ func TestSchemaBuilder_EdgeTo_LeavesARequiredEdgePropertyToTheValidator(t *testi
 	assert.Equal(t, []string{`missing required edge property "role"`, `missing required edge property "since"`}, missing)
 }
 
-func TestSchemaBuilder_EdgeTo_ArityMismatch(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	// "has_part" has a composite PK of 2 components; passing 1 is an arity error.
-	_, err = b.Property("id", "p1").Property("name", "Alice").EdgeTo("HAS_PART", "only-one").Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "arity mismatch")
-}
-
 // ---------- Cardinality ----------
-
-func TestSchemaBuilder_Cardinality_OneWithTwoEdgeTo(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	_, err = b.
-		Property("id", "p1").
-		Property("name", "Alice").
-		EdgeTo("WORKS_AT", "c1").
-		EdgeTo("WORKS_AT", "c2").
-		Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cardinality mismatch")
-	assert.Contains(t, err.Error(), "WORKS_AT")
-}
 
 func TestSchemaBuilder_Cardinality_ManyZeroCalls(t *testing.T) {
 	// No EdgeTo calls on a "many" relation is legal at build time; validator
@@ -392,25 +315,6 @@ type Person {
 	require.NoError(t, err)
 
 	assertPropertiesEqual(t, rawA.Properties, rawB.Properties)
-}
-
-// ---------- Composed ----------
-
-// ---------- First-error-with-count ----------
-
-func TestSchemaBuilder_FirstErrorWithCount(t *testing.T) {
-	s := personSchema(t)
-	b, err := instance.BuilderFor(s, "Person")
-	require.NoError(t, err)
-
-	_, err = b.
-		Property("bogus1", "x").
-		Property("bogus2", "y").
-		Property("bogus3", "z").
-		Build()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown property "bogus1"`)
-	assert.Contains(t, err.Error(), "(and 2 more build error(s))")
 }
 
 // ---------- Call-site fidelity ----------

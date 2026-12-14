@@ -134,7 +134,7 @@ func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 			t.Errorf("the warning repeats the key whole: %s", issue.Message())
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyRelationName {
+			if d.Key == diag.DetailKeyRelation {
 				relations[d.Value] = true
 			}
 		}

@@ -3,86 +3,27 @@ package instance
 import (
 	"runtime"
 	"strconv"
-	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagbuild"
 )
 
-// buildErrorKind classifies a single shape-level failure accumulated on a
-// SchemaBuilder. Each kind carries a distinct message prefix so Build's
-// returned error is self-describing without consulting the kind enum directly.
-type buildErrorKind uint8
-
-const (
-	kindUnknownProperty buildErrorKind = iota
-	kindUnknownRelation
-	kindEdgeShape
-	kindCardinality
-)
-
-// buildError is one accumulated shape-level failure on a SchemaBuilder.
-// Multiple errors may accrue over a chain of builder calls; Build returns
-// the first such error (with a count suffix when more than one occurred).
-type buildError struct {
-	kind   buildErrorKind
-	typ    string // bound type name (b.typeName); always populated
-	target string // property name, relation name, or composition name
-	detail string // free-form expected-vs-got detail; may be empty
-
-	// callerPC is the raw program counter of the user's call site, resolved to
-	// "file:line" by [symbolizePC] only when this error is rendered. Zero when
-	// runtime.Callers found no frame, and the error then renders with no
-	// locator. Storing the PC rather than the string keeps the capture from
-	// allocating — see [capturePC].
+// buildFault is one fault and the program counter of the call that made it,
+// zero when unknown. Keeping the counter, not its text, spares each call an
+// allocation.
+type buildFault struct {
+	issue    diag.Issue
 	callerPC uintptr
 }
 
-// Error returns the formatted error message. Callers of SchemaBuilder.Build
-// treat the returned error as opaque; the format is documented on Build's
-// Godoc but not on this private type.
-func (e *buildError) Error() string {
-	var b strings.Builder
-	if caller := symbolizePC(e.callerPC); caller != "" {
-		b.WriteString(caller)
-		b.WriteString(": ")
+// render returns the fault's issue, its message led by the call site, when
+// known, and the type's name.
+func (f buildFault) render(typeName string) diag.Issue {
+	lead := diag.CutValue(typeName) + ": "
+	if caller := symbolizePC(f.callerPC); caller != "" {
+		lead = caller + ": " + lead
 	}
-	b.WriteString(e.typ)
-	b.WriteString(": ")
-	switch e.kind {
-	case kindUnknownProperty:
-		b.WriteString("unknown property ")
-		b.WriteString(diag.QuoteValue(e.target))
-	case kindUnknownRelation:
-		b.WriteString("unknown relation ")
-		b.WriteString(diag.QuoteValue(e.target))
-	case kindEdgeShape:
-		b.WriteString("relation ")
-		b.WriteString(strconv.Quote(e.target))
-		if e.detail != "" {
-			b.WriteString(": ")
-			b.WriteString(e.detail)
-		}
-	case kindCardinality:
-		b.WriteString("relation ")
-		b.WriteString(strconv.Quote(e.target))
-		b.WriteString(": cardinality mismatch")
-		if e.detail != "" {
-			b.WriteString(": ")
-			b.WriteString(e.detail)
-		}
-	default:
-		b.WriteString("build error")
-		if e.target != "" {
-			b.WriteString(" (")
-			b.WriteString(diag.CutValue(e.target))
-			b.WriteString(")")
-		}
-		if e.detail != "" {
-			b.WriteString(": ")
-			b.WriteString(e.detail)
-		}
-	}
-	return b.String()
+	return diagbuild.Rebuild(f.issue, f.issue.Severity(), lead+f.issue.Message()).Build()
 }
 
 // capturePC returns the program counter of the call site one level above the

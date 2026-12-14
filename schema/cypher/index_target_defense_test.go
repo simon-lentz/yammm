@@ -232,7 +232,7 @@ func TestIndexTargetDefense_NamesTheDeclaringTypeAsTheSchemaReadsIt(t *testing.T
 		var typeNames []string
 		for issue := range collector.Result().Issues() {
 			for _, d := range issue.Details() {
-				if d.Key == diag.DetailKeyTypeName {
+				if d.Key == diag.DetailKeyType {
 					typeNames = append(typeNames, d.Value)
 				}
 			}

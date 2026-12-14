@@ -24,6 +24,10 @@ type Issue struct {
 	hint       string        // optional resolution suggestion
 	related    []RelatedInfo // additional locations (e.g., "previous definition here")
 	details    []Detail      // additional key-value context
+
+	// cause is the Go error behind a cancellation, which [ResultError.Unwrap]
+	// yields.
+	cause error
 }
 
 // Severity returns the issue's severity level.

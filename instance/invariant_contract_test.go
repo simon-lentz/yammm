@@ -629,39 +629,39 @@ func TestInvariantContract_RefuseRows(t *testing.T) {
 		{`tags -> Min("z") != ""`, diag.E_INVALID_INVARIANT, "argument", "takes a scalar when it has an argument", evalErrors},
 		// a composite key is a list at evaluation time
 		{`REGION -> Upper != ""`, diag.E_INVALID_INVARIANT, "takes a string", "takes a string, and its receiver is", evalErrors},
-		{`REGION + "!" != ""`, diag.E_INVALID_INVARIANT, "+ takes", "+ of non-numeric values", evalErrors},
+		{`REGION + "!" != ""`, diag.E_INVALID_INVARIANT, "+ takes", "+ takes two numbers, two strings or two lists, and its operands are a list and a string", evalErrors},
 		// a list of lists or of keys into Sum or Join
 		{`matrix -> Sum > 0`, diag.E_INVALID_INVARIANT, "list of numbers", "Sum takes a list of numbers, and element", evalErrors},
 		{`matrix -> Join(",") != ""`, diag.E_INVALID_INVARIANT, "list of strings", "takes a list of strings, and element", evalErrors},
 		{`CUSTOMERS -> Sum > 0`, diag.E_INVALID_INVARIANT, "list of numbers", "Sum takes a list of numbers, and element", evalErrors},
 		// a boolean under + and the nil literal under +
-		{`(f1 + f2) != nil`, diag.E_INVALID_INVARIANT, "+ takes", "non-numeric", evalErrors},
-		{`nil + 1 > 0`, diag.E_INVALID_INVARIANT, "+ takes", "of nil operand", evalErrors},
-		{`(name + nil) != ""`, diag.E_INVALID_INVARIANT, "+ takes", "of nil operand", evalErrors},
+		{`(f1 + f2) != nil`, diag.E_INVALID_INVARIANT, "+ takes", "+ takes two numbers, two strings or two lists, and its operands are a boolean and a boolean", evalErrors},
+		{`nil + 1 > 0`, diag.E_INVALID_INVARIANT, "+ takes", "+ takes two numbers, two strings or two lists, and its operands are nil and an integer", evalErrors},
+		{`(name + nil) != ""`, diag.E_INVALID_INVARIANT, "+ takes", "+ takes two numbers, two strings or two lists, and its operands are a string and nil", evalErrors},
 		// the nil literal under the other arithmetic operators, and unary minus
-		{`(-nil) > 0`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "-x of non-numeric value", evalErrors},
-		{`nil - 1 > 0`, diag.E_INVALID_INVARIANT, "- takes a number as its left operand", "- of non-numeric values", evalErrors},
-		{`nil * 1 > 0`, diag.E_INVALID_INVARIANT, "* takes a number as its left operand", "* of non-numeric values", evalErrors},
-		{`nil / 1 > 0`, diag.E_INVALID_INVARIANT, "/ takes a number as its left operand", "/ of non-numeric values", evalErrors},
-		{`nil % 1 > 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
+		{`(-nil) > 0`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "unary - takes a number as its operand, and it is nil", evalErrors},
+		{`nil - 1 > 0`, diag.E_INVALID_INVARIANT, "- takes a number as its left operand", "- takes two numbers, and its operands are nil and an integer", evalErrors},
+		{`nil * 1 > 0`, diag.E_INVALID_INVARIANT, "* takes a number as its left operand", "* takes two numbers, and its operands are nil and an integer", evalErrors},
+		{`nil / 1 > 0`, diag.E_INVALID_INVARIANT, "/ takes a number as its left operand", "/ takes two numbers, and its operands are nil and an integer", evalErrors},
+		{`nil % 1 > 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are nil and an integer", evalErrors},
 		// each operator names the operand it refuses, the right one as the left
-		{`1 - name > 0`, diag.E_INVALID_INVARIANT, "- takes a number as its right operand", "- of non-numeric values", evalErrors},
-		{`MAIN_LINE.qty * f1 > 0`, diag.E_INVALID_INVARIANT, "* takes a number as its right operand", "* of non-numeric values", evalErrors},
-		{`tags / 2 > 0`, diag.E_INVALID_INVARIANT, "/ takes a number as its left operand", "/ of non-numeric values", evalErrors},
-		{`-name == "x"`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "-x of non-numeric value", evalErrors},
-		{`-MAIN_LINE == nil`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "-x of non-numeric value", evalErrors},
+		{`1 - name > 0`, diag.E_INVALID_INVARIANT, "- takes a number as its right operand", "- takes two numbers, and its operands are an integer and a string", evalErrors},
+		{`MAIN_LINE.qty * f1 > 0`, diag.E_INVALID_INVARIANT, "* takes a number as its right operand", "* takes two numbers, and its operands are an integer and a boolean", evalErrors},
+		{`tags / 2 > 0`, diag.E_INVALID_INVARIANT, "/ takes a number as its left operand", "/ takes two numbers, and its operands are a list and an integer", evalErrors},
+		{`-name == "x"`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "unary - takes a number as its operand, and it is a string", evalErrors},
+		{`-MAIN_LINE == nil`, diag.E_INVALID_INVARIANT, "unary - takes a number as its operand", "unary - takes a number as its operand, and it is a map", evalErrors},
 		// a remainder, an index and Substring take an integer: a float is
 		// refused, whole or not, a property, a literal or a result
-		{`vec[0] % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`MAIN_LINE.qty % 2.0 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its right operand", "% requires integer operands", evalErrors},
-		{`MAIN_LINE.qty % vec[2] == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its right operand", "% requires integer operands", evalErrors},
-		{`(MAIN_LINE.qty * 1.5) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`(MAIN_LINE.qty + vec[0]) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`(MAIN_LINE.qty / 2.0) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`(vec[2] -> Floor) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`(vec[2] -> Abs) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`(-(vec[2])) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
-		{`name % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% requires integer operands", evalErrors},
+		{`vec[0] % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`MAIN_LINE.qty % 2.0 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its right operand", "% takes two integers, and its operands are an integer and a float", evalErrors},
+		{`MAIN_LINE.qty % vec[2] == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its right operand", "% takes two integers, and its operands are an integer and a float", evalErrors},
+		{`(MAIN_LINE.qty * 1.5) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`(MAIN_LINE.qty + vec[0]) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`(MAIN_LINE.qty / 2.0) % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`(vec[2] -> Floor) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`(vec[2] -> Abs) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`(-(vec[2])) % 2 == 1`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a float and an integer", evalErrors},
+		{`name % 2 == 0`, diag.E_INVALID_INVARIANT, "% takes an integer as its left operand", "% takes two integers, and its operands are a string and an integer", evalErrors},
 		{`tags[1.0] == "beta"`, diag.E_INVALID_INVARIANT, "indexing takes an integer as its index", "indexing takes an integer as its index", evalErrors},
 		{`tags[vec[2] - 2.0] == "beta"`, diag.E_INVALID_INVARIANT, "indexing takes an integer as its index", "indexing takes an integer as its index", evalErrors},
 		{`tags["0"] == "alpha"`, diag.E_INVALID_INVARIANT, "indexing takes an integer as its index", "indexing takes an integer as its index", evalErrors},
@@ -787,7 +787,7 @@ func TestInvariantContract_RefuseRows(t *testing.T) {
 		{`MAIN_LINE.qty % 0 == 0`, diag.E_INVALID_INVARIANT, "modulo by zero", "modulo by zero", evalErrors},
 		{`(nil -> Reduce |$a, $b| { $a }) == nil`, diag.E_INVALID_INVARIANT, "Reduce takes a list that holds an element, and its receiver is not one", "reduce of empty sequence", evalErrors},
 		// a boolean is not a number, and an instance is neither a string nor one
-		{`(f1 + MAIN_LINE.qty) != nil`, diag.E_INVALID_INVARIANT, "+ takes", "+ of non-numeric values", evalErrors},
+		{`(f1 + MAIN_LINE.qty) != nil`, diag.E_INVALID_INVARIANT, "+ takes", "+ takes two numbers, two strings or two lists, and its operands are a boolean and an integer", evalErrors},
 		{`f1 -> Abs > 0`, diag.E_INVALID_INVARIANT, "takes a number", "takes a number, and its receiver is", evalErrors},
 		{`f1 -> Len > 0`, diag.E_INVALID_INVARIANT, "takes a string, a list or a map", "Len takes a string, a list or a map, and its receiver is a boolean", evalErrors},
 		{`MAIN_LINE -> Upper != ""`, diag.E_INVALID_INVARIANT, "takes a string", "takes a string, and its receiver is", evalErrors},
@@ -904,7 +904,7 @@ func TestInvariantContract_OneMistakeOneDiagnostic(t *testing.T) {
 // result SUBKIND the catalogue states for every builtin that declares one.
 // Each row pipes the builtin's result into a builtin that refuses that kind
 // on every input, so the schema must be refused at load. A result reverted
-// to the open ResultUnknown is admitted instead, and its row turns red — the
+// to a kind of no claim is admitted instead, and its row turns red — the
 // whole set stays green only while every subkind in the catalogue is stated.
 func TestInvariantContract_EveryRetypedResultIsRefusedByItsConsumer(t *testing.T) {
 	t.Parallel()

@@ -9,8 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// ListElems is the one reader of a list shape: a []any, a typed slice or
-// array, and an immutable.Slice all read as their elements; anything else
+// ListElems is the one reader of a list shape: a []any, a typed slice and
+// an immutable.Slice read as their elements; anything else, an array too,
 // is not a list. A nil is not a list either — the nil-is-empty rule belongs
 // to the builtins that hold it, not to the reader.
 func TestListElems(t *testing.T) {

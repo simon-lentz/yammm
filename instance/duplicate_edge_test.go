@@ -44,8 +44,11 @@ func TestValidateOne_ARepeatedTargetKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	s := mustLoadString(t, duplicateEdgeSchema, "dupedge.yammm")
 	v := instance.NewValidator(s)
-	wantDetails := append(diag.PathRelation("EMPLOYERS", "employers"),
-		diag.Detail{Key: diag.DetailKeyTargetPK, Value: `["` + companyLower + `"]`})
+	wantDetails := []diag.Detail{
+		{Key: diag.DetailKeyRelation, Value: "EMPLOYERS"},
+		{Key: diag.DetailKeyJSONField, Value: "employers"},
+		{Key: diag.DetailKeyTargetPK, Value: `["` + companyLower + `"]`},
+	}
 	for name, c := range map[string]struct {
 		raw      instance.RawInstance
 		paths    []string

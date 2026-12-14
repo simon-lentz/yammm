@@ -10,7 +10,6 @@ package protocol
 
 import (
 	"encoding/json"
-	"strconv"
 )
 
 // Integer defines an integer number in the range of -2^31 to 2^31 - 1.
@@ -43,38 +42,4 @@ func (s *IntegerOrString) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	return json.Unmarshal(data, &s.Value) //nolint:wrapcheck // protocol marshaling
-}
-
-// BoolOrString can hold either a bool or a string.
-type BoolOrString struct {
-	Value any // bool | string
-}
-
-func (s BoolOrString) MarshalJSON() ([]byte, error) {
-	return json.Marshal(s.Value) //nolint:wrapcheck // protocol marshaling
-}
-
-func (s *BoolOrString) UnmarshalJSON(data []byte) error {
-	var boolVal bool
-	if err := json.Unmarshal(data, &boolVal); err == nil {
-		s.Value = boolVal
-		return nil
-	}
-	var strVal string
-	if err := json.Unmarshal(data, &strVal); err == nil {
-		s.Value = strVal
-		return nil
-	}
-	return json.Unmarshal(data, &s.Value) //nolint:wrapcheck // protocol marshaling
-}
-
-func (s BoolOrString) String() string {
-	switch v := s.Value.(type) {
-	case bool:
-		return strconv.FormatBool(v)
-	case string:
-		return v
-	default:
-		return ""
-	}
 }

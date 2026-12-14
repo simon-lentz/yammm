@@ -14,23 +14,71 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// detectCycles reports each group of local types that extend one another,
-// once, as E_INHERIT_CYCLE, and reports whether it found none. A group is a
-// strongly connected component of the extends references, so its one issue
-// does not depend on declaration order or on how many references close it. A
-// cycle stays within one schema, since an import never reaches back to its
-// importer.
-func (c *completer) detectCycles() bool {
+// markCycles reports each group of local types that extend one another, once,
+// as E_INHERIT_CYCLE, and records each member's group for
+// [completer.cycleEdge]. A group is a strongly connected component of the
+// extends references, so its one issue does not depend on declaration order or
+// on how many references close it. A cycle stays within one schema, since an
+// import never reaches back to its importer.
+func (c *completer) markCycles() {
 	types := c.schema.types
 	order := make(map[Type]int, len(types))
 	for i, t := range types {
 		order[t] = i
 	}
-	groups := stronglyConnected(types, c.localSupertypes)
-	for _, group := range groups {
+	c.cycleGroup = make(map[Type]int)
+	c.cycleMembers = [][]Type{nil}
+	for i, group := range stronglyConnected(types, c.localSupertypes) {
+		for _, t := range group {
+			c.cycleGroup[t] = i + 1
+		}
+		c.cycleMembers = append(c.cycleMembers, slices.Clone(group))
 		c.reportInheritCycle(group, order)
 	}
-	return len(groups) == 0
+}
+
+// aCycleHolds reports whether a cycle group t reaches from outside holds two
+// definitions: a member's lineage declares each, or one equal to it. An edit of
+// the cycle can then make a member meet both, which t would carry, or drop the
+// supertype that brings one to t, so t withholds its verdict on the pair; the
+// group's E_INHERIT_CYCLE is the report. The rule withholds every pair an edit
+// can decide, and for invariants, whose own declaration replaces an inherited
+// one, some pairs that every edit leaves.
+func (c *completer) aCycleHolds(t Type, holdsA, holdsB func(Type) bool) bool {
+	if len(c.cycleMembers) < 2 {
+		return false
+	}
+	own := c.cycleGroup[t]
+	var judged map[int]bool
+	for id := range t.SuperTypes() {
+		g := c.cycleGroup[c.resolveTypeID(id)]
+		if g == 0 || g == own || judged[g] {
+			continue
+		}
+		if judged == nil {
+			judged = make(map[int]bool)
+		}
+		judged[g] = true
+		a, b := false, false
+		for _, m := range c.cycleMembers[g] {
+			a, b = a || holdsA(m), b || holdsB(m)
+		}
+		if a && b {
+			return true
+		}
+	}
+	return false
+}
+
+// cycleEdge reports whether t's extends reference to super lies inside a cycle
+// group. Linearization does not follow such a reference, as it does not follow
+// one that does not resolve: E_INHERIT_CYCLE is its report, so the graph it
+// walks is acyclic and every type it completes holds only members that no edit
+// of the cycle can take away. [completer.chainIncomplete] marks the types whose
+// view is partial for it.
+func (c *completer) cycleEdge(t, super Type) bool {
+	g := c.cycleGroup[t]
+	return g != 0 && c.cycleGroup[super] == g
 }
 
 // localSupertypes returns the local types t's extends clause names, in its
@@ -99,13 +147,11 @@ func (c *completer) completeTypes() {
 		completed[t.Name()] = true
 
 		// Complete supertypes first
+		// The walk never reaches t again: a cross-schema inheritance cycle
+		// would need mutual import, which the loader refuses (E_IMPORT_CYCLE),
+		// and a local one is not followed (cycleEdge).
 		supers := make([]TypeID, 0)
 		seenSupers := make(map[TypeID]bool)
-
-		// A cross-schema inheritance cycle cannot form: it would need mutual
-		// import, which the loader refuses (E_IMPORT_CYCLE). Marking the
-		// type itself keeps a local walk from adding a type to its own supers.
-		seenSupers[t.ID()] = true
 
 		// DFS traversal of inheritance, left-to-right, keep-first
 		var linearize func(ref TypeRef) //nolint:staticcheck // recursive closure requires separate declaration
@@ -118,20 +164,23 @@ func (c *completer) completeTypes() {
 				// root-cause diagnostic, and blaming every reference to it would
 				// bury it in noise. With a resolved
 				// import, a qualified supertype that still does not resolve is a genuine error (an undefined alias, or a type absent
-				// from the imported schema), mirroring validateRelationTarget;
+				// from the imported schema), as [completer.resolveRelationTarget] judges one;
 				// silently dropping it would strip the child of every inherited
 				// member with no diagnostic.
 				if c.referenceDeferred(ref) {
 					return
 				}
-				c.errorf(t.Span(), diag.E_UNKNOWN_TYPE,
-					"unknown type %q in extends clause of type %q", ref.String(), t.Name())
+				c.errorf(ref.Span(), diag.E_UNKNOWN_TYPE,
+					"unknown type %q in extends clause of type %q", ref.String(), c.typeRef(t))
 				return
 			}
 			if !typekind.Extends(t.kind(), resolved.kind()) {
 				c.errorf(ref.Span(), diag.E_INVALID_SUPERTYPE,
 					"%s %q extends %s %q: a supertype is abstract or of the subtype's own kind",
-					typeKindName(t), t.Name(), typeKindName(resolved), ref.String())
+					typeKindName(t), c.typeRef(t), typeKindName(resolved), ref.String())
+			}
+			if c.cycleEdge(t, resolved) {
+				return
 			}
 
 			id := resolved.ID()
@@ -340,8 +389,9 @@ type annotationSource struct {
 // declaration in linearization order; key order, generated field order and
 // documentation order read it. Where no declaration is the property, the place
 // holds the first of unknown type, so the rules that read the merged view defer
-// to its reported cause, or else the first whose argument was refused when its
-// conflict is withheld, or else the first. The rule decides STRUCTURE only:
+// to its reported cause, or else the first. A refused argument fails the load
+// and leaves the kind each rule reads, so it moves no place. The rule decides
+// STRUCTURE only:
 // [completer.resolveInheritedAnnotations] settles annotations.
 func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Property {
 	result := slices.Collect(t.Properties())
@@ -375,7 +425,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			return c.aSuperCarries(t, func(s Type) bool {
 				prior := c.failedProperties[propertyKey{s, p.Name()}]
 				return holdsEqual(prior, a, Property.equal) && holdsEqual(prior, b, Property.equal)
-			})
+			}) || c.aCycleHolds(t, func(m Type) bool { return c.holdsProperty(m, a) }, func(m Type) bool { return c.holdsProperty(m, b) })
 		}
 		if i < ownCount {
 			var wider []Property
@@ -407,7 +457,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 						{Span: d1.Span(), Message: "inherited definition it cannot narrow with the other"},
 						{Span: d2.Span(), Message: "inherited definition it cannot narrow with the other"},
 					}, "type %q declares property %q, which cannot narrow both its definitions from %s and %s",
-						t.Name(), p.Name(), c.scopeRef(d1), c.scopeRef(d2))
+						c.typeRef(t), p.Name(), c.scopeRef(d1), c.scopeRef(d2))
 				}
 				continue
 			}
@@ -417,7 +467,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			}
 			c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
 				"type %q declares property %q, which does not narrow its definition from %s",
-				t.Name(), p.Name(), c.scopeRef(wider[0]))
+				c.typeRef(t), p.Name(), c.scopeRef(wider[0]))
 			continue
 		}
 		if d := minimal(decls); !slices.ContainsFunc(decls, func(e Property) bool { return !narrows(d, e) }) {
@@ -428,8 +478,6 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		d, apart, ok := c.inheritedConflict(decls)
 		if u := slices.IndexFunc(decls, typeUnknown); u >= 0 {
 			result[i] = decls[u]
-		} else if r := slices.IndexFunc(decls, argumentRefused); r >= 0 && !ok {
-			result[i] = decls[r]
 		}
 		if !ok {
 			continue
@@ -446,7 +494,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		}
 		c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
 			"type %q inherits definitions of property %q from %s and %s, and neither narrows the other",
-			t.Name(), p.Name(), c.scopeRef(d), c.scopeRef(apart))
+			c.typeRef(t), p.Name(), c.scopeRef(d), c.scopeRef(apart))
 	}
 
 	for _, s := range direct {
@@ -464,6 +512,16 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 // as [completer.typeIDRef] names it.
 func (c *completer) scopeRef(p Property) string {
 	return c.typeIDRef(p.DeclaringScope().TypeID())
+}
+
+// holdsProperty reports whether m or one of its linearized ancestors declares
+// p or a declaration equal to it, or m's record of a conflict holds one.
+func (c *completer) holdsProperty(m Type, p Property) bool {
+	declares := func(s Type) bool {
+		return slices.ContainsFunc(s.properties, func(q Property) bool { return q.Name() == p.Name() && (q == p || q.equal(p)) })
+	}
+	return declares(m) || slices.ContainsFunc(m.superTypes, func(id TypeID) bool { return declares(c.resolveTypeID(id)) }) ||
+		holdsEqual(c.failedProperties[propertyKey{m, p.Name()}], p, Property.equal)
 }
 
 // propertyKey names one property of one type.
@@ -739,7 +797,7 @@ func (c *completer) directSuperTypes(t Type) []Type {
 	var seen map[TypeID]bool
 	for ref := range t.Inherits() {
 		s := c.resolveTypeRef(ref)
-		if s.IsZero() {
+		if s.IsZero() || c.cycleEdge(t, s) {
 			continue
 		}
 		if seen == nil {
@@ -846,7 +904,7 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 			if dropper := suppressingSuper(supers, name, a.name); !dropper.IsZero() {
 				c.reportAnnotationDisagreement(t, name, a, reported,
 					fmt.Sprintf("type %q inherits @%s for property %q from %s, but %s drops it; re-state or omit it on %s to decide",
-						t.Name(), a.name, name, c.typeRef(s), c.typeRef(dropper), t.Name()),
+						c.typeRef(t), a.name, name, c.typeRef(s), c.typeRef(dropper), c.typeRef(t)),
 					dropper.Span(), "dropped by this type's re-declaration")
 				continue
 			}
@@ -864,7 +922,7 @@ func (c *completer) inheritedAnnotations(t Type, supers []Type, name string, rep
 			default:
 				c.reportAnnotationDisagreement(t, name, a, reported,
 					fmt.Sprintf("type %q inherits conflicting @%s annotations for property %q from %s and %s",
-						t.Name(), a.name, name, c.typeRef(prior.from), c.typeRef(s)),
+						c.typeRef(t), a.name, name, c.typeRef(prior.from), c.typeRef(s)),
 					prior.ann.Span(), "conflicting annotation declared here")
 			}
 		}
@@ -1095,7 +1153,8 @@ func (c *completer) flushShadowedAnnotations() {
 // already merged. An invariant's message is its identity: a subtype's
 // declaration overrides an inherited one of the same name, one definition
 // reached through two ancestors merges, and two inherited definitions of one
-// name that differ are a conflict, reported once on the combining type.
+// name that differ are a conflict, reported where it forms
+// ([completer.newInvariantConflict]).
 //
 // It reads the DIRECT supertypes' already-merged views, the rule
 // [completer.resolveInheritedAnnotations] documents at length: a direct
@@ -1123,29 +1182,32 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 	at := make(map[string]int)
 	rivals := make(map[string][]Invariant)
 	var conflicted []string
-	for _, superType := range c.directSuperTypes(t) {
+	direct := c.directSuperTypes(t)
+	for _, superType := range direct {
 		for inv := range superType.AllInvariants() {
-			if own[inv.Name()] {
+			name := inv.Name()
+			if own[name] {
 				continue
 			}
-			if first, seen := inherited[inv.Name()]; seen {
-				if first == inv || slices.Contains(rivals[inv.Name()], inv) {
-					continue
-				}
-				if one, ok := c.unifyInvariants(merged[inv.Name()], inv); ok {
-					merged[inv.Name()] = one
-					continue
-				}
-				if rivals[inv.Name()] == nil {
-					conflicted = append(conflicted, inv.Name())
-				}
-				rivals[inv.Name()] = append(rivals[inv.Name()], inv)
+			kept, seen := inherited[name]
+			if !seen {
+				inherited[name] = inv
+				merged[name] = inv
+				at[name] = len(result)
+				result = append(result, inv)
 				continue
 			}
-			inherited[inv.Name()] = inv
-			merged[inv.Name()] = inv
-			at[inv.Name()] = len(result)
-			result = append(result, inv)
+			if inv == kept || slices.Contains(rivals[name], inv) {
+				continue
+			}
+			if one, ok := c.unifyInvariants(merged[name], inv); ok {
+				merged[name] = one
+				continue
+			}
+			if rivals[name] == nil {
+				conflicted = append(conflicted, name)
+			}
+			rivals[name] = append(rivals[name], inv)
 		}
 	}
 	// A unification that gave a literal with no value the value another
@@ -1155,19 +1217,104 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 		result[at[name]] = one
 	}
 
+	// A pair a supertype judged stays judged below it, though its merged view
+	// keeps one definition of the pair: a type that meets the other again
+	// through another supertype does not report the pair twice.
+	for _, s := range direct {
+		for _, name := range c.failedInvariantNames[s] {
+			if !own[name] {
+				c.recordFailedInvariants(t, name, c.failedInvariants[invariantKey{s, name}])
+			}
+		}
+	}
+
 	for _, name := range conflicted {
+		defs := definitionsOf(direct, name)
+		c.recordFailedInvariants(t, name, defs)
+		a, b, forms := c.newInvariantConflict(t, name, defs)
+		if !forms {
+			continue
+		}
 		kept := inherited[name]
 		related := []diag.RelatedInfo{{Span: kept.Span(), Message: "kept definition declared here"}}
 		for _, rival := range rivals[name] {
 			related = append(related, diag.RelatedInfo{Span: rival.Span(), Message: "conflicting definition declared here"})
 		}
 		c.errorfRelated(t.Span(), diag.E_INVARIANT_CONFLICT, related,
-			"type %q inherits definitions of invariant %q with different expressions "+
-				"(expressions are compared structurally: 1 and 1.0 are different literals)",
-			t.Name(), name)
+			"type %q inherits definitions of invariant %q with different expressions, %q and %q; expressions are compared structurally",
+			c.typeRef(t), name, a.Expression(), b.Expression())
 	}
 
 	return result
+}
+
+// definitionsOf returns each distinct definition of the invariant name that
+// supers carry, in the order the merge meets them.
+func definitionsOf(supers []Type, name string) []Invariant {
+	var defs []Invariant
+	for _, s := range supers {
+		for inv := range s.AllInvariants() {
+			if inv.Name() == name && !slices.Contains(defs, inv) {
+				defs = append(defs, inv)
+			}
+		}
+	}
+	return defs
+}
+
+// recordFailedInvariants adds defs to t's record for name. A first record is a
+// supertype's own list, shared with its length as capacity, so a later append
+// copies it and the supertype's record never changes.
+func (c *completer) recordFailedInvariants(t Type, name string, defs []Invariant) {
+	key := invariantKey{t, name}
+	prior, ok := c.failedInvariants[key]
+	if !ok {
+		c.failedInvariants[key] = slices.Clip(defs)
+		c.failedInvariantNames[t] = append(c.failedInvariantNames[t], name)
+		return
+	}
+	for _, d := range defs {
+		if !slices.Contains(prior, d) {
+			prior = append(prior, d)
+		}
+	}
+	c.failedInvariants[key] = prior
+}
+
+// invariantKey names one invariant message of one type.
+type invariantKey struct {
+	t    Type
+	name string
+}
+
+// newInvariantConflict returns the first two of defs that do not unify and that
+// no direct supertype of t already failed on, a definition that unifies with
+// one it judged counting as that one, and that no cycle group above t holds
+// ([completer.aCycleHolds]): the conflict on t's invariant name forms at
+// t when such a pair exists. Unification judges each position alone, so
+// definitions that fail to unify hold such a pair or one judged above.
+func (c *completer) newInvariantConflict(t Type, name string, defs []Invariant) (Invariant, Invariant, bool) {
+	unifies := func(a, b Invariant) bool {
+		_, ok := c.unifyInvariants(a, b)
+		return ok
+	}
+	apart := func(a, b Invariant) bool { return !unifies(a, b) }
+	// A member holds a definition its lineage declares, though its own may
+	// replace it: an edit can drop the declaring supertype from t's clause.
+	holds := func(m Type, x Invariant) bool {
+		declares := func(s Type) bool {
+			return slices.ContainsFunc(s.invariants, func(y Invariant) bool { return y.Name() == name && (y == x || unifies(y, x)) })
+		}
+		return declares(m) || slices.ContainsFunc(m.superTypes, func(id TypeID) bool { return declares(c.resolveTypeID(id)) }) ||
+			holdsEqual(c.failedInvariants[invariantKey{m, name}], x, unifies)
+	}
+	above := func(a, b Invariant) bool {
+		return c.aSuperCarries(t, func(s Type) bool {
+			prior := c.failedInvariants[invariantKey{s, name}]
+			return holdsEqual(prior, a, unifies) && holdsEqual(prior, b, unifies)
+		}) || c.aCycleHolds(t, func(m Type) bool { return holds(m, a) }, func(m Type) bool { return holds(m, b) })
+	}
+	return firstNewPair(defs, apart, above)
 }
 
 // sameExpression reports whether two expressions serialize to the same bytes
@@ -1180,6 +1327,22 @@ func sameExpression(a, b expr.Expression) bool {
 	return bytes.Equal(ba.Bytes(), bb.Bytes())
 }
 
+// expressionForm returns inv's expression in the encoding [sameExpression]
+// compares, encoded once per definition: a conflict judged along a chain
+// compares one definition with every definition its supertypes judged.
+func (c *completer) expressionForm(inv Invariant) string {
+	if form, ok := c.expressionForms[inv]; ok {
+		return form
+	}
+	var b bytes.Buffer
+	hashExpression(&b, inv.expr)
+	if c.expressionForms == nil {
+		c.expressionForms = make(map[Invariant]string)
+	}
+	c.expressionForms[inv] = b.String()
+	return c.expressionForms[inv]
+}
+
 // unifyInvariants returns the one definition a and b both are once each
 // literal with no value in either is given a value, and whether there is one.
 // A literal with no value is one with a literal of the kind the source wrote,
@@ -1188,7 +1351,7 @@ func sameExpression(a, b expr.Expression) bool {
 // and the result is a.
 func (c *completer) unifyInvariants(a, b Invariant) (Invariant, bool) {
 	if len(c.noValue) == 0 {
-		return a, sameExpression(a.expr, b.expr)
+		return a, a == b || c.expressionForm(a) == c.expressionForm(b)
 	}
 	e, ok := unifyNode(a.expr, b.expr, c.noValue)
 	if !ok {
@@ -1375,11 +1538,18 @@ func (c *completer) mergeRelations(t Type, own []Relation, supers []TypeID, kind
 		key := relationKey{t, kind, f}
 		c.failedRelations[key] = defs[f]
 		apart := func(a, b Relation) bool { return !a.equal(b) && !couldEqual(a, b) }
+		holds := func(m Type, r Relation) bool {
+			view := m.allAssociations
+			if kind == RelationComposition {
+				view = m.allCompositions
+			}
+			return holdsEqual(view, r, Relation.equal) || holdsEqual(c.failedRelations[relationKey{m, kind, f}], r, Relation.equal)
+		}
 		above := func(a, b Relation) bool {
 			return c.aSuperCarries(t, func(s Type) bool {
 				prior := c.failedRelations[relationKey{s, kind, f}]
 				return holdsEqual(prior, a, Relation.equal) && holdsEqual(prior, b, Relation.equal)
-			})
+			}) || c.aCycleHolds(t, func(m Type) bool { return holds(m, a) }, func(m Type) bool { return holds(m, b) })
 		}
 		if _, _, forms := firstNewPair(defs[f], apart, above); !forms && !slices.Contains(own, kept[f]) {
 			continue
@@ -1442,7 +1612,7 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 	}
 	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, related,
 		"type %q inherits conflicting definitions of relation %q from %s and %s",
-		t.Name(), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
+		c.typeRef(t), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
 }
 
 // undecidedClashes judges the definitions of one field, one of which has a part

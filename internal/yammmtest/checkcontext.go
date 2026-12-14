@@ -2,7 +2,10 @@ package yammmtest
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
+	"testing"
+	"time"
 )
 
 // CheckContext is a context that counts its Err calls and reports
@@ -37,4 +40,31 @@ func CountChecks(parent context.Context, run func(ctx context.Context)) int64 {
 	probe := NewCheckContext(parent, 0)
 	run(probe) //nolint:contextcheck // probe wraps parent
 	return probe.Checks()
+}
+
+// AssertCancelledCallsUnwrap cancels call at each context check it makes, then
+// runs it past a deadline, and asserts that its error matches the context's. It
+// fails tb when call makes no check.
+func AssertCancelledCallsUnwrap(tb testing.TB, call func(ctx context.Context) error) {
+	tb.Helper()
+	parent := tb.Context()
+	var clean error
+	checks := CountChecks(parent, func(ctx context.Context) { clean = call(ctx) })
+	if checks == 0 {
+		tb.Errorf("the call makes no context check; it returned %v", clean)
+	}
+	if errors.Is(clean, context.Canceled) {
+		tb.Errorf("the call reads as cancelled when nothing cancels it: %v", clean)
+	}
+	for at := int64(1); at <= checks; at++ {
+		err := call(NewCheckContext(parent, at))
+		if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			tb.Errorf("cancelled at check %d of %d: the error does not read as context.Canceled alone: %v", at, checks, err)
+		}
+	}
+	expired, cancel := context.WithDeadline(parent, time.Unix(1, 0))
+	defer cancel()
+	if err := call(expired); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		tb.Errorf("past a deadline: the error does not read as context.DeadlineExceeded alone: %v", err)
+	}
 }

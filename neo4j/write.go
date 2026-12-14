@@ -120,19 +120,39 @@ func newConfig(opts []Option) config {
 	return cfg
 }
 
-// refuse returns an error naming the first option, in argument order, that
-// call does not take, or nil when it takes every option it was given.
+// refuse returns an error naming the first option call does not take, else the
+// first whose value is outside its domain, or nil.
 func (c *config) refuse(call string, takes ...optionKind) error {
 	for _, g := range c.given {
 		if !slices.Contains(takes, g) {
 			return fmt.Errorf("neo4j.%s does not take the %s option", call, optionNames[g])
 		}
 	}
+	return c.refuseValue(call)
+}
+
+// refuseValue returns an error naming call and the first option whose value is
+// outside its domain, or nil.
+func (c *config) refuseValue(call string) error {
+	for _, g := range c.given {
+		switch {
+		case g == optNodeChunkSize && c.nodeChunkSize < 1:
+			return fmt.Errorf("neo4j.%s: WithNodeChunkSize(%d): want 1 or more", call, c.nodeChunkSize)
+		case g == optEdgeChunkSize && c.edgeChunkSize < 1:
+			return fmt.Errorf("neo4j.%s: WithEdgeChunkSize(%d): want 1 or more", call, c.edgeChunkSize)
+		}
+	}
 	return nil
 }
 
-// WithNodeChunkSize sets the maximum number of nodes per UNWIND batch.
-// Default: 5000. Only [NodeQueries] takes it.
+// checkConfig refuses, under call's name, what [cypher.Config.Constraints]
+// refuses of c.
+func checkConfig(call string, c cypher.Config) error {
+	return mapping.CheckConfig("neo4j."+call, c) //nolint:wrapcheck // the check names the call itself
+}
+
+// WithNodeChunkSize sets how many nodes one UNWIND batch holds, 1 or more; the
+// default is 5000. Only [NodeQueries] takes it.
 func WithNodeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optNodeChunkSize)
@@ -140,8 +160,8 @@ func WithNodeChunkSize(size int) Option {
 	}
 }
 
-// WithEdgeChunkSize sets the maximum number of edges per UNWIND batch.
-// Default: 5000. Only [EdgeQueries] takes it.
+// WithEdgeChunkSize sets how many edges one UNWIND batch holds, 1 or more; the
+// default is 5000. Only [EdgeQueries] takes it.
 func WithEdgeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optEdgeChunkSize)
@@ -162,25 +182,10 @@ func WithWarnings(fn func(diag.Issue)) Option {
 	}
 }
 
-// NodeQueries generates UNWIND-batched MERGE queries for all instances
-// of each type in snap, labelled under c.
-//
-// The immutable-key shape is selected per type: a type with derived @writeOnce
-// keys gets the ON CREATE / ON MATCH split, while an unannotated type in the
-// same snapshot stays mutable.
-//
-// Returns a phased, ordered slice: every [NodeMerge] query, then every
-// [CompositionReplace], then every [CompositionCreate] parent-first by
-// depth — execute in order and each parent's composed subtree is replaced
-// whole (see [NodeQueryKind]). A phase with more rows than the chunk size
-// produces several queries.
-//
-// Each call derives every type's label and keys from the snapshot's own schema
-// (see the package doc's "Write Surface"), and refuses a zero snapshot with
-// [ErrZeroSnapshot]. Each query writes the labels, the key properties and the
-// compositions' relationship types through [cypher.QuoteIdentifier].
-// NodeQueries takes [WithNodeChunkSize], and refuses any other option with an
-// error naming it.
+// NodeQueries returns the batched queries for snap's instances: every
+// [NodeMerge], then every [CompositionReplace], then every [CompositionCreate]
+// parent first. Execute them in order. It takes [WithNodeChunkSize], and
+// refuses a zero snapshot with [ErrZeroSnapshot].
 func NodeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -189,6 +194,9 @@ func NodeQueries(
 ) ([]NodeQuery, error) {
 	cfg := newConfig(opts)
 	if err := cfg.refuse("NodeQueries", optNodeChunkSize); err != nil {
+		return nil, err
+	}
+	if err := checkConfig("NodeQueries", c); err != nil {
 		return nil, err
 	}
 
@@ -260,15 +268,9 @@ func NodeQueries(
 	return queries, nil
 }
 
-// EdgeQueries generates UNWIND-batched MERGE queries for edges,
-// grouped by (sourceType, relationType, targetType) signature.
-//
-// Returns one [EdgeQuery] per signature per chunk. Each endpoint's label and
-// keys are derived as [NodeQueries] derives them, so a zero snapshot
-// and a schema whose labels that derivation refuses are refused here too. Each
-// query writes the labels, the key properties and the relationship type through
-// [cypher.QuoteIdentifier]. EdgeQueries takes [WithEdgeChunkSize], and refuses
-// any other option with an error naming it.
+// EdgeQueries returns the batched MERGE queries for snap's edges, one for each
+// chunk of each source type, relation and target type. It takes
+// [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot].
 func EdgeQueries(
 	ctx context.Context,
 	c cypher.Config,
@@ -277,6 +279,9 @@ func EdgeQueries(
 ) ([]EdgeQuery, error) {
 	cfg := newConfig(opts)
 	if err := cfg.refuse("EdgeQueries", optEdgeChunkSize); err != nil {
+		return nil, err
+	}
+	if err := checkConfig("EdgeQueries", c); err != nil {
 		return nil, err
 	}
 
@@ -779,9 +784,6 @@ func removeKeys(props map[string]any, keys []string) map[string]any {
 
 // chunkSlice splits a slice into chunks of at most size elements.
 func chunkSlice[T any](items []T, size int) [][]T {
-	if size <= 0 {
-		size = 1
-	}
 	var chunks [][]T
 	for chunk := range slices.Chunk(items, size) {
 		// Clipped: an unclipped subslice runs to the end of the backing array,
