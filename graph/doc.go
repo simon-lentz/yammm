@@ -136,9 +136,4 @@
 // Two property sets tie only when a snapshot writes them the same. A number ranks by the exact value of the
 // text a snapshot writes for it, then by that text, so 1 sorts before 1.0 and -0.0 before 0. A nil list or
 // map ranks as null. A provenance ranks by its source name, its path and its span.
-//
-// # Dependencies
-//
-//	graph  ──imports──▶  schema, instance, diag, immutable
-//	graph  ──imports──▶  internal/value, internal/snapparts, internal/typeorder, internal/diagbuild
 package graph

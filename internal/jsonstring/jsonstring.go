@@ -4,10 +4,6 @@
 //
 // Each function takes the body of a string, the bytes between its quotes, that a JSON decoder has already
 // read: every \u in it is followed by four hex digits.
-//
-// # Dependencies
-//
-//	internal/jsonstring  ──imports──▶  (stdlib only)
 package jsonstring
 
 import (

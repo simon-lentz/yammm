@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -362,4 +363,25 @@ func importsOf(f *ast.File) map[string]string {
 		out[name] = p
 	}
 	return out
+}
+
+// hiddenByPrefix reports whether the go command ignores a file of that name under every build.
+func hiddenByPrefix(name string) bool {
+	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
+}
+
+// isIgnored reports whether f carries the bare build constraint "ignore".
+func isIgnored(f *ast.File) bool {
+	for _, group := range f.Comments {
+		if group.Pos() > f.Package {
+			return false
+		}
+		for _, c := range group.List {
+			if expr, err := constraint.Parse(c.Text); err == nil {
+				tag, ok := expr.(*constraint.TagExpr)
+				return ok && tag.Tag == "ignore"
+			}
+		}
+	}
+	return false
 }

@@ -52,7 +52,6 @@ func loadSourcesErr(t *testing.T, sources map[string][]byte) diag.Result {
 	return res
 }
 
-// loadStringErr does not reuse loadErr, which is testify-based: depguard keeps this file testify-free.
 func loadStringErr(t *testing.T, source string) diag.Result {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

@@ -1,10 +1,6 @@
 // Package snapread lets the module's CLI read a .ys document it holds in memory under the limits of the call
 // it feeds. snapshot.ReadHeader refuses a header past snapshot.MaxHeaderSize, which snapshot.Unmarshal and
 // snapshot.UpdateMetadata accept. The snapshot package sets both functions when it is initialized.
-//
-// # Dependencies
-//
-//	internal/snapread  ──imports──▶  graph, schema
 package snapread
 
 import (

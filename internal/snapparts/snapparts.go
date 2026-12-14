@@ -1,9 +1,5 @@
 // Package snapparts carries a decoded .ys document from the snapshot package to the graph package, which
 // alone can construct a graph.Snapshot.
-//
-// # Dependencies
-//
-//	internal/snapparts  ──imports──▶  immutable, instance, schema
 package snapparts
 
 import (

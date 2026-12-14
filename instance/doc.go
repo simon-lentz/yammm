@@ -34,10 +34,4 @@
 // A type name is read as [schema.Schema.ResolveTypeName] reads it: bare for a type of the schema, and
 // "alias.Name" for one it imports directly. A validator refuses any other name, an abstract type and, as a
 // root, a part type.
-//
-// # Dependencies
-//
-//	instance  ──imports──▶  schema, diag, location, instance/path, immutable,
-//	                        instance/internal/eval, internal/diagbuild, internal/expr,
-//	                        internal/value
 package instance

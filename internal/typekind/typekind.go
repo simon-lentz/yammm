@@ -4,8 +4,6 @@
 // A concrete type extends abstract and concrete types, a part type extends abstract and part types, and an
 // abstract type extends abstract types alone. An association targets a concrete type and is carried by no
 // part type. A composition targets a part type.
-//
-// typekind imports nothing of this module, so schema can import it.
 package typekind
 
 // Kind is a type's kind. The zero Kind is no kind.

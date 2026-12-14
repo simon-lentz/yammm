@@ -105,12 +105,4 @@
 // Each is a generator bug. No schema is refused for its names or its doc comments.
 //
 // [Marshal] is safe for concurrent use. Annotations do not appear in the document.
-//
-// # Dependencies
-//
-//	schema/markdown  ──imports──▶  location, schema, github.com/yuin/goldmark,
-//	                               github.com/yuin/goldmark/ast,
-//	                               github.com/yuin/goldmark/extension,
-//	                               github.com/yuin/goldmark/extension/ast,
-//	                               github.com/yuin/goldmark/text
 package markdown

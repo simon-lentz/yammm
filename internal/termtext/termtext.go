@@ -4,10 +4,6 @@
 // A C0 control other than a tab shows as its Control Pictures glyph (U+2400 to U+241F), DEL as U+2421, and a
 // C1 control or a bidirectional mark, embedding, override or isolate as U+FFFD. A byte sequence that is not
 // valid UTF-8 shows as U+FFFD. Every other rune is kept.
-//
-// # Dependencies
-//
-//	internal/termtext  ──imports──▶  (stdlib only)
 package termtext
 
 import (

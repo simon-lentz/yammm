@@ -16,8 +16,8 @@
 //
 // go test replays a package's last pass when its test binary, and the files and environment variables its
 // tests read, are unchanged. A test that asks git for the tracked files reads the index through a child
-// process, which that cache does not see. [Files] calls [MarkTrackedFiles], and so does any test that runs
-// git over an index of its own.
+// process, which that cache does not see. [Files] therefore reads a variable that scripts/committest.sh sets
+// to a digest of the tracked file names.
 package gittree
 
 import (
@@ -47,9 +47,9 @@ func localEnvVars() ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// WithoutRepositoryVars returns env without the variables that name a git repository. It filters env in
+// withoutRepositoryVars returns env without the variables that name a git repository. It filters env in
 // place.
-func WithoutRepositoryVars(t *testing.T, env []string) []string {
+func withoutRepositoryVars(t *testing.T, env []string) []string {
 	t.Helper()
 	vars, err := repositoryVars()
 	if err != nil {
@@ -65,10 +65,9 @@ func without(env, vars []string) []string {
 	})
 }
 
-// Env returns the environment for a git command that reads root. Only the top of the work tree this process
-// runs in keeps the repository variables, since a hook's variables name the tree being committed. An absolute
-// GIT_DIR would point git at that repository from any other root.
-func Env(root string) ([]string, error) {
+// gitEnv returns the environment for a git command that reads root. It keeps the repository variables only where
+// root is the top of the work tree this process runs in, the tree that a hook's variables name.
+func gitEnv(root string) ([]string, error) {
 	vars, err := repositoryVars()
 	if err != nil {
 		return nil, err
@@ -110,15 +109,14 @@ func sameDir(a, b string) bool {
 	return err == nil && os.SameFile(ai, bi)
 }
 
-// WriteFile writes content with mode to rel, a slash-separated path under dir, and creates the directories
-// above it.
-func WriteFile(t *testing.T, dir, rel string, content []byte, mode os.FileMode) {
+// WriteFile writes content to rel, a slash-separated path under dir, and creates the directories above it.
+func WriteFile(t *testing.T, dir, rel string, content []byte) {
 	t.Helper()
 	path := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, content, mode); err != nil {
+	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -133,28 +131,18 @@ func Index(t *testing.T, dir string, paths ...string) {
 	for _, args := range [][]string{{"init", "-q"}, append([]string{"add"}, paths...)} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = dir
-		cmd.Env = WithoutRepositoryVars(t, os.Environ())
+		cmd.Env = withoutRepositoryVars(t, os.Environ())
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
 }
 
-// TrackedFilesVar names the variable scripts/committest.sh sets to a digest of the tracked file names.
-const TrackedFilesVar = "YAMMM_TRACKED_FILES"
-
-// MarkTrackedFiles makes the tracked file list an input of go test's result cache, by reading
-// [TrackedFilesVar]. Where nothing sets the variable, go test can replay a pass after a file is added to the
-// index.
-func MarkTrackedFiles() {
-	_ = os.Getenv(TrackedFilesVar)
-}
-
 // Files returns the files of the tree at root, slash-separated, relative to root and sorted by path. They are
 // git's tracked files when root belongs to a work tree, and the files on disk otherwise. The package
 // documentation states the rule.
 func Files(root string) ([]string, error) {
-	MarkTrackedFiles()
+	_ = os.Getenv("YAMMM_TRACKED_FILES") // an input of the result cache, as the package documentation states
 	dir, err := filepath.Abs(root)
 	if err == nil {
 		dir, err = filepath.EvalSymlinks(dir)
@@ -202,7 +190,7 @@ func nearestWorkTree(dir string) (string, error) {
 // trackedFiles lists the files git tracks under dir, whose nearest .git is in top. It returns false when dir
 // is below top and the repository tracks nothing under it, so dir is a copy.
 func trackedFiles(dir, top string) (files []string, tracked bool, err error) {
-	env, err := Env(dir)
+	env, err := gitEnv(dir)
 	if err != nil {
 		return nil, false, err
 	}

@@ -46,8 +46,8 @@ linters:
     - nolintlint # enforce good //nolint usage
     - revive # configurable style linter
     - exhaustive # enum-style switch exhaustiveness (scoped to //exhaustive:enforce)
-    - depguard # import denylists: the testify freeze for new test code, and library-imports-no-neo4j
-    - testifylint # testify API misuse guards for the grandfathered call sites
+    - depguard # import denylist: library-imports-no-neo4j
+    - testifylint # testify API misuse guards
     - usetesting # t.TempDir()/t.Context()/t.Chdir() over os equivalents in tests
   disable:
     - lll # long lines
@@ -126,83 +126,6 @@ linters:
         text: "G101"
         linters:
           - gosec
-      # depguard refuses a new testify import. These files imported it before the rule. Delete a file's entry when it
-      # drops the import, and never add one.
-      - path: "^neo4j/(diff|introspect)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/(check|neo4j_diff|snapshot_info|snapshot_save|snapshot_update_metadata|snapshot_verify|validate)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/internal/jsondata/(adapter)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm-lsp/(main)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/internal/cli/(data|output)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^diag/(code_emission)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/format/(format)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^graph/(import|result)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^instance/(errors|options|raw|schema_builder|valid|validate_composition|validate_edge|validator)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^instance/internal/eval/(builtins|evaluator|scope)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/(completion|definition|format|helpers|hover|server|symbols|sync_handlers)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/analysis/(analyzer)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/completion/(complete|context)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/definition/(resolve)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/docstate/(brace|normalize)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/hover/(hover|render)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/lsputil/(posconv|uri)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/markdown/(markdown)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/protocol/(protocol)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/symbols/(document|symbols)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/workspace/(deps|mapper|workspace)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^schema/(alias|builder|complete|constraint|cross_cycle|datatype|hash|import|invariant|load|parse|parser_coverage|property|registry|relation|schema|sources|type|typeid|typeref|validate_invariants)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/expr/(expr)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^schema/internal/exprcomp/(exprcomp)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^snapshot/(goldenbytes|scan|snapshot|update|version|wire)_test\\.go$"
-        linters:
-          - depguard
   settings:
     depguard:
       rules:
@@ -211,13 +134,9 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/simon-lentz/yammm/neo4j
-              desc: "library packages never depend on the Neo4j write path (doc.go, Package Structure)"
+              desc: "only the CLI uses the Neo4j write path"
             - pkg: github.com/neo4j/neo4j-go-driver
-              desc: "only the neo4j package and the CLI hold the Neo4j driver (doc.go, Package Structure)"
-        testify-freeze:
-          deny:
-            - pkg: github.com/stretchr/testify
-              desc: "testify is frozen for new code — use the stdlib plus internal/yammmtest (cmp + goldens); grandfathered files are enumerated in linters.exclusions.rules and that list only shrinks"
+              desc: "only the neo4j package and the CLI hold the Neo4j driver"
     testifylint:
       disable:
         # Tests pin exact float results, which InDelta would weaken.

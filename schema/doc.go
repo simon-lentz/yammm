@@ -87,11 +87,4 @@
 //
 // == on two [Type] handles compares records, and a graph judges a record by the schema object. [TypeID]
 // states when two handles name one type.
-//
-// # Dependencies
-//
-//	schema  ──imports──▶  diag, internal/annotation, internal/diagbuild, internal/expr, internal/hostpath, internal/loadopt,
-//	                      location, internal/moduleroot, internal/parse, internal/source,
-//	                      internal/typekind, golang.org/x/text/cases,
-//	                      golang.org/x/text/unicode/norm
 package schema

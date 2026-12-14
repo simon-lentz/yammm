@@ -12,9 +12,8 @@ jobs:
   # On every host the check job lints and vets that host's build, and the test job runs scripts/test.sh. A step
   # runs after an earlier one fails, and fail-fast is off, so one run reports every failure.
   #
-  # internal/wiringtest holds each job to a timeout above its go test timeouts, so that a hung binary prints its
-  # stack (jobMargins), and to a named OS release, since GitHub moves a -latest label under the same commit
-  # (floatingRunners).
+  # Each job's timeout stands above its go test timeouts, so that a hung test prints its stack. Each runner is a
+  # named OS release, since GitHub moves a -latest label under the same commit.
   check:
     name: Lint and vet ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -146,27 +145,9 @@ jobs:
         run: |
           mkdir -p "${{ steps.go-caches.outputs.build }}"
           date +%s > "${{ steps.go-caches.outputs.build }}/trim.txt"
-      # Built before the tests, so its compile does not run within internal/scripttest's -timeout.
-      - name: Build the pinned linter
-        id: linter
-        run: |
-          go build -o "${{ runner.temp }}/bin/" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
-          echo "path=${{ runner.temp }}/bin/golangci-lint$(go env GOEXE | tr -d '\r')" >> "$GITHUB_OUTPUT"
-      # Kept when the tests fail, so a package near its -timeout shows which tests spend it.
       - name: Test
         if: ${{ !cancelled() }}
-        env:
-          TEST_DURATIONS: ${{ runner.temp }}/test-durations.tsv
-          YAMMM_GOLANGCI_LINT: ${{ steps.linter.outputs.path }}
         run: scripts/test.sh
-      - name: Keep the test durations
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-durations-${{ matrix.name }}
-          path: ${{ runner.temp }}/test-durations.tsv
-          if-no-files-found: error
-          overwrite: true
       - name: Save this job's Go caches
         if: ${{ steps.go-restore.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review') }}
         uses: actions/cache/save@v6
@@ -182,11 +163,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             sudo softwareupdate --install-rosetta --agree-to-license
-            go build -o "$RUNNER_TEMP/testsummary" ./internal/testsummary
-            GOARCH=amd64 go test -json -count=1 -timeout=5m \
-              github.com/simon-lentz/yammm/internal/hostpath github.com/simon-lentz/yammm/location 2>&1 |
-              "$RUNNER_TEMP/testsummary" -timeout=5m \
-                github.com/simon-lentz/yammm/internal/hostpath github.com/simon-lentz/yammm/location
+            GOARCH=amd64 go test -count=1 -timeout=5m ./internal/hostpath ./location
           fi
   # A job of its own, since inside the Linux host job it made that job the longest. With no cache entry it has run
   # for up to 674 s.
@@ -234,7 +211,6 @@ jobs:
             ${{ steps.go-caches.outputs.mod }}
           key: ${{ steps.go-restore.outputs.cache-primary-key }}
   # cmd/yammm/internal/jsondata holds a file that the module's toolchain builds only under GOEXPERIMENT=jsonv2.
-  # internal/wiringtest wants such a job for each experiment that a tracked Go file needs.
   jsonv2:
     name: Lint, vet and test under jsonv2
     runs-on: ubuntu-24.04

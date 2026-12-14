@@ -52,12 +52,6 @@
 // It does not read package docs, the code blocks of a doc comment, directives, an Example's output, generated
 // files, or a directory the doc link gate skips by its name, such as testdata.
 //
-// # Dependency rows
-//
-// [AssertDependencyLines] reads each dependency row of a package doc against the imports of the directory its
-// subject names, whatever the build constraints of that directory's files save "ignore". It reads one
-// spelling of the arrow, and a Dependencies heading with no row in that spelling is an error.
-//
 // # Code names
 //
 // [AssertCitedCodesExist] reads the diagnostic code names in tracked Go comments, in Markdown files, and in

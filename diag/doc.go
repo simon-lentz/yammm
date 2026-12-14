@@ -55,8 +55,4 @@
 // "end". A position holds "line", "column" and "offset", with no "offset" when it is unknown. A related entry
 // holds "message", and a "span", a "sourceName" and a "path" as an issue does. A detail holds "key" and
 // "value".
-//
-// # Dependencies
-//
-//	diag  ──imports──▶  location, internal/issuecause, internal/termtext, golang.org/x/text/width
 package diag

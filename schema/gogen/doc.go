@@ -162,9 +162,4 @@
 // dropped, and takes a "_" suffix when it is a keyword, a predeclared identifier, "main" or "init".
 //
 // [Marshal] is safe for concurrent use.
-//
-// # Dependencies
-//
-//	schema/gogen  ──imports──▶  schema, location, internal/hostpath, internal/ident,
-//	                            internal/source
 package gogen

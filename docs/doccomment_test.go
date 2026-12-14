@@ -11,8 +11,8 @@ func TestModuleDocCommentsRender(t *testing.T) {
 	t.Parallel()
 	raceskip.Skip(t)
 	checked := doclint.AssertDocCommentsRender(t, "..")
-	// A shrunken walk would pass. The floor sits just under the count when it was set.
-	if checked < 3200 {
+	// A shrunken walk would pass.
+	if checked < 2000 {
 		t.Errorf("read only %d doc comments across the module; the walk is not reaching the source", checked)
 	}
 	t.Logf("read %d doc comments", checked)

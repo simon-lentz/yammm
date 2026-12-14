@@ -29,6 +29,4 @@
 // [Check] judges a value against a constraint, and [Coerce] gives the form the validator stores. [Canonical]
 // is the Timestamp, UUID and Date part of that rule; the graph writer and the snapshot wire call it directly
 // for a value that reached them without validation.
-//
-// schema does not import this package, since this package imports schema.
 package value

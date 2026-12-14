@@ -13,11 +13,11 @@ import (
 func TestAssertProcessFreeNames_ReadsACopyInsideARepositoryThatTracksNoneOfIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	gittree.WriteFile(t, dir, "top.txt", []byte("top\n"), 0o600)
+	gittree.WriteFile(t, dir, "top.txt", []byte("top\n"))
 	gittree.Index(t, dir, "top.txt")
 	root := filepath.Join(dir, "copy")
-	gittree.WriteFile(t, root, "go.mod", []byte("module example.com/copy\n\ngo 1.26\n"), 0o600)
-	gittree.WriteFile(t, root, "copy_test.go", []byte("package copy\n\nimport \"testing\"\n\nfunc TestCopy(t *testing.T) {}\n"), 0o600)
+	gittree.WriteFile(t, root, "go.mod", []byte("module example.com/copy\n\ngo 1.26\n"))
+	gittree.WriteFile(t, root, "copy_test.go", []byte("package copy\n\nimport \"testing\"\n\nfunc TestCopy(t *testing.T) {}\n"))
 
 	r := &recorder{}
 	paths, tests := doclint.AssertProcessFreeNames(r, root)
@@ -29,8 +29,8 @@ func TestAssertProcessFreeNames_ReadsACopyInsideARepositoryThatTracksNoneOfIt(t 
 func TestAssertProcessFreeNames_ReportsARepositoryGitRefuses(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	gittree.WriteFile(t, root, ".git", []byte("gitdir: "+filepath.Join(root, "missing")+"\n"), 0o600)
-	gittree.WriteFile(t, root, "go.mod", []byte("module example.com/refused\n\ngo 1.26\n"), 0o600)
+	gittree.WriteFile(t, root, ".git", []byte("gitdir: "+filepath.Join(root, "missing")+"\n"))
+	gittree.WriteFile(t, root, "go.mod", []byte("module example.com/refused\n\ngo 1.26\n"))
 
 	r := &recorder{}
 	if paths, _ := doclint.AssertProcessFreeNames(r, root); paths != 0 {
@@ -44,7 +44,7 @@ func TestAssertProcessFreeNames_ReportsARepositoryGitRefuses(t *testing.T) {
 func TestAssertCitedCodesExist_ReadsARootThatIsALink(t *testing.T) {
 	t.Parallel()
 	target := t.TempDir()
-	gittree.WriteFile(t, target, "docs/a.md", []byte("E_GONE\n"), 0o600)
+	gittree.WriteFile(t, target, "docs/a.md", []byte("E_GONE\n"))
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("this host makes no symbolic link: %v", err)
@@ -61,9 +61,9 @@ func TestMarkdownGates_ReadEveryMarkdownSpelling(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{"a.markdown", "B.MD", "c.Markdown"} {
-		gittree.WriteFile(t, root, name, []byte("E_GONE\n\n`yammm check --absent`\n"), 0o600)
+		gittree.WriteFile(t, root, name, []byte("E_GONE\n\n`yammm check --absent`\n"))
 	}
-	gittree.WriteFile(t, root, "d.mdx", []byte("E_GONE\n\n`yammm check --absent`\n"), 0o600)
+	gittree.WriteFile(t, root, "d.mdx", []byte("E_GONE\n\n`yammm check --absent`\n"))
 
 	r := &recorder{}
 	if n := doclint.AssertCitedCodesExist(r, root, doclint.CodeRules{Codes: []string{"E_KNOWN"}}); n.Markdown != 3 {

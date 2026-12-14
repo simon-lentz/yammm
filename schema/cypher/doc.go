@@ -135,8 +135,4 @@
 // Every statement a Config emits runs on it in the edition the Config names. A
 // Community server refuses the NOT NULL, type and NODE KEY constraints an
 // [Enterprise] Config emits.
-//
-// # Dependencies
-//
-//	schema/cypher  ──imports──▶  schema, diag, internal/mapping, internal/parse
 package cypher

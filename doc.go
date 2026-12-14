@@ -35,8 +35,6 @@
 // Test helpers: [github.com/simon-lentz/yammm/snapshot/snapshottest] builds
 // snapshot fixtures.
 //
-// Only the neo4j tree and the CLI import the Neo4j driver.
-//
 // # Entry Points
 //
 // Schema loading:

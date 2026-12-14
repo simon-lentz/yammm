@@ -3,10 +3,6 @@
 //
 // The schema package sets each hook in its init, and a caller that imports schema to load with the option has
 // run that init. Each hook returns a schema.Option as any, since schema imports this package.
-//
-// # Dependencies
-//
-//	internal/loadopt  ──imports──▶  (stdlib only)
 package loadopt
 
 // CaptureSourcesHook returns schema's option that stores the load's sources in *dst, a *schema.Sources, when
