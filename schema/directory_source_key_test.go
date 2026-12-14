@@ -35,16 +35,20 @@ func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 	if err := load("x.yammm", synthetic); err != nil {
 		t.Fatalf("the plain key was refused under the synthetic root: %v", err)
 	}
-	for _, row := range []struct {
+	type row struct {
 		key  string
 		opts []schema.Option
-	}{
+	}
+	rows := []row{
 		{"x.yammm" + sep, []schema.Option{onDisk}},
 		{"x.yammm" + sep + ".", []schema.Option{onDisk}},
 		{"d.yammm" + sep, []schema.Option{onDisk}},
 		{"absent.yammm" + sep, []schema.Option{onDisk}},
 		{filepath.Join(root, "x.yammm") + sep, []schema.Option{onDisk}},
 		{filepath.Join(root, "x.yammm") + sep, nil},
+		{sep, nil},
+		{sep, []schema.Option{onDisk}},
+		{sep + sep, nil},
 		{"x.yammm/", []schema.Option{synthetic}},
 		{"x.yammm/.", []schema.Option{synthetic}},
 		{".", []schema.Option{onDisk}},
@@ -52,7 +56,11 @@ func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 		{"sub" + sep + "..", []schema.Option{onDisk}},
 		{"sub" + sep + ".." + sep + "..", []schema.Option{onDisk}},
 		{"sub/x/..", []schema.Option{synthetic}},
-	} {
+	}
+	if volume := filepath.VolumeName(root); volume != "" {
+		rows = append(rows, row{volume, nil})
+	}
+	for _, row := range rows {
 		err := load(row.key, row.opts...)
 		if err == nil {
 			t.Errorf("key %q loaded", row.key)

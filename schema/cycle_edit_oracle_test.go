@@ -45,9 +45,14 @@ func TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide(t *testing.T) {
 					return false
 				}
 				names := []string{"A", "B", "C"}[:n]
-				source := func(drop int, extra, decl []int, dd, ed int, below []string) string {
+				source := func(first bool, drop int, extra, decl []int, dd, ed int, below []string) string {
 					var sb strings.Builder
-					fmt.Fprintf(&sb, "schema \"s\"\n%sabstract type D { %s }\nabstract type E { %s }\n", k.pre, k.decl[dd], k.decl[ed])
+					lowest := fmt.Sprintf("abstract type T extends %s { }\n", strings.Join(below, ", "))
+					sb.WriteString("schema \"s\"\n")
+					if first {
+						sb.WriteString(lowest)
+					}
+					fmt.Fprintf(&sb, "%sabstract type D { %s }\nabstract type E { %s }\n", k.pre, k.decl[dd], k.decl[ed])
 					for i, name := range names {
 						var supers []string
 						if i != drop {
@@ -62,7 +67,9 @@ func TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide(t *testing.T) {
 						}
 						fmt.Fprintf(&sb, "abstract type %s%s { %s }\n", name, clause, k.decl[decl[i]])
 					}
-					fmt.Fprintf(&sb, "abstract type T extends %s { }\n", strings.Join(below, ", "))
+					if !first {
+						sb.WriteString(lowest)
+					}
 					return sb.String()
 				}
 				// Two-type cycles take every combination. Three-type cycles fix the outside definitions apart
@@ -95,12 +102,16 @@ func TestLoad_ACycleWithholdsOnlyWhatAnEditCanDecide(t *testing.T) {
 							}
 						}
 						for _, o := range outside {
-							cyclic := source(-1, extra, decl, o[0], o[1], below)
+							cyclic := source(false, -1, extra, decl, o[0], o[1], below)
 							every := true
 							for drop := range n {
-								every = every && reports(source(drop, extra, decl, o[0], o[1], below))
+								every = every && reports(source(false, drop, extra, decl, o[0], o[1], below))
 							}
-							switch got := reports(cyclic); {
+							got := reports(cyclic)
+							if reports(source(true, -1, extra, decl, o[0], o[1], below)) != got {
+								t.Fatalf("T's report turns on where T is declared:\n%s", cyclic)
+							}
+							switch {
 							case got && !every:
 								t.Fatalf("T reports a conflict an edit of the cycle removes:\n%s", cyclic)
 							case !got && every && k.exact:

@@ -1282,7 +1282,7 @@ func (l *loader) inMemorySource(key string) (location.SourceID, string, error) {
 	switch {
 	case key == "":
 		return location.SourceID{}, "", location.ErrEmptyPath
-	case hostpath.NamesDirectory(key), filepath.Base(key) == ".", filepath.Base(key) == "..":
+	case hostpath.NamesDirectory(key), slices.Contains([]string{".", "..", string(filepath.Separator)}, filepath.Base(key)):
 		return location.SourceID{}, "", source.DirectoryKeyError(key) //nolint:wrapcheck // the refusal names the key
 	}
 	hostKey := key

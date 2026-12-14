@@ -206,8 +206,8 @@ func (b *builder) listConstraint(c *lstC, span location.Span) *Constraint {
 // lengthBounds parses an unsigned length pair and reports which bounds it refused. kind names the constraint
 // in the diagnostics.
 func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string) (minOut, maxOut *int64, minRefused, maxRefused bool) {
-	minV, badMin := b.lengthBound(&bd.MinTok, kind, "minimum")
-	maxV, badMax := b.lengthBound(&bd.MaxTok, kind, "maximum")
+	minV, badMin := b.lengthBound(&bd.MinTok, kind)
+	maxV, badMax := b.lengthBound(&bd.MaxTok, kind)
 	if minV != nil && maxV != nil && *minV > *maxV {
 		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
 			"%s length bounds inverted: min %d > max %d", kind, *minV, *maxV)
@@ -215,9 +215,8 @@ func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string)
 	return minV, maxV, badMin, badMax
 }
 
-// lengthBound parses one length bound. The grammar admits no negative one, and the check keeps a grammar
-// change from making it silent.
-func (b *builder) lengthBound(t *lenTok, kind, side string) (*int64, bool) {
+// lengthBound parses one length bound, which the grammar writes without a sign.
+func (b *builder) lengthBound(t *lenTok, kind string) (*int64, bool) {
 	if t.Text == unbounded {
 		return nil, false
 	}
@@ -226,11 +225,6 @@ func (b *builder) lengthBound(t *lenTok, kind, side string) (*int64, bool) {
 	if err != nil {
 		b.reportf(diag.E_INVALID_CONSTRAINT, span,
 			"invalid %s length bound: %v", kind, err)
-		return nil, true
-	}
-	if v < 0 {
-		b.reportf(diag.E_INVALID_CONSTRAINT, span,
-			"%s %s length cannot be negative: %d", kind, side, v)
 		return nil, true
 	}
 	return &v, false

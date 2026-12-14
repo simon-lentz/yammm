@@ -164,6 +164,12 @@ func (c *completer) completeTypes() {
 			if ref.Qualifier() == "" {
 				if st, exists := c.typeIndex[ref.Name()]; exists {
 					completeType(st)
+					// aCycleHolds reads the lineage of every member.
+					if g := c.cycleGroup[st]; g != 0 {
+						for _, m := range c.cycleMembers[g] {
+							completeType(m)
+						}
+					}
 				}
 			}
 
@@ -880,7 +886,7 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 	inherited := make(map[string]Invariant)
 	merged := make(map[string]Invariant)
 	at := make(map[string]int)
-	rivals := make(map[string][]Invariant)
+	differs := make(map[string]bool)
 	var conflicted []string
 	direct := c.directSuperTypes(t)
 	for _, superType := range direct {
@@ -897,17 +903,17 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 				result = append(result, inv)
 				continue
 			}
-			if inv == kept || slices.Contains(rivals[name], inv) {
+			if inv == kept {
 				continue
 			}
 			if one, ok := c.unifyInvariants(merged[name], inv); ok {
 				merged[name] = one
 				continue
 			}
-			if rivals[name] == nil {
+			if !differs[name] {
+				differs[name] = true
 				conflicted = append(conflicted, name)
 			}
-			rivals[name] = append(rivals[name], inv)
 		}
 	}
 	// A subtype inherits the unified definition, so a later merge is held to it.
@@ -915,27 +921,39 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 		result[at[name]] = one
 	}
 
-	// The view keeps one definition of a judged pair, so a subtype that meets the other would report it
-	// again.
+	// A view keeps one definition of a judged pair, so a subtype holds the record too: a pair can repeat, or
+	// first form, where the views agree.
 	for _, s := range direct {
 		for _, name := range c.failedInvariantNames[s] {
-			if !own[name] {
-				c.recordFailedInvariants(t, name, c.failedInvariants[invariantKey{s, name}])
+			if own[name] {
+				continue
+			}
+			_, seen := c.failedInvariants[invariantKey{t, name}]
+			c.recordFailedInvariants(t, name, c.failedInvariants[invariantKey{s, name}])
+			if len(direct) > 1 && !seen && !differs[name] {
+				conflicted = append(conflicted, name)
 			}
 		}
 	}
 
+	held := c.heldInvariants(direct, conflicted)
 	for _, name := range conflicted {
-		defs := definitionsOf(direct, name)
-		c.recordFailedInvariants(t, name, defs)
-		a, b, forms := c.newInvariantConflict(t, name, defs)
+		for _, defs := range held[name] {
+			// A record holds at least two, and is merged above.
+			if len(defs) == 1 {
+				c.recordFailedInvariants(t, name, defs)
+			}
+		}
+		a, b, forms := c.newInvariantConflict(t, name, held[name])
 		if !forms {
 			continue
 		}
 		kept := inherited[name]
 		related := []diag.RelatedInfo{{Span: kept.Span(), Message: "kept definition declared here"}}
-		for _, rival := range rivals[name] {
-			related = append(related, diag.RelatedInfo{Span: rival.Span(), Message: "conflicting definition declared here"})
+		for _, d := range c.failedInvariants[invariantKey{t, name}] {
+			if _, same := c.unifyInvariants(merged[name], d); !same {
+				related = append(related, diag.RelatedInfo{Span: d.Span(), Message: "conflicting definition declared here"})
+			}
 		}
 		c.errorfRelated(t.Span(), diag.E_INVARIANT_CONFLICT, related,
 			"type %q inherits definitions of invariant %q with different expressions, %q and %q; expressions are compared structurally",
@@ -945,17 +963,33 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 	return result
 }
 
-// definitionsOf returns the distinct definitions of the invariant name that supers hold, in merge order.
-func definitionsOf(supers []Type, name string) []Invariant {
-	var defs []Invariant
+// heldInvariants returns, per name, the distinct lists of definitions that supers answer for. A supertype
+// answers for those its conflict record holds, or else for the one in its view.
+func (c *completer) heldInvariants(supers []Type, names []string) map[string][][]Invariant {
+	if len(names) == 0 {
+		return nil
+	}
+	held := make(map[string][][]Invariant, len(names))
+	for _, name := range names {
+		held[name] = nil
+	}
+	add := func(name string, defs []Invariant) {
+		lists, wanted := held[name]
+		if wanted && !slices.ContainsFunc(lists, func(l []Invariant) bool { return slices.Equal(l, defs) }) {
+			held[name] = append(lists, defs)
+		}
+	}
 	for _, s := range supers {
+		for _, name := range c.failedInvariantNames[s] {
+			add(name, c.failedInvariants[invariantKey{s, name}])
+		}
 		for inv := range s.AllInvariants() {
-			if inv.Name() == name && !slices.Contains(defs, inv) {
-				defs = append(defs, inv)
+			if _, judged := c.failedInvariants[invariantKey{s, inv.Name()}]; !judged {
+				add(inv.Name(), []Invariant{inv})
 			}
 		}
 	}
-	return defs
+	return held
 }
 
 // recordFailedInvariants adds defs to t's record for name. A first record shares a supertype's list, clipped
@@ -981,14 +1015,13 @@ type invariantKey struct {
 	name string
 }
 
-// newInvariantConflict returns the first two of defs that do not unify and that no direct supertype or cycle
-// group above t answers for.
-func (c *completer) newInvariantConflict(t Type, name string, defs []Invariant) (Invariant, Invariant, bool) {
+// newInvariantConflict returns the first two definitions that do not unify and that no direct supertype or
+// cycle group above t answers for. held is what [completer.heldInvariants] gives for name.
+func (c *completer) newInvariantConflict(t Type, name string, held [][]Invariant) (Invariant, Invariant, bool) {
 	unifies := func(a, b Invariant) bool {
 		_, ok := c.unifyInvariants(a, b)
 		return ok
 	}
-	apart := func(a, b Invariant) bool { return !unifies(a, b) }
 	// An edit of the cycle can drop the replacing declaration, so the lineage's definitions count.
 	holds := func(m Type, x Invariant) bool {
 		declares := func(s Type) bool {
@@ -1003,7 +1036,23 @@ func (c *completer) newInvariantConflict(t Type, name string, defs []Invariant) 
 			return holdsEqual(prior, a, unifies) && holdsEqual(prior, b, unifies)
 		}) || c.aCycleHolds(t, func(m Type) bool { return holds(m, a) }, func(m Type) bool { return holds(m, b) })
 	}
-	return firstNewPair(defs, apart, above)
+	// One supertype judged every pair it holds, so each side of a new pair is a definition the other lacks.
+	for i, left := range held {
+		for _, right := range held[i+1:] {
+			fresh := slices.DeleteFunc(slices.Clone(right), func(b Invariant) bool { return holdsEqual(left, b, unifies) })
+			for _, a := range left {
+				if len(fresh) == 0 || holdsEqual(right, a, unifies) {
+					continue
+				}
+				for _, b := range fresh {
+					if !above(a, b) {
+						return a, b, true
+					}
+				}
+			}
+		}
+	}
+	return Invariant{}, Invariant{}, false
 }
 
 // sameExpression reports whether two expressions have one encoding under the structural hash.

@@ -47,8 +47,8 @@ func NormalizeSyntheticKey(key string) (string, error) {
 // ErrDirectoryKey is what [DirectoryKeyError] wraps.
 var ErrDirectoryKey = errors.New("names a directory, not a file")
 
-// DirectoryKeyError refuses a source key that ends in a separator or a "." or ".." element, which a Unix
-// kernel reads as a directory.
+// DirectoryKeyError refuses a source key that is a root or a bare volume, or that ends in a
+// separator or a "." or ".." element.
 func DirectoryKeyError(key string) error {
-	return fmt.Errorf("source key %q ends in a separator or a \".\" or \"..\" element, so it %w", key, ErrDirectoryKey)
+	return fmt.Errorf("source key %q is a root or a bare volume, or ends in a separator or a \".\" or \"..\" element, so it %w", key, ErrDirectoryKey)
 }
