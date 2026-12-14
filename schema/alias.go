@@ -5,10 +5,9 @@ import (
 )
 
 func deriveAliasFromPath(path string) string {
-	lastSlash := strings.LastIndex(path, "/")
 	segment := path
-	if lastSlash >= 0 {
-		segment = path[lastSlash+1:]
+	if _, after, ok := strings.CutLast(path, "/"); ok {
+		segment = after
 	}
 
 	segment = strings.TrimSuffix(segment, ".yammm")

@@ -184,14 +184,12 @@ func (h *Harness) Hover(path string, line, char int) (*protocol.Hover, error) {
 	ctx := h.t.Context()
 	var result *protocol.Hover
 	err := h.client.CallResult(ctx, "textDocument/hover", &protocol.HoverParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{
-				URI: uri,
-			},
-			Position: protocol.Position{
-				Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
-				Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
-			},
+		TextDocument: protocol.TextDocumentIdentifier{
+			URI: uri,
+		},
+		Position: protocol.Position{
+			Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
+			Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
 		},
 	}, &result)
 	if err != nil {
@@ -213,14 +211,12 @@ func (h *Harness) Definition(path string, line, char int) (*protocol.Location, e
 	ctx := h.t.Context()
 	var result *protocol.Location
 	err := h.client.CallResult(ctx, "textDocument/definition", &protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{
-				URI: uri,
-			},
-			Position: protocol.Position{
-				Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
-				Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
-			},
+		TextDocument: protocol.TextDocumentIdentifier{
+			URI: uri,
+		},
+		Position: protocol.Position{
+			Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
+			Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
 		},
 	}, &result)
 	if err != nil {
@@ -242,14 +238,12 @@ func (h *Harness) Completion(path string, line, char int) ([]protocol.Completion
 	ctx := h.t.Context()
 	var result []protocol.CompletionItem
 	err := h.client.CallResult(ctx, "textDocument/completion", &protocol.CompletionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{
-				URI: uri,
-			},
-			Position: protocol.Position{
-				Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
-				Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
-			},
+		TextDocument: protocol.TextDocumentIdentifier{
+			URI: uri,
+		},
+		Position: protocol.Position{
+			Line:      protocol.UInteger(line), //nolint:gosec // test utility, line is always small
+			Character: protocol.UInteger(char), //nolint:gosec // test utility, char is always small
 		},
 	}, &result)
 	if err != nil {
@@ -314,10 +308,8 @@ func (h *Harness) Sync() {
 	// A request is processed after the notifications sent before it.
 	var result *protocol.Hover
 	_ = h.client.CallResult(ctx, "textDocument/hover", &protocol.HoverParams{ //nolint:errcheck // sync barrier; result is intentionally discarded
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///nonexistent"},
-			Position:     protocol.Position{Line: 0, Character: 0},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///nonexistent"},
+		Position:     protocol.Position{Line: 0, Character: 0},
 	}, &result)
 }
 

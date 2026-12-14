@@ -90,12 +90,12 @@ var (
 	numberType  = staticType{kind: kindScalar, scalar: scalarNumber}
 	floatType   = staticType{kind: kindScalar, scalar: scalarFloat}
 	boolType    = staticType{kind: kindScalar, scalar: scalarBoolean}
-	nilType     = staticType{kind: kindNil, staticFacts: staticFacts{empty: true}}
+	nilType     = staticType{kind: kindNil, empty: true}
 	// unsettledKeyType is an association's key the load cannot tell sole from composite: a string or a list
 	// of strings.
 	unsettledKeyType = staticType{kind: kindMemberless, viaAssociation: true, elem: &staticType{kind: kindScalar, scalar: scalarString, viaAssociation: true}}
 	// emptyListType is the empty list literal, which takes the element of any list it is joined with.
-	emptyListType = staticType{kind: kindList, staticFacts: staticFacts{nonNil: true, empty: true}}
+	emptyListType = staticType{kind: kindList, nonNil: true, empty: true}
 )
 
 // constantOf is the type of the constant v, an int64 or a bool.

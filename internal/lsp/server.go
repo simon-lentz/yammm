@@ -245,7 +245,7 @@ func (m everyMethod) Assign(ctx context.Context, method string) jrpc2.Handler {
 }
 
 func noSuchMethod(_ context.Context, req *jrpc2.Request) (any, error) {
-	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method())
+	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method()) //nolint:wrapcheck // jrpc2 sends this error's own code and data
 }
 
 func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams) (any, error) {

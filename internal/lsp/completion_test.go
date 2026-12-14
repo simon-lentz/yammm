@@ -17,10 +17,8 @@ func TestHandleCompletion_NilUnit(t *testing.T) {
 	h := handleCompletion(&fakeResolver{unit: nil}, testutil.DiscardLogger())
 	var result any
 	err := callHandler(t, h, &protocol.CompletionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-			Position:     protocol.Position{Line: 0, Character: 0},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+		Position:     protocol.Position{Line: 0, Character: 0},
 	}, &result)
 	require.NoError(t, err)
 	assert.Nil(t, result)
@@ -43,10 +41,8 @@ func TestHandleCompletion_WithUnit(t *testing.T) {
 
 	var result []protocol.CompletionItem
 	err := callHandler(t, h, &protocol.CompletionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-			Position:     protocol.Position{Line: 3, Character: 0},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+		Position:     protocol.Position{Line: 3, Character: 0},
 	}, &result)
 
 	require.NoError(t, err)
@@ -71,10 +67,8 @@ func TestHandleCompletion_CrossSchemaImports(t *testing.T) {
 
 	var result []protocol.CompletionItem
 	err := callHandler(t, h, &protocol.CompletionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-			Position:     protocol.Position{Line: 4, Character: 21},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+		Position:     protocol.Position{Line: 4, Character: 21},
 	}, &result)
 
 	require.NoError(t, err)

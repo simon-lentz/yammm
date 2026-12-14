@@ -206,10 +206,10 @@ type Person {
 func teamRaws(team, people []map[string]any) map[string]jsondata.Batch {
 	out := map[string][]jsondata.Element{}
 	for _, p := range team {
-		out["Team"] = append(out["Team"], jsondata.Element{RawInstance: instance.RawInstance{Properties: p}})
+		out["Team"] = append(out["Team"], jsondata.Element{Properties: p})
 	}
 	for _, p := range people {
-		out["Person"] = append(out["Person"], jsondata.Element{RawInstance: instance.RawInstance{Properties: p}})
+		out["Person"] = append(out["Person"], jsondata.Element{Properties: p})
 	}
 	return batches(out)
 }

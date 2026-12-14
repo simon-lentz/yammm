@@ -81,7 +81,7 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 				t.Errorf("bytes = %d at 1,000 lines and %d at 16,000: more than 17 times as many for 16 times the text", smallBytes, largeBytes)
 			}
 			for _, doc := range []string{small, large} {
-				f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+				f := lineFolder{src: doc}
 				f.fold()
 				if f.read > searchBound*len(doc) {
 					t.Errorf("a cell of %d bytes: its searches read %d bytes, want at most %d times the text", len(doc), f.read, searchBound)
@@ -108,7 +108,7 @@ func TestDescriptionCell_SearchesReadTheTextABoundedNumberOfTimes(t *testing.T) 
 			unit.WriteString(pieces[r.IntN(len(pieces))])
 		}
 		doc := strings.Repeat(unit.String(), 200)
-		f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+		f := lineFolder{src: doc}
 		f.fold()
 		if f.read > searchBound*len(doc) {
 			t.Fatalf("200 of %q: the searches read %d bytes of %d, want at most %d times the text", unit.String(), f.read, len(doc), searchBound)
@@ -129,7 +129,7 @@ func TestDescriptionCell_SearchesReadClusteredOpenersOnce(t *testing.T) {
 	} {
 		for _, n := range []int{30, 16000} {
 			doc := strings.Repeat(tt.opener, n) + tt.closer
-			f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+			f := lineFolder{src: doc}
 			f.fold()
 			if f.read > searchBound*len(doc) {
 				t.Errorf("%d of %q, then %q: the searches read %d bytes of %d, want at most %d times the text", n, tt.opener, tt.closer, f.read, len(doc), searchBound)
@@ -147,7 +147,7 @@ func TestDescriptionCell_SearchesReadEachRunLengthOnce(t *testing.T) {
 		b.WriteString(strings.Repeat("`", n) + " text\n")
 	}
 	doc := b.String()
-	f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+	f := lineFolder{src: doc}
 	f.fold()
 	if f.read > 2*len(doc) {
 		t.Errorf("runs of 1 to %d backticks in %d bytes: the searches read %d bytes, want at most twice the text", maxBackticks, len(doc), f.read)
@@ -158,7 +158,7 @@ func TestInlineScanner_CountsWhatAStartTagReads(t *testing.T) {
 	t.Parallel()
 
 	doc := "<a " + strings.Repeat("b ", 1000)
-	f := lineFolder{inlineScanner: inlineScanner{src: doc}}
+	f := lineFolder{src: doc}
 	f.fold()
 	if want := len(doc) - len("<a"); f.read != want {
 		t.Errorf("a start tag with no end in %d bytes: the searches read %d bytes, want %d", len(doc), f.read, want)

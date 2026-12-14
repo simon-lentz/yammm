@@ -315,14 +315,12 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 		}
 
 		result = append(result, Element{
-			RawInstance: instance.RawInstance{
-				Properties: obj,
-				Provenance: instance.NewProvenance(
-					pc.source.String(),
-					path.Root.Key(typeName).Index(index),
-					elemSpan,
-				),
-			},
+			Properties: obj,
+			Provenance: instance.NewProvenance(
+				pc.source.String(),
+				path.Root.Key(typeName).Index(index),
+				elemSpan,
+			),
 			Refused: refused,
 		})
 	}

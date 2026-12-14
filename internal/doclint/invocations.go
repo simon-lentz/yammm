@@ -151,11 +151,11 @@ func newCommandTree(rules CommandRules) (commandTree, []string) {
 		if p == "" {
 			continue
 		}
-		parent := ""
-		if i := strings.LastIndexByte(p, ' '); i >= 0 {
-			parent = p[:i]
+		parent, _, nested := strings.CutLast(p, " ")
+		if !nested {
+			parent = ""
 		}
-		if _, ok := tree.flags[parent]; !ok && parent != "" {
+		if _, ok := tree.flags[parent]; !ok && nested {
 			problems = append(problems, fmt.Sprintf("command %q has no entry for its parent %q", p, parent))
 		}
 		tree.groups[parent] = true

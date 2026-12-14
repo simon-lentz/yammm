@@ -86,7 +86,7 @@ func foldLines(s string) string {
 	if strings.Contains(s, "|") {
 		grow += 7*strings.Count(s, "`") + codeTagGrowth(s)
 	}
-	f := lineFolder{inlineScanner: inlineScanner{src: s}, out: make([]byte, 0, len(s)+grow)}
+	f := lineFolder{src: s, out: make([]byte, 0, len(s)+grow)}
 	f.fold()
 	// The table trims only ASCII white space from a cell, so a no-break space at either end is the author's
 	// text.

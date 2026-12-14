@@ -37,9 +37,7 @@
 // At a blank position, a "/" that no "/" or "*" follows is refused at the byte after it. Inside a literal or
 // a number, or after the root, it is refused at the "/" itself.
 //
-// The nesting limit is 10,000 levels, counted as the running implementation of encoding/json counts it.
-// Version 1 counts within each value it decodes whole: an element of a type's array, or the value of a
-// refused type name. Version 2, the default from Go 1.27, counts from the root.
+// The nesting limit is 10,000 levels, counted from the root.
 //
 // # Provenance
 //

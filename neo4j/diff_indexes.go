@@ -291,7 +291,7 @@ func firstLabel(labels []string) string {
 	if len(labels) == 0 {
 		return ""
 	}
-	return labels[0]
+	return labels[0] //nolint:gosec // the length is checked above
 }
 
 // describeLabels renders every label or relationship type of a remote object, joined as Neo4j's own syntax

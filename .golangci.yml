@@ -66,9 +66,6 @@ linters:
         linters:
           - depguard
         text: "library-imports-no-neo4j"
-      # npm packages may hold Go files.
-      - path: "node_modules/"
-        text: ".*"
       - path: "yammm/.*"
         linters:
           - wrapcheck
@@ -121,9 +118,10 @@ linters:
         text: "G115"
         linters:
           - gosec
-      # G101 matches names such as "token", which test fixtures use.
+      # G101 matches names such as "token", which test fixtures use. G115 and G122 judge numbers and paths that a test
+      # itself chose.
       - path: '(.+)_test\.go'
-        text: "G101"
+        text: "G101|G115|G122"
         linters:
           - gosec
   settings:
@@ -143,7 +141,7 @@ linters:
         - float-compare
     exhaustive:
       # Only a switch marked //exhaustive:enforce is checked, and a default case does not satisfy it.
-      explicit-exhaustive-switch: true
+      explicit-exhaustive: true
     gosec:
       # Taint rules for web applications: here every path is the invoking user's own argument.
       excludes:

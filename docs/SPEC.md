@@ -1947,7 +1947,7 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 - `E_DUPLICATE_EDGE` — a `(many)` association names one target twice for one source. The validator draws it at each listing of a target that an earlier listing names, where no other check refused either listing. `snapshot.Unmarshal` and `snapshot.Verify` draw `E_SNAPSHOT_MALFORMED` for it, unless the listing, its source or its target already drew an issue. `snapshot.Stat` does not judge it. A `(one)` association draws `E_GRAPH_CARDINALITY` instead
 - `E_INVALID_TYPE_TAG` — a type tag that is not a type name by the grammar: a JSON document's top-level key
 - `E_DATA_PARSE` — `yammm check` or `yammm snapshot save` cannot read an instance document, for one of these reasons:
-  - It is not well formed, is not one object, or holds an instance that nests deeper than 10,000 levels.
+  - It is not well formed, is not one object, or nests deeper than 10,000 levels.
   - A type name's value is not an array of objects.
   - One object states a member name twice.
   - A string is not valid UTF-8, or holds a `\u` escape that is half of no surrogate pair.

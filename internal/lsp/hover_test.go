@@ -17,10 +17,8 @@ func TestHandleHover_NilUnit(t *testing.T) {
 	h := handleHover(&fakeResolver{unit: nil}, testutil.DiscardLogger())
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-			Position:     protocol.Position{Line: 0, Character: 0},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+		Position:     protocol.Position{Line: 0, Character: 0},
 	}, &result)
 	require.NoError(t, err)
 	assert.Nil(t, result)
@@ -42,10 +40,8 @@ func TestHandleHover_WithUnit(t *testing.T) {
 
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-			Position:     protocol.Position{Line: 2, Character: 7},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+		Position:     protocol.Position{Line: 2, Character: 7},
 	}, &result)
 
 	require.NoError(t, err)
@@ -71,10 +67,8 @@ func TestHandleHover_CrossSchemaQualifiedRef(t *testing.T) {
 
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-			Position:     protocol.Position{Line: 4, Character: 28},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+		Position:     protocol.Position{Line: 4, Character: 28},
 	}, &result)
 
 	require.NoError(t, err)
@@ -101,10 +95,8 @@ func TestHandleHover_SecondSpellingOfARepeatedSupertype(t *testing.T) {
 
 		var result *protocol.Hover
 		err := callHandler(t, h, &protocol.HoverParams{
-			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-				Position:     protocol.Position{Line: 4, Character: uint32(char)},
-			},
+			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+			Position:     protocol.Position{Line: 4, Character: uint32(char)},
 		}, &result)
 		if err != nil {
 			t.Fatal(err)

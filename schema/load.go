@@ -1224,14 +1224,14 @@ func (l *loader) reportFindFailure(imp *importDecl, err error) {
 		l.collector.Collect(sourceTooLargeIssue(tooLarge, imp))
 		return
 	}
-	if _, ok := errors.AsType[*rootOpenError](err); ok { //nolint:errcheck // type check only, value unused
+	if _, ok := errors.AsType[*rootOpenError](err); ok {
 		if !l.rootReported {
 			l.rootReported = true
 			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.rootName, imp.Path, rootCause(err)), imp))
 		}
 		return
 	}
-	if _, ok := errors.AsType[*importReadError](err); ok { //nolint:errcheck // type check only, value unused
+	if _, ok := errors.AsType[*importReadError](err); ok {
 		l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot read import %q: %v", imp.Path, err), imp))
 		return
 	}

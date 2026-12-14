@@ -17,10 +17,4 @@ export LC_ALL=C
 YAMMM_TRACKED_FILES=$(git ls-files -z | git hash-object --stdin)
 export YAMMM_TRACKED_FILES
 
-list=$(scripts/packages.sh)
-pkgs=()
-while IFS= read -r pkg; do
-	pkgs+=("${pkg}")
-done <<<"${list}"
-
-go test "${pkgs[@]}"
+go test ./...

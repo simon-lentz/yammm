@@ -17,8 +17,8 @@ type Key struct {
 }
 
 // WrapKey returns components held immutably as a key, each wrapped as [Wrap] does. It panics if encoding/json
-// refuses what [Key.Clone] returns for a component: a channel, a function, a complex number, a cyclic value,
-// a NaN or infinite float, or a time.Time outside years 0 to 9999. A nil slice gives the zero Key.
+// refuses what [Key.Clone] returns for a component, such as a channel, a cyclic value or a NaN. A nil slice
+// gives the zero Key.
 func WrapKey(components []any) Key {
 	if components == nil {
 		return Key{}

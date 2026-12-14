@@ -4,8 +4,7 @@ import (
 	"bytes"
 )
 
-// nestingLimit is the depth both implementations of encoding/json refuse to nest past. [nestingFromRoot] says
-// where the running one counts it from.
+// nestingLimit is the depth encoding/json refuses to nest past, counted from the root.
 const nestingLimit = 10000
 
 // A faultState is what a container of the document accepts next.
@@ -19,13 +18,10 @@ const (
 	wantComma                   // after a value
 )
 
-// faultContainer is one open object or array, with its nesting level as the running implementation counts it.
+// faultContainer is one open object or array.
 type faultContainer struct {
-	object    bool
-	state     faultState
-	level     int
-	instances bool // an array of instances, whose elements are decoded one by one
-	refused   bool // the root object's member being read has a refused name
+	object bool
+	state  faultState
 }
 
 type faultOutcome uint8
@@ -50,7 +46,7 @@ func faultOffset(src []byte) (int, bool) {
 		if len(stack) == 0 {
 			switch src[i] {
 			case '{':
-				stack = append(stack, faultContainer{object: true, level: nestingLevel(nil)})
+				stack = append(stack, faultContainer{object: true})
 				i++
 				continue
 			case '[':
@@ -83,9 +79,6 @@ func faultOffset(src []byte) (int, bool) {
 			end, out := scanString(src, i)
 			if out != readOn {
 				return end, out == faulted
-			}
-			if len(stack) == 1 {
-				top.refused = typeTagFault(string(decodeName(src[i:end]))) != ""
 			}
 			top.state = wantColon
 			i = end
@@ -155,15 +148,10 @@ func comma(src []byte, i int, stack *[]faultContainer) (int, faultOutcome) {
 func openOrScalar(src []byte, i int, stack *[]faultContainer) (int, faultOutcome) {
 	c := src[i]
 	if c == '{' || c == '[' {
-		child := faultContainer{object: c == '{'}
-		child.level = nestingLevel(*stack)
-		if child.level > nestingLimit {
+		if len(*stack) >= nestingLimit {
 			return i, faulted
 		}
-		if n := len(*stack); n == 1 && !child.object && !(*stack)[0].refused {
-			child.instances = true
-		}
-		*stack = append(*stack, child)
+		*stack = append(*stack, faultContainer{object: c == '{'})
 		return i + 1, readOn
 	}
 	var end int
@@ -186,25 +174,6 @@ func openOrScalar(src []byte, i int, stack *[]faultContainer) (int, faultOutcome
 		(*stack)[len(*stack)-1].state = wantComma
 	}
 	return end, out
-}
-
-// nestingLevel returns the level a container opened inside stack takes. Version 1 of encoding/json counts
-// only within a value Decode reads whole, and version 2 from the root.
-func nestingLevel(stack []faultContainer) int {
-	if nestingFromRoot {
-		return len(stack) + 1
-	}
-	if len(stack) == 0 {
-		return 0
-	}
-	parent := stack[len(stack)-1]
-	switch {
-	case parent.level > 0:
-		return parent.level + 1
-	case parent.instances, len(stack) == 1 && parent.refused:
-		return 1
-	}
-	return 0
 }
 
 // skipBlank returns the offset of the next byte past white space and jsonc's comments. A "/" at the end of

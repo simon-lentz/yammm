@@ -22,24 +22,11 @@ fi
 
 . scripts/linter.sh
 
-module=$(go list -m | tr -d '\r')
 failed=()
 for target in "${targets[@]}"; do
-	cgo=0
-	[ "${target}" != "${host}" ] || cgo=${CGO_ENABLED:-}
-	list=$(GOOS="${target%%/*}" GOARCH="${target##*/}" CGO_ENABLED=${cgo} scripts/packages.sh)
-	# golangci-lint reads a bare argument as a directory under ./.
-	dirs=()
-	while IFS= read -r pkg; do
-		if [ "${pkg}" = "${module}" ]; then
-			dirs+=(.)
-		else
-			dirs+=("./${pkg#"${module}"/}")
-		fi
-	done <<<"${list}"
 	if [ "${target}" = "${host}" ]; then
-		GOOS="${target%%/*}" GOARCH="${target##*/}" "${linter}" run "$@" "${dirs[@]}" || failed+=("${target}")
-	elif ! GOOS="${target%%/*}" GOARCH="${target##*/}" CGO_ENABLED=0 "${linter}" run "$@" "${dirs[@]}"; then
+		GOOS="${target%%/*}" GOARCH="${target##*/}" "${linter}" run "$@" ./... || failed+=("${target}")
+	elif ! GOOS="${target%%/*}" GOARCH="${target##*/}" CGO_ENABLED=0 "${linter}" run "$@" ./...; then
 		failed+=("${target}")
 	fi
 done

@@ -35,8 +35,8 @@ func readPrefix(b []byte) prefixVerdict {
 		}
 		return prefixFailed
 	}
-	// more stands in for Decoder.More: on encoding/json's version 2, a read after More at the end of the
-	// input fails as a syntax error and not as running out of input.
+	// more stands in for Decoder.More, since a read after More at the end of the input fails as a syntax error
+	// and not as running out of input.
 	more := func() (bool, bool) {
 		rest := bytes.TrimLeft(b[dec.InputOffset():], " \t\r\n")
 		if len(rest) == 0 {
@@ -250,8 +250,7 @@ func TestParse_FaultPlacementAgreesWithAPrefixScan(t *testing.T) {
 	}
 }
 
-// The limit counts from a different point in each implementation of encoding/json, so the scan judges each
-// prefix by Parse's own sequence of reads. A document the decoder does not refuse ends too soon.
+// A document the decoder does not refuse ends too soon.
 func TestParse_FaultPlacementAgreesAtTheDepthLimit(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{9997, 9998, 9999, 10000, 10001, 10002} {

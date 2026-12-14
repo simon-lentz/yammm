@@ -123,7 +123,7 @@ func checkMarker(path string) (bool, error) {
 
 	content, err := readBounded(path, maxMarkerSize)
 	if err != nil {
-		if _, ok := errors.AsType[*MalformedError](err); ok { //nolint:errcheck // type check only, value unused
+		if _, ok := errors.AsType[*MalformedError](err); ok {
 			return false, err
 		}
 		return false, fmt.Errorf("read module root marker %q: %w", path, err)

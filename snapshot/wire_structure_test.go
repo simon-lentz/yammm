@@ -444,10 +444,8 @@ func TestWireProbe_DuplicateInstanceProvenancePathAsWritten(t *testing.T) {
 	if n := bytes.Count(data, []byte(`"provenance":null`)); n != 2 {
 		t.Fatalf("fixture shape changed; %d null provenances, want 2:\n%s", n, data)
 	}
-	at := bytes.LastIndex(data, []byte(`"provenance":null`))
-	edited := append([]byte{}, data[:at]...)
-	edited = append(edited, []byte(`"provenance":{"source_name":"probe","path":"not a path ["}`)...)
-	edited = append(edited, data[at+len(`"provenance":null`):]...)
+	before, after, _ := bytes.CutLast(data, []byte(`"provenance":null`))
+	edited := slices.Concat(before, []byte(`"provenance":{"source_name":"probe","path":"not a path ["}`), after)
 
 	loadSig, verifySig, _ := loadAndVerify(ctx, t, edited, s)
 	expectOutcome(t, "load[ok] verify[ok]", "load["+loadSig+"] verify["+verifySig+"]")

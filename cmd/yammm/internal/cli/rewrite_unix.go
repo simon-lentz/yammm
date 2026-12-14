@@ -16,7 +16,7 @@ func descriptorInfo(n int) (fs.FileInfo, bool) {
 	if err != nil {
 		return nil, false
 	}
-	f := os.NewFile(uintptr(d), "") //nolint:gosec // Dup returns a non-negative descriptor or an error
+	f := os.NewFile(uintptr(d), "")
 	defer f.Close()
 	info, err := f.Stat()
 	return info, err == nil
@@ -28,5 +28,5 @@ func dupDescriptor(n int) (*os.File, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "dup", Path: "/dev/fd/" + strconv.Itoa(n), Err: err}
 	}
-	return os.NewFile(uintptr(d), "/dev/fd/"+strconv.Itoa(n)), nil //nolint:gosec // Dup returns a non-negative descriptor or an error
+	return os.NewFile(uintptr(d), "/dev/fd/"+strconv.Itoa(n)), nil
 }

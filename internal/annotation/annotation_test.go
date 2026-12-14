@@ -83,12 +83,12 @@ func TestAll_HoldsEachAnnotationInFull(t *testing.T) {
 	t.Parallel()
 
 	want := []annotation.Spec{
-		{Key: annotation.Key{Placement: annotation.Property, Name: "fulltext"}, Doc: "Single-property fulltext index on a text property (String, Pattern, or Enum).", ArgHint: ""},
-		{Key: annotation.Key{Placement: annotation.Property, Name: "index"}, Doc: "Single-property range index on a scalar property.", ArgHint: ""},
-		{Key: annotation.Key{Placement: annotation.Property, Name: "vector"}, Doc: "Approximate-nearest-neighbour vector index on a Vector property.", ArgHint: "cosine | euclidean"},
-		{Key: annotation.Key{Placement: annotation.Property, Name: "writeOnce"}, Doc: "Marks a property immutable after node creation (set on create only).", ArgHint: ""},
-		{Key: annotation.Key{Placement: annotation.Type, Name: "fulltext"}, Doc: "Fulltext index over one or more text properties, scored across fields.", ArgHint: "property, …"},
-		{Key: annotation.Key{Placement: annotation.Type, Name: "index"}, Doc: "Composite range index over ordered scalar properties.", ArgHint: "property, …"},
+		{Placement: annotation.Property, Name: "fulltext", Doc: "Single-property fulltext index on a text property (String, Pattern, or Enum).", ArgHint: ""},
+		{Placement: annotation.Property, Name: "index", Doc: "Single-property range index on a scalar property.", ArgHint: ""},
+		{Placement: annotation.Property, Name: "vector", Doc: "Approximate-nearest-neighbour vector index on a Vector property.", ArgHint: "cosine | euclidean"},
+		{Placement: annotation.Property, Name: "writeOnce", Doc: "Marks a property immutable after node creation (set on create only).", ArgHint: ""},
+		{Placement: annotation.Type, Name: "fulltext", Doc: "Fulltext index over one or more text properties, scored across fields.", ArgHint: "property, …"},
+		{Placement: annotation.Type, Name: "index", Doc: "Composite range index over ordered scalar properties.", ArgHint: "property, …"},
 	}
 	if got := slices.Collect(annotation.All()); !slices.Equal(got, want) {
 		t.Errorf("All() = %+v\nwant %+v", got, want)

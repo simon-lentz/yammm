@@ -34,7 +34,7 @@ func (d stageDir) create(name string, perm fs.FileMode) (*os.File, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: d.path(name), Err: err}
 	}
-	return os.NewFile(uintptr(fd), d.path(name)), nil //nolint:gosec // a descriptor openat returned is not negative
+	return os.NewFile(uintptr(fd), d.path(name)), nil
 }
 
 func (d stageDir) rename(from, to string) error {
@@ -90,7 +90,7 @@ func (d stageDir) open(name string, flag int, path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.NewFile(uintptr(fd), path), nil //nolint:gosec // a descriptor openat returned is not negative
+	return os.NewFile(uintptr(fd), path), nil
 }
 
 // openDir opens the directory rel, relative to d; name names it.

@@ -146,7 +146,7 @@ func dropExtendedPrefix(p string) string {
 }
 
 // lookupName returns the extended form of an absolute path, so no lookup trims an element's trailing dots or
-// spaces. go1.26's os adds the prefix only past 248 bytes, and not at all where the process may use long
+// spaces. os adds the prefix only past 248 bytes, and not at all where the process may use long
 // paths.
 func lookupName(p string) string {
 	if !filepath.IsAbs(p) || prefixed(p) {
