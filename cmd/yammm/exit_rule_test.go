@@ -15,16 +15,27 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// commandFuncs calls visit with each function of the package's production files. It refuses a file that
-// imports the cli package under another name, so a check that reads a cli selector sees every one.
-func commandFuncs(t *testing.T, visit func(fset *token.FileSet, fn *ast.FuncDecl)) {
+// commandFuncs calls visit with each function of the commands' production files and its package's name. It
+// refuses a file that imports the cli package under another name.
+func commandFuncs(t *testing.T, visit func(fset *token.FileSet, pkg string, fn *ast.FuncDecl)) {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
+	var files []string
+	for _, pattern := range []string{
+		"*.go", "../../internal/cli/*/*.go",
+		// The steps the commands share. The rest of the package is what those steps are built from.
+		"../../internal/cli/command.go", "../../internal/cli/cypher.go", "../../internal/cli/pipeline.go", "../../internal/cli/schema_source.go",
+	} {
+		matched, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matched) == 0 {
+			t.Fatalf("no file matches %s", pattern)
+		}
+		files = append(files, matched...)
 	}
 	fset := token.NewFileSet()
 	for _, name := range files {
@@ -40,13 +51,13 @@ func commandFuncs(t *testing.T, visit func(fset *token.FileSet, fn *ast.FuncDecl
 			t.Fatal(err)
 		}
 		for _, imp := range f.Imports {
-			if imp.Path.Value == `"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"` && imp.Name != nil {
+			if imp.Path.Value == `"github.com/simon-lentz/yammm/internal/cli"` && imp.Name != nil {
 				t.Errorf("%s imports the cli package as %s; import it as cli", fset.Position(imp.Pos()), imp.Name.Name)
 			}
 		}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				visit(fset, fn)
+				visit(fset, f.Name.Name, fn)
 			}
 		}
 	}
@@ -66,14 +77,18 @@ func isSelector(n ast.Node, pkg, name string) bool {
 // refusal with 1. The sites below answer an outcome that is not a result.
 func TestExitCodes_NamedOnlyWhereNoResultDecides(t *testing.T) {
 	allowed := map[string]map[string]int{
-		"ExitValidation": {"neo4jDiffExit": 1},
-		"ExitRuntime":    {"neo4jDiffExit": 1},
+		"ExitValidation": {"diffExit": 1},
+		"ExitRuntime":    {"diffExit": 1},
 	}
 	got := map[string]map[string]int{"ExitValidation": {}, "ExitRuntime": {}}
-	commandFuncs(t, func(fset *token.FileSet, fn *ast.FuncDecl) {
+	commandFuncs(t, func(fset *token.FileSet, pkg string, fn *ast.FuncDecl) {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			// Inside cli the names carry no qualifier, and none of these sites is there.
+			if id, ok := n.(*ast.Ident); ok && pkg == "cli" && (id.Name == "Exit" || allowed[id.Name] != nil) {
+				t.Errorf("%s: %s names %s; a shared step returns its failure and the command picks the exit", fset.Position(n.Pos()), fn.Name.Name, id.Name)
+			}
 			if call, ok := n.(*ast.CallExpr); ok && isSelector(call.Fun, "cli", "Exit") && !namedExitCode(call.Args) {
-				t.Errorf("%s: %s passes cli.Exit a code that is not cli.ExitForResult's, neo4jDiffExit's or a named one",
+				t.Errorf("%s: %s passes cli.Exit a code that is not cli.ExitForResult's, diffExit's or a named one",
 					fset.Position(call.Pos()), fn.Name.Name)
 			}
 			for code := range allowed {
@@ -106,7 +121,7 @@ func namedExitCode(args []ast.Expr) bool {
 	switch arg := args[0].(type) {
 	case *ast.CallExpr:
 		id, ok := arg.Fun.(*ast.Ident)
-		return isSelector(arg.Fun, "cli", "ExitForResult") || ok && id.Name == "neo4jDiffExit"
+		return isSelector(arg.Fun, "cli", "ExitForResult") || ok && id.Name == "diffExit"
 	case *ast.SelectorExpr:
 		return isSelector(arg, "cli", "ExitValidation") || isSelector(arg, "cli", "ExitRuntime")
 	}
@@ -115,7 +130,7 @@ func namedExitCode(args []ast.Expr) bool {
 
 // An error that carries no exit code exits 3, so a usage refusal returned bare would miss exit 2.
 func TestExitCodes_EveryReturnedErrorIsClassified(t *testing.T) {
-	commandFuncs(t, func(fset *token.FileSet, fn *ast.FuncDecl) {
+	commandFuncs(t, func(fset *token.FileSet, _ string, fn *ast.FuncDecl) {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			ret, ok := n.(*ast.ReturnStmt)
 			if !ok {
@@ -168,14 +183,14 @@ func TestExitCodes_CobraRefusalsAreUsage(t *testing.T) {
 	}
 }
 
-// withDiagnostics must classify the failure before executeC reads it as cobra's own refusal.
+// cli.WithDiagnostics must classify the failure before executeC reads it as cobra's own refusal.
 func TestExitCodes_AnUnclassifiedCommandFailureIsRuntime(t *testing.T) {
 	t.Parallel()
 	for _, flags := range [][]string{nil, {"--json"}} {
 		root := newRootCmd("test")
 		root.AddCommand(&cobra.Command{
 			Use: "fail",
-			RunE: withDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+			RunE: cli.WithDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
 				return errors.New("disk full")
 			}),
 		})

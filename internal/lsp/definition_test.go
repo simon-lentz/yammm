@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

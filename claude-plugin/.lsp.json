@@ -1,7 +1,7 @@
 {
-  "yammm-lsp": {
-    "command": "yammm-lsp",
-    "args": ["--stdio"],
+  "yammm": {
+    "command": "yammm",
+    "args": ["lsp", "--stdio"],
     "extensionToLanguage": {
       ".yammm": "yammm"
     }

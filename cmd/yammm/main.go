@@ -8,11 +8,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/buildversion"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// version is set by ldflags. [buildversion.Resolve] falls back to the build-info version for `go install
+// version is set by ldflags. [resolveVersion] falls back to the build-info version for `go install
 // pkg@tag` builds, which receive none.
 var version = "dev"
 
@@ -23,7 +22,7 @@ func main() {
 // run executes the CLI and writes a failure no command's sink wrote. Under --json that is cobra's or help's,
 // and it becomes a document.
 func run() int {
-	rootCmd := newRootCmd(buildversion.Resolve(version))
+	rootCmd := newRootCmd(resolveVersion(version))
 	found, err := executeC(rootCmd)
 	stderr := rootCmd.ErrOrStderr()
 	if failure, ok := cli.FailureResult(err); ok && jsonRequested(found, os.Args[1:]) {

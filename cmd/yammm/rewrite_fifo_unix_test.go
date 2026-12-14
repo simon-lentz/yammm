@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // The bytes a writer waits to send stay for the next reader.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // The time keeps its own offset, with no trailing zero in its fraction and a zero offset as Z. A header that

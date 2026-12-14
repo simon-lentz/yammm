@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // W_ANNOTATION_SHADOWED is the only guard against a subtype that drops an inherited @writeOnce. These are the

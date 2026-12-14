@@ -60,9 +60,9 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
-      # depguard's own `files` globs match the absolute path, so a checkout under a directory named neo4j or cmd would
+      # depguard's own `files` globs match the absolute path, so a checkout under a directory named neo4j or cli would
       # turn the rule off. An exclusion path is relative to this file.
-      - path: "^(neo4j|cmd)/"
+      - path: "^(neo4j|internal/cli)/"
         linters:
           - depguard
         text: "library-imports-no-neo4j"
@@ -72,7 +72,7 @@ linters:
       - path: "expr/.*"
         linters:
           - wrapcheck
-      - path: "cmd/yammm/.*"
+      - path: "^(cmd/yammm|internal/cli|internal/jsondata)/.*"
         linters:
           - errcheck
           - wrapcheck
@@ -85,7 +85,7 @@ linters:
           - gochecknoinits
           - gochecknoglobals
       # The workspace scheduler stores its lifecycle context.
-      - path: "^internal/lsp/internal/workspace/.*"
+      - path: "^internal/lsp/workspace/.*"
         linters:
           - revive
       - path: "diag/code\\.go"
@@ -114,7 +114,7 @@ linters:
         linters:
           - revive
       # x/term.IsTerminal takes the uintptr file descriptor as an int, and a descriptor here is 0, 1 or 2.
-      - path: "cmd/yammm/internal/cli/output\\.go"
+      - path: "^internal/cli/output\\.go"
         text: "G115"
         linters:
           - gosec

@@ -63,7 +63,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Path to the yammm-lsp binary. If empty, uses the bundled binary, falling back to a PATH lookup."
+          "description": "Path to the yammm binary. If empty, uses the bundled binary, falling back to a PATH lookup."
         },
         "yammm.lsp.logFile": {
           "type": "string",

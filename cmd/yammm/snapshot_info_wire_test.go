@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // snakeCase matches a wire key this CLI is willing to emit.
@@ -149,24 +149,6 @@ func TestSnapshotInfo_FullModeReportsFileSize(t *testing.T) {
 	}
 	if want := fmt.Sprintf("File size:       %d bytes", stat.Size()); !strings.Contains(out, want) {
 		t.Errorf("text output lacks %q:\n%s", want, out)
-	}
-}
-
-// A pipe's Size counts its unread bytes.
-func TestStatSize_ReportsNoSizeForAPipe(t *testing.T) {
-	t.Parallel()
-
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	defer r.Close()
-	defer w.Close()
-	if _, err := w.Write([]byte("unread bytes")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if got := statSize(r); got != 0 {
-		t.Errorf("statSize(pipe) = %d, want 0", got)
 	}
 }
 

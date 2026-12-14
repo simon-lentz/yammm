@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // No flag gives Neo4j a nested collection type. `neo4j diff` must refuse the schema before it dials: the

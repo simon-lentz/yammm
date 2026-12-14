@@ -370,7 +370,7 @@ func (c *stoppableChannel) writeReplies() {
 		c.mu.Lock()
 		delete(c.open, next.hold)
 		c.mu.Unlock()
-		err := c.ch.Send(next.bits)
+		err := c.write(next.bits)
 		<-c.writer
 
 		c.mu.Lock()
@@ -381,11 +381,21 @@ func (c *stoppableChannel) writeReplies() {
 		c.mu.Unlock()
 		c.checkDrained()
 		if err != nil {
-			c.logger.Debug("a refusal could not be written", slog.Any("error", err))
 			<-c.done
 			return
 		}
 	}
+}
+
+// write sends bits to the client. A failure is the client's disconnect and ends the input, which the client can
+// hold open after it stopped taking output.
+func (c *stoppableChannel) write(bits []byte) error {
+	err := c.ch.Send(bits)
+	if err != nil {
+		c.logger.Debug("the client takes no more output", slog.Any("error", err))
+		c.endInput(io.EOF, false, true)
+	}
+	return err //nolint:wrapcheck // the framing's own write error
 }
 
 // endInput records the input's end: err is what Recv returns once the session drained, noShut reports an exit
@@ -491,11 +501,11 @@ func (c *stoppableChannel) Send(msg []byte) error {
 		delete(c.open, r.id)
 	}
 	c.mu.Unlock()
-	err := c.ch.Send(msg)
+	err := c.write(msg)
 	<-c.writer
 	c.endInitializing(resps)
 	c.settle(ids)
-	return err //nolint:wrapcheck // the framing's own write error
+	return err
 }
 
 // endInitializing ends initializing once initialize's answer is written, and an error returns the session to

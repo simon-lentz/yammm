@@ -2,7 +2,7 @@ package lsp
 
 import (
 	"github.com/creachadair/jrpc2/handler"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
 // Mux returns the handler map.

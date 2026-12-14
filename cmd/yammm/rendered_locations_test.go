@@ -1,16 +1,14 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
@@ -145,69 +143,5 @@ func TestRenderedLocations_FmtUnderASymlinkedDirectory(t *testing.T) {
 	}
 	if want := hostRelative(t, real, filepath.Join(real, "fmtbad.yammm")) + ":"; !strings.HasPrefix(stderr, want) {
 		t.Errorf("stderr:\n%s\nwant the prefix %s", stderr, want)
-	}
-}
-
-// runWithTerminalSink runs one command's body with a sink that renders as on a terminal, without colour, and
-// returns its output. The shipped wrapper reads the process's stderr, which a test cannot make a terminal.
-func runWithTerminalSink(t *testing.T, argv []string, run func(*cobra.Command, []string, *cli.DiagnosticSink) error) string {
-	t.Helper()
-	cmd, rest, err := newRootCmd("test").Find(argv)
-	if err != nil {
-		t.Fatalf("find %v: %v", argv, err)
-	}
-	if err := cmd.ParseFlags(rest); err != nil {
-		t.Fatalf("parse flags %v: %v", rest, err)
-	}
-	cmd.SetContext(t.Context())
-	cmd.SetOut(&bytes.Buffer{})
-	var out bytes.Buffer
-	sink := cli.NewDiagnosticSink(&out, cli.FormatText, true, true)
-	_ = sink.Close(run(cmd, cmd.Flags().Args(), sink))
-	return out.String()
-}
-
-func TestRenderedLocations_FailedLoadShowsItsExcerpt(t *testing.T) {
-	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	rows := []struct {
-		name string
-		args func(schemaPath, dataPath, snapshotPath string) []string
-		run  func(*cobra.Command, []string, *cli.DiagnosticSink) error
-	}{
-		{"check", func(s, d, _ string) []string { return []string{"check", s, d} }, runCheck},
-		{"gen", func(s, _, _ string) []string { return []string{"gen", "--to", "go", s} }, runGen},
-		{"gen --to cypher", func(s, _, _ string) []string { return []string{"gen", "--to", "cypher", s} }, runGen},
-		{"neo4j diff", func(s, _, _ string) []string { return []string{"neo4j", "diff", "--uri", "bolt://localhost:7687", s} }, runNeo4jDiff},
-		{"snapshot save", func(s, d, o string) []string { return []string{"snapshot", "save", "--output", o, s, d} }, runSnapshotSave},
-		{"snapshot verify", func(s, _, o string) []string { return []string{"snapshot", "verify", s, o} }, runSnapshotVerify},
-		{"validate", func(s, _, _ string) []string { return []string{"validate", s} }, runValidate},
-	}
-
-	for _, row := range rows {
-		for _, withRoot := range []bool{false, true} {
-			name := row.name
-			if withRoot {
-				name += ", with --module-root"
-			}
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				dir := t.TempDir()
-				schemaPath := writeRenderedFile(t, filepath.Join(dir, "bad.yammm"), renderedBadSchema)
-				dataPath := writeRenderedFile(t, filepath.Join(dir, "data.json"), "{}")
-				args := row.args(schemaPath, dataPath, filepath.Join(dir, "out.ys"))
-				if withRoot {
-					args = append(args, "--module-root", dir)
-				}
-				out := runWithTerminalSink(t, args, row.run)
-				if !strings.Contains(out, "E_UNKNOWN_TYPE") {
-					t.Fatalf("the command did not report the failed load:\n%s", out)
-				}
-				if !strings.Contains(out, "\n5 | \tname Strin\n") {
-					t.Errorf("the failed load's excerpt did not render:\n%s", out)
-				}
-			})
-		}
 	}
 }

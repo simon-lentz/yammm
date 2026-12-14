@@ -28,7 +28,7 @@ export function activate(context: ExtensionContext) {
     const serverPath = getServerPath(context);
     if (!serverPath) {
         window.showErrorMessage(
-            'YAMMM: Could not find yammm-lsp binary. Please configure yammm.lsp.serverPath or install the binary.'
+            'YAMMM: Could not find the yammm binary. Please configure yammm.lsp.serverPath or install the binary.'
         );
         return;
     }
@@ -172,9 +172,9 @@ function getServerPath(context: ExtensionContext): string | undefined {
     const platform = os.platform();
     const arch = os.arch();
 
-    let binaryName = 'yammm-lsp';
+    let binaryName = 'yammm';
     if (platform === 'win32') {
-        binaryName = 'yammm-lsp.exe';
+        binaryName = 'yammm.exe';
     }
 
     // Map platform/arch to binary directory name
@@ -362,7 +362,7 @@ function startLanguageServer(context: ExtensionContext, serverPath: string) {
     }
 
     // Build server arguments (base args without --log-level to avoid duplication in debug mode)
-    const baseArgs: string[] = [];
+    const baseArgs: string[] = ['lsp'];
     if (moduleRoot) {
         baseArgs.push('--module-root', moduleRoot);
     }

@@ -7,8 +7,8 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/definition"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/definition"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
 func handleDefinition(ws Resolver, logger *slog.Logger) jrpc2.Handler {

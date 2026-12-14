@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // The fixtures are edited saved snapshots with a recomputed integrity_hash, so each draws only the diagnostic

@@ -13,12 +13,13 @@
 | `yammm snapshot verify <schema> <snapshot>` | Checks a snapshot against a schema |
 | `yammm snapshot info <snapshot>` | Prints a snapshot's metadata and counts |
 | `yammm snapshot update-metadata <snapshot>` | Rewrites a snapshot's metadata |
+| `yammm lsp` | Serves an editor over stdin and stdout, with its log on stderr |
 
 Flags that several commands share:
 
 | Flag | Commands | Meaning |
 | ---- | -------- | ------- |
-| `--json` | All | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout |
+| `--json` | All but `lsp` | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout |
 | `--no-color` | All | No ANSI color |
 | `--module-root <dir>` | All that load a schema | The root of module-style imports. Default: the nearest ancestor with `yammm.mod`, else the schema's directory |
 
@@ -31,7 +32,7 @@ A write replaces the named file whole, so a command that fails leaves the old fi
 | Exit | Meaning |
 | ---- | ------- |
 | 0 | No errors. **Warnings may be on stderr**, so read it |
-| 1 | An error in the schema or data, or drift that `neo4j diff` found |
+| 1 | An error in the schema or data, or drift that `neo4j diff` found. For `lsp`, an `exit` before `shutdown` |
 | 2 | Wrong flags or arguments |
 | 3 | A file, database or internal failure, or an index `neo4j diff` could not verify |
 

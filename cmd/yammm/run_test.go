@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // runCLI drives run and captures the process streams, so a test sees the exit code and output of the shipped
@@ -91,7 +91,23 @@ func TestRun_MissingPathExitsRuntimeEverywhere(t *testing.T) {
 	}
 }
 
-// A missing schema reaches these commands through reportSchemaLoad, a path apart from a missing data file's.
+func TestRun_VerifyJudgesItsOperandsInOrder(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"", "", "--module-root", ""}, `resolve schema file ""`},
+		{[]string{"a.yammm", "", "--module-root", ""}, `resolve snapshot file ""`},
+		{[]string{"a.yammm", "a.ys", "--module-root", ""}, `resolve module root ""`},
+	} {
+		code, _, stderr := runCLI(t, append([]string{"snapshot", "verify"}, c.args...)...)
+		if code != cli.ExitUsage || !strings.Contains(stderr, c.want) {
+			t.Errorf("verify %q: exit %d, want %d and %s:\n%s", c.args, code, cli.ExitUsage, c.want, stderr)
+		}
+	}
+}
+
+// A missing schema reaches these commands through cli.LoadSchema, a path apart from a missing data file's.
 func TestRun_MissingSchemaExitsRuntime(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nonexistent.yammm")
 	data := "testdata/data.json"
@@ -149,7 +165,7 @@ func TestRun_EveryFailurePrints(t *testing.T) {
 	}
 }
 
-// withDiagnostics does not wrap help and completion, and neo4j diff must refuse the value before its --uri
+// cli.WithDiagnostics does not wrap help and completion, and neo4j diff must refuse the value before its --uri
 // guard.
 func TestRun_ABadJSONValueExitsUsage(t *testing.T) {
 	for _, args := range [][]string{

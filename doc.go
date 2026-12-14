@@ -30,7 +30,7 @@
 //   - [github.com/simon-lentz/yammm/neo4j]: Cypher write queries, parameter coercion, introspection and the constraint and index diff
 //
 // The formatter and the language server are internal packages. Their surfaces
-// are the binaries: the yammm CLI's fmt command and yammm-lsp.
+// are the yammm CLI's fmt and lsp commands.
 //
 // Test helpers: [github.com/simon-lentz/yammm/snapshot/snapshottest] builds
 // snapshot fixtures.

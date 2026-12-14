@@ -10,8 +10,8 @@ import (
 	"github.com/creachadair/jrpc2/handler"
 
 	"github.com/simon-lentz/yammm/internal/format"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
 // handleFormatting ignores params.Options, since the format is canonical.

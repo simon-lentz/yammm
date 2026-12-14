@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // No ending selects a format: text that is not JSON draws a parse failure at exit 1, never a usage refusal.

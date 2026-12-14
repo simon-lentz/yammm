@@ -331,6 +331,35 @@ func TestStoppableChannel_ARefusalAfterAFailedWriteHoldsNoDrain(t *testing.T) {
 	})
 }
 
+// A failed write is the client's disconnect whoever wrote: the gate, jrpc2's answer or its push.
+func TestStoppableChannel_AFailedWriteEndsTheSession(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(*stoppableChannel){
+		"refusal":      func(c *stoppableChannel) { c.reply("1", jrpc2.InvalidRequest, "refused") },
+		"answer":       func(c *stoppableChannel) { _ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":null}`)) },
+		"notification": func(c *stoppableChannel) { _ = c.Send([]byte(`{"jsonrpc":"2.0","method":"x"}`)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				open := make(chan struct{})
+				defer close(open)
+				c := newStoppableChannel(&heldChannel{
+					answer: func(int32) ([]byte, error) { <-open; return nil, io.EOF },
+					fail:   true,
+				}, slog.New(slog.DiscardHandler))
+				write(c)
+				if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+					t.Errorf("Recv = %v after a failed write, want io.EOF", err)
+				}
+				if err := c.inputErr(); err != nil {
+					t.Errorf("the session ended with %v, want a clean end", err)
+				}
+			})
+		})
+	}
+}
+
 func initializeThenEOF(call int32) ([]byte, error) {
 	if call == 1 {
 		return requestBody(1, "initialize"), nil

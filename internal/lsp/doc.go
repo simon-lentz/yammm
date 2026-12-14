@@ -1,5 +1,5 @@
 // Package lsp implements a Language Server Protocol (LSP) 3.16 server for YAMMM schema files and YAMMM code
-// blocks in Markdown documents, over JSON-RPC 2.0 on stdio. The yammm-lsp command is its one caller.
+// blocks in Markdown documents, over JSON-RPC 2.0 on stdio. The yammm lsp command is its one caller.
 //
 // # Transport
 //
@@ -29,8 +29,8 @@
 // The server reads each message with jrpc2's own parse, so a message jrpc2 refuses moves no state, and jrpc2
 // answers it.
 //
-// The session ends at exit, at the end of the input, at a framing fault or at [Server.Close]. The server then
-// takes no more messages and answers each request it already took, for at most five seconds.
+// The session ends at exit, at the end of the input, at a framing fault, at a write the client does not take
+// or at [Server.Close]. The server then takes no more messages and answers each request it already took, for at most five seconds.
 // [Server.RunStdio] returns nil, or [ErrExitWithoutShutdown] when exit came before shutdown.
 //
 // # Documents

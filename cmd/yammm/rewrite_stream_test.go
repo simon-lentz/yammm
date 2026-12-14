@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/location"
 )
 

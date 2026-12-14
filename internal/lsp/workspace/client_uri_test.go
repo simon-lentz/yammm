@@ -1,0 +1,370 @@
+package workspace
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/location"
+)
+
+// respell returns uri as another client may spell it. On Windows the drive letter is in lower case or
+// percent-escaped, and elsewhere the file name's first letter is percent-escaped.
+func respell(t *testing.T, uri string, escapeDrive bool) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		const prefix = "file:///"
+		if !strings.HasPrefix(uri, prefix) || len(uri) < len(prefix)+2 || uri[len(prefix)+1] != ':' {
+			t.Fatalf("%s holds no drive letter", uri)
+		}
+		drive := strings.ToLower(uri[len(prefix) : len(prefix)+1])
+		colon := ":"
+		if escapeDrive {
+			colon = "%3A"
+		}
+		return prefix + drive + colon + uri[len(prefix)+2:]
+	}
+	slash := strings.LastIndexByte(uri, '/')
+	return uri[:slash+1] + "%" + strings.ToUpper(hexByte(uri[slash+1])) + uri[slash+2:]
+}
+
+func hexByte(b byte) string {
+	const digits = "0123456789abcdef"
+	return string([]byte{digits[b>>4], digits[b&0xf]})
+}
+
+// The documents are an ordinary one, one the resolver refuses and an import that is open.
+func TestOpenDocument_PublishesUnderTheURITheClientSent(t *testing.T) {
+	t.Parallel()
+	for _, escapeDrive := range []bool{false, true} {
+		t.Run(map[bool]string{false: "plain", true: "escaped drive"}[escapeDrive], func(t *testing.T) {
+			t.Parallel()
+			if escapeDrive && runtime.GOOS != "windows" {
+				t.Skip("a drive letter's escape is a Windows spelling")
+			}
+			dir := t.TempDir()
+			bad := "schema \"bad\"\n\ntype A {\n\tx Missing\n}\n"
+
+			t.Run("an ordinary document", func(t *testing.T) {
+				path := filepath.Join(dir, "plain.yammm")
+				if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				uri := respell(t, lsputil.PathToURI(path), escapeDrive)
+				assertPublishedUnder(t, uri, map[string]string{uri: bad})
+			})
+			t.Run("a refused document", func(t *testing.T) {
+				regular := filepath.Join(dir, "regular")
+				if err := os.WriteFile(regular, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				uri := respell(t, lsputil.PathToURI(filepath.Join(regular, "gone.yammm")), escapeDrive)
+				assertPublishedUnder(t, uri, map[string]string{uri: bad})
+			})
+			t.Run("an open import", func(t *testing.T) {
+				sub := filepath.Join(dir, "imports")
+				if err := os.MkdirAll(sub, 0o750); err != nil {
+					t.Fatal(err)
+				}
+				main := "schema \"main\"\n\nimport \"./dep\" as d\n\ntype B extends d.A {\n}\n"
+				mainPath, depPath := filepath.Join(sub, "main.yammm"), filepath.Join(sub, "dep.yammm")
+				for path, text := range map[string]string{mainPath: main, depPath: bad} {
+					if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				depURI := respell(t, lsputil.PathToURI(depPath), escapeDrive)
+				mainURI := respell(t, lsputil.PathToURI(mainPath), escapeDrive)
+				assertPublishedUnder(t, depURI, map[string]string{depURI: bad, mainURI: main})
+			})
+		})
+	}
+}
+
+// assertPublishedUnder opens every document of open, depURI's first, and holds every publication to a URI the
+// client sent, with at least one under want.
+func assertPublishedUnder(t *testing.T, want string, open map[string]string) {
+	t.Helper()
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	ws.OpenDocument(want, 1, open[want])
+	for uri, text := range open {
+		if uri != want {
+			ws.OpenDocument(uri, 1, text)
+		}
+	}
+	if len(collector.DiagnosticsFor(want)) == 0 {
+		t.Errorf("nothing was published under the client's URI %s", want)
+	}
+	for _, uri := range collector.URIs() {
+		if _, sent := open[uri]; !sent {
+			t.Errorf("published under %s, a URI the client did not send; it sent %v", uri, open)
+		}
+	}
+}
+
+func TestOpenDocument_ARefusedPathsMessageIsTheResolvers(t *testing.T) {
+	t.Parallel()
+	regular := filepath.Join(t.TempDir(), "regular")
+	if err := os.WriteFile(regular, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(regular, "gone.yammm")
+	_, _, want := location.ResolveSourcePath(path)
+	if want == nil {
+		t.Fatalf("the resolver must refuse %s", path)
+	}
+
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	uri := lsputil.PathToURI(path)
+	ws.OpenDocument(uri, 1, "schema \"gone\"\n")
+
+	diags := collector.DiagnosticsFor(uri)
+	if len(diags) != 1 || diags[0].Message != want.Error() {
+		t.Errorf("published %+v, want one diagnostic with the message %q", diags, want.Error())
+	}
+}
+
+// The directory does not exist yet, and the document imports nothing.
+func TestOpenDocument_ADiscoveredRootIsNotOpenedAtTheStart(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "missing", "unsaved.yammm")
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	uri := lsputil.PathToURI(path)
+	ws.OpenDocument(uri, 1, "schema \"unsaved\"\n\ntype A {\n\tid String primary\n}\n")
+	if got := collector.DiagnosticsFor(uri); len(got) != 0 {
+		t.Errorf("an unsaved document under a discovered root drew %+v", got)
+	}
+	if snapshot := ws.LatestSnapshot(uri); snapshot == nil || snapshot.Schema.IsZero() {
+		t.Error("an unsaved document under a discovered root did not load")
+	}
+}
+
+// Off Windows an authority names a file this host cannot open.
+func TestOpenDocument_AnAuthorityURIIsRefusedOffWindows(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reads an authority as a UNC path")
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	const uri = "file://server/share/a.yammm"
+	ws.OpenDocument(uri, 1, "schema \"a\"\n")
+	if doc := ws.GetDocumentSnapshot(uri); doc != nil {
+		t.Errorf("opened %s as a document", uri)
+	}
+	if got := collector.URIs(); len(got) != 0 {
+		t.Errorf("published under %v", got)
+	}
+}
+
+// The URI is never file:////server/....
+func TestOpenDocument_AnUnopenedImportOnAShareIsNamedByItsServer(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "windows" {
+		t.Skip("a UNC path is a Windows path")
+	}
+	dir := t.TempDir()
+	volume := filepath.VolumeName(dir)
+	share := `\\localhost\` + strings.TrimSuffix(volume, ":") + `$` + strings.TrimPrefix(dir, volume)
+	if _, err := os.Stat(share); err != nil {
+		t.Skipf("the administrative share of %s cannot be read: %v", dir, err)
+	}
+	main := "schema \"main\"\n\nimport \"./dep\" as d\n\ntype B extends d.A {\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.yammm"), []byte(main), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dep.yammm"), []byte("schema \"dep\"\n\ntype A {\n\tx Missing\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ws := newTestWorkspace(t, quietLogger(), Config{})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	ws.OpenDocument(lsputil.PathToURI(filepath.Join(share, "main.yammm")), 1, main)
+
+	var dep string
+	for _, uri := range collector.URIs() {
+		if strings.HasSuffix(uri, "/dep.yammm") {
+			dep = uri
+		}
+	}
+	if !strings.HasPrefix(dep, "file://localhost/") {
+		t.Errorf("the import's diagnostics went out under %q, want a URI with the server as its authority; published %v", dep, collector.URIs())
+	}
+}
+
+// A dependency broken and repaired must still name its importer, or the importer's failure would stay on
+// screen.
+func TestAnalyzeAndPublish_AFailedAnalysisKeepsTheEntrysDependencies(t *testing.T) {
+	t.Parallel()
+	main := "schema \"main\"\n\nimport \"./dep\" as d\n\ntype B extends d.A {\n}\n"
+	dep := "schema \"dep\"\n\ntype A {\n\tid String primary\n}\n"
+	for _, tt := range []struct {
+		name          string
+		spoil, repair func(path string) error
+	}{
+		{"a deleted import, an Error", os.Remove, func(path string) error { return os.WriteFile(path, []byte(dep), 0o600) }},
+		{"an unreadable import, a Fatal", func(path string) error { return os.Chmod(path, 0) }, func(path string) error { return os.Chmod(path, 0o600) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if strings.Contains(tt.name, "unreadable") && (runtime.GOOS == "windows" || os.Geteuid() == 0) {
+				t.Skip("a mode that refuses the owner's read needs a POSIX host and no root")
+			}
+			dir := t.TempDir()
+			mainPath, depPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "dep.yammm")
+			for path, text := range map[string]string{mainPath: main, depPath: dep} {
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			depID, err := location.SourceIDFromPath(mustDiskSpelling(t, depPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := newTestWorkspace(t, quietLogger(), Config{})
+			collector := &testutil.NotificationCollector{}
+			ws.SetNotifier(collector.Notify)
+			uri := lsputil.PathToURI(mainPath)
+			ws.OpenDocument(uri, 1, main)
+			dependents := func() map[string]struct{} {
+				ws.mu.RLock()
+				defer ws.mu.RUnlock()
+				return ws.deps.reverseDependents(depID)
+			}
+			if _, ok := dependents()[uri]; !ok {
+				t.Fatalf("the import's dependents %v do not hold %s", dependents(), uri)
+			}
+
+			if err := tt.spoil(depPath); err != nil {
+				t.Fatal(err)
+			}
+			ws.analyzeAndPublish(t.Context(), uri)
+			if len(collector.DiagnosticsFor(uri)) == 0 {
+				t.Fatal("the broken import drew no diagnostic")
+			}
+			if _, ok := dependents()[uri]; !ok {
+				t.Fatalf("after the failed analysis the import's dependents %v do not hold %s", dependents(), uri)
+			}
+
+			if err := tt.repair(depPath); err != nil {
+				t.Fatal(err)
+			}
+			ws.analyzeAndPublish(t.Context(), uri)
+			if got := collector.DiagnosticsFor(uri); len(got) != 0 {
+				t.Errorf("the repaired import left %+v", got)
+			}
+		})
+	}
+}
+
+// An entry that failed may depend on a file it could not read or that did not exist.
+func TestFileChanged_AFailedEntryIsAnalysedAgainAtAnySchemaChange(t *testing.T) {
+	t.Parallel()
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	for name, broken := range map[string]*string{"a broken import": new("schema \"lib\"\n\ntype A {\n\tx Missing\n}\n"), "a missing import": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			mainPath, libPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm")
+			other := filepath.Join(dir, "other.yammm")
+			for path, text := range map[string]string{mainPath: main, other: "schema \"other\"\n"} {
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if broken != nil {
+				if err := os.WriteFile(libPath, []byte(*broken), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			collector := &testutil.NotificationCollector{}
+			ws.SetNotifier(collector.Notify)
+			uri := lsputil.PathToURI(mainPath)
+			ws.OpenDocument(uri, 1, main)
+			if len(collector.DiagnosticsFor(uri)) == 0 {
+				t.Fatal("the failed import drew no diagnostic")
+			}
+
+			if err := os.WriteFile(libPath, []byte(lib), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ws.FileChanged(lsputil.PathToURI(libPath), protocol.FileChangeTypeChanged)
+			if !isScheduled(ws, uri) {
+				t.Fatal("the import's change scheduled no analysis of the failed entry")
+			}
+			ws.cancelPendingAnalysis(uri)
+			ws.analyzeAndPublish(t.Context(), uri)
+			if got := collector.DiagnosticsFor(uri); len(got) != 0 {
+				t.Fatalf("the repaired import left %+v", got)
+			}
+
+			ws.FileChanged(lsputil.PathToURI(other), protocol.FileChangeTypeChanged)
+			if isScheduled(ws, uri) {
+				t.Error("a change outside the imports of an entry that loaded scheduled its analysis")
+			}
+			ws.cancelPendingAnalysis(uri)
+		})
+	}
+}
+
+func isScheduled(ws *Workspace, uri string) bool {
+	ws.sched.debounceMu.Lock()
+	defer ws.sched.debounceMu.Unlock()
+	_, ok := ws.sched.debounces[uri]
+	return ok
+}
+
+// An entry that read the closed text is analysed again though it published nothing under the closed document.
+func TestCloseDocument_AnalysesOnlyTheEntriesThatReadTheClosedText(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, libPath, otherPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm"), filepath.Join(dir, "other.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	other := "schema \"other\"\n"
+	for path, text := range map[string]string{mainPath: main, libPath: lib, otherPath: other} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	mainURI, libURI, otherURI := lsputil.PathToURI(mainPath), lsputil.PathToURI(libPath), lsputil.PathToURI(otherPath)
+	ws.OpenDocument(libURI, 1, lib+"\ntype C {\n\tid String primary\n}\n")
+	ws.OpenDocument(otherURI, 1, other)
+	ws.OpenDocument(mainURI, 1, main)
+	for _, uri := range []string{mainURI, libURI, otherURI} {
+		ws.cancelPendingAnalysis(uri)
+	}
+	ws.analyzeAndPublish(t.Context(), mainURI)
+	if got := collector.DiagnosticsFor(mainURI); len(got) != 0 {
+		t.Fatalf("the fixture drew %+v", got)
+	}
+
+	ws.CloseDocument(otherURI)
+	if isScheduled(ws, mainURI) {
+		t.Error("closing a document the entry's analysis did not read scheduled its analysis")
+	}
+	ws.CloseDocument(libURI)
+	if !isScheduled(ws, mainURI) {
+		t.Error("closing the open import the entry read scheduled no analysis of the entry")
+	}
+	ws.cancelPendingAnalysis(mainURI)
+}

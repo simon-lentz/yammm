@@ -12,7 +12,7 @@ In a Claude Code session:
 /yammm:setup
 ```
 
-`/yammm:setup` gives the install commands for the optional tools: the `yammm` CLI, `yammm-lsp` and `jq`.
+`/yammm:setup` gives the install commands for the optional tools: the `yammm` CLI and `jq`.
 
 - To pin a release, add the marketplace as `simon-lentz/yammm@<tag>`.
 - To use a local clone, add `/absolute/path/to/yammm` as the marketplace.
@@ -48,4 +48,4 @@ Neither hook blocks.
 | ------- | ----- |
 | A skill does not load | `/plugin` lists `yammm@yammm` as enabled |
 | No validation after an edit | `command -v yammm && command -v jq` finds both |
-| No editor diagnostics | `command -v yammm-lsp` finds it |
+| No editor diagnostics | `yammm lsp --help` prints its usage |

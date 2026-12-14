@@ -44,4 +44,3 @@ schema/markdown/testdata/mermaid/node_modules/
 # Binary build artifacts
 bin/
 /yammm
-/yammm-lsp

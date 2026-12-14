@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/internal/lsp"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 )
 
 // A position counts UTF-16 units in the text the client holds, which for a file on disk has no leading byte

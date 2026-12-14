@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 )
 
 // The document is opened at its real path and through a symlink, as a client opens it.

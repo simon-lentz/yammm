@@ -7,9 +7,9 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/symbols"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
 func handleDocumentSymbol(ws Resolver, logger *slog.Logger) jrpc2.Handler {

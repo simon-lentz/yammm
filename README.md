@@ -176,7 +176,7 @@ Primary API              : schema, instance, graph, snapshot
 Foundation               : location, instance/path, diag, immutable
 Neo4j write path         : neo4j
 Generator                : schema/cypher, schema/gogen, schema/markdown
-CLI                      : cmd/yammm, cmd/yammm-lsp
+CLI                      : cmd/yammm
 Test helpers             : snapshot/snapshottest
 Internal                 : internal/* (no compatibility guarantees), the formatter and the language server among them
 ```
@@ -369,7 +369,7 @@ Diagnostics go to **stderr**, at every severity, and stdout holds a command's ow
 
 ## IDE Support
 
-The `yammm-lsp` binary ([`cmd/yammm-lsp/`](cmd/yammm-lsp/)) is a Language Server Protocol server for YAMMM schema files, built from the internal package [`internal/lsp/`](internal/lsp/):
+`yammm lsp` is a Language Server Protocol server for YAMMM schema files:
 
 - Real-time diagnostics (parse errors, semantic errors, import issues)
 - Go-to-definition for types, data types, and imports
@@ -378,7 +378,7 @@ The `yammm-lsp` binary ([`cmd/yammm-lsp/`](cmd/yammm-lsp/)) is a Language Server
 - Document symbols for outline and breadcrumbs
 - Formatting with canonical style
 
-Install the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=simon-lentz.yammm) or build the LSP binary from source with `make build`.
+Install the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=simon-lentz.yammm) or point another editor's LSP client at `yammm lsp`.
 
 ## Documentation
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // The warning states that a snapshot was written, so it must follow a successful write.
@@ -160,7 +160,7 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 func TestSnapshotSaveHelp_StatesWhatIntoCarries(t *testing.T) {
 	t.Parallel()
 
-	long := newSnapshotSaveCmd().Long
+	long := helpText(t, "snapshot", "save")
 	var failure string
 	if !strings.Contains(long, "--into") || !strings.Contains(long, "created_at") {
 		failure = "the Long text does not say that --into carries created_at forward:\n" + long

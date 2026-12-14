@@ -14,7 +14,7 @@
 // A json.Number is a number only when its text is a JSON number literal ([IsNumberLiteral]), and its spelling
 // decides its kind ([Classify]): 42 is an integer, and 3.0 and 1e2 are floats, though whole. An Integer
 // refuses every float, whole or not. A Float takes an integer at its nearest float64, so one past 2^53 can
-// lose precision. The CLI's JSON reader, cmd/yammm/internal/jsondata, keeps -0 a json.Number for the
+// lose precision. The CLI's JSON reader, internal/jsondata, keeps -0 a json.Number for the
 // validator to read at the property's kind.
 //
 // # Order and equality

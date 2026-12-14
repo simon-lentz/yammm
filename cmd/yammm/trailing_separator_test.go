@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // A regular file spelled with a trailing separator or a "." element is refused, never read or written under

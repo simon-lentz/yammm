@@ -41,14 +41,13 @@ test-integration:
 	done; \
 	if [ -n "$$failed" ]; then echo "integration tests failed on:$$failed"; exit 1; fi
 
-# --- LSP Binary ---
+# --- Binary ---
 
-LSP_BINARY = yammm-lsp
-LSP_CMD    = ./cmd/yammm-lsp
-VERSION   ?= dev
-LSP_LDFLAGS = -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
+BINARY   = yammm
+CMD      = ./cmd/yammm
+VERSION ?= dev
+LDFLAGS  = -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
 
-# Shared by the LSP and the CLI.
 BIN_DIR = bin
 
 VSCODE_EXT = editors/vscode
@@ -63,13 +62,13 @@ endif
 
 .PHONY: build
 build:
-	go build $(LSP_LDFLAGS) -o $(LSP_BINARY) $(LSP_CMD)
+	go build $(LDFLAGS) -o $(BINARY) $(CMD)
 
 # Into bin/.
 .PHONY: build-native
 build-native:
 	@mkdir -p $(BIN_DIR)/$(GOOS)-$(GOARCH)
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(LSP_LDFLAGS) -o $(BIN_DIR)/$(GOOS)-$(GOARCH)/$(LSP_BINARY)$(BINARY_EXT) $(LSP_CMD)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(LDFLAGS) -o $(BIN_DIR)/$(GOOS)-$(GOARCH)/$(BINARY)$(BINARY_EXT) $(CMD)
 
 .PHONY: build-all
 build-all: build-darwin-arm64 build-darwin-amd64 build-linux-amd64 build-linux-arm64 build-windows-amd64 build-windows-arm64
@@ -77,32 +76,32 @@ build-all: build-darwin-arm64 build-darwin-amd64 build-linux-amd64 build-linux-a
 .PHONY: build-darwin-arm64
 build-darwin-arm64:
 	@mkdir -p $(BIN_DIR)/darwin-arm64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/darwin-arm64/$(LSP_BINARY) $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o $(BIN_DIR)/darwin-arm64/$(BINARY) $(CMD)
 
 .PHONY: build-darwin-amd64
 build-darwin-amd64:
 	@mkdir -p $(BIN_DIR)/darwin-amd64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/darwin-amd64/$(LSP_BINARY) $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o $(BIN_DIR)/darwin-amd64/$(BINARY) $(CMD)
 
 .PHONY: build-linux-amd64
 build-linux-amd64:
 	@mkdir -p $(BIN_DIR)/linux-amd64
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/linux-amd64/$(LSP_BINARY) $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(BIN_DIR)/linux-amd64/$(BINARY) $(CMD)
 
 .PHONY: build-linux-arm64
 build-linux-arm64:
 	@mkdir -p $(BIN_DIR)/linux-arm64
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/linux-arm64/$(LSP_BINARY) $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o $(BIN_DIR)/linux-arm64/$(BINARY) $(CMD)
 
 .PHONY: build-windows-amd64
 build-windows-amd64:
 	@mkdir -p $(BIN_DIR)/windows-amd64
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/windows-amd64/$(LSP_BINARY).exe $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(BIN_DIR)/windows-amd64/$(BINARY).exe $(CMD)
 
 .PHONY: build-windows-arm64
 build-windows-arm64:
 	@mkdir -p $(BIN_DIR)/windows-arm64
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(LSP_LDFLAGS) -o $(BIN_DIR)/windows-arm64/$(LSP_BINARY).exe $(LSP_CMD)
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(LDFLAGS) -o $(BIN_DIR)/windows-arm64/$(BINARY).exe $(CMD)
 
 .PHONY: copy-to-vscode
 copy-to-vscode:
@@ -122,57 +121,8 @@ build-vscode-all: build-all copy-to-vscode
 package-vscode: build-vscode
 	cd $(VSCODE_EXT) && npm run package
 
-# --- CLI Binary ---
-
-CLI_BINARY = yammm
-CLI_CMD    = ./cmd/yammm
-CLI_LDFLAGS = -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
-
-.PHONY: build-cli
-build-cli:
-	go build $(CLI_LDFLAGS) -o $(CLI_BINARY) $(CLI_CMD)
-
-# Into bin/.
-.PHONY: build-cli-native
-build-cli-native:
-	@mkdir -p $(BIN_DIR)/$(GOOS)-$(GOARCH)
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(CLI_LDFLAGS) -o $(BIN_DIR)/$(GOOS)-$(GOARCH)/$(CLI_BINARY)$(BINARY_EXT) $(CLI_CMD)
-
-.PHONY: build-cli-all
-build-cli-all: build-cli-darwin-arm64 build-cli-darwin-amd64 build-cli-linux-amd64 build-cli-linux-arm64 build-cli-windows-amd64 build-cli-windows-arm64
-
-.PHONY: build-cli-darwin-arm64
-build-cli-darwin-arm64:
-	@mkdir -p $(BIN_DIR)/darwin-arm64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/darwin-arm64/$(CLI_BINARY) $(CLI_CMD)
-
-.PHONY: build-cli-darwin-amd64
-build-cli-darwin-amd64:
-	@mkdir -p $(BIN_DIR)/darwin-amd64
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/darwin-amd64/$(CLI_BINARY) $(CLI_CMD)
-
-.PHONY: build-cli-linux-amd64
-build-cli-linux-amd64:
-	@mkdir -p $(BIN_DIR)/linux-amd64
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/linux-amd64/$(CLI_BINARY) $(CLI_CMD)
-
-.PHONY: build-cli-linux-arm64
-build-cli-linux-arm64:
-	@mkdir -p $(BIN_DIR)/linux-arm64
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/linux-arm64/$(CLI_BINARY) $(CLI_CMD)
-
-.PHONY: build-cli-windows-amd64
-build-cli-windows-amd64:
-	@mkdir -p $(BIN_DIR)/windows-amd64
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/windows-amd64/$(CLI_BINARY).exe $(CLI_CMD)
-
-.PHONY: build-cli-windows-arm64
-build-cli-windows-arm64:
-	@mkdir -p $(BIN_DIR)/windows-arm64
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(CLI_LDFLAGS) -o $(BIN_DIR)/windows-arm64/$(CLI_BINARY).exe $(CLI_CMD)
-
 .PHONY: clean
 clean:
-	rm -f $(LSP_BINARY) $(CLI_BINARY)
+	rm -f $(BINARY)
 	rm -rf $(BIN_DIR)
 	rm -rf $(VSCODE_EXT)/bin

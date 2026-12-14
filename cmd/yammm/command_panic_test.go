@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // A panic is exit 3 with a Fatal E_INTERNAL issue: in the one JSON document with a stack_trace detail, and in
@@ -19,7 +19,7 @@ func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 		root := newRootCmd("test")
 		root.AddCommand(&cobra.Command{
 			Use: "boom",
-			RunE: withDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+			RunE: cli.WithDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
 				panic("index out of range")
 			}),
 		})

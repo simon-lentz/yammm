@@ -13,7 +13,7 @@ import (
 )
 
 // generatedFixturePath is the one generated package this module builds, so the CLI reader's round trip in
-// cmd/yammm/internal/jsondata can decode into it.
+// internal/jsondata can decode into it.
 const generatedFixturePath = "../../internal/temporal/temporal_gen.go"
 
 // A drift means that round trip decodes into stale types.

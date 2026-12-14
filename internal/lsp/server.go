@@ -16,12 +16,12 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
-const serverName = "yammm-lsp"
+const serverName = "yammm"
 
 type Config struct {
 	// ModuleRoot is the module root imports resolve against. When it is empty, the root is the directory of
@@ -125,8 +125,7 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 	return s
 }
 
-// RunStdio runs the server on stdin and stdout until the input ends: at the client's exit, at the end of
-// stdin, at a framing fault or at [Server.Close]. It then waits at most five seconds for the answers it owes,
+// RunStdio runs the server on stdin and stdout until the session ends, by the package doc's Lifecycle. It then waits at most five seconds for the answers it owes,
 // and returns nil, [ErrExitWithoutShutdown], or the framing fault. A call after Close reads nothing.
 func (s *Server) RunStdio() error {
 	return s.run(os.Stdin, os.Stdout)

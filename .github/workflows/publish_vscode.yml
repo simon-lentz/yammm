@@ -45,15 +45,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Build LSP binary
+      - name: Build the yammm binary
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: |
           go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
-            -o editors/vscode/bin/${{ matrix.bin_dir }}/yammm-lsp${{ matrix.ext }} \
-            ./cmd/yammm-lsp
+            -o editors/vscode/bin/${{ matrix.bin_dir }}/yammm${{ matrix.ext }} \
+            ./cmd/yammm
       - uses: actions/setup-node@v7
         with:
           node-version: 22

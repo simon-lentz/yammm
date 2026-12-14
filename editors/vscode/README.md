@@ -17,13 +17,13 @@ The language server also analyzes fenced yammm blocks inside markdown documents.
 ## Requirements
 
 - Visual Studio Code **1.91** or later.
-- The `yammm-lsp` language server. The extension ships platform binaries (macOS arm64/x64, Linux x64/arm64, Windows x64/arm64), so no setup is needed. To use a different build, set `yammm.lsp.serverPath` or put `yammm-lsp` on your `PATH`.
+- The `yammm` binary, whose `lsp` command is the language server. The extension ships it (macOS arm64/x64, Linux x64/arm64, Windows x64/arm64), so no setup is needed. To use a different build, set `yammm.lsp.serverPath`.
 
 ## Extension Settings
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `yammm.lsp.serverPath` | `""` | Path to the `yammm-lsp` binary. If empty, uses the bundled binary. |
+| `yammm.lsp.serverPath` | `""` | Path to the `yammm` binary. If empty, uses the bundled binary. |
 | `yammm.lsp.logFile` | `""` | Path to a log file for the language server. If empty, logs to stderr. Useful for debugging. |
 | `yammm.lsp.logLevel` | `"info"` | Log level for the language server: `error`, `warn`, `info`, `debug`, or `trace`. |
 | `yammm.lsp.moduleRoot` | `""` | Override the module root for import resolution. If empty, uses the nearest `yammm.mod` above the file, else the file's directory. |

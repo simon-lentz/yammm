@@ -1,13 +1,18 @@
 package main
 
 import (
-	"os"
-	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/check"
+	"github.com/simon-lentz/yammm/internal/cli/fmtcmd"
+	"github.com/simon-lentz/yammm/internal/cli/gen"
+	"github.com/simon-lentz/yammm/internal/cli/lsp"
+	"github.com/simon-lentz/yammm/internal/cli/neo4j"
+	"github.com/simon-lentz/yammm/internal/cli/snapshot"
+	"github.com/simon-lentz/yammm/internal/cli/validate"
 )
 
 func newRootCmd(version string) *cobra.Command {
@@ -22,10 +27,10 @@ Global flags:
   --json      Write diagnostics as one JSON document on stderr, a clean run
               included, and write "snapshot info"'s payload as JSON on
               stdout. A "help", "completion" or --version that succeeds
-              writes no document.
+              writes no document, and "lsp" refuses the flag.
   --no-color  Disable ANSI color in diagnostic output.
 
-yammm --version prints the version; the flag is the program's alone.`,
+yammm --version prints the version.`,
 		Version:       version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -37,12 +42,13 @@ yammm --version prints the version; the flag is the program's alone.`,
 	cmd.Flags().Bool("version", false, "print the version")
 
 	cmd.AddCommand(
-		newValidateCmd(),
-		newFmtCmd(),
-		newCheckCmd(),
-		newNeo4jCmd(),
-		newGenCmd(),
-		newSnapshotCmd(),
+		validate.New(),
+		fmtcmd.New(),
+		check.New(),
+		neo4j.New(),
+		gen.New(),
+		snapshot.New(),
+		lsp.New(version),
 	)
 
 	return cmd
@@ -66,7 +72,7 @@ func initHelpAndCompletion(root *cobra.Command) (helpRefusal func() error) {
 				return nil
 			}
 		case "completion":
-			c.RunE = requireSubcommand
+			c.RunE = cli.RequireSubcommand
 			// A shell's script fails only as its write fails, which is no usage error.
 			for _, shell := range c.Commands() {
 				write := shell.RunE
@@ -113,31 +119,4 @@ func unknownSubcommand(c *cobra.Command) error {
 		return nil
 	}
 	return cobra.NoArgs(c, c.Flags().Args())
-}
-
-// withDiagnostics adapts a command that diagnoses to cobra's RunE and closes the sink with the command's
-// error, so no return path leaves a diagnostic unwritten. A failure the command did not classify exits 3, and
-// a panic is an E_INTERNAL issue.
-func withDiagnostics(run func(*cobra.Command, []string, *cli.DiagnosticSink) error) func(*cobra.Command, []string) error {
-	return func(cmd *cobra.Command, args []string) (err error) {
-		format := cli.FormatText
-		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-			format = cli.FormatJSON
-		}
-		noColor, _ := cmd.Flags().GetBool("no-color")
-		// cobra's writer can be a buffer, so the terminal test reads the process stream.
-		sink := cli.NewDiagnosticSink(cmd.ErrOrStderr(), format, noColor, cli.IsTTY(os.Stderr.Fd()))
-		defer func() {
-			if r := recover(); r != nil {
-				err = sink.ClosePanic(r, debug.Stack())
-			}
-		}()
-		return sink.Close(cli.Runtime(run(cmd, args, sink)))
-	}
-}
-
-// requireSubcommand is the RunE of a command that only groups others. Without a RunE, cobra prints help and
-// exits 0.
-func requireSubcommand(cmd *cobra.Command, _ []string) error {
-	return cli.Usagef("%q requires a subcommand; run %q to list them", cmd.CommandPath(), cmd.CommandPath()+" --help")
 }

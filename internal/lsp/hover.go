@@ -7,8 +7,8 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/hover"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/hover"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
 func handleHover(ws Resolver, logger *slog.Logger) jrpc2.Handler {

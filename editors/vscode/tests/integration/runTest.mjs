@@ -1,4 +1,4 @@
-// Integration test runner: builds the real yammm-lsp server, transpiles the
+// Integration test runner: builds the real yammm binary, transpiles the
 // mocha suite, and launches an Extension Development Host against the fixture
 // workspace. The server binary directory is PATH-prepended for the spawned
 // VS Code process so the extension's PATH fallback resolves the fresh build.
@@ -14,11 +14,11 @@ const extensionRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const repoRoot = path.resolve(extensionRoot, '..', '..');
 const outDir = path.join(extensionRoot, 'out-test');
 const binDir = path.join(outDir, 'bin');
-const binaryName = process.platform === 'win32' ? 'yammm-lsp.exe' : 'yammm-lsp';
+const binaryName = process.platform === 'win32' ? 'yammm.exe' : 'yammm';
 
 function buildServerBinary() {
     fs.mkdirSync(binDir, { recursive: true });
-    const result = spawnSync('go', ['build', '-o', path.join(binDir, binaryName), './cmd/yammm-lsp'], {
+    const result = spawnSync('go', ['build', '-o', path.join(binDir, binaryName), './cmd/yammm'], {
         cwd: repoRoot,
         stdio: 'inherit',
     });
@@ -26,7 +26,7 @@ function buildServerBinary() {
         throw result.error;
     }
     if (result.status !== 0) {
-        throw new Error(`go build of yammm-lsp failed with status ${result.status}`);
+        throw new Error(`go build of yammm failed with status ${result.status}`);
     }
 }
 

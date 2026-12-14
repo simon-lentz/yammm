@@ -30,7 +30,7 @@ jobs:
         env:
           SKIP: golangci-lint-config,golangci-lint,go-vet,go-test
         run: pre-commit run --all-files
-  # Linux only: the integration tests need xvfb, and every LSP binary cross-compiles from here.
+  # Linux only: the integration tests need xvfb, and every binary cross-compiles from here.
   extension-checks:
     name: Extension Checks
     runs-on: ubuntu-24.04
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Build LSP binary
+      - name: Build the yammm binary
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
@@ -118,8 +118,8 @@ jobs:
           BUILD_VERSION: ${{ github.ref_name }}
         run: |
           go build -trimpath -ldflags="-s -w -X main.version=${BUILD_VERSION}" \
-            -o "editors/vscode/bin/${BIN_DIR}/yammm-lsp${BIN_EXT}" \
-            ./cmd/yammm-lsp
+            -o "editors/vscode/bin/${BIN_DIR}/yammm${BIN_EXT}" \
+            ./cmd/yammm
       - uses: actions/setup-node@v7
         with:
           node-version: 22

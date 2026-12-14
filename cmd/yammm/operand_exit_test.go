@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // operandFailure is one way a path operand can fail, with its exit: 2 for a path refused before any lookup, 3
