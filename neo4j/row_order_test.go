@@ -8,7 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 func rowValues(t *testing.T, params map[string]any, key string) []any {
@@ -87,12 +86,5 @@ func TestBatchQueries_AZeroSnapshotIsRefusedAndDoesNotPanic(t *testing.T) {
 	}
 	if _, err := EdgeQueries(t.Context(), a, graph.Snapshot{}); !errors.Is(err, ErrZeroSnapshot) {
 		t.Errorf("EdgeQueries = %v, want ErrZeroSnapshot", err)
-	}
-}
-
-func TestRelConstraint_AZeroRelationDeclaresNothing(t *testing.T) {
-	t.Parallel()
-	if got := relConstraint(schema.Relation{})("x"); got != nil {
-		t.Errorf("relConstraint = %v, want nil", got)
 	}
 }

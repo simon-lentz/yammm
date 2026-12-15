@@ -13,6 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -910,5 +911,24 @@ func TestNodeQueryKind_TheZeroValueNamesNoPhase(t *testing.T) {
 	var k NodeQueryKind
 	if k == NodeMerge || k.String() != "NodeQueryKind(0)" {
 		t.Errorf("the zero kind %q names a phase", k)
+	}
+}
+
+// A nil context panics at entry, before the snapshot is read, so an empty snapshot does not hide it.
+func TestQueries_ANilContextPanicsAtEntry(t *testing.T) {
+	t.Parallel()
+	var nilCtx context.Context
+	for want, call := range map[string]func(){
+		"neo4j.NodeQueries: nil context": func() { _, _ = NodeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}) },
+		"neo4j.EdgeQueries: nil context": func() { _, _ = EdgeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}) },
+	} {
+		func() {
+			defer func() {
+				if got := recover(); got != want {
+					t.Errorf("panic = %v, want %q", got, want)
+				}
+			}()
+			call()
+		}()
 	}
 }

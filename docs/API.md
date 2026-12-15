@@ -47,7 +47,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 
 - **Settings and options.** A setting that every call of a package shares is a field of a config struct, such as `cypher.Config`. The struct's zero value is the default. A setting of one call is an option, with one `Option` type for each package.
 - **Option refusals.** A call refuses an option it does not take, and a value outside an option's domain, with an error that names the option and the call. An option that takes a map or a slice copies it. A nil `Option` panics in the call that applies it.
-- **Programmer errors panic.** A nil context, a nil receiver and a zero `Schema` or `Snapshot` are programmer errors, unless the call's doc says otherwise.
+- **Programmer errors panic.** A nil context, a nil receiver and a zero `Schema` or `Snapshot` are programmer errors, unless the call's doc says otherwise. A call that takes a context panics on a nil one at entry, as `os/exec` and `net` do.
 - **Collections.** An accessor over records returns an `iter.Seq` or an `iter.Seq2`. Use `slices.Collect` for a slice. An accessor over plain values returns a fresh slice. A container names its iterators `All`, `Keys` and `Values`, and an indexed one adds `Len` and `At`.
 - **Lookups.** A lookup that can miss returns `(T, bool)`.
 - **Text.** A type with a display form implements `fmt.Stringer`. `snapshot.TypeRef` also writes its form as JSON text, and no call reads that form back.

@@ -121,23 +121,36 @@ func TestCoerceSlice_TakesTheStoredFormAtEachElement(t *testing.T) {
 	}
 }
 
-// The 38-byte case holds a UUID between two bytes that are not braces.
+// A UUID goes in its stored text alone, since every caller hands the form the validator stores. The 38-byte
+// case holds a UUID between two bytes that are not braces.
 func TestCoerceValue_AUUIDIsSentAsItsCanonicalText(t *testing.T) {
 	t.Parallel()
 	const canonical = "12345678-1234-1234-1234-123456789abc"
 	scalar, list := schematest.Constraint(t, "UUID"), schematest.Constraint(t, "List<UUID>")
+	if got, err := coerceValue(scalar, canonical); err != nil || got != canonical {
+		t.Errorf("coerceValue(UUID, %q) = %#v, %v; want it unchanged", canonical, got, err)
+	}
+	if got, err := coerceValue(list, []any{canonical}); err != nil || !reflect.DeepEqual(got, []string{canonical}) {
+		t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want [%q]", canonical, got, err, canonical)
+	}
 	for _, s := range []string{
-		canonical,
 		"12345678-1234-1234-1234-123456789ABC",
 		"{12345678-1234-1234-1234-123456789abc}",
 		"urn:uuid:12345678-1234-1234-1234-123456789abc",
 		"12345678123412341234123456789abc",
 	} {
-		if got, err := coerceValue(scalar, s); err != nil || got != canonical {
-			t.Errorf("coerceValue(UUID, %q) = %#v, %v; want %q", s, got, err, canonical)
+		want := "coerce UUID: " + diag.QuoteValue(s) + " is not in its stored form " + diag.QuoteValue(canonical)
+		if got, err := coerceValue(scalar, s); !errors.Is(err, ErrUnrepresentable) || err.Error() != want {
+			t.Errorf("coerceValue(UUID, %q) = %#v, %v; want %q", s, got, err, want)
 		}
-		if got, err := coerceValue(list, []any{s}); err != nil || !reflect.DeepEqual(got, []string{canonical}) {
-			t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want [%q]", s, got, err, canonical)
+		if got, err := coerceValue(list, []any{s}); !errors.Is(err, ErrUnrepresentable) {
+			t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want ErrUnrepresentable", s, got, err)
+		}
+	}
+	timestamp := schematest.Constraint(t, "Timestamp")
+	for _, s := range []string{"2024-01-02T03:04:05,5Z", "2024-01-02T03:04:05+00:00", "2024-01-02T03:04:05.500Z"} {
+		if got, err := coerceValue(timestamp, s); !errors.Is(err, ErrUnrepresentable) || !strings.Contains(err.Error(), "is not in its stored form") {
+			t.Errorf("coerceValue(Timestamp, %q) = %#v, %v; want a refusal naming the stored form", s, got, err)
 		}
 	}
 	for _, s := range []string{"zz", "x" + canonical + "y", "{" + canonical + ")"} {

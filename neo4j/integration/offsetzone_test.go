@@ -13,8 +13,8 @@ import (
 	n4j "github.com/simon-lentz/yammm/neo4j"
 )
 
-// The driver sends an instant as an offset only when its zone is named "Offset", and otherwise sends its
-// location's name, which is empty for text at a numeric offset. The unrepaired instant is the control.
+// The driver sends an instant under its location's name when that name loads as a zone of the same offset,
+// and as its offset otherwise. These tests hold that a coerced instant keeps its instant and offset.
 func TestCoerce_OffsetBearingTimestampReachesTheServer(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -23,14 +23,6 @@ func TestCoerce_OffsetBearingTimestampReachesTheServer(t *testing.T) {
 	want, err := time.Parse(time.RFC3339, text)
 	if err != nil {
 		t.Fatalf("parse %q: %v", text, err)
-	}
-
-	if _, err := neo4jdriver.ExecuteQuery(ctx, isolatedDriver(t), "RETURN $v AS v",
-		map[string]any{"v": want}, neo4jdriver.EagerResultTransformer); err == nil {
-		t.Log("an unnamed-zone instant was accepted; the driver or server changed, " +
-			"so the repair is now belt-and-braces rather than load-bearing")
-	} else {
-		t.Logf("unrepaired shape rejected as expected: %v", err)
 	}
 
 	coerced := coerceTimestamp(t, text)
@@ -63,35 +55,15 @@ func echoParam(t *testing.T, ctx context.Context, v any) any {
 	return res.Records[0].AsMap()["v"]
 }
 
-// time.Parse reads text at the host's own offset into time.Local, whose name the server can refuse. The test
-// sets time.Local, since a host in UTC cannot reproduce the case.
+// time.Parse reads text at the host's own offset into time.Local. The test sets time.Local, since a host in
+// UTC cannot reproduce the case.
 func TestCoerce_TextDerivedInstantIsAcceptedWhateverTheHostZone(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
-
-	restore := time.Local
-	t.Cleanup(func() { time.Local = restore })
-	time.Local = time.FixedZone("XYZ", -4*60*60)
+	withLocal(t, time.FixedZone("XYZ", -4*60*60))
 
 	want := time.Date(2026, 8, 19, 12, 0, 0, 0, time.Local)
-	text := want.Format(time.RFC3339Nano)
-
-	// The control.
-	unrepaired, err := time.Parse(time.RFC3339, text)
-	if err != nil {
-		t.Fatalf("parse %q: %v", text, err)
-	}
-	if unrepaired.Location() != time.Local {
-		t.Fatalf("fixture no longer resolves to time.Local")
-	}
-	if _, err := neo4jdriver.ExecuteQuery(ctx, isolatedDriver(t), "RETURN $v AS v",
-		map[string]any{"v": unrepaired}, neo4jdriver.EagerResultTransformer); err == nil {
-		t.Log("the host-zoned shape was accepted; the driver or server changed")
-	} else {
-		t.Logf("host-zoned shape rejected as expected: %v", err)
-	}
-
-	coerced := coerceTimestamp(t, text)
+	coerced := coerceTimestamp(t, want.Format(time.RFC3339Nano))
 
 	echoed := echoParam(t, ctx, coerced)
 	got, ok := echoed.(time.Time)
@@ -114,20 +86,12 @@ func withLocal(t *testing.T, loc *time.Location) {
 	time.Local = loc
 }
 
-// The uncoerced value is the control.
 func TestCoerce_HostLocalTimeValueIsAcceptedWhateverTheHostZone(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	withLocal(t, time.FixedZone("XYZ", -4*60*60))
 
 	want := time.Date(2026, 8, 19, 12, 0, 0, 0, time.Local)
-	if _, err := neo4jdriver.ExecuteQuery(ctx, isolatedDriver(t), "RETURN $v AS v",
-		map[string]any{"v": want}, neo4jdriver.EagerResultTransformer); err == nil {
-		t.Log("the host-zoned shape was accepted; the driver or server changed")
-	} else {
-		t.Logf("host-zoned shape rejected as expected: %v", err)
-	}
-
 	coerced := coerceTimestamp(t, want)
 	echoed := echoParam(t, ctx, coerced)
 	got, ok := echoed.(time.Time)
@@ -142,19 +106,11 @@ func TestCoerce_HostLocalTimeValueIsAcceptedWhateverTheHostZone(t *testing.T) {
 	}
 }
 
-// The server refuses a location name no tz database holds, which the uncoerced control shows.
 func TestCoerce_UnresolvableZoneNameIsAcceptedAsOffset(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 
 	want := time.Date(2026, 8, 19, 12, 0, 0, 0, time.FixedZone("Mars/Olympus", 3600))
-	if _, err := neo4jdriver.ExecuteQuery(ctx, isolatedDriver(t), "RETURN $v AS v",
-		map[string]any{"v": want}, neo4jdriver.EagerResultTransformer); err == nil {
-		t.Log("an unresolvable zone name was accepted; the driver or server changed")
-	} else {
-		t.Logf("unresolvable name rejected as expected: %v", err)
-	}
-
 	coerced := coerceTimestamp(t, want)
 	echoed := echoParam(t, ctx, coerced)
 	got, ok := echoed.(time.Time)

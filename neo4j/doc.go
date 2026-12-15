@@ -12,7 +12,7 @@
 //
 // Each call derives every type's label, primary keys and @writeOnce keys from the
 // snapshot's own schema under the [cypher.Config]'s label settings, and refuses a
-// closure [cypher.Config.CheckLabels] refuses, with its
+// closure [cypher.Config.CheckIdentifiers] refuses, with its
 // [cypher.E_NEO4J_INVALID_IDENTIFIER] issues. A @writeOnce property, own or
 // inherited, is set when its node is created and never rewritten by a later
 // MERGE.
@@ -21,9 +21,9 @@
 // that the snapshot leaves out stays in the database. Only a composed subtree is
 // replaced (Composition Ownership, below).
 //
-// Every relationship merge and composition create ends with `RETURN count(*) AS
-// matched_rows`. A row whose endpoint or parent node is missing writes nothing and
-// draws no error, so compare the count with the rows sent.
+// Every statement but a node merge returns [MatchedRowsColumn], the count of rows
+// whose endpoint, parent or root node was found. A row whose node is missing writes
+// nothing and draws no error, so compare the count with the rows sent.
 //
 // An error marked [ErrUnrepresentable] refuses one of these values, and no other
 // error carries the mark:
@@ -47,12 +47,12 @@
 //
 //   - Float: a float64. Integer: an int64. Boolean: a bool. String, Enum and
 //     Pattern: a string.
-//   - UUID: a string -> its canonical text, lower case with hyphens.
-//   - Timestamp: an RFC 3339 string -> time.Time (Neo4j ZONED DATETIME). The
-//     instant goes as its offset and never under a zone name, since the server
-//     holds one instant under a zone name and under that zone's offset as two
-//     unequal values. An offset past 18 hours is refused, as the server holds no
-//     wider one.
+//   - UUID: a string in the stored form, lower case with hyphens.
+//   - Timestamp: an RFC 3339 string in the stored form -> time.Time (Neo4j ZONED
+//     DATETIME). The instant goes as its offset and never under a zone name, since
+//     the server holds one instant under a zone name and under that zone's offset
+//     as two unequal values. An offset past 18 hours is refused, as the server
+//     holds no wider one.
 //   - Date: a "2006-01-02" string -> dbtype.Date (Neo4j DATE).
 //   - List and Vector: a []any -> a typed slice, each element by the rules above.
 //     A []float64 passes through at a Vector.
@@ -175,8 +175,9 @@
 //   - for a UNIQUE or NODE KEY declaration, a constraint of the other of those two
 //     kinds over its label and properties in its order. The server refuses the two
 //     side by side;
-//   - the object that realises the declaration, when a drift on either side needs
-//     it dropped.
+//   - the object that realises the declaration, when its backing index is FAILED,
+//     since only the constraint's drop removes that index, or when a drift on
+//     either side needs it dropped.
 //
 // Pairing goes in phases: name and identity together, then the definition with its
 // properties in the declared order, then identity alone, then name alone.
@@ -208,6 +209,12 @@
 // A schema declares no fulltext analyzer, so a create takes the server's default and
 // the diff does not compare a remote index's analyzer.
 //
+// A RANGE declaration over the label and properties, in order, of a declared UNIQUE
+// or NODE KEY constraint is Served, never paired, when pairing leaves the constraint
+// to be created, or pairs it with a database constraint in that order whose backing
+// index is online or unlisted. Its create would be a no-op beside the constraint, and
+// would make the server refuse a constraint created after it.
+//
 // A constraint's backing index is never a Drop, and can serve a declaration that
 // no index of its own realises. While the plan keeps the constraint, that row is
 // the declaration's Match where it serves queries ([RemoteIndex.IsOnline]), its
@@ -223,9 +230,7 @@
 //     constraint.
 //  2. Create every constraint in Constraints.Create and every constraint drift's
 //     Desired.
-//  3. Create every index in Indexes.Create and every index drift's Desired. An
-//     index created before a constraint whose backing index serves its definition
-//     makes the server refuse that constraint.
+//  3. Create every index in Indexes.Create and every index drift's Desired.
 //
 // A constraint's create succeeds only when the data meets it. A refused create
 // after step 1 leaves the label or relationship type without the dropped object's

@@ -42,7 +42,7 @@ func NewValidator(s schema.Schema, opts ...Option) *Validator {
 // Validate validates a batch. It returns one entry for each raw, zero where it was refused, beside a
 // *[diag.ResultError] holding every refusal, and each issue about one element names it by
 // [diag.DetailKeyInstanceIndex]. A batch that cannot run, for its type name or a cancellation, returns a nil
-// slice. It panics if the receiver or ctx is nil.
+// slice. It panics if the receiver is nil.
 func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawInstance) ([]ValidInstance, error) {
 	if v == nil {
 		panic("instance.Validate: nil validator receiver")
@@ -96,7 +96,7 @@ func (v *Validator) Validate(ctx context.Context, typeName string, raws []RawIns
 }
 
 // ValidateOne validates one instance of typeName. It returns the zero instance beside a *[diag.ResultError]
-// when it refuses raw, and panics if the receiver or ctx is nil.
+// when it refuses raw, and panics if the receiver is nil.
 func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawInstance) (ValidInstance, error) {
 	if v == nil {
 		panic("instance.ValidateOne: nil validator receiver")

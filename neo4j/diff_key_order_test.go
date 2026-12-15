@@ -42,7 +42,7 @@ func TestDiff_ANameDriftRendersBothShapesAlike(t *testing.T) {
 
 	desiredC := []cypher.Constraint{{Name: "x", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"a", "b"}}}
 	actualC := []RemoteConstraint{rc("x", "test__Entity", "c", "a")}
-	desiredI := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"a", "b"}}}
+	desiredI := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"b", "a"}}}
 	actualI := []RemoteIndex{{Name: "i", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"c", "a"}}}
 	plan := diff(cypher.Config{}, desiredC, desiredI, actualC, actualI, testOwned())
 	for _, tc := range []struct {
@@ -51,7 +51,7 @@ func TestDiff_ANameDriftRendersBothShapesAlike(t *testing.T) {
 		want    string
 	}{
 		{"constraint", driftReasons(plan.Constraints.Drift), `constraint "x" exists with a different definition: schema UNIQUENESS(a, b), database UNIQUENESS(c, a)`},
-		{"index", indexDriftReasons(plan.Indexes.Drift), `index "i" exists with a different definition: schema RANGE(a, b), database RANGE(c, a)`},
+		{"index", indexDriftReasons(plan.Indexes.Drift), `index "i" exists with a different definition: schema RANGE(b, a), database RANGE(c, a)`},
 	} {
 		if len(tc.reasons) != 1 || !strings.HasPrefix(tc.reasons[0], tc.want) {
 			t.Errorf("%s drift reasons = %q; want one starting %q", tc.kind, tc.reasons, tc.want)
@@ -75,12 +75,12 @@ func indexDriftReasons(drift []IndexDrift) []string {
 	return out
 }
 
+// A Community plan keeps a NODE KEY it cannot declare, so the key's backing index serves the declaration.
 func TestIndexDiff_ALowerCaseBackingIndexServes(t *testing.T) {
 	t.Parallel()
 
 	desired := []cypher.Index{{Name: "want_idx", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"a", "b"}}}
-	keep := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "test__Entity", Properties: []string{"a", "b"}}}
-	constraints := []RemoteConstraint{rc("k", "test__Entity", "a", "b")}
+	constraints := []RemoteConstraint{{Name: "k", Type: "NODE_KEY", EntityType: "NODE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"a", "b"}}}
 	indexes := []RemoteIndex{{Name: "k", Type: "range", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"a", "b"}, OwningConstraint: "k"}}
-	wantCounts(t, diff(cypher.Config{}, keep, desired, constraints, indexes, testOwned()).Indexes, 1, 0, 0, 0, 0)
+	wantCounts(t, diff(cypher.Config{Edition: cypher.Community}, nil, desired, constraints, indexes, testOwned()).Indexes, 1, 0, 0, 0, 0)
 }

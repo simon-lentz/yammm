@@ -1005,7 +1005,7 @@ A `List` nests at most 1,000 levels. A deeper one written in one type is `E_SYNT
 
 - `yammm gen --to cypher` refuses the property with `E_NEO4J_UNSUPPORTED_TYPE`, under `--type-constraints none` too, and emits **nothing for the whole schema**.
 - It judges the property on each concrete type and part type that declares or inherits it. One declared on an abstract type that no such type extends draws nothing.
-- When the schema's labels break the label rule, it reports `E_NEO4J_INVALID_IDENTIFIER` instead.
+- When a name breaks the identifier rule of `cypher.Config.CheckIdentifiers`, it reports `E_NEO4J_INVALID_IDENTIFIER` instead.
 - The `neo4j` write path refuses a value of such a property, an empty list included.
 
 To write the model to Neo4j, make the inner collection a part type reached by a composition.
@@ -1257,14 +1257,14 @@ An annotation that begins a line belongs to the property **above** it, because w
 | `@@fulltext(p1, p2, …)` | type | one or more property references, ordered, no duplicates | each reference a text property of the type (own or inherited); primary-key members allowed | fulltext index over the referenced properties (order significant) |
 | `@writeOnce` | property | none | any non-primary-key property of a non-`part` type | marks the property immutable after node creation |
 
-**Redundant indexes.** The uniqueness constraint on a primary key of one property already backs an index. So `@index` on that property, and an `@@index` whose only reference is that property, are refused as redundant (`E_INVALID_ANNOTATION_TARGET`). An index on a member of a composite key is not redundant, and neither is an `@@index` of two or more references.
+**Redundant indexes.** The uniqueness constraint on a primary key already backs an index over the key's properties in key order. So `@index` on a key of one property, and an `@@index` whose references are the key's properties in key order, are refused as redundant (`E_INVALID_ANNOTATION_TARGET`). An index on some of a composite key's properties, or on all of them in another order, is not redundant.
 
-The check reads the types of the schema that emit the constraint: the annotated type when it is concrete, and its concrete descendants. The index is refused only when **every** one of them keys on the property alone:
+The check reads the types of the schema that emit the constraint: the annotated type when it is concrete, and its concrete descendants. The index is refused only when **every** one of them keys on those properties in that order:
 
 - A `part` type emits no such constraint, so `@index` on its key is accepted.
 - An abstract type emits nothing, so its descendants decide.
 - When one of them is [incomplete](#inheritance), or its declared primary property is refused as a key, the index is accepted.
-- When the types disagree, the index is accepted. The redundant index then ships on the type that keys on the property alone, and no tool reports it.
+- When the types disagree, the index is accepted. The redundant index then ships on the type that keys on those properties, and `yammm neo4j diff` lists it as served by that type's constraint.
 - Descendants declared in **other schema files** are not seen.
 
 A fulltext index is never redundant, on a sole primary key too. A `UUID` is not text, so it takes no fulltext index.
@@ -1999,14 +1999,14 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 
 **Neo4j** — Neo4j mapping, diff and write errors:
 
-- `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name breaks the label rule
-- `E_NEO4J_UNSUPPORTED_TYPE` — a property kind Neo4j cannot store
+- `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
+- `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector
 - `E_NEO4J_UNKNOWN_PROPERTY` — an annotation names a property the type does not declare
 - `E_NEO4J_INVALID_INDEX_TARGET` — an index annotation targets an ineligible property
 - `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
 - `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
 - `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted
-- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a property type constraint that reports no property type
+- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name or no type, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a property type constraint that reports no property type
 
 ## File Extension and Conventions
 

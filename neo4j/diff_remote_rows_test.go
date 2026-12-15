@@ -77,6 +77,16 @@ func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 			want:    []string{"remote index 0 reports no entity type"},
 		},
 		{
+			name:        "a constraint with no type",
+			constraints: []RemoteConstraint{unique("a"), {Name: "b", EntityType: "NODE", LabelsOrTypes: []string{"p__T"}, Properties: []string{"id"}}},
+			want:        []string{"remote constraint 1 reports no type"},
+		},
+		{
+			name:    "an index with no type",
+			indexes: []RemoteIndex{{Name: "i", EntityType: "NODE", LabelsOrTypes: []string{"p__T"}, Properties: []string{"x"}, State: "ONLINE"}},
+			want:    []string{"remote index 0 reports no type"},
+		},
+		{
 			name:        "a nameless property type constraint with no property type",
 			constraints: []RemoteConstraint{typed("", "")},
 			want:        []string{"remote constraint 0 has no name", "remote constraint 0 is a property type constraint that reports no property type"},

@@ -123,7 +123,7 @@ When a document is refused, save the snapshot again from its source data, unless
 
 | Code | Cause and fix |
 | ---- | ------------- |
-| `E_NEO4J_INVALID_IDENTIFIER` | The prefix, separator or schema name breaks the label rule of `adapters.md` |
+| `E_NEO4J_INVALID_IDENTIFIER` | A name breaks the identifier rule of `adapters.md` |
 | `E_NEO4J_UNSUPPORTED_TYPE` | A list of lists or of vectors. Model the inner list as a part type |
 | `E_NEO4J_UNKNOWN_PROPERTY`, `E_NEO4J_INVALID_INDEX_TARGET` | A bad index annotation. A loaded schema never draws them |
 | `E_NEO4J_INVALID_REMOTE_OBJECT` | A `SHOW` row the diff cannot read. Pass every row of `neo4j.ShowConstraints` and `neo4j.ShowIndexes` |

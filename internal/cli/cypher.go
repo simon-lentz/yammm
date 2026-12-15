@@ -29,7 +29,7 @@ func RegisterConstraintFlags(cmd *cobra.Command, usage string) {
 }
 
 // CypherConfig reads the label and constraint flags. It refuses an unrecognised edition or
-// type-constraints value and leaves the labels to [cypher.Config.CheckLabels].
+// type-constraints value and leaves the labels to [cypher.Config.CheckIdentifiers].
 func CypherConfig(cmd *cobra.Command) (cypher.Config, error) {
 	separator, _ := cmd.Flags().GetString("separator")
 	prefix, _ := cmd.Flags().GetString("prefix")

@@ -3,6 +3,8 @@ package neo4j
 import (
 	"strings"
 	"testing"
+
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 const returnCountSuffix = "\nRETURN count(*) AS matched_rows"
@@ -160,5 +162,19 @@ func TestBuildBatchRelationshipMergeQuery_CompositeKeys(t *testing.T) {
 		"RETURN count(*) AS matched_rows"
 	if got != want {
 		t.Errorf("composite keys mismatch\n got: %q\nwant: %q", got, want)
+	}
+}
+
+// An empty key pattern matches every node of the label, so the builder refuses it at entry.
+func TestBuildBatchRelationshipMergeQuery_AnEmptyKeyListPanics(t *testing.T) {
+	t.Parallel()
+	const want = "neo4j.BuildBatchRelationshipMergeQuery: empty key list"
+	for _, keys := range [][2][]string{{nil, {"id"}}, {{"id"}, {}}} {
+		got := yammmtest.AssertPanics(t, func() {
+			_ = BuildBatchRelationshipMergeQuery("s__A", keys[0], "R", "s__B", keys[1], false)
+		})
+		if got != want {
+			t.Errorf("keys %q: panicked with %v, want %q", keys, got, want)
+		}
 	}
 }

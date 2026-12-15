@@ -6,9 +6,9 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// E_NEO4J_INVALID_REMOTE_OBJECT indicates a remote row [Diff] cannot plan from: a row with no name, one whose
-// entity type is not NODE or RELATIONSHIP in any case, two rows of one kind under one name, or a property
-// type constraint that reports no property type.
+// E_NEO4J_INVALID_REMOTE_OBJECT indicates a remote row [Diff] cannot plan from: a row with no name or no type,
+// one whose entity type is not NODE or RELATIONSHIP in any case, two rows of one kind under one name, or a
+// property type constraint that reports no property type.
 var E_NEO4J_INVALID_REMOTE_OBJECT = diag.NewCode("E_NEO4J_INVALID_REMOTE_OBJECT")
 
 var (

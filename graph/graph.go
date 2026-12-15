@@ -79,8 +79,8 @@ func New(s schema.Schema) *Graph {
 
 // Add adds a validated instance, resolves its associations and resolves the held records that name it. A
 // refusal returns a *[diag.ResultError] and installs nothing, but a duplicate is recorded for
-// [Snapshot.Duplicates]; the package doc's Errors section lists the codes. Add panics on a nil g or ctx, on a
-// zero inst, and on an inst whose [instance.ValidInstance.Type] is not the handle this graph's schema holds.
+// [Snapshot.Duplicates]; the package doc's Errors section lists the codes. Add panics on a zero inst, and on
+// an inst whose [instance.ValidInstance.Type] is not the handle this graph's schema holds.
 // Another load's validator, even one over the same text, builds such an inst.
 func (g *Graph) Add(ctx context.Context, inst instance.ValidInstance) error {
 	_, err := g.add(ctx, inst, "graph.Add", false)
@@ -200,7 +200,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 // Check reports each unresolved record of a required association, as E_UNRESOLVED_REQUIRED. It also
 // judges the invariants of each root [Graph.AddOrMerge] grew in this graph, again at each call, and reports
 // what a validator draws. A failing graph returns a *[diag.ResultError], and a cancelled ctx a Fatal
-// E_CONTEXT_CANCELLED. Check panics on a nil g or ctx.
+// E_CONTEXT_CANCELLED.
 func (g *Graph) Check(ctx context.Context) error {
 	if g == nil {
 		panic("graph.Check: nil *Graph receiver")

@@ -15,8 +15,8 @@ type Ownership struct {
 }
 
 // Ownership returns what s owns under c: the label of every non-abstract type in the import closure of s, and
-// every relationship type those types write. It judges no label, so where [Config.CheckLabels] refuses s it
-// still names every label. It panics on a zero s.
+// every relationship type those types write. It judges no name, so where [Config.CheckIdentifiers] refuses s
+// it still names every label. It panics on a zero s.
 func (c Config) Ownership(s schema.Schema) *Ownership {
 	if s.IsZero() {
 		panic("cypher.Config.Ownership: zero Schema")

@@ -80,10 +80,11 @@ How the graph is stored:
 - A `@writeOnce` property is set when its node is created, and kept after that.
 - `Date` and `Timestamp` values become Neo4j temporal values.
 
-Label rule, else `E_NEO4J_INVALID_IDENTIFIER`:
+Identifier rule (`c.CheckIdentifiers(s)`), else `E_NEO4J_INVALID_IDENTIFIER`:
 
 - The prefix starts with a letter or `_`. Prefix and separator hold only ASCII letters, digits and `_`.
 - The schema name does not contain the separator, or end with the start of it, as `geo_` does before `__`.
+- A label, a relationship type or a property key holds at most 16,383 characters.
 
 ## Values Neo4j Cannot Store
 
@@ -129,6 +130,7 @@ inSync := len(k.Drift)+len(k.Create)+len(k.Drop)+
 | `Drop` | On a label or relationship type of the schema, of a kind it can declare, but not declared |
 | `Drift` | Blocked by other objects, named in `Blockers` |
 | `Unverified` | Indexes only: still populating, or a vector setting not reported. Not in sync |
+| `Served` | Indexes only: realised by a declared UNIQUE or NODE KEY constraint over the same properties in the same order. Never created |
 | `Excluded` | A count of the other objects, which the plan leaves alone |
 
 Apply a plan in this order:

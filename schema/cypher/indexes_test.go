@@ -389,3 +389,40 @@ type Item_a { id String primary
 			collided, slices.Sorted(maps.Keys(seen)))
 	}
 }
+
+// Neo4j 5.26 stops the database on a create whose name is 8,150 bytes or more, so a long derived name is cut
+// to a digest-suffixed one that fits, and a name that fits is kept.
+func TestDerivedNames_ALongNameIsCutToFit(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{maxNameBytes - 100, 12000} {
+		prop := "p" + strings.Repeat("a", n)
+		s := loadSource(t, "schema \"s\"\n\ntype T {\n\t"+prop+" String primary\n\tq String @index\n\t@@index(q, "+prop+")\n}\n")
+		indexes, err := Config{}.Indexes(s)
+		if err != nil {
+			t.Fatalf("Indexes: %v", err)
+		}
+		constraints, err := Config{}.Constraints(s)
+		if err != nil {
+			t.Fatalf("Constraints: %v", err)
+		}
+		names := make([]string, 0, len(indexes)+len(constraints))
+		for _, idx := range indexes {
+			names = append(names, idx.Name)
+		}
+		for _, c := range constraints {
+			names = append(names, c.Name)
+		}
+		long := 0
+		for _, name := range names {
+			if len(name) > maxNameBytes {
+				t.Errorf("property of %d bytes: name of %d bytes is past %d", len(prop), len(name), maxNameBytes)
+			}
+			if len(name) > maxNameBytes-200 {
+				long++
+			}
+		}
+		if long == 0 {
+			t.Errorf("property of %d bytes: no name reaches the bound, so the case tests nothing: %d names", len(prop), len(names))
+		}
+	}
+}

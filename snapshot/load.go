@@ -29,7 +29,7 @@ var readTakes = []optionKind{optIssueLimit, optRevalidation, optIntegrityCheck, 
 // Unmarshal reads a .ys document into a Snapshot of s, whose structural hash must match the document's. It
 // refuses a document that breaks the format or the graph's structural facts, and trusts the writer for values
 // and invariants unless [WithRevalidation] is given. It takes [WithIssueLimit], [WithRevalidation],
-// [WithIntegrityCheck] and [WithWarnings], and panics if s is zero or ctx is nil.
+// [WithIntegrityCheck] and [WithWarnings], and panics if s is zero.
 func Unmarshal(ctx context.Context, data []byte, s schema.Schema, opts ...Option) (graph.Snapshot, error) {
 	checkUnmarshalArgs(ctx, s)
 	cfg := newConfig(opts)

@@ -7,7 +7,7 @@ import (
 )
 
 // Verify returns the error [Unmarshal] would return for data, without building a Snapshot. It takes
-// Unmarshal's options, and panics if s is zero or ctx is nil.
+// Unmarshal's options, and panics if s is zero.
 func Verify(ctx context.Context, data []byte, s schema.Schema, opts ...Option) error {
 	if s.IsZero() {
 		panic("snapshot.Verify: zero Schema")

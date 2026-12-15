@@ -43,19 +43,21 @@ func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.
 	return relNames, partIDs
 }
 
-// buildCompositionReplaceQuery renders the delete of one root label's whole composed subtree. No association
-// starts at or targets a part, so the path, held to part labels at every hop, cannot leave the subtree.
+// buildCompositionReplaceQuery renders the delete of one root label's whole composed subtree, in a subquery so
+// the count is of matched roots. No association starts at or targets a part, so the path, held to part labels
+// at every hop, cannot leave the subtree.
 func buildCompositionReplaceQuery(rootLabel string, rootKeys, relNames, partLabels []string) string {
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (p:")
 	writeKeyPattern(&b, rootLabel, rootKeys, batchKeyParamPrefix)
 	b.WriteString(")\n")
-	fmt.Fprintf(&b, "MATCH (p) (()-[:%s]->(:%s)){1,} (c)\n",
+	b.WriteString("CALL (p) {\n")
+	fmt.Fprintf(&b, "  MATCH (p) (()-[:%s]->(:%s)){1,} (c)\n",
 		quotedUnion(relNames), quotedUnion(partLabels))
-	b.WriteString("DETACH DELETE c\n")
-	// A root the MATCH misses is a silent no-op; the count is its only signal.
-	b.WriteString("RETURN count(*) AS matched_rows")
+	b.WriteString("  DETACH DELETE c\n")
+	b.WriteString("}\n")
+	b.WriteString(returnMatchedRows)
 	return b.String()
 }
 
@@ -83,8 +85,7 @@ func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relNam
 	b.WriteString(")\n")
 	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", mapping.QuoteIdentifier(relName), mapping.QuoteIdentifier(partLabel))
 	b.WriteString("SET c = row.props\n")
-	// A parent the MATCH misses creates nothing with no error; the count is its only signal.
-	b.WriteString("RETURN count(*) AS matched_rows")
+	b.WriteString(returnMatchedRows)
 	return b.String()
 }
 

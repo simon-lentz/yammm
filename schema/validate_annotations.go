@@ -185,7 +185,7 @@ func validateIndexProperty(c *completer, t Type, prop Property, a Annotation) {
 	if !prop.IsPrimaryKey() {
 		return
 	}
-	if emitter, redundant := c.indexOnPrimaryKeyIsRedundant(t); redundant {
+	if emitter, redundant := c.indexOnKeyIsRedundant(t, []string{prop.Name()}); redundant {
 		c.reportIndexRedundancy(a, prop.Span(), t, emitter,
 			"@index on primary-key property %q is redundant: %q keys on it alone, so the uniqueness constraint it emits already backs an index",
 			prop.Name(), emitter.Name())
@@ -199,23 +199,22 @@ func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, e
 	if emitter != t {
 		related = []diag.RelatedInfo{{
 			Span:    emitter.Span(),
-			Message: "sole primary key emitted here",
+			Message: "primary key emitted here",
 		}}
 	}
 	c.annotationErrorWithRelated(a, span, diag.E_INVALID_ANNOTATION_TARGET, related, format, args...)
 }
 
-// indexOnPrimaryKeyIsRedundant reports whether every type that emits a constraint over t's primary key keys
-// on one property, and returns the first. When emitters disagree it reports false, since no edit satisfies
-// both.
-func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
+// indexOnKeyIsRedundant reports whether every type that emits a constraint over t's primary key keys on refs,
+// in refs' order, and returns the first. When emitters disagree it reports false, since no edit satisfies both.
+func (c *completer) indexOnKeyIsRedundant(t Type, refs []string) (Type, bool) {
 	var first Type
 	for e := range c.concreteEmitters(t) {
 		if c.keyShapeUnsettled(e) {
 			return Type{}, false
 		}
 		// A part is keyed on its composed path, so no constraint over its declared key backs an index.
-		if e.primaryKeyCount() != 1 || e.IsPart() {
+		if e.IsPart() || !keysOn(e, refs) {
 			return Type{}, false
 		}
 		if first.IsZero() {
@@ -223,6 +222,21 @@ func (c *completer) indexOnPrimaryKeyIsRedundant(t Type) (Type, bool) {
 		}
 	}
 	return first, !first.IsZero()
+}
+
+// keysOn reports whether t's primary key is refs, in refs' order.
+func keysOn(t Type, refs []string) bool {
+	if t.primaryKeyCount() != len(refs) {
+		return false
+	}
+	i := 0
+	for p := range t.PrimaryKeys() {
+		if p.Name() != refs[i] {
+			return false
+		}
+		i++
+	}
+	return true
 }
 
 // keyShapeUnsettled reports whether t's key may be sole or composite, for a cause already reported: a member
@@ -375,6 +389,7 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 	}
 	deferUnknown := c.chainIncomplete(t)
 	seenRef := make(map[string]bool)
+	refs := make([]string, 0, len(a.args))
 	for i := range a.args {
 		arg := a.args[i]
 		if arg.isLiteral() {
@@ -408,7 +423,7 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 		}
 		// A one-member @@index over a primary key is the index @index on that key declares.
 		if a.argCount() == 1 && ref.IsPrimaryKey() {
-			if emitter, redundant := c.indexOnPrimaryKeyIsRedundant(t); redundant {
+			if emitter, redundant := c.indexOnKeyIsRedundant(t, []string{arg.text}); redundant {
 				c.reportIndexRedundancy(a, arg.span, t, emitter,
 					"@@index over primary-key property %q alone is redundant: %q keys on it alone, so the uniqueness constraint it emits already backs an index",
 					arg.text, emitter.Name())
@@ -416,6 +431,15 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 			}
 		}
 		a.setArgKind(i, ArgPropertyRef)
+		refs = append(refs, arg.text)
+	}
+	if len(refs) < 2 || len(refs) != a.argCount() {
+		return
+	}
+	if emitter, redundant := c.indexOnKeyIsRedundant(t, refs); redundant {
+		c.reportIndexRedundancy(a, a.Span(), t, emitter,
+			"@@index over the primary key (%s) in key order is redundant: %q keys on it, so the uniqueness constraint it emits already backs an index",
+			strings.Join(refs, ", "), emitter.Name())
 	}
 }
 

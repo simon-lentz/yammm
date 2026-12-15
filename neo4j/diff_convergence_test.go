@@ -242,21 +242,6 @@ func TestIndexDiff_TwoHoldersOfADefinitionAreBothNamed(t *testing.T) {
 	}
 }
 
-// The kind decides the DROP's verb.
-func TestDiff_ABlockerWithNoTypeKeepsItsKind(t *testing.T) {
-	t.Parallel()
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil,
-		[]RemoteConstraint{{Name: "k", EntityType: "NODE", LabelsOrTypes: []string{"o__T"}, Properties: []string{"z"}}}, nil, ownedSet("app__T")).Constraints
-	if len(c.Drift) != 1 || !slices.Equal(blockerNames(c.Drift[0].Blockers), []string{"c:k"}) {
-		t.Errorf("constraint drift = %+v; want the untyped constraint k listed as a constraint", c.Drift)
-	}
-	i := diff(cypher.Config{}, nil, []cypher.Index{{Name: "k", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}},
-		nil, []RemoteIndex{{Name: "k", EntityType: "NODE", LabelsOrTypes: []string{"o__T"}, Properties: []string{"z"}}}, ownedSet("app__T")).Indexes
-	if len(i.Drift) != 1 || !slices.Equal(blockerNames(i.Drift[0].Blockers), []string{"i:k"}) {
-		t.Errorf("index drift = %+v; want the untyped index k listed as an index", i.Drift)
-	}
-}
-
 func TestDiff_ALookupIndexHoldingADeclaredNameIsABlocker(t *testing.T) {
 	t.Parallel()
 	lookup := []RemoteIndex{{Name: "k", Type: "LOOKUP", EntityType: "NODE", State: "ONLINE"}}

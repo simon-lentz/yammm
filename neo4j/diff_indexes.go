@@ -8,8 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// IndexDiff classifies desired against actual indexes. A database is in sync with the schema's indexes when
-// Drift, Create, Drop and Unverified are all empty.
+// IndexDiff classifies desired against actual indexes in six ways. A database is in sync with the schema's
+// indexes when Drift, Create, Drop and Unverified are all empty.
 type IndexDiff struct {
 	// Match contains indexes that exist in both schema and database with identical semantic definitions.
 	Match []IndexMatch
@@ -30,9 +30,22 @@ type IndexDiff struct {
 	// not report a vector setting, or the index is still populating.
 	Unverified []IndexUnverified
 
+	// Served contains the desired RANGE indexes over the same label and properties, in the same order, as a
+	// desired UNIQUE or NODE KEY constraint that pairing leaves to be created, or pairs with a database
+	// constraint in that order whose backing index is online or unlisted. The plan creates no such index,
+	// since the server takes its create as a no-op once the constraint exists and refuses the constraint once
+	// the index exists.
+	Served []IndexServed
+
 	// Excluded counts the remote indexes the plan leaves alone: each is on a label the schema does not own,
 	// or [RemoteIndex.Declarable] refuses it. [ConstraintDiff.Excluded] says how to report the count.
 	Excluded int
+}
+
+// IndexServed pairs a desired index with the desired constraint whose backing index realises it.
+type IndexServed struct {
+	Desired    cypher.Index
+	Constraint cypher.Constraint
 }
 
 // IndexUnverified pairs a desired index with a present index not confirmed in sync.
@@ -361,38 +374,15 @@ func (f indexBlockerFinder) backingFor(key string) (int, bool) {
 func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 	var out []blocker
 	if at, held := f.byName[d.Name]; held {
-		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: describeIndexBlocker(d, f.actual[at], f.claimed)})
+		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: indexNameHeld(f.actual[at], "index", f.claimed)})
 	}
 	for _, at := range f.byDefinition[desiredIndexKey(d)] {
 		if ri := &f.actual[at]; ri.OwningConstraint == "" {
-			out = append(out, blocker{index: ri, target: indexTarget(*ri), why: describeIndexBlocker(d, *ri, f.claimed)})
+			out = append(out, blocker{index: ri, target: indexTarget(*ri), why: fmt.Sprintf("this definition is already served by index %q; drop it before this index can be created", ri.Name)})
 		}
 	}
 	if rc, held := f.constraintByName[d.Name]; held {
-		out = append(out, blocker{
-			constraint: &rc,
-			target:     constraintTarget(rc),
-			why: fmt.Sprintf("name %q is already held by a %s constraint on %s; index and constraint names share one namespace, so drop or rename it before this index can be created",
-				rc.Name, rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes)),
-		})
+		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, "index", f.claimed)})
 	}
 	return out
-}
-
-// describeIndexBlocker says why blocker keeps d's create from taking effect and what to drop. A name in
-// claimed is another declaration's realisation, whose own drift creates it again under its own name.
-func describeIndexBlocker(d cypher.Index, blocker RemoteIndex, claimed map[string]struct{}) string {
-	if blocker.Name == d.Name {
-		if blocker.OwningConstraint != "" {
-			return fmt.Sprintf("index name %q is held by the index backing constraint %q; drop that constraint or rename, or this index can never be created",
-				blocker.Name, blocker.OwningConstraint)
-		}
-		if _, isOurs := claimed[blocker.Name]; isOurs {
-			return fmt.Sprintf("index name %q is already held by a %s index on %s that realises another declaration in this schema; drop it, and that declaration is created again under its own name",
-				blocker.Name, blocker.Type, describeLabels(blocker.EntityType, blocker.LabelsOrTypes))
-		}
-		return fmt.Sprintf("index name %q is already held by a %s index on %s; drop it before this index can be created",
-			blocker.Name, blocker.Type, describeLabels(blocker.EntityType, blocker.LabelsOrTypes))
-	}
-	return fmt.Sprintf("this definition is already served by index %q; drop it before this index can be created", blocker.Name)
 }

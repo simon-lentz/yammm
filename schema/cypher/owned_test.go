@@ -12,7 +12,7 @@ func TestIndexes_AConfiguredSeparatorIsUsed(t *testing.T) {
 	s := loadSchema(t, "indexes.yammm")
 	got, err := Config{LabelSeparator: "Z"}.Indexes(s)
 	if err != nil {
-		t.Fatalf("separator Z keeps the label rule for schema index_test: %v", err)
+		t.Fatalf("separator Z keeps the identifier rule for schema index_test: %v", err)
 	}
 	if len(got) == 0 {
 		t.Fatal("expected indexes to be emitted")

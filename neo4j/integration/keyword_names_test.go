@@ -129,7 +129,7 @@ func stringList(t *testing.T, v any) []string {
 	return out
 }
 
-// A two-letter word cannot be a whole label, as the label rule gives every part at least one byte.
+// A two-letter word cannot be a whole label, as the identifier rule gives every part at least one byte.
 func TestKeywordNames_RoundTripThroughTheServer(t *testing.T) {
 	ctx := context.Background()
 	wipe := func() {

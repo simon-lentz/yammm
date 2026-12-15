@@ -706,7 +706,7 @@ func TestNameHeldOnForeignLabel_BlocksCreate(t *testing.T) {
 }
 
 // One @@index reaches Doc, keyed on doc_id, and Rev, keyed on (doc_id, rev). The server never creates Doc's
-// index, since the key constraint's backing index serves its definition.
+// index, since the key constraint's backing index serves its definition, and the plan files it as Served.
 func TestDefinitionServedByConstraintIndex_IsSatisfied(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -772,22 +772,14 @@ type Rev extends Base { rev String primary }
 			if len(diff.Drift) != 0 {
 				t.Errorf("reported unclearable drift on a valid, fully-applied schema: %+v", diff.Drift)
 			}
-			if len(diff.Match) != 2 {
-				t.Fatalf("match = %d, want both declarations satisfied", len(diff.Match))
+			if len(diff.Served) != 1 || diff.Served[0].Desired.Label != docLabel || diff.Served[0].Constraint.LabelOrType != docLabel {
+				t.Errorf("served = %+v, want Doc's declaration served by Doc's key constraint", diff.Served)
 			}
-			for _, m := range diff.Match {
-				switch m.Desired.Label {
-				case docLabel:
-					if m.Actual.OwningConstraint == "" {
-						t.Errorf("Doc's declaration matched %s; it should be the constraint's backing index", m.Actual.Name)
-					}
-				case revLabel:
-					if m.Actual.OwningConstraint != "" || m.Actual.Name != m.Desired.Name {
-						t.Errorf("Rev's declaration matched %s (constraint %q); it should be its own index", m.Actual.Name, m.Actual.OwningConstraint)
-					}
-				default:
-					t.Errorf("a match on an unexpected label: %+v", m)
-				}
+			if len(diff.Match) != 1 {
+				t.Fatalf("match = %+v, want Rev's declaration alone", diff.Match)
+			}
+			if m := diff.Match[0]; m.Desired.Label != revLabel || m.Actual.OwningConstraint != "" || m.Actual.Name != m.Desired.Name {
+				t.Errorf("Rev's declaration matched %s (constraint %q); it should be its own index", m.Actual.Name, m.Actual.OwningConstraint)
 			}
 		})
 	}

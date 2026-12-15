@@ -1,5 +1,5 @@
 // Package mapping holds the parts of the Neo4j storage mapping that schema/cypher and neo4j both read: the
-// quoting of a name, the label rule and its diagnostic code, the walk over a schema's types, the identity
+// quoting of a name, the identifier rule and its diagnostic code, the walk over a schema's types, the identity
 // keys that pair a declaration with a database object, and the names the DDL and the write path must agree
 // on.
 //
@@ -12,21 +12,22 @@
 // that walks less makes a plan DROP an object another still writes.
 //
 // The walk covers the import closure because the write path labels and writes nodes for every closure
-// member's types. Every generator and write path calls [Labels.Check] before it walks and refuses the whole
-// schema on an error. schema/cypher's Ownership lists labels without judging them.
+// member's types. Every generator and write path calls [Labels.CheckIdentifiers] before it walks and refuses
+// the whole schema on an error. schema/cypher's Ownership lists labels without judging them.
 //
-// # Label Rule
+// # Identifier Rule
 //
 // A label is Prefix + S + separator + T, where S is the declaring schema's name and T the type's, each as
-// written. A label that breaks the rule is refused:
+// written. A name that breaks the rule is refused:
 //
-//   - The prefix is empty or starts a Neo4j identifier, and the separator is ASCII letters, digits and
-//     underscores; an empty separator is "__".
+//   - The prefix is empty, or an ASCII letter or underscore followed by ASCII letters, digits and
+//     underscores. The separator is ASCII letters, digits and underscores; an empty separator is "__".
 //   - S and T are each an ASCII letter or underscore, then ASCII letters, digits and underscores. A load
-//     holds names to the DSL's stricter rule, so [Labels.Check] does not judge this part.
+//     holds names to the DSL's stricter rule, so [Labels.CheckIdentifiers] does not judge this part.
 //   - The separator neither occurs in S nor runs into it from its end, so a label decodes to one (S, T) pair.
 //     Schema "a" with type B__C and schema "a__B" with type C would both write a__B__C; the rule refuses the
 //     second, and "geo_" under "__" too.
+//   - A label, a relationship type or a property key holds at most [MaxIdentifier] characters.
 //
 // A load holds one schema per name (E_DUPLICATE_SCHEMA) and one type per name within a schema, so under the
 // rule two types never share a label.

@@ -18,7 +18,7 @@ import (
 
 // Marshal writes snap as a .ys document. The same snapshot and options always give the same bytes. It takes
 // [WithIndent], [WithCreatedAt] and [WithMetadata], and refuses a provenance source name or path that is not
-// valid UTF-8 with [diag.E_SNAPSHOT_MALFORMED]. It panics if snap is zero or ctx is nil.
+// valid UTF-8 with [diag.E_SNAPSHOT_MALFORMED]. It panics if snap is zero.
 func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, error) {
 	if snap.IsZero() {
 		panic("snapshot.Marshal: zero Snapshot")

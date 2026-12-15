@@ -2,7 +2,6 @@ package neo4j
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -118,22 +117,26 @@ func TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// Dropping the index means dropping the constraint, which must be created again.
+// Only the constraint's drop removes its FAILED backing index, so the constraint drifts, with an index
+// declaration that the constraint serves and without one.
 func TestDiff_AFailedBackingIndexRecreatesItsConstraint(t *testing.T) {
 	t.Parallel()
-	plan := diff(cypher.Config{},
-		[]cypher.Constraint{crossDeclaredConstraint("px__Doc_id_unique", cypher.ConstraintUnique, "id")},
-		[]cypher.Index{crossDeclaredIndex("px__Doc_id_idx", "id")},
-		[]RemoteConstraint{crossConstraint("px__Doc_id_unique", "UNIQUENESS", "id")},
-		[]RemoteIndex{crossIndex("px__Doc_id_unique", "px__Doc_id_unique", "FAILED", "id")}, ownedSet(crossLabel))
-	if len(plan.Indexes.Drift) != 1 || len(plan.Indexes.Drift[0].Blockers.Indexes) != 1 || plan.Indexes.Drift[0].Blockers.Indexes[0].OwningConstraint != "px__Doc_id_unique" {
-		t.Fatalf("Indexes.Drift = %+v, want the index drifted on the FAILED backing index", plan.Indexes.Drift)
-	}
-	if len(plan.Constraints.Match) != 0 || len(plan.Constraints.Drift) != 1 {
-		t.Fatalf("Constraints.Match = %+v, Drift = %+v; want the UNIQUE drifted", plan.Constraints.Match, plan.Constraints.Drift)
-	}
-	if d := plan.Constraints.Drift[0]; !slices.Equal(blockerNames(d.Blockers), []string{"c:px__Doc_id_unique"}) || !strings.Contains(d.Reason, "created again under its own name") {
-		t.Errorf("Constraints.Drift[0] = %+v; want its own realisation named, and that it is created again", d)
+	for _, declared := range [][]cypher.Index{nil, {crossDeclaredIndex("px__Doc_id_idx", "id")}} {
+		plan := diff(cypher.Config{},
+			[]cypher.Constraint{crossDeclaredConstraint("px__Doc_id_unique", cypher.ConstraintUnique, "id")},
+			declared,
+			[]RemoteConstraint{crossConstraint("px__Doc_id_unique", "UNIQUENESS", "id")},
+			[]RemoteIndex{crossIndex("px__Doc_id_unique", "px__Doc_id_unique", "FAILED", "id")}, ownedSet(crossLabel))
+		if len(plan.Indexes.Served) != len(declared) || len(plan.Indexes.Drift) != 0 || len(plan.Indexes.Create) != 0 {
+			t.Fatalf("Indexes = %+v, want every declaration served by the constraint", plan.Indexes)
+		}
+		if len(plan.Constraints.Match) != 0 || len(plan.Constraints.Drift) != 1 {
+			t.Fatalf("Constraints.Match = %+v, Drift = %+v; want the UNIQUE drifted", plan.Constraints.Match, plan.Constraints.Drift)
+		}
+		const reason = `its backing index "px__Doc_id_unique" is in state FAILED and does not serve queries; drop the constraint, and it is created again`
+		if d := plan.Constraints.Drift[0]; !slices.Equal(blockerNames(d.Blockers), []string{"c:px__Doc_id_unique"}) || d.Reason != reason {
+			t.Errorf("Constraints.Drift[0] = %+v; want its own realisation named, with Reason %q", d, reason)
+		}
 	}
 }
 

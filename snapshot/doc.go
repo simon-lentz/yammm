@@ -75,9 +75,8 @@
 // edit function gave. An issue below failure severity is never in an error.
 //
 // An issue for an I/O failure, a cancelled context or a library fault (E_INTERNAL) is Fatal. An Error issue
-// refuses the input. [ReadHeader] checks ctx at entry alone. A function panics on a nil context, and on a
-// zero schema, a zero snapshot or a nil edit where it needs one. [ScanDir] panics when it is called, not when
-// its sequence runs.
+// refuses the input. [ReadHeader] checks ctx at entry alone. A function panics on a zero schema, a zero
+// snapshot or a nil edit where it needs one. [ScanDir] panics when it is called, not when its sequence runs.
 //
 // # Wire format versions
 //

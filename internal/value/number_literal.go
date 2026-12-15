@@ -12,7 +12,8 @@ func IsIntegerLiteral(n json.Number) bool {
 }
 
 // IsNumberLiteral reports whether n is a JSON number literal (RFC 8259, section 6) with nothing around it:
-// -? (0 | [1-9][0-9]*) (.[0-9]+)? ([eE][+-]?[0-9]+)?
+// -? (0 | [1-9][0-9]*) (.[0-9]+)? ([eE][+-]?[0-9]+)?. encoding/json, and so graph.FormatKey and
+// immutable.WrapKey, writes the empty text as 0.
 func IsNumberLiteral(n json.Number) bool {
 	s := string(n)
 	i := 0

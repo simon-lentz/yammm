@@ -24,9 +24,9 @@ func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 	}
 
 	a := cypher.Config{}
-	detect := diagtest.Failures(t, a.CheckLabels(s))
+	detect := diagtest.Failures(t, a.CheckIdentifiers(s))
 	if !detect.HasCode(cypher.E_NEO4J_INVALID_IDENTIFIER) || !strings.Contains(detect.String(), `schema "geo__Regions"`) {
-		t.Errorf("CheckLabels = %v, want schema geo__Regions refused", detect)
+		t.Errorf("CheckIdentifiers = %v, want schema geo__Regions refused", detect)
 	}
 
 	shape, shapeRes := diagtest.Issues(t, func() (*graphShape, error) {
@@ -36,7 +36,7 @@ func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 		t.Errorf("shapeFor built a shape over a refused closure (%d types)", len(shape.types))
 	}
 	if shapeRes.String() != detect.String() {
-		t.Errorf("shapeFor refused with\n%s\nwant CheckLabels' result\n%s", shapeRes, detect)
+		t.Errorf("shapeFor refused with\n%s\nwant CheckIdentifiers' result\n%s", shapeRes, detect)
 	}
 }
 

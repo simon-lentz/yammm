@@ -14,18 +14,18 @@ func QuoteIdentifier(name string) string {
 
 // Label returns the Neo4j node label of t: LabelPrefix, the name of the schema that declares t,
 // LabelSeparator ("__" when empty) and t's name, as in "book_catalog__Publisher". It judges nothing:
-// [Config.CheckLabels] does, and an abstract type gets a label too, though no node carries it.
+// [Config.CheckIdentifiers] does, and an abstract type gets a label too, though no node carries it.
 func (c Config) Label(t schema.Type) string {
 	return c.labels().Label(t)
 }
 
-// CheckLabels judges the labels of s's import closure under c by the label rule the package doc's Labels
-// section states. The breaks are returned as one *[diag.ResultError], one [E_NEO4J_INVALID_IDENTIFIER] each,
-// or nil when there is none. A break of c's settings is reported alone, and a schema name's break once per
-// schema that labels a type. It panics on a zero s.
-func (c Config) CheckLabels(s schema.Schema) error {
+// CheckIdentifiers judges the labels, relationship types and property keys of s's import closure under c by
+// the rule the package doc's Identifiers section states. The breaks are returned as one *[diag.ResultError],
+// one [E_NEO4J_INVALID_IDENTIFIER] each, or nil when there is none. A break of c's settings is reported alone.
+// It panics on a zero s.
+func (c Config) CheckIdentifiers(s schema.Schema) error {
 	if s.IsZero() {
-		panic("cypher.Config.CheckLabels: zero Schema")
+		panic("cypher.Config.CheckIdentifiers: zero Schema")
 	}
-	return c.labels().Check(s)
+	return c.labels().CheckIdentifiers(s)
 }

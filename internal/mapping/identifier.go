@@ -11,7 +11,7 @@ func QuoteIdentifier(name string) string {
 
 var identifierEscaper = strings.NewReplacer("`", "``", "\\", "\\u005C")
 
-// reasonCharacters completes "the prefix …" for a label prefix that does not start a Neo4j identifier.
+// reasonCharacters completes "the prefix …" for a label prefix the Identifier Rule refuses.
 const reasonCharacters = "is not an ASCII letter or underscore followed by ASCII letters, digits and underscores"
 
 func hasIdentifierCharacters(name string) bool {

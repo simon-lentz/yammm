@@ -472,7 +472,7 @@ func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 	got := diff(a, nil, desired, nil, actual, ownedSet("app__T")).Indexes
 	wantCounts(t, got, 0, 2, 0, 0, 0)
 	if len(got.Drift) == 2 {
-		if !strings.Contains(got.Drift[0].Reason, "realises another declaration in this schema; drop it, and that declaration is created again under its own name") {
+		if !strings.Contains(got.Drift[0].Reason, "realises another declaration in this schema, so drop it, and that declaration is created again under its own name") {
 			t.Errorf("Reason = %q; want it to say the holder realises another declaration, created again in this apply", got.Drift[0].Reason)
 		}
 		if !strings.Contains(got.Drift[1].Reason, "realises this declaration") {

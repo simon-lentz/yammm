@@ -351,7 +351,7 @@ func TestPrintDiffSummary_TotalsEveryBucket(t *testing.T) {
 
 	for _, want := range []string{
 		"\nsummary: 1 matched, 0 drifted, 2 to create, 0 to drop (total: 3)\n",
-		"\nindex summary: 0 matched, 0 drifted, 0 to create, 1 to drop, 2 unverified (total: 3)\n",
+		"\nindex summary: 0 matched, 0 drifted, 0 to create, 1 to drop, 2 unverified, 0 served by a constraint (total: 3)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report lacks %q; got:\n%s", want, out)
@@ -403,6 +403,24 @@ func TestPrintBlockers_ARelationshipRowNamesItsType(t *testing.T) {
 	assert.Contains(t, buf.String(), "  blocker: RANGE index \"i\" on no relationship type(since)\n")
 }
 
+// An index a planned constraint serves is listed and tallied apart, so a reader sees why it is not created.
+func TestPrintIndexDiff_AServedIndexIsListedAndTallied(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	printIndexDiff(&out, &neo4j.IndexDiff{Served: []neo4j.IndexServed{{
+		Desired:    cypher.Index{Name: "gs__T_a_b_idx"},
+		Constraint: cypher.Constraint{Name: "gs__T_a_b_unique"},
+	}}})
+	for _, want := range []string{
+		"index served: gs__T_a_b_idx (by constraint gs__T_a_b_unique)\n",
+		"index summary: 0 matched, 0 drifted, 0 to create, 0 to drop, 0 unverified, 1 served by a constraint (total: 1)\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the report lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestPrintDiffSummary_TheNoteNamesWhatIsLeftOut(t *testing.T) {
 	t.Parallel()
 
@@ -413,7 +431,7 @@ func TestPrintDiffSummary_TheNoteNamesWhatIsLeftOut(t *testing.T) {
 	})
 
 	assert.Contains(t, buf.String(), "note: 1 database constraint(s) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express\n")
-	assert.Contains(t, buf.String(), "index note: 2 database index(es) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express\n")
+	assert.Contains(t, buf.String(), "index note: 2 database index(es) were not compared — on a label this schema does not declare, of a kind it cannot express, or backing a constraint\n")
 }
 
 func TestDiffSchema_ReadsTheNamedDatabase(t *testing.T) {

@@ -171,6 +171,9 @@ func NodeQueries(
 	snap graph.Snapshot,
 	opts ...Option,
 ) ([]NodeQuery, error) {
+	if ctx == nil {
+		panic("neo4j.NodeQueries: nil context")
+	}
 	cfg := newConfig(opts)
 	if err := cfg.refuse("NodeQueries", optNodeChunkSize); err != nil {
 		return nil, err
@@ -252,6 +255,9 @@ func EdgeQueries(
 	snap graph.Snapshot,
 	opts ...Option,
 ) ([]EdgeQuery, error) {
+	if ctx == nil {
+		panic("neo4j.EdgeQueries: nil context")
+	}
 	cfg := newConfig(opts)
 	if err := cfg.refuse("EdgeQueries", optEdgeChunkSize); err != nil {
 		return nil, err
@@ -345,11 +351,7 @@ func EdgeQueries(
 			}
 			if hasProps {
 				if edge.HasProperties() {
-					held := edge.Properties().Clone()
-					if k, err := firstRefusedProp(held, relConstraint(rel)); err != nil {
-						return nil, fmt.Errorf("relation %q: property %q: %w", sig.relType, k, err)
-					}
-					relProps, err := coerceRelProps(held, rel)
+					relProps, err := coerceRelProps(edge.Properties().Clone(), rel)
 					if err != nil {
 						return nil, err
 					}
@@ -412,18 +414,6 @@ var errNoForm = unrepresentable("holds a list or a map nested past the depth the
 
 // errUnheldNumber refuses a json.Number no driver number holds, which the .ys reader keeps as its text.
 var errUnheldNumber = unrepresentable("holds a json.Number no driver number holds, so the server would store another number")
-
-// firstRefusedProp returns the least name in props whose value [heldForm] refuses, with its fault.
-func firstRefusedProp(props map[string]any, constraintOf func(string) schema.Constraint) (string, error) {
-	var bad string
-	var badErr error
-	for k, v := range props {
-		if _, err := heldForm(v, constraintOf(k)); err != nil && (badErr == nil || k < bad) {
-			bad, badErr = k, err
-		}
-	}
-	return bad, badErr
-}
 
 // heldForm returns v with each json.Number in it as the driver's number at c, the constraint v's position
 // declares, or nil. It refuses a value nested past [maxFormDepth].
@@ -494,25 +484,14 @@ func heldFormAt(x any, c schema.Constraint, depth int) (any, bool, error) {
 	return x, false, nil
 }
 
-// driverNumber reads a JSON number literal as the validator reads it at c: at a Float its nearest float64, so
-// -0 keeps its sign, and elsewhere an integer literal as an int64.
+// driverNumber reads n as the validator reads it at c ([value.ReadAt]), and refuses one that reading leaves a
+// json.Number: text that is no literal, or a number no int64 or finite float64 holds.
 func driverNumber(n json.Number, c schema.Constraint) (any, error) {
-	if value.IsIntegerLiteral(n) && !renders(c, schema.KindFloat) {
-		i, err := n.Int64()
-		if err != nil {
-			return nil, errUnheldNumber
-		}
-		return i, nil
-	}
-	f, err := n.Float64()
-	if err != nil {
+	read := value.ReadAt(n, c)
+	if _, unread := read.(json.Number); unread {
 		return nil, errUnheldNumber
 	}
-	return f, nil
-}
-
-func renders(c schema.Constraint, kinds ...schema.ConstraintKind) bool {
-	return c != nil && slices.Contains(kinds, schema.ResolveAlias(c).Kind())
+	return read, nil
 }
 
 // nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
@@ -609,20 +588,6 @@ func coerceRelProps(props map[string]any, rel schema.Relation) (map[string]any, 
 		props[k] = cv
 	}
 	return props, nil
-}
-
-// relConstraint returns the constraint rel declares for a name, or nil for an undeclared name or a zero rel.
-func relConstraint(rel schema.Relation) func(string) schema.Constraint {
-	return func(name string) schema.Constraint {
-		if rel.IsZero() {
-			return nil
-		}
-		p, ok := rel.Property(name)
-		if !ok {
-			return nil
-		}
-		return p.Constraint()
-	}
 }
 
 // coerceKey coerces one primary-key value as its property is coerced. A key left raw matches no stored node,

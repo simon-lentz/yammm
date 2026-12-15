@@ -36,7 +36,6 @@ func TestConstraintDiff_OnlyARangeNodeIndexBlocks(t *testing.T) {
 		wantDrift bool
 	}{
 		{"RANGE node index blocks", func(r RemoteIndex) RemoteIndex { r.Type = "RANGE"; return r }, true},
-		{"an unreported type is read permissively", func(r RemoteIndex) RemoteIndex { r.Type = ""; return r }, true},
 		{"TEXT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "TEXT"; return r }, false},
 		{"POINT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "POINT"; return r }, false},
 		{"FULLTEXT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "FULLTEXT"; return r }, false},

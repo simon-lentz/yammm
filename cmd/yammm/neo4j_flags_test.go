@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// [cypher.Config.CheckLabels] refuses the labels before gen writes a statement and before neo4j diff
+// [cypher.Config.CheckIdentifiers] refuses the labels before gen writes a statement and before neo4j diff
 // connects.
 func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 	commands := map[string][]string{

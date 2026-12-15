@@ -92,8 +92,10 @@ func TestNodeQueries_ComposedReplaceStatement(t *testing.T) {
 
 	want := "UNWIND $rows AS row\n" +
 		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
-		"MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
-		"DETACH DELETE c\n" +
+		"CALL (p) {\n" +
+		"  MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
+		"  DETACH DELETE c\n" +
+		"}\n" +
 		"RETURN count(*) AS matched_rows"
 	if replace.Statement != want {
 		t.Errorf("replace statement = %q; want %q", replace.Statement, want)

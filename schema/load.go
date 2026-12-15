@@ -465,8 +465,8 @@ func (e *pathEscapeError) Error() string {
 // Load loads the schema file at path, whose extension is not checked. A relative import resolves from its
 // importer's directory, and a module-style import under the module root: [WithModuleRoot]'s, else the nearest
 // ancestor holding a yammm.mod marker, else the entry's directory. Load takes [WithModuleRoot] and
-// [WithWarnings], and panics on a nil ctx. A load that fails returns a zero Schema and a *[diag.ResultError],
-// or an error naming an option Load does not take.
+// [WithWarnings]. A load that fails returns a zero Schema and a *[diag.ResultError], or an error naming an
+// option Load does not take.
 func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.Load: nil context")
@@ -527,7 +527,7 @@ func (l *loader) openAtStart() error {
 
 // LoadString loads a schema from a string, whose identity is "string://" followed by sourceName. It takes no
 // import: the first import declaration draws one E_IMPORT_NOT_ALLOWED, the analysis continues, and no import
-// is read. LoadString takes [WithWarnings] alone, and panics on a nil ctx. It fails as [Load] does.
+// is read. LoadString takes [WithWarnings] alone. It fails as [Load] does.
 func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadString: nil context")
@@ -555,8 +555,7 @@ func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Opti
 // LoadSourcesWithEntry loads a schema from in-memory sources, a map of paths to contents. A relative path
 // resolves under [WithModuleRoot]'s root, else the working directory, or joins [WithSyntheticRoot]'s.
 // entryPath names one of the sources, and when it is empty the first key in sorted order is the entry. It
-// takes every [Option], but not [WithSyntheticRoot] with [WithModuleRoot], panics on a nil ctx, and fails as
-// [Load] does.
+// takes every [Option], but not [WithSyntheticRoot] with [WithModuleRoot], and fails as [Load] does.
 func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryPath string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadSourcesWithEntry: nil context")

@@ -11,41 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/schema"
 )
-
-func noConstraint(string) schema.Constraint { return nil }
-
-// EdgeQueries runs this check for every edge.
-func TestFirstRefusedProp_SoundPropertiesAllocateNothing(t *testing.T) {
-	raceskip.Skip(t)
-	props := map[string]any{
-		"a": "x",
-		"b": []any{"y", "�"},
-		"c": map[string]any{"k": "v"},
-		"d": int64(1),
-		"e": nil,
-	}
-	if allocs := testing.AllocsPerRun(100, func() {
-		if k, err := firstRefusedProp(props, noConstraint); err != nil {
-			t.Fatalf("sound properties refused at %q: %v", k, err)
-		}
-	}); allocs != 0 {
-		t.Errorf("firstRefusedProp allocates %v times over sound properties; want 0", allocs)
-	}
-}
-
-func TestFirstRefusedProp_NamesTheFirstRefusedKeyInSortedOrder(t *testing.T) {
-	t.Parallel()
-	const huge = json.Number("1e400")
-	props := map[string]any{"z": huge, "m": []any{"ok", huge}, "a": "fine", "q": map[string]any{"k": huge}}
-	for range 50 {
-		if k, err := firstRefusedProp(props, noConstraint); !errors.Is(err, errUnheldNumber) || k != "m" {
-			t.Fatalf("firstRefusedProp = %q, %v; want \"m\" and errUnheldNumber", k, err)
-		}
-	}
-}
 
 func TestHeldForm_AValueNestedPastTheDepthIsRefused(t *testing.T) {
 	t.Parallel()
@@ -101,6 +68,12 @@ func TestHeldForm_ANumberLiteralIsTheDriversNumber(t *testing.T) {
 		{"a wide integer literal undeclared", "99999999999999999999", nil},
 		{"a literal no finite float64 holds at a Float", "1e400", float},
 		{"a literal no finite float64 holds at a String", "-1e400", text},
+		{"NaN at a Float", "NaN", float},
+		{"Inf at a Float", "Inf", float},
+		{"a hexadecimal float at a Float", "0x1p3", float},
+		{"a plus sign at an Integer", "+1", integer},
+		{"a leading zero at an Integer", "01", integer},
+		{"the empty text undeclared", "", nil},
 	} {
 		if got, err := heldForm(c.in, c.c); !errors.Is(err, errUnheldNumber) {
 			t.Errorf("%s: heldForm = %#v, %v; want errUnheldNumber", c.name, got, err)

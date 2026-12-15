@@ -510,8 +510,8 @@ func TestConstraintDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	got := diff(cypher.Config{}, desired, nil, remote, nil, appOwned()).Constraints
 	constraintCounts(t, got, 0, 1, 0, 0)
 	if len(got.Drift) == 1 {
-		if !strings.Contains(got.Drift[0].Reason, "constraint name") {
-			t.Errorf("Reason = %q; want it to name the constraint-name collision", got.Drift[0].Reason)
+		if !strings.Contains(got.Drift[0].Reason, `name "shared_name" is already held by a UNIQUENESS constraint on other__Foo`) {
+			t.Errorf("Reason = %q; want it to name the constraint that holds the name", got.Drift[0].Reason)
 		}
 		if !slices.Equal(blockerNames(got.Drift[0].Blockers), []string{"c:shared_name"}) || got.Drift[0].Blockers.Constraints[0].Type != "UNIQUENESS" {
 			t.Errorf("Blockers = %+v; want the holder alone, carrying its own type", got.Drift[0].Blockers)
@@ -519,23 +519,24 @@ func TestConstraintDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	}
 }
 
-// The server refuses DROP INDEX on a backing index, so the message must name the constraint to drop.
-func TestDescribeIndexBlocker_NamesTheOwningConstraint(t *testing.T) {
+// The server refuses DROP INDEX on a backing index, so the clause names the constraint to drop. A holder that
+// realises another declaration is created again, so the clause says so.
+func TestIndexNameHeld_NamesTheOwningConstraint(t *testing.T) {
 	t.Parallel()
-	desired := cypher.Index{
-		Name: "app__T_id_unique", Kind: cypher.IndexRange,
-		Label: "app__T", Properties: []string{"code"},
-	}
 	blocker := RemoteIndex{
 		Name: "app__T_id_unique", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"app__T"}, Properties: []string{"id"},
 		OwningConstraint: "app__T_id_unique",
 	}
-
-	msg := describeIndexBlocker(desired, blocker, map[string]struct{}{})
-	for _, want := range []string{"backing constraint", "app__T_id_unique"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("blocker message %q does not mention %q", msg, want)
+	for _, c := range []struct {
+		claimed map[string]struct{}
+		want    string
+	}{
+		{nil, `name "app__T_id_unique" is already held by the index backing constraint "app__T_id_unique"; drop that constraint before this index can be created`},
+		{map[string]struct{}{"app__T_id_unique": {}}, `name "app__T_id_unique" is already held by the index backing constraint "app__T_id_unique"; it realises another declaration in this schema, so drop that constraint, and that declaration is created again under its own name`},
+	} {
+		if got := indexNameHeld(blocker, "index", c.claimed); got != c.want {
+			t.Errorf("indexNameHeld = %q, want %q", got, c.want)
 		}
 	}
 }

@@ -18,6 +18,13 @@ const (
 	RelToRowPrefix   = "to_"
 )
 
+// MatchedRowsColumn is the column every statement but a node merge returns: the count of rows whose MATCH
+// found its anchor node. A row whose anchor is missing writes nothing and draws no error, so this count is
+// its only signal.
+const MatchedRowsColumn = "matched_rows"
+
+const returnMatchedRows = "RETURN count(*) AS " + MatchedRowsColumn
+
 // buildBatchNodeMergeQuery renders the UNWIND-batched node MERGE. Its parameter shape, with update_props
 // required on every row when keys is [immutableKeys]:
 //
@@ -39,20 +46,23 @@ func buildBatchNodeMergeQuery(label string, keyNames []string, keys keyMutabilit
 }
 
 // BuildBatchRelationshipMergeQuery returns the Cypher template for an UNWIND-batched relationship MERGE
-// between nodes matched by label and key properties. Every label, key name, row field and relType is quoted,
-// so no name can change the statement. The template's parameter, whose rel_props it sets on the relationship
-// when hasProps is true:
+// between nodes matched by label and key properties. Every name is quoted, so none can change the statement,
+// and an empty key list, which matches every node of the label, panics. The template's parameter, whose
+// rel_props it sets on the relationship when hasProps is true:
 //
 //	{rows: [{from_<name>: v, to_<name>: v, [rel_props: map]}, ...]}
 //
-// The template ends with `RETURN count(*) AS matched_rows`, which counts one execution's matches, so a caller
-// that splits a batch sums it over the chunks to detect a merge that matched nothing.
+// The template returns [MatchedRowsColumn] for one execution, so a caller that splits a batch sums it over
+// the chunks to detect a merge that matched nothing.
 func BuildBatchRelationshipMergeQuery(
 	fromLabel string, fromKeyNames []string,
 	relType string,
 	toLabel string, toKeyNames []string,
 	hasProps bool,
 ) string {
+	if len(fromKeyNames) == 0 || len(toKeyNames) == 0 {
+		panic("neo4j.BuildBatchRelationshipMergeQuery: empty key list")
+	}
 	var b strings.Builder
 
 	b.WriteString("UNWIND $rows AS row\n")
@@ -67,7 +77,7 @@ func BuildBatchRelationshipMergeQuery(
 	if hasProps {
 		b.WriteString("\nSET r += row.rel_props")
 	}
-	b.WriteString("\nRETURN count(*) AS matched_rows")
+	b.WriteString("\n" + returnMatchedRows)
 	return b.String()
 }
 

@@ -216,9 +216,10 @@ type tally struct {
 	what string
 }
 
-// printDiffSummary writes the trailing tally line. excluded has its own line, since the diff did not compare
-// those objects, and "0 to drop" must not read as the whole database.
-func printDiffSummary(w io.Writer, prefix, noun string, excluded int, buckets ...tally) {
+// printDiffSummary writes the trailing tally line. excluded has its own line, which says why with
+// notCompared, since the diff did not compare those objects and "0 to drop" must not read as the whole
+// database.
+func printDiffSummary(w io.Writer, prefix, noun string, excluded int, notCompared string, buckets ...tally) {
 	total := 0
 	parts := make([]string, len(buckets))
 	for i, b := range buckets {
@@ -228,8 +229,7 @@ func printDiffSummary(w io.Writer, prefix, noun string, excluded int, buckets ..
 	fmt.Fprintln(w)
 	reportLine(w, "%ssummary: %s (total: %d)", prefix, strings.Join(parts, ", "), total)
 	if excluded > 0 {
-		reportLine(w, "%snote: %d database %s were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express",
-			prefix, excluded, noun)
+		reportLine(w, "%snote: %d database %s were not compared — %s", prefix, excluded, noun, notCompared)
 	}
 }
 
@@ -265,6 +265,7 @@ func printConstraintDiff(w io.Writer, diff *neo4j.ConstraintDiff) {
 	}
 
 	printDiffSummary(w, "", "constraint(s)", diff.Excluded,
+		"on a label or relationship type this schema does not declare, or of a kind it cannot express",
 		tally{len(diff.Match), "matched"}, tally{len(diff.Drift), "drifted"},
 		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"})
 }
@@ -290,10 +291,15 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 		reportLine(w, "index unverified: %s (%s)", u.Desired.Name, u.Reason)
 	}
 
+	for _, s := range diff.Served {
+		reportLine(w, "index served: %s (by constraint %s)", s.Desired.Name, s.Constraint.Name)
+	}
+
 	printDiffSummary(w, "index ", "index(es)", diff.Excluded,
+		"on a label this schema does not declare, of a kind it cannot express, or backing a constraint",
 		tally{len(diff.Match), "matched"}, tally{len(diff.Drift), "drifted"},
 		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"},
-		tally{len(diff.Unverified), "unverified"})
+		tally{len(diff.Unverified), "unverified"}, tally{len(diff.Served), "served by a constraint"})
 
 	if n := len(diff.Unverified); n > 0 {
 		reportLine(w, "index note: %d index(es) could not be fully verified", n)

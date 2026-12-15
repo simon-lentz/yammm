@@ -51,7 +51,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 		return nil, err
 	}
 	cfg := newCallConfig(opts)
-	if err := c.CheckLabels(s); err != nil {
+	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
 	collector := diag.NewCollector(diag.NoLimit)
@@ -465,23 +465,21 @@ func neo4jScalarType(c schema.Constraint) (string, bool) {
 	}
 }
 
-// disambiguateConstraintNames adds a digest to each name two constraints share, as [disambiguateIndexNames]
-// does. The name is a statement's first quoted text, so one replacement renames it.
+// disambiguateConstraintNames adds a digest to each name two constraints share or that is too long, as
+// [disambiguateIndexNames] does. The name is a statement's first quoted text, so one replacement renames it.
 func disambiguateConstraintNames(constraints []Constraint) {
 	counts := make(map[string]int, len(constraints))
 	for _, c := range constraints {
-		if c.Name != "" {
-			counts[c.Name]++
-		}
+		counts[c.Name]++
 	}
 	taken := make(map[string]bool, len(constraints))
 	for _, c := range constraints {
-		if c.Name != "" && counts[c.Name] < 2 {
+		if keepsName(c.Name, counts) {
 			taken[c.Name] = true
 		}
 	}
 	for i, c := range constraints {
-		if c.Name == "" || counts[c.Name] < 2 {
+		if keepsName(c.Name, counts) {
 			continue
 		}
 		renamed := uniqueDigestName(c.Name, desiredSemanticKey(c), taken)

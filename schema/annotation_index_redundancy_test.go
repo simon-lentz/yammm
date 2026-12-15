@@ -191,7 +191,7 @@ type Concrete extends Base {
 			t.Errorf("the refusal does not name the emitter: %s", is.Message())
 		}
 		related := is.Related()
-		if len(related) != 1 || related[0].Message != "sole primary key emitted here" ||
+		if len(related) != 1 || related[0].Message != "primary key emitted here" ||
 			!strings.HasPrefix(src[related[0].Span.Start.Offset:], "type Concrete") {
 			t.Errorf("want one related span at Concrete, the emitter; got %v", related)
 		}
@@ -270,5 +270,53 @@ func TestAnnotation_IndexOnPrimary_IsJudgedPastAnAnnotationNameApartFromItsAtSig
 	} {
 		res := loadStringErr(t, src)
 		wantCounts(t, res, map[diag.Code]int{diag.E_SYNTAX: 1, diag.E_INVALID_ANNOTATION_TARGET: 1})
+	}
+}
+
+// A composite key's constraint backs the index over its properties in key order alone, so that @@index is
+// refused and one in another order is not.
+func TestAnnotation_IndexOnACompositeKeyInKeyOrder_Rejected(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+type T {
+	a String primary
+	b String primary
+	@@index(a, b)
+}`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION_TARGET: 1})
+	for is := range res.Issues() {
+		if !strings.Contains(is.Message(), `@@index over the primary key (a, b) in key order is redundant: "T" keys on it`) {
+			t.Errorf("message = %q", is.Message())
+		}
+	}
+	for _, accepted := range []string{"@@index(b, a)", "@@index(a)", "@@index(a, b, c)"} {
+		loadNoErr(t, "schema \"main\"\ntype T {\n\ta String primary\n\tb String primary\n\tc String\n\t"+accepted+"\n}")
+	}
+	loadNoErr(t, `schema "main"
+type Base {
+	a String primary
+	b String primary
+	@@index(a, b)
+}
+type Wider extends Base {
+	c String primary
+}`)
+	const throughBase = `schema "main"
+abstract type Base {
+	a String primary
+	b String primary
+	@@index(a, b)
+}
+type C extends Base {
+	x String
+}`
+	res = loadStringErr(t, throughBase)
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION_TARGET: 1})
+	for is := range res.Issues() {
+		related := is.Related()
+		if len(related) != 1 || related[0].Message != "primary key emitted here" ||
+			!strings.HasPrefix(throughBase[related[0].Span.Start.Offset:], "type C") {
+			t.Errorf("want one related span at C, the emitter; got %v", related)
+		}
 	}
 }

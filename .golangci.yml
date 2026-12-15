@@ -164,8 +164,8 @@ linters:
       # unwrapped.
       extra-ignore-sigs:
         - "diag.Collector).Err() error"
-        - "cypher.Config).CheckLabels("
-        - "mapping.Labels).Check("
+        - "cypher.Config).CheckIdentifiers("
+        - "mapping.Labels).CheckIdentifiers("
     paralleltest:
       ignore-missing: true
       ignore-missing-subtests: true

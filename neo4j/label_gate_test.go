@@ -9,7 +9,7 @@ import (
 
 // The CLI exposes --separator, and without the gate a bad one draws no diagnostic before the server's
 // refusal.
-func TestCheckLabels_GatesEveryEmitter(t *testing.T) {
+func TestCheckIdentifiers_GatesEveryEmitter(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
 	a := cypher.Config{LabelSeparator: "-"}

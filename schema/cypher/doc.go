@@ -18,15 +18,16 @@
 // writer of a shared relationship type derives that type's constraints without it,
 // and a diff of it can plan to drop a constraint the other writer relies on.
 //
-// # Labels
+// # Identifiers
 //
 // [Config.Label] composes a type's label from the name of the schema that declares
-// the type, so an imported type keeps the label its own schema gives it. Nothing is
-// rewritten: every generator and the neo4j write path refuse a schema whose labels
-// break this rule, which [Config.CheckLabels] judges:
+// the type, so an imported type keeps the label its own schema gives it. Every
+// generator and the neo4j write path refuse a schema whose names break this rule,
+// which [Config.CheckIdentifiers] judges:
 //
-//   - LabelPrefix is empty or starts an identifier, and LabelSeparator is ASCII
-//     letters, digits and underscores.
+//   - LabelPrefix is empty, or an ASCII letter or underscore followed by ASCII
+//     letters, digits and underscores. LabelSeparator is ASCII letters, digits and
+//     underscores.
 //   - The schema name and the type name are each an ASCII letter or underscore,
 //     then ASCII letters, digits and underscores. A load holds both to the
 //     stricter DSL rule.
@@ -34,6 +35,12 @@
 //     end, so a label decodes to one (schema, type) pair. Schema "a" with type
 //     B__C writes a__B__C, so schema "a__B" is refused under "__", and so is
 //     "geo_".
+//   - A label, a relationship type or a property key holds at most 16,383
+//     characters, the most that Neo4j Enterprise stores.
+//
+// A constraint or index name is derived, never refused. A name over 8,000 bytes is
+// cut and given a digest suffix, since Neo4j 5.26 fails to create a name of 8,150
+// bytes or more and then stops the database.
 //
 // # Ownership
 //

@@ -136,7 +136,8 @@ func TestBatchMerge_KeyNamedUpdateProps(t *testing.T) {
 	}
 }
 
-// Two levels deep, so both the root-keyed and the composed-key parent matches execute.
+// Two levels deep, so both the root-keyed and the composed-key parent matches execute. The replace counts its
+// one matched root, whether the root holds no part yet or five.
 func TestNodeQueries_ComposedSubtreeReplace(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -191,7 +192,17 @@ part type Note {
 			t.Fatalf("NodeQueries: %v", err)
 		}
 		for _, q := range queries {
-			execWithParams(t, ctx, q.Statement, q.Params)
+			if q.Kind != n4j.CompositionReplace {
+				execWithParams(t, ctx, q.Statement, q.Params)
+				continue
+			}
+			result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
+			if err != nil {
+				t.Fatalf("executing %q: %v", q.Statement, err)
+			}
+			if m, _ := result.Records[0].AsMap()[n4j.MatchedRowsColumn].(int64); m != 1 {
+				t.Errorf("the replace's %s = %d, want 1", n4j.MatchedRowsColumn, m)
+			}
 		}
 	}
 	counts := func() (orders, sections, notes, secRels, noteRels int64) {

@@ -39,7 +39,7 @@ type ScanEntry struct {
 // ScanDir iterates over the .ys files in dir, in name order, and yields one entry per file with the header
 // [ReadHeader] reads. A file that fails is reported in [ScanEntry.Err], and the scan goes on. The second
 // value is non-nil only when the scan stops: an *[fs.PathError] naming dir when the directory does not open,
-// or ctx's error, which ends the scan and takes the place of the entry being read. It panics if ctx is nil.
+// or ctx's error, which ends the scan and takes the place of the entry being read.
 func ScanDir(ctx context.Context, dir string) iter.Seq2[ScanEntry, error] {
 	if ctx == nil {
 		panic("snapshot.ScanDir: nil context")

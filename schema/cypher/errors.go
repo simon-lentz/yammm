@@ -6,12 +6,12 @@ import (
 )
 
 var (
-	// E_NEO4J_INVALID_IDENTIFIER indicates a label setting or a schema name breaks the label rule
-	// [Config.CheckLabels] judges.
+	// E_NEO4J_INVALID_IDENTIFIER indicates a label setting, a schema name or a stored name breaks the rule
+	// [Config.CheckIdentifiers] judges.
 	E_NEO4J_INVALID_IDENTIFIER = mapping.InvalidIdentifier
 
-	// E_NEO4J_UNSUPPORTED_TYPE indicates a constraint kind cannot be mapped to a Neo4j property type
-	// expression.
+	// E_NEO4J_UNSUPPORTED_TYPE indicates a List property whose element is a List or a Vector, which Neo4j
+	// cannot store in a list.
 	E_NEO4J_UNSUPPORTED_TYPE = diag.NewCode("E_NEO4J_UNSUPPORTED_TYPE")
 
 	// E_NEO4J_UNKNOWN_PROPERTY indicates an index annotation names a property the type does not have. A load

@@ -29,10 +29,10 @@ type graphShape struct {
 	types map[schema.TypeID]nodeShape
 }
 
-// shapeFor derives the [graphShape] of s's whole import closure. Its error is [cypher.Config.CheckLabels]'
+// shapeFor derives the [graphShape] of s's whole import closure. Its error is [cypher.Config.CheckIdentifiers]'
 // refusal.
 func shapeFor(c cypher.Config, s schema.Schema) (*graphShape, error) {
-	if err := c.CheckLabels(s); err != nil {
+	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
 	shape := &graphShape{types: make(map[schema.TypeID]nodeShape)}

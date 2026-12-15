@@ -33,6 +33,8 @@ func coerceScalar(constraint schema.Constraint, raw any) (any, error) {
 	return scalarForm(resolved, raw)
 }
 
+const storedUUIDLen = len("12345678-1234-1234-1234-123456789abc")
+
 // scalarForm is [coerceScalar] at an alias-resolved constraint that is no nested collection. It refuses a
 // nil, so a list element that holds none is refused.
 func scalarForm(resolved schema.Constraint, raw any) (any, error) {
@@ -53,14 +55,19 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want string)", kind, raw)
 		}
-		if t, ok := value.ParseTimestamp(v); ok {
-			_, offset := t.Zone()
-			if offset < -maxOffsetSeconds || offset > maxOffsetSeconds {
-				return raw, fmt.Errorf("coerce %s: cannot store %s: its UTC offset %s is past the 18 hours the server holds", kind, diag.QuoteValue(v), t.Format("-07:00"))
-			}
-			return offsetForm(t, offset), nil
+		t, ok := value.ParseTimestamp(v)
+		if !ok {
+			return raw, fmt.Errorf("coerce %s: cannot parse %s as an RFC3339 timestamp", kind, diag.QuoteValue(v))
 		}
-		return raw, fmt.Errorf("coerce %s: cannot parse %s as an RFC3339 timestamp", kind, diag.QuoteValue(v))
+		_, offset := t.Zone()
+		if offset < -maxOffsetSeconds || offset > maxOffsetSeconds {
+			return raw, fmt.Errorf("coerce %s: cannot store %s: its UTC offset %s is past the 18 hours the server holds", kind, diag.QuoteValue(v), t.Format("-07:00"))
+		}
+		var buf [len(time.RFC3339Nano)]byte
+		if stored := t.AppendFormat(buf[:0], time.RFC3339Nano); string(stored) != v {
+			return raw, fmt.Errorf("coerce %s: %s is not in its stored form %s", kind, diag.QuoteValue(v), diag.QuoteValue(string(stored)))
+		}
+		return offsetForm(t, offset), nil
 	case schema.KindDate:
 		v, ok := raw.(string)
 		if !ok {
@@ -89,11 +96,10 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot parse %s as a UUID", kind, diag.QuoteValue(s))
 		}
-		// The canonical text goes as it is held, so a stored UUID costs no copy.
-		if len(s) == 36 && strings.ToLower(s) == s {
-			return raw, nil
+		if len(s) != storedUUIDLen || strings.ToLower(s) != s {
+			return raw, fmt.Errorf("coerce %s: %s is not in its stored form %s", kind, diag.QuoteValue(s), diag.QuoteValue(id.String()))
 		}
-		return id.String(), nil
+		return raw, nil
 	case schema.KindBoolean:
 		if _, ok := raw.(bool); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want bool)", kind, raw)
