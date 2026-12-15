@@ -52,7 +52,7 @@ func (l Labels) LabeledTypes(s schema.Schema) iter.Seq2[schema.Type, string] {
 // breaks the rule is reported once and alone. A schema name that breaks it is reported once for each schema
 // that declares a non-abstract type, and a name over [MaxIdentifier] once, at its first declaration.
 func (l Labels) CheckIdentifiers(s schema.Schema) error {
-	collector := diag.NewCollector(0)
+	collector := diag.NewCollector(diag.NoLimit)
 	sep := l.separator()
 	if problem := settingProblem(l.Prefix, sep); problem != "" {
 		collector.Collect(InvalidIdentifierIssue(

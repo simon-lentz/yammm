@@ -166,7 +166,7 @@ func stringArrayFlag(cmd *cobra.Command, name string) []string {
 }
 
 // parseMetadata parses key=value pairs, and returns an empty non-nil map for none. A pair that is not valid
-// UTF-8 is a usage error.
+// UTF-8, or a key given twice, is a usage error.
 func parseMetadata(raw []string) (map[string]string, error) {
 	m := make(map[string]string, len(raw))
 	for _, kv := range raw {
@@ -181,6 +181,9 @@ func parseMetadata(raw []string) (map[string]string, error) {
 		case !utf8.ValidString(v):
 			return nil, cli.Usagef("invalid metadata %q: value is not valid UTF-8", kv)
 		}
+		if _, given := m[k]; given {
+			return nil, cli.Usagef("metadata key %q is given more than once", k)
+		}
 		m[k] = v
 	}
 	return m, nil
@@ -189,11 +192,11 @@ func parseMetadata(raw []string) (map[string]string, error) {
 // foundByExtension reports whether a scan for .ys files can find what a write to path wrote, by any name the
 // write passes through. A path it cannot resolve or stat is reported found, so no warning rests on a guess.
 func foundByExtension(path string) bool {
-	names, own, err := cli.WrittenNames(path)
+	names, err := cli.WrittenNames(path)
 	if err != nil {
 		return true
 	}
-	if own {
+	if len(names) == 0 {
 		return false
 	}
 	last := names[len(names)-1]

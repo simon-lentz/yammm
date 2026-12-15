@@ -34,6 +34,7 @@ yammm --version prints the version.`,
 		Version:       version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
+		RunE:          cli.RequireSubcommand,
 	}
 
 	cmd.PersistentFlags().Bool("json", false, "write diagnostics, and snapshot info's payload, as JSON")
@@ -73,11 +74,6 @@ func initHelpAndCompletion(root *cobra.Command) (helpRefusal func() error) {
 			}
 		case "completion":
 			c.RunE = cli.RequireSubcommand
-			// A shell's script fails only as its write fails, which is no usage error.
-			for _, shell := range c.Commands() {
-				write := shell.RunE
-				shell.RunE = func(c *cobra.Command, args []string) error { return cli.Runtime(write(c, args)) }
-			}
 		}
 	}
 

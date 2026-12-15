@@ -41,6 +41,8 @@ func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 		{"update-metadata, a second --unset", []string{"snapshot", "update-metadata", "--unset", "ok", "--unset", "k\xff", fixture}, `invalid --unset "k\xff"`},
 		{"save, an empty -m", []string{"snapshot", "save", "-m", "", "-o", out, "testdata/valid.yammm", "testdata/data.json"}, `invalid metadata "": expected key=value format`},
 		{"update-metadata, an empty --set", []string{"snapshot", "update-metadata", "--set", "", fixture}, `invalid metadata "": expected key=value format`},
+		{"save, a repeated key", []string{"snapshot", "save", "-m", "k=1", "-m", "k=2", "-o", out, "testdata/valid.yammm", "testdata/data.json"}, `metadata key "k" is given more than once`},
+		{"update-metadata, a repeated --set", []string{"snapshot", "update-metadata", "--set", "k=1", "--set", "k=1", fixture}, `metadata key "k" is given more than once`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

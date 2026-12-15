@@ -81,8 +81,8 @@ func TestJSONDiagnosticsAreOneDocumentPerInvocation(t *testing.T) {
 	}
 }
 
-// Of 130 warnings, validate prints 100 and a note that counts the 30 it dropped, and exits 0.
-func TestValidate_KeepsAHundredLoadWarnings(t *testing.T) {
+// The CLI adds no cap of its own to what a load reports.
+func TestValidate_PrintsEveryLoadWarning(t *testing.T) {
 	t.Parallel()
 
 	var base, doc strings.Builder
@@ -101,10 +101,10 @@ func TestValidate_KeepsAHundredLoadWarnings(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Errorf("exit code = %d, want %d", code, cli.ExitOK)
 	}
-	if got := strings.Count(stderr, "warning[W_ANNOTATION_SHADOWED]"); got != 100 {
-		t.Errorf("validate printed %d warnings, want 100", got)
+	if got := strings.Count(stderr, "warning[W_ANNOTATION_SHADOWED]"); got != 130 {
+		t.Errorf("validate printed %d warnings, want 130", got)
 	}
-	if !strings.Contains(stderr, "note: 30 more issue(s) dropped at an issue limit") {
-		t.Error("stderr carries no note counting the 30 dropped warnings")
+	if strings.Contains(stderr, "dropped") {
+		t.Error("stderr notes dropped warnings")
 	}
 }

@@ -44,9 +44,9 @@ stdout 'n\.`id` IS :: STRING'
 ! stdout 'n\.`state` IS :: STRING'
 
 ! exec yammm gen --to cypher --edition bogus valid.yammm
-stderr 'invalid edition "bogus"'
+stderr 'invalid --edition "bogus"'
 ! exec yammm gen --to cypher --type-constraints some valid.yammm
-stderr 'invalid type-constraints "some"'
+stderr 'invalid --type-constraints "some"'
 
 # Each cypher flag is refused for another target.
 ! exec yammm gen --to go --edition community valid.yammm

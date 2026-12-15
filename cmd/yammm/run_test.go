@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +44,7 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 		})
 	}
 
-	code = run()
+	code, _ = run()
 
 	os.Args, os.Stdout, os.Stderr = origArgs, origOut, origErr
 	_ = outW.Close()
@@ -200,6 +201,133 @@ func TestRun_ParentCommandsRequireASubcommand(t *testing.T) {
 			}
 			if errOut == "" {
 				t.Error("stderr is empty — a parent that refuses must say so")
+			}
+		})
+	}
+}
+
+// Without a RunE cobra prints the program's help and exits 0.
+func TestRun_TheProgramRequiresASubcommand(t *testing.T) {
+	code, stdout, stderr := runCLI(t)
+	if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "requires a subcommand") {
+		t.Errorf("exit code = %d, stdout %q, want %d and the refusal; stderr:\n%s", code, stdout, cli.ExitUsage, stderr)
+	}
+	code, stdout, stderr = runCLI(t, "--json")
+	if code != cli.ExitUsage || stdout != "" {
+		t.Errorf("--json: exit code = %d, stdout %q, want %d", code, stdout, cli.ExitUsage)
+	}
+	if doc := decodeDocument(t, stderr); len(doc.Issues) != 1 || doc.Issues[0].Code != "E_COMMAND_FAILED" {
+		t.Errorf("--json: the document must hold the one refusal: %+v", doc.Issues)
+	}
+}
+
+// runStreams drives run with stdout and stderr as the process streams and returns the exit code. It must not
+// run in parallel, as runCLI.
+func runStreams(t *testing.T, stdout, stderr *os.File, args ...string) int {
+	t.Helper()
+	t.Setenv("YAMMM_RUNCLI_SERIAL", "1")
+	origArgs, origOut, origErr := os.Args, os.Stdout, os.Stderr
+	defer func() { os.Args, os.Stdout, os.Stderr = origArgs, origOut, origErr }()
+	os.Args = append([]string{"yammm"}, args...)
+	os.Stdout, os.Stderr = stdout, stderr
+	code, _ := run()
+	return code
+}
+
+// unwritableFile returns a file open for reading alone, so every write to it fails.
+func unwritableFile(t *testing.T) *os.File {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "unwritable")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+// runCLIUnwritableStdout drives run with a standard output that refuses every write, and returns the exit
+// code and stderr.
+func runCLIUnwritableStdout(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	stderr, read := fileStream(t)
+	code := runStreams(t, unwritableFile(t), stderr, args...)
+	return code, read()
+}
+
+// A relative operand is named as typed, as every other operand is.
+func TestRun_ARelativeSchemaOperandIsNamedAsTyped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"validate", "d/"}, `schema path "d/"`},
+		{[]string{"check", "d/", "x.json"}, `schema path "d/"`},
+		{[]string{"--json", "validate", "d/"}, `schema path \"d/\"`},
+	} {
+		code, _, stderr := runCLI(t, tc.args...)
+		if code != cli.ExitRuntime || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%q: exit code = %d, want %d and %s; stderr:\n%s", tc.args, code, cli.ExitRuntime, tc.want, stderr)
+		}
+	}
+}
+
+// The document's failed write exits 3, as a failed write of standard output does, and outranks the exit the
+// diagnostics earn.
+func TestRun_AFailedWriteOfTheDocumentExitsRuntime(t *testing.T) {
+	for _, schema := range []string{"testdata/valid.yammm", "testdata/invalid.yammm"} {
+		stdout, _ := fileStream(t)
+		if code := runStreams(t, stdout, unwritableFile(t), "--json", "validate", schema); code != cli.ExitRuntime {
+			t.Errorf("%s: exit code = %d, want %d", schema, code, cli.ExitRuntime)
+		}
+	}
+}
+
+// A payload, help, the version and a completion script that cannot be written fail the run, as a failed
+// write of a file does.
+func TestRun_AFailedWriteOfStandardOutputExitsRuntime(t *testing.T) {
+	unformatted := filepath.Join(t.TempDir(), "u.yammm")
+	if err := os.WriteFile(unformatted, []byte("schema  \"u\"\ntype T {\n      id UUID primary\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"fmt", "testdata/valid.yammm"},
+		{"fmt", "-l", unformatted},
+		{"snapshot", "info", "testdata/valid_snapshot.ys"},
+		{"snapshot", "info", "--header-only", "testdata/valid_snapshot.ys"},
+		{"gen", "--to", "md", "testdata/valid.yammm"},
+		{"--help"},
+		{"help"},
+		{"help", "fmt"},
+		{"fmt", "--help"},
+		{"--version"},
+		{"completion", "bash"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			code, stderr := runCLIUnwritableStdout(t, args...)
+			if code != cli.ExitRuntime || strings.Count(stderr, "write standard output") != 1 {
+				t.Errorf("exit code = %d, want %d and the failure named once; stderr:\n%s", code, cli.ExitRuntime, stderr)
+			}
+			code, stderr = runCLIUnwritableStdout(t, append([]string{"--json"}, args...)...)
+			if code != cli.ExitRuntime {
+				t.Errorf("--json: exit code = %d, want %d", code, cli.ExitRuntime)
+			}
+			doc := decodeDocument(t, stderr)
+			if !slices.ContainsFunc(doc.Issues, func(iss documentIssue) bool {
+				return iss.Code == "E_COMMAND_FAILED" && strings.Contains(iss.Message, "write standard output")
+			}) {
+				t.Errorf("--json: the document does not state the failed write: %+v", doc.Issues)
 			}
 		})
 	}

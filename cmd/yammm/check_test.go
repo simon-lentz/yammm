@@ -108,7 +108,8 @@ func TestCheck_ATextFaultRefusesAnInstanceTheDocumentStillStates(t *testing.T) {
 	}
 }
 
-func TestCheck_AnInstanceIndexCountsARefusedElement(t *testing.T) {
+// The validator's instance index counts a batch the CLI builds, so the path alone names the element.
+func TestCheck_WritesNoInstanceIndex(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "people.yammm")
 	require.NoError(t, os.WriteFile(schemaPath, []byte("schema \"people\"\n\ntype Person {\n\tid String primary\n"+
@@ -117,16 +118,14 @@ func TestCheck_AnInstanceIndexCountsARefusedElement(t *testing.T) {
 	require.NoError(t, os.WriteFile(dataPath, []byte("{\"Person\":[{\"id\":\"a\",\"name\":\"\xff\"},{\"id\":\"b\"}]}"), 0o600))
 	code, _, stderr := runCLI(t, "--json", "check", schemaPath, dataPath)
 	assert.Equal(t, cli.ExitValidation, code)
-	var indexes []string
+	var paths []string
 	for _, iss := range decodeDocument(t, stderr).Issues {
-		if iss.Code != "E_MISSING_REQUIRED" {
-			continue
-		}
 		for _, d := range iss.Details {
-			if d.Key == "instance_index" {
-				indexes = append(indexes, d.Value)
-			}
+			assert.NotEqual(t, "instance_index", d.Key, "%s carries an instance index", iss.Code)
+		}
+		if iss.Code == "E_MISSING_REQUIRED" {
+			paths = append(paths, iss.Path)
 		}
 	}
-	assert.Equal(t, []string{"1"}, indexes, "stderr: %s", stderr)
+	assert.Equal(t, []string{"$.Person[1]"}, paths, "stderr: %s", stderr)
 }

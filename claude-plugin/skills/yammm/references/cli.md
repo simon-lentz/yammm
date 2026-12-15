@@ -19,13 +19,13 @@ Flags that several commands share:
 
 | Flag | Commands | Meaning |
 | ---- | -------- | ------- |
-| `--json` | All but `lsp` | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout |
+| `--json` | All but `lsp` | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout. An `-o` that writes stderr's file exits 2 |
 | `--no-color` | All | No ANSI color |
 | `--module-root <dir>` | All that load a schema | The root of module-style imports. Default: the nearest ancestor with `yammm.mod`, else the schema's directory |
 
 ## Output and Exit Codes
 
-Diagnostics go to stderr. stdout holds only the command's output, so a clean `validate` or `check` prints nothing.
+Diagnostics go to stderr. stdout holds only the command's output, so a clean `validate` or `check` prints nothing. The command prints every issue it gets: a schema load stops at 100 errors, and one instance or one snapshot read at 100 failures.
 
 A write replaces the named file whole, so a command that fails leaves the old file. It follows symbolic links, and only the owner can read a new file.
 
@@ -34,9 +34,11 @@ A write replaces the named file whole, so a command that fails leaves the old fi
 | 0 | No errors. **Warnings may be on stderr**, so read it |
 | 1 | An error in the schema or data, or drift that `neo4j diff` found. For `lsp`, an `exit` before `shutdown` |
 | 2 | Wrong flags or arguments |
-| 3 | A file, database or internal failure, or an index `neo4j diff` could not verify |
+| 3 | A file, database or internal failure, a failed write of stdout or of the `--json` document, a signal off Unix, or an index `neo4j diff` could not verify |
 
-With `--json`, stderr is always `{"issues": [...]}`, empty when clean. Each issue holds `code`, `severity` and `message`, and `path` and `span` where they apply.
+When several apply, 2 comes before 3, and 3 before 1. On SIGINT or SIGTERM a command stops, writes its diagnostics and dies of the signal, so a shell reads 128 plus its number. A second signal, 5 seconds without a stop, a signal while the diagnostics are written, or a closed stdout pipe ends the run at once, and the diagnostics can be cut short. `lsp` exits 0.
+
+With `--json`, stderr is one `{"issues": [...]}` document, empty when clean. Each issue holds `code`, `severity` and `message`, and `path` and `span` where they apply.
 
 ## fmt
 
@@ -103,7 +105,7 @@ yammm snapshot update-metadata --set env=dev --unset owner data.ys
 | -------------- | ------- |
 | `-o`, `--output` | The output file. Required without `--into` |
 | `--into` | A `.ys` file to add the data to. It is also the default output |
-| `-m`, `--metadata` | `key=value`, repeatable |
+| `-m`, `--metadata` | `key=value`, repeatable, each key once |
 | `--timestamp` | Records the current time. Without it, the same input gives the same bytes |
 | `--indent` | Indented JSON |
 
@@ -148,6 +150,8 @@ A flag of another target exits 2.
 | `--separator` | `__` | Between schema and type in a label |
 | `--prefix` | none | Before every label |
 
+A value of `--edition`, `--type-constraints`, `--to` or `lsp --log-level` is matched as written, in lower case.
+
 `neo4j diff` also takes the connection:
 
 | Flag | Variable | Default |
@@ -156,6 +160,8 @@ A flag of another target exits 2.
 | `--username` | `YAMMM_NEO4J_USERNAME` | `neo4j` |
 | `--password` | `YAMMM_NEO4J_PASSWORD` | |
 | `--database` | `YAMMM_NEO4J_DATABASE` | `neo4j` |
+
+An empty variable counts as unset. An empty `--database` or a URI with port 0 exits 2.
 
 ```bash
 yammm gen --to cypher schema.yammm > schema.cypher

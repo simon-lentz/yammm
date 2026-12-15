@@ -16,8 +16,8 @@ func RegisterModuleRootFlag(cmd *cobra.Command) {
 	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding yammm.mod, else the schema's directory)")
 }
 
-// LoadSchema loads the schema file operand path under cmd's --module-root and hands its diagnostics to sink.
-// The error carries the exit code the load earns.
+// LoadSchema loads the schema file operand path under cmd's --module-root and hands its diagnostics to sink,
+// which name the operand as typed. The error carries the exit code the load earns.
 func LoadSchema(cmd *cobra.Command, sink *DiagnosticSink, path string) (schema.Schema, error) {
 	abs, err := schemaOperand(path)
 	if err != nil {
@@ -27,7 +27,7 @@ func LoadSchema(cmd *cobra.Command, sink *DiagnosticSink, path string) (schema.S
 	if err != nil {
 		return schema.Schema{}, err
 	}
-	s, loadErr := schema.Load(cmd.Context(), abs, opts...)
+	s, loadErr := schema.Load(cmd.Context(), path, opts...)
 	// A later failure renders in the wrapper, so the sink learns the load's sources now.
 	sink.SetSource(sink.capturedSources(), diagRootFor(s, root, abs))
 	return s, sink.addSchemaLoad(loadErr)
@@ -74,7 +74,6 @@ func moduleRootOptions(cmd *cobra.Command, sink *DiagnosticSink) (string, []sche
 }
 
 // schemaOperand returns the absolute path of a schema operand, refusing one [CheckSourceOperand] refuses.
-// An operand that names a directory keeps its trailing separator, so the loader refuses it.
 func schemaOperand(path string) (string, error) {
 	if err := CheckSourceOperand("schema file", path); err != nil {
 		return "", err
@@ -83,5 +82,5 @@ func schemaOperand(path string) (string, error) {
 	if err != nil {
 		return "", Runtimef("resolve schema file %q: %v", path, err)
 	}
-	return hostpath.DirectoryForm(path, abs), nil
+	return abs, nil
 }

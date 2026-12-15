@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"strings"
-
 	"github.com/spf13/cobra"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -26,6 +24,16 @@ func RegisterConstraintFlags(cmd *cobra.Command, usage string) {
 	cmd.Flags().String("edition", "enterprise", usage+"target Neo4j edition: enterprise or community")
 	cmd.Flags().Bool("node-keys", false, usage+"emit NODE KEY instead of UNIQUE + NOT NULL for primary keys (Enterprise; UNIQUE alone on --edition community)")
 	cmd.Flags().String("type-constraints", "all", usage+"properties that get an IS :: <TYPE> constraint: all, required or none")
+	RegisterChoices(cmd, "edition", editions)
+	RegisterChoices(cmd, "type-constraints", typeConstraints)
+}
+
+var editions = []Choice[cypher.Edition]{{Name: "enterprise", Value: cypher.Enterprise}, {Name: "community", Value: cypher.Community}}
+
+var typeConstraints = []Choice[cypher.TypeConstraints]{
+	{Name: "all", Value: cypher.AllProperties},
+	{Name: "required", Value: cypher.RequiredProperties},
+	{Name: "none", Value: cypher.NoProperties},
 }
 
 // CypherConfig reads the label and constraint flags. It refuses an unrecognised edition or
@@ -35,26 +43,15 @@ func CypherConfig(cmd *cobra.Command) (cypher.Config, error) {
 	prefix, _ := cmd.Flags().GetString("prefix")
 	edition, _ := cmd.Flags().GetString("edition")
 	nodeKeys, _ := cmd.Flags().GetBool("node-keys")
-	typeConstraints, _ := cmd.Flags().GetString("type-constraints")
+	constrained, _ := cmd.Flags().GetString("type-constraints")
 
 	c := cypher.Config{LabelPrefix: prefix, LabelSeparator: separator, NodeKeys: nodeKeys}
-	switch strings.ToLower(edition) {
-	case "enterprise":
-		c.Edition = cypher.Enterprise
-	case "community":
-		c.Edition = cypher.Community
-	default:
-		return cypher.Config{}, Usagef("invalid edition %q: must be %q or %q", edition, "enterprise", "community")
+	var err error
+	if c.Edition, err = Choose("edition", edition, editions); err != nil {
+		return cypher.Config{}, err
 	}
-	switch strings.ToLower(typeConstraints) {
-	case "all":
-		c.TypeConstraints = cypher.AllProperties
-	case "required":
-		c.TypeConstraints = cypher.RequiredProperties
-	case "none":
-		c.TypeConstraints = cypher.NoProperties
-	default:
-		return cypher.Config{}, Usagef("invalid type-constraints %q: must be %q, %q or %q", typeConstraints, "all", "required", "none")
+	if c.TypeConstraints, err = Choose("type-constraints", constrained, typeConstraints); err != nil {
+		return cypher.Config{}, err
 	}
 	return c, nil
 }

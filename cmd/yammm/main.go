@@ -16,12 +16,16 @@ import (
 var version = "dev"
 
 func main() {
-	os.Exit(run())
+	code, sig := run()
+	if sig != nil {
+		cli.Raise(sig)
+	}
+	os.Exit(code)
 }
 
-// run executes the CLI and writes a failure no command's sink wrote. Under --json that is cobra's or help's,
-// and it becomes a document.
-func run() int {
+// run executes the CLI, writes a failure no command's sink wrote, as a document under --json, and returns the
+// exit code. It also returns the signal that stopped the command, for main to re-raise.
+func run() (int, os.Signal) {
 	rootCmd := newRootCmd(resolveVersion(version))
 	found, err := executeC(rootCmd)
 	stderr := rootCmd.ErrOrStderr()
@@ -30,21 +34,35 @@ func run() int {
 	} else {
 		cli.ReportError(stderr, err)
 	}
-	return cli.ExitForError(err)
+	// cobra gives no context to a command it found and then refused.
+	if ctx := found.Context(); ctx != nil {
+		if sig, ok := cli.CaughtSignal(ctx); ok {
+			return cli.ExitForError(err), sig
+		}
+	}
+	return cli.ExitForError(err), nil
 }
 
-// executeC runs cmd and returns the command cobra found, cmd itself when it found none. Every error a command
-// returns carries an exit code, so any other error is cobra's own and is a usage error.
+// executeC runs cmd with its standard output checked by a [cli.Stdout], and returns the command cobra found, cmd
+// itself when it found none. An error without an exit code is cobra's own: exit 3 when help, --version or a
+// completion script could not be written, else a usage error.
 func executeC(cmd *cobra.Command) (*cobra.Command, error) {
+	stdout := cli.NewStdout(cmd.OutOrStdout())
+	cmd.SetOut(stdout)
 	helpRefusal := initHelpAndCompletion(cmd)
 	found, err := cmd.ExecuteC()
 	if found == nil {
 		found = cmd
 	}
-	if err != nil {
-		return found, cli.Usage(err)
+	if err == nil {
+		err = helpRefusal()
 	}
-	return found, cli.Usage(helpRefusal())
+	if _, ok := cli.ExitCode(err); !ok {
+		if failed := stdout.Err(); failed != nil {
+			return found, failed
+		}
+	}
+	return found, cli.Usage(err)
 }
 
 // jsonRequested reports whether args ask for --json, read with found's flags, so a flag's value that reads

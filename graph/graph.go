@@ -111,7 +111,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 		panic(name + ": instance was validated under another schema load, or its type is outside this schema's import closure")
 	}
 
-	opCollector := diag.NewCollector(0)
+	opCollector := diag.NewCollector(diag.NoLimit)
 
 	if err := ctx.Err(); err != nil {
 		opCollector.Collect(diagbuild.Cancelled(err, name+" cancelled: "+err.Error()).Build())
@@ -210,7 +210,7 @@ func (g *Graph) Check(ctx context.Context) error {
 		panic("graph.Check: nil context")
 	}
 
-	opCollector := diag.NewCollector(0)
+	opCollector := diag.NewCollector(diag.NoLimit)
 
 	if err := ctx.Err(); err != nil {
 		opCollector.Collect(diagbuild.Cancelled(err, "graph.Check cancelled: "+err.Error()).Build())

@@ -74,7 +74,7 @@ func TestDiagnosticsSurviveEveryEarlyReturn(t *testing.T) {
 // An unrecognised --edition loads no schema, so the schema's warning never appears, and stdout stays empty.
 func TestGenCypher_RefusesAnEditionBeforeWork(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--edition", "bogus", shadowedSchema)
-	if code != cli.ExitUsage || !strings.Contains(stderr, `invalid edition "bogus"`) {
+	if code != cli.ExitUsage || !strings.Contains(stderr, `invalid --edition "bogus"`) {
 		t.Errorf("exit code = %d, want %d and the edition refused; stderr:\n%s", code, cli.ExitUsage, stderr)
 	}
 	if stdout != "" || strings.Contains(stderr, "W_ANNOTATION_SHADOWED") {

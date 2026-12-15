@@ -1,7 +1,9 @@
 package hostpath
 
 import (
+	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -20,6 +22,13 @@ func procDescriptorTable(dir string) bool {
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
 	return err == nil && filepath.Base(resolved) == "fd"
+}
+
+// DescriptorName returns the name of the file descriptor fd holds, as procfs gives it. It reports false for a
+// pipe or a socket, whose entry names no path.
+func DescriptorName(fd int) (string, bool) {
+	p, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
+	return p, err == nil && filepath.IsAbs(p)
 }
 
 // ownDescriptorTable reports whether dir is the process's own descriptor table: the one /dev/fd reaches, or

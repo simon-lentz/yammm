@@ -3,11 +3,32 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/location"
 )
+
+func TestAtSourceRoot_PlacesAnIssueAtTheRootOfItsSource(t *testing.T) {
+	t.Parallel()
+	source := sourcetest.ID("d.json")
+	elsewhere := location.Span{Source: sourcetest.ID("e.json"), Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 4}}
+	issue := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
+		WithSpan(elsewhere).
+		WithPath("e.json", "$.Nope[0]").
+		WithDetail(diag.DetailKeyType, "Nope").
+		Build()
+	want := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
+		WithPath(source.String(), "$").
+		WithDetail(diag.DetailKeyType, "Nope").
+		Build()
+	if got := atSourceRoot(source)(issue); !reflect.DeepEqual(got, want) {
+		t.Errorf("placed %#v\nwant %#v", got, want)
+	}
+}
 
 func TestFailureIssues(t *testing.T) {
 	t.Parallel()

@@ -158,7 +158,7 @@ func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	for range 16 {
 		for _, p := range paths {
 			_ = WriteFile(filepath.Join(dir, p), []byte(targetPayload))
-			_, _, _ = WrittenNames(filepath.Join(dir, p))
+			_, _ = WrittenNames(filepath.Join(dir, p))
 		}
 	}
 	if after := openDescriptors(t); after > before+4 {

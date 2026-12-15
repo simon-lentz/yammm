@@ -219,30 +219,44 @@ func TestCheckOutput_RefusesStandardErrorUnderJSONAlone(t *testing.T) {
 	if err := os.Symlink("/dev/stderr", filepath.Join(linkDir, "x")); err != nil {
 		t.Fatal(err)
 	}
-	if names, _, err := WrittenNames(filepath.Join(linkDir, "x") + "/"); !errors.Is(err, syscall.ENOTDIR) {
+	if names, err := WrittenNames(filepath.Join(linkDir, "x") + "/"); !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("WrittenNames of a link to /dev/stderr in directory form = %q, %v, want ENOTDIR, RefusedWrite's answer for that spelling", names, err)
 	}
 	refused := []string{"/dev/stderr", "/dev/fd/2", descriptorChain(t, t.TempDir(), "2", true)}
+	passed := []string{fifo, "/dev/stderr/", "/dev/fd/2/.", filepath.Join(linkDir, "x") + "/"}
+	// go test can give standard output and standard error one pipe.
+	if sharesStandardError(t, os.Stdout) {
+		refused = append(refused, "/dev/stdout")
+	} else {
+		passed = append(passed, "/dev/stdout")
+	}
 	for _, path := range refused {
 		if err := CheckOutput(path, FormatJSON); ExitForError(err) != ExitUsage {
 			t.Errorf("CheckOutput(%s, json) = %v, want a usage error", path, err)
 		}
 	}
-	for _, c := range []struct {
-		path   string
-		format OutputFormat
-	}{
-		{"/dev/stderr", FormatText},
-		{"/dev/stdout", FormatJSON},
-		{fifo, FormatJSON},
-		{"/dev/stderr/", FormatJSON},
-		{"/dev/fd/2/.", FormatJSON},
-		{filepath.Join(linkDir, "x") + "/", FormatJSON},
-	} {
-		if err := CheckOutput(c.path, c.format); err != nil {
-			t.Errorf("CheckOutput(%s, %v) = %v, want the path left to the write", c.path, c.format, err)
+	if err := CheckOutput("/dev/stderr", FormatText); err != nil {
+		t.Errorf("CheckOutput(/dev/stderr, text) = %v, want the path left to the write", err)
+	}
+	for _, path := range passed {
+		if err := CheckOutput(path, FormatJSON); err != nil {
+			t.Errorf("CheckOutput(%s, json) = %v, want the path left to the write", path, err)
 		}
 	}
+}
+
+// sharesStandardError reports whether f holds the file standard error holds, other than a character device.
+func sharesStandardError(t *testing.T, f *os.File) bool {
+	t.Helper()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := os.Stderr.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(info, stderr) && stderr.Mode()&fs.ModeCharDevice == 0
 }
 
 // The cause is ENOENT or ENOTDIR, not the length of a joined text no lookup needs.
@@ -286,7 +300,7 @@ func TestWriteFile_AnAbsoluteLinkIntoAMissingDirectoryIsNotExist(t *testing.T) {
 	if err := WriteFile(link, []byte(targetPayload)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("WriteFile = %v, want ENOENT", err)
 	}
-	if names, _, err := WrittenNames(link); err != nil || len(names) != 2 {
+	if names, err := WrittenNames(link); err != nil || len(names) != 2 {
 		t.Errorf("WrittenNames = %q, %v, want the link and its target", names, err)
 	}
 }
@@ -309,7 +323,7 @@ func TestWrittenNames_RefusesWhatWriteFileRefuses(t *testing.T) {
 		paths = append(paths, link+sep)
 	}
 	for _, p := range paths {
-		if names, _, err := WrittenNames(p); !errors.Is(err, syscall.ENOTDIR) {
+		if names, err := WrittenNames(p); !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("WrittenNames(%s) = %q, %v, want ENOTDIR", p, names, err)
 		}
 		if err := WriteFile(p, []byte(targetPayload)); !errors.Is(err, syscall.ENOTDIR) {

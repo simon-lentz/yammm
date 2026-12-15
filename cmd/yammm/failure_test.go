@@ -22,6 +22,7 @@ type documentIssue struct {
 	Severity string `json:"severity"`
 	Code     string `json:"code"`
 	Message  string `json:"message"`
+	Path     string `json:"path"`
 	Span     *struct {
 		Source string `json:"source"`
 		Start  struct {

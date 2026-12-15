@@ -49,8 +49,13 @@ func checkAddress(ctx context.Context, target url.URL) error {
 	if err != nil {
 		return cli.Usagef("the URI's address: %w", err)
 	}
-	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", port); err != nil {
+	n, err := net.DefaultResolver.LookupPort(ctx, "tcp", port)
+	if err != nil {
 		return cli.Usagef("the URI's port: %w", err)
+	}
+	// Port 0 asks a listener for any free port, so no server is reached at it.
+	if n == 0 {
+		return cli.Usagef("the URI's port is 0, which names no server")
 	}
 	return nil
 }

@@ -49,7 +49,7 @@ func ExitForResult(result diag.Result) int {
 func earnedExit(results []diag.Result) int {
 	code := ExitOK
 	for _, r := range results {
-		code = max(code, ExitForResult(r))
+		code = worse(code, ExitForResult(r))
 	}
 	return code
 }
@@ -63,13 +63,19 @@ func Failed(result diag.Result) bool {
 // ExitForError returns the exit code err carries, ExitOK for a nil err, and ExitRuntime for an error that
 // carries none. A path refused before any lookup must arrive built by [Usagef] to be a usage error.
 func ExitForError(err error) int {
-	if err == nil {
-		return ExitOK
-	}
-	if exitErr, ok := errors.AsType[*exitError](err); ok {
-		return exitErr.code
+	if code, ok := ExitCode(err); ok || err == nil {
+		return code
 	}
 	return ExitRuntime
+}
+
+// ExitCode returns the exit code err carries. It reports false for a nil err and for an error that carries
+// none, such as cobra's own.
+func ExitCode(err error) (int, bool) {
+	if exitErr, ok := errors.AsType[*exitError](err); ok {
+		return exitErr.code, true
+	}
+	return ExitOK, false
 }
 
 // exitError is a failure's exit code and cause. A bare exit signal ([Exit]) has no cause and can have
@@ -241,8 +247,8 @@ func FailureResult(err error) (diag.Result, bool) {
 	return c.Result(), true
 }
 
-// exitRank orders exit codes by severity. The codes do not rank by number: a usage error, 2, is worse than an
-// I/O failure, 3.
+// exitRank orders exit codes by severity: a usage error, then a failure outside the input, then a refusal of
+// the input. The codes do not rank by number: a usage error, 2, is worse than an I/O failure, 3.
 func exitRank(code int) int {
 	switch code {
 	case ExitUsage:
@@ -256,6 +262,14 @@ func exitRank(code int) int {
 	}
 }
 
+// worse returns the more severe of two exit codes, by [exitRank].
+func worse(a, b int) int {
+	if exitRank(b) > exitRank(a) {
+		return b
+	}
+	return a
+}
+
 // JoinExitErrors folds several failures into one error carrying every message and the most severe exit code,
 // or nil when none failed. A bare exit signal contributes its code and no message, so a list of bare signals
 // joins to a bare signal.
@@ -266,9 +280,7 @@ func JoinExitErrors(errs ...error) error {
 		if err == nil {
 			continue
 		}
-		if code := ExitForError(err); exitRank(code) > exitRank(worst) {
-			worst = code
-		}
+		worst = worse(worst, ExitForError(err))
 		if len(failureMessages(err)) > 0 {
 			messages = append(messages, err)
 		}

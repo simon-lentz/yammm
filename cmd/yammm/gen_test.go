@@ -46,6 +46,8 @@ func TestGen_InvalidInitialismExitsUsage(t *testing.T) {
 		{[]string{"JWT,o-idc"}, "o-idc", "testdata/valid.yammm"},
 		{[]string{"S3,JWT"}, "S3", "testdata/valid.yammm"},
 		{[]string{"UTF8"}, "UTF8", "testdata/no_such_schema.yammm"},
+		{[]string{"JWT\nfoo1"}, `JWT\nfoo1`, "testdata/valid.yammm"},
+		{[]string{`"JWT",OIDC`}, `\"JWT\"`, "testdata/valid.yammm"},
 	} {
 		t.Run(strings.Join(tc.flags, " "), func(t *testing.T) {
 			args := []string{"gen", "--to", "go"}

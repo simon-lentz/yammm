@@ -369,12 +369,13 @@ Each release states its changes in a GitHub release note, written once at the ta
 
 ### Scope
 
-One semver tag covers four surfaces. Each has its own rules for a version bump:
+One semver tag covers five surfaces. Each has its own rules for a version bump:
 
 1. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`.
 2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `snapshot` reads. The header states the format's own version, currently `4`.
 3. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
 4. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
+5. **Command line**: the `yammm` command's commands, operands, flags and exit codes, and the documents it writes.
 
 ### Pre-1.0 policy (current)
 
@@ -473,6 +474,29 @@ No path, module root or source identity reaches the document.
 - Mermaid class ids, and the order of the diagram's lines, beyond deterministic for one yammm version.
 
 The golden files under `schema/markdown/testdata/` are this contract in executable form. A golden changes only in a release whose note accounts for the change under these rules.
+
+### Command-line surface (`cmd/yammm`)
+
+A payload another surface produces, such as `gen`'s output or a saved `.ys` file, follows that surface's rules. `fmt`'s output follows the formatter.
+
+#### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
+
+- The removal or rename of a command, a flag or a flag's value, a change to a command's operands, or a changed flag default.
+- A change to the exit code of an unchanged invocation.
+- A change to the shape of the `--json` document or of `snapshot info --json`.
+
+#### Additive / behavioral (minor or patch, release-noted)
+
+- New commands, flags and flag values.
+- A refusal, with exit 2, of an invocation that did something it should not. The release note names it.
+- A new warning on a schema or a data file that drew none. A clean run is silent, so the release note states it.
+
+#### Explicitly uncommitted
+
+- The text of a message, of help and of rendered diagnostics.
+- The order of issues, beyond deterministic for one yammm version.
+
+The golden file `cmd/yammm/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
 
 ### Post-1.0 policy (future)
 

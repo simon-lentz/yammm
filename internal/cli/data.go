@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
-	"strconv"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
@@ -51,51 +49,52 @@ type validatedBatch struct {
 	valids   []instance.ValidInstance
 }
 
-// validateInstances validates parsed elements against s. A diagnostic's instance index counts the type's
-// elements the parser refused too, and one that names no element stands at the root of the batch's source.
+// validateInstances validates parsed elements against s, each type's in document order.
 func validateInstances(ctx context.Context, s schema.Schema, parsed map[string]jsondata.Batch) (validatedDocument, diag.Result) {
 	doc := validatedDocument{validator: instance.NewValidator(s)}
 	collector := diag.NewCollector(diag.NoLimit)
 	for _, typeName := range slices.Sorted(maps.Keys(parsed)) {
-		elements := parsed[typeName].Elements
-		raws := make([]instance.RawInstance, len(elements))
-		judged := []instance.RawInstance{}
-		var at []int // at[j] is the index in elements of judged[j]
-		for i, e := range elements {
+		batch := parsed[typeName]
+		raws := make([]instance.RawInstance, len(batch.Elements))
+		for i, e := range batch.Elements {
 			raws[i] = e.RawInstance
-			if !e.Refused {
-				judged = append(judged, e.RawInstance)
-				at = append(at, i)
-			}
 		}
-		judgedValids, err := doc.validator.Validate(ctx, typeName, judged)
-		var valids []instance.ValidInstance
-		if judgedValids != nil {
-			valids = make([]instance.ValidInstance, len(elements))
-			for j, valid := range judgedValids {
-				valids[at[j]] = valid
-			}
-		}
-		collector.MergeFunc(FailureIssues(err), anchorIssue(parsed[typeName].Source, at))
+		valids, result := validateBatch(ctx, doc.validator, typeName, batch)
+		collector.Merge(result)
 		doc.batches = append(doc.batches, validatedBatch{typeName: typeName, raws: raws, valids: valids})
 	}
 	return doc, collector.Result()
 }
 
-// anchorIssue returns the transform that rewrites an element's instance index j as at[j], and places an issue
-// that names no element at the root of source. The validator anchors such an issue at the first element it
-// judged.
-func anchorIssue(source location.SourceID, at []int) func(diag.Issue) diag.Issue {
-	return func(issue diag.Issue) diag.Issue {
-		for _, d := range issue.Details() {
-			if d.Key != diag.DetailKeyInstanceIndex {
-				continue
-			}
-			if j, err := strconv.Atoi(d.Value); err == nil && j >= 0 && j < len(at) {
-				return diag.FromIssue(issue).WithDetail(d.Key, strconv.Itoa(at[j])).Build()
-			}
-			return issue
+// validateBatch judges batch's type once, then each element the parser kept alone, so an issue names its
+// element by its path and an issue about the type stands at the root of the batch's source. valids is nil
+// when the type is refused or the run is cancelled.
+func validateBatch(ctx context.Context, v *instance.Validator, typeName string, batch jsondata.Batch) ([]instance.ValidInstance, diag.Result) {
+	collector := diag.NewCollector(diag.NoLimit)
+	// An empty batch is judged for its type name alone.
+	if _, err := v.Validate(ctx, typeName, []instance.RawInstance{}); err != nil {
+		collector.MergeFunc(FailureIssues(err), atSourceRoot(batch.Source))
+		return nil, collector.Result()
+	}
+	valids := make([]instance.ValidInstance, len(batch.Elements))
+	for i, e := range batch.Elements {
+		if e.Refused {
+			continue
 		}
+		valid, err := v.ValidateOne(ctx, typeName, e.RawInstance)
+		result := FailureIssues(err)
+		collector.Merge(result)
+		if result.HasCode(diag.E_CONTEXT_CANCELLED) {
+			return nil, collector.Result()
+		}
+		valids[i] = valid
+	}
+	return valids, collector.Result()
+}
+
+// atSourceRoot returns the transform that places an issue at the root of source.
+func atSourceRoot(source location.SourceID) func(diag.Issue) diag.Issue {
+	return func(issue diag.Issue) diag.Issue {
 		return diag.FromIssue(issue).WithSpan(location.Span{}).WithPath(source.String(), path.Root.String()).Build()
 	}
 }
@@ -174,15 +173,6 @@ func MergeResults(results ...diag.Result) diag.Result {
 		collector.Merge(r)
 	}
 	return collector.Result()
-}
-
-// WriteTo writes data to path, or to w if path is empty.
-func WriteTo(data []byte, path string, w io.Writer) error {
-	if path != "" {
-		return WriteFile(path, data)
-	}
-	_, err := w.Write(data)
-	return err
 }
 
 // LoadSnapshotFile reads the .ys file at path and returns its snapshot and the header the document carries.

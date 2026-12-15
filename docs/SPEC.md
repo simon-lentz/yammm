@@ -1995,7 +1995,7 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 - `E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM` — the snapshot header names an unrecognized schema hash algorithm. `Unmarshal`, `Verify`, `Stat` and `UpdateMetadata` refuse the document with an Error. `ReadHeader` and `ScanDir` accept the header and draw nothing. For them the CLI reports a Warning, unless the header fails another way
 - `E_SNAPSHOT_IO` — a file that fails to open during `ScanDir`, a failing reader under `ReadHeader`, or a directory `yammm snapshot info --dir` fails to read
 - `W_SNAPSHOT_UNRESOLVED_REQUIRED` — under `WithRevalidation`, a loaded document carries an unresolved record, one no structural check refused, for a required association
-- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written where a scan for `.ys` files does not find it. Neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write ended at one of the process's own descriptor paths, such as `/dev/stdout`. The write succeeded
+- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written where a scan for `.ys` files does not find it. Neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write went through one of the process's own descriptors, such as `/dev/stdout`, and the name the host reports for its file does not end in `.ys`. The write succeeded
 
 **Neo4j** — Neo4j mapping, diff and write errors:
 

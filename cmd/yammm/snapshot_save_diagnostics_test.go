@@ -85,6 +85,23 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 		}
 	})
 
+	t.Run("a descriptor that holds a .ys file raises no warning", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no descriptor paths")
+		}
+		held, err := os.Create(filepath.Join(t.TempDir(), "held.ys"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		out := fmt.Sprintf("/dev/fd/%d", held.Fd())
+		code, _, stderr := executeCmdOutput(t, "snapshot", "save", "-o", out, "testdata/valid.yammm", "testdata/data.json")
+		if code != cli.ExitOK || strings.Contains(stderr, "W_SNAPSHOT_PATH_EXTENSION") {
+			t.Errorf("-o %s: exit %d, stderr:\n%s\nwant exit 0 and no warning: a scan finds the file", out, code, stderr)
+		}
+	})
+
 	t.Run("a .ys link to another process's descriptor raises no warning", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS != "linux" {

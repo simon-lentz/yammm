@@ -19,6 +19,7 @@ import (
 // arrives, and [DiagnosticSink.Close] writes the rest. JSON is one document, written at Close.
 type DiagnosticSink struct {
 	w        io.Writer
+	stdout   *Stdout // the stream the command's payload goes to, nil when it is not checked
 	format   OutputFormat
 	noColor  bool
 	isTTY    bool
@@ -31,10 +32,6 @@ type DiagnosticSink struct {
 	load     *diag.Collector // the schema load schemaLoadOptions began
 	read     *diag.Collector // the snapshot read SnapshotWarnings began
 }
-
-// callIssueLimit is the most issues the sink keeps of one schema load or one snapshot call, the most severe
-// first.
-const callIssueLimit = 100
 
 // NewDiagnosticSink returns a sink that renders to w.
 func NewDiagnosticSink(w io.Writer, format OutputFormat, noColor, isTTY bool) *DiagnosticSink {
@@ -73,13 +70,21 @@ func (s *DiagnosticSink) Flush() {
 	s.renderFrom(s.flushed)
 }
 
-// Close writes everything not yet written and returns the error the process reports. Under [FormatJSON] it
-// writes one document, a clean run included, and states a failure or an exit the results do not earn as a
-// [clicode.CommandFailed] issue. It then returns a bare exit signal, so nothing prints beside the document. A
-// second call writes nothing and returns err unchanged.
+// Close writes everything not yet written and returns the error the process reports, joined with a failed
+// write of standard output. Under [FormatJSON] it writes one document, a clean run included, and states a
+// failure or an exit the results do not earn as a [clicode.CommandFailed] issue. It then returns a bare exit
+// signal, so nothing prints beside the document, and exits 3 when the document's write fails. A second call
+// writes nothing and returns err unchanged.
 func (s *DiagnosticSink) Close(err error) error {
 	if s.closed {
 		return err
+	}
+	// Set before the render, so a panic inside it reaches closePanic on a closed sink.
+	s.closed = true
+	if s.stdout != nil {
+		if failed := s.stdout.Err(); failed != nil {
+			err = JoinExitErrors(err, failed)
+		}
 	}
 	if s.format == FormatJSON {
 		if failure, ok := FailureResult(err); ok {
@@ -90,21 +95,22 @@ func (s *DiagnosticSink) Close(err error) error {
 		}
 		// Under FormatJSON nothing is flushed before Close.
 		renderer := NewRenderer(s.format, s.isTTY, s.noColor, s.provider, s.root)
-		_ = RenderResult(s.w, renderer, s.format, MergeResults(s.results...))
+		if werr := RenderResult(s.w, renderer, s.format, MergeResults(s.results...)); werr != nil {
+			err = JoinExitErrors(err, Exit(ExitRuntime))
+		}
 		s.flushed = len(s.results)
-		s.closed = true
 		return err
 	}
 	s.renderFrom(s.flushed)
-	s.closed = true
 	return err
 }
 
-// closePanic closes the sink for a command that panicked with r, as a Fatal [diag.E_INTERNAL] issue, and
-// returns exit 3. Text output prints the escaped stack after the issue.
+// closePanic closes the sink for a command that panicked with r, as a Fatal [diag.E_INTERNAL] issue with the
+// escaped stack after it in text, and returns exit 3. On a closed sink the panic came from Close's render,
+// which writes nothing until it finishes, so it returns the failure unwritten.
 func (s *DiagnosticSink) closePanic(r any, stack []byte) error {
 	if s.closed {
-		return Exit(ExitRuntime)
+		return Runtimef("internal error: %v", r)
 	}
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, fmt.Sprintf("internal error: %v", r)).WithDetail(diag.DetailKeyStackTrace, string(stack)).Build())
@@ -131,7 +137,7 @@ func (s *DiagnosticSink) renderFrom(i int) {
 // schemaLoadOptions returns the options that keep a schema load's sources and warnings on the sink, so a load
 // that fails still renders excerpts. [DiagnosticSink.addSchemaLoad] records the load.
 func (s *DiagnosticSink) schemaLoadOptions() []schema.Option {
-	s.load = diag.NewCollector(callIssueLimit)
+	s.load = diag.NewCollector(diag.NoLimit)
 	return []schema.Option{loadopt.CaptureSources[schema.Option](&s.captured), schema.WithWarnings(s.load.Collect)}
 }
 
@@ -146,7 +152,7 @@ func (s *DiagnosticSink) addSchemaLoad(err error) error {
 // SnapshotWarnings returns the option that keeps each warning a snapshot read finds on the sink.
 // [DiagnosticSink.AddSnapshot] records the read.
 func (s *DiagnosticSink) SnapshotWarnings() snapshot.Option {
-	s.read = diag.NewCollector(callIssueLimit)
+	s.read = diag.NewCollector(diag.NoLimit)
 	return snapshot.WithWarnings(s.read.Collect)
 }
 
@@ -170,7 +176,7 @@ func (s *DiagnosticSink) AddSnapshotRead(path string, err error) error {
 // err holds. An issue is placed in the file at path when path is not empty.
 func (s *DiagnosticSink) addCall(c *diag.Collector, err error, path string) error {
 	if c == nil {
-		c = diag.NewCollector(callIssueLimit)
+		c = diag.NewCollector(diag.NoLimit)
 	}
 	re, ok := errors.AsType[*diag.ResultError](err)
 	if err != nil && !ok {

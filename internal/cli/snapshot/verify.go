@@ -14,8 +14,9 @@ func newVerifyCmd() *cobra.Command {
 		Short: "Validate a snapshot file against a schema",
 		Long: `Validate a .ys file without materialising the snapshot.
 Checks schema compatibility, structural integrity, and edge references.
-No snapshot and no instance objects are built. The file is read whole, so
-peak memory scales with the document's size.
+No snapshot is built, and --revalidate builds each root instance to run it
+through the validator. The file is read whole, so peak memory scales with the
+document's size.
 
 Exit code 0 if valid, warnings included. Exit code 1 if the schema or the
 snapshot draws an error. Exit code 2 for a usage error. Exit code 3 when a file

@@ -134,13 +134,13 @@ func TestSnapshotVerify_RevalidatePrintsEachFindingAsAWarning(t *testing.T) {
 	}
 }
 
-// Of 150 warnings, verify prints 100 and a note that counts the 50 it dropped.
-func TestSnapshotVerify_RevalidateKeepsAHundredWarnings(t *testing.T) {
+// The CLI adds no cap of its own to the warnings a read reports.
+func TestSnapshotVerify_RevalidatePrintsEveryWarning(t *testing.T) {
 	t.Parallel()
 
 	schemaPath, ysPath := revalidationFixture(t, 150)
 	code, _, stderr := executeCmdOutput(t, "snapshot", "verify", "--revalidate", "--skip-integrity-check", schemaPath, ysPath)
 	assert.Equal(t, cli.ExitOK, code)
-	assert.Equal(t, 100, strings.Count(stderr, "warning[E_INVARIANT_FAIL]"), "printed warnings")
-	assert.Contains(t, stderr, "note: 50 more issue(s) dropped at an issue limit", "stderr carries no note counting the 50 dropped warnings")
+	assert.Equal(t, 150, strings.Count(stderr, "warning[E_INVARIANT_FAIL]"), "printed warnings")
+	assert.NotContains(t, stderr, "dropped", "stderr notes dropped warnings")
 }

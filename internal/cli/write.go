@@ -115,28 +115,63 @@ func WriteFile(path string, data []byte) error {
 }
 
 // CheckOutput refuses, under --json, an output path whose write reaches this process's standard error, which
-// carries the diagnostics document. A path that does not resolve, or that [WriteFile] refuses, is left to the
-// write.
+// carries the diagnostics document: through descriptor 2, or, unless descriptor 2 holds a character device
+// such as a terminal, to its file by any name or descriptor. A path that does not resolve, or that
+// [WriteFile] refuses, is left to the write. Off Unix only the name is judged.
 func CheckOutput(path string, format OutputFormat) error {
 	if format != FormatJSON {
 		return nil
 	}
-	if t, ok := writtenThrough(path); ok && t.ownFD && t.fd == 2 {
+	if reachesStandardError(path) {
 		return Usagef("invalid --output %q: under --json standard error carries the diagnostics document; write the payload to another file", path)
 	}
 	return nil
 }
 
-// WrittenNames returns the names a [WriteFile] of path reaches its file through: the path [HostPath] gives,
-// then each symlink destination it follows. own reports that the write goes through one of this process's
-// descriptors. A path WriteFile refuses is refused with the write's cause.
-func WrittenNames(path string) (names []string, own bool, err error) {
+// reachesStandardError reports whether a [WriteFile] of path reaches standard error, as [CheckOutput] judges it.
+func reachesStandardError(path string) bool {
 	t, err := resolveWriteTarget(path)
 	if err != nil {
-		return nil, false, err
+		return false
+	}
+	defer t.close()
+	if t.ownFD && t.fd == 2 {
+		return true
+	}
+	stderr, ok := descriptorInfo(2)
+	if !ok || stderr.Mode()&fs.ModeCharDevice != 0 {
+		return false
+	}
+	var target fs.FileInfo
+	switch {
+	case t.ownFD:
+		target, ok = descriptorInfo(t.fd)
+	case t.through:
+		target, ok = streamInfo(t.path)
+	default:
+		target, err = os.Stat(t.path)
+		ok = err == nil
+	}
+	return ok && os.SameFile(target, stderr)
+}
+
+// WrittenNames returns the names another process reaches the file a [WriteFile] of path writes by: the path
+// [HostPath] gives, then each symlink destination it follows. A write through one of this process's
+// descriptors is reached by the held file's name alone, none when the host names no file
+// ([hostpath.DescriptorName]). A path WriteFile refuses is refused with the write's cause.
+func WrittenNames(path string) ([]string, error) {
+	t, err := resolveWriteTarget(path)
+	if err != nil {
+		return nil, err
 	}
 	t.close()
-	return t.names, t.ownFD, nil
+	if !t.ownFD {
+		return t.names, nil
+	}
+	if name, ok := hostpath.DescriptorName(t.fd); ok {
+		return []string{name}, nil
+	}
+	return nil, nil
 }
 
 // replace stages data beside t.path and renames it over t.path. A staging failure is a refusal: a write in

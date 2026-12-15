@@ -19,6 +19,14 @@ import (
 // levelTrace is a log level below debug.
 const levelTrace = slog.Level(-8)
 
+var logLevels = []cli.Choice[slog.Level]{
+	{Name: "error", Value: slog.LevelError},
+	{Name: "warn", Value: slog.LevelWarn},
+	{Name: "info", Value: slog.LevelInfo},
+	{Name: "debug", Value: slog.LevelDebug},
+	{Name: "trace", Value: levelTrace},
+}
+
 // New returns the command, which reports version to its client.
 func New(version string) *cobra.Command {
 	cmd := &cobra.Command{
@@ -38,6 +46,7 @@ failure, an input that ends inside a message included.`,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return run(cmd, version) },
 	}
 	cmd.Flags().String("log-level", "info", "log level: error, warn, info, debug or trace")
+	cli.RegisterChoices(cmd, "log-level", logLevels)
 	cmd.Flags().String("log-file", "", "append the log to this file instead of stderr")
 	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding yammm.mod, else the file's directory)")
 	cmd.Flags().Duration("debounce-delay", 0, "delay between a document change and its analysis (0 means 150ms)")
@@ -129,12 +138,9 @@ func isDisconnect(err error) bool {
 // openLog returns a logger that writes to file, or to stderr when file is empty, and a function that closes
 // the file.
 func openLog(stderr io.Writer, level, file string) (*slog.Logger, func(), error) {
-	levels := map[string]slog.Level{
-		"error": slog.LevelError, "warn": slog.LevelWarn, "info": slog.LevelInfo, "debug": slog.LevelDebug, "trace": levelTrace,
-	}
-	threshold, ok := levels[level]
-	if !ok {
-		return nil, nil, cli.Usagef("invalid --log-level %q: must be error, warn, info, debug or trace", level)
+	threshold, err := cli.Choose("log-level", level, logLevels)
+	if err != nil {
+		return nil, nil, err
 	}
 	w, closeLog := stderr, func() {}
 	if file != "" {

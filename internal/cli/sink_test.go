@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -423,6 +426,44 @@ func assertOneJSONDocument(t *testing.T, out string) string {
 		t.Fatalf("output carries more than one JSON document (second decode: %v); got:\n%s", err, out)
 	}
 	return out
+}
+
+// jsonCommand returns a command run under --json whose standard error is stderr.
+func jsonCommand(stderr io.Writer) *cobra.Command {
+	cmd := &cobra.Command{Use: "c"}
+	cmd.Flags().Bool("json", true, "")
+	cmd.Flags().Bool("no-color", true, "")
+	cmd.SetErr(stderr)
+	cmd.SetContext(context.Background())
+	return cmd
+}
+
+type panickingWriter struct{}
+
+func (panickingWriter) Write([]byte) (int, error) { panic("render") }
+
+// A panic in the closing render is returned, so the caller reports it and nothing escapes.
+func TestClosePanic_APanicInTheCloseIsReturned(t *testing.T) {
+	t.Parallel()
+	cmd := jsonCommand(panickingWriter{})
+	err := WithDiagnostics(func(*cobra.Command, []string, *DiagnosticSink) error { return nil })(cmd, nil)
+	if code := ExitForError(err); code != ExitRuntime || err == nil || !strings.Contains(err.Error(), "internal error: render") {
+		t.Errorf("err = %v (exit %d), want exit %d and the panic", err, code, ExitRuntime)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
+func TestDiagnosticSink_AFailedDocumentWriteExitsRuntime(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{nil, Exit(ExitValidation)} {
+		sink := NewDiagnosticSink(failingWriter{}, FormatJSON, true, false)
+		if code := ExitForError(sink.Close(err)); code != ExitRuntime {
+			t.Errorf("Close(%v): exit %d, want %d", err, code, ExitRuntime)
+		}
+	}
 }
 
 func TestClosePanic_PrintsTheStackEscapedOnce(t *testing.T) {

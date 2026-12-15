@@ -1,7 +1,7 @@
 package gen
 
 import (
-	"encoding/csv"
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -54,6 +54,7 @@ source keys are relative to that root.`,
 		RunE: cli.WithDiagnostics(run),
 	}
 	cmd.Flags().String("to", "", "target: go, cypher or md (required)")
+	cli.RegisterChoices(cmd, "to", targets)
 	cmd.Flags().String("package", "", "go target: generated package name (default: derived from schema name)")
 	cmd.Flags().StringP("output", "o", "", "output file path (default: stdout)")
 	cmd.Flags().Var(&acronymsValue{}, "initialisms", "go target: extra acronyms to upper-case in generated names, e.g. JWT,OIDC")
@@ -88,8 +89,19 @@ func rejectInapplicableFlags(cmd *cobra.Command, target string) error {
 	return nil
 }
 
+// target is what gen generates.
+type target int
+
+const (
+	goTarget target = iota
+	cypherTarget
+	mdTarget
+)
+
+var targets = []cli.Choice[target]{{Name: "go", Value: goTarget}, {Name: "cypher", Value: cypherTarget}, {Name: "md", Value: mdTarget}}
+
 // acronymsValue is --initialisms' value, a [cobra.SliceValue] so that completion offers the flag again.
-// Unlike StringSlice it keeps an empty occurrence as one empty acronym, for run to refuse.
+// Unlike StringSlice it keeps an empty acronym, for run to refuse.
 type acronymsValue struct{ vals []string }
 
 var _ cobra.SliceValue = (*acronymsValue)(nil)
@@ -105,28 +117,21 @@ func (a *acronymsValue) String() string {
 func (a *acronymsValue) Type() string { return "strings" }
 
 func (a *acronymsValue) Set(s string) error {
-	if s == "" {
-		a.vals = append(a.vals, "")
-		return nil
-	}
-	fields, err := csv.NewReader(strings.NewReader(s)).Read()
-	if err != nil {
-		return err
-	}
-	a.vals = append(a.vals, fields...)
+	a.vals = append(a.vals, strings.Split(s, ",")...)
 	return nil
 }
 
 func (a *acronymsValue) GetSlice() []string { return a.vals }
 
 func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
-	target, _ := cmd.Flags().GetString("to")
+	to, _ := cmd.Flags().GetString("to")
 	outputPath, _ := cmd.Flags().GetString("output")
 
-	if target != "go" && target != "md" && target != "cypher" {
-		return cli.Usagef("unsupported gen target %q: must be go, cypher or md", target)
+	target, err := cli.Choose("to", to, targets)
+	if err != nil {
+		return err
 	}
-	if err := rejectInapplicableFlags(cmd, target); err != nil {
+	if err := rejectInapplicableFlags(cmd, to); err != nil {
 		return err
 	}
 	// An empty -o names no file and is not stdout.
@@ -139,7 +144,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		}
 	}
 	var cypherConfig cypher.Config
-	if target == "cypher" {
+	if target == cypherTarget {
 		c, err := cli.CypherConfig(cmd)
 		if err != nil {
 			return err
@@ -164,7 +169,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		return err
 	}
 	var data []byte
-	if target == "cypher" {
+	if target == cypherTarget {
 		var genResult diag.Result
 		data, genResult = cypherScript(cypherConfig, s)
 		sink.Add(genResult)
@@ -176,7 +181,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	sink.Flush()
 
 	switch target {
-	case "go":
+	case goTarget:
 		pkgName, _ := cmd.Flags().GetString("package")
 		var opts []gogen.Option
 		if pkgName != "" {
@@ -186,7 +191,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 			opts = append(opts, gogen.WithInitialisms(initialisms...))
 		}
 		data, err = gogen.Marshal(s, opts...)
-	case "md":
+	case mdTarget:
 		noDiagram, _ := cmd.Flags().GetBool("no-class-diagram")
 		noMembers, _ := cmd.Flags().GetBool("no-class-members")
 		data, err = markdown.Marshal(s,
@@ -194,10 +199,15 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 			markdown.WithClassMembers(!noMembers))
 	}
 	if err != nil {
-		return cli.Runtimef("generate %s: %v", target, err)
+		return cli.Runtimef("generate %s: %v", to, err)
 	}
 
-	if err := cli.WriteTo(data, outputPath, cmd.OutOrStdout()); err != nil {
+	if outputPath == "" {
+		// The sink reports a failed write of standard output.
+		fmt.Fprintf(cmd.OutOrStdout(), "%s", data)
+		return nil
+	}
+	if err := cli.WriteFile(outputPath, data); err != nil {
 		return cli.Runtimef("write output: %v", err)
 	}
 	return nil

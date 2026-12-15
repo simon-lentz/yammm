@@ -47,6 +47,10 @@ func runDiff(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	if uri == "" {
 		return cli.Usagef("--uri is required (or set YAMMM_NEO4J_URI)")
 	}
+	// The driver reads an empty name as the user's home database.
+	if database == "" {
+		return cli.Usagef("invalid --database \"\": the name is empty")
+	}
 	driver, err := newDriver(cmd.Context(), uri, username, password)
 	if err != nil {
 		return err
@@ -119,7 +123,7 @@ func diffReason(plan neo4j.Plan) string {
 
 // remoteRowIssues keeps the issues of result that judge a remote row.
 func remoteRowIssues(result diag.Result) diag.Result {
-	collector := diag.NewCollector(0)
+	collector := diag.NewCollector(diag.NoLimit)
 	for issue := range result.Issues() {
 		if issue.Code() == neo4j.E_NEO4J_INVALID_REMOTE_OBJECT {
 			collector.Collect(issue)
