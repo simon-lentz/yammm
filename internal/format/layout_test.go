@@ -31,15 +31,21 @@ func lineTokens(out string) ([]string, [][]parse.Token) {
 }
 
 // declared places, by source offset, the name of each property and edge property and the message of each
-// invariant written on one line.
+// invariant written on one line. headerEnd and importsEnd are the 1-based lines on which the schema header
+// and the last import end, or 0.
 type declared struct {
 	properties map[int]bool
 	oneLine    map[int]bool
+	headerEnd  int
+	importsEnd int
 }
 
 func declarationsOf(out string) declared {
 	file, _, _ := parse.LexAndParse(out, location.SourceID{})
-	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}}
+	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}, headerEnd: file.Span.End.Line}
+	for _, imp := range file.Imports {
+		d.importsEnd = max(d.importsEnd, imp.Span.End.Line)
+	}
 	for _, t := range file.Types {
 		for _, p := range t.Properties {
 			d.properties[p.NameSpan.Start.Offset] = true
@@ -66,20 +72,11 @@ func layoutViolations(out string) []string {
 	decl := declarationsOf(out)
 	var v []string
 
-	lastImport := -1
-	for i, ts := range toks {
-		if len(ts) >= 2 && ts[0].Kind == "LC_WORD" && ts[1].Kind == kindSTRING {
-			switch ts[0].Value {
-			case "schema":
-				if i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
-					v = append(v, "no blank line after schema")
-				}
-			case "import":
-				lastImport = i
-			}
-		}
+	// A 1-based end line is the 0-based index of the line after it.
+	if h := decl.headerEnd; h > 0 && h < len(lines) && strings.TrimSpace(lines[h]) != "" {
+		v = append(v, "no blank line after schema")
 	}
-	if lastImport >= 0 && lastImport+1 < len(lines) && strings.TrimSpace(lines[lastImport+1]) != "" {
+	if h := decl.importsEnd; h > 0 && h < len(lines) && strings.TrimSpace(lines[h]) != "" {
 		v = append(v, "no blank line after the last import")
 	}
 

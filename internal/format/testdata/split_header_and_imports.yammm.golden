@@ -1,0 +1,11 @@
+schema
+"split"
+
+import
+"./a" as a
+import "./b"
+as b // the last import
+
+type T {
+	id String primary
+}

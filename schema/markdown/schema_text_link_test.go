@@ -44,10 +44,10 @@ abstract type Base {
 	})
 
 	assertLines(t, doc,
-		"-   \"mail a<!---->@b.com or visit https<!---->://x.org/p\"",
-		"-   \"see www<!---->.example.com\"",
+		"-   \"mail a<span></span>@b.com or visit https<span></span>://x.org/p\"",
+		"-   \"see www<span></span>.example.com\"",
 	)
-	if want := "<code>Enum&#91;\"a&#96;b a<!---->@b.com WWW<!---->.q.org ftp<!---->://h\", \"z\"&#93;</code>"; !strings.Contains(doc, want) {
+	if want := "<code>Enum&#91;\"a&#96;b a<span></span>@b.com WWW<span></span>.q.org ftp<span></span>://h\", \"z\"&#93;</code>"; !strings.Contains(doc, want) {
 		t.Errorf("document holds no code cell %q:\n%s", want, doc)
 	}
 }

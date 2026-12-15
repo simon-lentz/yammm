@@ -13,7 +13,7 @@ import (
 
 func TestMarshal_WithPackageNameRefusesAnInvalidName(t *testing.T) {
 	s := loadSchema(t, "scalars")
-	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b"} {
+	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b", "documentation"} {
 		t.Run(name, func(t *testing.T) {
 			got, err := gogen.Marshal(s, gogen.WithPackageName(name))
 			if !errors.Is(err, gogen.ErrInvalidPackageName) {
@@ -35,7 +35,7 @@ func TestMarshal_WithPackageNameRefusesAnInvalidName(t *testing.T) {
 // An explicit "main" is legal, since a caller may generate into a program's own directory.
 func TestMarshal_WithPackageNameAdmitsAValidName(t *testing.T) {
 	s := loadSchema(t, "scalars")
-	for _, name := range []string{"main", "init", "gen", "Model", "model_v2", "ñame", "_x", "string"} {
+	for _, name := range []string{"main", "init", "gen", "Model", "model_v2", "ñame", "_x", "string", "Documentation"} {
 		t.Run(name, func(t *testing.T) {
 			got, err := gogen.Marshal(s, gogen.WithPackageName(name))
 			if err != nil {
@@ -64,9 +64,25 @@ func TestMarshal_DerivedPackageNameIsNeverMain(t *testing.T) {
 	}
 }
 
+// The go command ignores every file of package documentation.
+func TestMarshal_DerivedPackageNameIsNeverDocumentation(t *testing.T) {
+	s, loadErr := schema.LoadString(context.Background(),
+		"schema \"Documentation\"\n\ntype County {\n\tid String primary\n}\n", "documentation.yammm")
+	if loadErr != nil {
+		t.Fatalf("load: %v", loadErr)
+	}
+	got, err := gogen.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, []byte("\npackage documentation_\n")) {
+		t.Errorf("a schema named Documentation does not derive package documentation_:\n%s", got[:min(len(got), 200)])
+	}
+}
+
 func TestCheckPackageName_IsMarshalsRule(t *testing.T) {
 	s := loadSchema(t, "scalars")
-	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b", "main", "init", "gen", "ñame", "_x", "string"} {
+	for _, name := range []string{"my-model", "type", "2models", "_", "go.pkg", "a b", "documentation", "Documentation", "main", "init", "gen", "ñame", "_x", "string"} {
 		t.Run(name, func(t *testing.T) {
 			_, marshalErr := gogen.Marshal(s, gogen.WithPackageName(name))
 			checkErr := gogen.CheckPackageName(name)

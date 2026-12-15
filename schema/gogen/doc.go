@@ -17,8 +17,10 @@
 //
 // The doc comment of a type, a property or an edge property becomes the Go declaration's, one "//" line for
 // each of its lines. No other doc comment is written. The output is formatted with go/format, which rewrites
-// a doc comment as go/doc reads it, so the layout can differ from the schema's. A line Go would read as a
-// build line is written as a one-line /* */ comment, with each form feed in it a space.
+// a doc comment as go/doc reads it, so the layout can differ from the schema's: go/printer removes every rune
+// at a line's end that unicode.IsSpace matches, and go/doc reads a line of white space alone as a paragraph
+// break. A line Go would read as a build line is written as a one-line /* */ comment, with each form feed in
+// it a space.
 //
 // Annotations shape no declaration. They survive in the embedded source, so a schema re-loaded from it
 // derives the same store DDL.
@@ -141,7 +143,7 @@
 //
 // [Marshal] returns an error, and no output, when:
 //
-//   - the [WithPackageName] value cannot head a package clause ([ErrInvalidPackageName]);
+//   - [CheckPackageName] refuses the [WithPackageName] value ([ErrInvalidPackageName]);
 //   - a [WithInitialisms] acronym is empty or holds a rune that is not a letter ([ErrInvalidInitialism]);
 //   - one source is imported by two paths under two keys, or two sources take one key, which a relative
 //     import through a symlink can cause: no store re-loads either;
@@ -159,7 +161,8 @@
 //
 // The output is deterministic, and gofmt leaves it as written. Type-checking needs no Go toolchain, GOROOT or
 // build cache. The package name derived from the schema name is the name lowered, with its underscores
-// dropped, and takes a "_" suffix when it is a keyword, a predeclared identifier, "main" or "init".
+// dropped, and takes a "_" suffix when it is a keyword, a predeclared identifier, "main", "init" or
+// "documentation".
 //
 // [Marshal] is safe for concurrent use.
 package gogen

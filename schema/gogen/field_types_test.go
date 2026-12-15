@@ -271,6 +271,19 @@ func TestMarshal_WithInitialismsIsScopedToItsCall(t *testing.T) {
 	}
 }
 
+// A later WithInitialisms replaces an earlier one, as every other option does.
+func TestMarshal_TheLastWithInitialismsWins(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "initialisms")
+	got, err := gogen.Marshal(s, gogen.WithInitialisms("JWT"), gogen.WithInitialisms("OIDC"))
+	if err != nil || !bytes.Contains(got, []byte("JwtToken string")) {
+		t.Errorf("WithInitialisms(JWT) then WithInitialisms(OIDC) = %v, want JwtToken:\n%s", err, got)
+	}
+	if _, err := gogen.Marshal(s, gogen.WithInitialisms("S3"), gogen.WithInitialisms("JWT")); err != nil {
+		t.Errorf("a replaced WithInitialisms(S3) = %v, want it unread", err)
+	}
+}
+
 func TestMarshal_RefusesAnInitialismNoWordCanEqual(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "initialisms")

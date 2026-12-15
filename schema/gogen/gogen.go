@@ -31,28 +31,30 @@ type config struct {
 }
 
 // WithPackageName overrides the package name [Marshal] derives from the schema name. [Marshal] refuses a name
-// that is not a Go identifier, is a keyword or is "_", the empty name included, with [ErrInvalidPackageName].
-// It accepts "main", "init" and a predeclared identifier.
+// that [CheckPackageName] refuses, and accepts "main", "init" and a predeclared identifier.
 func WithPackageName(name string) Option {
 	return func(c *config) { c.packageName, c.packageNameSet = name, true }
 }
 
-// CheckPackageName returns an error marked [ErrInvalidPackageName] for a name [Marshal] would refuse as a
-// [WithPackageName] value, the empty name included. It serves a caller that checks a name before it loads a
-// schema.
+// ignoredPackage is the one package name whose files the go command ignores.
+const ignoredPackage = "documentation"
+
+// CheckPackageName returns an error marked [ErrInvalidPackageName] for a name that is not a Go identifier, is
+// a keyword or "_", or is "documentation", whose files the go command ignores. It serves a caller that
+// checks a name before it loads a schema.
 func CheckPackageName(name string) error {
-	if !token.IsIdentifier(name) || name == "_" {
-		return fmt.Errorf("%w: WithPackageName(%q) must be a Go identifier that is not a keyword and not \"_\"", ErrInvalidPackageName, name)
+	if !token.IsIdentifier(name) || name == "_" || name == ignoredPackage {
+		return fmt.Errorf("%w: WithPackageName(%q) must be a Go identifier other than a keyword, \"_\" or %q", ErrInvalidPackageName, name, ignoredPackage)
 	}
 	return nil
 }
 
-// WithInitialisms adds acronyms, such as "JWT", to the default golint set less "utf8". An exported identifier
-// upper-cases a word that equals one, in any case. [Marshal] refuses an acronym that is empty or holds a rune
-// that is not a letter, such as "S3", with [ErrInvalidInitialism].
+// WithInitialisms adds acronyms, such as "JWT", to the default golint set less "utf8"; a later call replaces
+// an earlier one's. An exported identifier upper-cases a word that equals one, in any case. [Marshal] refuses
+// an acronym that is empty or holds a rune that is not a letter, such as "S3", with [ErrInvalidInitialism].
 func WithInitialisms(names ...string) Option {
 	names = slices.Clone(names)
-	return func(c *config) { c.initialisms = append(c.initialisms, names...) }
+	return func(c *config) { c.initialisms = names }
 }
 
 // defaultInitialisms is golint's commonInitialisms list, lower-cased, less "utf8": a word never holds a

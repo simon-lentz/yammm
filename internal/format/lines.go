@@ -32,6 +32,9 @@ type lexical struct {
 	// need stand on its declaration's first line.
 	enumAt    int
 	extendsAt int
+	// endsHeader and endsImport mark the line on which the schema header or an import declaration ends.
+	endsHeader bool
+	endsImport bool
 }
 
 func newLexical() lexical {
@@ -104,23 +107,6 @@ func (ln line) mask() string {
 	return string(b)
 }
 
-// declaresWith reports whether the line's code is the keyword kw followed by a string literal, which tells
-// `import "./x"` from a property named import.
-func (ln line) declaresWith(kw string) bool {
-	m := ln.mask()
-	start := min(ln.skipSpace(0), ln.codeEnd())
-	if !strings.HasPrefix(m[start:ln.codeEnd()], kw) {
-		return false
-	}
-	after := start + len(kw)
-	for _, lit := range ln.lex.literals {
-		if lit.start >= after && trimBlanks(m[after:lit.start]) == "" {
-			return true
-		}
-	}
-	return false
-}
-
 // skipSpace returns the offset of the first byte at or after off that is not a space or a tab.
 func (ln line) skipSpace(off int) int {
 	off = max(off, 0)
@@ -161,6 +147,7 @@ func recordLines(text string) []line {
 	for i := range lexes {
 		lexes[i] = newLexical()
 	}
+	ends := declarationEnds(file)
 	ranges := invariantExpressionRanges(file)
 	members := memberStarts(file)
 	enums := enumStarts(file)
@@ -182,6 +169,7 @@ func recordLines(text string) []line {
 		if parents[tok.Start] {
 			lexes[first].extendsAt = tok.Start - starts[first]
 		}
+		ends[tok.End].mark(&lexes[first])
 		kind := chunkPlain
 		switch tok.Kind {
 		case kindSTRING, kindREGEXP:
@@ -268,6 +256,29 @@ func memberStarts(file *parse.File) map[int]member {
 		for _, inv := range t.Invariants {
 			add(inv.Span, member{kind: memberInvariant, messageEnd: inv.MessageSpan.End.Offset})
 		}
+	}
+	return out
+}
+
+// declarationEnd names the declarations whose last token ends at one source offset.
+type declarationEnd struct{ header, imports bool }
+
+func (d declarationEnd) mark(lex *lexical) {
+	lex.endsHeader = lex.endsHeader || d.header
+	lex.endsImport = lex.endsImport || d.imports
+}
+
+// declarationEnds returns the schema header and each import, keyed by the source offset just past its last
+// token.
+func declarationEnds(file *parse.File) map[int]declarationEnd {
+	out := map[int]declarationEnd{}
+	if end := file.Span.End.Offset; end > file.Span.Start.Offset {
+		out[end] = declarationEnd{header: true}
+	}
+	for _, imp := range file.Imports {
+		d := out[imp.Span.End.Offset]
+		d.imports = true
+		out[imp.Span.End.Offset] = d
 	}
 	return out
 }

@@ -27,10 +27,11 @@ type emitter struct {
 	begun   member
 	enums   map[int]bool
 	parents map[int]bool
+	ends    map[int]declarationEnd
 }
 
-func newEmitter(members map[int]member, enums, parents map[int]bool) *emitter {
-	return &emitter{lineStart: true, curLex: newLexical(), members: members, enums: enums, parents: parents}
+func newEmitter(members map[int]member, enums, parents map[int]bool, ends map[int]declarationEnd) *emitter {
+	return &emitter{lineStart: true, curLex: newLexical(), members: members, enums: enums, parents: parents, ends: ends}
 }
 
 func (e *emitter) beginToken(tok *parse.Token) {
@@ -47,6 +48,7 @@ func (e *emitter) beginToken(tok *parse.Token) {
 }
 
 func (e *emitter) endToken(tok *parse.Token) {
+	e.ends[tok.End].mark(&e.curLex)
 	if e.begun.messageEnd != 0 && tok.End == e.begun.messageEnd && e.curLex.member.kind == memberInvariant {
 		e.curLex.member.messageEnd = e.cur.Len()
 	}

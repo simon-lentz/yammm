@@ -80,6 +80,7 @@ internal/format/testdata/roundtrip/layout_comment_ending_in_brace.yammm
 internal/format/testdata/roundtrip/logical_op_in_trailing_comment.yammm
 internal/format/testdata/roundtrip/single_quoted_invariant_message.yammm
 internal/format/testdata/roundtrip/single_quoted_value_with_comma.yammm
+internal/format/testdata/split_header_and_imports.yammm
 internal/format/testdata/trailing_comma_in_constraints.yammm
 internal/format/testdata/wrap_and_align_interaction.yammm
 internal/format/testdata/wrap_long_enum.yammm

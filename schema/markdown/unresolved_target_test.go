@@ -72,11 +72,11 @@ type Unrelated {
 	if !ok {
 		t.Fatal("AT missing from T")
 	}
-	if got, want := g.relationTarget(at), "www<!---->.Other"; got != want {
+	if got, want := g.relationTarget(at), "www<span></span>.Other"; got != want {
 		t.Errorf("relationTarget = %q, want the escaped reference spelling %q", got, want)
 	}
 	// The spelling is schema text: an alias www would otherwise autolink.
-	if got, want := g.superLink(tt, onlyInherited(t, tt)), "www<!---->.Root"; got != want {
+	if got, want := g.superLink(tt, onlyInherited(t, tt)), "www<span></span>.Root"; got != want {
 		t.Errorf("superLink = %q, want the escaped reference spelling %q", got, want)
 	}
 

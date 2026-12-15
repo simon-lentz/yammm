@@ -67,6 +67,7 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 		{"a code span holding pipes and entities a line", "a `b|c|d|e&f<g>h` i\n", 4},
 		{"a code span of entities around a pipe a line", "`&&&&|&&&&`\n", 4},
 		{"two code spans holding a pipe a line", "`a|b` and `c|d`\n", 4},
+		{"a code span holding a pipe and a run of 81 a line", "a `b|c` " + strings.Repeat("`", 81) + "\n", 5},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			runtime.GC() // the collector is off: free the row before

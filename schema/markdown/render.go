@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -80,14 +81,18 @@ func descriptionCell(s string) string {
 // foldLines writes a doc comment as one cell line of inline Markdown, which reads as the comment does. The
 // package doc's Doc Comments section states the rules.
 func foldLines(s string) string {
-	// A line break adds at most five bytes, a "<" and a failed tail's "(" one each, and a code span's <code>
-	// element its tags and its entities.
-	grow := 5*strings.Count(s, "\n") + strings.Count(s, "<") + strings.Count(s, "](")
+	// A line break adds at most five bytes, a "<" five, a failed tail's "(" one, and with a pipe a backtick
+	// its entity's four and a code span's <code> element its tags and its entities.
+	grow := 5*strings.Count(s, "\n") + 5*strings.Count(s, "<") + strings.Count(s, "](")
 	if strings.Contains(s, "|") {
 		grow += 7*strings.Count(s, "`") + codeTagGrowth(s)
 	}
 	f := lineFolder{src: s, out: make([]byte, 0, len(s)+grow)}
 	f.fold()
+	if f.wroteCodeTag && f.wroteTextRun {
+		f = lineFolder{src: s, out: f.out[:0], codeTags: true}
+		f.fold()
+	}
 	// The table trims only ASCII white space from a cell, so a no-break space at either end is the author's
 	// text.
 	return string(bytes.Trim(f.out, " \t"))
@@ -96,6 +101,9 @@ func foldLines(s string) string {
 type lineFolder struct {
 	inlineScanner
 	out []byte
+	// codeTags is set when the cell holds a <code> element and a run the fold reads as text: the element takes its
+	// span's backticks out of the cell, so a run left there could close on a run the comment reads elsewhere.
+	codeTags, wroteCodeTag, wroteTextRun bool
 	// span holds the code span writeCodeTag writes, reused from span to span.
 	span []byte
 	// brackets holds the open "[" and "![", innermost last, true for an image. linkFormed is set when a link
@@ -121,8 +129,15 @@ func (f *lineFolder) fold() {
 			n := runLength(s, i, '`')
 			end := f.codeSpanEnd(i+n, n)
 			switch {
+			case end < 0 && f.codeTags:
+				for range n {
+					f.out = append(f.out, codeTagEntities['`']...)
+				}
+				i += n
 			case end < 0:
+				// A reference label matches on its raw text, so a run stays raw unless codeTags needs it out.
 				f.writeSpan(s[i : i+n])
+				f.wroteTextRun = true
 				i += n
 			case strings.Contains(s[i:end], "|"):
 				f.writeCodeTag(s[i+n : end-n])
@@ -211,6 +226,7 @@ func (f *lineFolder) closeBracket(i int) int {
 // writeCodeTag writes the content of a code span as a <code> element, as CommonMark reads it: a line end is a
 // space, and one space at each end goes. The content holds a pipe, so it is never all spaces.
 func (f *lineFolder) writeCodeTag(content string) {
+	f.wroteCodeTag = true
 	start := len(f.out)
 	f.writeSpan(content)
 	f.span = append(f.span[:0], f.out[start:]...)
@@ -351,9 +367,9 @@ var codeTagEntities = [256]string{
 	'\n': "<br>",
 }
 
-// linkBreak is an empty HTML comment. Inside a word it ends the text GitHub's autolink extension scans, and a
-// browser shows nothing for it.
-const linkBreak = "<!---->"
+// linkBreak is an empty element. Inside a word it ends the text GitHub's autolink extension scans, and a browser
+// shows nothing for it; an empty comment would close a comment the author left open before it.
+const linkBreak = "<span></span>"
 
 // breaksLinkAt reports whether a linkBreak goes before c, the byte after before, where GitHub would read an
 // autolink: a colon, an at sign, or a dot after "www" in any case.
@@ -653,7 +669,7 @@ func (g *generator) writeInvariantList(t schema.Type, invs []schema.Invariant) {
 	from := inheritedFrom(g, t, schema.Type.Invariants)
 	g.buf.WriteString("**Invariants**\n")
 	for _, inv := range invs {
-		g.buf.WriteString("\n" + bulletMarker + escapeInline(strconv.Quote(inv.Name())) + from(inv) + "\n")
+		g.buf.WriteString("\n" + bulletMarker + escapeInline(parse.Quote(inv.Name())) + from(inv) + "\n")
 		if doc := inv.Documentation(); doc != "" {
 			g.buf.WriteString("\n")
 			g.writeAuthorText(doc, true)

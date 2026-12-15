@@ -27,10 +27,10 @@ func goExportedIdent(name string, inits map[string]bool) string {
 }
 
 // goPackageName lowers a schema name into a package name and drops its underscores. A keyword, "main", "init"
-// and a predeclared identifier, which an importing file would lose, take "_".
+// and a predeclared identifier, which an importing file would lose, take "_", as does [ignoredPackage].
 func goPackageName(name string) string {
 	out := strings.ReplaceAll(strings.ToLower(name), "_", "")
-	if token.IsKeyword(out) || types.Universe.Lookup(out) != nil || out == "main" || out == "init" {
+	if token.IsKeyword(out) || types.Universe.Lookup(out) != nil || out == "main" || out == "init" || out == ignoredPackage {
 		return out + "_"
 	}
 	return out

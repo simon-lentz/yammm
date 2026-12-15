@@ -351,7 +351,7 @@ func TestMarshal_AFenceAnHTMLBlockHidesIsClosed(t *testing.T) {
 	})
 	assertLines(t, doc, "\\<b>", "```", "</b>", "### B", "-   `--> TO (one)` [B](#b)")
 	md := newParser()
-	heads, err := documentHeadings(md, parse(md, []byte(doc)), []byte(doc))
+	heads, err := documentHeadings(md, parseDocument(md, []byte(doc)), []byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}

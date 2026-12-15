@@ -118,6 +118,10 @@ func compareRecords(t *testing.T, i int, emitted, independent line) {
 	if emitted.lex.extendsAt != independent.lex.extendsAt {
 		t.Errorf("line %d %q: extendsAt %d, the tree says %d", i, emitted.text, emitted.lex.extendsAt, independent.lex.extendsAt)
 	}
+	if emitted.lex.endsHeader != independent.lex.endsHeader || emitted.lex.endsImport != independent.lex.endsImport {
+		t.Errorf("line %d %q: ends header %v and import %v, the tree says %v and %v", i, emitted.text,
+			emitted.lex.endsHeader, emitted.lex.endsImport, independent.lex.endsHeader, independent.lex.endsImport)
+	}
 	if len(emitted.lex.literals) != len(independent.lex.literals) {
 		t.Errorf("line %d %q: %d literals, lexer says %d",
 			i, emitted.text, len(emitted.lex.literals), len(independent.lex.literals))

@@ -73,7 +73,7 @@ func ensureBlankAfterSchema(ls []line) []line {
 		if ln.class != lineContent {
 			continue
 		}
-		if !ln.declaresWith("schema") {
+		if !ln.lex.endsHeader {
 			continue
 		}
 		if i+1 < len(ls) && ls[i+1].class != lineBlank {
@@ -90,7 +90,7 @@ func ensureBlankAfterLastImport(ls []line) []line {
 		if ln.class != lineContent {
 			continue
 		}
-		if ln.declaresWith("import") {
+		if ln.lex.endsImport {
 			lastImportIdx = i
 		}
 	}

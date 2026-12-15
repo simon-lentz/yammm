@@ -21,8 +21,8 @@
 // (<schemaName>)" for one it reaches only through another import. An inherited property, relation or
 // invariant names the ancestor that declares it, as "from <Owner>".
 //
-// An invariant shows its message as a quoted Go string literal, its doc comment, and its declaration as the
-// source lays it out.
+// An invariant shows its message as a string literal the schema reads back, its doc comment, and its
+// declaration as the source lays it out.
 //
 // # Anchors
 //
@@ -74,13 +74,14 @@
 //     element, since the table drops a backslash before a pipe.
 //   - The "(" after a link text is escaped when no tail forms there, and the "<" of a declaration is escaped
 //     when nothing ends it.
+//   - When the cell holds a <code> element, a backtick run the fold reads as text is written &#96;.
 //
 // # Schema Text
 //
 // Every other text the schema supplies renders literally. A property's name and type and a DataType's name
 // and definition are code spans, or <code> elements where a code span cannot hold the text. Other text is
 // escaped for Markdown. GitHub links a www host, a URL and an email address even through an escape, so an
-// empty HTML comment splits each. It reads a pair of dollars as math, so each dollar outside code stands in a
+// empty <span> element splits each. It reads a pair of dollars as math, so each dollar outside code stands in a
 // <span>.
 //
 // In the diagram, a class label writes every character but an ASCII letter or digit, a dot, and an underscore

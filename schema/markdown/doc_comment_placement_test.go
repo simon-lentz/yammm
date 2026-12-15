@@ -182,5 +182,5 @@ func TestMarshal_AnAliasIsSchemaText(t *testing.T) {
 		"entry.yammm": "schema \"e\"\nimport \"w.yammm\" as www\ntype T {\n  id String primary\n  --> AT (one) www.Person\n}\n",
 		"w.yammm":     "schema \"w\"\ntype Person {\n  id String primary\n}\n",
 	})
-	assertLines(t, doc, "### www<!---->.Person", "-   `--> AT (one)` [www<!---->.Person](#wwwperson)")
+	assertLines(t, doc, "### www<span></span>.Person", "-   `--> AT (one)` [www<span></span>.Person](#wwwperson)")
 }

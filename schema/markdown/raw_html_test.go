@@ -98,7 +98,7 @@ func TestEscapeRawHTML_LeavesTextTheParserReadsNoHTMLIn(t *testing.T) {
 func checkEscape(t *testing.T, md goldmark.Markdown, in string) {
 	t.Helper()
 	got := escapeRawHTML(md, in)
-	if html := authorHTML(parse(md, []byte(got)), []byte(got)); html != "" {
+	if html := authorHTML(parseDocument(md, []byte(got)), []byte(got)); html != "" {
 		t.Fatalf("escapeRawHTML(%q) = %q, which reads as the HTML %q", in, got, html)
 	}
 	if !escapesOnly(in, got) {
@@ -153,7 +153,7 @@ func shownEscape(md goldmark.Markdown, in, out string) (int, bool) {
 	written, _ := writtenBytes(in, out)
 	src := []byte(out)
 	at, found := 0, false
-	_ = ast.Walk(parse(md, src), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(parseDocument(md, src), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering || found {
 			return ast.WalkContinue, nil
 		}
@@ -186,7 +186,7 @@ func shownEscape(md goldmark.Markdown, in, out string) (int, bool) {
 
 func holdsHTMLBlock(md goldmark.Markdown, doc string) bool {
 	found := false
-	_ = ast.Walk(parse(md, []byte(doc)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(parseDocument(md, []byte(doc)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		_, found = n.(*ast.HTMLBlock)
 		if found {
 			return ast.WalkStop, nil
@@ -248,7 +248,7 @@ func TestMarshal_NoDocCommentWritesHTML(t *testing.T) {
 				"entry.yammm": string(schemaWithDocs(map[string]string{position: doc})["entry.yammm"]),
 				"far.yammm":   string(schemaWithDocs(map[string]string{position: doc})["far.yammm"]),
 			})
-			if html := authorHTML(parse(newParser(), []byte(out)), []byte(out)); html != "" {
+			if html := authorHTML(parseDocument(newParser(), []byte(out)), []byte(out)); html != "" {
 				t.Errorf("doc %q at the %s: the document reads the HTML %q", doc, position, html)
 			}
 			assertLines(t, out, "### B", "-   `--> TO (one)` [B](#b)")
@@ -309,7 +309,7 @@ func TestMarshal_ADescriptionCellsRawHTMLIsText(t *testing.T) {
 			if !strings.Contains(out, "[Zeta](#zeta)\n") {
 				t.Errorf("the link to Zeta does not target #zeta:\n%s", out)
 			}
-			if html := authorHTML(parse(newParser(), []byte(out)), []byte(out)); html != "" {
+			if html := authorHTML(parseDocument(newParser(), []byte(out)), []byte(out)); html != "" {
 				t.Errorf("the document reads the HTML %q:\n%s", html, out)
 			}
 		})

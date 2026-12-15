@@ -15,6 +15,10 @@ grep 'type County struct' county_gen.go
 exec yammm gen --to go --package custompkg county.yammm
 stdout 'package custompkg'
 
+# The go command ignores every file of package documentation, so --package refuses it.
+! exec yammm gen --to go --package documentation county.yammm
+stderr 'invalid --package "documentation"'
+
 # --initialisms injects consumer vocabulary: jwt_token becomes JWTToken.
 exec yammm gen --to go --initialisms JWT session.yammm
 stdout 'JWTToken'

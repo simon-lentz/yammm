@@ -74,7 +74,7 @@ func (g *generator) marshal() ([]byte, error) {
 // emission allocates the same ones.
 func (g *generator) reanchor() (bool, error) {
 	src := g.buf.Bytes()
-	read, err := documentHeadings(g.md, parse(g.md, src), src)
+	read, err := documentHeadings(g.md, parseDocument(g.md, src), src)
 	if err != nil {
 		return false, fmt.Errorf("markdown: %w", err)
 	}

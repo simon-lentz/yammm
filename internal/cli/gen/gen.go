@@ -149,7 +149,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	// These are usage errors whatever the schema holds, so they are judged before the load.
 	if pkgName, _ := cmd.Flags().GetString("package"); cmd.Flags().Changed("package") {
 		if err := gogen.CheckPackageName(pkgName); err != nil {
-			return cli.Usagef("invalid --package %q: a Go package name is an identifier that is not a keyword and not \"_\"", pkgName)
+			return cli.Usagef("invalid --package %q: a Go package name is an identifier other than a keyword, \"_\" or \"documentation\"", pkgName)
 		}
 	}
 	initialisms := cmd.Flags().Lookup("initialisms").Value.(cobra.SliceValue).GetSlice()

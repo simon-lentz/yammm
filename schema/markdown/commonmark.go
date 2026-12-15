@@ -25,7 +25,7 @@ func newParser() goldmark.Markdown {
 // content, and a closed text leaves it a top-level paragraph.
 const sentinel = "yammm-end-of-text"
 
-func parse(md goldmark.Markdown, src []byte) ast.Node {
+func parseDocument(md goldmark.Markdown, src []byte) ast.Node {
 	return md.Parser().Parse(text.NewReader(src))
 }
 
@@ -39,7 +39,7 @@ type probe struct {
 func probeText(md goldmark.Markdown, src []byte) probe {
 	p := make([]byte, 0, len(src)+2+len(sentinel))
 	p = append(append(append(p, src...), "\n\n"...), sentinel...)
-	return probe{root: parse(md, p), src: p}
+	return probe{root: parseDocument(md, p), src: p}
 }
 
 // open reports whether the text leaves a block open at its end, and returns the top-level block that took the
@@ -66,7 +66,7 @@ func escapeRawHTML(md goldmark.Markdown, doc string) string {
 	src := []byte(doc)
 	var written []escape
 	for {
-		root := parse(md, src)
+		root := parseDocument(md, src)
 		starts := everyRawHTMLStart(root, src)
 		if len(starts) == 0 {
 			return string(undoShownEscapes(md, root, src, written))
@@ -111,7 +111,7 @@ func undoShownEscapes(md goldmark.Markdown, root ast.Node, src []byte, written [
 	shown := shownEscapes(root, written)
 	for len(shown) > 0 {
 		out, less := undoEscapes(src, written, shown)
-		blocks, starts := htmlStarts(parse(md, out), out)
+		blocks, starts := htmlStarts(parseDocument(md, out), out)
 		if len(starts) == 0 {
 			return out
 		}
@@ -375,7 +375,7 @@ func stripTags(s string) string {
 }
 
 // ownHTML are the tags the generator writes.
-var ownHTML = []string{"<code>", "</code>", "<br>", linkBreak, "<span>", "</span>"}
+var ownHTML = []string{"<code>", "</code>", "<br>", "<span>", "</span>"}
 
 // ownInlines counts each internal link "#anchor" of a document that holds the generator's own text alone. Any
 // other link, image, autolink or raw HTML outside ownHTML is schema text read as syntax, and is an error.

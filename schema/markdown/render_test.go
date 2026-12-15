@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -114,10 +115,10 @@ func TestEscapeInline(t *testing.T) {
 		{"a `d`", "a \\`d\\`"},
 		{"*[]<>&~|!#", `\*\[\]\<\>\&\~\|\!\#`},
 		{"a (b) c.d", "a (b) c.d"},
-		{"www.x", "www<!---->.x"},
-		{"xWwW.y", "xWwW<!---->.y"},
+		{"www.x", "www<span></span>.x"},
+		{"xWwW.y", "xWwW<span></span>.y"},
 		{"ww.x", "ww.x"},
-		{"a:b@c", "a<!---->:b<!---->@c"},
+		{"a:b@c", "a<span></span>:b<span></span>@c"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -288,5 +289,15 @@ func TestCommonPrefix(t *testing.T) {
 		if got := commonPrefix(tt.a, tt.b); got != tt.want {
 			t.Errorf("commonPrefix(%q, %q) = %q, want %q", tt.a, tt.b, got, tt.want)
 		}
+	}
+}
+
+// The bullet quotes the message as the schema writes it: yammm has no \v escape, which strconv.Quote writes.
+func TestMarshal_AnInvariantBulletQuotesAsTheSchemaDoes(t *testing.T) {
+	t.Parallel()
+
+	out := marshalString(t, "schema \"s\"\ntype A {\n  id String primary\n  ! \"a\\u000Bb\" true\n}\n")
+	if want := "-   \"a\\\\u000Bb\"\n"; !strings.Contains(out, want) {
+		t.Errorf("Marshal does not write the bullet %q:\n%s", want, out)
 	}
 }

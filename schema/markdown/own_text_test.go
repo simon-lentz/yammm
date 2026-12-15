@@ -131,7 +131,7 @@ func TestSelfCheck_ReadsTheGeneratorsOwnTagsAsItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finish = %v, want the document", err)
 	}
-	if want := "| <code>a&#96;b<br>c&#92;\\|d</code> | www<!---->.example.com and a<!---->:b |\n"; !strings.HasSuffix(string(out), want) {
+	if want := "| <code>a&#96;b<br>c&#92;\\|d</code> | www<span></span>.example.com and a<span></span>:b |\n"; !strings.HasSuffix(string(out), want) {
 		t.Errorf("the document does not end in %q:\n%s", want, out[len(out)-200:])
 	}
 }

@@ -122,7 +122,7 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 	headWords := typeHeadWords(file, allTokens)
 
 	enumWords := enumStarts(file)
-	e := newEmitter(memberStarts(file), enumWords, parents)
+	e := newEmitter(memberStarts(file), enumWords, parents, declarationEnds(file))
 	var pendingWS strings.Builder
 	indentLevel := 0
 	// brackets holds the "[" open at this point, true for an Enum's. Its values, and the lines between
