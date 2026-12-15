@@ -150,7 +150,7 @@ func TestMarshal_ADescriptionCellTakesNoCloser(t *testing.T) {
 		{"<noscript>", "\\<noscript>"},
 		{"a <noscript> b", "a \\<noscript> b"},
 		{"<!-- two words", "<!-- two words"},
-		{"<!X y z", "\\<!X y z"},
+		{"<!X y z", "<!X y z"},
 		{"<? x <!-- y", "<? x <!-- y"},
 		{"<div title=\"x", "<div title=\"x"},
 		{"<![CDATA[ x", "<![CDATA[ x"},

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,19 +61,49 @@ func leavesBlockOpen(md goldmark.Markdown, src string) (ast.Node, bool) {
 	return probeText(md, []byte(src)).open()
 }
 
-// escapeRawHTML returns doc with the "<" that starts each raw HTML span and HTML block escaped. An escape
-// changes how the text after it reads, so it reads the text again until a read finds no raw HTML.
-func escapeRawHTML(md goldmark.Markdown, doc string) string {
+// escapeRawHTML escapes each "<" of doc that cmark-gfm, looking labels up in refs, or goldmark reads as raw
+// HTML, and the "<" at each ordinal of forced, ascending. An escape changes the text after it, so it reads again
+// until no read finds raw HTML.
+func escapeRawHTML(md goldmark.Markdown, doc string, refs map[string]int, forced []int) string {
 	src := []byte(doc)
 	var written []escape
 	for {
 		root := parseDocument(md, src)
-		starts := everyRawHTMLStart(root, src)
+		_, starts := htmlStarts(root, src)
+		read := readCmark(src, references{size: refs, limit: math.MaxInt})
+		starts = append(starts, read.starts...)
+		for _, at := range forcedOffsets(src, forced) {
+			if !escaped(written, at) {
+				starts = append(starts, at)
+			}
+		}
+		slices.Sort(starts)
+		starts = slices.Compact(starts)
 		if len(starts) == 0 {
-			return string(undoShownEscapes(md, root, src, written))
+			return string(undoShownEscapes(md, read, src, written, forced))
 		}
 		src, written = writeEscapes(src, written, starts)
 	}
+}
+
+// forcedOffsets returns the offset in src of the "<" at each ordinal of forced. An escape keeps its "<", so an
+// ordinal names one "<" of the text from its first read to its last.
+func forcedOffsets(src []byte, forced []int) []int {
+	if len(forced) == 0 {
+		return nil
+	}
+	less := lessOffsets(src)
+	at := make([]int, len(forced))
+	for k, ordinal := range forced {
+		at[k] = less[ordinal]
+	}
+	return at
+}
+
+// escaped reports whether an escape of written, ascending, stands for the byte at at.
+func escaped(written []escape, at int) bool {
+	k, _ := slices.BinarySearchFunc(written, at, func(e escape, at int) int { return e.at + len(e.text) - 1 - at })
+	return k < len(written) && written[k].at <= at
 }
 
 // escape is one escape escapeRawHTML wrote: text stands at offset at for the bytes was, which start with the
@@ -82,21 +113,36 @@ type escape struct {
 	text, was string
 }
 
-// writeEscapes returns src with the "<" at each of starts, in order, escaped, and written, ascending by
-// offset, with the new escapes and its offsets moved to the new text.
+// writeEscapes returns src with the "<" at each of starts escaped, and written with the new escapes, its offsets
+// moved to the new text. A start inside a written "\<" is goldmark's misread, so that escape takes the form
+// escapeAfterLink writes.
 func writeEscapes(src []byte, written []escape, starts []int) ([]byte, []escape) {
 	out := make([]byte, 0, len(src)+len(starts))
 	merged := make([]escape, 0, len(written)+len(starts))
 	from, w, shift := 0, 0, 0
 	for _, at := range starts {
-		text, n := escapeHTMLStart(src[:at], string(src[at+1:min(at+2, len(src))]))
-		for ; w < len(written) && written[w].at < at; w++ {
+		for ; w < len(written) && written[w].at+len(written[w].text) <= at; w++ {
 			merged = append(merged, escape{written[w].at + shift, written[w].text, written[w].was})
 		}
-		merged = append(merged, escape{at + shift, text, string(src[at : at+n])})
-		out = append(append(out, src[from:at]...), text...)
-		from = at + n
-		shift += len(text) - n
+		was, by := at, at
+		if w < len(written) && written[w].at <= at {
+			e := written[w]
+			w++
+			if e.text != `\<` || at != e.at+1 || at+1 == len(src) {
+				merged = append(merged, escape{e.at + shift, e.text, e.was})
+				continue
+			}
+			was, by = e.at, e.at+1
+		}
+		next := string(src[by+1 : min(by+2, len(src))])
+		text, n := escapeHTMLStart(src[:at], next)
+		if by > was {
+			text, n = escapeAfterLink(next)
+		}
+		merged = append(merged, escape{was + shift, text, string(src[by : by+n])})
+		out = append(append(out, src[from:was]...), text...)
+		from = by + n
+		shift += len(text) - (by + n - was)
 	}
 	for ; w < len(written); w++ {
 		merged = append(merged, escape{written[w].at + shift, written[w].text, written[w].was})
@@ -104,68 +150,54 @@ func writeEscapes(src []byte, written []escape, starts []int) ([]byte, []escape)
 	return append(out, src[from:]...), merged
 }
 
-// undoShownEscapes undoes each escape of written that root reads in a code span or a code block, where it
-// would show. It keeps one whose "<" would then start a line that opens an HTML block, since that block
-// breaks the code span.
-func undoShownEscapes(md goldmark.Markdown, root ast.Node, src []byte, written []escape) []byte {
-	shown := shownEscapes(root, written)
+// undoShownEscapes undoes each escape of written that GitHub shows in code, save a forced one and one whose "<"
+// would then open an HTML block. Each round keeps escaped each undone "<" that opens a goldmark HTML block, or,
+// when none does, each goldmark reads as raw HTML.
+func undoShownEscapes(md goldmark.Markdown, read cmarkReading, src []byte, written []escape, forced []int) []byte {
+	shown := shownEscapes(read, src, written)
+	for _, at := range forcedOffsets(src, forced) {
+		shown = slices.DeleteFunc(shown, func(k int) bool { return written[k].at <= at && at < written[k].at+len(written[k].text) })
+	}
 	for len(shown) > 0 {
 		out, less := undoEscapes(src, written, shown)
-		blocks, starts := htmlStarts(parseDocument(md, out), out)
+		openers, starts := htmlStarts(parseDocument(md, out), out)
 		if len(starts) == 0 {
 			return out
 		}
-		k := firstAt(less, blocks)
-		if k < 0 {
+		if !slices.ContainsFunc(less, func(at int) bool { _, found := slices.BinarySearch(openers, at); return found }) {
+			openers = starts
+		}
+		kept := shown[:0:0]
+		for k, at := range less {
+			if _, found := slices.BinarySearch(openers, at); !found {
+				kept = append(kept, shown[k])
+			}
+		}
+		if len(kept) == len(shown) {
 			return src
 		}
-		shown = slices.Delete(shown, k, k+1)
+		shown = kept
 	}
 	return src
 }
 
-// firstAt returns the index of the first offset of less that at, which is sorted, holds, or -1.
-func firstAt(less, at []int) int {
-	return slices.IndexFunc(less, func(off int) bool {
-		_, found := slices.BinarySearch(at, off)
-		return found
-	})
-}
-
-// shownEscapes returns, ascending, the index in written of each escape root reads in a code span's or a code
-// block's text.
-func shownEscapes(root ast.Node, written []escape) []int {
+// shownEscapes returns, ascending, the index in written of each escape cmark-gfm reads in a code span's or a
+// code block's text, save one whose "<" would then open an HTML block.
+func shownEscapes(read cmarkReading, src []byte, written []escape) []int {
 	var shown []int
-	collect := func(start, stop int) {
-		i, _ := slices.BinarySearchFunc(written, start, func(e escape, at int) int { return e.at - at })
-		for ; i < len(written) && written[i].at < stop; i++ {
-			shown = append(shown, i)
+	for k, e := range written {
+		if !read.inCode(e.at) {
+			continue
 		}
-	}
-	var walk func(n ast.Node)
-	walk = func(n ast.Node) {
-		switch n.(type) {
-		case *ast.CodeSpan:
-			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-				if t, ok := c.(*ast.Text); ok {
-					collect(t.Segment.Start, t.Segment.Stop)
-				}
+		if line, ok := read.line(e.at); ok {
+			rest := lineFrom(src, e.at+len(e.text))
+			if htmlBlockStart(e.was+rest, !line.interrupts) > 0 {
+				continue
 			}
-			return
-		case *ast.CodeBlock, *ast.FencedCodeBlock:
-			lines := n.Lines()
-			for i := range lines.Len() {
-				collect(lines.At(i).Start, lines.At(i).Stop)
-			}
-			return
 		}
-		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-			walk(c)
-		}
+		shown = append(shown, k)
 	}
-	walk(root)
-	slices.Sort(shown)
-	return slices.Compact(shown)
+	return shown
 }
 
 // undoEscapes returns src with the escapes of written at the indices undo holds, ascending, undone, and the
@@ -188,10 +220,16 @@ func undoEscapes(src []byte, written []escape, undo []int) ([]byte, []int) {
 // it stands for. The escape is "\<", but a link that before may end in would take that backslash, so there it
 // escapes the byte after the "<".
 func escapeHTMLStart(before []byte, next string) (string, int) {
-	switch {
-	case next == "" || !mayEndAutolink(before):
+	if next == "" || !mayEndAutolink(before) {
 		return `\<`, 1
-	case isASCIILetter(next[0]):
+	}
+	return escapeAfterLink(next)
+}
+
+// escapeAfterLink returns the escape of a "<" whose next byte is next, which is not empty, and the count of
+// bytes it stands for: the "<" and next.
+func escapeAfterLink(next string) (string, int) {
+	if isASCIILetter(next[0]) {
 		return "<&#" + strconv.Itoa(int(next[0])) + ";", 2
 	}
 	return `<\` + next, 2
@@ -208,17 +246,10 @@ func mayEndAutolink(text []byte) bool {
 	return bytes.Contains(run, []byte("www.")) || bytes.Contains(run, []byte("://"))
 }
 
-// everyRawHTMLStart returns, in order, the "<" that starts each raw HTML span of root and each line of an
-// HTML block, save an autolink's. Escaping a block's lines all at once keeps the rounds of escapeRawHTML from
-// growing with them.
-func everyRawHTMLStart(root ast.Node, src []byte) []int {
-	_, starts := htmlStarts(root, src)
-	return starts
-}
-
-// htmlStarts returns, in source order, the "<" that starts each HTML block's line, and every start
-// [everyRawHTMLStart] reads.
-func htmlStarts(root ast.Node, src []byte) (blocks, starts []int) {
+// htmlStarts returns, in source order, the "<" that opens each HTML block, and the "<" that starts each raw
+// HTML span and each line of an HTML block, save an autolink's. Escaping a block's lines all at once keeps the
+// rounds of [escapeRawHTML] from growing with them.
+func htmlStarts(root ast.Node, src []byte) (openers, starts []int) {
 	var walk func(n ast.Node)
 	walk = func(n ast.Node) {
 		switch h := n.(type) {
@@ -228,7 +259,9 @@ func htmlStarts(root ast.Node, src []byte) (blocks, starts []int) {
 				line := lines.At(i)
 				text := bytes.TrimLeft(src[line.Start:line.Stop], " \t")
 				if len(text) > 0 && text[0] == '<' && autolinkLength(string(text[1:])) == 0 {
-					blocks = append(blocks, line.Stop-len(text))
+					if i == 0 {
+						openers = append(openers, line.Stop-len(text))
+					}
 					starts = append(starts, line.Stop-len(text))
 				}
 			}
@@ -242,7 +275,7 @@ func htmlStarts(root ast.Node, src []byte) (blocks, starts []int) {
 		}
 	}
 	walk(root)
-	return blocks, starts
+	return openers, starts
 }
 
 // closeAuthorText returns doc with the fenced code block it leaves open closed, so a doc comment cannot

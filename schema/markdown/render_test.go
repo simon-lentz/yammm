@@ -203,7 +203,7 @@ func TestNewTable(t *testing.T) {
 		t.Errorf("table = %q, want %q", got, want)
 	}
 	var indented generator
-	indented.newTable(bulletIndent, "A").row(tableCell{md: "x", author: true})
+	indented.newTable(bulletIndent, "A").row(tableCell{doc: "x", author: true})
 	want = "    | A |\n    | --- |\n    | x |\n"
 	if got := indented.buf.String(); got != want {
 		t.Errorf("indented table = %q, want %q", got, want)

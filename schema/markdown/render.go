@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"iter"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,12 +51,14 @@ func isWordRune(r rune) bool {
 	return r == '\u200c' || r == '\u200d' || unicode.In(r, unicode.L, unicode.M, unicode.Nd, unicode.Nl, unicode.Pc, unicode.Other_Alphabetic)
 }
 
-// descriptionCell writes a doc comment as a table cell, which GitHub reads as inline Markdown on one line. A
-// pipe after an even backslash run gains one backslash, so the row keeps its cells.
-func descriptionCell(s string) string {
+// descriptionCell writes a doc comment as a table cell, which GitHub reads as inline Markdown on one line, labels
+// looked up in refs and the "<" at each ordinal of forced escaped. A pipe after an even backslash run gains one
+// backslash, so the row keeps its cells.
+func descriptionCell(s string, refs map[string]int, forced []int) string {
 	if strings.ContainsAny(s, "\n<`") {
-		s = foldLines(s)
+		s, _ = foldLines(s, refs, false)
 	}
+	s = escapeOrdinals(s, forced)
 	pipes := strings.Count(s, "|")
 	if pipes == 0 {
 		return s
@@ -78,38 +81,115 @@ func descriptionCell(s string) string {
 	return b.String()
 }
 
-// foldLines writes a doc comment as one cell line of inline Markdown, which reads as the comment does. The
-// package doc's Doc Comments section states the rules.
-func foldLines(s string) string {
+// cellTags returns the ordinal of each "<" that descriptionCell writes itself in the cell of s, labels looked up
+// in refs.
+func cellTags(s string, refs map[string]int) []int {
+	if !strings.ContainsAny(s, "\n<`") {
+		return nil
+	}
+	_, own := foldLines(s, refs, true)
+	return own
+}
+
+// escapeOrdinals returns s with the "<" at each ordinal of forced, ascending, escaped, save one s escapes.
+func escapeOrdinals(s string, forced []int) string {
+	if len(forced) == 0 {
+		return s
+	}
+	out := make([]byte, 0, len(s)+2*len(forced))
+	k, from := 0, 0
+	for ordinal, at := range lessOffsets(s) {
+		if k == len(forced) {
+			break
+		}
+		if ordinal != forced[k] {
+			continue
+		}
+		if k++; at < from {
+			continue // the escape of the "<" before took this one too
+		}
+		out, from = append(out, s[from:at]...), at
+		if !endsInOddBackslashRun(out) {
+			text, n := escapeHTMLStart(out, s[at+1:min(at+2, len(s))])
+			out, from = append(out, text...), at+n
+		}
+	}
+	return string(append(out, s[from:]...))
+}
+
+// lessOffsets returns the offset of each "<" in s, by its ordinal.
+func lessOffsets[S ~string | ~[]byte](s S) []int {
+	var at []int
+	for i := range len(s) {
+		if s[i] == '<' {
+			at = append(at, i)
+		}
+	}
+	return at
+}
+
+// foldLines writes a doc comment as one cell line of inline Markdown, which reads as the comment does, labels
+// looked up in refs, and with tags set the ordinal of each "<" it writes itself. The package doc's Doc Comments
+// section states the rules.
+func foldLines(s string, refs map[string]int, tags bool) (string, []int) {
 	// A line break adds at most five bytes, a "<" five, a failed tail's "(" one, and with a pipe a backtick
 	// its entity's four and a code span's <code> element its tags and its entities.
 	grow := 5*strings.Count(s, "\n") + 5*strings.Count(s, "<") + strings.Count(s, "](")
 	if strings.Contains(s, "|") {
 		grow += 7*strings.Count(s, "`") + codeTagGrowth(s)
 	}
-	f := lineFolder{src: s, out: make([]byte, 0, len(s)+grow)}
+	var labels *references
+	if len(refs) > 0 {
+		labels = &references{size: refs, limit: math.MaxInt}
+	}
+	f := lineFolder{src: s, out: make([]byte, 0, len(s)+grow), refs: labels, tags: tags}
 	f.fold()
-	if f.wroteCodeTag && f.wroteTextRun {
-		f = lineFolder{src: s, out: f.out[:0], codeTags: true}
+	codeTags := f.wroteCodeTag && f.wroteTextRun
+	declarationsBefore := 0
+	if f.openDeclaration && f.openDeclarationAt < f.lastOwnTag {
+		declarationsBefore = f.lastOwnTag
+	}
+	if codeTags || declarationsBefore > 0 {
+		f = lineFolder{src: s, out: f.out[:0], refs: labels, tags: tags, own: f.own[:0], codeTags: codeTags, declarationsBefore: declarationsBefore}
 		f.fold()
+	}
+	own := f.own[:0]
+	ordinal, from := 0, 0
+	for _, at := range f.own {
+		ordinal += bytes.Count(f.out[from:at], []byte("<"))
+		own, from = append(own, ordinal), at
 	}
 	// The table trims only ASCII white space from a cell, so a no-break space at either end is the author's
 	// text.
-	return string(bytes.Trim(f.out, " \t"))
+	return string(bytes.Trim(f.out, " \t")), own
 }
 
 type lineFolder struct {
 	inlineScanner
 	out []byte
+	// reading, when set, records what the fold reads as raw HTML and as code spans.
+	reading *inlineRead
+	// refs is the definitions a link label is looked up in. With tags set, own records the offset in out of each
+	// "<" the fold writes itself.
+	refs *references
+	tags bool
+	own  []int
 	// codeTags is set when the cell holds a <code> element and a run the fold reads as text: the element takes its
 	// span's backticks out of the cell, so a run left there could close on a run the comment reads elsewhere.
 	codeTags, wroteCodeTag, wroteTextRun bool
+	// lastOwnTag is the offset in src of the last text written as an element of the fold's own, and
+	// openDeclarationAt that of the first declaration with no ">" left unescaped. The fold escapes each such
+	// declaration before declarationsBefore.
+	lastOwnTag, openDeclarationAt, declarationsBefore int
+	openDeclaration                                   bool
 	// span holds the code span writeCodeTag writes, reused from span to span.
 	span []byte
-	// brackets holds the open "[" and "![", innermost last, true for an image. linkFormed is set when a link
-	// formed after the last "[": cmark-gfm then reads no "[" before it as a link's start.
-	brackets   []bool
+	// brackets holds the open "[" and "![", innermost last. linkFormed is set when a link formed after the last
+	// "[": cmark-gfm then reads no "[" before it as a link's start.
+	brackets   []bracket
 	linkFormed bool
+	// escapes holds, in a reading, each escape the fold writes while a bracket is open.
+	escapes []foldEscape
 	// autolinkEnd is the length of out after the last extended autolink: a backslash that ends one is the
 	// link's, never an escape or a hard break.
 	autolinkEnd int
@@ -128,6 +208,9 @@ func (f *lineFolder) fold() {
 		case c == '`':
 			n := runLength(s, i, '`')
 			end := f.codeSpanEnd(i+n, n)
+			if end >= 0 && f.reading != nil {
+				f.reading.code = append(f.reading.code, [2]int{i, end})
+			}
 			switch {
 			case end < 0 && f.codeTags:
 				for range n {
@@ -140,6 +223,7 @@ func (f *lineFolder) fold() {
 				f.wroteTextRun = true
 				i += n
 			case strings.Contains(s[i:end], "|"):
+				f.lastOwnTag = i
 				f.writeCodeTag(s[i+n : end-n])
 				i = end
 			default:
@@ -148,13 +232,18 @@ func (f *lineFolder) fold() {
 			}
 		case c == '<':
 			end, autolink := f.htmlEnd(i)
+			if end >= 0 && !autolink && f.reading != nil {
+				f.reading.html = append(f.reading.html, i)
+			}
 			switch {
 			case autolink:
 				f.writeSpan(s[i:end])
 				i = end
-			case end >= 0, declarationNameLength(s[i+1:]) > 0:
-				// The ">" of a <br> written after a declaration with no end would end it.
+			case end >= 0, f.escapesOpenDeclaration(i):
 				text, n := escapeHTMLStart(f.out, s[i+1:i+2])
+				if f.reading != nil && len(f.brackets) > 0 {
+					f.escapes = append(f.escapes, foldEscape{i, n, text})
+				}
 				f.out = append(f.out, text...)
 				i += n
 			default:
@@ -164,13 +253,13 @@ func (f *lineFolder) fold() {
 		case c == '\n':
 			i = f.lineBreak(i)
 		case c == '[':
+			f.out = append(f.out, c)
 			f.openBracket(i, false)
 			f.linkFormed = false
-			f.out = append(f.out, c)
 			i++
 		case c == '!' && strings.HasPrefix(s[i+1:], "[") && !strings.HasPrefix(s[i+1:], "[^"):
-			f.openBracket(i+1, true)
 			f.out = append(f.out, "!["...)
+			f.openBracket(i+1, true)
 			i += 2
 		case c == ']' && len(f.brackets) > 0:
 			i = f.closeBracket(i)
@@ -190,37 +279,112 @@ func (f *lineFolder) fold() {
 	}
 }
 
+// escapesOpenDeclaration reports whether the fold escapes the "<" at src[i] of a declaration with no ">". The
+// ">" of an element the fold writes after it would end it, unless a comment with no end comes before it.
+func (f *lineFolder) escapesOpenDeclaration(i int) bool {
+	if declarationNameLength(f.src[i+1:]) == 0 || f.absent[commentCloser] {
+		return false
+	}
+	if i < f.declarationsBefore {
+		return true
+	}
+	if !f.openDeclaration {
+		f.openDeclaration, f.openDeclarationAt = true, i
+	}
+	return false
+}
+
+// bracket is an open "[" or "![": where its text starts in src and in out, and whether it opens an image.
+type bracket struct {
+	text, out int
+	image     bool
+}
+
+// foldEscape is the escape text the fold wrote for the n bytes of src at at, the first a "<".
+type foldEscape struct {
+	at, n int
+	text  string
+}
+
 // openBracket opens the link or image opener whose "[" is src[i]. The stack is made once, to hold every "["
 // from the first.
 func (f *lineFolder) openBracket(i int, image bool) {
 	if f.brackets == nil {
-		f.brackets = make([]bool, 0, strings.Count(f.src[i:], "["))
+		f.brackets = make([]bracket, 0, strings.Count(f.src[i:], "["))
 	}
-	f.brackets = append(f.brackets, image)
+	f.brackets = append(f.brackets, bracket{text: i + 1, out: len(f.out), image: image})
 }
 
-// closeBracket reads the "]" at src[i] that closes the innermost opener, and returns where the text after it
-// starts. When cmark-gfm reads no inline tail there, it writes the "(" escaped.
+// writtenLabel returns the text of b up to the "]" at src[i] as the fold writes it, which GitHub looks up: the
+// cell's own text, or in a reading the source with the fold's escapes in it. A label too long to look up is "".
+func (f *lineFolder) writtenLabel(b bracket, i int) string {
+	if f.reading == nil {
+		if len(f.out)-1-b.out > maxLabelLength {
+			return ""
+		}
+		return string(f.out[b.out : len(f.out)-1])
+	}
+	if i-b.text > maxLabelLength {
+		return ""
+	}
+	k, _ := slices.BinarySearchFunc(f.escapes, b.text, func(e foldEscape, at int) int { return e.at - at })
+	if k == len(f.escapes) || f.escapes[k].at >= i {
+		return f.src[b.text:i]
+	}
+	var label []byte
+	from := b.text
+	for ; k < len(f.escapes) && f.escapes[k].at < i; k++ {
+		e := f.escapes[k]
+		label = append(append(label, f.src[from:e.at]...), e.text...)
+		from = e.at + e.n
+	}
+	return string(append(label, f.src[from:i]...))
+}
+
+// closeBracket reads the "]" at src[i] as cmark-gfm's handle_close_bracket does, a reference link's label taken
+// as written, and returns where the text after it starts. Where cmark-gfm reads no inline tail after it, the
+// fold escapes the "(".
 func (f *lineFolder) closeBracket(i int) int {
-	image := f.brackets[len(f.brackets)-1]
+	b := f.brackets[len(f.brackets)-1]
 	f.brackets = f.brackets[:len(f.brackets)-1]
 	f.out = append(f.out, ']')
-	i++
-	if i == len(f.src) || f.src[i] != '(' || !image && f.linkFormed {
-		return i
+	end := i + 1
+	if !b.image && f.linkFormed {
+		return end
 	}
-	t, ok := f.linkTailAt(i)
-	if !ok {
+	paren := end < len(f.src) && f.src[end] == '('
+	if paren {
+		if t, ok := f.linkTailAt(end); ok {
+			f.writeLinkTail(end, t)
+			f.linkFormed = f.linkFormed || !b.image
+			return t.end
+		}
+	}
+	labelEnd, label := -1, ""
+	if end < len(f.src) && f.src[end] == '[' {
+		if labelEnd = linkLabelEnd(f.src, end); labelEnd >= 0 {
+			label = string(trimCmarkSpace([]byte(f.src[end+1 : labelEnd-1])))
+		}
+	}
+	// cmark-gfm skips a lookup of the text when a "[" opened inside it, which no definition's label holds anyway.
+	if (labelEnd < 0 || label == "") && f.refs != nil {
+		label = f.writtenLabel(b, i)
+	}
+	if f.refs.lookup(label) {
+		if labelEnd >= 0 {
+			f.writeSpan(f.src[end:labelEnd])
+			end = labelEnd
+		}
+		f.linkFormed = f.linkFormed || !b.image
+		return end
+	}
+	if paren {
 		// The fold can join what cmark-gfm reads apart, so the cell would read a tail here that the doc
 		// comment does not hold.
 		f.out = append(f.out, '\\', '(')
-		return i + 1
+		return end + 1
 	}
-	f.writeLinkTail(i, t)
-	if !image {
-		f.linkFormed = true
-	}
-	return t.end
+	return end
 }
 
 // writeCodeTag writes the content of a code span as a <code> element, as CommonMark reads it: a line end is a
@@ -235,9 +399,15 @@ func (f *lineFolder) writeCodeTag(content string) {
 	if len(c) >= 2 && c[0] == ' ' && c[len(c)-1] == ' ' {
 		c = c[1 : len(c)-1]
 	}
+	tag := len(f.out)
 	f.out = append(f.out, "<code>"...)
 	f.out = appendCodeTagText(f.out, c)
 	f.out = append(f.out, "</code>"...)
+	for k := tag; f.tags && k < len(f.out); k++ {
+		if f.out[k] == '<' {
+			f.own = append(f.own, k)
+		}
+	}
 }
 
 func (f *lineFolder) writeSpan(span string) {
@@ -270,7 +440,11 @@ func (f *lineFolder) lineBreak(i int) int {
 		// A lone backslash would escape the "<" of the <br>.
 		f.out = append(f.out, '\\')
 	}
+	if f.tags {
+		f.own = append(f.own, len(f.out))
+	}
 	f.out = append(f.out, "<br>"...)
+	f.lastOwnTag = i
 	if next < len(f.src) && (isEmphasisDelimiter(f.src[next]) || strings.HasPrefix(f.src[next:], "www.")) {
 		f.out = append(f.out, ' ')
 	}

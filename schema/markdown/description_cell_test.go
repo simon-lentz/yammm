@@ -132,7 +132,15 @@ func TestDescriptionCell(t *testing.T) {
 		{"a declaration across a line", "a <!X b\nc> d", "a \\<!X b<br>c> d"},
 		{"a declaration with no end is escaped", "a <!DOCTYPE html\nb", "a \\<!DOCTYPE html<br>b"},
 		{"a second declaration with no end is escaped too", "a <!X b\nc <!Y d\ne", "a \\<!X b<br>c \\<!Y d<br>e"},
-		{"no declaration is read after a comment with no end", "a <!-- b\nc <!X d\ne> f", "a <!-- b<br>c \\<!X d<br>e> f"},
+		{"no declaration is read after a comment with no end", "a <!-- b\nc <!X d\ne> f", "a <!-- b<br>c <!X d<br>e> f"},
+		{"a declaration with no element written after it is text", "[<!X d]", "[<!X d]"},
+		{"a declaration before a code element is escaped", "<!X d `a|b`", "\\<!X d <code>a\\|b</code>"},
+		{"a declaration after the last line break is text", "a\n<!X d", "a<br><!X d"},
+		{"an image after CDATA text keeps its bang after a www link", "www.x.co<![CDATA[x]](u) ]]]>", "www.x.co<![CDATA[x]](u) ]]]>"},
+		{"a comment ends after two dashes in a run of five", "a <!-- x -----> b", "a \\<!-- x -----> b"},
+		{"a comment that ends in three dashes is text", "www.x.co<!-- x --->", "www.x.co<!-- x --->"},
+		{"an instruction that ends in two question marks is text", "a <? x ??> b <i>", "a <? x ??> b \\<i>"},
+		{"CDATA that ends in three brackets is text", "a <![CDATA[ x ]]]> b <i>", "a <![CDATA[ x ]]]> b \\<i>"},
 		{"no CDATA section is read after a comment with no end", "a <!-- b\nc <![CDATA[d\ne]]> f", "a <!-- b<br>c <![CDATA[d<br>e]]> f"},
 		{"a processing instruction is read after a comment with no end", "a <!-- b\nc <?d\ne?> f", "a <!-- b<br>c \\<?d<br>e?> f"},
 		{"a declaration is read after a CDATA section with no end", "a <![CDATA[ b\nc <!X d\ne> f", "a <![CDATA[ b<br>c \\<!X d<br>e> f"},
@@ -149,6 +157,7 @@ func TestDescriptionCell(t *testing.T) {
 		{"a tag closed on the next line", "a <a\n/> w", "a \\<a<br>/> w"},
 		{"two attributes with no space between are text", "a <a b=\"c\"d=\"e\"\nx> w", "a <a b=\"c\"d=\"e\"<br>x> w"},
 		{"a CDATA section across a line", "a <![CDATA[b\nc]]> d", "a \\<![CDATA[b<br>c]]> d"},
+		{"a lower-case CDATA section", "a <![cdata[ b ]]> c", "a \\<![cdata[ b ]]> c"},
 		{"an end tag across a line", "<b>x</b\n>y", "\\<b>x\\</b<br>>y"},
 		{"an end tag with no name is text", "a </\n> b", "a </<br>> b"},
 		{"an end tag with an attribute is text", "a </b c\n> d", "a </b c<br>> d"},
@@ -200,7 +209,7 @@ func TestDescriptionCell(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := descriptionCell(tt.in); got != tt.want {
+			if got := descriptionCell(tt.in, nil, nil); got != tt.want {
 				t.Errorf("descriptionCell(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})

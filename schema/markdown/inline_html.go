@@ -14,7 +14,23 @@ const (
 	closerCount
 )
 
-var closerText = [closerCount]string{"-->", "?>", ">", "]]>"}
+// closerRule is how cmark-gfm's scanner ends a form: at the first ">" after a run of run bytes, counted from
+// the content's start, whose length leaves rem divided by mod. A declaration's run byte is 0: it ends at its
+// first ">".
+type closerRule struct {
+	run      byte
+	mod, rem int
+}
+
+var closerRules = [closerCount]closerRule{{'-', 3, 2}, {'?', 2, 1}, {0, 1, 0}, {']', 3, 2}}
+
+// runEnd returns where the run of the rule's run byte that starts at src[at] ends.
+func (r closerRule) runEnd(src string, at int) int {
+	for r.run != 0 && at < len(src) && src[at] == r.run {
+		at++
+	}
+	return at
+}
 
 // inlineScanner finds where the code spans and the raw HTML of one text end, as cmark-gfm reads them in
 // inline Markdown. No search starts before the one before it, and the scanner keeps what each learned, so
@@ -26,7 +42,7 @@ type inlineScanner struct {
 	lastRun      [maxBackticks + 1]int
 	searchedRuns bool
 	// absent[c] records that a search found no closer c in the rest of src. When found[c] is set, closerAt[c]
-	// is where the closer c a search found starts.
+	// is where the ">" of the closer c a search found stands.
 	absent   [closerCount]bool
 	found    [closerCount]bool
 	closerAt [closerCount]int
@@ -85,7 +101,7 @@ func (sc *inlineScanner) htmlEnd(i int) (end int, autolink bool) {
 		return i + 1 + strings.IndexByte(rest, '>') + 1, false
 	case strings.HasPrefix(rest, "!--"):
 		return sc.through(i+4, commentCloser), false
-	case strings.HasPrefix(rest, "![CDATA["):
+	case len(rest) >= 8 && strings.EqualFold(rest[:8], "![CDATA["):
 		return sc.through(i+1+len("![CDATA["), cdataCloser), false
 	case rest[0] == '!':
 		if name := declarationNameLength(rest); name > 0 {
@@ -117,23 +133,44 @@ func declarationNameLength(s string) int {
 	return n
 }
 
-// through returns where the first closer c at or after from ends, or -1 when the rest of src holds none.
+// through returns where the form c whose content starts at from ends, after its closer, or -1 when the rest of
+// src holds none. It reuses the closer an earlier search found, since only the run at from can count
+// differently.
 func (sc *inlineScanner) through(from, c int) int {
 	if sc.absent[c] {
 		return -1
 	}
+	rule := closerRules[c]
 	if sc.found[c] && from <= sc.closerAt[c] {
-		return sc.closerAt[c] + len(closerText[c])
+		j := rule.runEnd(sc.src, from)
+		sc.read += j - from
+		if j < len(sc.src) && sc.src[j] == '>' && (j-from)%rule.mod == rule.rem {
+			return j + 1
+		}
+		if j != sc.closerAt[c] {
+			return sc.closerAt[c] + 1
+		}
+		from = j + 1
 	}
-	i := strings.Index(sc.src[from:], closerText[c])
-	if i < 0 {
-		sc.read += len(sc.src) - from
-		sc.absent[c] = true
-		return -1
+	for at := from; ; {
+		i := strings.IndexByte(sc.src[at:], '>')
+		if i < 0 {
+			sc.read += len(sc.src) - at
+			sc.absent[c] = true
+			return -1
+		}
+		gt := at + i
+		sc.read += i + 1
+		k := 0
+		for rule.run != 0 && gt-k > max(from, at) && sc.src[gt-k-1] == rule.run {
+			k++
+		}
+		if k%rule.mod == rule.rem {
+			sc.found[c], sc.closerAt[c] = true, gt
+			return gt + 1
+		}
+		at = gt + 1
 	}
-	sc.read += i + len(closerText[c])
-	sc.found[c], sc.closerAt[c] = true, from+i
-	return from + i + len(closerText[c])
 }
 
 // startTagEnd returns where the start tag whose name ends at src[at] ends, after its ">", or -1 when src

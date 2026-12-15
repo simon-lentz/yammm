@@ -54,13 +54,12 @@
 // A doc comment is written as its author's Markdown, so its links, tables and headings are not checked. Two
 // things are changed:
 //
-//   - The "<" that starts raw HTML is escaped, so the HTML shows as its text. In a block, the generator
-//     finds raw HTML as goldmark reads the comment, and where cmark-gfm reads it otherwise, such as after a
-//     URL that runs through a backslash, the HTML can reach the document.
+//   - The "<" that starts raw HTML is escaped, so the HTML shows as its text. The generator escapes each one
+//     that cmark-gfm reads, and in a block each one that goldmark reads.
 //   - A fenced code block the comment leaves open is closed at its end.
 //
-// An escape inside a code span shows only when its line, unescaped, would open an HTML block and so break the
-// span.
+// An escape inside code shows only when its "<", unescaped, would open an HTML block in cmark-gfm, or in a
+// block start raw HTML or an HTML block in goldmark.
 //
 // A description cell holds the comment on one line, which GitHub reads as inline Markdown, so a heading, a
 // list, a quote or a table shows as its characters. The text is folded as cmark-gfm reads it:
@@ -72,8 +71,8 @@
 //     before a blank line is doubled.
 //   - A pipe after an even run of backslashes gains one, and a code span that holds a pipe becomes a <code>
 //     element, since the table drops a backslash before a pipe.
-//   - The "(" after a link text is escaped when no tail forms there, and the "<" of a declaration is escaped
-//     when nothing ends it.
+//   - The "(" after a link text is escaped when no tail forms there, and the "<" of a declaration whose only
+//     ">" is a later <br> or <code> element's is escaped.
 //   - When the cell holds a <code> element, a backtick run the fold reads as text is written &#96;.
 //
 // # Schema Text

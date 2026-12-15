@@ -66,7 +66,8 @@ func typesSource(n int, typeDoc, doc string) string {
 }
 
 // The self-check parses the document once, and a doc comment that may hold a heading adds a second parse. A
-// block comment is read alone only when [generator.closed] cannot write it as it is.
+// block comment is read alone only when [generator.closed] cannot write it as it is, and a document that holds a
+// "]:" is parsed at each later round of [generator.readComments].
 func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 	t.Parallel()
 
@@ -86,8 +87,9 @@ func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 		{"one block holding an HTML table of 200 rows", typesSource(2, "<table>\n"+strings.Repeat("<tr><td>x</td></tr>\n", 200)+"</table>", ""), readCounts{5}},
 		{"an escape that opens a code span over a later tag", typesSource(2, "<a x=\"`\"> <b> `", ""), readCounts{5}},
 		{"an escape that opens a code span over 400 later tags", typesSource(2, "<a x=\"`\"> <b> `"+strings.Repeat(" <i>", 400), ""), readCounts{5}},
-		{"an escaped block a code span holds after a tag", typesSource(2, "a `<b>\n<div>\n`", ""), readCounts{6}},
-		{"an escaped block a code span holds after 400 tags", typesSource(2, "a `"+strings.Repeat("<b> ", 400)+"\n<div>\n`", ""), readCounts{6}},
+		{"an escaped block a code span holds after a tag", typesSource(2, "a `<b>\n<div>\n`", ""), readCounts{5}},
+		{"an escaped block a code span holds after 400 tags", typesSource(2, "a `"+strings.Repeat("<b> ", 400)+"\n<div>\n`", ""), readCounts{5}},
+		{"400 escaped blocks a code span holds", typesSource(2, "a `\n"+strings.Repeat("<div>\n", 400)+"`", ""), readCounts{4}},
 		{"one block holding a closed fence, on every type", typesSource(40, "```\ncode\n```", ""), readCounts{2}},
 		{"one block that leaves a fence open, on every type", typesSource(40, "```\ncode", ""), readCounts{3}},
 		{"one block that leaves a comment open, on every type", typesSource(40, "<!-- todo", ""), readCounts{4}},
@@ -99,6 +101,10 @@ func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
 		{"a cell holding a heading tag", typesSource(40, "", "<h2>Usage</h2>"), readCounts{1}},
 		{"a cell holding a number sign and an underline", typesSource(40, "", "issue #5\n---"), readCounts{1}},
 		{"a block holding HTML that its escape opens to the parser", typesSource(40, "<div>\n<select><option x=\"", ""), readCounts{4}},
+		{"a definition on every type, a use in every cell", typesSource(40, "[b]: /u", "[a [b] ](<c>)"), readCounts{2}},
+		{"a definition on every type, a use in 1,600 cells", typesSource(160, "[b]: /u", "[a [b] ](<c>)"), readCounts{2}},
+		{"a definition and its use in every type's block", typesSource(40, "[b]: /u\n\n[a [b] ](<c>)", ""), readCounts{8}},
+		{"a definition and its use in 160 blocks", typesSource(160, "[b]: /u\n\n[a [b] ](<c>)", ""), readCounts{8}},
 		{"a heading that moves a type's anchor", "schema \"s\"\n/* # B */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n", readCounts{2}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

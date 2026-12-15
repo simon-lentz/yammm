@@ -17,7 +17,7 @@ func foldBytes(doc string) uint64 {
 	for range 5 {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		cell := descriptionCell(doc)
+		cell := descriptionCell(doc, nil, nil)
 		runtime.ReadMemStats(&after)
 		runtime.KeepAlive(cell)
 		least = min(least, after.TotalAlloc-before.TotalAlloc)
@@ -73,7 +73,7 @@ func TestDescriptionCell_CostIsLinearInItsLines(t *testing.T) {
 			runtime.GC() // the collector is off: free the row before
 			small, large := strings.Repeat(tt.line, 1000)+"end", strings.Repeat(tt.line, 16000)+"end"
 			for _, doc := range []string{small, large} {
-				if got := testing.AllocsPerRun(5, func() { descriptionCell(doc) }); got != tt.allocs {
+				if got := testing.AllocsPerRun(5, func() { descriptionCell(doc, nil, nil) }); got != tt.allocs {
 					t.Errorf("a cell of %d bytes: %v allocations, want %v", len(doc), got, tt.allocs)
 				}
 			}

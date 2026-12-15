@@ -53,20 +53,107 @@ func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
 }
 
 // marshal emits the document, emits it again when the read of its headings moved an anchor of the outline,
-// and returns it checked.
+// and returns it checked once [generator.readComments] finds nothing to emit again for.
 func (g *generator) marshal() ([]byte, error) {
-	g.emitDocument()
-	if g.authorHeadings {
-		moved, err := g.reanchor()
+	for {
+		g.emitDocument()
+		if g.authorHeadings {
+			moved, err := g.reanchor()
+			if err != nil {
+				return nil, err
+			}
+			if moved {
+				g.reset()
+				g.emitDocument()
+			}
+		}
+		again, err := g.readComments()
 		if err != nil {
 			return nil, err
 		}
-		if moved {
-			g.reset()
-			g.emitDocument()
+		if !again {
+			return g.finish()
+		}
+		g.reset()
+	}
+}
+
+// readComments reads the emitted document as cmark-gfm does, and its blocks as goldmark does when it holds "]:",
+// and reports whether to emit it again. A first read that finds definitions emits again with them; any other
+// forces an escape at each "<" a doc comment holds as raw HTML.
+func (g *generator) readComments() (bool, error) {
+	doc := g.buf.Bytes()
+	read := readCmark(doc, references{limit: max(len(doc), expansionCap)})
+	if !g.refsRead {
+		g.refsRead = true
+		if len(read.refs) > 0 {
+			// The comments were read without each other's definitions: read nothing more of this emission.
+			g.refs, g.closedDocs = read.refs, map[string]string{}
+			return true, nil
 		}
 	}
-	return g.finish()
+	starts := read.starts
+	if bytes.Contains(doc, []byte("]:")) {
+		// goldmark also reads a definition over the whole document, and each one holds a "]:".
+		starts = append(starts, g.blockStarts(doc)...)
+	}
+	slices.Sort(starts)
+	forced := false
+	k, entered := 0, -1
+	var from, ordinal, held int
+	var own []int
+	for _, at := range slices.Compact(starts) {
+		for k < len(g.authored) && g.authored[k].end <= at {
+			k++
+		}
+		if k == len(g.authored) {
+			break
+		}
+		a := g.authored[k]
+		if at < a.start {
+			continue
+		}
+		if entered != k {
+			entered, from, ordinal, held, own = k, a.start, 0, len(g.forced[k]), nil
+			if a.cell != "" {
+				own = cellTags(a.cell, g.refs)
+			}
+		}
+		ordinal += bytes.Count(doc[from:at], []byte("<"))
+		from = at
+		for len(own) > 0 && own[0] < ordinal {
+			own = own[1:]
+		}
+		if len(own) > 0 && own[0] == ordinal {
+			continue
+		}
+		if _, found := slices.BinarySearch(g.forced[k][:held], ordinal); found {
+			return false, fmt.Errorf("markdown: the document reads raw HTML at %d, which the doc comment escapes", at)
+		}
+		g.forced[k] = append(g.forced[k], ordinal)
+		forced = true
+	}
+	for k := range g.forced {
+		slices.Sort(g.forced[k])
+	}
+	return forced, nil
+}
+
+// blockStarts returns where goldmark reads raw HTML or a line of an HTML block in doc, save in a description
+// cell, whose inline text can hide no heading from the anchors goldmark allocates.
+func (g *generator) blockStarts(doc []byte) []int {
+	_, starts := htmlStarts(parseDocument(g.md, doc), doc)
+	kept, k := starts[:0], 0
+	for _, at := range starts {
+		for k < len(g.authored) && g.authored[k].end <= at {
+			k++
+		}
+		if k < len(g.authored) && g.authored[k].start <= at && g.authored[k].cell != "" {
+			continue
+		}
+		kept = append(kept, at)
+	}
+	return kept
 }
 
 // reanchor allocates every anchor over the headings read in the emitted document, doc-comment headings
@@ -329,27 +416,29 @@ func writtenAsIs(doc string) bool {
 	return !strings.Contains(doc, "<") && !strings.Contains(doc, "```") && !strings.Contains(doc, "~~~")
 }
 
-// closed returns doc with its raw HTML escaped and the fenced code block it leaves open closed, read once per
-// distinct text.
-func (g *generator) closed(doc string) string {
+// closed returns doc with its raw HTML escaped, the "<" at each ordinal of forced among them, and the fenced code
+// block it leaves open closed. A text with no forced escape is read once per distinct text.
+func (g *generator) closed(doc string, forced []int) string {
 	if writtenAsIs(doc) {
 		return doc
 	}
-	if text, ok := g.closedDocs[doc]; ok {
+	if text, ok := g.closedDocs[doc]; ok && len(forced) == 0 {
 		return text
 	}
 	text := doc
 	if strings.Contains(doc, "<") {
-		text = escapeRawHTML(g.md, doc)
+		text = escapeRawHTML(g.md, doc, g.refs, forced)
 	}
 	text = closeAuthorText(g.md, text)
-	g.closedDocs[doc] = text
+	if len(forced) == 0 {
+		g.closedDocs[doc] = text
+	}
 	return text
 }
 
 // writeAuthorText writes a doc comment as a block, indented under its bullet when underBullet is set.
 func (g *generator) writeAuthorText(doc string, underBullet bool) {
-	text := g.closed(doc)
+	text := g.closed(doc, g.forced[len(g.authored)])
 	standIn := docStandIn
 	if underBullet {
 		text, standIn = indentUnderBullet(text), indentUnderBullet(standIn)
@@ -360,11 +449,12 @@ func (g *generator) writeAuthorText(doc string, underBullet bool) {
 	g.authorHeadings = g.authorHeadings || mayHoldMarkdownHeading(doc)
 }
 
-// authorText is a doc comment's byte range in the emitted document, and the text the self-check reads in its
-// place.
+// authorText is a doc comment's byte range in the emitted document, the text the self-check reads in its place,
+// and the comment a description cell holds.
 type authorText struct {
 	start, end int
 	standIn    string
+	cell       string
 }
 
 // mayHoldMarkdownHeading reports whether doc holds what a Markdown heading needs: a "#", or a line of "=" or
@@ -394,19 +484,19 @@ type tableWriter struct {
 	bad    string
 }
 
-// tableCell is one cell's Markdown, and whether it holds a doc comment, which the self-check reads as an
-// empty cell.
+// tableCell is one cell's Markdown, or the doc comment it holds, which the self-check reads as an empty cell.
 type tableCell struct {
 	md     string
+	doc    string
 	author bool
 }
 
 func codeCellOf(s string) tableCell { return tableCell{md: codeCell(s)} }
 
-// descriptionCellOf writes a doc comment as a table cell. No block opens in a cell, so the comment takes no
-// closer.
+// descriptionCellOf holds a doc comment for a table cell, which the row writes. No block opens in a cell, so the
+// comment takes no closer.
 func (g *generator) descriptionCellOf(doc string) tableCell {
-	return tableCell{md: descriptionCell(doc), author: true}
+	return tableCell{doc: doc, author: true}
 }
 
 // newTable writes a table's header and separator rows, indented by indent, and returns the writer for its
@@ -439,18 +529,23 @@ func (tw *tableWriter) row(cells ...tableCell) {
 // write writes one row of cells and records each doc comment's place in the document. An empty one has no
 // place to record.
 func (tw *tableWriter) write(cells []tableCell) {
-	b := &tw.g.buf
-	b.WriteString(tw.indent + "|")
+	g := tw.g
+	g.buf.WriteString(tw.indent + "|")
 	for _, c := range cells {
-		b.WriteByte(' ')
-		start := b.Len()
-		b.WriteString(c.md)
-		if c.author && c.md != "" {
-			tw.g.authored = append(tw.g.authored, authorText{start: start, end: b.Len()})
+		g.buf.WriteByte(' ')
+		start := g.buf.Len()
+		if !c.author {
+			g.buf.WriteString(c.md)
+		} else if md := descriptionCell(c.doc, g.refs, g.forced[len(g.authored)]); md != "" {
+			if strings.ContainsAny(md, "\r\n") && tw.bad == "" {
+				tw.bad = "a table cell holds a line break"
+			}
+			g.buf.WriteString(md)
+			g.authored = append(g.authored, authorText{start: start, end: g.buf.Len(), cell: c.doc})
 		}
-		b.WriteString(" |")
+		g.buf.WriteString(" |")
 	}
-	b.WriteByte('\n')
+	g.buf.WriteByte('\n')
 }
 
 // typeEntry records how one type in the closure is addressed in the emitted document.
@@ -479,6 +574,13 @@ type generator struct {
 	tables     []*tableWriter
 	closedDocs map[string]string // each doc comment's text as closed writes it, by its text
 
+	// refs is the link reference definitions the first read of the document finds, which every doc comment is
+	// read with, and forced the ordinals of the "<" each doc comment escapes because a read finds raw HTML there,
+	// by its index in authored.
+	refs     map[string]int
+	refsRead bool
+	forced   map[int][]int
+
 	// authorHeadings records that a doc comment written as a block may hold a Markdown heading, which takes
 	// an anchor the outline did not allocate.
 	authorHeadings bool
@@ -500,6 +602,7 @@ func newGenerator(s schema.Schema, cfg config) *generator {
 		cfg:        cfg,
 		md:         newParser(),
 		closedDocs: map[string]string{},
+		forced:     map[int][]int{},
 		diagramAt:  -1,
 	}
 	mermaidIDs := map[string]bool{}
