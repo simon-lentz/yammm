@@ -1,7 +1,6 @@
 // Package markdown generates a Markdown reference document, with a Mermaid class diagram, from a yammm schema
 // and its whole import closure. [Marshal] takes a loaded schema and returns one document in GitHub-flavored
-// Markdown. It reads no instance data, and it returns a plain error, since its only failures are generator
-// bugs.
+// Markdown. It reads no instance data.
 //
 // # Document Structure
 //
@@ -27,12 +26,8 @@
 // # Anchors
 //
 // Each internal link uses the anchor GitHub gives the heading it names: the heading's slug, suffixed -1, -2,
-// and so on when an earlier heading took it. A Markdown heading inside a doc comment takes an anchor too.
-// When a doc comment may hold one, the generator reads the emitted document with a CommonMark parser and
-// allocates over every heading it reads.
-//
-// The parser is goldmark and not GitHub's cmark-gfm, so where the two read a doc comment differently, a link
-// can land on another heading.
+// and so on when an earlier heading took it. A doc comment's heading takes an anchor too, so the generator
+// allocates over every heading it writes, in document order.
 //
 // # Class Diagram
 //
@@ -51,29 +46,14 @@
 //
 // # Doc Comments
 //
-// A doc comment is written as its author's Markdown, so its links, tables and headings are not checked. Two
-// things are changed:
+// A doc comment is a Go doc comment (go.dev/doc/comment), written as go/doc/comment's Printer writes Markdown.
+// Its headings sit one level below the section that holds it. A doc link of a type's name links that type's
+// section in the declaring schema, and one of an import alias and a type's name that type's section in the
+// import; any other doc link is its text. What the printer leaves and GitHub reads as syntax is escaped as
+// schema text is: a dollar, a tilde, an ampersand, a ">", a heading's "#" and an autolink.
 //
-//   - The "<" that starts raw HTML is escaped, so the HTML shows as its text. The generator escapes each one
-//     that cmark-gfm reads, and in a block each one that goldmark reads.
-//   - A fenced code block the comment leaves open is closed at its end.
-//
-// An escape inside code shows only when its "<", unescaped, would open an HTML block in cmark-gfm, or in a
-// block start raw HTML or an HTML block in goldmark.
-//
-// A description cell holds the comment on one line, which GitHub reads as inline Markdown, so a heading, a
-// list, a quote or a table shows as its characters. The text is folded as cmark-gfm reads it:
-//
-//   - A line break becomes <br>, with a space beside it where an emphasis delimiter or a www link needs one.
-//     Inside a code span or the white space of a link's tail it becomes a space, and inside a link's
-//     destination or title the reference &#10;.
-//   - A backslash that ends a line before a line of text is the hard break and gives way to the <br>. One
-//     before a blank line is doubled.
-//   - A pipe after an even run of backslashes gains one, and a code span that holds a pipe becomes a <code>
-//     element, since the table drops a backslash before a pipe.
-//   - The "(" after a link text is escaped when no tail forms there, and the "<" of a declaration whose only
-//     ">" is a later <br> or <code> element's is escaped.
-//   - When the cell holds a <code> element, a backtick run the fold reads as text is written &#96;.
+// A description cell holds the comment on one line: a heading as its text, blocks apart by two <br>
+// elements, list items by one, and a code block as a <code> element.
 //
 // # Schema Text
 //
@@ -92,17 +72,6 @@
 // The same schema, options and build of the generator give the same bytes, with no absolute path, so a
 // committed document can be checked by regenerating it. docs/API.md's Versioning Policy states how the
 // document may change.
-//
-// Before it returns, [Marshal] reads its own text back with a CommonMark parser, each doc comment replaced by
-// a placeholder, and returns an error when:
-//
-//   - a block is left open at the end;
-//   - the headings are not exactly the ones it wrote, each with an anchor of its own that its slug gives;
-//   - a link is not one it wrote to such a heading, or raw HTML is not a tag it writes;
-//   - a table does not have the columns and rows it wrote, or a description cell holds a line break;
-//   - a line of the class diagram is not one of the forms it writes.
-//
-// Each is a generator bug. No schema is refused for its names or its doc comments.
 //
 // [Marshal] is safe for concurrent use. Annotations do not appear in the document.
 package markdown

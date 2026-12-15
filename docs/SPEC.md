@@ -110,7 +110,9 @@ The documentation is the comment's lines, joined by U+000A:
 - The empty lines before the first text and after the last are removed, and so are the spaces and tabs between `/*` and text on its line.
 - Each line that begins after a newline loses the leading spaces and tabs that all such lines with text share. They are compared byte by byte, so a tab and spaces share none.
 
-In the example above, the second line of the documentation is `that spans multiple lines`. A backslash that ends a line is kept, so Markdown reads it as a hard line break.
+In the example above, the second line of the documentation is `that spans multiple lines`.
+
+The documentation is a Go doc comment ([go.dev/doc/comment](https://go.dev/doc/comment)): its paragraphs, headings, lists, code blocks and links read as Go reads them, and any other text reads literally. Go reads a list or a code block by its indent, so one needs a line after the first that is indented less. `[Name]` links the type `Name` that the declaring schema declares, and `[alias.Name]` one it imports under `alias`. The Markdown reference, the generated Go and the language server's hover each write it in their own form.
 
 A comment cannot start inside a string literal or inside another comment.
 

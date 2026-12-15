@@ -446,10 +446,7 @@ The golden files under `schema/gogen/testdata/` are this contract in executable 
 
 ### Emitted-Markdown surface (`schema/markdown`)
 
-The emitted document is byte-identical when the schema, the options, the yammm version and two build inputs are unchanged:
-
-- the Go release that builds the generator, whose Unicode tables decide how some characters are escaped and slugged
-- the goldmark release that the build selects, which can be later than the one `go.mod` names
+The emitted document is byte-identical when the schema, the options, the yammm version and the Go release that builds the generator are unchanged. That release's Unicode tables decide how some characters are escaped and slugged, and its `go/doc/comment` how a doc comment is written.
 
 No path, module root or source identity reaches the document.
 
@@ -469,7 +466,7 @@ No path, module root or source identity reaches the document.
 
 #### Explicitly uncommitted
 
-- Doc-comment text, which the document carries as the author's Markdown with raw HTML escaped. A link, a heading or a table inside it is the author's, and such a heading takes an anchor too.
+- Doc-comment text, which the document carries as a Go doc comment that `go/doc/comment` writes as Markdown. A heading inside it takes an anchor too.
 - The sentences that the generator writes, such as badges and the Mermaid version note.
 - Mermaid class ids, and the order of the diagram's lines, beyond deterministic for one yammm version.
 

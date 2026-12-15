@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -316,7 +315,7 @@ func TestMarshal_AnchorsAreGitHubs(t *testing.T) {
 	t.Parallel()
 
 	nested := marshalString(t, "schema \"s\"\n/* <h2><div><h3>Nested</h3>tail</div></h2> */\ntype A {\n  id String primary\n  --> TO (one) Nested\n}\ntype Nested {\n  id String primary\n}\n")
-	assertLines(t, nested, "\\<h2>\\<div>\\<h3>Nested\\</h3>tail\\</div>\\</h2>", "-   `--> TO (one)` [Nested](#nested)")
+	assertLines(t, nested, "\\<h2\\>\\<div\\>\\<h3\\>Nested\\</h3\\>tail\\</div\\>\\</h2\\>", "-   `--> TO (one)` [Nested](#nested)")
 	assertAbsent(t, nested, "#nested-1")
 }
 
@@ -341,21 +340,13 @@ func TestMarshal_HTMLADocCommentLeavesOpenLosesNoHeading(t *testing.T) {
 	assertLines(t, doc, "-   `--> TO (one)` [Ob](#ob)", "-   `--> LOOP (one)` [o.B](#ob-1)")
 }
 
-// The doc comment's raw HTML is escaped first, which opens the fence an HTML block held, and then that fence
-// is closed.
-func TestMarshal_AFenceAnHTMLBlockHidesIsClosed(t *testing.T) {
+// The alias www would otherwise make GitHub read www.Person as a link.
+func TestMarshal_AnAliasIsSchemaText(t *testing.T) {
 	t.Parallel()
 
 	doc := marshalSources(t, map[string]string{
-		"entry.yammm": "schema \"s\"\n\n/* <b>\n```\n</b> */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\n\ntype B {\n\tid String primary\n}\n",
+		"entry.yammm": "schema \"e\"\nimport \"w.yammm\" as www\ntype T {\n  id String primary\n  --> AT (one) www.Person\n}\n",
+		"w.yammm":     "schema \"w\"\ntype Person {\n  id String primary\n}\n",
 	})
-	assertLines(t, doc, "\\<b>", "```", "</b>", "### B", "-   `--> TO (one)` [B](#b)")
-	md := newParser()
-	heads, err := documentHeadings(md, parseDocument(md, []byte(doc)), []byte(doc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(heads, func(h parsedHeading) bool { return h.text == "B" }) {
-		t.Errorf("the document reads no heading B:\n%s", doc)
-	}
+	assertLines(t, doc, "### www<span></span>.Person", "-   `--> AT (one)` [www<span></span>.Person](#wwwperson)")
 }

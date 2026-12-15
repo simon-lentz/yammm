@@ -85,6 +85,7 @@ func TestCodeCell(t *testing.T) {
 		{"a line break takes the code tag", "a\nb", "<code>a<br>b</code>"},
 		{"a CRLF is one break", "a\r\nb", "<code>a<br>b</code>"},
 		{"a lone CR is a break", "a\rb", "<code>a<br>b</code>"},
+		{"a dollar in a code tag is an entity", "a`$b$", "<code>a&#96;&#36;b&#36;</code>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,7 +119,9 @@ func TestEscapeInline(t *testing.T) {
 		{"www.x", "www<span></span>.x"},
 		{"xWwW.y", "xWwW<span></span>.y"},
 		{"ww.x", "ww.x"},
-		{"a:b@c", "a<span></span>:b<span></span>@c"},
+		{"a:b@c", "a:b<span></span>@c"},
+		{"http://x", "http<span></span>://x"},
+		{"x:/", "x:/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -197,19 +200,16 @@ func TestNewTable(t *testing.T) {
 	t.Parallel()
 
 	var g generator
-	g.newTable(0, "Property", "Type", "Modifiers", "Description").row(tableCell{md: "`vin`"}, tableCell{md: "`String`"}, tableCell{md: "primary"}, tableCell{})
+	g.newTable(0, "Property", "Type", "Modifiers", "Description").row("`vin`", "`String`", "primary", "")
 	want := "| Property | Type | Modifiers | Description |\n| --- | --- | --- | --- |\n| `vin` | `String` | primary |  |\n"
 	if got := g.buf.String(); got != want {
 		t.Errorf("table = %q, want %q", got, want)
 	}
 	var indented generator
-	indented.newTable(bulletIndent, "A").row(tableCell{doc: "x", author: true})
+	indented.newTable(bulletIndent, "A").row("x")
 	want = "    | A |\n    | --- |\n    | x |\n"
 	if got := indented.buf.String(); got != want {
 		t.Errorf("indented table = %q, want %q", got, want)
-	}
-	if len(indented.authored) != 1 || indented.buf.String()[indented.authored[0].start:indented.authored[0].end] != "x" {
-		t.Errorf("authored spans = %+v, want the one description cell", indented.authored)
 	}
 }
 

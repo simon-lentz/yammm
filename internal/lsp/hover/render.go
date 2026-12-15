@@ -3,6 +3,7 @@ package hover
 
 import (
 	"fmt"
+	"go/doc/comment"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,11 +95,9 @@ func renderType(sym *symbols.Symbol, source string) string {
 	}
 	b.WriteString("\n")
 
-	// A doc comment may hold Markdown.
 	if doc := t.Documentation(); doc != "" {
 		b.WriteString("\n")
-		b.WriteString(doc)
-		b.WriteString("\n")
+		b.WriteString(docMarkdown(doc))
 	}
 
 	propCount := len(slices.Collect(t.Properties()))
@@ -139,8 +138,7 @@ func renderDataType(sym *symbols.Symbol) string {
 
 	if doc := dt.Documentation(); doc != "" {
 		b.WriteString("\n")
-		b.WriteString(doc)
-		b.WriteString("\n")
+		b.WriteString(docMarkdown(doc))
 	}
 
 	return b.String()
@@ -179,8 +177,7 @@ func renderProperty(sym *symbols.Symbol) string {
 
 	if doc := p.Documentation(); doc != "" {
 		b.WriteString("\n")
-		b.WriteString(doc)
-		b.WriteString("\n")
+		b.WriteString(docMarkdown(doc))
 	}
 
 	return b.String()
@@ -235,8 +232,7 @@ func renderRelation(sym *symbols.Symbol) string {
 
 	if doc := r.Documentation(); doc != "" {
 		b.WriteString("\n")
-		b.WriteString(doc)
-		b.WriteString("\n")
+		b.WriteString(docMarkdown(doc))
 	}
 
 	return b.String()
@@ -262,11 +258,21 @@ func renderInvariant(sym *symbols.Symbol) string {
 
 	if doc := inv.Documentation(); doc != "" {
 		b.WriteString("\n")
-		b.WriteString(doc)
-		b.WriteString("\n")
+		b.WriteString(docMarkdown(doc))
 	}
 
 	return b.String()
+}
+
+// docMarkdown writes a doc comment, a Go doc comment, as go/doc/comment's Printer writes Markdown. A hover
+// resolves no doc link, so a link shows as its text.
+func docMarkdown(doc string) string {
+	var p comment.Parser
+	printer := comment.Printer{
+		HeadingID:  func(*comment.Heading) string { return "" },
+		DocLinkURL: func(*comment.DocLink) string { return "" },
+	}
+	return string(printer.Markdown(p.Parse(doc)))
 }
 
 // relativeSourcePath returns sourceID's path under moduleRoot, with forward slashes on every host.

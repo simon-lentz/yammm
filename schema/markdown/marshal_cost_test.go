@@ -6,43 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
 )
-
-type readCounts struct{ parses int }
-
-type countingMarkdown struct {
-	goldmark.Markdown
-	counts *readCounts
-}
-
-func (m countingMarkdown) Parser() parser.Parser {
-	return countingParser{m.Markdown.Parser(), m.counts}
-}
-
-type countingParser struct {
-	parser.Parser
-	counts *readCounts
-}
-
-func (p countingParser) Parse(r text.Reader, opts ...parser.ParseOption) ast.Node {
-	p.counts.parses++
-	return p.Parser.Parse(r, opts...)
-}
-
-func marshalCounting(t *testing.T, s schema.Schema) readCounts {
-	t.Helper()
-	var counts readCounts
-	g := newTestGenerator(t, s)
-	g.md = countingMarkdown{g.md, &counts}
-	if _, err := g.marshal(); err != nil {
-		t.Fatalf("marshal = %v, want a document", err)
-	}
-	return counts
-}
 
 // typesSource writes n types of ten properties and one relation, each property under doc and each type under
 // typeDoc. An empty doc writes no comment.
@@ -65,59 +29,7 @@ func typesSource(n int, typeDoc, doc string) string {
 	return b.String()
 }
 
-// The self-check parses the document once, and a doc comment that may hold a heading adds a second parse. A
-// block comment is read alone only when [generator.closed] cannot write it as it is, and a document that holds a
-// "]:" is parsed at each later round of [generator.readComments].
-func TestMarshal_ReadsTheDocumentOnce(t *testing.T) {
-	t.Parallel()
-
-	const cell = "First line with `code\nacross` a break and a <a\nhref=\"#x\">tag</a>.\n\nA | pipe, a ``` run and a trailing backslash\\\nend."
-	for _, tt := range []struct {
-		name string
-		src  string
-		want readCounts
-	}{
-		{"no doc comment", typesSource(40, "", ""), readCounts{1}},
-		{"400 cells of five lines", typesSource(40, "", cell), readCounts{1}},
-		{"1,600 cells", typesSource(160, "", cell), readCounts{1}},
-		{"a plain block on every type", typesSource(40, "Two lines\nof prose.", ""), readCounts{1}},
-		{"a block of two paragraphs and a list on every type", typesSource(40, "One.\n\nTwo, a - b = c:\n\n- x\n- y", ""), readCounts{1}},
-		{"one block holding a tag, on every type", typesSource(40, "A <b>bold</b> word.", ""), readCounts{4}},
-		{"one block of 400 tags in one paragraph", typesSource(2, strings.Repeat("a <b>x</b> ", 200), ""), readCounts{4}},
-		{"one block holding an HTML table of 200 rows", typesSource(2, "<table>\n"+strings.Repeat("<tr><td>x</td></tr>\n", 200)+"</table>", ""), readCounts{5}},
-		{"an escape that opens a code span over a later tag", typesSource(2, "<a x=\"`\"> <b> `", ""), readCounts{5}},
-		{"an escape that opens a code span over 400 later tags", typesSource(2, "<a x=\"`\"> <b> `"+strings.Repeat(" <i>", 400), ""), readCounts{5}},
-		{"an escaped block a code span holds after a tag", typesSource(2, "a `<b>\n<div>\n`", ""), readCounts{5}},
-		{"an escaped block a code span holds after 400 tags", typesSource(2, "a `"+strings.Repeat("<b> ", 400)+"\n<div>\n`", ""), readCounts{5}},
-		{"400 escaped blocks a code span holds", typesSource(2, "a `\n"+strings.Repeat("<div>\n", 400)+"`", ""), readCounts{4}},
-		{"one block holding a closed fence, on every type", typesSource(40, "```\ncode\n```", ""), readCounts{2}},
-		{"one block that leaves a fence open, on every type", typesSource(40, "```\ncode", ""), readCounts{3}},
-		{"one block that leaves a comment open, on every type", typesSource(40, "<!-- todo", ""), readCounts{4}},
-		{"one block that leaves an attribute open, on every type", typesSource(40, "<div title=\"x", ""), readCounts{4}},
-		{"a block holding a heading", typesSource(40, "# Usage", ""), readCounts{2}},
-		{"a block holding an underline", typesSource(40, "Usage\n-----", ""), readCounts{2}},
-		{"a block holding a number sign", typesSource(40, "See issue #5.", ""), readCounts{2}},
-		{"a block holding a heading tag", typesSource(40, "<h2>Usage</h2>", ""), readCounts{5}},
-		{"a cell holding a heading tag", typesSource(40, "", "<h2>Usage</h2>"), readCounts{1}},
-		{"a cell holding a number sign and an underline", typesSource(40, "", "issue #5\n---"), readCounts{1}},
-		{"a block holding HTML that its escape opens to the parser", typesSource(40, "<div>\n<select><option x=\"", ""), readCounts{4}},
-		{"a definition on every type, a use in every cell", typesSource(40, "[b]: /u", "[a [b] ](<c>)"), readCounts{2}},
-		{"a definition on every type, a use in 1,600 cells", typesSource(160, "[b]: /u", "[a [b] ](<c>)"), readCounts{2}},
-		{"a definition and its use in every type's block", typesSource(40, "[b]: /u\n\n[a [b] ](<c>)", ""), readCounts{8}},
-		{"a definition and its use in 160 blocks", typesSource(160, "[b]: /u\n\n[a [b] ](<c>)", ""), readCounts{8}},
-		{"a heading that moves a type's anchor", "schema \"s\"\n/* # B */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n", readCounts{2}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := marshalCounting(t, loadSchema(t, tt.src)); got != tt.want {
-				t.Errorf("Marshal parsed Markdown %d times, want %d", got.parses, tt.want.parses)
-			}
-		})
-	}
-}
-
-// closureSources writes a closure of five schemas of 150 types: inheritance chains ten deep, eight or nine
-// properties, two associations and one invariant a type.
+// closureSources returns an entry schema and the schemas it imports, 750 types in all.
 func closureSources() map[string][]byte {
 	names := []string{"entry", "s1", "s2", "s3", "s4"}
 	sources := make(map[string][]byte, len(names))

@@ -1,9 +1,9 @@
 {
   "name": "\"geo\"",
-  "doc": "Geo reference vocabulary for county-level records.",
+  "doc": "Geo reference vocabulary for county-level records.\n\n# Sources\n\nCounts come from the census at https://www.census.gov, and a county\nbelongs to one [State].",
   "span": {
-    "s": 57,
-    "e": 69
+    "s": 161,
+    "e": 173
   },
   "datatypes": [
     {
@@ -16,13 +16,13 @@
           "5"
         ],
         "span": {
-          "s": 139,
-          "e": 152
+          "s": 243,
+          "e": 256
         }
       },
       "span": {
-        "s": 123,
-        "e": 152
+        "s": 227,
+        "e": 256
       }
     }
   ],
@@ -30,8 +30,8 @@
     {
       "name": "State",
       "name_span": {
-        "s": 186,
-        "e": 191
+        "s": 290,
+        "e": 295
       },
       "doc": "State is a US state.",
       "props": [
@@ -40,27 +40,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 200,
-              "e": 206
+              "s": 304,
+              "e": 310
             }
           },
           "primary": true,
           "span": {
-            "s": 195,
-            "e": 214
+            "s": 299,
+            "e": 318
           }
         }
       ],
       "span": {
-        "s": 181,
-        "e": 216
+        "s": 285,
+        "e": 320
       }
     },
     {
       "name": "District",
       "name_span": {
-        "s": 228,
-        "e": 236
+        "s": 332,
+        "e": 340
       },
       "part": true,
       "props": [
@@ -69,29 +69,29 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 243,
-              "e": 247
+              "s": 347,
+              "e": 351
             }
           },
           "primary": true,
           "span": {
-            "s": 240,
-            "e": 255
+            "s": 344,
+            "e": 359
           }
         }
       ],
       "span": {
-        "s": 218,
-        "e": 257
+        "s": 322,
+        "e": 361
       }
     },
     {
       "name": "County",
       "name_span": {
-        "s": 298,
-        "e": 304
+        "s": 525,
+        "e": 531
       },
-      "doc": "County is a US county node.",
+      "doc": "County is a US county node.\n\nA county is keyed by its code:\n\n\tfips: \"06037\"\n\nIts districts:\n  - are parts of the county\n  - hold no state of their own",
       "props": [
         {
           "name": "fips",
@@ -101,30 +101,30 @@
               "FipsCode"
             ],
             "span": {
-              "s": 313,
-              "e": 321
+              "s": 540,
+              "e": 548
             }
           },
           "primary": true,
           "span": {
-            "s": 308,
-            "e": 329
+            "s": 535,
+            "e": 556
           }
         },
         {
           "name": "population",
-          "doc": "population is the resident count at the last census.",
+          "doc": "population is the resident count at the last census.\n\nIt costs $0 to read, and holds no `code` | pipe.",
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 402,
-              "e": 409
+              "s": 680,
+              "e": 687
             }
           },
           "required": true,
           "span": {
-            "s": 391,
-            "e": 418
+            "s": 669,
+            "e": 696
           }
         }
       ],
@@ -133,48 +133,48 @@
           "kind": "assoc",
           "name": "IN_STATE",
           "name_span": {
-            "s": 468,
-            "e": 476
+            "s": 748,
+            "e": 756
           },
-          "doc": "IN_STATE records the county's state.",
+          "doc": "IN_STATE records the county's [State].",
           "target": {
             "name": "State",
             "span": {
-              "s": 483,
-              "e": 488
+              "s": 763,
+              "e": 768
             }
           },
           "span": {
-            "s": 464,
-            "e": 488
+            "s": 744,
+            "e": 768
           }
         },
         {
           "kind": "comp",
           "name": "HAS_DISTRICT",
           "name_span": {
-            "s": 541,
-            "e": 553
+            "s": 853,
+            "e": 865
           },
-          "doc": "HAS_DISTRICT holds electoral districts.",
+          "doc": "HAS_DISTRICT holds electoral districts.\n\n# Districts\n\nSee [District].",
           "target": {
             "name": "District",
             "span": {
-              "s": 561,
-              "e": 569
+              "s": 873,
+              "e": 881
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 537,
-            "e": 569
+            "s": 849,
+            "e": 881
           }
         }
       ],
       "span": {
-        "s": 293,
-        "e": 571
+        "s": 520,
+        "e": 883
       }
     }
   ]

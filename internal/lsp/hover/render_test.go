@@ -224,3 +224,12 @@ type TestType {
 	}
 	yammmtest.Golden(t, "render_symbol", []byte(rendered))
 }
+
+// A hover resolves no doc link: a type's name in brackets stays text, and a standard package's link shows its
+// words.
+func TestDocMarkdown_IsGoDocCommentMarkdown(t *testing.T) {
+	t.Parallel()
+
+	got := docMarkdown("Intro [Person], [os.File] and $5.\n\n# Usage\n\nSteps:\n  - one\n  - two\n\n\tcode | here")
+	require.Equal(t, "Intro \\[Person], os.File and $5.\n\n### Usage\n\nSteps:\n\n  - one\n\n  - two\n\n    code | here\n", got)
+}
