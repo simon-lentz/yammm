@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/schema"
@@ -79,7 +81,7 @@ func BenchmarkUpdateMetadata(b *testing.B) {
 	b.SetBytes(int64(len(in.data)))
 	b.ResetTimer()
 	for b.Loop() {
-		out, err := snapshot.UpdateMetadata(context.Background(), in.data, in.newMeta)
+		out, err := snapshot.UpdateMetadata(context.Background(), in.data, yammmtest.ReplaceMetadata(in.newMeta))
 		if err != nil {
 			b.Fatalf("UpdateMetadata: %v", err)
 		}

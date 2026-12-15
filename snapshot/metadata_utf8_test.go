@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -35,7 +37,7 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 				t.Errorf("Marshal returned %d bytes and %v, want none and %q", len(data), err, want)
 			}
 			out, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, []byte(doc), c.meta)
+				return snapshot.UpdateMetadata(ctx, []byte(doc), yammmtest.ReplaceMetadata(c.meta))
 			})
 			if out != nil || res.Len() != 1 || !res.HasCode(diag.E_SNAPSHOT_MALFORMED) || !strings.Contains(res.String(), c.want) {
 				t.Errorf("UpdateMetadata returned %d bytes and %s, want none and one E_SNAPSHOT_MALFORMED naming %s", len(out), res, c.want)
@@ -53,7 +55,7 @@ func TestMetadata_ValidTextReadsBackAsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %s", err)
 	}
-	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), meta)
+	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), yammmtest.ReplaceMetadata(meta))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}

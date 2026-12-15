@@ -60,7 +60,7 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 			return err
 		},
 		"UpdateMetadata": func(ctx context.Context) error {
-			_, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"k": "v"})
+			_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			return err
 		},
 		"ScanDir": func(ctx context.Context) error {

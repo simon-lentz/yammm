@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/schema"
@@ -38,7 +40,7 @@ func FuzzUpdateMetadata(f *testing.F) {
 		}()
 
 		newMeta := map[string]string{metaKey: metaVal}
-		out, err := snapshot.UpdateMetadata(context.Background(), data, newMeta)
+		out, err := snapshot.UpdateMetadata(context.Background(), data, yammmtest.ReplaceMetadata(newMeta))
 		if err != nil {
 			return
 		}

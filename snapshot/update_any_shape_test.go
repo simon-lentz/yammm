@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -57,7 +59,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 				t.Fatalf("the readers refuse the fixture: %s", err)
 			}
 
-			out, err := snapshot.UpdateMetadata(ctx, doc, map[string]string{"stage": "done"})
+			out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
 			if err != nil {
 				t.Fatalf("UpdateMetadata: %s", err)
 			}
@@ -97,7 +99,7 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 			t.Fatalf("indent %q: Marshal: %s", indent, err)
 		}
 		for _, lead := range []string{"", " ", "\n"} {
-			got, err := snapshot.UpdateMetadata(ctx, rehashDocument(t, append([]byte(lead), data...)), nil)
+			got, err := snapshot.UpdateMetadata(ctx, rehashDocument(t, append([]byte(lead), data...)), yammmtest.ReplaceMetadata(nil))
 			if err != nil {
 				t.Fatalf("indent %q, lead %q: UpdateMetadata: %s", indent, lead, err)
 			}
@@ -134,7 +136,7 @@ func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
 		t.Fatal("ReadHeader accepted a header past MaxHeaderSize; the fixture tests nothing")
 	}
 
-	out, err := snapshot.UpdateMetadata(ctx, spaced, map[string]string{"big": big, "stage": "done"})
+	out, err := snapshot.UpdateMetadata(ctx, spaced, yammmtest.ReplaceMetadata(map[string]string{"big": big, "stage": "done"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}

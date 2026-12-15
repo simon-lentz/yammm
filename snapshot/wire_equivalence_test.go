@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -24,7 +26,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 
-		updated, readErr := snapshot.UpdateMetadata(ctx, data, nil)
+		updated, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil))
 		if err := readErr; err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}
@@ -52,7 +54,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 
-		updated, readErr := snapshot.UpdateMetadata(ctx, stamped, nil)
+		updated, readErr := snapshot.UpdateMetadata(ctx, stamped, yammmtest.ReplaceMetadata(nil))
 		if err := readErr; err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}
@@ -87,7 +89,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 
-		updated, readErr := snapshot.UpdateMetadata(ctx, withMeta, nil)
+		updated, readErr := snapshot.UpdateMetadata(ctx, withMeta, yammmtest.ReplaceMetadata(nil))
 		if err := readErr; err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}
@@ -118,7 +120,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			if err := readErr; err != nil {
 				t.Fatalf("marshal at indent %q: %v", indent, err)
 			}
-			updated, readErr := snapshot.UpdateMetadata(ctx, data, nil)
+			updated, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil))
 			if err := readErr; err != nil {
 				t.Fatalf("UpdateMetadata at indent %q: %v", indent, err)
 			}
@@ -145,7 +147,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 
-		updated, readErr := snapshot.UpdateMetadata(ctx, data, map[string]string{"pipeline": "done"})
+		updated, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"pipeline": "done"}))
 		if err := readErr; err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}

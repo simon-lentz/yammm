@@ -1,7 +1,6 @@
 package snapshot
 
 import (
-	"bytes"
 	"context"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -13,16 +12,6 @@ import (
 )
 
 func init() {
-	snapread.HeaderOf = func(ctx context.Context, data []byte) (any, error) {
-		if ctx == nil {
-			panic("snapread.HeaderOf: nil context")
-		}
-		h, err := readHeader(ctx, bytes.NewReader(data), int64(len(data))+1)
-		if err != nil {
-			return nil, err
-		}
-		return h, nil
-	}
 	snapread.UnmarshalWithHeader = func(ctx context.Context, data []byte, s schema.Schema) (graph.Snapshot, any, error) {
 		checkUnmarshalArgs(ctx, s)
 		var h Header

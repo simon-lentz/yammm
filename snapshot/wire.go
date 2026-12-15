@@ -95,7 +95,7 @@ const (
 	currentHashAlgoVersion = schema.StructuralHashVersion
 )
 
-// headerWire decodes a .ys header. The reader reads past a member it does not declare, such as an earlier
+// headerWire is a .ys header. The reader reads past a member it does not declare, such as an earlier
 // writer's schema_source.
 type headerWire struct {
 	Version             int      `json:"version"`
@@ -104,22 +104,10 @@ type headerWire struct {
 	SchemaHashAlgorithm int      `json:"schema_hash_algorithm"`
 	IntegrityHash       string   `json:"integrity_hash"`
 	Features            []string `json:"features"`
-	// CreatedAt is the member's JSON text, so a header rewrite keeps its bytes.
+	// CreatedAt is the member's JSON text, which [parseCreatedAt] reads.
 	CreatedAt   json.RawMessage   `json:"created_at,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	Attestation *attestationWire  `json:"attestation,omitempty"`
-}
-
-// marshalHeaderWire holds the header members [buildHeaderBytes] writes beside the version and the hash
-// algorithm.
-type marshalHeaderWire struct {
-	SchemaName    string            `json:"schema_name"`
-	SchemaHash    string            `json:"schema_hash"`
-	IntegrityHash string            `json:"integrity_hash"`
-	Features      []string          `json:"features"`
-	CreatedAt     json.RawMessage   `json:"created_at,omitempty"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
-	Attestation   *attestationWire  `json:"attestation,omitempty"`
 }
 
 // attestationWire is the header's validity claim, absent when the snapshot holds none.

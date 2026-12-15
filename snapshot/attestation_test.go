@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
@@ -118,7 +120,7 @@ func TestUpdateMetadata_PreservesTheAttestation(t *testing.T) {
 	t.Parallel()
 	_, data := attWireFixture(t)
 
-	out, err := snapshot.UpdateMetadata(t.Context(), data, map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
@@ -137,7 +139,7 @@ func TestUpdateMetadata_DoesNotFabricateAnAttestation(t *testing.T) {
 	}
 	stripped = rehashDocument(t, stripped)
 
-	out, err := snapshot.UpdateMetadata(t.Context(), stripped, map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(t.Context(), stripped, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}

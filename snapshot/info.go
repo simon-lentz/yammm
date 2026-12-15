@@ -137,11 +137,11 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 	}, sd.collector.Err()
 }
 
-// MaxHeaderSize is the most bytes [ReadHeader] reads before it returns E_SNAPSHOT_MALFORMED. [Stat],
-// [Unmarshal] and [UpdateMetadata] cap no input.
+// MaxHeaderSize is the most bytes of a document [ReadHeader] reads to the end of the types table. It refuses
+// a longer read with E_SNAPSHOT_MALFORMED. [Stat], [Unmarshal] and [UpdateMetadata] cap no input.
 const MaxHeaderSize = 16 * 1024 * 1024
 
-// ReadHeader reads a .ys document's header and types table from r, at most [MaxHeaderSize] bytes, without
+// ReadHeader reads a .ys document's header and types table from r, within [MaxHeaderSize] bytes, without
 // decoding the body or verifying the integrity hash. It accepts a schema hash algorithm this package does not
 // read, and [Header.SchemaHashMatches] compares the header with a loaded schema. It returns nil and a
 // *[diag.ResultError] for a header it refuses: a truncated one is E_SNAPSHOT_MALFORMED, and an error from r a
@@ -150,15 +150,15 @@ func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
 	if ctx == nil {
 		panic("snapshot.ReadHeader: nil context")
 	}
-	return readHeader(ctx, r, MaxHeaderSize)
-}
-
-func readHeader(ctx context.Context, r io.Reader, limit int64) (*Header, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cancelled(err)
 	}
+	return readHeader(r)
+}
 
-	lr := newLimitReader(r, limit)
+// readHeader is [ReadHeader] with no context.
+func readHeader(r io.Reader) (*Header, error) {
+	lr := newLimitReader(r, MaxHeaderSize)
 	cfg := newConfig(nil)
 	cfg.headerOnly = true
 	// The decoder keeps no bytes it has decoded, so the text rule reads this copy.

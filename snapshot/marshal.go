@@ -55,43 +55,52 @@ func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, 
 		return nil, marshalFatalErr("diagnostics", err)
 	}
 
-	typesJSON, marshalErr := marshalSection(tt.entries, cfg.indent)
+	typesJSON, marshalErr := marshalValue(tt.entries, cfg.indent, 1)
 	if marshalErr != nil {
 		return nil, marshalFatalErr("types", marshalErr)
 	}
-	instancesJSON, marshalErr := marshalSection(groups, cfg.indent)
+	instancesJSON, marshalErr := marshalValue(groups, cfg.indent, 1)
 	if marshalErr != nil {
 		return nil, marshalFatalErr("instances", marshalErr)
 	}
-	diagJSON, marshalErr := marshalSection(diagsWire, cfg.indent)
+	diagJSON, marshalErr := marshalValue(diagsWire, cfg.indent, 1)
 	if marshalErr != nil {
 		return nil, marshalFatalErr("diagnostics", marshalErr)
 	}
 
-	features := []string{}
-	var metadata map[string]string
-	if len(cfg.metadata) > 0 {
-		metadata = cfg.metadata
+	header := headerWire{
+		Version:             currentVersion,
+		SchemaName:          s.Name(),
+		SchemaHash:          schemaHash,
+		SchemaHashAlgorithm: currentHashAlgoVersion,
+		Features:            []string{},
+		CreatedAt:           cfg.createdAtMember,
+		Metadata:            cfg.metadata,
 	}
-
-	var attWire *attestationWire
 	if att := snap.Attestation(); att != nil {
-		attWire = &attestationWire{Values: att.Values, Associations: att.Associations}
+		header.Attestation = &attestationWire{Values: att.Values, Associations: att.Associations}
 	}
-
-	return assembleDocument(
-		schemaHash, s.Name(), cfg.createdAtMember, features, metadata,
-		attWire,
-		typesJSON, instancesJSON, diagJSON,
-		cfg.indent, currentVersion,
-	)
+	document := func() ([]byte, error) {
+		headerJSON, err := marshalValue(header, cfg.indent, 1)
+		if err != nil {
+			return nil, marshalFatalErr("header", err)
+		}
+		return assembleDocument(headerJSON, typesJSON, instancesJSON, diagJSON, cfg.indent), nil
+	}
+	canonical, err := document()
+	if err != nil {
+		return nil, err
+	}
+	header.IntegrityHash = sha256Sum(canonical)
+	return document()
 }
 
-func marshalSection(v any, indent string) ([]byte, error) {
+// marshalValue encodes v as the value of a member that sits depth levels deep in a document under indent.
+func marshalValue(v any, indent string, depth int) ([]byte, error) {
 	var data []byte
 	var err error
 	if indent != "" {
-		data, err = json.MarshalIndent(v, indent, indent)
+		data, err = json.MarshalIndent(v, strings.Repeat(indent, depth), indent)
 	} else {
 		data, err = json.Marshal(v)
 	}
@@ -337,34 +346,6 @@ func marshalProvenance(inst graph.Instance) (*provenanceWire, error) {
 	return &provenanceWire{SourceName: prov.SourceName(), Path: pathStr}, nil
 }
 
-func assembleDocument(
-	schemaHash, schemaName string, createdAt json.RawMessage,
-	features []string, metadata map[string]string,
-	attestation *attestationWire,
-	typesJSON, instancesJSON, diagJSON []byte,
-	indent string, version int,
-) ([]byte, error) {
-	canonBytes := buildDocument(
-		schemaHash, schemaName, createdAt, features, metadata,
-		attestation,
-		"",
-		typesJSON, instancesJSON, diagJSON,
-		indent, version,
-	)
-
-	integrityHash := sha256Sum(canonBytes)
-
-	finalBytes := buildDocument(
-		schemaHash, schemaName, createdAt, features, metadata,
-		attestation,
-		integrityHash,
-		typesJSON, instancesJSON, diagJSON,
-		indent, version,
-	)
-
-	return finalBytes, nil
-}
-
 // createdAtMember returns the created_at member's JSON text for t, or nil for a zero t. It refuses a time
 // that has no RFC 3339 form.
 func createdAtMember(t time.Time) (json.RawMessage, error) {
@@ -382,148 +363,11 @@ func createdAtMember(t time.Time) (json.RawMessage, error) {
 	return member, nil
 }
 
-func buildDocument(
-	schemaHash, schemaName string, createdAt json.RawMessage,
-	features []string, metadata map[string]string,
-	attestation *attestationWire,
-	integrityHash string,
-	typesJSON, instancesJSON, diagJSON []byte,
-	indent string, version int,
-) []byte {
-	hdr := marshalHeaderWire{
-		SchemaName:    schemaName,
-		SchemaHash:    schemaHash,
-		IntegrityHash: integrityHash,
-		Features:      features,
-		CreatedAt:     createdAt,
-		Metadata:      metadata,
-		Attestation:   attestation,
-	}
-
-	headerJSON := buildHeaderBytes(hdr, indent, version, currentHashAlgoVersion)
-
+func assembleDocument(headerJSON, typesJSON, instancesJSON, diagJSON []byte, indent string) []byte {
 	if indent != "" {
 		return assembleIndented(headerJSON, typesJSON, instancesJSON, diagJSON, indent)
 	}
 	return assembleCompact(headerJSON, typesJSON, instancesJSON, diagJSON)
-}
-
-// buildHeaderBytes returns the header as JSON. version and hashAlgo are parameters because [UpdateMetadata]
-// keeps its input's body, so the current constants would relabel it.
-func buildHeaderBytes(hdr marshalHeaderWire, indent string, version, hashAlgo int) []byte {
-	if indent != "" {
-		return buildHeaderIndented(hdr, indent, version, hashAlgo)
-	}
-	return buildHeaderCompact(hdr, version, hashAlgo)
-}
-
-// buildHeaderCompact writes the members in [headerWire]'s order.
-func buildHeaderCompact(hdr marshalHeaderWire, version, hashAlgo int) []byte {
-	var b strings.Builder
-	b.WriteByte('{')
-
-	b.WriteString(`"version":`)
-	fmt.Fprintf(&b, "%d", version)
-
-	b.WriteString(`,"schema_name":`)
-	writeJSONString(&b, hdr.SchemaName)
-
-	b.WriteString(`,"schema_hash":`)
-	writeJSONString(&b, hdr.SchemaHash)
-
-	b.WriteString(`,"schema_hash_algorithm":`)
-	fmt.Fprintf(&b, "%d", hashAlgo)
-
-	b.WriteString(`,"integrity_hash":`)
-	writeJSONString(&b, hdr.IntegrityHash)
-
-	b.WriteString(`,"features":`)
-	featJSON, _ := json.Marshal(hdr.Features)
-	b.Write(featJSON)
-
-	if len(hdr.CreatedAt) > 0 {
-		b.WriteString(`,"created_at":`)
-		b.Write(hdr.CreatedAt)
-	}
-
-	if len(hdr.Metadata) > 0 {
-		b.WriteString(`,"metadata":`)
-		metaJSON, _ := json.Marshal(hdr.Metadata)
-		b.Write(metaJSON)
-	}
-
-	if hdr.Attestation != nil {
-		b.WriteString(`,"attestation":`)
-		attJSON, _ := json.Marshal(hdr.Attestation)
-		b.Write(attJSON)
-	}
-
-	b.WriteByte('}')
-	return []byte(b.String())
-}
-
-func buildHeaderIndented(hdr marshalHeaderWire, indent string, version, hashAlgo int) []byte {
-	var b strings.Builder
-	pfx := indent + indent // header fields are nested inside yammm_snapshot
-	b.WriteString("{\n")
-
-	b.WriteString(pfx)
-	b.WriteString(`"version": `)
-	fmt.Fprintf(&b, "%d", version)
-
-	b.WriteString(",\n")
-	b.WriteString(pfx)
-	b.WriteString(`"schema_name": `)
-	writeJSONString(&b, hdr.SchemaName)
-
-	b.WriteString(",\n")
-	b.WriteString(pfx)
-	b.WriteString(`"schema_hash": `)
-	writeJSONString(&b, hdr.SchemaHash)
-
-	b.WriteString(",\n")
-	b.WriteString(pfx)
-	b.WriteString(`"schema_hash_algorithm": `)
-	fmt.Fprintf(&b, "%d", hashAlgo)
-
-	b.WriteString(",\n")
-	b.WriteString(pfx)
-	b.WriteString(`"integrity_hash": `)
-	writeJSONString(&b, hdr.IntegrityHash)
-
-	b.WriteString(",\n")
-	b.WriteString(pfx)
-	b.WriteString(`"features": `)
-	featJSON, _ := json.Marshal(hdr.Features)
-	b.Write(featJSON)
-
-	if len(hdr.CreatedAt) > 0 {
-		b.WriteString(",\n")
-		b.WriteString(pfx)
-		b.WriteString(`"created_at": `)
-		b.Write(hdr.CreatedAt)
-	}
-
-	if len(hdr.Metadata) > 0 {
-		b.WriteString(",\n")
-		b.WriteString(pfx)
-		b.WriteString(`"metadata": `)
-		metaJSON, _ := json.MarshalIndent(hdr.Metadata, pfx, indent)
-		b.Write(metaJSON)
-	}
-
-	if hdr.Attestation != nil {
-		b.WriteString(",\n")
-		b.WriteString(pfx)
-		b.WriteString(`"attestation": `)
-		attJSON, _ := json.MarshalIndent(hdr.Attestation, pfx, indent)
-		b.Write(attJSON)
-	}
-
-	b.WriteString("\n")
-	b.WriteString(indent)
-	b.WriteByte('}')
-	return []byte(b.String())
 }
 
 func assembleCompact(headerJSON, typesJSON, instancesJSON, diagJSON []byte) []byte {
@@ -574,11 +418,6 @@ func parseTargetKey(keyStr string) ([]any, error) {
 		return nil, fmt.Errorf("target key %s: graph.ParseKey: %w", diag.CutValue(keyStr), err)
 	}
 	return values, nil
-}
-
-func writeJSONString(b *strings.Builder, s string) {
-	encoded, _ := json.Marshal(s)
-	b.Write(encoded)
 }
 
 // marshalFatalErr reports a marshal failure. Invalid provenance text is the caller's to correct, and any

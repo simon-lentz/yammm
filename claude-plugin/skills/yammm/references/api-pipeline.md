@@ -148,7 +148,7 @@ for inst := range snap.Instances() {
 | `snapshot.Stat(ctx, data)` | Counts and header, no schema needed |
 | `snapshot.ReadHeader(ctx, r)` | The header alone |
 | `snapshot.ScanDir(ctx, dir)` | Iterates the headers of a directory. Read each `ScanEntry.Err` |
-| `snapshot.UpdateMetadata(ctx, data, newMeta)` | Replaces the whole metadata map: clone the old one first |
+| `snapshot.UpdateMetadata(ctx, data, func(meta map[string]string) error { … })` | Edits the metadata in place. An error from the function ends the call |
 
 `WithIntegrityCheck(false)` accepts edited bytes, and `WithRevalidation(severity)` validates the instances again.
 

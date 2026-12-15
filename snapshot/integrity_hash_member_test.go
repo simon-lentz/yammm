@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -63,7 +65,7 @@ type T {
 				t.Errorf("Verify of an edited document: %s, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
 			}
 			updated, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, data, map[string]string{"integrity_hash": "y"})
+				return snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
 			})
 			if diagtest.Err(res) != nil {
 				t.Fatalf("UpdateMetadata: %s", res)

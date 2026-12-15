@@ -39,7 +39,7 @@ type ScanEntry struct {
 // ScanDir iterates over the .ys files in dir, in name order, and yields one entry per file with the header
 // [ReadHeader] reads. A file that fails is reported in [ScanEntry.Err], and the scan goes on. The second
 // value is non-nil only when the scan stops: an *[fs.PathError] naming dir when the directory does not open,
-// or ctx's error. It panics if ctx is nil.
+// or ctx's error, which ends the scan and takes the place of the entry being read. It panics if ctx is nil.
 func ScanDir(ctx context.Context, dir string) iter.Seq2[ScanEntry, error] {
 	if ctx == nil {
 		panic("snapshot.ScanDir: nil context")
@@ -60,50 +60,51 @@ func ScanDir(ctx context.Context, dir string) iter.Seq2[ScanEntry, error] {
 			return
 		}
 		for _, dirent := range dirents {
-			if err := ctx.Err(); err != nil {
-				yield(ScanEntry{}, err)
-				return
-			}
 			name := dirent.Name()
 			if !strings.HasSuffix(name, ".ys") {
 				continue
 			}
 			path := filepath.Join(listed, name)
-			if !isRegular(dirent, path) {
+			if !listedRegular(dirent, path) {
 				continue
 			}
-			if strings.HasSuffix(name, TmpSuffix) {
-				continue
+			// A skipped name makes no check, so a cancellation after the last yield ends nothing.
+			if err := ctx.Err(); err != nil {
+				yield(ScanEntry{}, err)
+				return
 			}
-			entry := scanFile(ctx, name, path)
-			if !yield(entry, nil) {
+			entry, ok := scanFile(name, path)
+			if err := ctx.Err(); err != nil {
+				yield(ScanEntry{}, err)
+				return
+			}
+			if ok && !yield(entry, nil) {
 				return
 			}
 		}
 	}
 }
 
-// isRegular reports whether path is a regular file or a link to one, since os.Open on a FIFO blocks until a
-// writer appears. A link whose stat fails passes, so the open reports it.
-func isRegular(dirent os.DirEntry, path string) bool {
-	mode := dirent.Type()
-	if mode.IsRegular() {
-		return true
-	}
-	if mode&os.ModeSymlink == 0 {
-		return false
+// listedRegular reports whether path is a regular file or a link to one, without an open, which would release
+// a writer that waits on a FIFO. A link whose stat fails passes, so the open reports it.
+func listedRegular(dirent os.DirEntry, path string) bool {
+	if dirent.Type()&os.ModeSymlink == 0 {
+		return dirent.Type().IsRegular()
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		return true
-	}
-	return info.Mode().IsRegular()
+	return err != nil || info.Mode().IsRegular()
 }
 
-// scanFile reads the size from the open handle, which answers for the file that was opened. The DirEntry's
-// lstat answers for a symbolic link.
-func scanFile(ctx context.Context, name, path string) ScanEntry {
-	f, err := os.Open(path)
+// scanFile reads one file, and returns false for one that is not regular. The size comes from the open
+// handle, since the DirEntry's lstat answers for a symbolic link.
+func scanFile(name, path string) (ScanEntry, bool) {
+	f, err := hostpath.OpenRegular(
+		func(flag int) (*os.File, error) { return os.OpenFile(path, flag, 0) },
+		func() (fs.FileInfo, error) { return os.Stat(path) },
+	)
+	if errors.Is(err, hostpath.ErrNotRegularFile) {
+		return ScanEntry{}, false
+	}
 	if err != nil {
 		return ScanEntry{Name: name, Path: path, Err: failure(
 			diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO,
@@ -111,19 +112,17 @@ func scanFile(ctx context.Context, name, path string) ScanEntry {
 				WithDetail(diag.DetailKeyFilePath, path).
 				WithDetail(diag.DetailKeyDetail, err.Error()).
 				Build(),
-		)}
+		)}, true
 	}
 	defer f.Close()
 
-	var size int64
-	var modTime time.Time
+	entry := ScanEntry{Name: name, Path: path}
 	if info, statErr := f.Stat(); statErr == nil {
-		size = info.Size()
-		modTime = info.ModTime()
+		entry.FileSize = info.Size()
+		entry.ModTime = info.ModTime()
 	}
-
-	header, err := ReadHeader(ctx, f)
-	return ScanEntry{Name: name, Path: path, Header: header, Err: err, FileSize: size, ModTime: modTime}
+	entry.Header, entry.Err = readHeader(f)
+	return entry, true
 }
 
 // notDirectory returns the cause of err, a read of listed as a directory. Windows answers a read of a file as

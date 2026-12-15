@@ -144,3 +144,19 @@ func TestSnapshotUpdateMetadata_AnIntegrityMismatchIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tampered, after, "a refused document is not rewritten")
 }
+
+// The text rule is judged before the version, as [snapshot.UpdateMetadata] judges it.
+func TestSnapshotUpdateMetadata_ReportsTheLibrarysRefusal(t *testing.T) {
+	t.Parallel()
+	ysPath := createYSFixtureWithMetadata(t, t.TempDir())
+	data, err := os.ReadFile(ysPath)
+	require.NoError(t, err)
+	data = bytes.Replace(data, []byte(`"version":4`), []byte(`"version":3`), 1)
+	data = bytes.Replace(data, []byte(`"name":"Bob"`), []byte(`"name":"\ud800"`), 1)
+	require.NoError(t, os.WriteFile(ysPath, data, 0o600))
+
+	code, _, errOut := executeCmdOutput(t, "snapshot", "update-metadata", "-s", "k=v", ysPath)
+	assert.Equal(t, cli.ExitValidation, code)
+	assert.Contains(t, errOut, "error[E_SNAPSHOT_MALFORMED]: the string at byte")
+	assert.NotContains(t, errOut, "E_SNAPSHOT_UNSUPPORTED_VERSION")
+}

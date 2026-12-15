@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -64,7 +66,7 @@ func TestRead_RefusesACreatedAtThatIsNotRFC3339(t *testing.T) {
 				return snapshot.ReadHeader(ctx, bytes.NewReader(doc))
 			})
 			out, update := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, doc, map[string]string{"k": "v"})
+				return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			})
 			want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}
 			for surface, res := range map[string]diag.Result{
@@ -111,9 +113,9 @@ func TestRead_RefusesACreatedAtThatIsNotRFC3339(t *testing.T) {
 	if err != nil || !header.CreatedAt.IsZero() {
 		t.Errorf("a null created_at reads as %v beside %s, want none", header.CreatedAt, err)
 	}
-	out, err := snapshot.UpdateMetadata(ctx, doc, nil)
-	if err != nil || bytes.Contains(out, []byte("created_at")) {
-		t.Errorf("UpdateMetadata of a null created_at: %s, want a document that states none:\n%s", err, out)
+	out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(nil))
+	if err != nil || !bytes.Contains(out, []byte(`"created_at":null`)) {
+		t.Errorf("UpdateMetadata of a null created_at: %v, want the member as written:\n%s", err, out)
 	}
 }
 
@@ -160,7 +162,7 @@ func TestRead_RefusesAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 		return snapshot.ReadHeader(ctx, bytes.NewReader(doc))
 	})
 	_, update := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, doc, nil)
+		return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(nil))
 	})
 	want := map[diag.Code]int{diag.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}
 	for surface, res := range map[string]diag.Result{
@@ -241,7 +243,7 @@ func TestUpdateMetadata_KeepsTheCreatedAtBytes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	const written = `"2026-01-01T12:00:00.120\u002b02:00"`
-	out, err := snapshot.UpdateMetadata(ctx, stampedDoc(ctx, t, written), map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(ctx, stampedDoc(ctx, t, written), yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
@@ -273,7 +275,7 @@ func TestRead_ReportsACreatedAtFaultBesideTheHeadersOthers(t *testing.T) {
 		return snapshot.ReadHeader(ctx, bytes.NewReader(doc))
 	})
 	_, update := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, doc, nil)
+		return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(nil))
 	})
 	want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}
 	for surface, res := range map[string]diag.Result{

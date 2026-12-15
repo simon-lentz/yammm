@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -88,7 +90,7 @@ func TestMetadataFlags_UnsetRemovesTheEmptyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := snapshot.UpdateMetadata(t.Context(), data, map[string]string{"": "x", "keep": "1"})
+	updated, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"": "x", "keep": "1"}))
 	if err != nil {
 		t.Fatal(err)
 	}

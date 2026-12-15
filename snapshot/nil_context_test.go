@@ -5,13 +5,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // ScanDir panics when called, before its sequence runs.
-func TestNilContext_EachPanicNamesTheCall(t *testing.T) {
+func TestNilArgument_EachPanicNamesTheCall(t *testing.T) {
 	t.Parallel()
 	s, doc := duplicateEdgeDoc(t)
 	loaded, err := snapshot.Unmarshal(t.Context(), doc, s)
@@ -24,11 +23,11 @@ func TestNilContext_EachPanicNamesTheCall(t *testing.T) {
 		"snapshot.Unmarshal: nil context":      func() { _, _ = snapshot.Unmarshal(nilCtx, doc, s) },
 		"snapshot.Verify: nil context":         func() { _ = snapshot.Verify(nilCtx, doc, s) },
 		"snapshot.Marshal: nil context":        func() { _, _ = snapshot.Marshal(nilCtx, loaded) },
-		"snapshot.UpdateMetadata: nil context": func() { _, _ = snapshot.UpdateMetadata(nilCtx, doc, nil) },
+		"snapshot.UpdateMetadata: nil context": func() { _, _ = snapshot.UpdateMetadata(nilCtx, doc, yammmtest.ReplaceMetadata(nil)) },
+		"snapshot.UpdateMetadata: nil edit":    func() { _, _ = snapshot.UpdateMetadata(t.Context(), nil, nil) },
 		"snapshot.Stat: nil context":           func() { _, _ = snapshot.Stat(nilCtx, doc) },
 		"snapshot.ReadHeader: nil context":     func() { _, _ = snapshot.ReadHeader(nilCtx, bytes.NewReader(doc)) },
 		"snapshot.ScanDir: nil context":        func() { _ = snapshot.ScanDir(nilCtx, dir) },
-		"snapread.HeaderOf: nil context":       func() { _, _ = snapread.HeaderOf(nilCtx, doc) },
 	} {
 		if got := yammmtest.AssertPanics(t, call); got != want {
 			t.Errorf("panic = %v, want %q", got, want)

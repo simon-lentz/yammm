@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
@@ -468,7 +470,7 @@ func TestWireProbe_DuplicateIdentityRefusedWithoutASchema(t *testing.T) {
 		"load["+loadSig+"] verify["+verifySig+"]")
 
 	if _, res := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, edited, map[string]string{"k": "v"})
+		return snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	}); !hasCode(res, diag.E_SNAPSHOT_MALFORMED) {
 		t.Errorf("UpdateMetadata rewrote a document whose types table repeats an identity: %v", res)
 	}

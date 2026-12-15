@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
 
@@ -285,7 +287,7 @@ func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T)
 		t.Fatalf("fixture is not int-shaped:\n%s", intShaped)
 	}
 
-	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, map[string]string{"stage": "done"})
+	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
 	if err := readErr; err != nil {
 		t.Fatalf("UpdateMetadata: %v", err)
 	}

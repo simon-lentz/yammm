@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -41,11 +43,11 @@ func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
 	if _, err := snapshot.ReadHeader(ctx, bytes.NewReader(legacy)); err != nil {
 		t.Errorf("ReadHeader: %s", err)
 	}
-	out, err := snapshot.UpdateMetadata(ctx, legacy, nil)
+	out, err := snapshot.UpdateMetadata(ctx, legacy, yammmtest.ReplaceMetadata(nil))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
-	if !bytes.Equal(out, data) {
-		t.Errorf("UpdateMetadata wrote the header other than Marshal does:\n got:  %s\n want: %s", out, data)
+	if !bytes.Contains(out, []byte(`,"schema_source":"string://test.yammm"},"types":`)) {
+		t.Errorf("UpdateMetadata did not keep the schema_source after the declared members:\n%s", out)
 	}
 }

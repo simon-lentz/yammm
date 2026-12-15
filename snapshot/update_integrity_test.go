@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -43,7 +45,7 @@ func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
 			}
 
 			out, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, doc, map[string]string{"k": "v"})
+				return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			})
 			if out != nil {
 				t.Errorf("UpdateMetadata returned %d bytes for a document whose hash does not verify", len(out))
@@ -76,7 +78,7 @@ func TestUpdateMetadata_UpdatesASealedBodyItDoesNotDecode(t *testing.T) {
 		t.Fatal("Unmarshal accepted the fixture; it tests nothing")
 	}
 
-	out, err := snapshot.UpdateMetadata(ctx, sealed, map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(ctx, sealed, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}

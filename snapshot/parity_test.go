@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
@@ -147,7 +149,7 @@ func TestParity_EverySurfaceAgrees(t *testing.T) {
 			if tc.seen == fromShape {
 				verdicts["UpdateMetadata"] = refusedBy(t, func() diag.Result {
 					_, r := diagtest.Issues(t, func() ([]byte, error) {
-						return snapshot.UpdateMetadata(ctx, edited, nil)
+						return snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(nil))
 					})
 					return r
 				})
@@ -181,7 +183,7 @@ func TestParity_EverySurfaceAcceptsAWellFormedDocument(t *testing.T) {
 	if info, err := snapshot.Stat(ctx, rehashDocument(t, clean)); err != nil || info == nil {
 		t.Errorf("Info refused a well-formed document: %v", err)
 	}
-	if out, err := snapshot.UpdateMetadata(ctx, clean, map[string]string{"k": "v"}); err != nil || len(out) == 0 {
+	if out, err := snapshot.UpdateMetadata(ctx, clean, yammmtest.ReplaceMetadata(map[string]string{"k": "v"})); err != nil || len(out) == 0 {
 		t.Errorf("UpdateMetadata refused a well-formed document: %v", err)
 	}
 	if h, err := snapshot.ReadHeader(ctx, bytes.NewReader(clean)); err != nil || h == nil {

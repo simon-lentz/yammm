@@ -285,7 +285,7 @@ func TestReader_JudgesARootTypeInAddsOrder(t *testing.T) {
 	}
 	doc := readerDoc(t, s, map[string]any{"$type": "B", "id": "b1"})
 	got := readBoth(t, s, editOnce(t, doc, `"name":"B"`, `"name":"A"`))
-	requireReaderRule(t, "a keyless abstract type", got, diag.E_SNAPSHOT_INVALID_ROOT, "which declares no primary key")
+	requireReaderRule(t, "a keyless abstract type", got, diag.E_SNAPSHOT_INVALID_ROOT, "which has no primary key")
 	for surface, res := range got {
 		if strings.Contains(res.String(), "is abstract") {
 			t.Errorf("%s named the abstract rule Graph.Add checks after the key: %s", surface, res)

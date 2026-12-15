@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -44,7 +46,7 @@ func TestUpdateMetadata_HappyPath(t *testing.T) {
 	ctx := context.Background()
 	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"pre": "existing"}))
 
-	out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link", "pre": "existing"})
+	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link", "pre": "existing"}))
 	require.NoError(t, err)
 
 	loaded, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
@@ -59,7 +61,7 @@ func TestUpdateMetadata_Idempotence(t *testing.T) {
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 	require.NoError(t, err)
 
-	out, readErr := snapshot.UpdateMetadata(ctx, data, header.Metadata)
+	out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(header.Metadata))
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(data, out),
 		"idempotent UpdateMetadata should produce byte-identical output")
@@ -86,7 +88,7 @@ func TestUpdateMetadata_CrossCheckVsLoadMarshal(t *testing.T) {
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {
 			original := makeSnapshotBytes(ctx, t, v.opts...)
-			fast, err := snapshot.UpdateMetadata(ctx, original, newMeta)
+			fast, err := snapshot.UpdateMetadata(ctx, original, yammmtest.ReplaceMetadata(newMeta))
 			require.NoError(t, err)
 
 			loaded, readErr := snapshot.Unmarshal(ctx, original, s)
@@ -120,7 +122,7 @@ func TestUpdateMetadata_IndentPreservation(t *testing.T) {
 				opts = []snapshot.Option{snapshot.WithIndent(tc.indent)}
 			}
 			data := makeSnapshotBytes(ctx, t, opts...)
-			out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+			out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 			require.NoError(t, err)
 
 			if tc.indent == "" {
@@ -141,7 +143,7 @@ func TestUpdateMetadata_RoundTripBodyBytesVerbatim(t *testing.T) {
 	origOffset := bodyOffsetOf(t, data)
 	origSuffix := data[origOffset:]
 
-	out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err)
 
 	outOffset := bodyOffsetOf(t, out)
@@ -155,7 +157,7 @@ func TestUpdateMetadata_HashEquivalence(t *testing.T) {
 	s := testSchema(t)
 	data := makeSnapshotBytes(ctx, t)
 
-	out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err)
 
 	_, readErr := snapshot.Unmarshal(ctx, out, s)
@@ -170,7 +172,7 @@ func TestUpdateMetadata_CreatedAtPreserved(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, origHeader.CreatedAt)
 
-	out, readErr := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+	out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, readErr)
 
 	outHeader, err := snapshot.ReadHeader(ctx, bytes.NewReader(out))
@@ -184,7 +186,7 @@ func TestUpdateMetadata_EmptyMetadata(t *testing.T) {
 
 	t.Run("populated->nil", func(t *testing.T) {
 		data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-		out, err := snapshot.UpdateMetadata(ctx, data, nil)
+		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil))
 		require.NoError(t, err)
 		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
 		require.NoError(t, readErr)
@@ -193,7 +195,7 @@ func TestUpdateMetadata_EmptyMetadata(t *testing.T) {
 
 	t.Run("nil->populated", func(t *testing.T) {
 		data := makeSnapshotBytes(ctx, t)
-		out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 		require.NoError(t, err)
 		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
 		require.NoError(t, readErr)
@@ -202,7 +204,7 @@ func TestUpdateMetadata_EmptyMetadata(t *testing.T) {
 
 	t.Run("emptyMap->omitted", func(t *testing.T) {
 		data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-		out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{})
+		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{}))
 		require.NoError(t, err)
 		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
 		require.NoError(t, readErr)
@@ -215,7 +217,7 @@ func TestUpdateMetadata_TamperingDetected(t *testing.T) {
 	s := testSchema(t)
 	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
 
-	out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err)
 
 	offset := bodyOffsetOf(t, out) + 10
@@ -240,7 +242,7 @@ func TestUpdateMetadata_MalformedInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := snapshot.UpdateMetadata(ctx, tc.data, map[string]string{"k": "v"})
+			_, err := snapshot.UpdateMetadata(ctx, tc.data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			require.Error(t, err, "malformed input must produce diagnostics")
 			require.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED,
 				"expected E_SNAPSHOT_MALFORMED, got: %v", err)
@@ -253,7 +255,7 @@ func TestUpdateMetadata_Cancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"phase": "link"})
+	_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.Error(t, err)
 	require.ErrorIs(t, err, diag.E_CONTEXT_CANCELLED)
 }
@@ -272,7 +274,7 @@ func TestUpdateMetadata_ConcurrentAccess(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			meta := map[string]string{"worker": string(workerLabels[idx : idx+1])}
-			out, err := snapshot.UpdateMetadata(ctx, data, meta)
+			out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(meta))
 			if err != nil {
 				errCh <- err
 				return
@@ -294,7 +296,7 @@ func TestUpdateMetadata_ConcurrentAccess(t *testing.T) {
 func TestUpdateMetadata_RefusesADocumentThatEndsAtTheHeader(t *testing.T) {
 	ctx := context.Background()
 	header := fmt.Sprintf(`{"yammm_snapshot":{"version":4,"schema_name":"x","schema_hash":"h","schema_hash_algorithm":%d,"integrity_hash":"","features":[]}`, schema.StructuralHashVersion)
-	_, err := snapshot.UpdateMetadata(ctx, []byte(header+`}`), map[string]string{"k": "v"})
+	_, err := snapshot.UpdateMetadata(ctx, []byte(header+`}`), yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if !errors.Is(err, diag.E_SNAPSHOT_MALFORMED) {
 		t.Errorf("a document with no types key drew %v, want %s", err, diag.E_SNAPSHOT_MALFORMED)
 	}
@@ -321,7 +323,7 @@ func TestUpdateMetadata_GoldenCorpus(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 			require.NoError(t, err)
 
-			out, readErr := snapshot.UpdateMetadata(ctx, data, newMeta)
+			out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(newMeta))
 			require.NoError(t, readErr, "UpdateMetadata on %s", e.Name())
 
 			_, readErr2 := snapshot.Unmarshal(ctx, out, s)
@@ -342,7 +344,7 @@ func TestUpdateMetadata_BestEffortIndent(t *testing.T) {
 	require.NotEqual(t, string(data), string(mutated), "mutation must have landed")
 	mutated = rehashDocument(t, mutated)
 
-	out, err := snapshot.UpdateMetadata(ctx, mutated, map[string]string{"phase": "link"})
+	out, err := snapshot.UpdateMetadata(ctx, mutated, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err, "best-effort should not fail")
 	_, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
 	require.NoError(t, readErr)
@@ -385,7 +387,7 @@ func TestUpdateMetadata_CrossMarshalParityProperty(t *testing.T) {
 				data, err := snapshot.Marshal(ctx, sn.snap, opts...)
 				require.NoError(t, err)
 
-				out, readErr := snapshot.UpdateMetadata(ctx, data, newMeta)
+				out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(newMeta))
 				require.NoError(t, readErr)
 
 				_, readErr2 := snapshot.Unmarshal(ctx, out, s)

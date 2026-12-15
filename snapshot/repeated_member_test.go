@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -31,7 +33,7 @@ func TestReader_RefusesAnObjectThatRepeatsAMember(t *testing.T) {
 			return snapshot.Stat(context.Background(), rehashDocument(t, []byte(doc)))
 		})
 		_, u := diagtest.Issues(t, func() ([]byte, error) {
-			return snapshot.UpdateMetadata(context.Background(), []byte(doc), map[string]string{"k": "v"})
+			return snapshot.UpdateMetadata(context.Background(), []byte(doc), yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 		})
 		return map[string]diag.Result{
 			"Load": l, "Verify": diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {

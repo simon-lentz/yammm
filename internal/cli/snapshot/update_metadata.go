@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -81,27 +80,15 @@ func runUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 		return cli.Runtimef("read snapshot file: %v", err)
 	}
 
-	ctx := cmd.Context()
-
-	// UpdateMetadata updates a header of any size, so the read takes no size cap.
-	read, headerErr := snapread.HeaderOf(ctx, data)
-	if headerErr != nil {
-		return sink.AddSnapshotRead(path, headerErr)
-	}
-	header := read.(*snapshot.Header)
-
-	newMeta := maps.Clone(header.Metadata)
-	if newMeta == nil {
-		newMeta = make(map[string]string, len(setPairs))
-	}
-	maps.Copy(newMeta, setPairs)
-	for _, k := range unsetKeys {
-		delete(newMeta, k)
-	}
-
 	// UpdateMetadata refuses a document whose hash does not verify, so a tampered file never gets a fresh
 	// hash.
-	out, updateErr := snapshot.UpdateMetadata(ctx, data, newMeta)
+	out, updateErr := snapshot.UpdateMetadata(cmd.Context(), data, func(meta map[string]string) error {
+		maps.Copy(meta, setPairs)
+		for _, k := range unsetKeys {
+			delete(meta, k)
+		}
+		return nil
+	})
 	if err := sink.AddSnapshotRead(path, updateErr); err != nil {
 		return err
 	}

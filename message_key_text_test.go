@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
@@ -285,7 +287,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	})
 	result("Load a long created_at", r)
 	_, r = diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, stamped, map[string]string{"k": "v"})
+		return snapshot.UpdateMetadata(ctx, stamped, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	})
 	result("UpdateMetadata a long created_at", r)
 

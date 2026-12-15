@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
@@ -103,7 +105,7 @@ var wholeDocumentReaders = []struct {
 	{"UpdateMetadata", func(t *testing.T, doc []byte, _ schema.Schema) diag.Result {
 		t.Helper()
 		_, res := diagtest.Issues(t, func() ([]byte, error) {
-			return snapshot.UpdateMetadata(t.Context(), doc, map[string]string{"k": "v"})
+			return snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 		})
 		return res
 	}},
@@ -231,7 +233,7 @@ func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 				t.Errorf("ReadHeader metadata = %q, want %q", got, c.want)
 			}
 
-			updated, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"run": c.want})
+			updated, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"run": c.want}))
 			if err != nil {
 				t.Fatalf("UpdateMetadata: %s", err)
 			}

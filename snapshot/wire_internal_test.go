@@ -17,11 +17,6 @@ var wireStructCases = []struct {
 		"schema_hash_algorithm", "integrity_hash", "features",
 		"created_at,omitempty", "metadata,omitempty", "attestation,omitempty",
 	}},
-	{reflect.TypeFor[marshalHeaderWire](), []string{
-		"schema_name", "schema_hash", "integrity_hash",
-		"features", "created_at,omitempty", "metadata,omitempty",
-		"attestation,omitempty",
-	}},
 	{reflect.TypeFor[attestationWire](), []string{"values", "associations"}},
 	{reflect.TypeFor[provenanceWire](), []string{"source_name", "path"}},
 
@@ -47,7 +42,7 @@ var wireStructCases = []struct {
 // wireRoots are the types Marshal serializes directly, and every other wire struct must be reachable from one
 // of them.
 var wireRoots = []reflect.Type{
-	reflect.TypeFor[headerWire](), reflect.TypeFor[marshalHeaderWire](),
+	reflect.TypeFor[headerWire](),
 	reflect.TypeFor[typeTableEntry](), reflect.TypeFor[instanceGroupWire](),
 	reflect.TypeFor[diagWire](),
 }

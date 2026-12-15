@@ -634,7 +634,7 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 	var rule string
 	switch {
 	case !t.HasPrimaryKey():
-		rule = "declares no primary key"
+		rule = "has no primary key"
 	case t.IsPart():
 		rule = "is a part type, which is reachable only as a composed child"
 	case t.IsAbstract():

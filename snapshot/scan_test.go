@@ -2,6 +2,7 @@ package snapshot_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/hostpath"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -47,6 +49,38 @@ func collectScanDir(ctx context.Context, dir string) (entries []snapshot.ScanEnt
 		entries = append(entries, entry)
 	}
 	return
+}
+
+// Each read sits between two checks, the last check follows the last file's read, and a name the scan skips
+// makes none.
+func TestScanDir_ACancellationStopsTheScanAndMarksNoFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	names := []string{"a.ys", "b.ys", "c.ys"}
+	for _, name := range names {
+		seedValidYS(t, filepath.Join(dir, name))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "z.txt"), nil, 0o600))
+	checks := yammmtest.CountChecks(t.Context(), func(ctx context.Context) { _, _ = collectScanDir(ctx, dir) })
+	if want := 1 + 2*int64(len(names)); checks != want {
+		t.Fatalf("the scan makes %d checks, want %d", checks, want)
+	}
+	for at := int64(1); at <= checks+1; at++ {
+		entries, err := collectScanDir(yammmtest.NewCheckContext(t.Context(), at), dir)
+		switch {
+		case at <= checks && !errors.Is(err, context.Canceled):
+			t.Errorf("cancelled at check %d of %d: %d entries beside %v, want context.Canceled", at, checks, len(entries), err)
+		case at == checks && len(entries) != len(names)-1:
+			t.Errorf("cancelled at the last check: %d entries, want the last file's dropped", len(entries))
+		case at > checks && (err != nil || len(entries) != len(names)):
+			t.Errorf("cancelled after the scan: %d entries beside %v, want every file and no error", len(entries), err)
+		}
+		for _, entry := range entries {
+			if entry.Err != nil {
+				t.Errorf("cancelled at check %d: %s reads as %v", at, entry.Name, entry.Err)
+			}
+		}
+	}
 }
 
 // An empty dir never reads the working directory.
@@ -365,8 +399,7 @@ func TestScanDir_EarlyBreakDoesNotParseRemainingFiles(t *testing.T) {
 	assert.Equal(t, 1, count, "early break must short-circuit iteration before remaining files are opened")
 }
 
-func TestScanDir_SharedTmpSuffixConstantContract(t *testing.T) {
-	// WriteFile and ScanDir both key on [snapshot.TmpSuffix].
+func TestScanDir_SkipsAStagingFileBesideItsTarget(t *testing.T) {
 	dir := t.TempDir()
 	seedValidYS(t, filepath.Join(dir, "foo.ys"))
 	require.NoError(t, os.WriteFile(

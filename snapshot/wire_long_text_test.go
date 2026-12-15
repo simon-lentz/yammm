@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -172,7 +174,7 @@ func TestSchemalessReaders_ARepeatedTypesRowIsCut(t *testing.T) {
 		}},
 		{"UpdateMetadata", func() diag.Result {
 			_, r := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, doc, map[string]string{"k": "v"})
+				return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			})
 			return r
 		}},

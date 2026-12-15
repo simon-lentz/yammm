@@ -394,7 +394,8 @@ A minor release may make these changes:
   - The release note documents the change.
   - The release note lists every removed, renamed and re-signed name.
 - **Behavior tightenings**: a correctness-preserving narrowing, such as a call that returned an error and now does nothing for input equivalent to the stored state. The release note states the contract change.
-- **Wire-format additions**: a new optional header or instance field, written under `omitempty`, whose absence in an older reader loses no data silently. An older reader skips the field, and a newer reader reads a missing one as its zero value. A new `features` entry or a new top-level key is not an addition, since older readers refuse it.
+- **Wire-format additions**: a new optional header or instance field, written under `omitempty`, whose absence in an older reader loses no data silently. An older reader skips the field, `snapshot.UpdateMetadata` keeps a header field it does not know, and a newer reader reads a missing one as its zero value. A new `features` entry or a new top-level key is not an addition, since older readers refuse it.
+- **Wire-format narrowings**: a refusal of a record that an earlier release wrote at the same version, where a read would lose the record silently. The release note names the record.
 - **Wire-format version bumps**, under the next section's rules.
 
 #### Wire-format-incompatible changes

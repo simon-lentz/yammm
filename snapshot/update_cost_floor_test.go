@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -32,7 +34,7 @@ func TestUpdateMetadataRatioFloor(t *testing.T) {
 		return costratio.CPUTime(t) - start
 	}
 	update := func() {
-		if _, err := snapshot.UpdateMetadata(ctx, in.data, in.newMeta); err != nil {
+		if _, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta)); err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}
 	}

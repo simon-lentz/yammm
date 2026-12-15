@@ -63,27 +63,29 @@
 //
 // # Updating metadata
 //
-// [UpdateMetadata] writes the version, the schema name and hash, the features, the created_at bytes and the
-// attestation its input states, in the indent [Marshal] wrote. It drops a header member the format does not
-// declare. [MaxHeaderSize] does not bind it. It decodes no instance, so a body [Unmarshal] refuses for its
-// instances is updated and still refused.
+// [UpdateMetadata] keeps the bytes of every header member except metadata and integrity_hash. It writes the
+// members in the order and the indent [Marshal] writes, and a member the format does not declare after them.
+// [MaxHeaderSize] does not bind it. It decodes no instance, so a body [Unmarshal] refuses for its instances is
+// updated and still refused.
 //
 // # Errors
 //
 // A call returns nil, an error naming an option it does not take or a value outside an option's domain, or a
-// *[diag.ResultError]. [WriteFile] returns its own error. An issue below failure severity is never in an
-// error.
+// *[diag.ResultError]. [WriteFile] returns its own error, and [UpdateMetadata] can return the one its
+// edit function gave. An issue below failure severity is never in an error.
 //
 // An issue for an I/O failure, a cancelled context or a library fault (E_INTERNAL) is Fatal. An Error issue
 // refuses the input. [ReadHeader] checks ctx at entry alone. A function panics on a nil context, and on a
-// zero schema or snapshot where it needs one. [ScanDir] panics when it is called, not when its sequence runs.
+// zero schema, a zero snapshot or a nil edit where it needs one. [ScanDir] panics when it is called, not when
+// its sequence runs.
 //
 // # Wire format versions
 //
 // This package reads only the version it writes, version 4. It refuses any other with
 // [diag.E_SNAPSHOT_UNSUPPORTED_VERSION] and does not migrate it. A type is stated by its schema's name and
 // its own, and not by a source path, so a document reads against the same schema loaded from another
-// directory.
+// directory. A version 4 document of an earlier release can hold a duplicate record that names a parent.
+// [Unmarshal], [Verify] and [Stat] refuse it with [diag.E_SNAPSHOT_MALFORMED].
 //
 // # Concurrency
 //
