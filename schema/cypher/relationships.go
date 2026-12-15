@@ -50,7 +50,7 @@ func (c Config) relationshipConstraints(s schema.Schema, rel mapping.Relationshi
 	return append(notNull, typed...)
 }
 
-// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in on 5.26 and 2026.05, so the
+// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in on 5.26 and 2026.10.2, so the
 // generated statement is the one the server reports.
 var serverTypeOrder = []string{"BOOLEAN", "STRING", "INTEGER", "FLOAT", "DATE", "ZONED DATETIME"}
 

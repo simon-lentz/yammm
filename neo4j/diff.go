@@ -390,7 +390,7 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 	}
 	for _, ri := range indexes {
 		f.indexByName[ri.Name] = ri
-		// Only a plain RANGE node index blocks a key-backed constraint. Neo4j 5.26 and 2026.05 accept TEXT,
+		// Only a plain RANGE node index blocks a key-backed constraint. Neo4j 5.26 and 2026.10.2 accept TEXT,
 		// POINT, FULLTEXT, VECTOR and any relationship index beside it.
 		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 || !strings.EqualFold(ri.EntityType, "NODE") {
 			continue

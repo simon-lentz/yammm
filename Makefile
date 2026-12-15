@@ -22,11 +22,11 @@ gate:
 #
 # One image only:
 #
-#   YAMMM_NEO4J_TEST_IMAGE=neo4j:2026.05.0-community make test-integration
+#   YAMMM_NEO4J_TEST_IMAGE=neo4j:2026.10.2-community make test-integration
 ifdef YAMMM_NEO4J_TEST_IMAGE
 NEO4J_TEST_IMAGES := $(YAMMM_NEO4J_TEST_IMAGE)
 else
-NEO4J_TEST_IMAGES ?= neo4j:5.26-enterprise neo4j:2026.05.0-enterprise neo4j:2026.05.0-community
+NEO4J_TEST_IMAGES ?= neo4j:5.26-enterprise neo4j:2026.10.2-enterprise neo4j:2026.10.2-community
 endif
 
 # Every image runs even after one fails. The image comes from the environment at run time, so a cached pass could
