@@ -19,15 +19,17 @@ func Collapsed(src string) (string, error) {
 // Unchecked returns src after phases 1 to 5, without the postcondition, so a test can compare a rewrite the
 // formatter would refuse.
 func Unchecked(src string) (string, error) {
-	ls, _, err := lexicalLines(src)
+	src = lineEndingReplacer.Replace(src)
+	ls, tokens, err := lexicalLines(src)
 	if err != nil {
 		return "", err
 	}
-	return rewrite(ls), nil
+	return reindentDocs(src, tokens, rewrite(ls)), nil
 }
 
 func preserves(in, out string) error {
-	return preservesTokens(parse.Lex(lineEndingReplacer.Replace(in)), out)
+	in = lineEndingReplacer.Replace(in)
+	return preservesTokens(in, parse.Lex(in), out)
 }
 
 func WrapLongLines(text string) string {

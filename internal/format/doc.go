@@ -24,8 +24,10 @@
 // A block comment is its declaration's documentation, and [parse.LayoutDoc] decides which of its bytes are
 // that text. The formatter rewrites the white space the documentation leaves out:
 //
-//   - The indentation that every continuation line holding text shares is written as tabs and then spaces,
-//     four columns to a tab. A comment whose continuation lines share none keeps each line's own.
+//   - The indentation the documentation leaves out of the continuation lines is written as tabs and then
+//     spaces, four columns to a tab. A comment whose continuation lines share none keeps each line's own.
+//   - When text follows "/*" on its line, wherever the "/*" moves, that indentation reaches the text's column
+//     ([parse.Column]) if the lines keep blanks past it, and never passes that column otherwise.
 //   - The spaces and tabs that end a line go.
 //   - A closer on a line of its own is indented by tabs and then spaces.
 //

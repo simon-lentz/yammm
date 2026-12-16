@@ -51,8 +51,10 @@ func normalizeIndentation(line string) string {
 		}
 	}
 
-	tabs := spaceCount / 4
-	remaining := spaceCount % 4
+	return indentation(spaceCount) + content
+}
 
-	return strings.Repeat("\t", tabs) + strings.Repeat(" ", remaining) + content
+// indentation returns the blanks that reach column n: tabs, four columns each, and then spaces.
+func indentation(n int) string {
+	return strings.Repeat("\t", n/4) + strings.Repeat(" ", n%4)
 }

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/doccomment"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -84,8 +85,8 @@ func codeTagText(s string) string {
 func appendCodeTagText[T ~string | ~[]byte](dst []byte, s T) []byte {
 	for i := range len(s) {
 		c := s[i]
-		if breaksLinkAt(s, i) {
-			dst = append(dst, linkBreak...)
+		if doccomment.BreaksLinkAt(s, i) {
+			dst = append(dst, doccomment.LinkBreak...)
 		}
 		if e := codeTagEntities[c]; e != "" {
 			dst = append(dst, e...)
@@ -102,7 +103,7 @@ func codeTagGrowth(s string) int {
 	for i := range len(s) {
 		n += max(len(codeTagEntities[s[i]])-1, 0)
 		if c := s[i]; c == ':' || c == '@' || c == '.' {
-			n += len(linkBreak)
+			n += len(doccomment.LinkBreak)
 		}
 	}
 	return n
@@ -125,38 +126,16 @@ var codeTagEntities = [256]string{
 	'\n': "<br>",
 }
 
-// linkBreak is an empty element. Inside a word it ends the text GitHub's autolink extension scans, and a browser
-// shows nothing for it; an empty comment would close a comment the author left open before it.
-const linkBreak = "<span></span>"
-
-// breaksLinkAt reports whether a linkBreak goes before s[i], where GitHub would read an autolink: an at sign,
-// the colon of "://", or a dot after "www" in any case.
-func breaksLinkAt[T ~string | ~[]byte](s T, i int) bool {
-	switch s[i] {
-	case '@':
-		return true
-	case ':':
-		return i+2 < len(s) && s[i+1] == '/' && s[i+2] == '/'
-	case '.':
-		return i >= 3 && s[i-3]|0x20 == 'w' && s[i-2]|0x20 == 'w' && s[i-1]|0x20 == 'w'
-	}
-	return false
-}
-
-// dollarSpan writes a dollar outside code, where GitHub reads a pair as math and a backslash does not stop
-// it. GitHub's documentation gives this span as the escape.
-const dollarSpan = "<span>$</span>"
-
 // escapeInline makes text such as a schema name render literally in a heading, a link or a table cell. An
 // underscore between two letters or digits opens no emphasis in GFM and stays.
 func escapeInline(s string) string {
 	var b strings.Builder
 	for i, r := range s {
-		if r < utf8.RuneSelf && breaksLinkAt(s, i) {
-			b.WriteString(linkBreak)
+		if r < utf8.RuneSelf && doccomment.BreaksLinkAt(s, i) {
+			b.WriteString(doccomment.LinkBreak)
 		}
 		if r == '$' {
-			b.WriteString(dollarSpan)
+			b.WriteString(doccomment.DollarSpan)
 			continue
 		}
 		escape := strings.ContainsRune("\\`*[]<>&~|!#", r)

@@ -16,6 +16,7 @@ const (
 
 // emitter builds phase 1's lines and the lexical record of each.
 type emitter struct {
+	src       string // the text the tokens written index
 	lineStart bool
 	inExpr    bool // what is written is a token of an invariant's expression
 	cur       strings.Builder
@@ -30,8 +31,8 @@ type emitter struct {
 	ends    map[int]declarationEnd
 }
 
-func newEmitter(members map[int]member, enums, parents map[int]bool, ends map[int]declarationEnd) *emitter {
-	return &emitter{lineStart: true, curLex: newLexical(), members: members, enums: enums, parents: parents, ends: ends}
+func newEmitter(src string, members map[int]member, enums, parents map[int]bool, ends map[int]declarationEnd) *emitter {
+	return &emitter{src: src, lineStart: true, curLex: newLexical(), members: members, enums: enums, parents: parents, ends: ends}
 }
 
 func (e *emitter) beginToken(tok *parse.Token) {

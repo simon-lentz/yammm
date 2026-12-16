@@ -12,14 +12,14 @@ import (
 // in the formatter, never in the input.
 var ErrNotPreserved = errors.New("format: output does not preserve the source")
 
-// preservesTokens is the formatter's postcondition: out carries in's tokens and comment texts, whitespace and
-// a trailing comma before "]" or "{" set aside.
-func preservesTokens(in []parse.Token, out string) error {
+// preservesTokens is the formatter's postcondition: out carries the tokens and comment texts of src, whose
+// tokens are in, whitespace and a trailing comma before "]" or "{" set aside.
+func preservesTokens(src string, in []parse.Token, out string) error {
 	a := significant(in)
 	b := significant(parse.Lex(out))
 	n := min(len(a), len(b))
 	for i := range n {
-		if !sameToken(a[i], b[i]) {
+		if !sameToken(src, a[i], out, b[i]) {
 			return fmt.Errorf("token %d: source %s %q, output %s %q", i, a[i].Kind, a[i].Value, b[i].Kind, b[i].Value)
 		}
 	}
@@ -58,7 +58,8 @@ func closesList(rest []parse.Token) bool {
 	return false
 }
 
-func sameToken(a, b parse.Token) bool {
+// sameToken reports whether a, a token of src, and b, a token of out, are the same token.
+func sameToken(src string, a parse.Token, out string, b parse.Token) bool {
 	if a.Kind != b.Kind {
 		return false
 	}
@@ -66,14 +67,15 @@ func sameToken(a, b parse.Token) bool {
 	case kindSLComment:
 		return strings.TrimRight(a.Value, " \t") == strings.TrimRight(b.Value, " \t")
 	case kindDocComment:
-		return commentLines(a.Value) == commentLines(b.Value) && docText(a.Value) == docText(b.Value)
+		return commentLines(a.Value) == commentLines(b.Value) && docText(src, a) == docText(out, b)
 	default:
 		return a.Value == b.Value
 	}
 }
 
-func docText(comment string) string {
-	return parse.DocText(comment[len("/*") : len(comment)-len("*/")])
+// docText returns the documentation of doc, a doc comment token of text.
+func docText(text string, doc parse.Token) string {
+	return parse.DocText(text, doc.Start+len("/*"), doc.End-len("*/"))
 }
 
 // commentLines returns a comment's lines without the blanks around each. It holds what [docText] does not:

@@ -97,9 +97,9 @@ func tokenStream(text string, phases func([]line) string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := phases(ls)
+	out := reindentDocs(normalized, tokens, phases(ls))
 	if out != normalized {
-		if err := preservesTokens(tokens, out); err != nil {
+		if err := preservesTokens(normalized, tokens, out); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrNotPreserved, err)
 		}
 	}
@@ -122,7 +122,7 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 	headWords := typeHeadWords(file, allTokens)
 
 	enumWords := enumStarts(file)
-	e := newEmitter(memberStarts(file), enumWords, parents, declarationEnds(file))
+	e := newEmitter(normalized, memberStarts(file), enumWords, parents, declarationEnds(file))
 	var pendingWS strings.Builder
 	indentLevel := 0
 	// brackets holds the "[" open at this point, true for an Enum's. Its values, and the lines between
@@ -516,10 +516,14 @@ func isCommentToken(kind string) bool {
 }
 
 // formatDocComment writes a block comment's white space canonically and keeps the text [parse.DocText]
-// returns for it. A line indented past the others keeps the difference.
-func formatDocComment(comment string) string {
-	l := parse.LayoutDoc(comment[len("/*") : len(comment)-len("*/")])
+// returns for it when its content moves from column from to column to. A line indented past the others keeps
+// the difference.
+func formatDocComment(comment string, from, to int) string {
+	l := parse.LayoutDoc(comment[len("/*"):len(comment)-len("*/")], from)
 	indent := normalizeIndentation(l.Indent)
+	if l.First == 1 {
+		indent = indentation(continuationColumn(l, to))
+	}
 
 	var b strings.Builder
 	b.Grow(len(comment))
@@ -542,6 +546,87 @@ func formatDocComment(comment string) string {
 		b.WriteString(l.Close)
 	}
 	b.WriteString("*/")
+	return b.String()
+}
+
+// continuationColumn returns the column the continuation lines of l start at when its content starts at column
+// col: level with the first line's text when the lines keep blanks past it, else where they were but never
+// past that text. Either way the comment reads as before.
+func continuationColumn(l parse.DocLayout, col int) int {
+	text := parse.Advance(col, l.Open)
+	if keepsBlanks(l.Lines[l.First:]) {
+		return text
+	}
+	return min(parse.Advance(0, l.Indent), text)
+}
+
+// keepsBlanks reports whether the lines that hold text share a leading space or tab.
+func keepsBlanks(lines []string) bool {
+	var lead byte
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		if line[0] != ' ' && line[0] != '\t' || lead != 0 && line[0] != lead {
+			return false
+		}
+		lead = line[0]
+	}
+	return lead != 0
+}
+
+// docColumn returns the column the content of doc, a doc comment token of text, starts at, or 0 when its
+// documentation does not depend on that column, which skips the scan back to the line's start.
+func docColumn(text string, doc parse.Token) int {
+	if !followsItsOpener(doc.Value) {
+		return 0
+	}
+	return parse.Column(text, doc.Start+len("/*"))
+}
+
+// followsItsOpener reports whether the documentation of comment depends on the column of its "/*": the
+// comment spans lines, and text follows "/*" on its first.
+func followsItsOpener(comment string) bool {
+	first, _, spans := strings.Cut(comment[len("/*"):], "\n")
+	return spans && strings.TrimLeft(first, " \t") != ""
+}
+
+// reindentDocs rewrites each doc comment of out whose content starts at another column than in src, whose
+// tokens are in, so that the comment keeps its documentation.
+func reindentDocs(src string, in []parse.Token, out string) string {
+	var from []parse.Token
+	for _, tok := range in {
+		if tok.Kind == kindDocComment && followsItsOpener(tok.Value) {
+			from = append(from, tok)
+		}
+	}
+	if len(from) == 0 {
+		return out
+	}
+	var to []parse.Token
+	for _, tok := range parse.Lex(out) {
+		if tok.Kind == kindDocComment && followsItsOpener(tok.Value) {
+			to = append(to, tok)
+		}
+	}
+	if len(to) != len(from) {
+		return out
+	}
+	var b strings.Builder
+	last := 0
+	for i, a := range from {
+		was, is := docColumn(src, a), docColumn(out, to[i])
+		if was == is {
+			continue
+		}
+		b.WriteString(out[last:to[i].Start])
+		b.WriteString(formatDocComment(a.Value, was, is))
+		last = to[i].End
+	}
+	if last == 0 {
+		return out
+	}
+	b.WriteString(out[last:])
 	return b.String()
 }
 
@@ -578,7 +663,8 @@ func (e *emitter) writeToken(tok *parse.Token) {
 	kind := chunkPlain
 	switch tok.Kind {
 	case kindDocComment:
-		text = formatDocComment(text)
+		col := docColumn(e.src, *tok)
+		text = formatDocComment(text, col, col)
 		kind = chunkComment
 	case kindSLComment:
 		kind = chunkComment

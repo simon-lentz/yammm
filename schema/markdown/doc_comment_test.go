@@ -11,14 +11,15 @@ import (
 var docPositions = []string{"schema", "type", "relation", "invariant", "property", "edge", "datatype", "imported"}
 
 // schemaWithDocs returns the sources of a schema that holds docs[position] as the doc comment at each
-// position, with a type, a table and a heading after every one of them.
+// position, with a type, a table and a heading after every one of them. Each line of a doc stands under the
+// first line's text.
 func schemaWithDocs(docs map[string]string) map[string][]byte {
 	d := func(position string) string {
 		doc, ok := docs[position]
 		if !ok {
 			return ""
 		}
-		return "/* " + doc + " */\n"
+		return "/* " + underText.Replace(doc) + " */\n"
 	}
 	entry := d("schema") + "schema \"t\"\n\nimport \"far.yammm\" as far\n\n" +
 		d("datatype") + "type Code = String[1, 5]\n\n" +
@@ -32,9 +33,11 @@ func schemaWithDocs(docs map[string]string) map[string][]byte {
 	return map[string][]byte{"entry.yammm": []byte(entry), "far.yammm": []byte(far)}
 }
 
+// underText starts each line after a line end at column 3, where the text after "/* " starts.
+var underText = strings.NewReplacer("\r\n", "\r\n   ", "\r", "\r   ", "\n", "\n   ")
+
 // docCorpus holds doc comments a Markdown reader could take as structure: HTML, open blocks, deep nesting,
-// GitHub's extensions and Go's syntax. A list or a code block ends at an unindented line, since the loader
-// removes the indent the lines after the first share.
+// GitHub's extensions and Go's syntax.
 var docCorpus = []struct{ name, doc string }{
 	// A table under a bullet after a list item with no content.
 	{"an empty bullet item", "-"},
@@ -151,6 +154,9 @@ var docCorpus = []struct{ name, doc string }{
 	{"a heading", "Intro.\n\n# Usage\n\nMore."},
 	{"a heading named as a type", "# A\n\nAbout A."},
 	{"a Go list", "Steps:\n  - one\n  - two\nEnd."},
+	{"a Go list that ends the comment", "Steps:\n  - one\n  - two"},
+	{"a bang before a link", "See ![B] and !http://x.y/z."},
+	{"a code block that ends the comment", "Example:\n\n\tx := 1"},
 	{"a numbered list", "Steps:\n 1. one\n 2. two\nEnd."},
 	{"a list of GitHub syntax", "Steps:\n  - $5 > 4 & www.x.com\n  - # not a heading\nEnd."},
 	{"a code block", "Example:\n\n\tx := 1\n\t| a | b |\n\nEnd."},

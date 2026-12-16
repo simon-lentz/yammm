@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/doccomment"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -264,15 +265,15 @@ func renderInvariant(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// docMarkdown writes a doc comment, a Go doc comment, as go/doc/comment's Printer writes Markdown. A hover
-// resolves no doc link, so a link shows as its text.
+// docMarkdown writes a doc comment, a Go doc comment, as Markdown. A hover resolves no doc link, so a link
+// shows as its text, and an editor drops raw HTML, so every escape is a backslash.
 func docMarkdown(doc string) string {
 	var p comment.Parser
 	printer := comment.Printer{
 		HeadingID:  func(*comment.Heading) string { return "" },
 		DocLinkURL: func(*comment.DocLink) string { return "" },
 	}
-	return string(printer.Markdown(p.Parse(doc)))
+	return doccomment.Markdown(&printer, p.Parse(doc), doccomment.Backslash)
 }
 
 // relativeSourcePath returns sourceID's path under moduleRoot, with forward slashes on every host.

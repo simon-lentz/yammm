@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// docTextBySentence applies the Comments rules of docs/SPEC.md one at a time, with no code of [DocText].
-func docTextBySentence(content string) string {
+// docTextBySentence applies the Comments rules of docs/SPEC.md one at a time, with no code of [DocText], to a
+// content that starts at column col.
+func docTextBySentence(content string, col int) string {
 	// A line ends at a newline, U+000A or U+000D, a CR LF pair counting as one.
 	var lines []string
 	for rest := content; ; {
@@ -36,7 +37,10 @@ func docTextBySentence(content string) string {
 	// Its leading white space is removed up to the first text, or up to the
 	// start of that text's line when a newline comes before it.
 	continuation := lines[1:]
-	if strings.TrimLeft(lines[0], " \t") != "" {
+	textAfterOpener := strings.TrimLeft(lines[0], " \t") != ""
+	open := ""
+	if textAfterOpener {
+		open = lines[0][:len(lines[0])-len(strings.TrimLeft(lines[0], " \t"))]
 		lines[0] = strings.TrimLeft(lines[0], " \t")
 	} else {
 		for lines[0] == "" {
@@ -62,11 +66,60 @@ func docTextBySentence(content string) string {
 		}
 		shared = shared[:n]
 	}
+	// When text follows "/*" on its line, a line loses them only up to the column where that text starts. A tab
+	// moves to the next multiple of four columns, and any other character moves one column.
+	if textAfterOpener {
+		limit, n := columnBySentence(col, open), 0
+		for n < len(shared) && columnBySentence(0, shared[:n+1]) <= limit {
+			n++
+		}
+		shared = shared[:n]
+	}
 	for i, line := range continuation {
 		continuation[i] = strings.TrimPrefix(line, shared)
 	}
 	// The documentation is the lines joined by U+000A.
 	return strings.Join(lines, "\n")
+}
+
+// columnBySentence returns the column after s written from column from, as docs/SPEC.md counts it.
+func columnBySentence(from int, s string) int {
+	for _, r := range s {
+		if r == '\t' {
+			from = from/4*4 + 4
+		} else {
+			from++
+		}
+	}
+	return from
+}
+
+// docText returns [DocText] of a comment holding content, written after prefix on the first line of a source.
+func docText(prefix, content string) string {
+	src := prefix + "/*" + content + "*/"
+	return DocText(src, len(prefix)+len("/*"), len(src)-len("*/"))
+}
+
+func TestColumn_CountsFromTheLineStart(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		src    string
+		offset int
+		want   int
+	}{
+		{"ab", 2, 2},
+		{"a\tb", 2, 4},
+		{"abcd\tb", 5, 8},
+		{"x\n\t\ty", 4, 8},
+		{"x\r  y", 4, 2},
+		{"\uFEFF/*", 3, 1},
+		{"日本/*", 6, 2},
+	} {
+		if got := Column(c.src, c.offset); got != c.want {
+			t.Errorf("Column(%q, %d) = %d, want %d", c.src, c.offset, got, c.want)
+		}
+	}
 }
 
 func TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem(t *testing.T) {
@@ -83,9 +136,13 @@ func TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem(t *testing.T) {
 		{"spaces that end the first line", " First.  \n   Second. ", "First.\nSecond."},
 		{"a tab that ends a continuation line", " First.\n   Second.\t\n   Third. ", "First.\nSecond.\nThird."},
 		{"blanks before a CR LF", " First. \t\r\n   Second. ", "First.\nSecond."},
-		{"a line of blanks shorter than the indentation", " First.\n  \n     Text. ", "First.\n\nText."},
-		{"a line of blanks longer than the indentation", " First.\n       \n     Text. ", "First.\n\nText."},
-		{"a line of one tab between a CR and an LF", "bb\t\r\t\n\n\ta ab", "bb\n\n\na ab"},
+		{"a line of blanks shorter than the indentation", " First.\n  \n   Text. ", "First.\n\nText."},
+		{"a line of blanks longer than the indentation", " First.\n       \n   Text. ", "First.\n\nText."},
+		{"a line of one tab between a CR and an LF", "bb\t\r\t\n\n\ta ab", "bb\n\n\n\ta ab"},
+		{"a line past the text keeps the difference", " Steps:\n     - one\n     - two ", "Steps:\n  - one\n  - two"},
+		{"lines short of the text lose what they share", " First.\n Second.\n  Third. ", "First.\nSecond.\n Third."},
+		{"a tab past the text is kept", " First.\n\tSecond. ", "First.\n\tSecond."},
+		{"a tab after the opener reaches the next tab stop", "\tFirst.\n\tSecond. ", "First.\nSecond."},
 		{"a backslash that ends a line stays", " First.\\\n   Second. ", "First.\\\nSecond."},
 		{"a backslash before blanks ends the line's text", " First.\\  \n   Second. ", "First.\\\nSecond."},
 		{"blanks inside a line stay", " A  B\t C.\n   D \t E. ", "A  B\t C.\nD \t E."},
@@ -100,10 +157,10 @@ func TestDocText_IsItsLinesJoinedByLFWithoutTheBlanksThatEndThem(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := DocText(c.content); got != c.want {
+			if got := docText("", c.content); got != c.want {
 				t.Errorf("DocText(%q) = %q, want %q", c.content, got, c.want)
 			}
-			if got := docTextBySentence(c.content); got != c.want {
+			if got := docTextBySentence(c.content, 2); got != c.want {
 				t.Errorf("the paragraph read by sentence gives %q for %q, want %q", got, c.content, c.want)
 			}
 		})
@@ -123,7 +180,9 @@ func TestDocText_DoesNotDependOnLineEndsOrOnBlanksThatEndALine(t *testing.T) {
 			b[i] = alphabet[rng.IntN(len(alphabet))]
 		}
 		lf := string(b)
-		want := docTextBySentence(lf)
+		prefix := []byte("    x\t"[:rng.IntN(7)])
+		rng.Shuffle(len(prefix), func(i, j int) { prefix[i], prefix[j] = prefix[j], prefix[i] })
+		want := docTextBySentence(lf, columnBySentence(0, string(prefix))+len("/*"))
 		if strings.Contains(want, "\r") {
 			t.Fatalf("the paragraph read by sentence gives %q for %q, which holds a CR", want, lf)
 		}
@@ -144,8 +203,8 @@ func TestDocText_DoesNotDependOnLineEndsOrOnBlanksThatEndALine(t *testing.T) {
 			"CR LF after a line's tabs": strings.ReplaceAll(lf, "\n", "\t\r\n"),
 		}
 		for form, content := range forms {
-			if got := DocText(content); got != want {
-				t.Fatalf("DocText(%q) = %q, want %q (the %s form of %q)", content, got, want, form, lf)
+			if got := docText(string(prefix), content); got != want {
+				t.Fatalf("DocText(%q) after %q = %q, want %q (the %s form of %q)", content, prefix, got, want, form, lf)
 			}
 		}
 	}
@@ -192,11 +251,12 @@ func TestLayoutDoc_DividesAContent(t *testing.T) {
 		{"a deeper first line", "\n    a\n  b ", DocLayout{Before: 1, Lines: []string{"  a", "b"}, Indent: "  ", Close: " "}},
 		{"lines that share nothing", "a\n\tb\n  c", DocLayout{Lines: []string{"a", "\tb", "  c"}, First: 1}},
 		{"a line of blanks", " a\n   b\n     \n   c", DocLayout{Open: " ", Lines: []string{"a", "b", "", "c"}, First: 1, Indent: "   "}},
+		{"lines past the text", " a\n     b\n      c", DocLayout{Open: " ", Lines: []string{"a", "  b", "   c"}, First: 1, Indent: "   "}},
 		{"white space alone", "  \n \t\r\n   ", DocLayout{After: 2, Close: "   "}},
 		{"blanks alone", "   ", DocLayout{Close: "   "}},
 		{"nothing", "", DocLayout{}},
 	} {
-		got := LayoutDoc(c.content)
+		got := LayoutDoc(c.content, 2)
 		if got.Before != c.want.Before || got.After != c.want.After || got.Open != c.want.Open || got.Close != c.want.Close ||
 			got.First != c.want.First || got.Indent != c.want.Indent || strings.Join(got.Lines, "|") != strings.Join(c.want.Lines, "|") || len(got.Lines) != len(c.want.Lines) {
 			t.Errorf("%s: LayoutDoc(%q) = %+v, want %+v", c.name, c.content, got, c.want)
@@ -216,14 +276,15 @@ func TestLayoutDoc_HoldsTheWholeContent(t *testing.T) {
 			b[i] = alphabet[rng.IntN(len(alphabet))]
 		}
 		content := string(b)
-		l := LayoutDoc(content)
+		col := len("/*") + rng.IntN(9)
+		l := LayoutDoc(content, col)
 		if got, want := l.written(), withoutEndingBlanks(content); got != want {
 			t.Fatalf("LayoutDoc(%q) = %+v, which writes %q, want %q", content, l, got, want)
 		}
-		if got, want := strings.Join(l.Lines, "\n"), docTextBySentence(content); got != want {
+		if got, want := strings.Join(l.Lines, "\n"), docTextBySentence(content, col); got != want {
 			t.Fatalf("LayoutDoc(%q) holds the lines %q, want the text %q", content, l.Lines, want)
 		}
-		if got := DocText(content); got != strings.Join(l.Lines, "\n") {
+		if got := docText(strings.Repeat(" ", col-len("/*")), content); got != strings.Join(l.Lines, "\n") {
 			t.Fatalf("DocText(%q) = %q, and the layout's lines give %q", content, got, strings.Join(l.Lines, "\n"))
 		}
 		if l.Before > 0 && (l.First != 0 || l.Open != "") || l.Before == 0 && len(l.Lines) > 0 && l.First != 1 {

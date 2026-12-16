@@ -15,7 +15,7 @@ func TestMarshal_DocLayoutMakesNoCodeBlock(t *testing.T) {
 
 	doc := marshalString(t, `/* Schema summary.
 
-       Schema detail. */
+   Schema detail. */
 schema "s"
 
     /* Type summary.

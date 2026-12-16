@@ -1072,7 +1072,7 @@ func (b *builder) docBefore(offset int) string {
 			continue
 		case tok.docComment:
 			b.useDoc(j)
-			return DocText(t.Value[len("/*") : len(t.Value)-len("*/")])
+			return DocText(b.src, t.Pos.Offset+len("/*"), t.Pos.Offset+len(t.Value)-len("*/"))
 		}
 		return ""
 	}
@@ -1326,12 +1326,39 @@ func (b *builder) runesBetween(start, end int) int {
 	return utf8.RuneCountInString(b.src[start:end])
 }
 
-// DocText returns the documentation a doc comment holding content carries, its lines joined by LF. A line
-// ends at a CR LF, a CR or an LF, and loses the spaces and tabs that end it. The empty lines around the text
-// go, and so does the leading white space that every continuation line holding text shares, compared byte for
-// byte. The Comments section of docs/SPEC.md states the rule.
-func DocText(content string) string {
-	return strings.Join(LayoutDoc(content).Lines, "\n")
+// DocText returns the documentation of the doc comment whose content, the text between "/*" and "*/", is
+// src[start:end], its lines joined by LF. The Comments section of docs/SPEC.md states the rule.
+func DocText(src string, start, end int) string {
+	content := src[start:end]
+	col := 0
+	// A one-line comment has no continuation line, so it skips the scan back to its line's start.
+	if strings.ContainsAny(content, "\r\n") {
+		col = Column(src, start)
+	}
+	return strings.Join(LayoutDoc(content, col).Lines, "\n")
+}
+
+// tabWidth is the columns between two tab stops.
+const tabWidth = 4
+
+// Column returns the column of src[offset] in its line, counted from 0 at the line's start as [Advance]
+// counts.
+func Column(src string, offset int) int {
+	start := strings.LastIndexAny(src[:offset], "\r\n") + 1
+	return Advance(0, src[start:offset])
+}
+
+// Advance returns the column after s is written from column col: a tab moves to the next multiple of four,
+// and any other character moves one column.
+func Advance(col int, s string) int {
+	for _, r := range s {
+		if r == '\t' {
+			col += tabWidth - col%tabWidth
+		} else {
+			col++
+		}
+	}
+	return col
 }
 
 // DocLayout is a doc comment's content divided as [DocText] reads it: the documentation's lines, and the
@@ -1342,8 +1369,8 @@ type DocLayout struct {
 	// First is the index of the first line that follows a line end: 0 when a line end precedes the text, 1
 	// when the text starts after "/*".
 	First int
-	// Indent is the leading spaces and tabs that every line from First on holding text shares in the content,
-	// and that Lines holds none of.
+	// Indent is the leading spaces and tabs removed from every line from First on that holds text: those the
+	// lines share, up to the column where the first line's text starts when First is 1.
 	Indent string
 	// Before counts the line ends between "/*" and the text's first line, and After those between its last
 	// line and "*/".
@@ -1352,8 +1379,9 @@ type DocLayout struct {
 	Open, Close string
 }
 
-// LayoutDoc divides a doc comment's content. The spaces and tabs before a line end are in no part.
-func LayoutDoc(content string) DocLayout {
+// LayoutDoc divides a doc comment's content, which starts at column col of its line. The spaces and tabs
+// before a line end are in no part.
+func LayoutDoc(content string, col int) DocLayout {
 	lines := docLines(content)
 	l := DocLayout{Close: content[len(strings.TrimRight(content, " \t")):]}
 	text := len(lines)
@@ -1386,6 +1414,9 @@ func LayoutDoc(content string) DocLayout {
 		}
 		l.Indent = l.Indent[:commonPrefixLen(l.Indent, lead)]
 	}
+	if l.First == 1 {
+		l.Indent = l.Indent[:prefixWithin(l.Indent, Advance(col, l.Open))]
+	}
 	for i, line := range lines {
 		lines[i] = strings.TrimPrefix(line, l.Indent)
 	}
@@ -1413,6 +1444,18 @@ func docLines(text string) []string {
 
 func leadingBlanks(line string) string {
 	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+}
+
+// prefixWithin returns the length of the longest prefix of blanks, spaces and tabs, that ends at or before
+// column limit.
+func prefixWithin(blanks string, limit int) int {
+	col := 0
+	for i := range len(blanks) {
+		if col = Advance(col, blanks[i:i+1]); col > limit {
+			return i
+		}
+	}
+	return len(blanks)
 }
 
 func commonPrefixLen(a, b string) int {

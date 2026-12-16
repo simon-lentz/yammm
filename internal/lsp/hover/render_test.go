@@ -231,5 +231,8 @@ func TestDocMarkdown_IsGoDocCommentMarkdown(t *testing.T) {
 	t.Parallel()
 
 	got := docMarkdown("Intro [Person], [os.File] and $5.\n\n# Usage\n\nSteps:\n  - one\n  - two\n\n\tcode | here")
-	require.Equal(t, "Intro \\[Person], os.File and $5.\n\n### Usage\n\nSteps:\n\n  - one\n\n  - two\n\n    code | here\n", got)
+	require.Equal(t, "Intro \\[Person], os.File and \\$5.\n\n### Usage\n\nSteps:\n\n  - one\n\n  - two\n\n    code | here\n", got)
+
+	got = docMarkdown("a ~~b~~ &amp; c\n\n> not a quote\n\nmail a@b.c or www.x.org")
+	require.Equal(t, "a \\~\\~b\\~\\~ \\&amp; c\n\n\\> not a quote\n\nmail a\\@b.c or www\\.x.org\n", got)
 }

@@ -3,8 +3,8 @@ package markdown
 import (
 	"go/doc/comment"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/doccomment"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -68,7 +68,7 @@ func (g *generator) writeDocBlock(sch schema.Schema, text string, level int, und
 		return
 	}
 	d := parseDoc(sch, text)
-	md := markdownOf(g.printer(sch, level), d)
+	md := doccomment.Markdown(g.printer(sch, level), d, doccomment.HTML)
 	if md == "" {
 		return
 	}
@@ -116,7 +116,7 @@ func (g *generator) docCell(sch schema.Schema, text string) string {
 				} else {
 					b.WriteString("- ")
 				}
-				for k, text := range itemTexts(item) {
+				for k, text := range doccomment.ItemTexts(item) {
 					if k > 0 {
 						b.WriteString("<br>")
 					}
@@ -131,124 +131,9 @@ func (g *generator) docCell(sch schema.Schema, text string) string {
 // cellText writes text as Markdown on one line, every pipe escaped so the row keeps its cells. The printer
 // escapes every backslash, so no pipe follows an escaping one.
 func cellText(p *comment.Printer, text []comment.Text) string {
-	md := markdownOf(p, &comment.Doc{Content: []comment.Block{&comment.Paragraph{Text: text}}})
+	md := doccomment.Markdown(p, &comment.Doc{Content: []comment.Block{&comment.Paragraph{Text: text}}}, doccomment.HTML)
 	return strings.ReplaceAll(strings.TrimSuffix(md, "\n"), "|", `\|`)
 }
-
-// markdownOf prints d with p, and escapes what GitHub reads as syntax and the printer leaves: math,
-// strikethrough, a character reference, a block quote, a heading's closing "#" and an autolink.
-func markdownOf(p *comment.Printer, d *comment.Doc) string {
-	marked := &comment.Doc{Links: d.Links}
-	for _, b := range d.Content {
-		switch b := b.(type) {
-		case *comment.Paragraph:
-			b = &comment.Paragraph{Text: markText(b.Text, false, false)}
-			marked.Content = append(marked.Content, b)
-		case *comment.Heading:
-			marked.Content = append(marked.Content, &comment.Heading{Text: markText(b.Text, true, false)})
-		case *comment.List:
-			l := *b
-			l.Items = make([]*comment.ListItem, len(b.Items))
-			for i, item := range b.Items {
-				l.Items[i] = &comment.ListItem{Number: item.Number}
-				for _, text := range itemTexts(item) {
-					l.Items[i].Content = append(l.Items[i].Content, &comment.Paragraph{Text: markText(text, false, false)})
-				}
-			}
-			marked.Content = append(marked.Content, &l)
-		default:
-			marked.Content = append(marked.Content, b)
-		}
-	}
-	return unmark.Replace(string(p.Markdown(marked)))
-}
-
-// itemTexts returns the text of each paragraph of item, which is all a list item holds.
-func itemTexts(item *comment.ListItem) [][]comment.Text {
-	var texts [][]comment.Text
-	for _, blk := range item.Content {
-		if para, ok := blk.(*comment.Paragraph); ok {
-			texts = append(texts, para.Text)
-		}
-	}
-	return texts
-}
-
-// markText returns a copy of text with marks. GitHub reads no autolink inside a link, so a link's own text
-// takes no link break.
-func markText(text []comment.Text, heading, inLink bool) []comment.Text {
-	out := make([]comment.Text, len(text))
-	for i, t := range text {
-		switch t := t.(type) {
-		case comment.Plain:
-			out[i] = comment.Plain(markPlain(string(t), heading, inLink))
-		case comment.Italic:
-			out[i] = comment.Italic(markPlain(string(t), heading, inLink))
-		case *comment.Link:
-			out[i] = &comment.Link{Auto: t.Auto, URL: linkDestination.Replace(t.URL), Text: markText(t.Text, heading, true)}
-		case *comment.DocLink:
-			l := *t
-			l.Text = markText(t.Text, heading, inLink)
-			out[i] = &l
-		default:
-			out[i] = t
-		}
-	}
-	return out
-}
-
-// markRune and a digit stand for a character the printer would leave or escape otherwise. unmark writes each
-// mark's Markdown.
-const markRune = '\uE000'
-
-// markPlain writes s with a mark for each character GitHub reads as syntax that the printer leaves, each "#"
-// of a heading, and a link break before each autolink outside a link.
-func markPlain(s string, heading, inLink bool) string {
-	var b strings.Builder
-	for i, r := range s {
-		if !inLink && r < utf8.RuneSelf && breaksLinkAt(s, i) {
-			b.WriteString(string(markRune) + "5")
-		}
-		digit := ""
-		switch r {
-		case markRune:
-			digit = "0"
-		case '$':
-			digit = "1"
-		case '~':
-			digit = "2"
-		case '&':
-			digit = "3"
-		case '>':
-			digit = "4"
-		case '#':
-			if heading {
-				digit = "6"
-			}
-		}
-		if digit == "" {
-			b.WriteRune(r)
-			continue
-		}
-		b.WriteString(string(markRune) + digit)
-	}
-	return b.String()
-}
-
-var (
-	unmark = strings.NewReplacer(
-		string(markRune)+"0", string(markRune),
-		string(markRune)+"1", dollarSpan,
-		string(markRune)+"2", `\~`,
-		string(markRune)+"3", `\&`,
-		string(markRune)+"4", `\>`,
-		string(markRune)+"5", linkBreak,
-		string(markRune)+"6", `\#`,
-	)
-	// linkDestination escapes what would end a link's destination early, or start an escape or a character
-	// reference in it.
-	linkDestination = strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`, "&", `\&`)
-)
 
 // plainText returns the text GitHub shows for text, which its heading anchor is derived from.
 func plainText(text []comment.Text) string {
