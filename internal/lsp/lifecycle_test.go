@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creachadair/jrpc2"
+
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 )
 
@@ -39,8 +41,12 @@ func startSession(t *testing.T) (io.Writer, func(id string) response, <-chan err
 
 func startSessionLogging(t *testing.T, log slog.Handler) (io.Writer, func(id string) response, <-chan error) {
 	t.Helper()
+	return startServer(t, lsp.NewServer(slog.New(log), lsp.Config{}))
+}
+
+func startServer(t *testing.T, server *lsp.Server) (io.Writer, func(id string) response, <-chan error) {
+	t.Helper()
 	input, output := stdioPipes(t)
-	server := lsp.NewServer(slog.New(log), lsp.Config{})
 	t.Cleanup(func() { _ = server.Close() })
 
 	done := make(chan error, 1)
@@ -529,5 +535,88 @@ func TestServer_ASessionReadToItsEndLogsNoWarning(t *testing.T) {
 		if n := logs.n.Load(); n != 0 {
 			t.Fatalf("a session read to its end logged %d warnings", n)
 		}
+	}
+}
+
+// A $/cancelRequest cancels the running handler, which is answered RequestCancelled, and the session goes on.
+func TestServer_ACancelledRequestIsAnsweredRequestCancelled(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	started := make(chan struct{})
+	server.Handle("test/wait", func(ctx context.Context, _ *jrpc2.Request) (any, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	input, next, _ := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/wait"}`)
+	<-started
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}`)
+	if code := errorCode(t, next("2")); code != -32800 {
+		t.Errorf("the cancelled request drew code %d, want -32800", code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":3,"method":"shutdown"}`)
+	if r := next("3"); r.Error != nil {
+		t.Errorf("shutdown after the cancel drew code %d", r.Error.Code)
+	}
+}
+
+// A handler that panics is answered InternalError, and the session ends with an error, since the panic may have
+// left the server's state or locks broken.
+func TestServer_AHandlerThatPanicsIsAnsweredAndEndsTheSession(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	server.Handle("test/panic", func(context.Context, *jrpc2.Request) (any, error) { panic("boom") })
+	input, next, done := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/panic"}`)
+	if code := errorCode(t, next("2")); code != -32603 {
+		t.Errorf("the panic drew code %d, want -32603", code)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("RunStdio after a panic = nil, want an error")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("RunStdio did not return after a panic")
+	}
+}
+
+// A request jrpc2 holds behind a running notification and the client cancels never runs, and is answered
+// RequestCancelled. Its ID is free again once answered.
+func TestServer_ACancelledRequestThatHasNotStartedNeverRuns(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	release := make(chan struct{})
+	server.Handle("test/hold", func(context.Context, *jrpc2.Request) (any, error) {
+		<-release
+		return "released", nil
+	})
+	var ran atomic.Int32
+	server.Handle("test/work", func(context.Context, *jrpc2.Request) (any, error) {
+		ran.Add(1)
+		return "ran", nil
+	})
+	input, next, _ := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"test/hold"}`)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/work"}`)
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}`)
+	// The gate answers a second initialize itself, so its answer shows the cancel before it was read.
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":9,"method":"initialize","params":{"capabilities":{}}}`)
+	next("9")
+	close(release)
+
+	if code := errorCode(t, next("2")); code != -32800 {
+		t.Errorf("the cancelled request drew code %d, want -32800", code)
+	}
+	if n := ran.Load(); n != 0 {
+		t.Errorf("the cancelled request's handler ran %d times", n)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/work"}`)
+	if r := next("2"); r.Error != nil {
+		t.Errorf("ID 2 used again drew code %d", r.Error.Code)
 	}
 }

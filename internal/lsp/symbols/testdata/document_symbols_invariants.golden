@@ -1,53 +1,105 @@
 [
   {
-    "name": "Person",
-    "detail": "Type",
-    "kind": 5,
+    "name": "s",
+    "detail": "schema \"s\"",
+    "kind": 2,
     "range": {
       "start": {
         "line": 0,
         "character": 0
       },
       "end": {
-        "line": 4,
+        "line": 6,
         "character": 0
       }
     },
     "selectionRange": {
       "start": {
         "line": 0,
-        "character": 5
+        "character": 7
       },
       "end": {
         "line": 0,
-        "character": 11
+        "character": 10
       }
     },
     "children": [
       {
-        "name": "age must be positive",
-        "detail": "Invariant",
-        "kind": 24,
+        "name": "Person",
+        "detail": "type Person",
+        "kind": 5,
         "range": {
           "start": {
             "line": 2,
-            "character": 4
+            "character": 0
           },
           "end": {
-            "line": 2,
-            "character": 39
+            "line": 5,
+            "character": 1
           }
         },
         "selectionRange": {
           "start": {
             "line": 2,
-            "character": 6
+            "character": 5
           },
           "end": {
             "line": 2,
-            "character": 26
+            "character": 11
           }
-        }
+        },
+        "children": [
+          {
+            "name": "age",
+            "detail": "age Integer",
+            "kind": 8,
+            "range": {
+              "start": {
+                "line": 3,
+                "character": 1
+              },
+              "end": {
+                "line": 3,
+                "character": 12
+              }
+            },
+            "selectionRange": {
+              "start": {
+                "line": 3,
+                "character": 1
+              },
+              "end": {
+                "line": 3,
+                "character": 4
+              }
+            }
+          },
+          {
+            "name": "age must be positive",
+            "detail": "invariant: age must be positive",
+            "kind": 24,
+            "range": {
+              "start": {
+                "line": 4,
+                "character": 1
+              },
+              "end": {
+                "line": 4,
+                "character": 33
+              }
+            },
+            "selectionRange": {
+              "start": {
+                "line": 4,
+                "character": 3
+              },
+              "end": {
+                "line": 4,
+                "character": 25
+              }
+            }
+          }
+        ]
       }
     ]
   }

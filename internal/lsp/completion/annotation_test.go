@@ -42,11 +42,7 @@ func TestDetectContext_Annotation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// The cursor sits at the end of the last line.
-			lines := strings.Split(tt.text, "\n")
-			line := len(lines) - 1
-			char := len(lines[line])
-			if got, _ := DetectContext(annDoc(tt.text), line, char); got != tt.want {
+			if got, _ := DetectContext(tt.text, len(tt.text)); got != tt.want {
 				t.Errorf("DetectContext(%q) = %v, want %v", tt.text, got, tt.want)
 			}
 		})
@@ -56,10 +52,7 @@ func TestDetectContext_Annotation(t *testing.T) {
 func TestDetectContext_AnnotationNotInString(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\temail Pattern[\" @tag"
-	lines := strings.Split(text, "\n")
-	line := len(lines) - 1
-	char := len(lines[line])
-	if got, _ := DetectContext(annDoc(text), line, char); got == AnnotationName || got == AnnotationArgs {
+	if got, _ := DetectContext(text, len(text)); got == AnnotationName || got == AnnotationArgs {
 		t.Errorf("annotation context must not fire inside a string literal, got %v", got)
 	}
 }
@@ -115,25 +108,11 @@ func TestComplete_TypePlacedVectorOffersNoKeyword(t *testing.T) {
 	}
 }
 
-// annDocWithState returns a snapshot with the per-line brace and block-comment state the server computes on
-// every change.
-func annDocWithState(text string) *docstate.Snapshot {
-	depths, inComment := docstate.ComputeBraceDepths(text)
-	return &docstate.Snapshot{
-		Text:      text,
-		Version:   1,
-		LineState: &docstate.LineState{Version: 1, BraceDepth: depths, InBlockComment: inComment},
-	}
-}
-
-// The current line alone reads clean, so the detector must use the block-comment state carried into the line.
+// The current line alone reads clean: the comment opens on an earlier line.
 func TestDetectContext_AnnotationNotInMultiLineComment(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\t/* notes\n\t   @ind"
-	lines := strings.Split(text, "\n")
-	line := len(lines) - 1
-	char := len(lines[line])
-	if got, _ := DetectContext(annDocWithState(text), line, char); got == AnnotationName || got == AnnotationArgs {
+	if got, _ := DetectContext(text, len(text)); got == AnnotationName || got == AnnotationArgs {
 		t.Errorf("annotation context must not fire inside a block comment, got %v", got)
 	}
 }
@@ -173,12 +152,9 @@ func TestDetectContext_AnnotationWithoutLeadingWhitespace(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lines := strings.Split(tt.text, "\n")
-			line := len(lines) - 1
-			char := len(lines[line])
-			got, ann := DetectContext(annDoc(tt.text), line, char)
+			got, ann := DetectContext(tt.text, len(tt.text))
 			if got != tt.want {
-				t.Errorf("DetectContext(%q) = %v, want %v", lines[line], got, tt.want)
+				t.Errorf("DetectContext(%q) = %v, want %v", tt.text, got, tt.want)
 			}
 			if ann.name != tt.wantName {
 				t.Errorf("annotation name = %q, want %q", ann.name, tt.wantName)
@@ -194,10 +170,7 @@ func TestDetectContext_AnnotationWithoutLeadingWhitespace(t *testing.T) {
 func TestDetectContext_AnnotationNotInRegex(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\t! \"bad\" email =~ /^[a-z]+@example[.]com$/"
-	lines := strings.Split(text, "\n")
-	line := len(lines) - 1
-	char := len(lines[line])
-	if got, _ := DetectContext(annDoc(text), line, char); got == AnnotationName || got == AnnotationArgs {
+	if got, _ := DetectContext(text, len(text)); got == AnnotationName || got == AnnotationArgs {
 		t.Errorf("annotation context must not fire inside a regex literal, got %v", got)
 	}
 }
@@ -206,10 +179,7 @@ func TestDetectContext_AnnotationNotInRegex(t *testing.T) {
 func TestDetectContext_AnnotationAfterDivisionSlash(t *testing.T) {
 	t.Parallel()
 	text := "schema \"m\"\ntype T {\n\tratio Float\n\tstate String @ind"
-	lines := strings.Split(text, "\n")
-	line := len(lines) - 1
-	char := len(lines[line])
-	if got, _ := DetectContext(annDoc(text), line, char); got != AnnotationName {
+	if got, _ := DetectContext(text, len(text)); got != AnnotationName {
 		t.Errorf("annotation head after ordinary text should still fire, got %v", got)
 	}
 }

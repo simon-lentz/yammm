@@ -42,7 +42,7 @@ func TestRenderSymbol_EveryKindRendersFromItsIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx := symbols.BuildSymbolIndex(s)
+	idx := symbols.NewIndex([]byte(everyKindSource), s.SourceID(), s)
 	seen := map[symbols.SymbolKind]bool{}
 	for i := range idx.Symbols {
 		sym := &idx.Symbols[i]

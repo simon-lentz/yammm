@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFraming_RecvReadsTheHeaderByTheProtocolsRules(t *testing.T) {
@@ -143,4 +146,31 @@ func TestFraming_SendWritesOneMessage(t *testing.T) {
 	if want := "Content-Type: " + contentType + "\r\nContent-Length: 2\r\n\r\n{}"; out.String() != want {
 		t.Errorf("Send wrote %q, want %q", out.String(), want)
 	}
+}
+
+// readsDirect records how large a buffer each read was handed, which bufio passes straight through for a read
+// larger than its own.
+type readsDirect struct {
+	r         io.Reader
+	delivered int
+	most      float64
+}
+
+func (d *readsDirect) Read(p []byte) (int, error) {
+	if d.delivered >= bodyStep {
+		d.most = max(d.most, float64(d.delivered+len(p))/float64(d.delivered))
+	}
+	n, err := d.r.Read(p)
+	d.delivered += n
+	return n, err
+}
+
+func TestFraming_TheBodyBufferHoldsAtMostTwiceWhatArrived(t *testing.T) {
+	t.Parallel()
+	sent := 5*bodyStep + 1
+	header := "Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n"
+	in := &readsDirect{r: strings.NewReader(header + strings.Repeat("x", sent))}
+	_, err := newFraming(in, nopWriteCloser{io.Discard}).Recv()
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.LessOrEqual(t, in.most, 2.0, "the buffer held this many times the bytes that arrived")
 }

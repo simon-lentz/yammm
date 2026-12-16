@@ -13,8 +13,8 @@ func (w *Workspace) MarkdownDocumentOpenedForTest(uri string, version int, text 
 
 // MarkdownCurrentTextForTest returns the text of an open markdown document, or false when it is not open.
 func (w *Workspace) MarkdownCurrentTextForTest(uri string) (string, bool) {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	md := w.markdownDocs[uri]
 	if md == nil {
 		return "", false
@@ -31,6 +31,6 @@ func (w *Workspace) SetMarkdownBlocksForTest(uri string, blocks []markdown.CodeB
 	if md == nil {
 		return
 	}
-	md.Blocks = blocks
-	md.Snapshots = snapshots
+	md.Blocks, md.Snapshots = blocks, snapshots
+	md.AnalyzedVersion, md.analyzed = md.Version, true
 }

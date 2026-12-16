@@ -21,6 +21,7 @@ func TestCompletionLists_Golden(t *testing.T) {
 
 	yammmtest.GoldenJSON(t, "completions_top_level", TopLevelCompletions())
 	yammmtest.GoldenJSON(t, "completions_type_body", TypeBodyCompletions())
+	yammmtest.GoldenJSON(t, "completions_edge_body", EdgeBodyCompletions())
 	yammmtest.GoldenJSON(t, "completions_property_type", PropertyTypeCompletions(nil, location.SourceID{}))
 	yammmtest.GoldenJSON(t, "completions_import", ImportCompletions())
 	yammmtest.GoldenJSON(t, "builtin_types", BuiltinTypes)
@@ -50,54 +51,6 @@ func TestTypeCompletions_EmptySchema(t *testing.T) {
 	items := TypeCompletions(snapshot, sourceID, everyType)
 
 	assert.NotNil(t, items, "expected non-nil slice")
-}
-
-func TestComputeByteOffsetFromText_ASCII(t *testing.T) {
-	t.Parallel()
-
-	text := "type Person {\n    name String\n}"
-
-	tests := []struct {
-		name     string
-		lspLine  int
-		lspChar  int
-		expected int
-	}{
-		{
-			name:     "ASCII - start of line",
-			lspLine:  1,
-			lspChar:  0,
-			expected: 0,
-		},
-		{
-			name:     "ASCII - middle of line",
-			lspLine:  1,
-			lspChar:  4,
-			expected: 4,
-		},
-		{
-			name:     "ASCII - end of indentation",
-			lspLine:  1,
-			lspChar:  8,
-			expected: 8,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := ComputeByteOffsetFromText(text, tt.lspLine, tt.lspChar)
-			assert.Equal(t, tt.expected, result, "ComputeByteOffsetFromText() = %d; want %d", result, tt.expected)
-		})
-	}
-}
-
-func TestComputeByteOffsetFromText_CountsUTF16Units(t *testing.T) {
-	t.Parallel()
-
-	// The emoji in "type 😀Test {" is 4 bytes and 2 UTF-16 units, so 'T' is byte 9 and unit 7.
-	result := ComputeByteOffsetFromText("type 😀Test {", 0, 7)
-	assert.Equal(t, 9, result, "ComputeByteOffsetFromText(lspChar=7) = %d; want 9", result)
 }
 
 func TestTypeBodySnippets_NoCommasBeforeModifiers(t *testing.T) {

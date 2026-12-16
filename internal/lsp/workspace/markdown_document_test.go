@@ -28,7 +28,7 @@ func TestAnalyzeMarkdown_ABlockIsASyntheticSourceAndNoFile(t *testing.T) {
 	uri := lsputil.PathToURI(path)
 	w.OpenDocument(uri, 1, markdownWithAnError)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	if snap == nil || len(snap.Blocks) != 1 || len(snap.Snapshots) != 1 || snap.Snapshots[0] == nil {
 		t.Fatalf("the block was not analysed: %+v", snap)
 	}
@@ -63,7 +63,7 @@ func TestAnalyzeMarkdown_ARefusedDocumentShowsTheRefusal(t *testing.T) {
 	if len(diags) != 1 || diags[0].Message != want.Error() {
 		t.Errorf("published %+v, want the one refusal %q", diags, want.Error())
 	}
-	if snap := w.GetMarkdownDocumentSnapshot(uri); snap == nil || len(snap.Blocks) != 0 {
+	if snap := markdownState(w, uri); snap == nil || len(snap.Blocks) != 0 {
 		t.Errorf("a refused document holds blocks: %+v", snap)
 	}
 	if version := lastPublishedVersion(collector, uri); version == nil || *version != 1 {

@@ -57,7 +57,7 @@ func TestRenderSymbol_ASpanOfSourceTextIsOneCodeSpan(t *testing.T) {
 	}{
 		{&symbols.Symbol{Name: "ab", Kind: symbols.SymbolImport, Data: imp}, []string{"**import** ``./a`b`` as `ab`", "Resolved to: ``" + imp.ResolvedSourceID().String() + "``"}},
 		{&symbols.Symbol{Name: "D", Kind: symbols.SymbolDataType, Data: dt}, []string{"**datatype** `D` = ``" + dt.Constraint().String() + "``"}},
-		{&symbols.Symbol{Name: "k", Kind: symbols.SymbolProperty, ParentName: "T", Data: prop}, []string{"- Type: ``" + prop.Constraint().String() + "``"}},
+		{&symbols.Symbol{Name: "k", Kind: symbols.SymbolProperty, Parent: &symbols.Symbol{Name: "T", Kind: symbols.SymbolType}, Data: prop}, []string{"- Type: ``" + prop.Constraint().String() + "``"}},
 		{&symbols.Symbol{Name: "n`a\nme", Kind: symbols.SymbolInvariant, Data: inv}, []string{"**invariant** ``n`a\\nme``\n"}},
 	}
 	for _, row := range rows {

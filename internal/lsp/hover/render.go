@@ -4,7 +4,6 @@ package hover
 import (
 	"fmt"
 	"go/doc/comment"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -154,7 +153,7 @@ func renderProperty(sym *symbols.Symbol) string {
 	var b strings.Builder
 
 	b.WriteString("**property** ")
-	b.WriteString(codeSpan(qualified(sym.ParentName, p.Name())))
+	b.WriteString(codeSpan(qualified(sym)))
 	b.WriteString("\n\n")
 
 	if c := p.Constraint(); c != nil {
@@ -163,17 +162,12 @@ func renderProperty(sym *symbols.Symbol) string {
 		b.WriteString("\n")
 	}
 
-	var modifiers []string
-	if p.IsPrimaryKey() {
-		modifiers = append(modifiers, "primary")
-	}
-	if p.IsRequired() {
-		modifiers = append(modifiers, "required")
-	}
-	if len(modifiers) > 0 {
-		b.WriteString("- Modifiers: ")
-		b.WriteString(strings.Join(modifiers, ", "))
-		b.WriteString("\n")
+	// A primary key is required, and the grammar takes one modifier.
+	switch {
+	case p.IsPrimaryKey():
+		b.WriteString("- Modifier: primary\n")
+	case p.IsRequired():
+		b.WriteString("- Modifier: required\n")
 	}
 
 	if doc := p.Documentation(); doc != "" {
@@ -202,13 +196,10 @@ func renderRelation(sym *symbols.Symbol) string {
 	b.WriteString("**")
 	b.WriteString(kind)
 	b.WriteString("** ")
-	b.WriteString(codeSpan(qualified(sym.ParentName, r.Name())))
+	b.WriteString(codeSpan(qualified(sym)))
 	b.WriteString("\n\n")
 
-	mult := "one"
-	if r.IsMany() {
-		mult = "many"
-	}
+	mult := parse.Multiplicity(r.IsOptional(), r.IsMany())
 
 	b.WriteString("```yammm\n")
 	b.WriteString(arrow)
@@ -276,26 +267,22 @@ func docMarkdown(doc string) string {
 	return doccomment.Markdown(&printer, p.Parse(doc), doccomment.Backslash)
 }
 
-// relativeSourcePath returns sourceID's path under moduleRoot, with forward slashes on every host.
+// relativeSourcePath returns sourceID's path under moduleRoot as "./" and a slash-separated path, or the
+// identity when it lies outside the root. The root is compared as an identity, so a root spelled in another
+// Unicode form or through a link still holds its files.
 func relativeSourcePath(sourceID location.SourceID, moduleRoot string) string {
 	if moduleRoot == "" {
 		return sourceID.String()
 	}
-
-	// A SourceID is written with forward slashes and moduleRoot with the host's separators.
-	path := filepath.FromSlash(sourceID.String())
-	root := filepath.FromSlash(moduleRoot)
-
-	rel, err := filepath.Rel(root, path)
+	root, err := location.SourceIDFromPath(moduleRoot)
 	if err != nil {
 		return sourceID.String()
 	}
-
-	if strings.HasPrefix(rel, "..") {
+	rel, ok := sourceID.Rel(root)
+	if !ok || strings.HasPrefix(rel, "../") {
 		return sourceID.String()
 	}
-
-	return "./" + filepath.ToSlash(rel)
+	return "./" + rel
 }
 
 // codeFence returns a fence that no backtick run in body can close.
@@ -331,9 +318,11 @@ func longestBacktickRun(s string) int {
 	return longest
 }
 
-func qualified(owner, name string) string {
-	if owner == "" {
-		return name
+// qualified returns sym's name after the names of the types and relations that enclose it.
+func qualified(sym *symbols.Symbol) string {
+	name := sym.Name
+	for p := sym.Parent; p != nil && p.Kind != symbols.SymbolSchema; p = p.Parent {
+		name = p.Name + "." + name
 	}
-	return owner + "." + name
+	return name
 }

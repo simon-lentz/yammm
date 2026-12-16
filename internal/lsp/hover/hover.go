@@ -1,9 +1,7 @@
 package hover
 
 import (
-	"log/slog"
 	"path/filepath"
-	"strings"
 
 	"github.com/simon-lentz/yammm/location"
 
@@ -13,6 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
+	"github.com/simon-lentz/yammm/internal/parse"
 )
 
 // AtPosition returns the hover for a position in doc, or nil when there is none. char counts UTF-16 code
@@ -23,7 +22,6 @@ func AtPosition(
 	snapshot *analysis.Snapshot,
 	doc *docstate.Snapshot,
 	line, char int,
-	logger *slog.Logger,
 ) (*protocol.Hover, error) {
 	// An annotation name is not a symbol, and a symbol lookup would give the enclosing type.
 	if h := annotationHoverAt(doc, line, char); h != nil {
@@ -32,14 +30,6 @@ func AtPosition(
 
 	if snapshot == nil {
 		return nil, nil
-	}
-	if snapshot.EntryVersion != doc.Version {
-		logger.Debug(
-			"serving stale snapshot for hover",
-			"uri", doc.URI,
-			"snapshot_version", snapshot.EntryVersion,
-			"doc_version", doc.Version,
-		)
 	}
 
 	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
@@ -74,18 +64,18 @@ func AtPosition(
 }
 
 // annotationHoverAt returns the hover for the annotation name under the cursor, or nil. It reads the document
-// text alone, so it needs no parsed schema.
+// text alone, so it needs no loaded schema.
 func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if doc == nil {
 		return nil
 	}
-	lines := strings.Split(doc.Text, "\n")
-	if line < 0 || line >= len(lines) {
+	lineStart, lineEnd, ok := lsputil.LineBounds(doc.Text, line)
+	if !ok {
 		return nil
 	}
-	l := lines[line]
-	col := lsputil.UTF16CharToByteOffset([]byte(l), 0, char)
-	placement, name, start, end, ok := annotationTokenAt(l, col, doc.LineStartsInBlockComment(line))
+	lineText := []byte(doc.Text[lineStart:lineEnd])
+	offset := lineStart + lsputil.UTF16CharToByteOffset(lineText, 0, char)
+	placement, name, start, end, ok := annotationTokenAt(doc.Text, offset)
 	if !ok {
 		return nil
 	}
@@ -97,54 +87,43 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if spec.ArgHint != "" {
 		value += "\n\n*Arguments:* " + spec.ArgHint
 	}
-	lineBytes := []byte(l)
 	return &protocol.Hover{
 		Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: value},
 		Range: &protocol.Range{
 			Start: protocol.Position{
 				Line:      lsputil.ToUInteger(line),
-				Character: lsputil.ToUInteger(lsputil.ByteToUTF16Offset(lineBytes, 0, start)),
+				Character: lsputil.ToUInteger(lsputil.ByteToUTF16Offset(lineText, 0, start-lineStart)),
 			},
 			End: protocol.Position{
 				Line:      lsputil.ToUInteger(line),
-				Character: lsputil.ToUInteger(lsputil.ByteToUTF16Offset(lineBytes, 0, end)),
+				Character: lsputil.ToUInteger(lsputil.ByteToUTF16Offset(lineText, 0, end-lineStart)),
 			},
 		},
 	}
 }
 
-// annotationTokenAt finds the @name or @@name token that spans byte column col, with its start and end byte
-// columns. startInBlockComment is the block-comment state at the start of the line.
-func annotationTokenAt(line string, col int, startInBlockComment bool) (placement annotation.Placement, name string, start, end int, ok bool) {
-	for i := 0; i < len(line); {
-		if line[i] != '@' {
-			i++
+// annotationTokenAt finds the "@" or "@@" token and the name that touches it, whose extent holds the byte
+// offset, as the parser lexes text.
+func annotationTokenAt(text string, offset int) (placement annotation.Placement, name string, start, end int, ok bool) {
+	toks := parse.Lex(text)
+	for i, t := range toks {
+		if t.Start > offset {
+			break
+		}
+		if (t.Kind != "AT" && t.Kind != "ATAT") || i+1 >= len(toks) {
 			continue
 		}
-		if docstate.InStringOrComment(line, i, startInBlockComment) {
-			i++
+		next := toks[i+1]
+		if (next.Kind != "LC_WORD" && next.Kind != "UC_WORD") || next.Start != t.End || offset > next.End {
 			continue
 		}
-		tokenStart := i
-		p := annotation.Property
-		i++
-		if i < len(line) && line[i] == '@' {
-			p = annotation.Type
-			i++
+		placement = annotation.Property
+		if t.Kind == "ATAT" {
+			placement = annotation.Type
 		}
-		nameStart := i
-		for i < len(line) && isNameByte(line[i]) {
-			i++
-		}
-		if i > nameStart && col >= tokenStart && col <= i {
-			return p, line[nameStart:i], tokenStart, i, true
-		}
+		return placement, next.Value, t.Start, next.End, true
 	}
 	return 0, "", 0, 0, false
-}
-
-func isNameByte(b byte) bool {
-	return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 // BuildHoverForSymbolWithRange returns the hover for sym, or nil when sym or snapshot is nil. overrideRange,

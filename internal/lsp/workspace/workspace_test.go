@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -153,7 +155,7 @@ func TestWorkspace_DocumentLifecycle(t *testing.T) {
 	assert.Equal(t, text, doc.Text)
 
 	newText := "type Person { name: String, age: Integer }"
-	ws.documentChanged(uri, 2, newText)
+	changeText(ws, uri, 2, newText)
 
 	doc = ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "GetDocumentSnapshot() returned nil after change")
@@ -203,7 +205,7 @@ func TestWorkspace_DocumentChanged_NotOpen(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	ws := newTestWorkspace(t, logger, Config{})
 
-	ws.documentChanged("file:///not/open.yammm", 1, "content")
+	changeText(ws, "file:///not/open.yammm", 1, "content")
 
 	doc := ws.GetDocumentSnapshot("file:///not/open.yammm")
 	assert.Nil(t, doc, "GetDocumentSnapshot() should return nil for document never opened")
@@ -231,25 +233,32 @@ func TestWorkspace_FindModuleRoot_Fallback(t *testing.T) {
 	assert.Equal(t, diag.ModuleRootDefault, origin)
 }
 
-func TestWorkspace_LatestSnapshot(t *testing.T) {
-	t.Parallel()
+// changeText replaces an open document's text and schedules nothing.
+func changeText(w *Workspace, uri string, version int, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.docs.ChangeDocument(uri, version, text, w.logger)
+}
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	snap := ws.LatestSnapshot("file:///test.yammm")
-	assert.Nil(t, snap, "LatestSnapshot() should return nil when no snapshot exists")
-
-	ws.mu.Lock()
-	ws.snapshots["file:///test.yammm"] = &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
+// markdownState returns the open markdown document at uri at its current version, with the blocks and
+// analyses last accepted, or nil.
+func markdownState(w *Workspace, uri string) *MarkdownDocumentSnapshot {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	md := w.markdownDocs[uri]
+	if md == nil {
+		return nil
 	}
-	ws.mu.Unlock()
+	snap := md.snapshot()
+	snap.Version = md.Version
+	return snap
+}
 
-	snap = ws.LatestSnapshot("file:///test.yammm")
-	require.NotNil(t, snap, "LatestSnapshot() should return snapshot after adding")
-	assert.Equal(t, 1, snap.EntryVersion)
+// latest returns the analysis last accepted for uri, or nil.
+func latest(w *Workspace, uri string) *analysis.Snapshot {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.snapshots[uri]
 }
 
 func TestWorkspace_CancelPendingAnalysis(t *testing.T) {
@@ -268,7 +277,7 @@ func TestWorkspace_CancelPendingAnalysis(t *testing.T) {
 	}
 	ws.sched.debounceMu.Unlock()
 
-	ws.cancelPendingAnalysis(uri)
+	ws.sched.cancelPending(uri)
 
 	ws.sched.debounceMu.Lock()
 	_, hasEntry := ws.sched.debounces[uri]
@@ -291,7 +300,7 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 		wg.Go(func() {
 			uri := "file:///test/file.yammm"
 			ws.documentOpened(uri, i, "content")
-			ws.documentChanged(uri, i+1, "new content")
+			changeText(ws, uri, i+1, "new content")
 		})
 	}
 
@@ -299,7 +308,7 @@ func TestWorkspace_ConcurrentDocumentAccess(t *testing.T) {
 		wg.Go(func() {
 			uri := "file:///test/file.yammm"
 			_ = ws.GetDocumentSnapshot(uri)
-			_ = ws.LatestSnapshot(uri)
+			_ = latest(ws, uri)
 		})
 	}
 
@@ -330,101 +339,6 @@ func TestResolveOpen_ALinkAndItsTargetShareTheHostPath(t *testing.T) {
 	}
 	assert.Equal(t, open[0].ID, entry.ID)
 	assert.Equal(t, realURI, entry.URI)
-}
-
-func TestUpdateDeps_AddsReverseDeps(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	entryURI := "file:///main.yammm"
-	imports := ids(t, "/parts.yammm", "/utils.yammm")
-
-	ws.updateDeps(entryURI, imports)
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	assert.Len(t, ws.deps.importsByEntry[entryURI], 2)
-
-	partsURI := idOf(t, "/parts.yammm")
-	utilsURI := idOf(t, "/utils.yammm")
-
-	assert.Contains(t, ws.deps.reverseDeps[partsURI], entryURI)
-	assert.Contains(t, ws.deps.reverseDeps[utilsURI], entryURI)
-}
-
-func TestUpdateDeps_ClearsOldDeps(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	entryURI := "file:///main.yammm"
-
-	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
-
-	ws.updateDeps(entryURI, ids(t, "/utils.yammm"))
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	assert.Len(t, ws.deps.importsByEntry[entryURI], 1)
-
-	partsURI := idOf(t, "/parts.yammm")
-	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted (empty)", partsURI)
-
-	utilsURI := idOf(t, "/utils.yammm")
-	assert.Contains(t, ws.deps.reverseDeps[utilsURI], entryURI)
-}
-
-func TestUpdateDeps_ClearsAllOnNil(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	entryURI := "file:///main.yammm"
-
-	ws.updateDeps(entryURI, ids(t, "/parts.yammm"))
-
-	ws.updateDeps(entryURI, nil)
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	assert.NotContains(t, ws.deps.importsByEntry, entryURI, "importsByEntry[%s] should be deleted", entryURI)
-
-	partsURI := idOf(t, "/parts.yammm")
-	assert.NotContains(t, ws.deps.reverseDeps, partsURI, "reverseDeps[%s] should be deleted", partsURI)
-}
-
-func TestUpdateDeps_MultipleEntries(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	entry1 := "file:///main1.yammm"
-	entry2 := "file:///main2.yammm"
-
-	ws.updateDeps(entry1, ids(t, "/parts.yammm"))
-	ws.updateDeps(entry2, ids(t, "/parts.yammm"))
-
-	ws.mu.RLock()
-
-	partsURI := idOf(t, "/parts.yammm")
-	assert.Len(t, ws.deps.reverseDeps[partsURI], 2)
-	ws.mu.RUnlock()
-
-	ws.updateDeps(entry1, nil)
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	assert.Len(t, ws.deps.reverseDeps[partsURI], 1)
-	assert.Contains(t, ws.deps.reverseDeps[partsURI], entry2)
 }
 
 // A diagnostic and its related location in the document both carry the URI the client sent.
@@ -503,182 +417,6 @@ func newTestWorkspace(t *testing.T, logger *slog.Logger, cfg Config) *Workspace 
 	return ws
 }
 
-func mockDiagnostic(message string) protocol.Diagnostic {
-	severity := protocol.DiagnosticSeverityError
-	return protocol.Diagnostic{
-		Range: protocol.Range{
-			Start: protocol.Position{Line: 0, Character: 0},
-			End:   protocol.Position{Line: 0, Character: 10},
-		},
-		Severity: &severity,
-		Message:  message,
-	}
-}
-
-func TestComputePublicationPlan_PerEntryIsolation(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	mainURI := "file:///main.yammm"
-	partsURI := "file:///parts.yammm"
-	otherURI := "file:///other.yammm"
-
-	ws.documentOpened(mainURI, 1, "import parts")
-	ws.documentOpened(otherURI, 1, "standalone")
-
-	mainSnapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{URI: mainURI, Diagnostic: mockDiagnostic("error in main")},
-			{URI: partsURI, Diagnostic: mockDiagnostic("error in parts")},
-		},
-	}
-
-	diagsByURI, staleURIs, _ := ws.computePublicationPlan(mainURI, mainSnapshot)
-
-	assert.Len(t, diagsByURI, 2)
-	assert.Empty(t, staleURIs, "staleURIs should be empty on first run")
-
-	otherSnapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{URI: otherURI, Diagnostic: mockDiagnostic("error in other")},
-		},
-	}
-
-	diagsByURI, _, _ = ws.computePublicationPlan(otherURI, otherSnapshot)
-
-	assert.Len(t, diagsByURI, 1)
-	assert.Contains(t, diagsByURI, otherURI, "diagsByURI should contain other.yammm")
-
-	// main's new analysis has no diagnostics, so main and parts are cleared and other is not.
-	emptyMainSnapshot := &analysis.Snapshot{
-		CreatedAt:      time.Now(),
-		EntryVersion:   2,
-		LSPDiagnostics: []analysis.URIDiagnostic{},
-	}
-
-	diagsByURI, staleURIs, _ = ws.computePublicationPlan(mainURI, emptyMainSnapshot)
-
-	assert.Empty(t, diagsByURI, "diagsByURI should be empty")
-	assert.Len(t, staleURIs, 2)
-
-	ws.mu.RLock()
-	otherPublished := ws.mapper.publishedByEntry[otherURI]
-	ws.mu.RUnlock()
-
-	assert.Contains(t, otherPublished, otherURI, "other.yammm should still be tracked in publishedByEntry")
-}
-
-func TestComputePublicationPlan_SharedImportMultipleEntries(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	mainURI := "file:///main.yammm"
-	otherURI := "file:///other.yammm"
-	sharedURI := "file:///shared.yammm"
-
-	ws.documentOpened(mainURI, 1, "import shared")
-	ws.documentOpened(otherURI, 1, "import shared")
-
-	mainSnapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{URI: mainURI, Diagnostic: mockDiagnostic("error in main")},
-			{URI: sharedURI, Diagnostic: mockDiagnostic("error in shared via main")},
-		},
-	}
-	ws.computePublicationPlan(mainURI, mainSnapshot)
-
-	otherSnapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{URI: otherURI, Diagnostic: mockDiagnostic("error in other")},
-			{URI: sharedURI, Diagnostic: mockDiagnostic("error in shared via other")},
-		},
-	}
-	ws.computePublicationPlan(otherURI, otherSnapshot)
-
-	ws.mu.RLock()
-	mainPublished := ws.mapper.publishedByEntry[mainURI]
-	otherPublished := ws.mapper.publishedByEntry[otherURI]
-	ws.mu.RUnlock()
-
-	assert.Contains(t, mainPublished, sharedURI, "main should track shared.yammm")
-	assert.Contains(t, otherPublished, sharedURI, "other should track shared.yammm")
-
-	emptyMainSnapshot := &analysis.Snapshot{
-		CreatedAt:      time.Now(),
-		EntryVersion:   2,
-		LSPDiagnostics: []analysis.URIDiagnostic{},
-	}
-	_, staleURIs, _ := ws.computePublicationPlan(mainURI, emptyMainSnapshot)
-
-	staleSet := make(map[string]struct{})
-	for _, u := range staleURIs {
-		staleSet[u] = struct{}{}
-	}
-	assert.Contains(t, staleSet, mainURI, "main.yammm should be stale")
-	assert.Contains(t, staleSet, sharedURI, "shared.yammm should be stale for main's entry")
-
-	ws.mu.RLock()
-	otherPublished = ws.mapper.publishedByEntry[otherURI]
-	ws.mu.RUnlock()
-
-	assert.Contains(t, otherPublished, sharedURI, "other should still track shared.yammm after main cleared")
-}
-
-func TestComputePublicationPlan_DocumentCloseClearsAllEntryURIs(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	mainURI := "file:///main.yammm"
-	partsURI := "file:///parts.yammm"
-
-	ws.documentOpened(mainURI, 1, "import parts")
-
-	snapshot := &analysis.Snapshot{
-		CreatedAt:    time.Now(),
-		EntryVersion: 1,
-		LSPDiagnostics: []analysis.URIDiagnostic{
-			{URI: mainURI, Diagnostic: mockDiagnostic("error in main")},
-			{URI: partsURI, Diagnostic: mockDiagnostic("error in parts")},
-		},
-	}
-	ws.computePublicationPlan(mainURI, snapshot)
-
-	ws.mu.RLock()
-	published := ws.mapper.publishedByEntry[mainURI]
-	ws.mu.RUnlock()
-
-	assert.Len(t, published, 2)
-
-	closeSnapshot := &analysis.Snapshot{
-		CreatedAt:      time.Now(),
-		EntryVersion:   2,
-		LSPDiagnostics: nil,
-	}
-	_, staleURIs, _ := ws.computePublicationPlan(mainURI, closeSnapshot)
-
-	assert.Len(t, staleURIs, 2)
-
-	ws.mu.RLock()
-	published = ws.mapper.publishedByEntry[mainURI]
-	ws.mu.RUnlock()
-
-	assert.Empty(t, published, "published should be empty after close")
-}
-
 // The change arrives under the symlink, and the entry imported the real path.
 func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 	t.Parallel()
@@ -695,14 +433,16 @@ func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 		t.Skip("symlinks not supported: " + err.Error())
 	}
 
-	canonicalParts := spelledIdentity(t, actualParts)
+	mainText := "schema \"main\"\nimport \"./parts\" as p\n"
+	mainPath := actualDir + "/main.yammm"
+	require.NoError(t, os.WriteFile(mainPath, []byte(mainText), 0o600))
 
 	// The delay keeps the scheduled analysis from running.
 	ws := newTestWorkspace(t, nil, Config{DebounceDelay: time.Hour})
 
-	mainURI := "file:///main.yammm"
-	ws.documentOpened(mainURI, 1, "import parts")
-	ws.updateDeps(mainURI, ids(t, canonicalParts))
+	mainURI := lsputil.PathToURI(mainPath)
+	ws.OpenDocument(mainURI, 1, mainText)
+	require.True(t, latest(ws, mainURI).ReadsDisk(), "the fixture must read its import from disk")
 
 	linkedParts := linkedDir + "/parts.yammm"
 	ws.FileChanged(lsputil.PathToURI(linkedParts), protocol.FileChangeTypeChanged)
@@ -713,37 +453,7 @@ func TestWorkspace_FileChanged_SymlinkResolution(t *testing.T) {
 	require.True(t, scheduled,
 		"FileChanged via symlinked path must schedule re-analysis of the dependent entry")
 
-	ws.cancelPendingAnalysis(mainURI)
-}
-
-func TestWorkspace_FileChanged_CanonicalPathMatching(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-
-	mainURI := "file:///main.yammm"
-	ws.documentOpened(mainURI, 1, "content")
-
-	canonicalPath := "/canonical/parts.yammm"
-	ws.updateDeps(mainURI, ids(t, canonicalPath))
-
-	canonicalURI := idOf(t, canonicalPath)
-
-	ws.mu.RLock()
-	deps := ws.deps.reverseDeps[canonicalURI]
-	ws.mu.RUnlock()
-
-	assert.Contains(t, deps, mainURI, "reverse deps should contain main for canonical URI")
-
-	ws.mu.RLock()
-	entries := make(map[string]struct{})
-	for k := range ws.deps.reverseDeps[canonicalURI] {
-		entries[k] = struct{}{}
-	}
-	ws.mu.RUnlock()
-
-	assert.Contains(t, entries, mainURI, "canonical path lookup should find main.yammm")
+	ws.sched.cancelPending(mainURI)
 }
 
 func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
@@ -772,7 +482,7 @@ func TestScheduleAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	assert.NotSame(t, entry1, entry2, "second scheduleAnalysis should create a new entry, not reuse the old one")
 
-	ws.cancelPendingAnalysis(uri)
+	ws.sched.cancelPending(uri)
 }
 
 func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
@@ -803,179 +513,7 @@ func TestScheduleMarkdownAnalysis_RescheduleWhilePending(t *testing.T) {
 
 	assert.NotSame(t, entry1, entry2, "second scheduleMarkdownAnalysis should create a new entry, not reuse the old one")
 
-	ws.cancelPendingAnalysis(uri)
-}
-
-func TestComputeBraceDepths_CRLF(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		text string
-		want []int
-	}{
-		{
-			name: "LF only",
-			text: "type Foo {\n  name string\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "CRLF only",
-			text: "type Foo {\r\n  name string\r\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "mixed CRLF and LF",
-			text: "type Foo {\r\n  name string\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "CR only (old Mac style)",
-			text: "type Foo {\r  name string\r}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "nested braces with CRLF",
-			text: "type Outer {\r\n  type Inner {\r\n    value int\r\n  }\r\n}",
-			want: []int{1, 2, 2, 1, 0},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, _ := docstate.ComputeBraceDepths(tt.text)
-			require.Len(t, got, len(tt.want), "ComputeBraceDepths() line count mismatch")
-			for i := range got {
-				assert.Equal(t, tt.want[i], got[i], "ComputeBraceDepths() line %d depth", i)
-			}
-		})
-	}
-}
-
-func TestComputeBraceDepths_CommentLikeStrings(t *testing.T) {
-	// A "//" or "/*" inside a string starts no comment.
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		text string
-		want []int
-	}{
-		{
-			name: "URL in property",
-			text: "type Foo {\n    url \"http://example.com\"\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "block comment sequence in string",
-			text: "type Foo {\n    note \"/* not a comment */\"\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "double slash in string",
-			text: "type Foo {\n    path \"C://path//to//file\"\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "braces inside string",
-			text: "type Foo {\n    json \"{nested: {deep}}\"\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "closing brace in string",
-			text: "type Foo {\n    val \"}\"\n}",
-			want: []int{1, 1, 0},
-		},
-		{
-			name: "mixed real and string braces",
-			text: "type Foo {\n    val \"{\"\n    name String\n}",
-			want: []int{1, 1, 1, 0},
-		},
-		{
-			name: "actual line comment after string",
-			text: "type Foo {\n    url \"http://x\" // comment\n}",
-			want: []int{1, 1, 0}, // The
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, _ := docstate.ComputeBraceDepths(tt.text)
-			require.Len(t, got, len(tt.want), "ComputeBraceDepths() line count mismatch\ntext: %q", tt.text)
-			for i := range got {
-				assert.Equal(t, tt.want[i], got[i], "line %d depth\ntext: %q", i, tt.text)
-			}
-		})
-	}
-}
-
-func TestComputeBraceDepths_MultiLineBlockComments(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		text       string
-		wantDepths []int
-		wantInBlk  []bool
-	}{
-		{
-			name:       "block comment spans two lines with brace",
-			text:       "type Foo {\n/* {\n*/\n    name String\n}",
-			wantDepths: []int{1, 1, 1, 1, 0},
-			wantInBlk:  []bool{false, true, false, false, false},
-		},
-		{
-			name:       "block comment with multiple braces inside",
-			text:       "type Foo {\n/* { } { } */\n    id String\n}",
-			wantDepths: []int{1, 1, 1, 0},
-			wantInBlk:  []bool{false, false, false, false},
-		},
-		{
-			name:       "multi-line block comment spanning three lines",
-			text:       "type Foo {\n/*\n{\n*/\n}",
-			wantDepths: []int{1, 1, 1, 1, 0},
-			wantInBlk:  []bool{false, true, true, false, false},
-		},
-		{
-			name:       "block comment before type body",
-			text:       "/* docs\n   with { braces } */\ntype Foo {\n}",
-			wantDepths: []int{0, 0, 1, 0},
-			wantInBlk:  []bool{true, false, false, false},
-		},
-		{
-			name:       "nested-looking braces in block comment",
-			text:       "type A {\n    /* {{{}}} */\n    name String\n}",
-			wantDepths: []int{1, 1, 1, 0},
-			wantInBlk:  []bool{false, false, false, false},
-		},
-		{
-			name:       "block comment with closing brace only",
-			text:       "type A {\n/* } */\n}",
-			wantDepths: []int{1, 1, 0},
-			wantInBlk:  []bool{false, false, false},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			gotDepths, gotInBlk := docstate.ComputeBraceDepths(tt.text)
-
-			require.Len(t, gotDepths, len(tt.wantDepths), "depths line count\ntext: %q\ngot: %v", tt.text, gotDepths)
-
-			for i := range gotDepths {
-				assert.Equal(t, tt.wantDepths[i], gotDepths[i], "depths[%d]\ntext: %q\ngot: %v", i, tt.text, gotDepths)
-			}
-
-			require.Len(t, gotInBlk, len(tt.wantInBlk), "inBlockComment line count")
-
-			for i := range gotInBlk {
-				assert.Equal(t, tt.wantInBlk[i], gotInBlk[i], "inBlockComment[%d]\ntext: %q", i, tt.text)
-			}
-		})
-	}
+	ws.sched.cancelPending(uri)
 }
 
 func Test_documentOpened_CRLFNormalization(t *testing.T) {
@@ -1014,7 +552,7 @@ func TestDocumentChanged_CRLFNormalization(t *testing.T) {
 	ws.documentOpened(uri, 1, "type Test {}\n")
 
 	textWithCRLF := "type Updated {\r\n\tfield int\r\n}\r\n"
-	ws.documentChanged(uri, 2, textWithCRLF)
+	changeText(ws, uri, 2, textWithCRLF)
 
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "document not found after change")
@@ -1034,7 +572,7 @@ func TestDocumentChanged_VersionOrdering(t *testing.T) {
 
 	ws.documentOpened(uri, 5, "version5")
 
-	ws.documentChanged(uri, 3, "version3-stale")
+	changeText(ws, uri, 3, "version3-stale")
 
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "document not found")
@@ -1042,7 +580,7 @@ func TestDocumentChanged_VersionOrdering(t *testing.T) {
 	assert.Equal(t, "version5", doc.Text, "stale update should be ignored")
 	assert.Equal(t, 5, doc.Version, "stale update should be ignored")
 
-	ws.documentChanged(uri, 7, "version7")
+	changeText(ws, uri, 7, "version7")
 
 	doc = ws.GetDocumentSnapshot(uri)
 	assert.Equal(t, "version7", doc.Text)
@@ -1061,174 +599,12 @@ func TestDocumentChanged_VersionZeroAccepted(t *testing.T) {
 
 	ws.documentOpened(uri, 5, "version5")
 
-	ws.documentChanged(uri, 0, "versionZero")
+	changeText(ws, uri, 0, "versionZero")
 
 	doc := ws.GetDocumentSnapshot(uri)
 	require.NotNil(t, doc, "document not found")
 
 	assert.Equal(t, "versionZero", doc.Text, "version 0 should be accepted")
-}
-
-func TestDocumentChanged_Version0_InvalidatesLineStateCache(t *testing.T) {
-	// Version 0 equals version 0, so a comparison of versions would keep the old LineState.
-	t.Parallel()
-
-	dir := t.TempDir()
-	path := filepath.Join(dir, "test.yammm")
-	require.NoError(t, os.WriteFile(path, []byte(""), 0o600))
-
-	ws := newTestWorkspace(t, nil, Config{})
-	uri := lsputil.PathToURI(path)
-
-	ws.documentOpened(uri, 0, "type A {")
-
-	doc1 := ws.GetDocumentSnapshot(uri)
-	require.NotNil(t, doc1, "document not found")
-	require.NotNil(t, doc1.LineState, "LineState should be computed on first access")
-	require.Len(t, doc1.LineState.BraceDepth, 1)
-	assert.Equal(t, 1, doc1.LineState.BraceDepth[0], "initial BraceDepth")
-
-	ws.documentChanged(uri, 0, "type A {}")
-
-	doc2 := ws.GetDocumentSnapshot(uri)
-	require.NotNil(t, doc2, "document not found after change")
-	require.NotNil(t, doc2.LineState, "LineState should be recomputed after change")
-	require.Len(t, doc2.LineState.BraceDepth, 1)
-	assert.Equal(t, 0, doc2.LineState.BraceDepth[0], "updated BraceDepth (cache should have been invalidated)")
-}
-
-func TestPublishDiagnostics_HashDedup_SuppressesIdentical(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	collector := &testutil.NotificationCollector{}
-	ws.SetNotifier(collector.Notify)
-	uri := "file:///test.yammm"
-
-	diags := []protocol.Diagnostic{
-		{Message: "error one", Range: protocol.Range{}},
-	}
-
-	ws.publishDiagnostics(uri, nil, diags)
-	require.Len(t, collector.Entries(), 1, "after first publish")
-
-	ws.publishDiagnostics(uri, nil, diags)
-	assert.Len(t, collector.Entries(), 1, "identical should be suppressed")
-}
-
-func TestPublishDiagnostics_HashDedup_AllowsDifferent(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	collector := &testutil.NotificationCollector{}
-	ws.SetNotifier(collector.Notify)
-	uri := "file:///test.yammm"
-
-	diagsA := []protocol.Diagnostic{
-		{Message: "error A", Range: protocol.Range{}},
-	}
-	diagsB := []protocol.Diagnostic{
-		{Message: "error B", Range: protocol.Range{}},
-	}
-
-	ws.publishDiagnostics(uri, nil, diagsA)
-	ws.publishDiagnostics(uri, nil, diagsB)
-
-	assert.Len(t, collector.Entries(), 2, "different diagnostics should both be published")
-}
-
-func TestPublishDiagnostics_HashDedup_EmptyDiagnostics(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	collector := &testutil.NotificationCollector{}
-	ws.SetNotifier(collector.Notify)
-	uri := "file:///test.yammm"
-
-	ws.publishDiagnostics(uri, nil, nil)
-	ws.publishDiagnostics(uri, nil, []protocol.Diagnostic{})
-
-	assert.Len(t, collector.Entries(), 1, "empty diagnostics should be deduped")
-}
-
-func TestPublishDiagnostics_ClearHashOnClose_AllowsFreshPublish(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	collector := &testutil.NotificationCollector{}
-	ws.SetNotifier(collector.Notify)
-	uri := "file:///test.yammm"
-
-	diags := []protocol.Diagnostic{
-		{Message: "error", Range: protocol.Range{}},
-	}
-
-	ws.publishDiagnostics(uri, nil, diags)
-
-	ws.clearDiagHash(uri)
-
-	ws.publishDiagnostics(uri, nil, diags)
-
-	assert.Len(t, collector.Entries(), 2, "after hash clear")
-}
-
-func TestPublishDiagnostics_NilNotify_NoHash(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ws := newTestWorkspace(t, logger, Config{})
-	uri := "file:///test.yammm"
-
-	diags := []protocol.Diagnostic{
-		{Message: "error", Range: protocol.Range{}},
-	}
-
-	ws.publishDiagnostics(uri, nil, diags)
-
-	ws.diagHash.mu.Lock()
-	_, exists := ws.diagHash.hashes[uri]
-	ws.diagHash.mu.Unlock()
-
-	assert.False(t, exists, "hash should not be stored when notify is nil")
-}
-
-func TestHashDiagnostics_Deterministic(t *testing.T) {
-	t.Parallel()
-
-	diags := []protocol.Diagnostic{
-		{
-			Message: "some error",
-			Range: protocol.Range{
-				Start: protocol.Position{Line: 1, Character: 5},
-				End:   protocol.Position{Line: 1, Character: 10},
-			},
-		},
-		{
-			Message: "another error",
-			Range: protocol.Range{
-				Start: protocol.Position{Line: 3, Character: 0},
-				End:   protocol.Position{Line: 3, Character: 7},
-			},
-		},
-	}
-
-	h1, ok1 := hashDiagnostics(diags)
-	h2, ok2 := hashDiagnostics(diags)
-
-	require.True(t, ok1, "hashDiagnostics returned !ok")
-	require.True(t, ok2, "hashDiagnostics returned !ok")
-	assert.Equal(t, h1, h2, "hash should be deterministic")
-
-	different := []protocol.Diagnostic{
-		{Message: "different error", Range: protocol.Range{}},
-	}
-	h3, ok3 := hashDiagnostics(different)
-	require.True(t, ok3, "hashDiagnostics returned !ok for different input")
-	assert.NotEqual(t, h1, h3, "different diagnostics should produce different hash")
 }
 
 func TestMarkdownPositionToBlock(t *testing.T) {
@@ -1602,7 +978,7 @@ func Test_markdownDocumentOpened_CreatesEntry(t *testing.T) {
 
 	w.markdownDocumentOpened(uri, 1, "# Hello\n\n```yammm\nschema \"test\"\n```\n")
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	assert.Equal(t, uri, snap.URI)
 	assert.Equal(t, 1, snap.Version)
@@ -1660,7 +1036,7 @@ func TestMarkdownDocumentClosed_CleansUp(t *testing.T) {
 	w.markdownDocumentOpened(uri, 1, "# Test")
 	w.markdownDocumentClosed(uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	assert.Nil(t, snap)
 }
 
@@ -1681,7 +1057,7 @@ func TestMarkdownDocumentClosed_PublishesClearDiagnostics(t *testing.T) {
 
 	w.markdownDocumentClosed(uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	assert.Nil(t, snap)
 
 	// nil would mean that the close published nothing.
@@ -1705,7 +1081,7 @@ func TestAnalyzeMarkdownAndPublish_ProducesDiagnostics(t *testing.T) {
 	diags := collector.DiagnosticsFor(uri)
 	assert.NotEmpty(t, diags, "expected diagnostics for syntax error")
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	assert.Len(t, snap.Blocks, 1)
 	assert.Len(t, snap.Snapshots, 1)
@@ -1723,7 +1099,7 @@ func TestAnalyzeMarkdownAndPublish_EmptyBlocks(t *testing.T) {
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	assert.Empty(t, snap.Blocks)
 	assert.Empty(t, snap.Snapshots)
@@ -1771,7 +1147,7 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlock(t *testing.T) {
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	require.Len(t, snap.Blocks, 1)
 	require.Len(t, snap.Snapshots, 1)
@@ -1800,7 +1176,7 @@ func TestAnalyzeMarkdownAndPublish_SnippetBlockWithSchemaSkipsPrefix(t *testing.
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	require.Len(t, snap.Blocks, 1)
 
@@ -1825,16 +1201,16 @@ func TestAnalyzeMarkdownAndPublish_VersionGate(t *testing.T) {
 	w.markdownDocumentChanged(uri, 2, content)
 	w.publishMarkdownAnalysis(uri, run)
 
-	w.mu.RLock()
+	w.mu.Lock()
 	md := w.markdownDocs[uri]
 	blocks, snapshots := md.Blocks, md.Snapshots
-	w.mu.RUnlock()
+	w.mu.Unlock()
 	assert.Nil(t, blocks, "stale analysis must not store blocks")
 	assert.Nil(t, snapshots, "stale analysis must not store snapshots")
 	assert.Empty(t, collector.DiagnosticsFor(uri), "stale analysis must not publish diagnostics")
 
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	assert.Equal(t, 2, snap.Version)
 	assert.NotEmpty(t, snap.Blocks, "current-version analysis must store blocks")
@@ -1856,19 +1232,19 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 
 	run, ok := w.analyzeDocument(t.Context(), uri)
 	require.True(t, ok)
-	w.documentChanged(uri, 2, content)
+	changeText(w, uri, 2, content)
 	w.publishDocumentAnalysis(uri, run)
 
-	w.mu.RLock()
+	w.mu.Lock()
 	_, stored := w.snapshots[uri]
-	w.mu.RUnlock()
+	w.mu.Unlock()
 	assert.False(t, stored, "stale analysis must not store a snapshot")
 	assert.Empty(t, collector.DiagnosticsFor(uri), "stale analysis must not publish diagnostics")
 
 	w.analyzeAndPublish(t.Context(), uri)
-	w.mu.RLock()
+	w.mu.Lock()
 	snap := w.snapshots[uri]
-	w.mu.RUnlock()
+	w.mu.Unlock()
 	require.NotNil(t, snap, "current-version analysis must store a snapshot")
 	assert.Equal(t, 2, snap.EntryVersion)
 	assert.NotEmpty(t, collector.DiagnosticsFor(uri), "invalid schema must publish diagnostics once current")
@@ -1894,7 +1270,7 @@ func TestAnalyzeAndPublish_AnalyzesTheResolvedHostPath(t *testing.T) {
 	uri := lsputil.PathToURI(linkPath)
 	w.OpenDocument(uri, 1, content)
 
-	snap := w.LatestSnapshot(uri)
+	snap := latest(w, uri)
 	require.NotNil(t, snap, "a failed load must still store a snapshot")
 	require.Len(t, snap.LSPDiagnostics, 1, "diagnostics: %+v", snap.LSPDiagnostics)
 	assert.Equal(t, spelledIdentity(t, realPath), snap.EntrySourceID.String(),
@@ -1915,7 +1291,7 @@ func TestAnalyzeMarkdownAndPublish_ValidSchema(t *testing.T) {
 	w.markdownDocumentOpened(uri, 1, content)
 	w.AnalyzeMarkdownAndPublish(t.Context(), uri)
 
-	snap := w.GetMarkdownDocumentSnapshot(uri)
+	snap := markdownState(w, uri)
 	require.NotNil(t, snap)
 	assert.Len(t, snap.Blocks, 1)
 	require.Len(t, snap.Snapshots, 1)
@@ -1951,10 +1327,6 @@ func TestBuildBlockDocumentSnapshot(t *testing.T) {
 	assert.Equal(t, mdSnap.URI, docSnap.URI, "URI should come from mdSnap")
 	assert.Equal(t, 42, docSnap.Version, "Version should come from mdSnap")
 	assert.Equal(t, mdSnap.Blocks[0].Content, docSnap.Text, "Text should be block content")
-	require.NotNil(t, docSnap.LineState, "lineState should be computed")
-	assert.Equal(t, 42, docSnap.LineState.Version, "lineState version should match mdSnap")
-
-	assert.Len(t, docSnap.LineState.BraceDepth, 5, "BraceDepth should have one entry per line")
 }
 
 func BenchmarkAnalyzeMarkdownAndPublish_ManyBlocks(b *testing.B) {
@@ -2098,4 +1470,278 @@ func TestChangeDocument_MultipleFullSyncChanges(t *testing.T) {
 
 	expected := "third full sync - this should be the final content"
 	assert.Equal(t, expected, doc.Text, "after multiple full-sync changes")
+}
+
+// An analysis whose open import changes or closes while it runs is not accepted, and the entry is analysed
+// again.
+func TestPublishDocumentAnalysis_AnImportChangedOrClosedInFlightIsAnalysedAgain(t *testing.T) {
+	t.Parallel()
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	for _, tc := range []struct {
+		name string
+		act  func(ws *Workspace, uri string)
+	}{
+		{"changed", func(ws *Workspace, uri string) { changeText(ws, uri, 2, "schema \"lib\"\n") }},
+		{"closed", func(ws *Workspace, uri string) { ws.CloseDocument(uri) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			mainPath, libPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm")
+			require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+			require.NoError(t, os.WriteFile(libPath, []byte(lib), 0o600))
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			mainURI, libURI := lsputil.PathToURI(mainPath), lsputil.PathToURI(libPath)
+			ws.OpenDocument(libURI, 1, lib)
+			ws.OpenDocument(mainURI, 1, main)
+
+			run, ok := ws.analyzeDocument(t.Context(), mainURI)
+			require.True(t, ok)
+			require.True(t, run.snapshot.ReadsDocument(libURI), "the fixture must read the open import")
+			accepted := latest(ws, mainURI)
+			tc.act(ws, libURI)
+			ws.sched.cancelPending(mainURI)
+
+			assert.True(t, ws.publishDocumentAnalysis(mainURI, run), "the entry is not analysed again")
+			assert.Same(t, accepted, latest(ws, mainURI), "the analysis of the import's old text was accepted")
+		})
+	}
+}
+
+// A change event names a link, a deleted file or a directory, and each reaches the entry that read through it.
+func TestFileChanged_ReachesAnEntryThatReadThroughThePath(t *testing.T) {
+	t.Parallel()
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	for _, tc := range []struct {
+		name   string
+		target string // the import path
+		change func(t *testing.T, dir string) string
+	}{
+		{"a retargeted link", "./link", func(t *testing.T, dir string) string {
+			t.Helper()
+			link := filepath.Join(dir, "link.yammm")
+			require.NoError(t, os.Remove(link))
+			require.NoError(t, os.Symlink("b.yammm", link))
+			return link
+		}},
+		{"a deleted link", "./link", func(t *testing.T, dir string) string {
+			t.Helper()
+			link := filepath.Join(dir, "link.yammm")
+			require.NoError(t, os.Remove(link))
+			return link
+		}},
+		{"a link replaced by a file", "./link", func(t *testing.T, dir string) string {
+			t.Helper()
+			link := filepath.Join(dir, "link.yammm")
+			require.NoError(t, os.Remove(link))
+			require.NoError(t, os.WriteFile(link, []byte(lib), 0o600))
+			return link
+		}},
+		{"a directory link replaced by a directory", "./dirlink/lib", func(t *testing.T, dir string) string {
+			t.Helper()
+			link := filepath.Join(dir, "dirlink")
+			require.NoError(t, os.Remove(link))
+			require.NoError(t, os.Mkdir(link, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(link, "lib.yammm"), []byte(lib), 0o600))
+			return link
+		}},
+		{"a deleted directory", "./sub/lib", func(t *testing.T, dir string) string {
+			t.Helper()
+			sub := filepath.Join(dir, "sub")
+			require.NoError(t, os.RemoveAll(sub))
+			return sub
+		}},
+		{"a changed directory", "./sub/lib", func(_ *testing.T, dir string) string {
+			return filepath.Join(dir, "sub")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o750))
+			for _, name := range []string{"a.yammm", "b.yammm", "sub/lib.yammm"} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(lib), 0o600))
+			}
+			if err := os.Symlink("a.yammm", filepath.Join(dir, "link.yammm")); err != nil {
+				t.Skip("symlinks not supported: " + err.Error())
+			}
+			require.NoError(t, os.Symlink("sub", filepath.Join(dir, "dirlink")))
+			main := "schema \"main\"\n\nimport \"" + tc.target + "\" as l\n\ntype B extends l.A {\n}\n"
+			mainPath := filepath.Join(dir, "main.yammm")
+			require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			mainURI := lsputil.PathToURI(mainPath)
+			ws.OpenDocument(mainURI, 1, main)
+			require.False(t, latest(ws, mainURI).Schema.IsZero(), "the fixture must load")
+
+			other := filepath.Join(dir, "other.yammm")
+			require.NoError(t, os.WriteFile(other, []byte(lib), 0o600))
+			ws.FileChanged(lsputil.PathToURI(other), protocol.FileChangeTypeCreated)
+			require.False(t, isScheduled(ws, mainURI), "a file the entry never read reached it")
+			ws.FileChanged(lsputil.PathToURI(tc.change(t, dir)), protocol.FileChangeTypeChanged)
+			assert.True(t, isScheduled(ws, mainURI))
+			ws.sched.cancelPending(mainURI)
+		})
+	}
+}
+
+// An analysis that read a file from disk which changed while it ran is not accepted, and the entry is analysed
+// again.
+func TestPublishDocumentAnalysis_AFileChangedInFlightIsAnalysedAgain(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, libPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+	require.NoError(t, os.WriteFile(libPath, []byte("schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"), 0o600))
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	mainURI := lsputil.PathToURI(mainPath)
+	ws.OpenDocument(mainURI, 1, main)
+
+	run, ok := ws.analyzeDocument(t.Context(), mainURI)
+	require.True(t, ok)
+	require.True(t, run.snapshot.ReadsDisk(), "the fixture must read its import from disk")
+	accepted := latest(ws, mainURI)
+	ws.FileChanged(lsputil.PathToURI(libPath), protocol.FileChangeTypeChanged)
+	ws.sched.cancelPending(mainURI)
+
+	assert.True(t, ws.publishDocumentAnalysis(mainURI, run), "the entry is not analysed again")
+	assert.Same(t, accepted, latest(ws, mainURI), "the analysis of the file's old content was accepted")
+}
+
+// Opening a file an entry read from disk analyses the entry again, and so does opening any file while an entry
+// found no schema, which the file may explain.
+func TestOpenDocument_AnalysesTheEntriesThatReadTheFile(t *testing.T) {
+	t.Parallel()
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	for _, tc := range []struct {
+		name, target, opened string
+		want                 bool
+	}{
+		{"the file it read", "./lib", "lib.yammm", true},
+		{"another file", "./lib", "other.yammm", false},
+		{"any file, after no schema", "./gone", "other.yammm", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			main := "schema \"main\"\n\nimport \"" + tc.target + "\" as l\n\ntype B extends l.A {\n}\n"
+			mainPath := filepath.Join(dir, "main.yammm")
+			require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+			for _, name := range []string{"lib.yammm", "other.yammm"} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(lib), 0o600))
+			}
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			mainURI := lsputil.PathToURI(mainPath)
+			ws.OpenDocument(mainURI, 1, main)
+			require.False(t, isScheduled(ws, mainURI))
+
+			ws.OpenDocument(lsputil.PathToURI(filepath.Join(dir, tc.opened)), 1, lib)
+			assert.Equal(t, tc.want, isScheduled(ws, mainURI))
+			ws.sched.cancelPending(mainURI)
+		})
+	}
+}
+
+// A request that waits for an analysis gets the text that analysis read, though the document changed again
+// before the request saw the analysis.
+func TestCurrent_ReturnsTheTextTheAnalysisRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
+		defer ws.Shutdown()
+		uri := lsputil.PathToURI(filepath.Join(t.TempDir(), "m.yammm"))
+		v2 := "schema \"m\"\n\ntype B {\n\tid String primary\n}\n"
+		ws.OpenDocument(uri, 1, "schema \"m\"\n\ntype A {\n\tid String primary\n}\n")
+		changeText(ws, uri, 2, v2)
+		ws.sched.cancelPending(uri)
+
+		got := make(chan *docstate.Snapshot, 1)
+		go func() {
+			_, doc := ws.Current(t.Context(), uri)
+			got <- doc
+		}()
+		synctest.Wait()
+		run, ok := ws.analyzeDocument(t.Context(), uri)
+		require.True(t, ok)
+		ws.mu.Lock()
+		run.snapshot.EntryVersion = run.entryVersion
+		ws.snapshots[uri] = run.snapshot
+		ws.docs.ChangeDocument(uri, 3, "schema \"m\"\n", ws.logger)
+		ws.settleLocked()
+		ws.mu.Unlock()
+
+		doc := <-got
+		require.NotNil(t, doc)
+		assert.Equal(t, 2, doc.Version)
+		assert.Equal(t, v2, doc.Text)
+	})
+}
+
+// A request that waits for a document's analysis returns once the document closes.
+func TestCloseDocument_WakesARequestWaitingForTheDocument(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+		wait       func(ws *Workspace, ctx context.Context, uri string) bool
+	}{
+		{"a schema", "m.yammm", func(ws *Workspace, ctx context.Context, uri string) bool {
+			s, _ := ws.Current(ctx, uri)
+			return s == nil
+		}},
+		{"a markdown document", "m.md", func(ws *Workspace, ctx context.Context, uri string) bool {
+			return ws.waitForMarkdown(ctx, uri) == nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
+				defer ws.Shutdown()
+				uri := lsputil.PathToURI(filepath.Join(t.TempDir(), tc.file))
+				ws.OpenDocument(uri, 1, "schema \"m\"\n")
+				ws.ChangeDocument(uri, 2, "schema \"m\"\n\n")
+				ws.sched.cancelPending(uri)
+
+				returned := make(chan bool, 1)
+				go func() { returned <- tc.wait(ws, t.Context(), uri) }()
+				synctest.Wait()
+				ws.CloseDocument(uri)
+				synctest.Wait()
+				select {
+				case gotNil := <-returned:
+					assert.True(t, gotNil)
+				default:
+					t.Fatal("the request still waits for a closed document")
+				}
+			})
+		})
+	}
+}
+
+// A file change the analysis did not read leaves it current, and one that came before the oldest change kept
+// outdates it.
+func TestPublishDocumentAnalysis_AFileItDidNotReadLeavesItCurrent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, libPath, otherPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm"), filepath.Join(dir, "other.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+	for _, p := range []string{libPath, otherPath} {
+		require.NoError(t, os.WriteFile(p, []byte("schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"), 0o600))
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	mainURI := lsputil.PathToURI(mainPath)
+	ws.OpenDocument(mainURI, 1, main)
+
+	run, ok := ws.analyzeDocument(t.Context(), mainURI)
+	require.True(t, ok)
+	ws.FileChanged(lsputil.PathToURI(otherPath), protocol.FileChangeTypeChanged)
+	assert.False(t, ws.publishDocumentAnalysis(mainURI, run), "a change it did not read outdated the analysis")
+	assert.Same(t, run.snapshot, latest(ws, mainURI))
+
+	run, ok = ws.analyzeDocument(t.Context(), mainURI)
+	require.True(t, ok)
+	for range 2*maxFileChanges + 1 {
+		ws.FileChanged(lsputil.PathToURI(otherPath), protocol.FileChangeTypeChanged)
+	}
+	assert.True(t, ws.publishDocumentAnalysis(mainURI, run), "an analysis older than the changes kept was accepted")
 }

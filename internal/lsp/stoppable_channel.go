@@ -2,11 +2,13 @@ package lsp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -25,8 +27,12 @@ const (
 	maxReplies = 1024
 )
 
-// serverNotInitialized is the protocol's code for a request before initialize.
-const serverNotInitialized jrpc2.Code = -32002
+// serverNotInitialized is the protocol's code for a request before initialize, and requestCancelled its code
+// for a request the client cancelled.
+const (
+	serverNotInitialized jrpc2.Code = -32002
+	requestCancelledCode jrpc2.Code = -32800
+)
 
 // ErrExitWithoutShutdown is what [Server.RunStdio] returns when the client sent exit before shutdown, which
 // the protocol answers with exit code 1.
@@ -65,10 +71,13 @@ type stoppableChannel struct {
 	pending map[string]int      // IDs of messages jrpc2 took, until their answer is written
 	initID  string              // initialize's ID while the session is initializing
 	open    map[string]struct{} // IDs of messages whose answer is not yet being written
-	end     error               // the final error Recv returns once the session drained
-	isEnded bool
-	isDone  bool // drained, or past drainWait
-	noShut  bool // exit arrived before shutdown
+	// cancelled holds each open ID a $/cancelRequest named, and running the cancel of each running handler.
+	cancelled map[string]bool
+	running   map[string]context.CancelFunc
+	end       error // the final error Recv returns once the session drained
+	isEnded   bool
+	isDone    bool // drained, or past drainWait
+	noShut    bool // exit arrived before shutdown
 
 	arrived  chan struct{} // the queue grew or the input ended
 	replied  chan struct{} // a reply was queued or the input ended
@@ -95,19 +104,21 @@ type frame struct {
 
 func newStoppableChannel(ch channel.Channel, logger *slog.Logger) *stoppableChannel {
 	c := &stoppableChannel{
-		ch:       ch,
-		logger:   logger,
-		pending:  map[string]int{},
-		open:     map[string]struct{}{},
-		arrived:  make(chan struct{}, 1),
-		replied:  make(chan struct{}, 1),
-		answered: make(chan struct{}, 1),
-		room:     make(chan struct{}, 1),
-		writer:   make(chan struct{}, 1),
-		ended:    make(chan struct{}),
-		done:     make(chan struct{}),
-		expired:  make(chan struct{}),
-		stopped:  make(chan struct{}),
+		ch:        ch,
+		logger:    logger,
+		pending:   map[string]int{},
+		open:      map[string]struct{}{},
+		cancelled: map[string]bool{},
+		running:   map[string]context.CancelFunc{},
+		arrived:   make(chan struct{}, 1),
+		replied:   make(chan struct{}, 1),
+		answered:  make(chan struct{}, 1),
+		room:      make(chan struct{}, 1),
+		writer:    make(chan struct{}, 1),
+		ended:     make(chan struct{}),
+		done:      make(chan struct{}),
+		expired:   make(chan struct{}),
+		stopped:   make(chan struct{}),
 	}
 	go c.read()
 	go c.writeReplies()
@@ -245,6 +256,8 @@ func (c *stoppableChannel) notification(method string, bits []byte) bool {
 		// The protocol sends both as requests only, and as a notification each would run its handler outside
 		// the lifecycle.
 		c.logger.Debug("notification dropped", slog.String("method", method), slog.Int("state", int(state)))
+	case state == initialized && method == "$/cancelRequest":
+		c.cancelRequest(bits)
 	case state == initialized:
 		c.forward(frame{bits: bits})
 	default:
@@ -252,6 +265,49 @@ func (c *stoppableChannel) notification(method string, bits []byte) bool {
 		c.logger.Debug("notification dropped", slog.String("method", method), slog.Int("state", int(state)))
 	}
 	return true
+}
+
+// cancelRequest cancels the open request a $/cancelRequest names: its handler's context if it runs, and its
+// handler before it starts if it does not. It never waits for jrpc2, so the input goes on.
+func (c *stoppableChannel) cancelRequest(bits []byte) {
+	var msg struct {
+		Params struct {
+			ID json.RawMessage `json:"id"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(bits, &msg) != nil || isNullID(msg.Params.ID) {
+		return
+	}
+	id := compactID(msg.Params.ID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, open := c.open[id]; !open {
+		return
+	}
+	c.cancelled[id] = true
+	if cancel := c.running[id]; cancel != nil {
+		cancel()
+	}
+}
+
+// startHandler records cancel as the cancel of request id's handler, and reports false when a $/cancelRequest
+// named id first.
+func (c *stoppableChannel) startHandler(id string, cancel context.CancelFunc) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cancelled[id] {
+		return false
+	}
+	c.running[id] = cancel
+	return true
+}
+
+// endHandler forgets request id's handler, and reports whether a $/cancelRequest named id.
+func (c *stoppableChannel) endHandler(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.running, id)
+	return c.cancelled[id]
 }
 
 // request draws the gate's refusal, or goes to jrpc2.
@@ -369,6 +425,7 @@ func (c *stoppableChannel) writeReplies() {
 		c.writer <- struct{}{}
 		c.mu.Lock()
 		delete(c.open, next.hold)
+		delete(c.cancelled, next.hold)
 		c.mu.Unlock()
 		err := c.write(next.bits)
 		<-c.writer
@@ -442,6 +499,12 @@ func (c *stoppableChannel) finish() {
 	}
 }
 
+// fail ends the input with err and forwards nothing more. The session still waits for the requests jrpc2
+// holds.
+func (c *stoppableChannel) fail(err error) {
+	c.endInput(err, false, true)
+}
+
 // stop ends the input with [io.EOF] and forwards nothing more. The session still waits for the requests jrpc2
 // holds.
 func (c *stoppableChannel) stop() {
@@ -492,6 +555,7 @@ func (c *stoppableChannel) Recv() ([]byte, error) {
 // Send writes jrpc2's message and counts each response it carries as an answer. A response's ID leaves the
 // open set before the write, so a client that reuses it once answered is not refused.
 func (c *stoppableChannel) Send(msg []byte) error {
+	msg = requestCancelled(msg)
 	resps := responses(msg)
 	ids := make([]string, len(resps))
 	c.writer <- struct{}{}
@@ -499,6 +563,7 @@ func (c *stoppableChannel) Send(msg []byte) error {
 	for i, r := range resps {
 		ids[i] = r.id
 		delete(c.open, r.id)
+		delete(c.cancelled, r.id)
 	}
 	c.mu.Unlock()
 	err := c.write(msg)
@@ -506,6 +571,33 @@ func (c *stoppableChannel) Send(msg []byte) error {
 	c.endInitializing(resps)
 	c.settle(ids)
 	return err
+}
+
+// requestCancelled gives a response jrpc2 marks cancelled the protocol's code, RequestCancelled.
+func requestCancelled(msg []byte) []byte {
+	if !bytes.Contains(msg, []byte(strconv.Itoa(int(jrpc2.Cancelled)))) {
+		return msg
+	}
+	var resp map[string]json.RawMessage
+	var e map[string]json.RawMessage
+	if json.Unmarshal(msg, &resp) != nil || json.Unmarshal(resp["error"], &e) != nil {
+		return msg
+	}
+	var code jrpc2.Code
+	if json.Unmarshal(e["code"], &code) != nil || code != jrpc2.Cancelled {
+		return msg
+	}
+	e["code"] = json.RawMessage(strconv.Itoa(int(requestCancelledCode)))
+	e["message"] = json.RawMessage(`"request cancelled"`)
+	var err error
+	if resp["error"], err = json.Marshal(e); err != nil {
+		return msg
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return msg
+	}
+	return out
 }
 
 // endInitializing ends initializing once initialize's answer is written, and an error returns the session to

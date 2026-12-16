@@ -128,6 +128,15 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 	s.debounces[uri] = entry
 }
 
+// flush starts the analysis pending for uri now, in place of at the end of its delay.
+func (s *analysisScheduler) flush(uri string) {
+	s.debounceMu.Lock()
+	defer s.debounceMu.Unlock()
+	if entry, ok := s.debounces[uri]; ok && entry.timer.Stop() {
+		entry.timer.Reset(0)
+	}
+}
+
 // cancelPending cancels the analysis pending or running for uri.
 func (s *analysisScheduler) cancelPending(uri string) {
 	s.debounceMu.Lock()

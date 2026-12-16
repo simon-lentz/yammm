@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -988,4 +989,127 @@ func TestStoppableChannel_InitializesAnswerEndsInitializing(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A $/cancelRequest cancels an open request's handler while it runs, refuses its start when it has not, and
+// names a request by its ID however the client spaced it.
+func TestStoppableChannel_CancelRequestCancelsAnOpenRequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		c.mu.Lock()
+		c.state = initialized
+		c.mu.Unlock()
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":"a-7","method":"textDocument/hover"}`,
+			`{"jsonrpc":"2.0","id":12,"method":"textDocument/hover"}`,
+		} {
+			c.admit([]byte(msg))
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		if !c.startHandler(`"a-7"`, cancel) {
+			t.Fatal("a request no cancel named was refused its start")
+		}
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id": "a-7"}}`))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":12}}`))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":13}}`))
+		if ctx.Err() == nil {
+			t.Error("the running handler's context was not cancelled")
+		}
+		if !c.endHandler(`"a-7"`) {
+			t.Error("the running request does not read as cancelled")
+		}
+		if c.startHandler("12", func() {}) {
+			t.Error("the queued request was started after its cancel")
+		}
+		c.mu.Lock()
+		_, unopened := c.cancelled["13"]
+		c.mu.Unlock()
+		if unopened {
+			t.Error("a cancel of no open request was recorded")
+		}
+		if err := c.Send([]byte(`{"jsonrpc":"2.0","id":12,"error":{"code":-32800,"message":"request cancelled"}}`)); err != nil {
+			t.Fatal(err)
+		}
+		c.mu.Lock()
+		_, kept := c.cancelled["12"]
+		c.mu.Unlock()
+		if kept {
+			t.Error("the cancel outlived its request's answer")
+		}
+		c.stop()
+	})
+}
+
+// jrpc2 answers a cancelled request with its own code, and the protocol's is RequestCancelled.
+func TestStoppableChannel_ACancelledRequestIsAnsweredRequestCancelled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":3,"error":{"code":-32097,"message":"request cancelled"}}`,
+			`{"jsonrpc":"2.0","id":4,"error":{"code":-32603,"message":"internal error"}}`,
+		} {
+			if err := c.Send([]byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var codes []jrpc2.Code
+		for _, b := range ch.sent {
+			var resp struct {
+				Error struct{ Code jrpc2.Code } `json:"error"`
+			}
+			if err := json.Unmarshal(b, &resp); err != nil {
+				t.Fatal(err)
+			}
+			codes = append(codes, resp.Error.Code)
+		}
+		if !slices.Equal(codes, []jrpc2.Code{requestCancelledCode, jrpc2.InternalError}) {
+			t.Errorf("sent codes %v, want RequestCancelled then InternalError", codes)
+		}
+		c.stop()
+	})
+}
+
+// A cancel of an ID the gate itself answers is forgotten with the answer, so the ID used again runs.
+func TestStoppableChannel_ACancelOfARefusalEndsWithItsAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		c.mu.Lock()
+		c.state = initialized
+		c.mu.Unlock()
+		c.writer <- struct{}{}
+		c.admit(requestBody(7, "initialize"))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":7}}`))
+		<-c.writer
+		synctest.Wait()
+
+		if ch.sends() != 1 {
+			t.Fatalf("the refusal was not written: %d sends", ch.sends())
+		}
+		if !c.startHandler("7", func() {}) {
+			t.Error("ID 7 used again was refused its start by the answered request's cancel")
+		}
+		c.stop()
+	})
 }

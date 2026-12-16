@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"mime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,13 +119,15 @@ func (f *framing) readHeader() (length int, ctype string, typed bool, err error)
 	return length, ctype, typed, nil
 }
 
-// readBody reads n bytes, growing its buffer as they arrive, so a length the peer states and does not send
-// costs at most bodyStep.
+// readBody reads n bytes into a buffer that doubles as they arrive, so it holds at most twice what arrived and
+// a length the peer states and does not send costs at most bodyStep.
 func (f *framing) readBody(n int) ([]byte, error) {
 	body := make([]byte, 0, min(n, bodyStep))
 	for len(body) < n {
 		if len(body) == cap(body) {
-			body = slices.Grow(body, min(n-len(body), len(body)))
+			grown := make([]byte, len(body), min(n, 2*len(body)))
+			copy(grown, body)
+			body = grown
 		}
 		got, err := io.ReadFull(f.rd, body[len(body):min(n, cap(body))])
 		body = body[:len(body)+got]

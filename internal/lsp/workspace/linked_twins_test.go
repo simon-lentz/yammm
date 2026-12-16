@@ -31,7 +31,7 @@ func TestAnalyze_TheFirstOpenedOfALinkAndItsTargetIsTheText(t *testing.T) {
 	ws.OpenDocument(link, 1, "schema \"first\"\n")
 	ws.OpenDocument(target, 1, "schema \"second\"\n")
 	for _, uri := range []string{link, target} {
-		snapshot := ws.LatestSnapshot(uri)
+		snapshot := latest(ws, uri)
 		if snapshot == nil || snapshot.Schema.IsZero() {
 			t.Fatalf("%s was not analysed", uri)
 		}

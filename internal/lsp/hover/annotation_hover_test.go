@@ -1,8 +1,6 @@
 package hover
 
 import (
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -10,15 +8,11 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-func discardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-
 func TestAtPosition_PropertyAnnotationHover(t *testing.T) {
 	t.Parallel()
 	// The cursor is on "index".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tstate String @index\n}\n"}
-	h, err := AtPosition(nil, doc, 2, 16, discardLogger())
+	h, err := AtPosition(nil, doc, 2, 16)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -34,7 +28,7 @@ func TestAtPosition_TypeAnnotationHover(t *testing.T) {
 	t.Parallel()
 	// The cursor is on "index".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n\t@@index(id)\n}\n"}
-	h, err := AtPosition(nil, doc, 3, 5, discardLogger())
+	h, err := AtPosition(nil, doc, 3, 5)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -50,7 +44,7 @@ func TestAtPosition_FulltextAnnotationHover(t *testing.T) {
 	t.Parallel()
 	// The cursor is on "fulltext".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String @fulltext\n}\n"}
-	h, err := AtPosition(nil, doc, 2, 18, discardLogger())
+	h, err := AtPosition(nil, doc, 2, 18)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -66,7 +60,7 @@ func TestAtPosition_FulltextTypeAnnotationHover(t *testing.T) {
 	t.Parallel()
 	// The cursor is on "fulltext".
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String\n\t@@fulltext(title)\n}\n"}
-	h, err := AtPosition(nil, doc, 3, 5, discardLogger())
+	h, err := AtPosition(nil, doc, 3, 5)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -82,7 +76,7 @@ func TestAtPosition_FulltextTypeAnnotationHover(t *testing.T) {
 func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "Ω Ω Ω @index"}
-	h, err := AtPosition(nil, doc, 0, 7, discardLogger())
+	h, err := AtPosition(nil, doc, 0, 7)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -107,7 +101,7 @@ func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
 func TestAtPosition_AnnotationHover_InStringNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\temail Pattern[\"user@index.com\"]\n}\n"}
-	h, err := AtPosition(nil, doc, 2, 22, discardLogger())
+	h, err := AtPosition(nil, doc, 2, 22)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -119,7 +113,7 @@ func TestAtPosition_AnnotationHover_InStringNoHover(t *testing.T) {
 func TestAtPosition_AnnotationHover_InCommentNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t/* see @vector */\n}\n"}
-	h, err := AtPosition(nil, doc, 2, 10, discardLogger())
+	h, err := AtPosition(nil, doc, 2, 10)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -132,7 +126,7 @@ func TestAtPosition_AnnotationHover_InCommentNoHover(t *testing.T) {
 func TestAtPosition_AnnotationHover_InRegexNoHover(t *testing.T) {
 	t.Parallel()
 	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t! \"bad\" tag =~ /^@index$/\n}\n"}
-	h, err := AtPosition(nil, doc, 2, 20, discardLogger())
+	h, err := AtPosition(nil, doc, 2, 20)
 	if err != nil {
 		t.Fatalf("hover error: %v", err)
 	}
@@ -158,7 +152,7 @@ func TestAtPosition_AnnotationHoverShowsTheEntryAtItsPlacement(t *testing.T) {
 		{"\t@@nope", ""},
 	} {
 		doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n" + c.line + "\n}\n"}
-		h, err := AtPosition(nil, doc, 3, strings.LastIndex(c.line, "@")+1, discardLogger())
+		h, err := AtPosition(nil, doc, 3, strings.LastIndex(c.line, "@")+1)
 		if err != nil {
 			t.Fatalf("%q: hover error: %v", c.line, err)
 		}

@@ -1,6 +1,7 @@
 package hover
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
@@ -112,7 +114,7 @@ type Person {
 				require.NoError(t, err)
 				prop, ok := mustType(t, s, "Person").Property("name")
 				require.True(t, ok)
-				return &symbols.Symbol{Name: "name", Kind: symbols.SymbolProperty, ParentName: "Person", Data: prop}
+				return &symbols.Symbol{Name: "name", Kind: symbols.SymbolProperty, Parent: &symbols.Symbol{Name: "Person", Kind: symbols.SymbolType}, Data: prop}
 			},
 		},
 		{
@@ -133,7 +135,7 @@ type Person {
 				require.NoError(t, err)
 				rel, ok := mustType(t, s, "Person").Relation("ADDRESSES")
 				require.True(t, ok)
-				return &symbols.Symbol{Name: "ADDRESSES", Kind: symbols.SymbolAssociation, ParentName: "Person", Data: rel}
+				return &symbols.Symbol{Name: "ADDRESSES", Kind: symbols.SymbolAssociation, Parent: &symbols.Symbol{Name: "Person", Kind: symbols.SymbolType}, Data: rel}
 			},
 		},
 		{
@@ -154,7 +156,7 @@ type Car {
 				require.NoError(t, err)
 				rel, ok := mustType(t, s, "Car").Relation("WHEELS")
 				require.True(t, ok)
-				return &symbols.Symbol{Name: "WHEELS", Kind: symbols.SymbolComposition, ParentName: "Car", Data: rel}
+				return &symbols.Symbol{Name: "WHEELS", Kind: symbols.SymbolComposition, Parent: &symbols.Symbol{Name: "Car", Kind: symbols.SymbolType}, Data: rel}
 			},
 		},
 		{
@@ -235,4 +237,22 @@ func TestDocMarkdown_IsGoDocCommentMarkdown(t *testing.T) {
 
 	got = docMarkdown("a ~~b~~ &amp; c\n\n> not a quote\n\nmail a@b.c or www.x.org")
 	require.Equal(t, "a \\~\\~b\\~\\~ \\&amp; c\n\n\\> not a quote\n\nmail a\\@b.c or www\\.x.org\n", got)
+}
+
+// A name that starts with two dots lies under the root, and a root spelled in NFD or through a link holds the
+// identity of a file in it.
+func TestRelativeSourcePath_ReadsTheRootAsAnIdentity(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	id, err := location.SourceIDFromPath(filepath.Join(dir, "..x.yammm"))
+	require.NoError(t, err)
+	require.Equal(t, "./..x.yammm", relativeSourcePath(id, dir))
+
+	nfd := filepath.Join(dir, "e\u0301")
+	require.NoError(t, os.Mkdir(nfd, 0o750))
+	file := filepath.Join(nfd, "a.yammm")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	id, err = location.SourceIDFromPath(file)
+	require.NoError(t, err)
+	require.Equal(t, "./a.yammm", relativeSourcePath(id, nfd))
 }

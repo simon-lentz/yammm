@@ -1,6 +1,7 @@
 package lsputil
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/location"
@@ -39,8 +40,8 @@ func ByteOffsetFromLSP(sources *Texts, id location.SourceID, line, char int) (in
 }
 
 // UTF16CharToByteOffset returns the byte offset that is charOffset UTF-16 code units after lineStart,
-// stopping at the line's end. An invalid UTF-8 byte counts as one unit, and an offset inside a surrogate pair
-// gives the rune's start.
+// stopping at the line's end. Invalid UTF-8 counts one unit for each maximal subpart, as a decoder writes one
+// U+FFFD for it, and an offset inside a surrogate pair gives the rune's start.
 func UTF16CharToByteOffset(content []byte, lineStart, charOffset int) int {
 	if charOffset <= 0 {
 		return lineStart
@@ -50,13 +51,7 @@ func UTF16CharToByteOffset(content []byte, lineStart, charOffset int) int {
 	utf16Units := 0
 
 	for pos < len(content) && utf16Units < charOffset {
-		r, size := utf8.DecodeRune(content[pos:])
-		if r == utf8.RuneError && size <= 1 {
-			utf16Units++
-			pos++
-			continue
-		}
-
+		r, size := decodeRune(content[pos:])
 		if r == '\n' {
 			break
 		}
@@ -101,13 +96,7 @@ func ByteToUTF16Offset(content []byte, lineStart, targetByte int) int {
 	pos := lineStart
 
 	for pos < targetByte && pos < len(content) {
-		r, size := utf8.DecodeRune(content[pos:])
-		if r == utf8.RuneError && size <= 1 {
-			utf16Units++
-			pos++
-			continue
-		}
-
+		r, size := decodeRune(content[pos:])
 		if r == '\n' {
 			break
 		}
@@ -200,4 +189,58 @@ func SpanToProtocolRange(sources *Texts, span location.Span) protocol.Range {
 			Character: ToUInteger(max(span.End.Column-1, 0)),
 		},
 	}
+}
+
+// decodeRune is [utf8.DecodeRune], except that invalid UTF-8 is one [utf8.RuneError] for each maximal subpart
+// (Unicode 15, section 3.9, Table 3-7), as the WHATWG decoder an editor reads a file with counts it.
+func decodeRune(b []byte) (rune, int) {
+	r, size := utf8.DecodeRune(b)
+	if r != utf8.RuneError || size > 1 || len(b) == 0 {
+		return r, size
+	}
+	lo, hi := byte(0x80), byte(0xBF)
+	var need int
+	switch c := b[0]; {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 1
+	case c == 0xE0:
+		need, lo = 2, 0xA0
+	case c == 0xED:
+		need, hi = 2, 0x9F
+	case c >= 0xE1 && c <= 0xEF:
+		need = 2
+	case c == 0xF0:
+		need, lo = 3, 0x90
+	case c == 0xF4:
+		need, hi = 3, 0x8F
+	case c >= 0xF1 && c <= 0xF3:
+		need = 3
+	default:
+		return utf8.RuneError, 1
+	}
+	n := 1
+	for ; n <= need && n < len(b); n++ {
+		if b[n] < lo || b[n] > hi {
+			break
+		}
+		lo, hi = 0x80, 0xBF
+	}
+	return utf8.RuneError, n
+}
+
+// LineBounds returns the byte offsets of the start and end of a 0-based line of text, and false for a line
+// past its end.
+func LineBounds(text string, line int) (start, end int, ok bool) {
+	for range line {
+		next := strings.IndexByte(text[start:], '\n')
+		if next < 0 {
+			return 0, 0, false
+		}
+		start += next + 1
+	}
+	end = len(text)
+	if next := strings.IndexByte(text[start:], '\n'); next >= 0 {
+		end = start + next
+	}
+	return start, end, true
 }

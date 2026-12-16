@@ -5,10 +5,15 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 
@@ -73,33 +78,82 @@ type Snapshot struct {
 	// LSPDiagnostics is Result in the protocol's form.
 	LSPDiagnostics []URIDiagnostic
 
-	// SymbolsBySource holds the symbol index of the entry and of each transitively imported file.
+	// SymbolsBySource holds the symbol index of every source the load read, whether or not it loaded.
 	SymbolsBySource map[location.SourceID]*symbols.SymbolIndex
-
-	// Imports lists the identity of every source in the import closure, the entry excluded, sorted by its
-	// text.
-	Imports []location.SourceID
 
 	// holder maps each identity an open document held to the first opened of those documents, whose text the
 	// load read.
 	holder map[location.SourceID]string
 
-	// hostPaths holds the host path of every file-backed source the load read.
-	hostPaths map[location.SourceID]string
+	// read holds every source the load parsed or an import named.
+	read map[location.SourceID]loadopt.Read
 }
 
-// MayReadDocument reports whether this analysis may have read the text of the open document at uri. An
-// analysis that produced no schema knows no import closure, so it may have read any document it held.
-func (s *Snapshot) MayReadDocument(uri string) bool {
-	if s == nil {
-		return false
-	}
-	for id, holder := range s.holder {
-		if holder == uri && (s.Schema.IsZero() || id == s.EntrySourceID || slices.Contains(s.Imports, id)) {
+// Reads reports whether the load parsed the source id or an import named it.
+func (s *Snapshot) Reads(id location.SourceID) bool {
+	_, ok := s.read[id]
+	return ok
+}
+
+// ReadsDocument reports whether the load parsed the text of the open document at uri.
+func (s *Snapshot) ReadsDocument(uri string) bool {
+	for id := range s.read {
+		if s.holder[id] == uri {
 			return true
 		}
 	}
 	return false
+}
+
+// ReadsDisk reports whether the load parsed or an import named a source no open document held.
+func (s *Snapshot) ReadsDisk() bool {
+	for id := range s.read {
+		if _, held := s.holder[id]; !held {
+			return true
+		}
+	}
+	return false
+}
+
+// FileChange is a changed path as [Snapshot.ReadsFile] judges it, resolved once for every snapshot.
+type FileChange struct {
+	path, host string
+	id         location.SourceID
+	unknown    bool // the path no longer resolves, or is a link
+}
+
+// NewFileChange resolves path as it is after the change.
+func NewFileChange(path string) FileChange {
+	c := FileChange{path: filepath.Clean(path)}
+	host, err := hostpath.Resolve(path)
+	info, lerr := os.Lstat(path)
+	c.unknown = err != nil || lerr != nil || info.Mode()&fs.ModeSymlink != 0
+	if !c.unknown {
+		c.host = host
+		c.id, _ = location.SourceIDFromPath(host) //nolint:errcheck // a path that names no source matches by its paths alone
+	}
+	return c
+}
+
+// ReadsFile reports whether c can change a source the load read from disk: one the changed path names or
+// holds, by its host path or by a path an import named it by. A path that no longer resolves, or that is a
+// link, matches every source read from disk, since what it named before the change is unknown.
+func (s *Snapshot) ReadsFile(c FileChange) bool {
+	under := func(p string) bool { return within(p, c.path) || within(p, c.host) }
+	for id, r := range s.read {
+		if _, held := s.holder[id]; held {
+			continue
+		}
+		if c.unknown || (!c.id.IsZero() && id == c.id) || under(r.Host) || slices.ContainsFunc(r.Paths, under) {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether p is dir or lies beneath it.
+func within(p, dir string) bool {
+	return p != "" && dir != "" && (p == dir || strings.HasPrefix(p, dir+string(filepath.Separator)))
 }
 
 // DocumentURI returns the URI of the open document whose text this analysis read for id.
@@ -118,8 +172,8 @@ func (s *Snapshot) FileURI(id location.SourceID) (string, bool) {
 	if s == nil {
 		return "", false
 	}
-	host, ok := s.hostPaths[id]
-	if !ok {
+	host := s.read[id].Host
+	if host == "" {
 		return "", false
 	}
 	return lsputil.PathToURI(host), true
@@ -134,10 +188,12 @@ func (s *Snapshot) SourceURI(id location.SourceID) (string, bool) {
 	return s.FileURI(id)
 }
 
-// URIDiagnostic is an LSP diagnostic and the URI it is published under: its source's [Snapshot.SourceURI],
-// else the entry document's.
+// URIDiagnostic is an LSP diagnostic, the source it is in and the URI it is published under: its source's
+// [Snapshot.SourceURI]. A diagnostic with no span or in a source with no URI is in the entry.
 type URIDiagnostic struct {
-	URI string
+	// Source is the zero ID for a diagnostic in an entry the resolver refused.
+	Source location.SourceID
+	URI    string
 
 	Diagnostic protocol.Diagnostic
 }
@@ -153,16 +209,6 @@ func (s *Snapshot) SymbolIndexAt(sourceID location.SourceID) *symbols.SymbolInde
 // FindSymbolByName finds a symbol by name within a specific source.
 func (s *Snapshot) FindSymbolByName(sourceID location.SourceID, name string, kind symbols.SymbolKind) *symbols.Symbol {
 	return s.SymbolIndexAt(sourceID).FindByName(name, kind)
-}
-
-// ToSymbolView returns the fields the symbols package reads. That package cannot import this one, which
-// imports it.
-func (s *Snapshot) ToSymbolView() symbols.SnapshotView {
-	return symbols.SnapshotView{
-		EntryVersion:    s.EntryVersion,
-		SymbolsBySource: s.SymbolsBySource,
-		Sources:         s.Sources,
-	}
 }
 
 // ResolveTypeReference resolves a type or datatype reference, local or imported, to its definition symbol, or
@@ -267,7 +313,7 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 	collected := diag.NewCollector(analysisIssueLimit)
 	opts := []schema.Option{
 		loadopt.CaptureSources[schema.Option](&loaded),
-		loadopt.CaptureHostPaths[schema.Option](&snapshot.hostPaths),
+		loadopt.CaptureRead[schema.Option](&snapshot.read),
 		schema.WithWarnings(collected.Collect),
 		loadopt.WithImportsAllowed[schema.Option](!load.NoImports),
 	}
@@ -325,20 +371,23 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 
 	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
 
+	loadedByID := make(map[location.SourceID]schema.Schema)
+	if !schemaResult.IsZero() {
+		closure(schemaResult, loadedByID)
+	}
+	for id := range snapshot.read {
+		if content, ok := loaded.ContentBySource(id); ok {
+			snapshot.SymbolsBySource[id] = symbols.NewIndex(content, id, loadedByID[id])
+		}
+	}
+	snapshot.indexEntry(entry)
+
 	if diagResult.HasFatal() {
 		a.logger.Warn(
 			"load failed with fatal diagnostics",
 			slog.String("entry", entry.Key),
 		)
 		return snapshot, errors.New("load schema: fatal diagnostics")
-	}
-
-	if !schemaResult.IsZero() {
-		seenSymbols := make(map[location.SourceID]struct{})
-		a.buildSymbolIndices(snapshot, schemaResult, seenSymbols)
-
-		snapshot.Imports = importClosure(schemaResult, make(map[location.SourceID]struct{}))
-		slices.SortFunc(snapshot.Imports, func(a, b location.SourceID) int { return cmp.Compare(a.String(), b.String()) })
 	}
 
 	counts := diagResult.SeverityCounts()
@@ -391,6 +440,10 @@ func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result dia
 	snapshot := newSnapshot(entry, open)
 	snapshot.Result = result
 	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
+	if !entry.ID.IsZero() {
+		_ = snapshot.Sources.Register(entry.ID, entry.Text) //nolint:errcheck // a fresh registry refuses no source
+		snapshot.indexEntry(entry)
+	}
 
 	if result.HasFatal() {
 		return snapshot, errors.New("load schema: fatal diagnostics")
@@ -398,37 +451,22 @@ func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result dia
 	return snapshot, nil
 }
 
-// buildSymbolIndices builds symbol indices for the schema and its imports. seen visits each schema once,
-// since every path through stacked diamond imports would cost 2^levels visits.
-func (a *Analyzer) buildSymbolIndices(snapshot *Snapshot, s schema.Schema, seen map[location.SourceID]struct{}) {
-	sourceID := s.SourceID()
-
-	if _, ok := seen[sourceID]; ok {
-		return
-	}
-	seen[sourceID] = struct{}{}
-
-	snapshot.SymbolsBySource[sourceID] = symbols.BuildSymbolIndex(s)
-
-	for imp := range s.Imports() {
-		a.buildSymbolIndices(snapshot, imp.Schema(), seen)
+// indexEntry indexes the entry's open text when no load read it, so its outline survives a refused load.
+func (s *Snapshot) indexEntry(entry Document) {
+	if _, ok := s.SymbolsBySource[s.EntrySourceID]; !ok && s.EntrySourceID == entry.ID && !entry.ID.IsZero() {
+		s.SymbolsBySource[entry.ID] = symbols.NewIndex(entry.Text, entry.ID, schema.Schema{})
 	}
 }
 
-// importClosure collects the identity of every schema in s's import closure, each once.
-func importClosure(s schema.Schema, seen map[location.SourceID]struct{}) []location.SourceID {
-	var ids []location.SourceID
-	for imp := range s.Imports() {
-		resolved := imp.Schema()
-		id := resolved.SourceID()
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
-		ids = append(ids, importClosure(resolved, seen)...)
+// closure adds s and every schema it imports, at any depth, to byID, each once.
+func closure(s schema.Schema, byID map[location.SourceID]schema.Schema) {
+	if _, seen := byID[s.SourceID()]; seen {
+		return
 	}
-	return ids
+	byID[s.SourceID()] = s
+	for imp := range s.Imports() {
+		closure(imp.Schema(), byID)
+	}
 }
 
 func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
@@ -439,7 +477,7 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 		var diagRange protocol.Range
 		var relatedInfo []protocol.DiagnosticRelatedInformation
 
-		uri, placed := "", false
+		source, uri, placed := span.Source, "", false
 		if !span.IsZero() {
 			uri, placed = s.SourceURI(span.Source)
 		}
@@ -448,7 +486,10 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 			diagRange = lsputil.SpanToProtocolRange(s.Sources, span)
 		} else {
 			// An issue with no span, or in a source with no URI, is shown at the entry document's start.
-			uri = s.EntryURI
+			source, uri = s.EntrySourceID, s.EntryURI
+			if held, ok := s.DocumentURI(source); ok {
+				uri = held
+			}
 			diagRange = protocol.Range{
 				Start: protocol.Position{Line: 0, Character: 0},
 				End:   protocol.Position{Line: 0, Character: 0},
@@ -457,7 +498,8 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 
 		src := diagnosticSource
 		uriDiags = append(uriDiags, URIDiagnostic{
-			URI: uri,
+			Source: source,
+			URI:    uri,
 			Diagnostic: protocol.Diagnostic{
 				Range:              diagRange,
 				Severity:           convertSeverity(issue.Severity()),

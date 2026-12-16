@@ -13,20 +13,19 @@ import (
 )
 
 func handleDocumentSymbol(ws Resolver, logger *slog.Logger) jrpc2.Handler {
-	return handler.New(func(_ context.Context, params *protocol.DocumentSymbolParams) ([]protocol.DocumentSymbol, error) {
+	return handler.New(func(ctx context.Context, params *protocol.DocumentSymbolParams) ([]protocol.DocumentSymbol, error) {
 		uri := params.TextDocument.URI
-
 		logger.Debug("documentSymbol request", "uri", uri)
 
-		units := ws.ResolveAllUnits(uri)
+		units := ws.ResolveAllUnits(ctx, uri)
 		if units == nil {
-			return nil, nil
+			return nil, ctx.Err()
 		}
 
 		var allSymbols []protocol.DocumentSymbol
 		for _, unit := range units {
-			syms := symbols.DocumentSymbolsFor(unit.Snapshot.ToSymbolView(), unit.Doc.URI, unit.Snapshot.EntrySourceID, unit.Doc.Version,
-				logger)
+			s := unit.Snapshot
+			syms := symbols.BuildDocumentSymbols(s.SymbolIndexAt(s.EntrySourceID), s.Sources)
 			if len(syms) > 0 && unit.Remap != nil {
 				syms = workspace.RemapDocumentSymbolRanges(syms, unit.Remap)
 			}

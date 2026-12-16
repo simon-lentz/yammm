@@ -111,9 +111,8 @@ var (
 )
 
 var (
-	TestCompleteModel       = completeModel
-	TestNewParser           = newParser
-	TestDeriveAliasFromPath = deriveAliasFromPath
+	TestCompleteModel = completeModel
+	TestNewParser     = newParser
 )
 
 type (

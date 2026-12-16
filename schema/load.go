@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 
 	"golang.org/x/text/cases"
@@ -711,11 +712,12 @@ type loader struct {
 	sourceContent  map[location.SourceID][]byte
 	loadedSchemas  map[location.SourceID]Schema
 	schemaByName   map[string]Schema
-	loadingSchemas map[location.SourceID]bool     // for cycle detection
-	imports        importBindings                 // the current schema's bindings
-	failedCompiles map[location.SourceID]struct{} // sources whose compile failed, so no importer parses one again
-	hostPaths      map[location.SourceID]string   // the host path a file-backed source's relative imports resolve from
-	resolved       map[string]resolvedSource      // by path
+	loadingSchemas map[location.SourceID]bool         // for cycle detection
+	imports        importBindings                     // the current schema's bindings
+	failedCompiles map[location.SourceID]struct{}     // sources whose compile failed, so no importer parses one again
+	hostPaths      map[location.SourceID]string       // the host path a file-backed source's relative imports resolve from
+	read           map[location.SourceID]loadopt.Read // each source parsed or an import named
+	resolved       map[string]resolvedSource          // by path
 }
 
 func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *loader {
@@ -725,9 +727,9 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 	}
 	collector := diag.NewCollector(loadIssueLimit)
 	collector.RouteWarnings(cfg.warnings)
-	hostPaths := make(map[location.SourceID]string)
-	if cfg.hostPathsOut != nil {
-		*cfg.hostPathsOut = hostPaths
+	read := make(map[location.SourceID]loadopt.Read)
+	if cfg.readOut != nil {
+		*cfg.readOut = read
 	}
 
 	rootName := moduleRoot
@@ -749,7 +751,8 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 		loadingSchemas:  make(map[location.SourceID]bool),
 		imports:         newImportBindings(),
 		failedCompiles:  make(map[location.SourceID]struct{}),
-		hostPaths:       hostPaths,
+		hostPaths:       make(map[location.SourceID]string),
+		read:            read,
 		resolved:        make(map[string]resolvedSource),
 		hostSpell:       spellings{open: os.Open},
 	}
@@ -799,6 +802,9 @@ func (l *loader) loadFile(ctx context.Context, sourceID location.SourceID, absPa
 // loadSource returns an error for a cancellation alone, and collects every other failure.
 func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, content []byte) (Schema, error) {
 	l.loadingSchemas[sourceID] = true
+	r := l.read[sourceID]
+	r.Host = l.hostPaths[sourceID]
+	l.read[sourceID] = r
 
 	defer func() {
 		delete(l.loadingSchemas, sourceID)
@@ -1183,6 +1189,7 @@ func (l *loader) findImport(candidate string, imp *importDecl) (content []byte, 
 
 	id, host, idErr := l.inMemorySource(candidate)
 	if idErr == nil {
+		l.namedBy(id, candidate)
 		if l.bindIfKnown(imp, id) {
 			return nil, id, true, nil
 		}
@@ -1260,6 +1267,21 @@ func (l *loader) resolveSource(p string) (location.SourceID, string, error) {
 func (l *loader) inMemorySourceID(key string) (location.SourceID, error) {
 	id, _, err := l.inMemorySource(key)
 	return id, err
+}
+
+// namedBy records candidate, an import's path on the host, as a path that names id.
+func (l *loader) namedBy(id location.SourceID, candidate string) {
+	if l.syntheticRoot != "" {
+		return
+	}
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(l.moduleRoot, candidate)
+	}
+	r := l.read[id]
+	if !slices.Contains(r.Paths, candidate) {
+		r.Paths = append(r.Paths, candidate)
+	}
+	l.read[id] = r
 }
 
 // inMemorySource returns the identity of a source key or an import candidate, and the host path it was

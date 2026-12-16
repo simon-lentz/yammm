@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/typekind"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestDetectContext_ATargetAfterTheNameWithOrWithoutMultiplicity(t *testing.T) {
@@ -24,20 +23,19 @@ func TestDetectContext_ATargetAfterTheNameWithOrWithoutMultiplicity(t *testing.T
 		{"\t--> WORKS_AT Co", RelationTarget, typekind.Association},
 		{"\t*-> WHEELS (many) ", RelationTarget, typekind.Composition},
 		{"\t*-> WHEELS (many) Wh", RelationTarget, typekind.Composition},
-		{"\t--> WORKS_AT (one:", TypeBody, 0},
-		{"\t--> WORKS_AT Company ", TypeBody, 0},
-		{"\t-->", TypeBody, 0},
-		{"\t--> WORKS_AT (one) Company ", TypeBody, 0},
-		{"\t--> WORKS_AT (one) Company Other", TypeBody, 0},
-		{"\t--> WORKS_AT(one", TypeBody, 0},
-		{"\t--> (one) ", TypeBody, 0},
-		{"\t--> WORKS_A", TypeBody, 0},
-		{"\t--> WORKS_ATà", TypeBody, 0},
-		{"\t--> WORKS_AT Coà", RelationTarget, typekind.Association},
+		{"\t--> WORKS_AT (one:", None, 0},
+		{"\t--> WORKS_AT Company ", None, 0},
+		{"\t-->", None, 0},
+		{"\t--> WORKS_AT (one) Company ", None, 0},
+		{"\t--> WORKS_AT (one) Company Other", None, 0},
+		{"\t--> WORKS_AT(one", None, 0},
+		{"\t--> (one) ", None, 0},
+		{"\t--> WORKS_A", None, 0},
+		{"\t--> WORKS_ATà", None, 0},
+		{"\t--> WORKS_AT Coà", None, 0},
 	} {
 		text := "part type Wheel {\n\tid String primary\n}\n\ntype Car {\n" + row.line
-		lines := strings.Split(text, "\n")
-		got, site := DetectContext(textToDoc(text), len(lines)-1, len(row.line))
+		got, site := DetectContext(text, len(text))
 		if got != row.want || site.relation != row.relation {
 			t.Errorf("DetectContext(%q) = (%v, relation %d), want (%v, relation %d)", row.line, got, site.relation, row.want, row.relation)
 		}
@@ -85,7 +83,7 @@ func TestComplete_OffersOnlyWhatTheLoadAccepts(t *testing.T) {
 		{"a head after another declaration on its line", "part type Hub { size Integer } type Car {\n\t--> OWNER ", []string{"Employee", "Person"}},
 		{"a property named type in a part type", "part type Hub {\n\ttype String\n\t--> MAKER ", nil},
 		{"a brace in a comment above the head", "// {\npart type Hub {\n\t--> MAKER ", nil},
-		{"no head above an extends clause", "extends ", []string{"Employee", "Named", "Person", "Rim", "Wheel"}},
+		{"a header with no name", "type extends ", []string{"Employee", "Named", "Person"}},
 	} {
 		text := base + "\n" + row.edit
 		lines := strings.Split(text, "\n")
@@ -102,7 +100,7 @@ func TestComplete_OffersOnlyWhatTheLoadAccepts(t *testing.T) {
 	}
 }
 
-func everyType(schema.Type) bool { return true }
+func everyType(candidate) bool { return true }
 
 // An association's target is concrete, and a supertype of a concrete type is no part type.
 func TestComplete_AnImportedTypeIsOfferedByTheKindRules(t *testing.T) {

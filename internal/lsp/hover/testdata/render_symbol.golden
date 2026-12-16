@@ -35,27 +35,27 @@ A person entity.
 **property** `Person.name`
 
 - Type: `String`
-- Modifiers: required
+- Modifier: required
 
 === association ===
 **association** `Person.ADDRESSES`
 
 ```yammm
---> ADDRESSES (many) Address
+--> ADDRESSES (one:many) Address
 ```
 
 - Target: `Address`
-- Multiplicity: many
+- Multiplicity: one:many
 
 === composition ===
 **composition** `Car.WHEELS`
 
 ```yammm
-*-> WHEELS (many) Wheel
+*-> WHEELS (one:many) Wheel
 ```
 
 - Target: `Wheel`
-- Multiplicity: many
+- Multiplicity: one:many
 
 === datatype ===
 **datatype** `ShortName` = `String`

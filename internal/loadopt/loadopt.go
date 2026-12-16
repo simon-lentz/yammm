@@ -9,9 +9,9 @@ package loadopt
 // the load starts.
 var CaptureSourcesHook func(dst any) any
 
-// CaptureHostPathsHook returns schema's option that stores in *dst, a *map[location.SourceID]string, the host
-// path of every file-backed source the load read or was given.
-var CaptureHostPathsHook func(dst any) any
+// CaptureReadHook returns schema's option that stores in *dst, a *map[location.SourceID][Read], each source the
+// load parses or an import names.
+var CaptureReadHook func(dst any) any
 
 // ModuleRootHook returns schema's option that sets the load's module root to root. origin is one of diag's
 // ModuleRoot values.
@@ -36,7 +36,14 @@ func ModuleRoot[O any](root, origin string) O {
 	return ModuleRootHook(root, origin).(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
 }
 
-// CaptureHostPaths calls [CaptureHostPathsHook]. O is schema.Option and M is map[location.SourceID]string.
-func CaptureHostPaths[O, M any](dst *M) O {
-	return CaptureHostPathsHook(dst).(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
+// Read is how a load reached one source: the host path it read the source from, "" for one with none, and
+// each path an import named it by.
+type Read struct {
+	Host  string
+	Paths []string
+}
+
+// CaptureRead calls [CaptureReadHook]. O is schema.Option and M is map[location.SourceID][Read].
+func CaptureRead[O, M any](dst *M) O {
+	return CaptureReadHook(dst).(O) //nolint:errcheck // schema's hook returns the one Option type its caller names
 }

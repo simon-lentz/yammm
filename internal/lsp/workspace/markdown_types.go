@@ -6,16 +6,31 @@ import (
 )
 
 // markdownDocument is the state of an open markdown file, guarded by Workspace.mu. Blocks and Snapshots are
-// only replaced together.
+// the analysis of the text at AnalyzedVersion, and are only replaced together.
 type markdownDocument struct {
-	URI       string
-	Version   int
-	Text      string
-	Blocks    []markdown.CodeBlock
-	Snapshots []*analysis.Snapshot
+	URI             string
+	Version         int
+	Text            string
+	Blocks          []markdown.CodeBlock
+	Snapshots       []*analysis.Snapshot
+	AnalyzedVersion int
+	analyzed        bool
 }
 
-// MarkdownDocumentSnapshot is an immutable view of an open markdown document.
+// snapshot returns a copy of the document's analysed state.
+func (md *markdownDocument) snapshot() *MarkdownDocumentSnapshot {
+	snap := &MarkdownDocumentSnapshot{
+		URI:       md.URI,
+		Version:   md.AnalyzedVersion,
+		Blocks:    make([]markdown.CodeBlock, len(md.Blocks)),
+		Snapshots: make([]*analysis.Snapshot, len(md.Snapshots)),
+	}
+	copy(snap.Blocks, md.Blocks)
+	copy(snap.Snapshots, md.Snapshots)
+	return snap
+}
+
+// MarkdownDocumentSnapshot is an immutable view of an analysed markdown document.
 type MarkdownDocumentSnapshot struct {
 	URI       string
 	Version   int

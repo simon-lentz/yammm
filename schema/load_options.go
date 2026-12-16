@@ -23,20 +23,20 @@ const (
 	optSyntheticRoot
 	optImportsAllowed
 	optCaptureSources
-	optCaptureHostPaths
+	optCaptureRead
 	optRootOrigin
 	optWarnings
 )
 
 var optionNames = [...]string{
-	optModuleRoot:       "WithModuleRoot",
-	optSourcesOnly:      "WithSourcesOnly",
-	optSyntheticRoot:    "WithSyntheticRoot",
-	optImportsAllowed:   "WithImportsAllowed",
-	optCaptureSources:   "CaptureSources",
-	optCaptureHostPaths: "CaptureHostPaths",
-	optRootOrigin:       "ModuleRoot",
-	optWarnings:         "WithWarnings",
+	optModuleRoot:     "WithModuleRoot",
+	optSourcesOnly:    "WithSourcesOnly",
+	optSyntheticRoot:  "WithSyntheticRoot",
+	optImportsAllowed: "WithImportsAllowed",
+	optCaptureSources: "CaptureSources",
+	optCaptureRead:    "CaptureRead",
+	optRootOrigin:     "ModuleRoot",
+	optWarnings:       "WithWarnings",
 }
 
 type loadConfig struct {
@@ -47,7 +47,7 @@ type loadConfig struct {
 	disallowImports bool
 	sourcesOnly     bool
 	sourcesOut      *Sources
-	hostPathsOut    *map[location.SourceID]string
+	readOut         *map[location.SourceID]loadopt.Read
 	// moduleRootOrigin is the origin loadopt.ModuleRoot states. WithModuleRoot clears it, so the option
 	// passed last names both the root and its origin.
 	moduleRootOrigin string
@@ -124,8 +124,8 @@ func WithSyntheticRoot(root string) Option {
 func init() {
 	loadopt.WithImportsAllowedHook = func(allowed bool) any { return withImportsAllowed(allowed) }
 	loadopt.CaptureSourcesHook = func(dst any) any { return captureSources(dst.(*Sources)) } //nolint:errcheck // loadopt.CaptureSources names *Sources
-	loadopt.CaptureHostPathsHook = func(dst any) any {
-		return captureHostPaths(dst.(*map[location.SourceID]string)) //nolint:errcheck // loadopt.CaptureHostPaths names the map
+	loadopt.CaptureReadHook = func(dst any) any {
+		return captureRead(dst.(*map[location.SourceID]loadopt.Read)) //nolint:errcheck // loadopt.CaptureRead names the map
 	}
 	loadopt.ModuleRootHook = func(root, origin string) any { return moduleRootFrom(root, origin) }
 }
@@ -148,12 +148,12 @@ func captureSources(dst *Sources) Option {
 	}
 }
 
-// captureHostPaths stores in *dst, when the load starts, the map the load fills with the host path of each
-// file-backed source. A nil dst captures nothing.
-func captureHostPaths(dst *map[location.SourceID]string) Option {
+// captureRead stores in *dst, when the load starts, the map the load fills with each source it parses or an
+// import names. A nil dst captures nothing.
+func captureRead(dst *map[location.SourceID]loadopt.Read) Option {
 	return func(c *loadConfig) {
-		c.given = append(c.given, optCaptureHostPaths)
-		c.hostPathsOut = dst
+		c.given = append(c.given, optCaptureRead)
+		c.readOut = dst
 	}
 }
 

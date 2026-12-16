@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -594,7 +595,7 @@ func TestTemporal_RapidEditsSettle(t *testing.T) {
 func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 	tmpDir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		h, server := newTestHarnessWithServer(t, tmpDir)
+		h, _ := newTestHarnessWithServer(t, tmpDir)
 		defer h.Close()
 
 		require.NoError(t, h.OpenDocument("test.yammm",
@@ -604,8 +605,9 @@ func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 
 		uri := testutil.PathToURI(filepath.Join(tmpDir, "test.yammm"))
 		require.Eventually(t, func() bool {
-			return server.Workspace().LatestSnapshot(uri) != nil
-		}, time.Second, 10*time.Millisecond, "snapshot should exist after open")
+			syms, err := h.DocumentSymbols("test.yammm")
+			return err == nil && testutil.HasDocumentSymbol(syms, "Alpha")
+		}, time.Second, 10*time.Millisecond, "the outline should exist after open")
 
 		require.NoError(t, h.ChangeDocument("test.yammm", "not valid!!!", 2))
 		require.NoError(t, h.CloseDocument("test.yammm"))
@@ -614,7 +616,9 @@ func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 		time.Sleep(2 * workspace.DefaultDebounceDelay)
 		synctest.Wait()
 
-		assert.Nil(t, server.Workspace().LatestSnapshot(uri), "snapshot should be nil after close")
+		syms, err := h.DocumentSymbols("test.yammm")
+		require.NoError(t, err)
+		assert.Empty(t, syms, "a closed document has no outline")
 		assert.Empty(t, h.Diagnostics(uri), "diagnostics should be cleared after close")
 	})
 }
@@ -646,7 +650,6 @@ func TestTemporal_ConcurrentOpenChangeClose(t *testing.T) {
 		wg.Go(func() {
 			for range iterations {
 				_ = ws.GetDocumentSnapshot(uri)
-				_ = ws.LatestSnapshot(uri)
 			}
 		})
 	}
@@ -1316,7 +1319,7 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	h, server := newTestHarnessWithServer(t, tmpDir)
+	h, _ := newTestHarnessWithServer(t, tmpDir)
 	defer h.Close()
 
 	valid := "schema \"test\"\n\ntype Doc {\n\tid String primary\n\ttitle String @fulltext\n\tbody String\n\t@@fulltext(title, body)\n}\n"
@@ -1325,9 +1328,9 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 
 	uri := testutil.PathToURI(filepath.Join(tmpDir, "test.yammm"))
 	require.Eventually(t, func() bool {
-		h.Sync()
-		return server.Workspace().LatestSnapshot(uri) != nil
-	}, analysisTimeout, 10*time.Millisecond, "snapshot should exist after open")
+		syms, err := h.DocumentSymbols("test.yammm")
+		return err == nil && testutil.HasDocumentSymbol(syms, "Doc")
+	}, analysisTimeout, 10*time.Millisecond, "the outline should exist after open")
 	assert.Empty(t, h.Diagnostics(uri), "fulltext placements should produce zero diagnostics")
 
 	// An analyzer that validated no annotation would pass without this control.
@@ -1508,4 +1511,202 @@ func TestServer_AMessageAfterCloseIsDropped(t *testing.T) {
 	}
 	writeFrame(t, input, 2)
 	awaitRunStdio(t, done)
+}
+
+// labelsOf returns the labels of items, sorted.
+func labelsOf(items []protocol.CompletionItem) []string {
+	labels := make([]string, 0, len(items))
+	for _, it := range items {
+		labels = append(labels, it.Label)
+	}
+	slices.Sort(labels)
+	return labels
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+}
+
+func TestPublication_AnEditToAnOpenImportAnalysesItsReaders(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	writeFiles(t, dir, map[string]string{"lib.yammm": "schema \"lib\"\n", "main.yammm": main})
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	mainURI := testutil.PathToURI(filepath.Join(dir, "main.yammm"))
+
+	require.NoError(t, h.OpenDocument("lib.yammm", "schema \"lib\"\n"))
+	require.NoError(t, h.OpenDocument("main.yammm", main))
+	require.Eventually(t, func() bool { return len(h.Diagnostics(mainURI)) > 0 }, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument("lib.yammm", "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n", 2))
+	assert.Eventually(t, func() bool { return len(h.Diagnostics(mainURI)) == 0 }, analysisTimeout, 10*time.Millisecond,
+		"main still shows %v after its import gained A", h.Diagnostics(mainURI))
+}
+
+const outlineSource = "schema \"s\"\n\ntype A {\n\tid String primary\n\tname String required\n\t--> OWNS (one:many) A {\n\t\tsince Date\n\t}\n\tbad Missing\n}\n"
+
+// The outline is the parsed text's, so the unknown type leaves it whole.
+func TestDocumentSymbols_TheOutlineOfATextWithAnError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	require.NoError(t, h.OpenDocument("s.yammm", outlineSource))
+	h.Sync()
+
+	var syms []protocol.DocumentSymbol
+	require.Eventually(t, func() bool {
+		var err error
+		syms, err = h.DocumentSymbols("s.yammm")
+		return err == nil && len(syms) > 0
+	}, analysisTimeout, 10*time.Millisecond, "a text with an error has no outline")
+	require.Len(t, syms, 1)
+	schemaSym := syms[0]
+	assert.Equal(t, "s", schemaSym.Name)
+	assert.Equal(t, protocol.Position{Line: 10, Character: 0}, schemaSym.Range.End, "the schema holds the file")
+	require.Len(t, schemaSym.Children, 1)
+	details := map[string]string{}
+	var walk func([]protocol.DocumentSymbol)
+	walk = func(level []protocol.DocumentSymbol) {
+		for _, s := range level {
+			if s.Detail != nil {
+				details[s.Name] = *s.Detail
+			}
+			walk(s.Children)
+		}
+	}
+	walk(schemaSym.Children)
+	assert.Equal(t, "id String primary", details["id"])
+	assert.Equal(t, "name String required", details["name"])
+	assert.Equal(t, "--> OWNS (one:many) A", details["OWNS"])
+	assert.Equal(t, "since Date", details["since"])
+	assert.Contains(t, details, "bad")
+}
+
+// The element of a list names the datatype it holds.
+func TestDefinition_AListElementNavigatesToItsDatatype(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"s\"\n\ntype Name = String\n\ntype A {\n\tid String primary\n\ttags List<Name>\n}\n"
+	require.NoError(t, h.OpenDocument("s.yammm", src))
+	h.Sync()
+
+	var loc *protocol.Location
+	require.Eventually(t, func() bool {
+		var err error
+		loc, err = h.Definition("s.yammm", 6, 12)
+		return err == nil && loc != nil
+	}, analysisTimeout, 10*time.Millisecond, "the list element names no definition")
+	assert.Equal(t, protocol.Position{Line: 2, Character: 5}, loc.Range.Start)
+}
+
+// The association and its type start and end on the same lines, and the association is smaller in bytes.
+func TestHover_TheInnermostSymbolByBytes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"s\"\n\ntype T {\n\tid String primary\n}\n\nabstract type Company { --> OWNS (many) T {\n\t\tsince Date\n\t} }\n"
+	require.NoError(t, h.OpenDocument("s.yammm", src))
+	h.Sync()
+
+	var hover *protocol.Hover
+	require.Eventually(t, func() bool {
+		var err error
+		hover, err = h.Hover("s.yammm", 6, 29)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+	assert.Contains(t, hover.Contents.Value, "**association**")
+}
+
+// A file's name may begin with two dots and still lie within the root.
+func TestHover_TheSourceOfAFileNamedWithLeadingDots(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"x\"\n\ntype A {\n\tid String primary\n}\n"
+	require.NoError(t, h.OpenDocument("..x.yammm", src))
+	h.Sync()
+
+	var hover *protocol.Hover
+	require.Eventually(t, func() bool {
+		var err error
+		hover, err = h.Hover("..x.yammm", 2, 5)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+	assert.Contains(t, hover.Contents.Value, "`./..x.yammm`")
+}
+
+// The completion reads the text the client holds, though its analysis has not run. The old line 7 is
+// multi-byte, so its UTF-16 position maps to a later byte of the new line, past the property's type.
+func TestCompletion_ReadsTheCurrentText(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	head := "schema \"s\"\n\ntype A {\n\tid String primary\n}\n\ntype B {\n"
+	tail := "\tid String primary\n}\n"
+	require.NoError(t, h.OpenDocument("s.yammm", head+"\t// 日本語日本語\n"+tail))
+	require.Eventually(t, func() bool {
+		syms, err := h.DocumentSymbols("s.yammm")
+		return err == nil && testutil.HasDocumentSymbol(syms, "B")
+	}, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument("s.yammm", head+"\tnickname String required\n"+tail, 2))
+	items, err := h.Completion("s.yammm", 7, 10)
+	require.NoError(t, err)
+	labels := labelsOf(items)
+	assert.Contains(t, labels, "String")
+	assert.NotContains(t, labels, "property", "the cursor read as past the property's type")
+}
+
+// A comment, and a line whose quote never closes, read as the lexer reads them.
+func TestCompletion_ReadsTheTextAsTheLexerDoes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	inComment := "schema \"s\"\n\ntype A {\n\tid String primary\n}\n// type B extends "
+	require.NoError(t, h.OpenDocument("c.yammm", inComment))
+	items, err := h.Completion("c.yammm", 5, 18)
+	require.NoError(t, err)
+	assert.Empty(t, labelsOf(items), "a comment offers nothing")
+
+	openQuote := "schema \"s\"\n\ntype A {\n\tx \"open {\n\t}\n\t\n}\n"
+	require.NoError(t, h.OpenDocument("q.yammm", openQuote))
+	items, err = h.Completion("q.yammm", 5, 1)
+	require.NoError(t, err)
+	labels := labelsOf(items)
+	assert.Contains(t, labels, "property", "the brace after the quote opens a block, and the cursor is in A's body")
+	assert.NotContains(t, labels, "schema")
+}
+
+// A position in a Markdown document is read against its current layout, though the edit that moved the block
+// is not yet analysed.
+func TestMarkdownIntegration_HoverReadsTheCurrentLayout(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	block := "```yammm\nschema \"s\"\ntype A {\n\tid String primary\n}\n```\n"
+	path := filepath.Join(dir, "doc.md")
+	require.NoError(t, h.OpenMarkdownDocument(path, block))
+	require.Eventually(t, func() bool {
+		hover, err := h.Hover(path, 2, 5)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument(path, "# Title\n\nText\n\n"+block, 2))
+	hover, err := h.Hover(path, 6, 5)
+	require.NoError(t, err)
+	require.NotNil(t, hover, "the block's new place reads as no block")
+	assert.Contains(t, hover.Contents.Value, "`A`")
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -53,8 +54,8 @@ func (c *Config) ApplyDefaults() {
 
 // Resolver is the read-only view of the workspace that the feature handlers take.
 type Resolver interface {
-	ResolveUnit(uri string, line, char int, snapshotRequired bool) *workspace.Unit
-	ResolveAllUnits(uri string) []workspace.Unit
+	ResolveUnit(ctx context.Context, uri string, line, char int) *workspace.Unit
+	ResolveAllUnits(ctx context.Context, uri string) []workspace.Unit
 	GetDocumentSnapshot(uri string) *docstate.Snapshot
 }
 
@@ -99,14 +100,13 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 	}
 
 	s.mux = handler.Map{
-		"initialize":      handler.New(s.initialize),
-		"initialized":     handler.New(s.initialized),
-		"shutdown":        handler.New(s.shutdown),
-		"$/setTrace":      handler.New(s.setTrace),
-		"$/cancelRequest": handler.New(s.cancelRequest),
+		"initialize":  handler.New(s.initialize),
+		"initialized": handler.New(s.initialized),
+		"shutdown":    handler.New(s.shutdown),
+		"$/setTrace":  handler.New(s.setTrace),
 
 		"textDocument/completion":     handleCompletion(s.workspace, s.logger),
-		"textDocument/hover":          handleHover(s.workspace, s.logger),
+		"textDocument/hover":          handleHover(s.workspace),
 		"textDocument/definition":     handleDefinition(s.workspace, s.logger),
 		"textDocument/documentSymbol": handleDocumentSymbol(s.workspace, s.logger),
 		"textDocument/formatting":     handleFormatting(s.workspace, s.logger),
@@ -126,7 +126,8 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 }
 
 // RunStdio runs the server on stdin and stdout until the session ends, by the package doc's Lifecycle. It then waits at most five seconds for the answers it owes,
-// and returns nil, [ErrExitWithoutShutdown], or the framing fault. A call after Close reads nothing.
+// and returns nil, [ErrExitWithoutShutdown], or the fault that ended the session: the framing's, or a handler's
+// panic. A call after Close reads nothing.
 func (s *Server) RunStdio() error {
 	return s.run(os.Stdin, os.Stdout)
 }
@@ -204,22 +205,46 @@ func (s *Server) Close() error {
 
 const slowRequestThreshold = 500 * time.Millisecond
 
-// withMiddleware logs each call: at Warn when it failed other than by cancellation or took longer than
-// slowRequestThreshold, and at Debug otherwise.
+// errHandlerPanicked ends a session in which a handler panicked: the panic may have left the workspace's state
+// or locks broken.
+var errHandlerPanicked = errors.New("a request handler panicked")
+
+// withMiddleware runs h under a context the session gate cancels, answers a request cancelled before or while
+// it ran with RequestCancelled, and logs each call. A panic is answered InternalError and ends the session.
 func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
-	return func(ctx context.Context, req *jrpc2.Request) (any, error) {
+	return func(ctx context.Context, req *jrpc2.Request) (result any, err error) {
 		start := time.Now()
-		result, err := h(ctx, req)
+		gate := s.gate()
+		defer func() {
+			if p := recover(); p != nil {
+				s.logger.Error("request handler panicked", slog.String("method", method),
+					slog.Any("panic", p), slog.String("stack", string(debug.Stack())))
+				result, err = nil, &jrpc2.Error{Code: jrpc2.InternalError, Message: jrpc2.InternalError.String()}
+				if gate != nil {
+					gate.fail(errHandlerPanicked)
+				}
+			}
+		}()
+		if id := req.ID(); id != "" && gate != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			if !gate.startHandler(id, cancel) {
+				return nil, errRequestCancelled()
+			}
+			defer func() {
+				if gate.endHandler(id) {
+					result, err = nil, errRequestCancelled()
+				}
+			}()
+		}
+		result, err = h(ctx, req)
 		elapsed := time.Since(start)
 
 		level := slog.LevelDebug
-		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				level = slog.LevelDebug // the editor closed the document or sent a new edit
-			} else {
-				level = slog.LevelWarn
-			}
-		} else if elapsed > slowRequestThreshold {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			level = slog.LevelWarn
+		} else if err == nil && elapsed > slowRequestThreshold {
 			level = slog.LevelWarn
 		}
 		s.logger.Log(
@@ -230,6 +255,17 @@ func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
 		)
 		return result, err
 	}
+}
+
+func errRequestCancelled() error {
+	return &jrpc2.Error{Code: requestCancelledCode, Message: "request cancelled"}
+}
+
+// gate returns the session gate of the session that runs, or nil.
+func (s *Server) gate() *stoppableChannel {
+	s.inputMu.Lock()
+	defer s.inputMu.Unlock()
+	return s.input
 }
 
 // everyMethod gives a method outside the map a handler that answers MethodNotFound, as jrpc2 does. jrpc2
@@ -295,12 +331,6 @@ func (s *Server) shutdown(_ context.Context) (any, error) {
 func (s *Server) setTrace(_ context.Context, params *protocol.SetTraceParams) error {
 	s.logger.Debug("setTrace", slog.String("value", params.Value))
 	s.traceValue.Store(params.Value)
-	return nil
-}
-
-// cancelRequest only logs: jrpc2 cancels the request itself.
-func (s *Server) cancelRequest(_ context.Context, params *protocol.CancelParams) error {
-	s.logger.Debug("cancelRequest", slog.Any("id", params.ID))
 	return nil
 }
 

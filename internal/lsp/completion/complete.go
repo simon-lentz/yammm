@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -40,47 +39,14 @@ var BuiltinTypes = []string{
 	"Vector",
 }
 
-// Complete returns completion items for the given position. char counts UTF-16 code units. A nil snapshot
-// gives only keywords, snippets and built-in types.
+// Complete returns completion items for the given position, or nil where none apply. char counts UTF-16 code
+// units. The context is read from doc, and the names on offer from snapshot, which may be nil.
 func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char int, logger *slog.Logger) []protocol.CompletionItem {
-	if snapshot != nil && snapshot.EntryVersion != doc.Version {
-		logger.Debug(
-			"serving stale snapshot for completion",
-			"uri", doc.URI,
-			"snapshot_version", snapshot.EntryVersion,
-			"doc_version", doc.Version,
-		)
-	}
-
 	var entry location.SourceID
 	if snapshot != nil {
 		entry = snapshot.EntrySourceID
 	}
-	var byteOffset int
-	usedRegistry := false
-	if snapshot != nil && snapshot.Sources != nil {
-		if offset, ok := lsputil.ByteOffsetFromLSP(
-			snapshot.Sources,
-			entry,
-			line,
-			char,
-		); ok {
-			byteOffset = offset
-			usedRegistry = true
-			lineStart, lineOk := snapshot.Sources.LineStartByte(entry, line+1)
-			if lineOk {
-				byteOffset -= lineStart
-				if byteOffset < 0 {
-					byteOffset = 0
-				}
-			}
-		}
-	}
-	if !usedRegistry {
-		byteOffset = ComputeByteOffsetFromText(doc.Text, line, char)
-	}
-
-	ctx, ann := DetectContext(doc, line, byteOffset)
+	ctx, ann := DetectContext(doc.Text, textOffset(doc.Text, line, char))
 
 	logger.Debug("completion context", "context", ctx)
 
@@ -91,6 +57,8 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 		items = TopLevelCompletions()
 	case TypeBody:
 		items = TypeBodyCompletions()
+	case EdgeBody:
+		items = EdgeBodyCompletions()
 	case Extends:
 		items = TypeCompletions(snapshot, entry, supertypeOf(snapshot, ann))
 	case PropertyType:
@@ -104,7 +72,7 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	case AnnotationArgs:
 		items = AnnotationArgCompletions(ann.placement, ann.name)
 	default:
-		items = TopLevelCompletions()
+		return nil
 	}
 
 	slices.SortFunc(items, func(a, b protocol.CompletionItem) int {
@@ -117,14 +85,13 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	return items
 }
 
-// ComputeByteOffsetFromText returns the byte offset within a line of text, for a position with no analysed
-// source. lspChar counts UTF-16 code units.
-func ComputeByteOffsetFromText(text string, lspLine, lspChar int) int {
-	lines := strings.Split(text, "\n")
-	if lspLine >= len(lines) {
-		return lspChar
+// textOffset returns the byte offset in text of a line and a character counted in UTF-16 code units.
+func textOffset(text string, line, char int) int {
+	start, end, ok := lsputil.LineBounds(text, line)
+	if !ok {
+		return len(text)
 	}
-	return lsputil.UTF16CharToByteOffset([]byte(lines[lspLine]), 0, lspChar)
+	return start + lsputil.UTF16CharToByteOffset([]byte(text[start:end]), 0, char)
 }
 
 func TopLevelCompletions() []protocol.CompletionItem {
@@ -143,17 +110,12 @@ func TopLevelCompletions() []protocol.CompletionItem {
 }
 
 func TypeBodyCompletions() []protocol.CompletionItem {
-	items := []protocol.CompletionItem{
-		// Modifiers are space-separated. The empty first choice leaves them out, and each other choice starts
-		// with its space.
-		SnippetCompletion("property", "${1:name} ${2|String,Integer,Float,Boolean,UUID|}${3|, required, primary|}", "Property declaration"),
-		SnippetCompletion("property with constraint", "${1:name} ${2:String}[${3:1}, ${4:100}]${5|, required|}", "Property with constraint"),
-
+	items := append(EdgeBodyCompletions(),
 		SnippetCompletion("association", "--> ${1:NAME} (${2|one,many|}) ${3:TargetType}", "Association declaration"),
 		SnippetCompletion("composition", "*-> ${1:CONTAINS} (${2|one,many|}) ${3:PartType}", "Composition declaration"),
 
 		SnippetCompletion("invariant", "! \"${1:message}\" ${2:expression}", "Invariant declaration"),
-	}
+	)
 
 	for _, t := range BuiltinTypes {
 		sortText := "2_" + t
@@ -169,19 +131,34 @@ func TypeBodyCompletions() []protocol.CompletionItem {
 	return items
 }
 
-// TypeCompletions returns the completions of the local and imported types accept takes. sourceID is
+// EdgeBodyCompletions returns the members an association's edge-property block holds: properties.
+func EdgeBodyCompletions() []protocol.CompletionItem {
+	return []protocol.CompletionItem{
+		// Modifiers are space-separated. The empty first choice leaves them out, and each other choice starts
+		// with its space.
+		SnippetCompletion("property", "${1:name} ${2|String,Integer,Float,Boolean,UUID|}${3|, required, primary|}", "Property declaration"),
+		SnippetCompletion("property with constraint", "${1:name} ${2:String}[${3:1}, ${4:100}]${5|, required|}", "Property with constraint"),
+	}
+}
+
+// TypeCompletions returns the completions of the local and imported types accept takes. The local types are
+// those the entry declares as parsed, so a load that failed still offers them. sourceID is
 // [analysis.Snapshot.EntrySourceID].
-func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, accept func(schema.Type) bool) []protocol.CompletionItem {
+func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, accept func(candidate) bool) []protocol.CompletionItem {
 	items := make([]protocol.CompletionItem, 0)
 
-	if snapshot == nil || snapshot.Schema.IsZero() {
-		return items
-	}
-	for typ := range snapshot.Schema.Types() {
-		if !accept(typ) {
+	idx := snapshot.SymbolIndexAt(sourceID)
+	local := symbolsOf(idx)
+	for i := range local {
+		sym := &local[i]
+		c := candidate{name: sym.Name, kind: sym.TypeKind}
+		if t, ok := sym.Data.(schema.Type); ok {
+			c.loaded = t
+		}
+		if sym.Kind != symbols.SymbolType || !accept(c) {
 			continue
 		}
-		name := typ.Name()
+		name := sym.Name
 		sortText := "0_" + name // local types first
 		kind := protocol.CompletionItemKindClass
 		items = append(items, protocol.CompletionItem{
@@ -192,7 +169,6 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 		})
 	}
 
-	idx := snapshot.SymbolIndexAt(sourceID)
 	if idx != nil {
 		for i := range idx.Symbols {
 			sym := &idx.Symbols[i]
@@ -205,7 +181,7 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 				alias := imp.Alias()
 				detail := "Imported type (" + alias + ")"
 				for typ := range imp.Schema().Types() {
-					if !accept(typ) {
+					if !accept(candidate{name: alias + "." + typ.Name(), kind: kindOf(typ), loaded: typ}) {
 						continue
 					}
 					typeName := typ.Name()
@@ -226,30 +202,45 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 	return items
 }
 
+// candidate is a type completion may offer: its name as written, its kind, and its loaded record, zero for a
+// local type of an entry that did not load.
+type candidate struct {
+	name   string
+	kind   typekind.Kind
+	loaded schema.Type
+}
+
 // supertypeOf returns what an extends clause of site's declaring type may name, as the load judges it: a type
 // of a kind typekind.Extends takes that is neither the declaring type nor below it.
-func supertypeOf(snapshot *analysis.Snapshot, site Site) func(schema.Type) bool {
+func supertypeOf(snapshot *analysis.Snapshot, site Site) func(candidate) bool {
 	var declaring schema.Type
 	if snapshot != nil && !snapshot.Schema.IsZero() && site.declaring != "" {
 		declaring, _ = snapshot.Schema.Type(site.declaring)
 	}
-	return func(candidate schema.Type) bool {
-		if site.declaringKind != 0 && !typekind.Extends(site.declaringKind, kindOf(candidate)) {
+	return func(c candidate) bool {
+		if (site.declaringKind != 0 && !typekind.Extends(site.declaringKind, c.kind)) || c.name == site.declaring {
 			return false
 		}
-		if declaring.IsZero() {
+		if declaring.IsZero() || c.loaded.IsZero() {
 			return true
 		}
-		return candidate.ID() != declaring.ID() && !slices.Contains(slices.Collect(candidate.SuperTypes()), declaring.ID())
+		return c.loaded.ID() != declaring.ID() && !slices.Contains(slices.Collect(c.loaded.SuperTypes()), declaring.ID())
 	}
 }
 
 // targetOf returns what site's relation may target, as the load judges it. A part type carries no
 // association, so it takes no association's target.
-func targetOf(site Site) func(schema.Type) bool {
-	return func(candidate schema.Type) bool {
-		return typekind.Holds(site.declaringKind, site.relation) && typekind.Targets(site.relation, kindOf(candidate))
+func targetOf(site Site) func(candidate) bool {
+	return func(c candidate) bool {
+		return typekind.Holds(site.declaringKind, site.relation) && typekind.Targets(site.relation, c.kind)
 	}
+}
+
+func symbolsOf(idx *symbols.SymbolIndex) []symbols.Symbol {
+	if idx == nil {
+		return nil
+	}
+	return idx.Symbols
 }
 
 func kindOf(t schema.Type) typekind.Kind {
@@ -272,12 +263,13 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		})
 	}
 
-	if snapshot == nil || snapshot.Schema.IsZero() {
-		return items
-	}
-
-	for dt := range snapshot.Schema.DataTypes() {
-		name := dt.Name()
+	idx := snapshot.SymbolIndexAt(sourceID)
+	local := symbolsOf(idx)
+	for i := range local {
+		if local[i].Kind != symbols.SymbolDataType {
+			continue
+		}
+		name := local[i].Name
 		sortText := "1_" + name
 		kind := protocol.CompletionItemKindTypeParameter
 		items = append(items, protocol.CompletionItem{
@@ -288,7 +280,6 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		})
 	}
 
-	idx := snapshot.SymbolIndexAt(sourceID)
 	if idx != nil {
 		for i := range idx.Symbols {
 			sym := &idx.Symbols[i]

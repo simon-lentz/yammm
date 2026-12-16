@@ -92,13 +92,12 @@ func TestSymbol_Fields(t *testing.T) {
 	span := location.Span{Source: sourceID, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 
 	symbol := symbols.Symbol{
-		Name:       "Person",
-		Kind:       symbols.SymbolType,
-		SourceID:   sourceID,
-		Range:      span,
-		Selection:  span,
-		ParentName: "",
-		Detail:     "type Person",
+		Name:      "Person",
+		Kind:      symbols.SymbolType,
+		SourceID:  sourceID,
+		Range:     span,
+		Selection: span,
+		Detail:    "type Person",
 	}
 
 	assert.Equal(t, "Person", symbol.Name)
@@ -323,10 +322,10 @@ func TestSources_DiskFallback(t *testing.T) {
 	require.NotEmpty(t, supers, "Service should inherit from utils.Helper")
 	assert.Equal(t, "Helper", supers[0].Name(), "Parent type name")
 
-	// Imports holds each import's identity: the on-disk spelling.
+	// The read set holds each import's identity: the on-disk spelling.
 	utilsIdentity := spelledSourceID(t, utilsPath)
-	assert.True(t, slices.Contains(snapshot.Imports, utilsIdentity),
-		"Imports should include %s; got %v", utilsIdentity, snapshot.Imports)
+	assert.True(t, snapshot.Reads(utilsIdentity), "the snapshot should read %s", utilsIdentity)
+	assert.True(t, snapshot.ReadsDisk(), "the import was read from disk")
 }
 
 func TestAnalyzer_MultiOpenDocs_CorrectEntrySelection(t *testing.T) {

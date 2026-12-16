@@ -12,11 +12,10 @@ import (
 )
 
 func handleDefinition(ws Resolver, logger *slog.Logger) jrpc2.Handler {
-	return handler.New(func(_ context.Context, params *protocol.DefinitionParams) (*protocol.Location, error) {
-		unit := ws.ResolveUnit(params.TextDocument.URI,
-			int(params.Position.Line), int(params.Position.Character), true)
+	return handler.New(func(ctx context.Context, params *protocol.DefinitionParams) (*protocol.Location, error) {
+		unit := ws.ResolveUnit(ctx, params.TextDocument.URI, int(params.Position.Line), int(params.Position.Character))
 		if unit == nil {
-			return nil, nil
+			return nil, ctx.Err()
 		}
 
 		loc := definition.AtPosition(unit.Snapshot, unit.Doc, unit.LocalLine, unit.LocalChar, logger)

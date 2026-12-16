@@ -55,14 +55,14 @@ func TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened(t *testi
 		t.Fatal(err)
 	}
 	// This runs in the test's goroutine, so the snapshot and the publication are stored when it returns.
-	ws.documentChanged(uri, 2, importing)
+	changeText(ws, uri, 2, importing)
 	ws.analyzeAndPublish(t.Context(), uri)
 
 	want, err := location.SourceIDFromPath(second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := ws.LatestSnapshot(uri)
+	snap := latest(ws, uri)
 	if snap == nil {
 		t.Fatal("no snapshot after the link was retargeted")
 	}

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
 )
 
 // writeStackedDiamonds writes levels diamonds, each top importing two schemas that both import the next top,
@@ -33,9 +33,9 @@ func writeStackedDiamonds(t *testing.T, dir string, levels int) string {
 	return filepath.Join(dir, "top0.yammm")
 }
 
-// Each visit builds one symbol index, so allocations stand in for visits. The fixed levels keep an
+// The closure's map grows once per schema it visits, so allocations stand in for visits. The fixed levels keep an
 // exponential walk under a second.
-func TestBuildSymbolIndices_ACostLinearInTheSchemasOfStackedDiamonds(t *testing.T) {
+func TestClosure_ACostLinearInTheSchemasOfStackedDiamonds(t *testing.T) {
 	allocations := func(levels int) float64 {
 		dir := t.TempDir()
 		entry := writeStackedDiamonds(t, dir, levels)
@@ -55,8 +55,7 @@ func TestBuildSymbolIndices_ACostLinearInTheSchemasOfStackedDiamonds(t *testing.
 			t.Fatalf("%d indices for %d levels, want %d", got, levels, want)
 		}
 		return testing.AllocsPerRun(1, func() {
-			into := &Snapshot{SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex)}
-			a.buildSymbolIndices(into, snap.Schema, make(map[location.SourceID]struct{}))
+			closure(snap.Schema, make(map[location.SourceID]schema.Schema))
 		})
 	}
 	if small, large := allocations(7), allocations(14); large > 4*small {

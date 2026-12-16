@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -33,11 +34,11 @@ type fakeResolver struct {
 	docSnap *docstate.Snapshot
 }
 
-func (f *fakeResolver) ResolveUnit(_ string, _, _ int, _ bool) *workspace.Unit {
+func (f *fakeResolver) ResolveUnit(_ context.Context, _ string, _, _ int) *workspace.Unit {
 	return f.unit
 }
 
-func (f *fakeResolver) ResolveAllUnits(_ string) []workspace.Unit {
+func (f *fakeResolver) ResolveAllUnits(_ context.Context, _ string) []workspace.Unit {
 	return f.units
 }
 

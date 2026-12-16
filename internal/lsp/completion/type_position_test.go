@@ -11,10 +11,11 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 )
 
-func TestTypePositions_AFailedLoadCompletesBuiltinsAlone(t *testing.T) {
+// A failed load still offers the types and datatypes the entry declares, as parsed.
+func TestTypePositions_AFailedLoadCompletesTheParsedDeclarations(t *testing.T) {
 	dir := t.TempDir()
 	bad := filepath.Join(dir, "bad.yammm")
-	text := []byte("schema \"bad\"\n\ntype A {\n\tid String primary\n\tx Missing\n}\n")
+	text := []byte("schema \"bad\"\n\ntype Word = String\n\ntype A {\n\tid String primary\n\tx Missing\n}\n")
 	if err := os.WriteFile(bad, text, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -25,11 +26,15 @@ func TestTypePositions_AFailedLoadCompletesBuiltinsAlone(t *testing.T) {
 	if !snap.Schema.IsZero() {
 		t.Fatal("the load must fail for this test to assert anything")
 	}
-	if got := TypeCompletions(snap, snap.EntrySourceID, everyType); len(got) != 0 {
-		t.Errorf("TypeCompletions = %d items, want none", len(got))
+	var types []string
+	for _, it := range TypeCompletions(snap, snap.EntrySourceID, everyType) {
+		types = append(types, it.Label)
 	}
-	if got := PropertyTypeCompletions(snap, snap.EntrySourceID); len(got) != len(BuiltinTypes) {
-		t.Errorf("PropertyTypeCompletions = %d items, want the built-ins", len(got))
+	if !slices.Equal(types, []string{"A"}) {
+		t.Errorf("TypeCompletions = %q, want A", types)
+	}
+	if got := PropertyTypeCompletions(snap, snap.EntrySourceID); len(got) != len(BuiltinTypes)+1 || got[len(got)-1].Label != "Word" {
+		t.Errorf("PropertyTypeCompletions = %d items, want the built-ins and Word", len(got))
 	}
 }
 

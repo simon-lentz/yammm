@@ -6,8 +6,7 @@ import (
 	"slices"
 )
 
-// Overlay stores the open .yammm documents. Callers must hold Workspace.mu around every method, and the read
-// lock is enough for GetSnapshot, InOpenOrder and AllOpenURIs.
+// Overlay stores the open .yammm documents. Callers must hold Workspace.mu around every method.
 type Overlay struct {
 	Open map[string]*Document
 
@@ -20,20 +19,12 @@ func (d *Overlay) OpenDocument(uri string, version int, text string) {
 	if d.Open == nil {
 		d.Open = make(map[string]*Document)
 	}
-	text = NormalizeLineEndings(text)
-	depths, inComment := ComputeBraceDepths(text)
-
 	d.OpenCounter++
 	d.Open[uri] = &Document{
 		URI:       uri,
 		Version:   version,
-		Text:      text,
+		Text:      NormalizeLineEndings(text),
 		OpenOrder: d.OpenCounter,
-		LineState: &LineState{
-			Version:        version,
-			BraceDepth:     depths,
-			InBlockComment: inComment,
-		},
 	}
 }
 
@@ -56,12 +47,6 @@ func (d *Overlay) ChangeDocument(uri string, version int, text string, logger *s
 	}
 	doc.Version = version
 	doc.Text = NormalizeLineEndings(text)
-	depths, inComment := ComputeBraceDepths(doc.Text)
-	doc.LineState = &LineState{
-		Version:        doc.Version,
-		BraceDepth:     depths,
-		InBlockComment: inComment,
-	}
 }
 
 func (d *Overlay) RemoveDocument(uri string) {
@@ -76,21 +61,16 @@ func (d *Overlay) GetSnapshot(uri string) *Snapshot {
 		return nil
 	}
 
-	var ls *LineState
-	if doc.LineState != nil {
-		ls = &LineState{
-			Version:        doc.LineState.Version,
-			BraceDepth:     append([]int(nil), doc.LineState.BraceDepth...),
-			InBlockComment: append([]bool(nil), doc.LineState.InBlockComment...),
-		}
-	}
+	return &Snapshot{URI: doc.URI, Version: doc.Version, Text: doc.Text}
+}
 
-	return &Snapshot{
-		URI:       doc.URI,
-		Version:   doc.Version,
-		Text:      doc.Text,
-		LineState: ls,
+// Versions returns the version of every open document.
+func (d *Overlay) Versions() map[string]int {
+	versions := make(map[string]int, len(d.Open))
+	for uri, doc := range d.Open {
+		versions[uri] = doc.Version
 	}
+	return versions
 }
 
 type Opened struct {

@@ -146,7 +146,7 @@ func TestOpenDocument_ADiscoveredRootIsNotOpenedAtTheStart(t *testing.T) {
 	if got := collector.DiagnosticsFor(uri); len(got) != 0 {
 		t.Errorf("an unsaved document under a discovered root drew %+v", got)
 	}
-	if snapshot := ws.LatestSnapshot(uri); snapshot == nil || snapshot.Schema.IsZero() {
+	if snapshot := latest(ws, uri); snapshot == nil || snapshot.Schema.IsZero() {
 		t.Error("an unsaved document under a discovered root did not load")
 	}
 }
@@ -240,13 +240,13 @@ func TestAnalyzeAndPublish_AFailedAnalysisKeepsTheEntrysDependencies(t *testing.
 			ws.SetNotifier(collector.Notify)
 			uri := lsputil.PathToURI(mainPath)
 			ws.OpenDocument(uri, 1, main)
-			dependents := func() map[string]struct{} {
-				ws.mu.RLock()
-				defer ws.mu.RUnlock()
-				return ws.deps.reverseDependents(depID)
+			// A file change reaches an entry that read the disk or found no schema.
+			reached := func() bool {
+				s := latest(ws, uri)
+				return s != nil && (s.ReadsDisk() || s.Schema.IsZero())
 			}
-			if _, ok := dependents()[uri]; !ok {
-				t.Fatalf("the import's dependents %v do not hold %s", dependents(), uri)
+			if !latest(ws, uri).Reads(depID) || !reached() {
+				t.Fatalf("the analysis of %s did not read %s", uri, depID)
 			}
 
 			if err := tt.spoil(depPath); err != nil {
@@ -256,8 +256,8 @@ func TestAnalyzeAndPublish_AFailedAnalysisKeepsTheEntrysDependencies(t *testing.
 			if len(collector.DiagnosticsFor(uri)) == 0 {
 				t.Fatal("the broken import drew no diagnostic")
 			}
-			if _, ok := dependents()[uri]; !ok {
-				t.Fatalf("after the failed analysis the import's dependents %v do not hold %s", dependents(), uri)
+			if !reached() {
+				t.Fatalf("after the failed analysis a change of %s does not reach %s", depID, uri)
 			}
 
 			if err := tt.repair(depPath); err != nil {
@@ -308,7 +308,7 @@ func TestFileChanged_AFailedEntryIsAnalysedAgainAtAnySchemaChange(t *testing.T) 
 			if !isScheduled(ws, uri) {
 				t.Fatal("the import's change scheduled no analysis of the failed entry")
 			}
-			ws.cancelPendingAnalysis(uri)
+			ws.sched.cancelPending(uri)
 			ws.analyzeAndPublish(t.Context(), uri)
 			if got := collector.DiagnosticsFor(uri); len(got) != 0 {
 				t.Fatalf("the repaired import left %+v", got)
@@ -318,7 +318,7 @@ func TestFileChanged_AFailedEntryIsAnalysedAgainAtAnySchemaChange(t *testing.T) 
 			if isScheduled(ws, uri) {
 				t.Error("a change outside the imports of an entry that loaded scheduled its analysis")
 			}
-			ws.cancelPendingAnalysis(uri)
+			ws.sched.cancelPending(uri)
 		})
 	}
 }
@@ -351,7 +351,7 @@ func TestCloseDocument_AnalysesOnlyTheEntriesThatReadTheClosedText(t *testing.T)
 	ws.OpenDocument(otherURI, 1, other)
 	ws.OpenDocument(mainURI, 1, main)
 	for _, uri := range []string{mainURI, libURI, otherURI} {
-		ws.cancelPendingAnalysis(uri)
+		ws.sched.cancelPending(uri)
 	}
 	ws.analyzeAndPublish(t.Context(), mainURI)
 	if got := collector.DiagnosticsFor(mainURI); len(got) != 0 {
@@ -366,5 +366,5 @@ func TestCloseDocument_AnalysesOnlyTheEntriesThatReadTheClosedText(t *testing.T)
 	if !isScheduled(ws, mainURI) {
 		t.Error("closing the open import the entry read scheduled no analysis of the entry")
 	}
-	ws.cancelPendingAnalysis(mainURI)
+	ws.sched.cancelPending(mainURI)
 }

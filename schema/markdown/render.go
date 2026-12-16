@@ -15,20 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// multiplicity renders the DSL's canonical short multiplicity of a relation's forward direction.
-func multiplicity(optional, many bool) string {
-	switch {
-	case optional && many:
-		return "many"
-	case many:
-		return "one:many"
-	case optional:
-		return "_"
-	default:
-		return "one"
-	}
-}
-
 // slug derives a heading's anchor as GitHub does: lowercased, every character outside \p{Word}, the hyphen
 // and the space removed, and each space made a hyphen. Lowercasing maps U+0130 to "i" and a combining dot, as
 // GitHub's full case mapping does.
@@ -377,7 +363,7 @@ func (g *generator) writeRelationList(label string, rels []schema.Relation, orig
 		if rel.IsComposition() {
 			arrow = "*->"
 		}
-		mult := multiplicity(rel.IsOptional(), rel.IsMany())
+		mult := parse.Multiplicity(rel.IsOptional(), rel.IsMany())
 		g.buf.WriteString(bulletMarker + "`" + arrow + " " + rel.Name() + " (" + mult + ")` " + g.relationTarget(rel) + origin(rel) + "\n")
 		g.writeDocBlock(g.declaring(rel.Span()), rel.Documentation(), 4, true)
 		if props := slices.Collect(rel.Properties()); len(props) > 0 {

@@ -1,4 +1,4 @@
-package schema_test
+package parse_test
 
 import (
 	"testing"
@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestIsReserved(t *testing.T) {
@@ -95,48 +94,6 @@ func TestIsIdentifier(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := parse.IsIdentifier(tt.input)
 			assert.Equal(t, tt.expected, result, "IsIdentifier(%q)", tt.input)
-		})
-	}
-}
-
-func TestDeriveAliasFromPath(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{name: "simple file", input: "parts.yammm", expected: "parts"},
-		{name: "relative path", input: "./parts.yammm", expected: "parts"},
-		{name: "nested path", input: "./schemas/parts.yammm", expected: "parts"},
-		{name: "deep path", input: "a/b/c/parts.yammm", expected: "parts"},
-
-		{name: "no extension", input: "parts", expected: "parts"},
-		{name: "no extension relative", input: "./parts", expected: "parts"},
-
-		{name: "trailing slash", input: "parts/", expected: "n"},
-		{name: "multiple trailing slashes", input: "parts///", expected: "n"},
-
-		{name: "hyphen to underscore", input: "my-parts.yammm", expected: "my_parts"},
-		{name: "multiple hyphens", input: "my-complex-parts.yammm", expected: "my_complex_parts"},
-
-		{name: "dot in name", input: "my.parts.yammm", expected: "my_parts"},
-
-		// A leading "n" makes a name that starts with a digit a valid identifier.
-		{name: "starts with digit", input: "2parts.yammm", expected: "n2parts"},
-		{name: "digit in middle", input: "parts2.yammm", expected: "parts2"},
-
-		{name: "empty after strip", input: ".yammm", expected: "n"},
-		{name: "only special chars", input: "@#$.yammm", expected: "n___"}, // underscores, then prepend n
-		{name: "underscore preserved", input: "my_parts.yammm", expected: "my_parts"},
-
-		{name: "uppercase", input: "Parts.yammm", expected: "Parts"},
-		{name: "mixed case", input: "MyParts.yammm", expected: "MyParts"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := schema.TestDeriveAliasFromPath(tt.input)
-			assert.Equal(t, tt.expected, result, "DeriveAliasFromPath(%q)", tt.input)
 		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -93,7 +94,7 @@ func (g *generator) writeRelationEdge(b *strings.Builder, ownerID string, rel sc
 	if !ok {
 		return
 	}
-	label := mermaidChars(rel.Name() + " (" + multiplicity(rel.IsOptional(), rel.IsMany()) + ")")
+	label := mermaidChars(rel.Name() + " (" + parse.Multiplicity(rel.IsOptional(), rel.IsMany()) + ")")
 	b.WriteString("    " + ownerID + " " + arrow + " " + target.mermaidID + " : " + label + "\n")
 }
 

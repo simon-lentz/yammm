@@ -20,14 +20,6 @@ func AtPosition(
 	if snapshot == nil {
 		return nil
 	}
-	if snapshot.EntryVersion != doc.Version {
-		logger.Debug(
-			"serving stale snapshot for definition",
-			"uri", doc.URI,
-			"snapshot_version", snapshot.EntryVersion,
-			"doc_version", doc.Version,
-		)
-	}
 
 	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {

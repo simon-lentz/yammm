@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"context"
+
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
@@ -11,7 +13,7 @@ import (
 
 // Unit is one analysed text: a .yammm document, or one code block of a markdown document.
 type Unit struct {
-	Snapshot  *analysis.Snapshot // may be nil
+	Snapshot  *analysis.Snapshot // nil for a block no analysis has
 	Doc       *docstate.Snapshot
 	LocalLine int // the position in Doc's text
 	LocalChar int
@@ -48,133 +50,83 @@ func (r *BlockRemap) RemapRangePtr(rng *protocol.Range) *protocol.Range {
 }
 
 // RemapDocumentSymbolRanges returns docSymbols with every range at any depth in the markdown document's
-// positions. It copies the symbols, and returns nil when there are none.
+// positions. A symbol the block's synthetic prefix declares is replaced by its children, since the reader
+// never wrote it. It copies the symbols, and returns nil when there are none.
 func RemapDocumentSymbolRanges(docSymbols []protocol.DocumentSymbol, remap *BlockRemap) []protocol.DocumentSymbol {
-	if len(docSymbols) == 0 {
-		return nil
-	}
-
-	result := make([]protocol.DocumentSymbol, len(docSymbols))
-	for i, sym := range docSymbols {
-		result[i] = sym
-		result[i].Range = remap.RemapRange(sym.Range)
-		result[i].SelectionRange = remap.RemapRange(sym.SelectionRange)
-
-		if len(sym.Children) > 0 {
-			result[i].Children = RemapDocumentSymbolRanges(sym.Children, remap)
+	var result []protocol.DocumentSymbol
+	prefix := remap.mdSnap.Blocks[remap.blockIndex].PrefixLines
+	for _, sym := range docSymbols {
+		if int(sym.SelectionRange.Start.Line) < prefix {
+			result = append(result, RemapDocumentSymbolRanges(sym.Children, remap)...)
+			continue
 		}
+		sym.Range = remap.RemapRange(sym.Range)
+		sym.SelectionRange = remap.RemapRange(sym.SelectionRange)
+		sym.Children = RemapDocumentSymbolRanges(sym.Children, remap)
+		result = append(result, sym)
 	}
-
 	return result
 }
 
-// ResolveUnit returns the unit at a cursor position, or nil when the document is not open or the cursor is in
-// no code block. With snapshotRequired it also returns nil for a text not analysed yet, and otherwise the
-// unit's Snapshot is nil.
-func (w *Workspace) ResolveUnit(uri string, line, char int, snapshotRequired bool) *Unit {
-	if mdSnap := w.GetMarkdownDocumentSnapshot(uri); mdSnap != nil {
+// ResolveUnit returns the unit at a cursor position once the analysis of the document's current text is
+// accepted, or nil when the document is not open, the cursor is in no code block or ctx ends.
+func (w *Workspace) ResolveUnit(ctx context.Context, uri string, line, char int) *Unit {
+	if w.isMarkdown(uri) {
+		mdSnap := w.waitForMarkdown(ctx, uri)
+		if mdSnap == nil {
+			return nil
+		}
 		blockPos := mdSnap.MarkdownPositionToBlock(line, char)
-		if blockPos == nil {
+		if blockPos == nil || blockPos.BlockIndex >= len(mdSnap.Snapshots) {
 			return nil
 		}
-
-		if blockPos.BlockIndex >= len(mdSnap.Blocks) {
-			return nil
-		}
-
-		var snapshot *analysis.Snapshot
-		if blockPos.BlockIndex < len(mdSnap.Snapshots) {
-			snapshot = mdSnap.Snapshots[blockPos.BlockIndex]
-		}
-
-		if snapshotRequired && snapshot == nil {
-			return nil
-		}
-
-		blockDocSnap := BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[blockPos.BlockIndex])
-
 		return &Unit{
-			Snapshot:  snapshot,
-			Doc:       blockDocSnap,
+			Snapshot:  mdSnap.Snapshots[blockPos.BlockIndex],
+			Doc:       BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[blockPos.BlockIndex]),
 			LocalLine: blockPos.LocalLine,
 			LocalChar: blockPos.LocalChar,
-			Remap: &BlockRemap{
-				mdSnap:     mdSnap,
-				blockIndex: blockPos.BlockIndex,
-			},
+			Remap:     &BlockRemap{mdSnap: mdSnap, blockIndex: blockPos.BlockIndex},
 		}
 	}
 
-	snapshot := w.LatestSnapshot(uri)
-	if snapshotRequired && snapshot == nil {
-		return nil
-	}
-
-	doc := w.GetDocumentSnapshot(uri)
+	snapshot, doc := w.Current(ctx, uri)
 	if doc == nil {
 		return nil
 	}
-
-	return &Unit{
-		Snapshot:  snapshot,
-		Doc:       doc,
-		LocalLine: line,
-		LocalChar: char,
-		Remap:     nil,
-	}
+	return &Unit{Snapshot: snapshot, Doc: doc, LocalLine: line, LocalChar: char}
 }
 
-// ResolveAllUnits returns the document's analysed texts: the .yammm document, or each code block with a
-// snapshot.
-func (w *Workspace) ResolveAllUnits(uri string) []Unit {
-	if mdSnap := w.GetMarkdownDocumentSnapshot(uri); mdSnap != nil {
+// ResolveAllUnits returns the document's analysed texts, the .yammm document or each code block, once the
+// analysis of its current text is accepted.
+func (w *Workspace) ResolveAllUnits(ctx context.Context, uri string) []Unit {
+	if w.isMarkdown(uri) {
+		mdSnap := w.waitForMarkdown(ctx, uri)
+		if mdSnap == nil {
+			return nil
+		}
 		var units []Unit
 		for i, snapshot := range mdSnap.Snapshots {
 			if snapshot == nil || i >= len(mdSnap.Blocks) {
 				continue
 			}
-			blockDocSnap := BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[i])
 			units = append(units, Unit{
 				Snapshot: snapshot,
-				Doc:      blockDocSnap,
-				Remap: &BlockRemap{
-					mdSnap:     mdSnap,
-					blockIndex: i,
-				},
+				Doc:      BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[i]),
+				Remap:    &BlockRemap{mdSnap: mdSnap, blockIndex: i},
 			})
 		}
 		return units
 	}
 
-	snapshot := w.LatestSnapshot(uri)
-	if snapshot == nil {
-		return nil
-	}
-
-	doc := w.GetDocumentSnapshot(uri)
+	snapshot, doc := w.Current(ctx, uri)
 	if doc == nil {
 		return nil
 	}
-
-	return []Unit{{
-		Snapshot: snapshot,
-		Doc:      doc,
-		Remap:    nil,
-	}}
+	return []Unit{{Snapshot: snapshot, Doc: doc}}
 }
 
 // BuildBlockDocumentSnapshot returns a code block as a document of its own, under the markdown document's URI
 // and version.
 func BuildBlockDocumentSnapshot(mdSnap *MarkdownDocumentSnapshot, block markdown.CodeBlock) *docstate.Snapshot {
-	depths, inComment := docstate.ComputeBraceDepths(block.Content)
-	return &docstate.Snapshot{
-		URI:     mdSnap.URI,
-		Version: mdSnap.Version,
-		Text:    block.Content,
-		LineState: &docstate.LineState{
-			Version:        mdSnap.Version,
-			BraceDepth:     depths,
-			InBlockComment: inComment,
-		},
-	}
+	return &docstate.Snapshot{URI: mdSnap.URI, Version: mdSnap.Version, Text: block.Content}
 }

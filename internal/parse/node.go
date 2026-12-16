@@ -2,6 +2,7 @@ package parse
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
@@ -67,6 +68,52 @@ type Import struct {
 	Span location.Span
 }
 
+// DeclaredAlias returns the alias the import declares: the one written, else one derived from the path by
+// [DerivedAlias]. It reports false when the "as" clause or the path was refused.
+func (i *Import) DeclaredAlias() (string, bool) {
+	switch {
+	case i.HasAlias:
+		return i.Alias, true
+	case i.AliasRefused || i.PathRefused:
+		return "", false
+	default:
+		return DerivedAlias(i.Path), true
+	}
+}
+
+// DerivedAlias returns the alias of an import with none written: the path's last element less ".yammm", with
+// each rune outside [A-Za-z0-9_] made "_" and "n" before a first rune that is no letter.
+func DerivedAlias(path string) string {
+	segment := path
+	if _, after, ok := strings.CutLast(path, "/"); ok {
+		segment = after
+	}
+
+	segment = strings.TrimSuffix(segment, ".yammm")
+
+	var sanitized strings.Builder
+	for _, r := range segment {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			sanitized.WriteRune(r)
+		} else {
+			sanitized.WriteRune('_')
+		}
+	}
+	segment = sanitized.String()
+
+	if len(segment) == 0 {
+		return "n"
+	}
+	// An identifier starts with a letter.
+	first := segment[0]
+	isLetter := (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
+	if !isLetter {
+		segment = "n" + segment
+	}
+
+	return segment
+}
+
 // DataTypeDecl is a named alias for a built-in constraint.
 type DataTypeDecl struct {
 	Name       string
@@ -120,6 +167,21 @@ type Relation struct {
 	Properties []*Property
 	Doc        string
 	Span       location.Span
+}
+
+// Multiplicity returns the canonical spelling of a relation's forward multiplicity: "one", "one:many", "_" or
+// "many".
+func Multiplicity(optional, many bool) string {
+	switch {
+	case optional && many:
+		return "many"
+	case many:
+		return "one:many"
+	case optional:
+		return "_"
+	default:
+		return "one"
+	}
 }
 
 // TypeRef names a type, optionally through an import alias.

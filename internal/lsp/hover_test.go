@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 
 	"github.com/stretchr/testify/assert"
@@ -14,7 +13,7 @@ import (
 
 func TestHandleHover_NilUnit(t *testing.T) {
 	t.Parallel()
-	h := handleHover(&fakeResolver{unit: nil}, testutil.DiscardLogger())
+	h := handleHover(&fakeResolver{unit: nil})
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
 		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
@@ -36,7 +35,7 @@ func TestHandleHover_WithUnit(t *testing.T) {
 			LocalLine: 2, // "type Person {"
 			LocalChar: 7, // on the "P" of "Person"
 		},
-	}, testutil.DiscardLogger())
+	})
 
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
@@ -63,7 +62,7 @@ func TestHandleHover_CrossSchemaQualifiedRef(t *testing.T) {
 			LocalLine: 4,
 			LocalChar: 28,
 		},
-	}, testutil.DiscardLogger())
+	})
 
 	var result *protocol.Hover
 	err := callHandler(t, h, &protocol.HoverParams{
@@ -91,7 +90,7 @@ func TestHandleHover_SecondSpellingOfARepeatedSupertype(t *testing.T) {
 				LocalLine: 4,
 				LocalChar: char,
 			},
-		}, testutil.DiscardLogger())
+		})
 
 		var result *protocol.Hover
 		err := callHandler(t, h, &protocol.HoverParams{

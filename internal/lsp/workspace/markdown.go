@@ -52,54 +52,30 @@ func (w *Workspace) markdownDocumentChanged(uri string, version int, text string
 }
 
 func (w *Workspace) markdownDocumentClosed(uri string) {
+	w.pub.mu.Lock()
 	w.mu.Lock()
 	delete(w.markdownDocs, uri)
-
-	hadPublished := w.mapper.publishedByEntry[uri] != nil
-	delete(w.mapper.publishedByEntry, uri)
+	w.settleLocked()
+	versions := w.versionsLocked()
 	w.mu.Unlock()
+	w.pub.closed(uri, versions)
+	w.pub.mu.Unlock()
 
-	if hadPublished {
-		w.publishDiagnostics(uri, nil, nil)
-	}
-	w.clearDiagHash(uri)
-
-	w.cancelPendingAnalysis(uri)
-}
-
-// GetMarkdownDocumentSnapshot returns a copy of the document's state, or nil if it is not open.
-func (w *Workspace) GetMarkdownDocumentSnapshot(uri string) *MarkdownDocumentSnapshot {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-
-	md := w.markdownDocs[uri]
-	if md == nil {
-		return nil
-	}
-
-	blocks := make([]markdown.CodeBlock, len(md.Blocks))
-	copy(blocks, md.Blocks)
-
-	snapshots := make([]*analysis.Snapshot, len(md.Snapshots))
-	copy(snapshots, md.Snapshots)
-
-	return &MarkdownDocumentSnapshot{
-		URI:       md.URI,
-		Version:   md.Version,
-		Blocks:    blocks,
-		Snapshots: snapshots,
-	}
+	w.sched.cancelPending(uri)
 }
 
 func (w *Workspace) scheduleMarkdownAnalysis(uri string) {
 	w.sched.schedule(uri, w.AnalyzeMarkdownAndPublish)
 }
 
-// AnalyzeMarkdownAndPublish analyzes a markdown document's code blocks and publishes the diagnostics. It
-// publishes nothing when analyzeCtx is cancelled or the document moved to another version meanwhile.
+// AnalyzeMarkdownAndPublish analyzes a markdown document's code blocks and publishes the diagnostics, again
+// until an analysis of the document's current version is published or analyzeCtx ends.
 func (w *Workspace) AnalyzeMarkdownAndPublish(analyzeCtx context.Context, uri string) {
-	if run, ok := w.analyzeMarkdown(analyzeCtx, uri); ok {
-		w.publishMarkdownAnalysis(uri, run)
+	for analyzeCtx.Err() == nil {
+		run, ok := w.analyzeMarkdown(analyzeCtx, uri)
+		if !ok || !w.publishMarkdownAnalysis(uri, run) {
+			return
+		}
 	}
 }
 
@@ -115,15 +91,15 @@ type markdownAnalysis struct {
 // analyzeMarkdown analyzes the document's current code blocks. It reports false when the document is not open
 // or analyzeCtx was cancelled.
 func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (markdownAnalysis, bool) {
-	w.mu.RLock()
+	w.mu.Lock()
 	md := w.markdownDocs[uri]
 	if md == nil {
-		w.mu.RUnlock()
+		w.mu.Unlock()
 		return markdownAnalysis{}, false
 	}
 	text := md.Text
 	entryVersion := md.Version
-	w.mu.RUnlock()
+	w.mu.Unlock()
 
 	blocks := markdown.ExtractCodeBlocks(text)
 
@@ -179,54 +155,45 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	return markdownAnalysis{entryVersion: entryVersion, blocks: validBlocks, snapshots: snapshots}, true
 }
 
-// publishMarkdownAnalysis stores and publishes run unless the document moved past the version run read.
-func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) {
-	validBlocks, snapshots := run.blocks, run.snapshots
+// publishMarkdownAnalysis accepts run and publishes it when the document is at the version run read. It
+// reports whether the document is to be analysed again: run is outdated and the document still open.
+func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) bool {
+	w.pub.mu.Lock()
+	defer w.pub.mu.Unlock()
 
 	w.mu.Lock()
 	md := w.markdownDocs[uri]
-	if md == nil || md.Version != run.entryVersion {
-		w.mu.Unlock()
+	current := md != nil && md.Version == run.entryVersion
+	var snap *MarkdownDocumentSnapshot
+	if current {
+		md.Blocks, md.Snapshots = run.blocks, run.snapshots
+		md.AnalyzedVersion, md.analyzed = run.entryVersion, true
+		snap = md.snapshot()
+	}
+	versions := w.versionsLocked()
+	w.settleLocked()
+	w.mu.Unlock()
+
+	if !current {
 		w.logger.Debug("skipping stale markdown analysis results", slog.String("uri", uri))
-		return
+		return md != nil
 	}
-	md.Blocks = validBlocks
-	md.Snapshots = snapshots
 
-	snap := &MarkdownDocumentSnapshot{
-		URI:       md.URI,
-		Version:   md.Version,
-		Blocks:    make([]markdown.CodeBlock, len(validBlocks)),
-		Snapshots: make([]*analysis.Snapshot, len(snapshots)),
-	}
-	copy(snap.Blocks, validBlocks)
-	copy(snap.Snapshots, snapshots)
-	w.mu.Unlock()
-
+	var diagnostics []protocol.Diagnostic
 	if run.refusal != nil {
-		w.publishRefusedMarkdown(snap, run.refusal)
-		return
+		// The refusal of the document's path stands in place of every diagnostic of its blocks.
+		for _, d := range run.refusal.LSPDiagnostics {
+			diagnostics = append(diagnostics, d.Diagnostic)
+		}
+	} else {
+		diagnostics = w.markdownDiagnostics(snap)
 	}
-	w.publishMarkdownDiagnostics(snap)
+	w.pub.publish(uri, map[sourceKey]contribution{{uri: uri}: {uri: uri, diags: diagnostics}}, versions)
+	return false
 }
 
-// publishRefusedMarkdown publishes the refusal of a markdown document's path alone, in place of every
-// diagnostic published for the document before.
-func (w *Workspace) publishRefusedMarkdown(snap *MarkdownDocumentSnapshot, refusal *analysis.Snapshot) {
-	diagnostics := make([]protocol.Diagnostic, 0, len(refusal.LSPDiagnostics))
-	for _, d := range refusal.LSPDiagnostics {
-		diagnostics = append(diagnostics, d.Diagnostic)
-	}
-	w.mu.Lock()
-	w.mapper.publishedByEntry[snap.URI] = map[string]struct{}{snap.URI: {}}
-	w.mu.Unlock()
-	v := protocol.Integer(snap.Version) //nolint:gosec // LSP version fits int32
-	w.publishDiagnostics(snap.URI, &v, diagnostics)
-}
-
-// publishMarkdownDiagnostics publishes the diagnostics of every block at their positions in the markdown
-// document.
-func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
+// markdownDiagnostics returns the diagnostics of every block at their positions in the markdown document.
+func (w *Workspace) markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protocol.Diagnostic {
 	var allDiagnostics []protocol.Diagnostic
 
 	for i, snapshot := range snap.Snapshots {
@@ -306,12 +273,7 @@ func (w *Workspace) publishMarkdownDiagnostics(snap *MarkdownDocumentSnapshot) {
 		}
 	}
 
-	w.mu.Lock()
-	w.mapper.publishedByEntry[snap.URI] = map[string]struct{}{snap.URI: {}}
-	w.mu.Unlock()
-
-	v := protocol.Integer(snap.Version) //nolint:gosec // LSP version fits int32
-	w.publishDiagnostics(snap.URI, &v, allDiagnostics)
+	return allDiagnostics
 }
 
 // isImportDeclarationCode reports whether code names a diagnostic about an import's declaration. The

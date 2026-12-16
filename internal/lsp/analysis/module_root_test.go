@@ -3,9 +3,11 @@ package analysis
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 )
 
@@ -58,4 +60,21 @@ func TestAnalyze_AnEmptyOriginOpensTheRootAtTheStart(t *testing.T) {
 		}
 	}
 	t.Errorf("an absent root given with no origin loaded: %v", snap.Result)
+}
+
+// A load refused before it reads the entry still indexes the entry's text, so its outline survives.
+func TestAnalyze_ALoadRefusedBeforeItReadsTheEntryIndexesItsText(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	entry := filepath.Join(base, "main.yammm")
+	text := "schema \"main\"\n\ntype A {\n\tid String primary\n}\n"
+	snap, err := analyzePaths(t.Context(), t, NewAnalyzer(nil), entry, map[string][]byte{entry: []byte(text)},
+		filepath.Join(base, "absent"), true)
+	if err == nil {
+		t.Fatal("an absent root loaded")
+	}
+	idx := snap.SymbolIndexAt(snap.EntrySourceID)
+	if idx == nil || !slices.ContainsFunc(idx.Symbols, func(s symbols.Symbol) bool { return s.Name == "A" }) {
+		t.Errorf("the refused load's entry has no outline: %v", idx)
+	}
 }

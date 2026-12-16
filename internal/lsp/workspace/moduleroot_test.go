@@ -220,7 +220,7 @@ func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws.OpenDocument(uri, 1, string(content))
-	opened := ws.LatestSnapshot(uri)
+	opened := latest(ws, uri)
 	if opened == nil {
 		t.Fatal("opening the document stored no snapshot")
 	}
@@ -229,7 +229,7 @@ func TestFileChanged_MarkerReanalyzesOpenDocuments(t *testing.T) {
 	ws.FileChanged(markerURI, 2 /* Changed */)
 
 	deadline := time.Now().Add(5 * time.Second)
-	for ws.LatestSnapshot(uri) == opened {
+	for latest(ws, uri) == opened {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for a new analysis of %s", uri)
 		}
@@ -261,7 +261,7 @@ func TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath(t *testing.T)
 
 	ws.OpenDocument(uri, 1, "schema \"refused\"\n")
 
-	if ws.LatestSnapshot(uri) == nil {
+	if latest(ws, uri) == nil {
 		t.Error("no snapshot stored for a document whose path the resolver refuses")
 	}
 	diags := collector.DiagnosticsFor(uri)
@@ -319,7 +319,7 @@ func TestModuleRoot_TheEditorNamesTheRootsOriginAsTheLoaderDoes(t *testing.T) {
 			uri := lsputil.PathToURI(entry)
 			ws := newTestWorkspace(t, quietLogger(), Config{})
 			ws.OpenDocument(uri, 1, content)
-			snap := ws.LatestSnapshot(uri)
+			snap := latest(ws, uri)
 			if snap == nil {
 				t.Fatalf("no snapshot for %s", uri)
 			}

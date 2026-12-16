@@ -13,7 +13,8 @@ var fileSignature = []byte("\xef\xbb\xbf")
 // Texts holds the content of every source of one analysis and converts between a byte of it and a position in
 // the text the client holds. A document the client sent is its text with each line ending an LF, a leading
 // byte order mark included. A file the server read is the client's text only after decoding, which drops one
-// leading mark, so line 1 of such a file is counted from the byte after it.
+// leading mark, so line 1 of such a file is counted from the byte after it, and reads each maximal subpart of
+// invalid UTF-8 as one U+FFFD.
 type Texts struct {
 	registry *source.Registry
 	// undecoded holds the length of the mark of each file that starts with one.

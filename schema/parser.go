@@ -70,11 +70,11 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 		if source.CheckImportPath(imp.Path) != nil {
 			decl := &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
 			if !source.NamesNoFile(imp.Path) {
-				decl.RefusedAlias = deriveAliasFromPath(imp.Path)
+				decl.RefusedAlias = parse.DerivedAlias(imp.Path)
 			}
 			return decl
 		}
-		alias = deriveAliasFromPath(imp.Path)
+		alias = parse.DerivedAlias(imp.Path)
 		if parse.IsReserved(alias) {
 			p.collector.Collect(diag.NewIssue(diag.Error, diag.E_INVALID_ALIAS,
 				fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", alias)).

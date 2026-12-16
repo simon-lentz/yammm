@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
+	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -46,14 +49,15 @@ func (k SymbolKind) String() string {
 }
 
 type Symbol struct {
-	Name       string
-	Kind       SymbolKind
-	SourceID   location.SourceID
-	Range      location.Span // the whole declaration
-	Selection  location.Span // the name alone
-	ParentName string        // the owning schema or type
-	Detail     string
-	Data       any // the schema record: a handle such as schema.Type, or schema.Property
+	Name      string
+	Kind      SymbolKind
+	SourceID  location.SourceID
+	Range     location.Span // the declaration, its doc comment included for the schema
+	Selection location.Span // the name alone
+	Parent    *Symbol       // the enclosing symbol, nil for one at the top
+	TypeKind  typekind.Kind // a type's kind as declared
+	Detail    string
+	Data      any // the loaded schema's record, such as a schema.Type; nil when the load failed
 }
 
 type ReferenceKind int
@@ -84,228 +88,279 @@ type ReferenceSymbol struct {
 	Qualifier  string // the import alias, "" for a local type
 }
 
-// SymbolIndex holds the symbols and references of one schema.
+// SymbolIndex holds the symbols and references of one source.
 type SymbolIndex struct {
-	// Symbols and References are sorted by start position.
+	// Symbols are in preorder, each level by position, and References by position.
 	Symbols    []Symbol
 	References []ReferenceSymbol
 	// nameIndex maps a name to its symbols. It is nil for an index built by hand.
 	nameIndex map[string][]*Symbol
 }
 
-func ExtractSymbols(s schema.Schema) []Symbol {
-	if s.IsZero() {
-		return nil
-	}
-
-	var symbols []Symbol
-	schemaName := s.Name()
-	sourceID := s.SourceID()
-
-	symbols = append(symbols, Symbol{
-		Name:      schemaName,
-		Kind:      SymbolSchema,
-		SourceID:  sourceID,
-		Range:     s.Span(),
-		Selection: s.Span(), // the schema has no span for its name alone
-		Detail:    fmt.Sprintf("schema %q", schemaName),
-	})
-
-	for imp := range s.Imports() {
-		symbols = append(symbols, Symbol{
-			Name:       imp.Alias(),
-			Kind:       SymbolImport,
-			SourceID:   sourceID,
-			Range:      imp.Span(),
-			Selection:  imp.Span(),
-			ParentName: schemaName,
-			Detail:     fmt.Sprintf("import %q as %s", imp.Path(), imp.Alias()),
-			Data:       imp,
-		})
-	}
-
-	for dt := range s.DataTypes() {
-		name := dt.Name()
-		symbols = append(symbols, Symbol{
-			Name:       name,
-			Kind:       SymbolDataType,
-			SourceID:   sourceID,
-			Range:      dt.Span(),
-			Selection:  dt.Span(),
-			ParentName: schemaName,
-			Detail:     fmt.Sprintf("datatype %s = %s", name, dt.Constraint().String()),
-			Data:       dt,
-		})
-	}
-
-	for t := range s.Types() {
-		symbols = append(symbols, extractTypeSymbols(t, schemaName, sourceID)...)
-	}
-
-	sortSymbolsByPosition(symbols)
-
-	return symbols
+// node is one symbol and the symbols it encloses.
+type node struct {
+	sym      Symbol
+	children []*node
 }
 
-func extractTypeSymbols(t schema.Type, schemaName string, sourceID location.SourceID) []Symbol {
-	var symbols []Symbol
-
-	detail := "type " + t.Name()
-	if t.IsAbstract() {
-		detail = "abstract " + detail
-	}
-	if t.IsPart() {
-		detail = "part " + detail
-	}
-
-	symbols = append(symbols, Symbol{
-		Name:       t.Name(),
-		Kind:       SymbolType,
-		SourceID:   sourceID,
-		Range:      t.Span(),
-		Selection:  t.NameSpan(),
-		ParentName: schemaName,
-		Detail:     detail,
-		Data:       t,
-	})
-
-	typeName := t.Name()
-
-	for prop := range t.Properties() {
-		symbols = append(symbols, Symbol{
-			Name:       prop.Name(),
-			Kind:       SymbolProperty,
-			SourceID:   sourceID,
-			Range:      prop.Span(),
-			Selection:  prop.Span(),
-			ParentName: typeName,
-			Detail:     FormatPropertyDetail(prop),
-			Data:       prop,
+// NewIndex indexes the declarations of src as the parser reads them, so a source that does not load keeps its
+// outline. s is the source's loaded schema, zero when the load failed, and gives each symbol its Data.
+func NewIndex(src []byte, id location.SourceID, s schema.Schema) *SymbolIndex {
+	file, tokens, _ := parse.LexAndParse(string(src), id)
+	b := indexer{src: src, id: id, s: s}
+	idx := &SymbolIndex{}
+	var parents []int
+	var flatten func(nodes []*node, parent int)
+	flatten = func(nodes []*node, parent int) {
+		slices.SortStableFunc(nodes, func(a, b *node) int {
+			return cmp.Compare(a.sym.Range.Start.Offset, b.sym.Range.Start.Offset)
 		})
-	}
-
-	for rel := range t.Associations() {
-		symbols = append(symbols, Symbol{
-			Name:       rel.Name(),
-			Kind:       SymbolAssociation,
-			SourceID:   sourceID,
-			Range:      rel.Span(),
-			Selection:  rel.Span(),
-			ParentName: typeName,
-			Detail:     formatRelationDetail(rel, "-->"),
-			Data:       rel,
-		})
-	}
-
-	for rel := range t.Compositions() {
-		symbols = append(symbols, Symbol{
-			Name:       rel.Name(),
-			Kind:       SymbolComposition,
-			SourceID:   sourceID,
-			Range:      rel.Span(),
-			Selection:  rel.Span(),
-			ParentName: typeName,
-			Detail:     formatRelationDetail(rel, "*->"),
-			Data:       rel,
-		})
-	}
-
-	for inv := range t.Invariants() {
-		symbols = append(symbols, Symbol{
-			Name:       inv.Name(),
-			Kind:       SymbolInvariant,
-			SourceID:   sourceID,
-			Range:      inv.Span(),
-			Selection:  inv.Span(),
-			ParentName: typeName,
-			Detail:     "invariant: " + inv.Name(),
-			Data:       inv,
-		})
-	}
-
-	return symbols
-}
-
-func ExtractReferences(s schema.Schema) []ReferenceSymbol {
-	if s.IsZero() {
-		return nil
-	}
-
-	var refs []ReferenceSymbol
-
-	for t := range s.Types() {
-		// One per spelling, so each answers at its own position.
-		for ref := range t.ExtendsClause() {
-			refs = append(refs, ReferenceSymbol{
-				Kind:       RefExtends,
-				Span:       ref.Span(),
-				TargetName: ref.Name(),
-				Qualifier:  ref.Qualifier(),
-			})
+		for _, n := range nodes {
+			idx.Symbols = append(idx.Symbols, n.sym)
+			parents = append(parents, parent)
+			flatten(n.children, len(idx.Symbols)-1)
 		}
+	}
+	flatten(b.file(file, tokens), -1)
+	// The pointers are taken once the slice no longer grows.
+	for i, p := range parents {
+		if p >= 0 {
+			idx.Symbols[i].Parent = &idx.Symbols[p]
+		}
+	}
 
-		for prop := range t.Properties() {
-			dtRef := prop.DataTypeRef()
-			if !dtRef.IsZero() {
-				refs = append(refs, ReferenceSymbol{
-					Kind:       RefDataType,
-					Span:       dtRef.Span(),
-					TargetName: dtRef.Name(),
-					Qualifier:  dtRef.Qualifier(),
-				})
+	idx.nameIndex = make(map[string][]*Symbol, len(idx.Symbols))
+	for i := range idx.Symbols {
+		sym := &idx.Symbols[i]
+		idx.nameIndex[sym.Name] = append(idx.nameIndex[sym.Name], sym)
+	}
+	idx.References = b.refs
+	slices.SortStableFunc(idx.References, func(a, b ReferenceSymbol) int {
+		return cmp.Compare(a.Span.Start.Offset, b.Span.Start.Offset)
+	})
+	return idx
+}
+
+type indexer struct {
+	src  []byte
+	id   location.SourceID
+	s    schema.Schema
+	refs []ReferenceSymbol
+}
+
+func (b *indexer) file(f *parse.File, tokens []parse.Token) []*node {
+	var top []*node
+	for _, imp := range f.Imports {
+		top = appendNode(top, b.importNode(imp))
+	}
+	for _, dt := range f.DataTypes {
+		top = appendNode(top, b.dataTypeNode(dt))
+	}
+	for _, t := range f.Types {
+		top = appendNode(top, b.typeNode(t))
+	}
+	if f.SchemaNameFailed || f.Name == "" {
+		return top
+	}
+	// The range runs to the end of the file, so it holds every declaration under it.
+	return []*node{{sym: Symbol{
+		Name:      f.Name,
+		Kind:      SymbolSchema,
+		SourceID:  b.id,
+		Range:     location.Span{Source: b.id, Start: b.position(docStart(f, tokens)), End: b.position(len(b.src))},
+		Selection: f.NameSpan,
+		Detail:    fmt.Sprintf("schema %q", f.Name),
+	}, children: top}}
+}
+
+// docStart returns the offset of the schema's doc comment, the last one before its header, or of the header.
+func docStart(f *parse.File, tokens []parse.Token) int {
+	start := f.Span.Start.Offset
+	if f.Doc == "" {
+		return start
+	}
+	for _, t := range slices.Backward(tokens) {
+		if t.End <= start && t.Kind == "DOC_COMMENT" {
+			return t.Start
+		}
+	}
+	return start
+}
+
+// position returns the position of a byte offset of the source, counted as the parser counts it.
+func (b *indexer) position(offset int) location.Position {
+	head := b.src[:offset]
+	lineStart := 0
+	line := 1
+	for i, c := range head {
+		if c == '\n' {
+			line++
+			lineStart = i + 1
+		}
+	}
+	return location.Position{Line: line, Column: utf8.RuneCount(head[lineStart:]) + 1, Offset: offset}
+}
+
+// text returns the source the span covers.
+func (b *indexer) text(span location.Span) string {
+	if span.Start.Offset < 0 || span.End.Offset > len(b.src) || span.Start.Offset > span.End.Offset {
+		return ""
+	}
+	return string(b.src[span.Start.Offset:span.End.Offset])
+}
+
+// appendNode leaves out a symbol with no name, which the protocol refuses.
+func appendNode(nodes []*node, n *node) []*node {
+	if n.sym.Name == "" {
+		return nodes
+	}
+	return append(nodes, n)
+}
+
+func (b *indexer) symbol(name string, kind SymbolKind, span, selection location.Span, detail string) Symbol {
+	if selection.IsZero() {
+		selection = span
+	}
+	return Symbol{Name: name, Kind: kind, SourceID: b.id, Range: span, Selection: selection, Detail: detail}
+}
+
+func (b *indexer) importNode(imp *parse.Import) *node {
+	name, declared := imp.DeclaredAlias()
+	sym := b.symbol(name, SymbolImport, imp.Span, imp.AliasSpan, fmt.Sprintf("import %q as %s", imp.Path, name))
+	if !declared {
+		sym = b.symbol(imp.PathRaw, SymbolImport, imp.Span, imp.PathSpan, "import "+imp.PathRaw)
+	}
+	if !imp.HasAlias {
+		sym.Selection = cmp.Or(imp.PathSpan, imp.Span)
+	}
+	if declared && !b.s.IsZero() {
+		for loaded := range b.s.Imports() {
+			if loaded.Alias() == name {
+				sym.Data = loaded
 			}
 		}
+	}
+	return &node{sym: sym}
+}
 
-		for rel := range t.Associations() {
-			target := rel.Target()
-			refs = append(refs, ReferenceSymbol{
-				Kind:       RefTarget,
-				Span:       target.Span(),
-				TargetName: target.Name(),
-				Qualifier:  target.Qualifier(),
-			})
-			for prop := range rel.Properties() {
-				dtRef := prop.DataTypeRef()
-				if !dtRef.IsZero() {
-					refs = append(refs, ReferenceSymbol{
-						Kind:       RefDataType,
-						Span:       dtRef.Span(),
-						TargetName: dtRef.Name(),
-						Qualifier:  dtRef.Qualifier(),
-					})
+func (b *indexer) dataTypeNode(dt *parse.DataTypeDecl) *node {
+	var constraint string
+	if dt.Constraint != nil {
+		constraint = b.text(dt.Constraint.Span)
+		b.constraintRefs(dt.Constraint)
+	}
+	sym := b.symbol(dt.Name, SymbolDataType, dt.Span, dt.NameSpan, "datatype "+dt.Name+" = "+constraint)
+	if !b.s.IsZero() {
+		if loaded, ok := b.s.DataType(dt.Name); ok {
+			sym.Data = loaded
+		}
+	}
+	return &node{sym: sym}
+}
+
+func (b *indexer) typeNode(t *parse.TypeDecl) *node {
+	detail := "type " + t.Name
+	if t.IsAbstract {
+		detail = "abstract " + detail
+	}
+	if t.IsPart {
+		detail = "part " + detail
+	}
+	n := &node{sym: b.symbol(t.Name, SymbolType, t.Span, t.NameSpan, detail)}
+	n.sym.TypeKind = typekind.Of(t.IsAbstract, t.IsPart)
+	loaded, ok := schema.Type{}, false
+	if !b.s.IsZero() {
+		loaded, ok = b.s.Type(t.Name)
+	}
+	if ok {
+		n.sym.Data = loaded
+	}
+
+	for _, ref := range t.Extends {
+		b.refs = append(b.refs, reference(RefExtends, ref))
+	}
+	for _, p := range t.Properties {
+		pn := b.propertyNode(p)
+		if ok {
+			if lp, found := loaded.Property(p.Name); found {
+				pn.sym.Data = lp
+			}
+		}
+		n.children = appendNode(n.children, pn)
+	}
+	for _, r := range t.Relations {
+		rn := b.relationNode(r)
+		if ok {
+			if lr, found := loaded.Relation(r.Name); found {
+				rn.sym.Data = lr
+				for _, child := range rn.children {
+					if lp, found := lr.Property(child.sym.Name); found {
+						child.sym.Data = lp
+					}
 				}
 			}
 		}
-		for rel := range t.Compositions() {
-			target := rel.Target()
-			refs = append(refs, ReferenceSymbol{
-				Kind:       RefTarget,
-				Span:       target.Span(),
-				TargetName: target.Name(),
-				Qualifier:  target.Qualifier(),
-			})
-		}
+		n.children = appendNode(n.children, rn)
 	}
-
-	sortReferencesByPosition(refs)
-
-	return refs
+	for _, inv := range t.Invariants {
+		in := &node{sym: b.symbol(inv.Message, SymbolInvariant, inv.Span, inv.MessageSpan, "invariant: "+inv.Message)}
+		if ok {
+			for li := range loaded.Invariants() {
+				if li.Name() == inv.Message {
+					in.sym.Data = li
+				}
+			}
+		}
+		n.children = appendNode(n.children, in)
+	}
+	return n
 }
 
-func BuildSymbolIndex(s schema.Schema) *SymbolIndex {
-	syms := ExtractSymbols(s)
-
-	nameIdx := make(map[string][]*Symbol, len(syms))
-	for i := range syms {
-		sym := &syms[i]
-		nameIdx[sym.Name] = append(nameIdx[sym.Name], sym)
+// propertyNode writes the property as declared: its constraint and the one modifier the grammar allows.
+func (b *indexer) propertyNode(p *parse.Property) *node {
+	detail := p.Name
+	if p.Constraint != nil {
+		detail += " " + b.text(p.Constraint.Span)
+		b.constraintRefs(p.Constraint)
 	}
-
-	return &SymbolIndex{
-		Symbols:    syms,
-		References: ExtractReferences(s),
-		nameIndex:  nameIdx,
+	switch {
+	case p.IsPrimaryKey:
+		detail += " primary"
+	case p.IsRequired:
+		detail += " required"
 	}
+	return &node{sym: b.symbol(p.Name, SymbolProperty, p.Span, p.NameSpan, detail)}
+}
+
+func (b *indexer) relationNode(r *parse.Relation) *node {
+	kind, arrow := SymbolAssociation, "-->"
+	if r.Kind == parse.RelationComposition {
+		kind, arrow = SymbolComposition, "*->"
+	}
+	var target string
+	if r.Target != nil {
+		target = b.text(r.Target.Span)
+		b.refs = append(b.refs, reference(RefTarget, r.Target))
+	}
+	detail := fmt.Sprintf("%s %s (%s) %s", arrow, r.Name, parse.Multiplicity(r.Optional, r.Many), target)
+	n := &node{sym: b.symbol(r.Name, kind, r.Span, r.NameSpan, detail)}
+	for _, p := range r.Properties {
+		n.children = appendNode(n.children, b.propertyNode(p))
+	}
+	return n
+}
+
+// constraintRefs records the datatype a constraint names, and that of a list's element.
+func (b *indexer) constraintRefs(c *parse.Constraint) {
+	for ; c != nil; c = c.Elem {
+		if c.Alias != nil {
+			b.refs = append(b.refs, reference(RefDataType, c.Alias))
+		}
+	}
+}
+
+func reference(kind ReferenceKind, ref *parse.TypeRef) ReferenceSymbol {
+	return ReferenceSymbol{Kind: kind, Span: ref.Span, TargetName: ref.Name, Qualifier: ref.Qualifier}
 }
 
 // FindByName returns the symbol of the given name and kind, or nil.
@@ -332,7 +387,8 @@ func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
 	return nil
 }
 
-// SymbolAtPosition returns the smallest symbol whose Range contains pos, or nil when none does.
+// SymbolAtPosition returns the innermost symbol whose Range contains pos, or nil when none does. The schema
+// symbol, whose range is the file, answers only on its name.
 func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
 	if idx == nil || len(idx.Symbols) == 0 {
 		return nil
@@ -341,10 +397,12 @@ func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
 	var best *Symbol
 	for i := range idx.Symbols {
 		sym := &idx.Symbols[i]
-		if sym.Range.Contains(pos) {
-			if best == nil || IsSmaller(sym.Range, best.Range) {
-				best = sym
-			}
+		within := sym.Range
+		if sym.Kind == SymbolSchema {
+			within = sym.Selection
+		}
+		if within.Contains(pos) && (best == nil || IsSmaller(sym.Range, best.Range)) {
+			best = sym
 		}
 	}
 	return best
@@ -364,58 +422,7 @@ func (idx *SymbolIndex) ReferenceAtPosition(pos location.Position) *ReferenceSym
 	return nil
 }
 
-func FormatPropertyDetail(p schema.Property) string {
-	var detail string
-	if c := p.Constraint(); c != nil {
-		detail = p.Name() + " " + c.String()
-	} else {
-		detail = p.Name() + " <unknown>"
-	}
-	if p.IsPrimaryKey() {
-		detail += " primary"
-	}
-	if p.IsRequired() {
-		detail += " required"
-	}
-	return detail
-}
-
-func formatRelationDetail(r schema.Relation, arrow string) string {
-	mult := "one"
-	if r.IsMany() {
-		mult = "many"
-	}
-	return fmt.Sprintf("%s %s (%s) %s", arrow, r.Name(), mult, r.Target().String())
-}
-
-func sortSymbolsByPosition(symbols []Symbol) {
-	slices.SortFunc(symbols, func(a, b Symbol) int {
-		return positionCompare(a.Range.Start, b.Range.Start)
-	})
-}
-
-func sortReferencesByPosition(refs []ReferenceSymbol) {
-	slices.SortFunc(refs, func(a, b ReferenceSymbol) int {
-		return positionCompare(a.Span.Start, b.Span.Start)
-	})
-}
-
-func positionCompare(a, b location.Position) int {
-	return cmp.Or(
-		cmp.Compare(a.Line, b.Line),
-		cmp.Compare(a.Column, b.Column),
-	)
-}
-
-// IsSmaller reports whether a covers fewer lines than b, or fewer columns when each is on one line.
+// IsSmaller reports whether a covers fewer bytes than b.
 func IsSmaller(a, b location.Span) bool {
-	aLines := a.End.Line - a.Start.Line
-	bLines := b.End.Line - b.Start.Line
-	if aLines != bLines {
-		return aLines < bLines
-	}
-	if a.Start.Line == a.End.Line && b.Start.Line == b.End.Line {
-		return (a.End.Column - a.Start.Column) < (b.End.Column - b.Start.Column)
-	}
-	return false
+	return a.End.Offset-a.Start.Offset < b.End.Offset-b.Start.Offset
 }

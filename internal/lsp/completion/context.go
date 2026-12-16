@@ -1,12 +1,10 @@
 package completion
 
 import (
+	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/annotation"
-	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/typekind"
 )
@@ -15,15 +13,16 @@ import (
 type Context int
 
 const (
-	Unknown        Context = iota
-	TopLevel               // outside every body
-	TypeBody               // inside a type body
-	Extends                // after the extends keyword
-	PropertyType           // at a property's type
-	RelationTarget         // after a --> or *-> arrow
-	ImportPath             // in an import statement's path
-	AnnotationName         // after @ or @@
-	AnnotationArgs         // inside an annotation's argument list
+	None           Context = iota // in a comment or literal, or where nothing can be offered
+	TopLevel                      // at a declaration's start, outside every body
+	TypeBody                      // inside a type body
+	EdgeBody                      // inside an association's edge-property block
+	Extends                       // at a name of an extends clause
+	PropertyType                  // at a property's type
+	RelationTarget                // at a relation's target, after its arrow, name and multiplicity
+	ImportPath                    // after the import keyword, before the path
+	AnnotationName                // after @ or @@
+	AnnotationArgs                // inside an annotation's argument list
 )
 
 // Site is what DetectContext recovers about the context. An annotation context sets the annotation head, and
@@ -38,361 +37,296 @@ type Site struct {
 	declaringKind typekind.Kind
 }
 
-// DetectContext returns the context of the cursor and the [Site] it read. character is a byte offset in the
-// line. doc's LineState, when current, makes the type-body test constant time.
-func DetectContext(doc *docstate.Snapshot, line, character int) (Context, Site) {
-	lines := strings.Split(doc.Text, "\n")
-	if line < 0 || line >= len(lines) {
-		return Unknown, Site{}
-	}
-
-	currentLine := lines[line]
-
-	if character > len(currentLine) {
-		character = len(currentLine)
-	}
-	beforeCursor := currentLine[:character]
-
-	// Before the property-type check, which would match "import ".
-	if isImportContext(beforeCursor) {
-		return ImportPath, Site{}
-	}
-
-	cursor := len(beforeCursor)
-	for _, l := range lines[:line] {
-		cursor += len(l) + 1
-	}
-
-	if isExtendsContext(beforeCursor, lines, line) {
-		name, kind := declaringType(doc.Text, cursor)
-		return Extends, Site{declaring: name, declaringKind: kind}
-	}
-
-	if rel, ok := relationTarget(beforeCursor); ok {
-		name, kind := declaringType(doc.Text, cursor)
-		return RelationTarget, Site{relation: rel, declaring: name, declaringKind: kind}
-	}
-
-	// Before the property-type check, since @-prefixed text is no bare identifier.
-	if placement, name, inArgs, ok := annotationHead(beforeCursor, doc.LineStartsInBlockComment(line)); ok {
-		ann := Site{placement: placement, name: name}
-		if inArgs {
-			return AnnotationArgs, ann
-		}
-		return AnnotationName, ann
-	}
-
-	if isPropertyTypeContext(beforeCursor) {
-		return PropertyType, Site{}
-	}
-
-	if IsInsideTypeBody(doc, lines, line, character) {
-		return TypeBody, Site{}
-	}
-
-	return TopLevel, Site{}
+// scope is one open brace: a type's body, an association's edge block, or a brace nothing owns.
+type scope struct {
+	body     Context // TypeBody, EdgeBody or None
+	typeName string
+	typeKind typekind.Kind
 }
 
-// declaringType returns the name and kind of the type whose declaration holds the cursor at offset in text,
-// or "" and the zero Kind. It reads tokens, so a brace in a string or comment does not count.
-func declaringType(text string, offset int) (string, typekind.Kind) {
-	var significant []parse.Token
-	for _, tok := range parse.Lex(text[:offset]) {
-		if tok.Kind != "WS" && tok.Kind != "DOC_COMMENT" && tok.Kind != "SL_COMMENT" {
-			significant = append(significant, tok)
+// DetectContext returns the context of the cursor at byte offset in text and the [Site] it read. It reads the
+// tokens the parser reads, so a brace, keyword or "@" in a comment or literal counts for nothing.
+func DetectContext(text string, offset int) (Context, Site) {
+	offset = min(max(offset, 0), len(text))
+	toks := parse.Lex(text)
+	if inCommentOrLiteral(toks, text, offset) {
+		return None, Site{}
+	}
+
+	var stack []scope
+	var stmt []parse.Token
+	var typing *parse.Token
+	nesting := 0       // parentheses and brackets
+	lineEnded := false // a body's member ended at a line break, unless a "{" follows and opens its block
+	for i := range toks {
+		t := &toks[i]
+		if t.Start >= offset {
+			break
+		}
+		if isWord(t.Kind) && t.End >= offset {
+			typing = t
+			break
+		}
+		switch t.Kind {
+		case "WS":
+			if len(stack) > 0 && nesting == 0 && strings.Contains(t.Value, "\n") {
+				lineEnded = true
+			}
+		case "DOC_COMMENT", "SL_COMMENT":
+		case "LBRACE":
+			stack = append(stack, opened(stack, stmt))
+			stmt, nesting, lineEnded = nil, 0, false
+		case "RBRACE":
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			stmt, nesting, lineEnded = nil, 0, false
+		default:
+			if lineEnded {
+				stmt = nil
+			}
+			lineEnded = false
+			switch t.Kind {
+			case "LPAR", "LBRACK":
+				nesting++
+			case "RPAR", "RBRACK":
+				nesting = max(nesting-1, 0)
+			}
+			if len(stack) == 0 && startsDeclaration(stmt, t) {
+				stmt = nil
+			}
+			stmt = append(stmt, *t)
 		}
 	}
-	name, kind, depth := "", typekind.Kind(0), 0
-	for i, tok := range significant {
-		switch {
-		case tok.Kind == "LBRACE":
-			depth++
-		case tok.Kind == "RBRACE":
-			if depth = max(depth-1, 0); depth == 0 {
-				name, kind = "", 0
-			}
-		case depth == 0 && tok.Kind == "LC_WORD" && tok.Value == "type" && i+1 < len(significant) && significant[i+1].Kind == "UC_WORD":
-			modifier := ""
-			if i > 0 && significant[i-1].Kind == "LC_WORD" {
-				modifier = significant[i-1].Value
-			}
-			name, kind = significant[i+1].Value, typekind.Of(modifier == "abstract", modifier == "part")
-		}
+
+	if lineEnded {
+		stmt = nil
 	}
-	return name, kind
+	if len(stack) == 0 {
+		return topLevel(stmt)
+	}
+	top := stack[len(stack)-1]
+	if top.body == None {
+		return None, Site{}
+	}
+	return member(top, stmt, typing, offset)
 }
 
-func isExtendsContext(beforeCursor string, lines []string, currentLine int) bool {
-	trimmed := strings.TrimSpace(beforeCursor)
-
-	if strings.HasSuffix(trimmed, "extends") ||
-		strings.Contains(trimmed, "extends ") {
-		return true
-	}
-
-	if strings.HasSuffix(trimmed, ",") || trimmed == "" {
-		for i := currentLine; i >= 0 && i > currentLine-3; i-- {
-			prevLine := strings.TrimSpace(lines[i])
-			if strings.Contains(prevLine, "extends") && !strings.HasSuffix(prevLine, "{") {
+// inCommentOrLiteral reports whether offset is inside a comment, a string or a regex, closed or not. A string
+// that does not close on its line lexes as a lone quote, and a block comment that never closes as "/" and "*".
+func inCommentOrLiteral(toks []parse.Token, text string, offset int) bool {
+	lineStart := strings.LastIndexByte(text[:offset], '\n') + 1
+	for _, t := range toks {
+		if t.Start >= offset {
+			return false
+		}
+		switch t.Kind {
+		case "DOC_COMMENT", "STRING", "REGEXP":
+			if offset < t.End {
 				return true
 			}
-			if strings.HasSuffix(prevLine, "{") {
-				break
+		case "SL_COMMENT":
+			if offset <= t.End {
+				return true
+			}
+		case "ANY_OTHER":
+			if t.Start >= lineStart && (t.Value == "\"" || t.Value == "'") {
+				return true
 			}
 		}
-	}
-
-	return false
-}
-
-// relationTarget reports whether the cursor is at a relation's target, and the relation's kind. The target
-// follows the arrow, the relation's name and its optional multiplicity.
-func relationTarget(beforeCursor string) (typekind.Relation, bool) {
-	assoc, comp := strings.LastIndex(beforeCursor, "-->"), strings.LastIndex(beforeCursor, "*->")
-	rel, at := typekind.Association, assoc
-	if comp > assoc {
-		rel, at = typekind.Composition, comp
-	}
-	if at < 0 {
-		return 0, false
-	}
-	rest := beforeCursor[at+len("-->"):]
-	last, _ := utf8.DecodeLastRuneInString(rest)
-	typing := rest != "" && !unicode.IsSpace(last)
-	var target string
-	if open := strings.IndexByte(rest, '('); open >= 0 {
-		closing := strings.LastIndexByte(rest, ')')
-		if closing < open || len(strings.Fields(rest[:open])) != 1 {
-			return 0, false
-		}
-		target = rest[closing+1:]
-	} else {
-		fields := strings.Fields(rest)
-		if len(fields) == 0 || (len(fields) == 1 && typing) {
-			return 0, false
-		}
-		target = rest[strings.Index(rest, fields[0])+len(fields[0]):]
-	}
-	words := len(strings.Fields(target))
-	return rel, words == 0 || (words == 1 && typing)
-}
-
-func isPropertyTypeContext(beforeCursor string) bool {
-	trimmed := strings.TrimSpace(beforeCursor)
-
-	parts := strings.Fields(trimmed)
-	if len(parts) == 1 && isIdentifier(parts[0]) {
-		if strings.HasSuffix(beforeCursor, " ") {
+		if strings.HasPrefix(text[t.Start:], "/*") && t.Kind != "DOC_COMMENT" {
 			return true
 		}
 	}
-
 	return false
 }
 
-// annotationHead parses the annotation being typed, anchored on the last '@' that is outside a string or
-// comment and is not the second of a '@@'. An annotation needs no whitespace before it, as in `state
-// String@index`.
-func annotationHead(beforeCursor string, startInBlockComment bool) (placement annotation.Placement, name string, inArgs, ok bool) {
+func isWord(kind string) bool {
+	return kind == "LC_WORD" || kind == "UC_WORD"
+}
+
+// startsDeclaration reports whether t begins a top-level declaration after stmt.
+func startsDeclaration(stmt []parse.Token, t *parse.Token) bool {
+	if t.Kind != "LC_WORD" {
+		return false
+	}
+	switch t.Value {
+	case "schema", "import", "abstract", "part":
+		return true
+	case "type":
+		return len(stmt) != 1 || (stmt[0].Value != "abstract" && stmt[0].Value != "part")
+	}
+	return false
+}
+
+// opened returns the scope a "{" after stmt opens: a type's body after its header, an edge block after an
+// association in a type body, and otherwise a brace nothing owns.
+func opened(stack []scope, stmt []parse.Token) scope {
+	if len(stack) == 0 {
+		if h, ok := typeHeader(stmt); ok && !h.datatype {
+			return scope{body: TypeBody, typeName: h.name, typeKind: h.kind}
+		}
+		return scope{body: None}
+	}
+	top := stack[len(stack)-1]
+	if top.body == TypeBody && len(stmt) > 0 && stmt[0].Kind == "ASSOC" {
+		return scope{body: EdgeBody, typeName: top.typeName, typeKind: top.typeKind}
+	}
+	return scope{body: None}
+}
+
+// header is a type declaration's header as far as it is written.
+type header struct {
+	name     string
+	kind     typekind.Kind
+	datatype bool
+	extends  int // the index in the statement of "extends", or -1
+}
+
+func typeHeader(stmt []parse.Token) (header, bool) {
+	at := slices.IndexFunc(stmt, func(t parse.Token) bool { return t.Kind == "LC_WORD" && t.Value == "type" })
+	if at < 0 || at > 1 {
+		return header{}, false
+	}
+	h := header{extends: -1}
+	modifier := ""
+	if at == 1 {
+		modifier = stmt[0].Value
+	}
+	h.kind = typekind.Of(modifier == "abstract", modifier == "part")
+	if at+1 < len(stmt) && stmt[at+1].Kind == "UC_WORD" {
+		h.name = stmt[at+1].Value
+	}
+	for i := at + 1; i < len(stmt); i++ {
+		switch {
+		case stmt[i].Kind == "EQUALS":
+			h.datatype = true
+		case stmt[i].Kind == "LC_WORD" && stmt[i].Value == "extends" && h.extends < 0:
+			h.extends = i
+		}
+	}
+	return h, true
+}
+
+// topLevel classifies a cursor outside every body.
+func topLevel(stmt []parse.Token) (Context, Site) {
+	if len(stmt) == 0 {
+		return TopLevel, Site{}
+	}
+	hasString := slices.ContainsFunc(stmt, func(t parse.Token) bool { return t.Kind == "STRING" })
+	switch first := stmt[0].Value; {
+	case first == "import":
+		if hasString {
+			return TopLevel, Site{}
+		}
+		return ImportPath, Site{}
+	case first == "schema":
+		if hasString {
+			return TopLevel, Site{}
+		}
+		return None, Site{}
+	case len(stmt) == 1 && (first == "abstract" || first == "part"):
+		return TopLevel, Site{}
+	}
+	h, ok := typeHeader(stmt)
+	switch {
+	case !ok:
+		return TopLevel, Site{}
+	case h.datatype:
+		return TopLevel, Site{}
+	case h.extends >= 0 && atName(stmt[h.extends:]):
+		return Extends, Site{declaring: h.name, declaringKind: h.kind}
+	}
+	return None, Site{}
+}
+
+// atName reports whether a type name can follow toks, which begin with the word that introduces a list of
+// names: after that word, after a comma, or after an alias and its period.
+func atName(toks []parse.Token) bool {
+	last := toks[len(toks)-1]
+	return len(toks) == 1 || last.Kind == "COMMA" ||
+		(last.Kind == "PERIOD" && len(toks) >= 2 && isWord(toks[len(toks)-2].Kind))
+}
+
+// member classifies a cursor inside a type body or an edge block. stmt is the member before the cursor and
+// typing the word the cursor is in or just after, if any.
+func member(top scope, stmt []parse.Token, typing *parse.Token, offset int) (Context, Site) {
+	if len(stmt) == 0 {
+		return top.body, Site{}
+	}
+	if ctx, site, ok := annotationAt(stmt, typing, offset); ok {
+		return ctx, site
+	}
+	switch first := stmt[0]; {
+	case first.Kind == "EXCLAMATION" || first.Kind == "AT" || first.Kind == "ATAT":
+		return None, Site{}
+	case first.Kind == "ASSOC" || first.Kind == "COMP":
+		if top.body != TypeBody {
+			return None, Site{}
+		}
+		rel := typekind.Association
+		if first.Kind == "COMP" {
+			rel = typekind.Composition
+		}
+		if relationTargetNext(stmt[1:]) {
+			return RelationTarget, Site{relation: rel, declaring: top.typeName, declaringKind: top.typeKind}
+		}
+		return None, Site{}
+	case isWord(first.Kind):
+		if len(stmt) == 1 || (len(stmt) == 3 && isWord(stmt[1].Kind) && stmt[2].Kind == "PERIOD") {
+			return PropertyType, Site{}
+		}
+	}
+	return top.body, Site{}
+}
+
+// relationTargetNext reports whether a relation's target comes next after rest, the tokens after its arrow:
+// its name, then its multiplicity in parentheses if written, then at most an alias and a period.
+func relationTargetNext(rest []parse.Token) bool {
+	if len(rest) == 0 || !isWord(rest[0].Kind) {
+		return false
+	}
+	target := rest[1:]
+	if len(target) > 0 && target[0].Kind == "LPAR" {
+		closing := slices.IndexFunc(target, func(t parse.Token) bool { return t.Kind == "RPAR" })
+		if closing < 0 {
+			return false
+		}
+		target = target[closing+1:]
+	}
+	return len(target) == 0 || (len(target) == 2 && isWord(target[0].Kind) && target[1].Kind == "PERIOD")
+}
+
+// annotationAt reads the annotation whose head the cursor is in: right after "@" or "@@", in the name
+// that touches it, or inside its open argument list.
+func annotationAt(stmt []parse.Token, typing *parse.Token, offset int) (Context, Site, bool) {
 	at := -1
-	for i := range len(beforeCursor) {
-		if beforeCursor[i] == '@' &&
-			(i == 0 || beforeCursor[i-1] != '@') &&
-			!docstate.InStringOrComment(beforeCursor, i, startInBlockComment) {
+	for i, t := range stmt {
+		if t.Kind == "AT" || t.Kind == "ATAT" {
 			at = i
 		}
 	}
 	if at < 0 {
-		return 0, "", false, false
+		return None, Site{}, false
 	}
-	placement = annotation.Property
-	body := beforeCursor[at+1:]
-	if strings.HasPrefix(body, "@") {
+	placement := annotation.Property
+	if stmt[at].Kind == "ATAT" {
 		placement = annotation.Type
-		body = body[1:]
 	}
-	// An open paren with no close means the cursor is inside the argument list.
-	if open := strings.IndexByte(body, '('); open >= 0 {
-		if strings.IndexByte(body[open:], ')') >= 0 {
-			return 0, "", false, false // the argument list is already closed
+	rest := stmt[at+1:]
+	switch {
+	case len(rest) == 0:
+		site, end := Site{placement: placement}, offset
+		if typing != nil {
+			site.name, end = typing.Value[:offset-typing.Start], typing.Start
 		}
-		return placement, body[:open], true, true
-	}
-	// Whitespace after the name means the cursor has moved past the head.
-	if strings.ContainsAny(body, " \t") {
-		return 0, "", false, false
-	}
-	return placement, body, false, true
-}
-
-// isImportContext reports whether the cursor is in an import statement's path: after the "import" keyword,
-// and before the closing quote or an alias.
-func isImportContext(beforeCursor string) bool {
-	trimmed := strings.TrimSpace(beforeCursor)
-
-	if !strings.HasPrefix(trimmed, "import") {
-		return false
-	}
-
-	rest := trimmed[6:]
-	if len(rest) == 0 {
-		return true
-	}
-	if rest[0] != ' ' && rest[0] != '\t' {
-		return false // e.g., "imported_name"
-	}
-
-	afterImport := strings.TrimLeft(rest, " \t")
-
-	if containsAsKeyword(afterImport) {
-		return false
-	}
-
-	if isQuotedStringComplete(afterImport) {
-		return false
-	}
-
-	return true
-}
-
-// isQuotedStringComplete reports whether s holds a closed string literal in single or double quotes.
-func isQuotedStringComplete(s string) bool {
-	i := 0
-	for i < len(s) {
-		if s[i] == '"' || s[i] == '\'' {
-			quoteChar := s[i]
-			i++
-			for i < len(s) {
-				if s[i] == '\\' && i+1 < len(s) {
-					i += 2
-					continue
-				}
-				if s[i] == quoteChar {
-					return true
-				}
-				i++
-			}
-			return false
+		if stmt[at].End == end {
+			return AnnotationName, site, true
 		}
-		i++
-	}
-	return false
-}
-
-// containsAsKeyword reports whether s holds "as" after whitespace or at its start, and before whitespace or
-// at its end.
-func containsAsKeyword(s string) bool {
-	idx := 0
-	for {
-		pos := strings.Index(s[idx:], "as")
-		if pos == -1 {
-			return false
-		}
-		absPos := idx + pos
-
-		// A quote is no boundary: in `import "as` the path starts with "as".
-		if absPos > 0 {
-			prevChar := s[absPos-1]
-			if prevChar != ' ' && prevChar != '\t' {
-				idx = absPos + 2
-				continue
-			}
-		}
-
-		afterAs := absPos + 2
-		if afterAs < len(s) {
-			nextChar := s[afterAs]
-			if nextChar != ' ' && nextChar != '\t' {
-				idx = absPos + 2
-				continue
-			}
-		}
-
-		return true
-	}
-}
-
-// IsInsideTypeBody reports whether the cursor is inside a type body. It reads doc's cached brace depth when
-// LineState matches the document's version, and scans lines otherwise. cursorCol is a byte offset in the
-// current line.
-func IsInsideTypeBody(doc *docstate.Snapshot, lines []string, currentLine, cursorCol int) bool {
-	if doc != nil && doc.LineState != nil && doc.LineState.Version == doc.Version {
-		if currentLine < len(doc.LineState.BraceDepth) {
-			// The state at the start of this line is the state at the end of the previous one.
-			startDepth := 0
-			startInBlockComment := false
-			if currentLine > 0 && currentLine-1 < len(doc.LineState.BraceDepth) {
-				startDepth = doc.LineState.BraceDepth[currentLine-1]
-				if currentLine-1 < len(doc.LineState.InBlockComment) {
-					startInBlockComment = doc.LineState.InBlockComment[currentLine-1]
-				}
-			}
-
-			if startDepth <= 0 {
-				if currentLine < len(lines) {
-					return hasNetPositiveDepthUpToColumn(lines[currentLine], cursorCol, startInBlockComment)
-				}
-				return false
-			}
-
-			if currentLine < len(lines) {
-				return depthAtColumn(lines[currentLine], cursorCol, startDepth, startInBlockComment) > 0
-			}
-			return startDepth > 0
-		}
-		return false
-	}
-
-	return isInsideTypeBodyDirect(lines, currentLine, cursorCol)
-}
-
-// isInsideTypeBodyDirect is [IsInsideTypeBody] computed from the lines alone.
-func isInsideTypeBodyDirect(lines []string, currentLine, cursorCol int) bool {
-	var bs docstate.BraceScanner
-	for i := range min(currentLine+1, len(lines)) {
-		maxCol := len(lines[i])
-		if i == currentLine && cursorCol < maxCol {
-			maxCol = cursorCol
-		}
-		bs.ScanLine(lines[i], maxCol)
-	}
-	return bs.Depth > 0
-}
-
-// hasNetPositiveDepthUpToColumn reports whether a line that starts at depth 0 is inside a brace at cursorCol.
-func hasNetPositiveDepthUpToColumn(line string, cursorCol int, startInBlockComment bool) bool {
-	return depthAtColumn(line, cursorCol, 0, startInBlockComment) > 0
-}
-
-// depthAtColumn returns the brace depth at cursorCol of a line that starts at startDepth, skipping braces in
-// comments and string literals.
-func depthAtColumn(line string, cursorCol, startDepth int, startInBlockComment bool) int {
-	bs := docstate.BraceScanner{Depth: startDepth, InBlockComment: startInBlockComment}
-	return bs.ScanLine(line, cursorCol)
-}
-
-func isIdentifier(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, r := range s {
-		if i == 0 {
-			if !isLetter(r) && r != '_' {
-				return false
-			}
-		} else {
-			if !isLetter(r) && !isDigit(r) && r != '_' {
-				return false
-			}
+	case len(rest) >= 2 && isWord(rest[0].Kind) && rest[0].Start == stmt[at].End && rest[1].Kind == "LPAR":
+		if !slices.ContainsFunc(rest, func(t parse.Token) bool { return t.Kind == "RPAR" }) {
+			return AnnotationArgs, Site{placement: placement, name: rest[0].Value}, true
 		}
 	}
-	return true
-}
-
-func isLetter(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
-}
-
-func isDigit(r rune) bool {
-	return r >= '0' && r <= '9'
+	return None, Site{}, false
 }

@@ -29,6 +29,10 @@
 // The server reads each message with jrpc2's own parse, so a message jrpc2 refuses moves no state, and jrpc2
 // answers it.
 //
+// $/cancelRequest cancels the request it names, which is answered RequestCancelled (-32800) unless its answer
+// is already written. A handler that panics is answered InternalError (-32603), and ends the session with an
+// error, since the panic may have left the server's state broken.
+//
 // The session ends at exit, at the end of the input, at a framing fault, at a write the client does not take
 // or at [Server.Close]. The server then takes no more messages and answers each request it already took, for at most five seconds.
 // [Server.RunStdio] returns nil, or [ErrExitWithoutShutdown] when exit came before shutdown.
@@ -38,6 +42,11 @@
 // The features read the analysis of an open document, and an imported file that is not open is read from
 // disk. Of the open documents that name one file, a link and its target among them, the first opened is the
 // file's text for every analysis.
+//
+// A request about a document waits for the analysis of its current text. The outline and navigation within a
+// file read the text as parsed, so they survive an error in it or in its imports. Hover and a name another
+// file declares need the load to succeed. Markdown hover and completion snippets are sent whatever the client
+// declares it supports.
 //
 // Only file:// URIs are supported, and a document under another scheme is ignored. A URI is read as a path by
 // RFC 8089 when the document is analysed. Every diagnostic and location in an open document goes out under

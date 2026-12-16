@@ -122,8 +122,16 @@ func TestAnalyze_ASnapshotSchemaHoldsOnlyResolvedImports(t *testing.T) {
 				t.Fatalf("snapshot holds a schema: %v, want %v; diagnostics: %s", got, tc.loads, snapshot.Result)
 			}
 			if !tc.loads {
-				if len(snapshot.SymbolsBySource) != 0 {
-					t.Fatalf("a failed load indexed symbols for %d sources", len(snapshot.SymbolsBySource))
+				// A failed load keeps the outline it parsed, and no symbol carries a loaded record.
+				if snapshot.SymbolIndexAt(snapshot.EntrySourceID) == nil {
+					t.Fatal("a failed load lost the entry's outline")
+				}
+				for id, idx := range snapshot.SymbolsBySource {
+					for _, sym := range idx.Symbols {
+						if sym.Data != nil {
+							t.Fatalf("%s: %v %s carries %T from a failed load", id, sym.Kind, sym.Name, sym.Data)
+						}
+					}
 				}
 				return
 			}

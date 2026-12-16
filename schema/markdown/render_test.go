@@ -6,29 +6,6 @@ import (
 	"testing"
 )
 
-func TestMultiplicity(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name           string
-		optional, many bool
-		want           string
-	}{
-		{"required single", false, false, "one"},
-		{"required many", false, true, "one:many"},
-		{"optional many", true, true, "many"},
-		{"optional single", true, false, "_"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := multiplicity(tt.optional, tt.many); got != tt.want {
-				t.Errorf("multiplicity(%v, %v) = %q, want %q", tt.optional, tt.many, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSlug(t *testing.T) {
 	t.Parallel()
 

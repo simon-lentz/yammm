@@ -343,3 +343,28 @@ func TestSpanToLSPRange_NegativeLine(t *testing.T) {
 	assert.Equal(t, 0, startLine, "start[0] for line 1")
 	assert.Equal(t, 0, startChar, "start[1] for column 1")
 }
+
+func TestUTF16Offsets_CountInvalidUTF8ByMaximalSubpart(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		content string
+		units   int
+	}{
+		{"a truncated three-byte sequence", "a\xE2\x82b", 3},
+		{"a truncated four-byte sequence", "a\xF0\x9F\x98b", 3},
+		{"a byte no sequence starts with", "a\xFFb", 3},
+		{"two lone continuation bytes", "a\x80\x80b", 4},
+		{"an encoded surrogate", "a\xED\xA0\x80b", 5},
+		{"an overlong lead", "a\xE0\x80b", 4},
+		{"a lead past U+10FFFF", "a\xF4\x90b", 4},
+		{"a sequence cut by the end", "a\xF0\x9F", 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			content := []byte(tt.content)
+			assert.Equal(t, tt.units, ByteToUTF16Offset(content, 0, len(content)))
+			assert.Equal(t, len(content), UTF16CharToByteOffset(content, 0, tt.units))
+		})
+	}
+}
