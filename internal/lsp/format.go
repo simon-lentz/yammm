@@ -23,11 +23,6 @@ func handleFormatting(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 func formattingHandler(ws Resolver, logger *slog.Logger, source func([]byte) ([]byte, error)) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
 		uri := params.TextDocument.URI
-
-		if lsputil.IsMarkdownURI(uri) {
-			return []protocol.TextEdit{}, nil
-		}
-
 		logger.Debug("formatting request", "uri", uri)
 
 		doc := ws.GetDocumentSnapshot(uri)

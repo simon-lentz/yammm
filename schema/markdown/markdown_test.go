@@ -11,13 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/stretchr/testify/require"
-	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
@@ -193,12 +192,6 @@ func marshalRead(tb testing.TB, s schema.Schema, opts ...Option) []byte {
 	return out
 }
 
-// newParser returns a reader of CommonMark with GitHub's extensions, which is how GitHub reads a committed
-// document's blocks.
-func newParser() goldmark.Markdown {
-	return goldmark.New(goldmark.WithExtensions(extension.GFM))
-}
-
 // sentinel is a paragraph appended after a blank line. A block still open at the end of the text takes it as
 // content.
 const sentinel = "yammm-end-of-text"
@@ -217,7 +210,7 @@ var tableRow = regexp.MustCompile(`^(    )?\|.*\|$`)
 func readBack(tb testing.TB, g *generator, doc []byte) {
 	tb.Helper()
 	src := append(slices.Clip(doc), "\n\n"+sentinel...)
-	md := newParser()
+	md := gfm.New()
 	root := md.Parser().Parse(text.NewReader(src))
 	if last, ok := root.LastChild().(*ast.Paragraph); !ok || string(last.Lines().Value(src)) != sentinel {
 		tb.Errorf("the document ends inside an open block")

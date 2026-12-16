@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"strings"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/internal/parse"
 )
 
@@ -37,35 +37,14 @@ func (b Block) Ref() string {
 	return fmt.Sprintf("%s:%d (```%s)", b.File, b.Line, b.Tag)
 }
 
-// Extract returns the fenced yammm blocks in source, tagged with file for reporting. It does not read nested
-// fences, which no document of the module holds.
+// Extract returns the fenced yammm blocks in source, as GitHub reads them, tagged with file for reporting.
 func Extract(file, source string) []Block {
-	lines := strings.Split(source, "\n")
 	var blocks []Block
-	var current *Block
-	var buf strings.Builder
-
-	for i, line := range lines {
-		if current != nil {
-			if strings.TrimSpace(line) == "```" {
-				current.Content = buf.String()
-				blocks = append(blocks, *current)
-				current = nil
-				buf.Reset()
-				continue
-			}
-			buf.WriteString(line)
-			buf.WriteByte('\n')
-			continue
+	for _, b := range gfm.Parse([]byte(source)).FencedBlocks() {
+		tag := b.Language()
+		if _, extracted := extractedTags[tag]; extracted {
+			blocks = append(blocks, Block{Tag: tag, Content: b.Text(), File: file, Line: b.Open + 1})
 		}
-		tag, ok := strings.CutPrefix(strings.TrimSpace(line), "```")
-		if !ok {
-			continue
-		}
-		if _, extracted := extractedTags[tag]; !extracted {
-			continue
-		}
-		current = &Block{Tag: tag, File: file, Line: i + 1}
 	}
 	return blocks
 }

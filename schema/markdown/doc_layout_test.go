@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/text"
 )
 
 // A paragraph after a blank line in an indented comment must read as a paragraph and not as an indented code
@@ -34,7 +34,7 @@ schema "s"
     }
 `)
 	src := []byte(doc)
-	root := newParser().Parser().Parse(text.NewReader(src))
+	root := gfm.Parse(src).Root
 	var paragraphs []string
 	err := ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {

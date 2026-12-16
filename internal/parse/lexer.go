@@ -140,6 +140,19 @@ func nextTextFault(s string, from int) (textFault, bool) {
 	return textFault{}, false
 }
 
+// FirstToken returns the first token of src that is neither white space nor a comment, or "" when there is
+// none.
+func FirstToken(src string) string {
+	for _, t := range Lex(src) {
+		switch t.Kind {
+		case "WS", "SL_COMMENT", "DOC_COMMENT":
+			continue
+		}
+		return t.Value
+	}
+	return ""
+}
+
 // Lex returns every token in src, in source order, white space and comments included and the end-of-input
 // token excluded. It never rejects src, because the last rule matches any single rune. One leading byte order
 // mark is no token, and the first token's offsets count its bytes. A caller that needs the node tree too uses

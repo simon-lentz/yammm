@@ -39,6 +39,9 @@
 //
 // # Documents
 //
+// The language ID a document is opened with decides how it is read: yammm as a schema, markdown for its yammm
+// code blocks. A document of any other language is ignored.
+//
 // The features read the analysis of an open document, and an imported file that is not open is read from
 // disk. Of the open documents that name one file, a link and its target among them, the first opened is the
 // file's text for every analysis.
@@ -58,9 +61,10 @@
 //
 // # Markdown blocks
 //
-// Each code block in a Markdown file is analysed alone, as a synthetic source that reaches no filesystem. An
-// import in one is an E_IMPORT_NOT_ALLOWED diagnostic. A Markdown document at a path the resolver refuses is
-// shown the refusal alone, and Markdown files are not formatted.
+// The blocks are the fenced code blocks GitHub reads whose info string's first word is yammm, in any case. Each is
+// analysed alone, as a synthetic source that reaches no filesystem, and one that does not start with a schema
+// declaration is given one. An import in a block is an E_IMPORT_NOT_ALLOWED error. A Markdown document at a
+// path the resolver refuses is shown the refusal alone, and Markdown documents are not formatted.
 //
 // # Module root
 //

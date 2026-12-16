@@ -126,7 +126,7 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 
 	const snippetPrefix = "schema \"snippet\"\n"
 	for i := range validBlocks {
-		if !markdown.HasSchemaDeclaration(validBlocks[i].Content) {
+		if markdown.NeedsSchemaPrefix(validBlocks[i].Content) {
 			validBlocks[i].Content = snippetPrefix + validBlocks[i].Content
 			validBlocks[i].PrefixLines = 1
 		}
@@ -209,14 +209,6 @@ func (w *Workspace) markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protoc
 				continue
 			}
 
-			// A block's imports are never processed, so a fault in declaring one is no error in the example.
-			if d.Code != nil {
-				if codeVal, ok := d.Code.Value.(string); ok && isImportDeclarationCode(codeVal) {
-					hint := protocol.DiagnosticSeverityHint
-					d.Severity = &hint
-				}
-			}
-
 			startLine, startChar := snap.BlockPositionToMarkdown(i,
 				int(d.Range.Start.Line), int(d.Range.Start.Character))
 			endLine, endChar := snap.BlockPositionToMarkdown(i,
@@ -274,16 +266,4 @@ func (w *Workspace) markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protoc
 	}
 
 	return allDiagnostics
-}
-
-// isImportDeclarationCode reports whether code names a diagnostic about an import's declaration. The
-// resolution codes E_IMPORT_RESOLVE, E_IMPORT_CYCLE and E_PATH_ESCAPE are not among them.
-func isImportDeclarationCode(code string) bool {
-	switch code {
-	case diag.E_IMPORT_NOT_ALLOWED.String(), diag.E_DUPLICATE_IMPORT.String(),
-		diag.E_IMPORT_ALIAS_COLLISION.String(), diag.E_INVALID_ALIAS.String():
-		return true
-	default:
-		return false
-	}
 }

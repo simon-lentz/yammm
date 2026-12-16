@@ -1,6 +1,6 @@
 # Malformed Blocks
 
-Unclosed fence (no closing fence at all):
+Unclosed fence, which the end of the document closes:
 
 ```yammm
 schema "unclosed"

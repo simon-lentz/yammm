@@ -60,11 +60,12 @@ func TestExtract_CollectsTaggedBlocksAndIgnoresOthers(t *testing.T) {
 	}
 }
 
-func TestExtract_UnterminatedFenceIsDropped(t *testing.T) {
+// CommonMark ends an unclosed fence with the document.
+func TestExtract_AnUnclosedFenceRunsToTheEnd(t *testing.T) {
 	t.Parallel()
 	blocks := Extract("test.md", "```yammm\ntype A { id UUID primary }\n")
-	if len(blocks) != 0 {
-		t.Errorf("Extract returned %d blocks for an unterminated fence, want 0", len(blocks))
+	if len(blocks) != 1 || blocks[0].Content != "type A { id UUID primary }\n" {
+		t.Errorf("Extract returned %+v for an unclosed fence, want its one line", blocks)
 	}
 }
 

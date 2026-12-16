@@ -46,16 +46,20 @@ type BlockPosition struct {
 }
 
 // MarkdownPositionToBlock converts a markdown position to the analysed text of the block that holds it, or
-// returns nil when no block does. The character passes through unchanged.
+// returns nil when no block's text does.
 func (snap *MarkdownDocumentSnapshot) MarkdownPositionToBlock(line, char int) *BlockPosition {
 	for i, block := range snap.Blocks {
-		contentEndLine := block.EndLine - 1
-		if line >= block.StartLine && line <= contentEndLine {
-			return &BlockPosition{
-				BlockIndex: i,
-				LocalLine:  line - block.StartLine + block.PrefixLines,
-				LocalChar:  char,
-			}
+		if line < block.StartLine || line >= block.EndLine {
+			continue
+		}
+		local, ok := block.ToBlock(line-block.StartLine, char)
+		if !ok {
+			return nil
+		}
+		return &BlockPosition{
+			BlockIndex: i,
+			LocalLine:  line - block.StartLine + block.PrefixLines,
+			LocalChar:  local,
 		}
 	}
 	return nil
@@ -67,5 +71,7 @@ func (snap *MarkdownDocumentSnapshot) BlockPositionToMarkdown(blockIndex, localL
 	if blockIndex < 0 || blockIndex >= len(snap.Blocks) {
 		return -1, -1
 	}
-	return snap.Blocks[blockIndex].StartLine + localLine - snap.Blocks[blockIndex].PrefixLines, localChar
+	block := snap.Blocks[blockIndex]
+	i := localLine - block.PrefixLines
+	return block.StartLine + i, block.ToDocument(i, localChar)
 }

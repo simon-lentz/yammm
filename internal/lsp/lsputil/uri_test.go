@@ -10,52 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-func TestIsMarkdownURI(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		uri  string
-		want bool
-	}{
-		{"md extension", "file:///path/to/file.md", true},
-		{"markdown extension", "file:///path/to/file.markdown", true},
-		{"uppercase MD", "file:///path/to/file.MD", true},
-		{"yammm file", "file:///path/to/file.yammm", false},
-		{"txt file", "file:///path/to/file.txt", false},
-		{"invalid URI", "not-a-uri", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, IsMarkdownURI(tt.uri))
-		})
-	}
-}
-
-func TestIsYammmURI(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		uri  string
-		want bool
-	}{
-		{"yammm extension", "file:///path/to/file.yammm", true},
-		{"uppercase YAMMM", "file:///path/to/file.YAMMM", true},
-		{"md file", "file:///path/to/file.md", false},
-		{"invalid URI", "not-a-uri", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, IsYammmURI(tt.uri))
-		})
-	}
-}
-
 func TestURIToPath(t *testing.T) {
 	t.Parallel()
 

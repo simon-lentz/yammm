@@ -48,13 +48,18 @@ func (f *fakeResolver) GetDocumentSnapshot(_ string) *docstate.Snapshot {
 
 // fakeDocManager implements DocumentManager with call tracking.
 type fakeDocManager struct {
-	openCalls   []string
-	changeCalls []string
-	closeCalls  []string
+	openCalls         []string
+	markdownOpenCalls []string
+	changeCalls       []string
+	closeCalls        []string
 }
 
 func (f *fakeDocManager) OpenDocument(uri string, _ int, _ string) {
 	f.openCalls = append(f.openCalls, uri)
+}
+
+func (f *fakeDocManager) OpenMarkdownDocument(uri string, _ int, _ string) {
+	f.markdownOpenCalls = append(f.markdownOpenCalls, uri)
 }
 
 func (f *fakeDocManager) ChangeDocument(uri string, _ int, _ string) {

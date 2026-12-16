@@ -212,3 +212,18 @@ func assertTokens(t *testing.T, got, want []Token) {
 		}
 	}
 }
+
+func TestFirstToken(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		"schema \"s\"":               "schema",
+		"// a\n/* b */\n\ttype A {}": "type",
+		"\uFEFF  part type P {}":     "part",
+		"// only a comment":          "",
+		"":                           "",
+	} {
+		if got := FirstToken(src); got != want {
+			t.Errorf("FirstToken(%q) = %q, want %q", src, got, want)
+		}
+	}
+}

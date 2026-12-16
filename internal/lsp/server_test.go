@@ -904,8 +904,8 @@ func TestMarkdownIntegration_ImportRejection(t *testing.T) {
 		}
 		found = true
 		require.NotNil(t, d.Severity, "E_IMPORT_NOT_ALLOWED diagnostic should have severity")
-		assert.Equal(t, protocol.DiagnosticSeverityHint, *d.Severity,
-			"E_IMPORT_NOT_ALLOWED should be downgraded to Hint in markdown")
+		assert.Equal(t, protocol.DiagnosticSeverityError, *d.Severity,
+			"E_IMPORT_NOT_ALLOWED is an error in markdown as in a file")
 		assert.GreaterOrEqual(t, int(d.Range.Start.Line), 3,
 			"diagnostic should be in markdown coordinates")
 		break
@@ -934,8 +934,8 @@ func severityByCode(diags []protocol.Diagnostic) map[string]protocol.DiagnosticS
 	return byCode
 }
 
-// The rejected import is a hint, the block's own error keeps its severity, and a reference through the
-// rejected alias draws no unknown-type diagnostic.
+// The rejected import does not hide the block's own error, and a reference through the rejected alias draws no
+// unknown-type diagnostic.
 func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *testing.T) {
 	t.Parallel()
 
@@ -959,18 +959,17 @@ func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *t
 
 	byCode := severityByCode(diags)
 
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_IMPORT_NOT_ALLOWED"],
-		"the structural rejection renders as a Hint in markdown")
+	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_IMPORT_NOT_ALLOWED"])
 	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_NO_PRIMARY_KEY"],
-		"the block's own semantic error keeps Error severity alongside the rejection")
+		"the block's own error is reported beside the rejection")
 	assert.NotContains(t, byCode, "E_UNKNOWN_TYPE",
 		"references through the rejected alias are deferred, not unknown")
 	assert.NotContains(t, byCode, "E_IMPORT_RESOLVE",
 		"rejected imports are never probed")
 }
 
-// A duplicate alias is a hint as the rejection is, and the block's own error keeps its severity.
-func TestMarkdownIntegration_ImportDeclarationErrorsAreHints(t *testing.T) {
+// Every import-declaration code keeps the loader's severity in a block.
+func TestMarkdownIntegration_ImportDeclarationErrorsAreErrors(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
@@ -993,12 +992,9 @@ func TestMarkdownIntegration_ImportDeclarationErrorsAreHints(t *testing.T) {
 
 	byCode := severityByCode(diags)
 
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_IMPORT_NOT_ALLOWED"],
-		"the structural rejection renders as a Hint")
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_DUPLICATE_IMPORT"],
-		"a duplicate import alias is an import-declaration finding — soft in a snippet, like the rejection")
-	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_NO_PRIMARY_KEY"],
-		"the block's own semantic error keeps Error severity")
+	for _, code := range []string{"E_IMPORT_NOT_ALLOWED", "E_DUPLICATE_IMPORT", "E_NO_PRIMARY_KEY"} {
+		assert.Equal(t, protocol.DiagnosticSeverityError, byCode[code], code)
+	}
 }
 
 func TestMarkdownIntegration_CloseCleansDiagnostics(t *testing.T) {
@@ -1245,7 +1241,6 @@ func TestMarkdownIntegration_CompletionNilSnapshot(t *testing.T) {
 			SourceID:  id,
 			StartLine: 1,
 			EndLine:   2,
-			FenceChar: '`',
 		},
 	}, []*analysis.Snapshot{nil})
 
@@ -1709,4 +1704,68 @@ func TestMarkdownIntegration_HoverReadsTheCurrentLayout(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, hover, "the block's new place reads as no block")
 	assert.Contains(t, hover.Contents.Value, "`A`")
+}
+
+// A yammm fence inside another fence is that fence's text, and a block in a blockquote is read at its own
+// columns.
+func TestMarkdownIntegration_BlocksAreReadAsGitHubReadsThem(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h, server := newTestHarnessWithServer(t, dir)
+	defer h.Close()
+	content := "# Doc\n\n````markdown\n```yammm\ntype Broken {\n```\n````\n\n" +
+		"> ```yammm\n> type NoKey {\n>     name String\n> }\n> ```\n"
+	mdPath := filepath.Join(dir, "quoted.md")
+	uri := testutil.PathToURI(mdPath)
+
+	collector := &testutil.NotificationCollector{}
+	server.Workspace().SetNotifier(collector.Notify)
+	server.Workspace().MarkdownDocumentOpenedForTest(uri, 1, content)
+	server.Workspace().AnalyzeMarkdownAndPublish(t.Context(), uri)
+	diags := collector.DiagnosticsFor(uri)
+	require.Len(t, diags, 1, "diagnostics: %+v", diags)
+	assert.Equal(t, "E_NO_PRIMARY_KEY", diags[0].Code.Value)
+	assert.Equal(t, protocol.UInteger(9), diags[0].Range.Start.Line)
+	assert.GreaterOrEqual(t, diags[0].Range.Start.Character, protocol.UInteger(2), "a column inside the quote's marker")
+
+	require.NoError(t, h.OpenMarkdownDocument(mdPath, content))
+	syms, err := h.DocumentSymbols(mdPath)
+	require.NoError(t, err)
+	require.Len(t, syms, 1)
+	assert.Equal(t, "NoKey", syms[0].Name)
+	assert.Equal(t, protocol.Range{
+		Start: protocol.Position{Line: 9, Character: 7},
+		End:   protocol.Position{Line: 9, Character: 12},
+	}, syms[0].SelectionRange)
+}
+
+// A block that starts with a type is a snippet, though a property in it is named schema.
+func TestMarkdownIntegration_APropertyNamedSchemaLeavesTheBlockASnippet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h, server := newTestHarnessWithServer(t, dir)
+	defer h.Close()
+	uri := testutil.PathToURI(filepath.Join(dir, "snippet.md"))
+	collector := &testutil.NotificationCollector{}
+	server.Workspace().SetNotifier(collector.Notify)
+	server.Workspace().MarkdownDocumentOpenedForTest(uri, 1, "```yammm\ntype A {\n    id String primary\n    schema String\n}\n```\n")
+	server.Workspace().AnalyzeMarkdownAndPublish(t.Context(), uri)
+	assert.Empty(t, collector.DiagnosticsFor(uri))
+}
+
+// The language ID decides how a document is read: Markdown under any extension, and a .md file opened as
+// plain text not at all.
+func TestMarkdownIntegration_ADocumentIsReadByItsLanguageID(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	content := "# Doc\n\n```yammm\ntype Foo {\n    id String primary\n}\n```\n"
+	for file, languageID := range map[string]string{"notes.mdown": "markdown", "plain.md": "plaintext"} {
+		path := filepath.Join(dir, file)
+		require.NoError(t, h.OpenDocumentRaw(testutil.PathToURI(path), languageID, content))
+		hover, err := h.Hover(path, 3, 6)
+		require.NoError(t, err)
+		assert.Equal(t, languageID == "markdown", hover != nil, "%s opened as %s", file, languageID)
+	}
 }

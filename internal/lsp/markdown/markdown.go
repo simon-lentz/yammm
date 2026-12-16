@@ -1,101 +1,93 @@
-// Package markdown extracts yammm code blocks from markdown documents.
+// Package markdown extracts the yammm code blocks of Markdown documents.
 package markdown
 
 import (
 	"fmt"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
+	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// CodeBlock is a yammm fenced code block of a markdown document. [ExtractCodeBlocks] leaves SourceID,
+// CodeBlock is a yammm fenced code block of a Markdown document. [ExtractCodeBlocks] leaves SourceID,
 // SourceKey and PrefixLines zero.
 type CodeBlock struct {
-	Content     string // without fences
+	Content     string // the content lines, joined by newlines
 	SourceID    location.SourceID
 	SourceKey   string // the key under SyntheticRoot that mints SourceID
 	StartLine   int    // 0-based line after the opening fence
-	EndLine     int    // 0-based line of the closing fence
-	FenceChar   byte   // '`' or '~'
+	EndLine     int    // 0-based line of the closing fence, or the line after the block
 	PrefixLines int    // synthetic lines prepended to Content for analysis
+	// Columns holds where each content line starts in the document.
+	Columns []Column
 }
 
-type markdownState int
+// Column is where a content line's text starts in its document line, and the spaces of a split tab before it.
+// Only container markers and blanks, all ASCII, come before Start, so it counts bytes and UTF-16 units alike.
+type Column struct {
+	Start, Pad int
+}
 
-const (
-	stateNormal markdownState = iota
-	stateInBlock
-)
-
-// ExtractCodeBlocks returns the yammm fenced code blocks of content in document order, without blank and
-// unclosed ones. content must have LF line endings. A fence that opens a block has no indent.
+// ExtractCodeBlocks returns the fenced code blocks of content whose language is yammm, in any case, as GitHub
+// reads them, without blank ones.
 func ExtractCodeBlocks(content string) []CodeBlock {
-	lines := strings.Split(content, "\n")
-	state := stateNormal
-
 	var blocks []CodeBlock
-	var fenceChar byte
-	var fenceLen int
-	var blockStartLine int
-	var contentLines []string
-
-	for lineNum, line := range lines {
-		switch state {
-		case stateNormal:
-			trimmed := strings.TrimLeft(line, " ")
-			indent := len(line) - len(trimmed)
-
-			// Four spaces make an indented code block.
-			if indent > 3 {
-				continue
-			}
-
-			// A fence indented 1 to 3 spaces opens no block here.
-			if indent >= 1 {
-				continue
-			}
-
-			ch, count := scanFenceChars(line)
-			if count < 3 {
-				continue
-			}
-
-			infoString := strings.TrimSpace(line[count:])
-			if !strings.EqualFold(infoString, "yammm") {
-				continue
-			}
-
-			fenceChar = ch
-			fenceLen = count
-			blockStartLine = lineNum + 1
-			contentLines = nil
-			state = stateInBlock
-
-		case stateInBlock:
-			stripped, closingIndent := stripUpTo3Spaces(line)
-
-			if closingIndent <= 3 && len(stripped) > 0 && stripped[0] == fenceChar {
-				count := countLeadingChar(stripped, fenceChar)
-				if count >= fenceLen && isBlankOrEmpty(stripped[count:]) {
-					joined := strings.Join(contentLines, "\n")
-					if strings.TrimSpace(joined) != "" {
-						blocks = append(blocks, CodeBlock{
-							Content:   joined,
-							StartLine: blockStartLine,
-							EndLine:   lineNum,
-							FenceChar: fenceChar,
-						})
-					}
-					state = stateNormal
-					continue
-				}
-			}
-
-			contentLines = append(contentLines, line)
+	for _, b := range gfm.Parse([]byte(content)).FencedBlocks() {
+		if !strings.EqualFold(b.Language(), "yammm") {
+			continue
 		}
+		texts := make([]string, len(b.Lines))
+		columns := make([]Column, len(b.Lines))
+		for i, l := range b.Lines {
+			texts[i] = l.Text
+			columns[i] = Column{Start: l.Column, Pad: l.Pad}
+		}
+		joined := strings.Join(texts, "\n")
+		if strings.TrimSpace(joined) == "" {
+			continue
+		}
+		blocks = append(blocks, CodeBlock{
+			Content:   joined,
+			StartLine: b.Open + 1,
+			EndLine:   b.Close,
+			Columns:   columns,
+		})
 	}
-
 	return blocks
+}
+
+// ToBlock returns the block-local column of a document column on content line i. It reports false for a column
+// before the line's text, a split tab's excepted.
+func (b CodeBlock) ToBlock(i, char int) (int, bool) {
+	if i < 0 || i >= len(b.Columns) {
+		return char, true
+	}
+	c := b.Columns[i]
+	switch {
+	case char >= c.Start:
+		return c.Pad + char - c.Start, true
+	case c.Pad > 0 && char == c.Start-1:
+		return 0, true
+	}
+	return 0, false
+}
+
+// ToDocument is the inverse of [CodeBlock.ToBlock]. A column in a split tab's spaces is the tab's.
+func (b CodeBlock) ToDocument(i, char int) int {
+	if i < 0 || i >= len(b.Columns) {
+		return char
+	}
+	c := b.Columns[i]
+	if char < c.Pad {
+		return c.Start - 1
+	}
+	return c.Start + char - c.Pad
+}
+
+// NeedsSchemaPrefix reports whether content declares no schema, so its analysis needs one prepended.
+func NeedsSchemaPrefix(content string) bool {
+	return parse.FirstToken(content) != "schema"
 }
 
 // SyntheticRoot is the root every markdown block is loaded under. A block is no file, so its identity is
@@ -111,52 +103,4 @@ func VirtualSourceID(blockIndex int) (id location.SourceID, key string) {
 		panic(fmt.Sprintf("virtual source ID for block %d: %v", blockIndex, err)) // cannot happen: the root and the key are fixed forms
 	}
 	return id, key
-}
-
-// HasSchemaDeclaration reports whether a line of content starts with the schema keyword. It reads no
-// comments, so a declaration inside a block comment counts.
-func HasSchemaDeclaration(content string) bool {
-	for line := range strings.SplitSeq(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "schema ") || strings.HasPrefix(trimmed, "schema\t") {
-			return true
-		}
-	}
-	return false
-}
-
-// scanFenceChars returns the fence character that starts the line and the length of its run, or (0, 0).
-func scanFenceChars(line string) (byte, int) {
-	if len(line) == 0 {
-		return 0, 0
-	}
-	ch := line[0]
-	if ch != '`' && ch != '~' {
-		return 0, 0
-	}
-	count := 0
-	for count < len(line) && line[count] == ch {
-		count++
-	}
-	return ch, count
-}
-
-func stripUpTo3Spaces(line string) (string, int) {
-	indent := 0
-	for indent < 3 && indent < len(line) && line[indent] == ' ' {
-		indent++
-	}
-	return line[indent:], indent
-}
-
-func countLeadingChar(s string, ch byte) int {
-	count := 0
-	for count < len(s) && s[count] == ch {
-		count++
-	}
-	return count
-}
-
-func isBlankOrEmpty(s string) bool {
-	return strings.TrimSpace(s) == ""
 }

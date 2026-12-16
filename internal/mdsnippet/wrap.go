@@ -23,7 +23,7 @@ func (b Block) wrap(withKey bool) string {
 	if strings.TrimSpace(content) == "" {
 		return content
 	}
-	if firstToken(content) == "schema" {
+	if parse.FirstToken(content) == "schema" {
 		return content
 	}
 	// The wrapping goes before the content, where a byte order mark is refused.
@@ -39,7 +39,7 @@ func (b Block) wrap(withKey bool) string {
 		b2.WriteString(imp)
 		b2.WriteByte('\n')
 	}
-	if isTopLevelKeyword(firstToken(body)) {
+	if isTopLevelKeyword(parse.FirstToken(body)) {
 		b2.WriteString(body)
 		return b2.String()
 	}
@@ -104,19 +104,6 @@ func hoistImports(content string) (imports []string, body string) {
 // "as".
 func recoveryResumesAt(t parse.Token, startsLine bool) bool {
 	return t.Value == "type" || startsLine && (t.Value == "abstract" || t.Value == "part")
-}
-
-// firstToken returns the first token of s that is neither white space nor a comment, or "". A byte order mark
-// is no token.
-func firstToken(s string) string {
-	for _, t := range parse.Lex(s) {
-		switch t.Kind {
-		case "WS", "SL_COMMENT", "DOC_COMMENT":
-			continue
-		}
-		return t.Value
-	}
-	return ""
 }
 
 // isTopLevelKeyword reports whether token introduces a top-level declaration. Imports are hoisted before it

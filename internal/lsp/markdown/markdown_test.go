@@ -7,377 +7,116 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/markdown"
 	"github.com/simon-lentz/yammm/location"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-func TestExtractCodeBlocks_BasicExtraction(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		input      string
-		wantCount  int
-		wantBlocks []markdown.CodeBlock
-	}{
-		{
-			name:      "single backtick block",
-			input:     "# Heading\n\n```yammm\nschema \"test\"\n```\n",
-			wantCount: 1,
-			wantBlocks: []markdown.CodeBlock{
-				{
-					Content:   "schema \"test\"",
-					StartLine: 3,
-					EndLine:   4,
-					FenceChar: '`',
-				},
-			},
-		},
-		{
-			name:      "single tilde block",
-			input:     "~~~yammm\nschema \"test\"\n~~~\n",
-			wantCount: 1,
-			wantBlocks: []markdown.CodeBlock{
-				{
-					Content:   "schema \"test\"",
-					StartLine: 1,
-					EndLine:   2,
-					FenceChar: '~',
-				},
-			},
-		},
-		{
-			name:      "multiple blocks",
-			input:     "```yammm\nschema \"one\"\n```\n\n~~~yammm\nschema \"two\"\n~~~\n",
-			wantCount: 2,
-			wantBlocks: []markdown.CodeBlock{
-				{
-					Content:   "schema \"one\"",
-					StartLine: 1,
-					EndLine:   2,
-					FenceChar: '`',
-				},
-				{
-					Content:   "schema \"two\"",
-					StartLine: 5,
-					EndLine:   6,
-					FenceChar: '~',
-				},
-			},
-		},
-		{
-			name:      "no yammm blocks",
-			input:     "# Heading\n\nSome text.\n",
-			wantCount: 0,
-		},
-		{
-			name:      "non-yammm block ignored",
-			input:     "```go\nfunc main() {}\n```\n",
-			wantCount: 0,
-		},
+// block is a code block as ExtractCodeBlocks returns it, each line at the column the test gives.
+func block(content string, start, end int, columns ...markdown.Column) markdown.CodeBlock {
+	if columns == nil {
+		columns = make([]markdown.Column, strings.Count(content, "\n")+1)
 	}
+	return markdown.CodeBlock{Content: content, StartLine: start, EndLine: end, Columns: columns}
+}
 
-	for _, tt := range tests {
+func TestExtractCodeBlocks(t *testing.T) {
+	t.Parallel()
+	schema := "schema \"s\""
+	for _, tt := range []struct {
+		name, input string
+		want        []markdown.CodeBlock
+	}{
+		{"a backtick fence", "# H\n\n```yammm\n" + schema + "\n```\n", []markdown.CodeBlock{block(schema, 3, 4)}},
+		{"a tilde fence", "~~~yammm\n" + schema + "\n~~~\n", []markdown.CodeBlock{block(schema, 1, 2)}},
+		{"two blocks", "```yammm\na\n```\n\n~~~yammm\nb\n~~~\n", []markdown.CodeBlock{block("a", 1, 2), block("b", 5, 6)}},
+		{"another language", "```go\nfunc main() {}\n```\n", nil},
+		{"no info string", "```\n" + schema + "\n```\n", nil},
+		{"a prefix of the language", "```yam\n" + schema + "\n```\n", nil},
+		{"the language in any case", "```yAmMm\na\n```\n", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"words after the language", "```yammm title=x\na\n```\n", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"blanks around the info string", "```  yammm  \na\n```\n", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"a longer closing fence", "```yammm\na\n`````\n", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"blanks after the closing fence", "```yammm\na\n```   \n", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"a shorter fence is content", "`````yammm\n// ```\na\n`````\n", []markdown.CodeBlock{block("// ```\na", 1, 3)}},
+		{"an unclosed fence ends with the document", "```yammm\na\n~~~\n", []markdown.CodeBlock{block("a\n~~~", 1, 3)}},
+		{"text after a closing fence makes it content", "```yammm\na\n``` x\n", []markdown.CodeBlock{block("a\n``` x", 1, 3)}},
+		{"a fence indented three spaces", "   ```yammm\n   a\n   ```\n", []markdown.CodeBlock{block("a", 1, 2, markdown.Column{Start: 3})}},
+		{"a closing fence indented four spaces is content", "```yammm\na\n    ```\n", []markdown.CodeBlock{block("a\n    ```", 1, 3)}},
+		{"an indented code block", "    ```yammm\n    a\n", nil},
+		{"a yammm fence inside another fence", "````markdown\n```yammm\nbad\n```\n````\n", nil},
+		{"in a blockquote", "> ```yammm\n> a\n> ```\n", []markdown.CodeBlock{block("a", 1, 2, markdown.Column{Start: 2})}},
+		{"in a list item", "1. x\n\n   ```yammm\n   a\n   ```\n", []markdown.CodeBlock{block("a", 3, 4, markdown.Column{Start: 3})}},
+		{"an empty block", "```yammm\n```\n", nil},
+		{"a block of blanks", "```yammm\n   \n\n```\n", nil},
+		{"a block of a comment", "```yammm\n// a\n```\n", []markdown.CodeBlock{block("// a", 1, 2)}},
+		{"no newline at the end", "```yammm\na\n```", []markdown.CodeBlock{block("a", 1, 2)}},
+		{"empty input", "", nil},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-			for i, want := range tt.wantBlocks {
-				if i >= len(blocks) {
-					break
-				}
-				assert.Equal(t, want.Content, blocks[i].Content, "block %d content", i)
-				assert.Equal(t, want.StartLine, blocks[i].StartLine, "block %d start line", i)
-				assert.Equal(t, want.EndLine, blocks[i].EndLine, "block %d end line", i)
-				assert.Equal(t, want.FenceChar, blocks[i].FenceChar, "block %d fence char", i)
-				assert.True(t, blocks[i].SourceID.IsZero(), "block %d SourceID should be zero", i)
+			got := markdown.ExtractCodeBlocks(tt.input)
+			sameID := cmp.Comparer(func(a, b location.SourceID) bool { return a == b })
+			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty(), sameID); diff != "" {
+				t.Errorf("ExtractCodeBlocks(%q) (-want +got):\n%s", tt.input, diff)
 			}
 		})
 	}
 }
 
-func TestExtractCodeBlocks_InfoStringMatching(t *testing.T) {
+// A column inside a container's markers is the line's first, and a split tab's spaces are the tab's.
+func TestCodeBlock_ToBlockAndToDocument(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
+	b := markdown.CodeBlock{Columns: []markdown.Column{{Start: 2}, {Start: 1, Pad: 2}}}
+	for _, tt := range []struct {
+		line, doc, local int
+		ok               bool
 	}{
-		{
-			name:      "uppercase YAMMM",
-			input:     "```YAMMM\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "mixed case Yammm",
-			input:     "```Yammm\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "mixed case yAmMm",
-			input:     "```yAmMm\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "whitespace around info string",
-			input:     "```  yammm  \nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "trailing token rejected",
-			input:     "```yammm schema\ntype T { id String primary }\n```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "empty info string not matched",
-			input:     "```\nschema \"test\"\n```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "partial yam not matched",
-			input:     "```yam\nschema \"test\"\n```\n",
-			wantCount: 0,
-		},
+		{0, 0, 0, false},
+		{0, 1, 0, false},
+		{0, 2, 0, true},
+		{0, 5, 3, true},
+		{1, 0, 0, true},
+		{1, 1, 2, true},
+		{1, 3, 4, true},
+		{2, 7, 7, true},
+	} {
+		local, ok := b.ToBlock(tt.line, tt.doc)
+		if local != tt.local || ok != tt.ok {
+			t.Errorf("ToBlock(%d, %d) = %d, %v, want %d, %v", tt.line, tt.doc, local, ok, tt.local, tt.ok)
+		}
+		if got := b.ToDocument(tt.line, tt.local); tt.ok && got != tt.doc {
+			t.Errorf("ToDocument(%d, %d) = %d, want %d", tt.line, tt.local, got, tt.doc)
+		}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
+	if got := b.ToDocument(1, 1); got != 0 {
+		t.Errorf("ToDocument(1, 1) = %d, want the split tab's column 0", got)
 	}
 }
 
-func TestExtractCodeBlocks_FenceMechanics(t *testing.T) {
+func TestNeedsSchemaPrefix(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
+	for _, tt := range []struct {
+		name, content string
+		want          bool
 	}{
-		{
-			name:      "long opening fence needs matching close",
-			input:     "`````yammm\nschema \"test\"\n`````\n",
-			wantCount: 1,
-		},
-		{
-			name:      "mismatched char backtick open tilde close",
-			input:     "```yammm\nschema \"test\"\n~~~\n",
-			wantCount: 0,
-		},
-		{
-			name:      "short close not valid",
-			input:     "`````yammm\nschema \"test\"\n```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "long close valid per CommonMark",
-			input:     "```yammm\nschema \"test\"\n`````\n",
-			wantCount: 1,
-		},
-		{
-			name:      "closing with trailing whitespace valid",
-			input:     "```yammm\nschema \"test\"\n```   \n",
-			wantCount: 1,
-		},
-		{
-			name:      "closing with trailing text not valid",
-			input:     "```yammm\nschema \"test\"\n``` text\n",
-			wantCount: 0,
-		},
+		{"a declaration", "schema \"s\"\n\ntype A {}", false},
+		{"a declaration after comments", "// header\n/* doc */\nschema \"s\"", false},
+		{"a declaration with no space before its name", "schema\"s\"", false},
+		{"a type", "type A {\n\tid String primary\n}", true},
+		{"a property named schema", "type A {\n\tschema String\n}", true},
+		{"a declaration in a comment", "// schema \"s\"", true},
+		{"blanks", "  \n", true},
+	} {
+		if got := markdown.NeedsSchemaPrefix(tt.content); got != tt.want {
+			t.Errorf("%s: NeedsSchemaPrefix(%q) = %v, want %v", tt.name, tt.content, got, tt.want)
+		}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_IndentHandling(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
-	}{
-		{
-			name:      "1-space indented opening skipped",
-			input:     " ```yammm\nschema \"test\"\n ```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "3-space indented opening skipped",
-			input:     "   ```yammm\nschema \"test\"\n   ```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "closing with 1-3 spaces valid",
-			input:     "```yammm\nschema \"test\"\n   ```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "closing with 4 spaces not valid",
-			input:     "```yammm\nschema \"test\"\n    ```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "4+ space indented line ignored",
-			input:     "    ```yammm\nschema \"test\"\n    ```\n",
-			wantCount: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_EmptyWhitespaceBlocks(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
-	}{
-		{
-			name:      "empty block excluded",
-			input:     "```yammm\n```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "whitespace-only block excluded",
-			input:     "```yammm\n   \n\n  \n```\n",
-			wantCount: 0,
-		},
-		{
-			name:      "comment-only block included",
-			input:     "```yammm\n// TODO\n```\n",
-			wantCount: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_NestedContent(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
-	}{
-		{
-			name:      "backticks inside backtick block shorter than opening",
-			input:     "`````yammm\n// ```\nschema \"test\"\n`````\n",
-			wantCount: 1,
-		},
-		{
-			name:      "tildes inside backtick block",
-			input:     "```yammm\n// ~~~\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "markdown syntax in content",
-			input:     "```yammm\n// # heading\n// **bold**\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_EdgeCases(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		input     string
-		wantCount int
-	}{
-		{
-			name:      "unclosed fence no block",
-			input:     "```yammm\nschema \"test\"\n",
-			wantCount: 0,
-		},
-		{
-			name:      "consecutive blocks both extracted",
-			input:     "```yammm\nschema \"a\"\n```\n```yammm\nschema \"b\"\n```\n",
-			wantCount: 2,
-		},
-		{
-			name:      "orphan closing fence ignored",
-			input:     "```\n\n```yammm\nschema \"test\"\n```\n",
-			wantCount: 1,
-		},
-		{
-			name:      "empty input",
-			input:     "",
-			wantCount: 0,
-		},
-		{
-			name:      "no trailing newline",
-			input:     "```yammm\nschema \"test\"\n```",
-			wantCount: 1,
-		},
-		{
-			name: "mixed valid invalid empty",
-			input: "```yammm\n```\n\n" +
-				"```yammm\nschema \"valid\"\n```\n\n" +
-				"```yammm\nschema \"unclosed\"\n",
-			wantCount: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			blocks := markdown.ExtractCodeBlocks(tt.input)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_PositionAccuracy(t *testing.T) {
-	t.Parallel()
-
-	input := "# Heading\n\n```yammm\nschema \"test\"\n\ntype Foo {\n    id String primary\n}\n```\n"
-
-	blocks := markdown.ExtractCodeBlocks(input)
-	require.Len(t, blocks, 1)
-
-	block := blocks[0]
-	assert.Equal(t, 3, block.StartLine, "StartLine is line after opening fence")
-	assert.Equal(t, 8, block.EndLine, "EndLine is line of closing fence")
-	assert.Equal(t, "schema \"test\"\n\ntype Foo {\n    id String primary\n}", block.Content)
 }
 
 func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
@@ -400,189 +139,21 @@ func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
 
 func TestExtractCodeBlocks_Fixtures(t *testing.T) {
 	t.Parallel()
-
-	fixtureDir := filepath.Join("..", "testdata", "lsp", "markdown")
-
-	tests := []struct {
-		name      string
-		file      string
-		wantCount int
-	}{
-		{
-			name:      "simple.md",
-			file:      "simple.md",
-			wantCount: 1,
-		},
-		{
-			name:      "multiple.md",
-			file:      "multiple.md",
-			wantCount: 2,
-		},
-		{
-			name:      "empty.md",
-			file:      "empty.md",
-			wantCount: 1,
-		},
-		{
-			name:      "malformed.md",
-			file:      "malformed.md",
-			wantCount: 0,
-		},
-		{
-			name:      "nested.md",
-			file:      "nested.md",
-			wantCount: 1,
-		},
-		{
-			name:      "indented.md",
-			file:      "indented.md",
-			wantCount: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			data, err := os.ReadFile(filepath.Join(fixtureDir, tt.file))
-			require.NoError(t, err)
-
-			content := docstate.NormalizeLineEndings(string(data))
-			blocks := markdown.ExtractCodeBlocks(content)
-			assert.Len(t, blocks, tt.wantCount)
-		})
-	}
-}
-
-func TestExtractCodeBlocks_FixtureSimple_Details(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", "simple.md"))
-	require.NoError(t, err)
-	content := docstate.NormalizeLineEndings(string(data))
-
-	blocks := markdown.ExtractCodeBlocks(content)
-	require.Len(t, blocks, 1)
-
-	block := blocks[0]
-	assert.Equal(t, byte('`'), block.FenceChar)
-	assert.Contains(t, block.Content, "schema \"test_simple\"")
-	assert.Contains(t, block.Content, "type Person")
-	assert.Contains(t, block.Content, "id String primary")
-}
-
-func TestExtractCodeBlocks_FixtureMultiple_Details(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", "multiple.md"))
-	require.NoError(t, err)
-	content := docstate.NormalizeLineEndings(string(data))
-
-	blocks := markdown.ExtractCodeBlocks(content)
-	require.Len(t, blocks, 2)
-
-	assert.Equal(t, byte('`'), blocks[0].FenceChar)
-	assert.Contains(t, blocks[0].Content, "schema \"block_one\"")
-
-	assert.Equal(t, byte('~'), blocks[1].FenceChar)
-	assert.Contains(t, blocks[1].Content, "schema \"block_two\"")
-
-	assert.Greater(t, blocks[1].StartLine, blocks[0].EndLine)
-}
-
-func TestExtractCodeBlocks_FixtureNested_Details(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", "nested.md"))
-	require.NoError(t, err)
-	content := docstate.NormalizeLineEndings(string(data))
-
-	blocks := markdown.ExtractCodeBlocks(content)
-	require.Len(t, blocks, 1)
-
-	block := blocks[0]
-	assert.Equal(t, byte('`'), block.FenceChar)
-	assert.Contains(t, block.Content, "schema \"nested\"")
-	// A shorter or other fence is content.
-	assert.Contains(t, block.Content, "```")
-	assert.Contains(t, block.Content, "~~~")
-}
-
-func TestExtractCodeBlocks_FixtureIndented_Details(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", "indented.md"))
-	require.NoError(t, err)
-	content := docstate.NormalizeLineEndings(string(data))
-
-	blocks := markdown.ExtractCodeBlocks(content)
-	require.Len(t, blocks, 1)
-
-	block := blocks[0]
-	assert.Contains(t, block.Content, "schema \"valid_indent\"")
-	assert.Contains(t, block.Content, "type IndentClose")
-}
-
-func TestHasSchemaDeclaration(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-		want    bool
-	}{
-		{
-			name:    "standard schema declaration",
-			content: "schema \"test\"\n\ntype Foo {\n    id String primary\n}",
-			want:    true,
-		},
-		{
-			name:    "no schema declaration",
-			content: "type Foo {\n    id String primary\n}",
-			want:    false,
-		},
-		{
-			name:    "indented schema declaration",
-			content: "  schema \"test\"",
-			want:    true,
-		},
-		{
-			name:    "tab after schema keyword",
-			content: "schema\t\"test\"",
-			want:    true,
-		},
-		{
-			name:    "commented schema (conservative match)",
-			content: "// schema \"test\"",
-			want:    false,
-		},
-		{
-			name:    "empty content",
-			content: "",
-			want:    false,
-		},
-		{
-			name:    "whitespace only",
-			content: "   \n\n  ",
-			want:    false,
-		},
-		{
-			name:    "schema in field name does not match",
-			content: "type Foo {\n    schema_name String required\n}",
-			want:    false,
-		},
-		{
-			name:    "schema at middle of file",
-			content: "// header\n\nschema \"test\"\n\ntype Foo {}",
-			want:    true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, markdown.HasSchemaDeclaration(tt.content))
-		})
+	for file, want := range map[string][]string{
+		"simple.md":    {"schema \"test_simple\""},
+		"multiple.md":  {"schema \"block_one\"", "schema \"block_two\""},
+		"empty.md":     {"schema \"valid\""},
+		"malformed.md": {"schema \"unclosed\""},
+		"nested.md":    {"schema \"nested\""},
+		"indented.md":  {"schema \"one_space\"", "schema \"three_space\"", "schema \"valid_indent\""},
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", file))
+		require.NoError(t, err)
+		blocks := markdown.ExtractCodeBlocks(docstate.NormalizeLineEndings(string(data)))
+		require.Len(t, blocks, len(want), file)
+		for i, w := range want {
+			assert.True(t, strings.HasPrefix(blocks[i].Content, w), "%s block %d: %q", file, i, blocks[i].Content)
+		}
 	}
 }
 

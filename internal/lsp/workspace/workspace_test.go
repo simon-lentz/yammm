@@ -689,6 +689,26 @@ func TestMarkdownPositionToBlock(t *testing.T) {
 			char:    0,
 			wantNil: true,
 		},
+		{
+			name: "a line that starts past a quote's marker",
+			blocks: []markdown.CodeBlock{
+				{StartLine: 3, EndLine: 5, Columns: []markdown.Column{{Start: 2}, {Start: 2}}},
+			},
+			line:      4,
+			char:      9,
+			wantBlock: 0,
+			wantLine:  1,
+			wantChar:  7,
+		},
+		{
+			name: "on a quote's marker",
+			blocks: []markdown.CodeBlock{
+				{StartLine: 3, EndLine: 5, Columns: []markdown.Column{{Start: 2}, {Start: 2}}},
+			},
+			line:    4,
+			char:    0,
+			wantNil: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1126,8 +1146,8 @@ func TestAnalyzeMarkdownAndPublish_ImportRejection(t *testing.T) {
 			if codeVal, ok := d.Code.Value.(string); ok && codeVal == "E_IMPORT_NOT_ALLOWED" {
 				found = true
 				require.NotNil(t, d.Severity, "E_IMPORT_NOT_ALLOWED diagnostic should have severity set")
-				assert.Equal(t, protocol.DiagnosticSeverityHint, *d.Severity,
-					"E_IMPORT_NOT_ALLOWED should be downgraded to Hint in markdown")
+				assert.Equal(t, protocol.DiagnosticSeverityError, *d.Severity,
+					"E_IMPORT_NOT_ALLOWED keeps the loader's severity")
 				break
 			}
 		}
@@ -1315,7 +1335,6 @@ func TestBuildBlockDocumentSnapshot(t *testing.T) {
 				Content:   "schema \"test\"\n\ntype Foo {\n    id String primary\n}",
 				StartLine: 3,
 				EndLine:   8,
-				FenceChar: '`',
 			},
 		},
 	}
@@ -1744,4 +1763,41 @@ func TestPublishDocumentAnalysis_AFileItDidNotReadLeavesItCurrent(t *testing.T) 
 		ws.FileChanged(lsputil.PathToURI(otherPath), protocol.FileChangeTypeChanged)
 	}
 	assert.True(t, ws.publishDocumentAnalysis(mainURI, run), "an analysis older than the changes kept was accepted")
+}
+
+// A document opened in one language and then in the other is open in the second alone.
+func TestWorkspace_AnOpenInTheOtherLanguageClosesTheFirst(t *testing.T) {
+	t.Parallel()
+	ws := newTestWorkspace(t, testutil.DiscardLogger(), Config{})
+	uri := "file:///test/doc.md"
+	ws.OpenDocument(uri, 1, "schema \"x\"\n")
+	ws.OpenMarkdownDocument(uri, 2, "# x\n")
+	assert.False(t, ws.isOpen(uri))
+	assert.True(t, ws.isMarkdown(uri))
+	ws.OpenDocument(uri, 3, "schema \"x\"\n")
+	assert.True(t, ws.isOpen(uri))
+	assert.False(t, ws.isMarkdown(uri))
+}
+
+// A change of a document that is not open schedules no analysis, and its close leaves the open set as it was.
+func TestWorkspace_AChangeOrCloseOfADocumentNotOpenIsIgnored(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(testutil.DiscardLogger(), Config{})
+		defer ws.Shutdown()
+		uri := "file:///test/never_opened.yammm"
+
+		ws.ChangeDocument(uri, 2, "schema \"x\"\n")
+		ws.sched.debounceMu.Lock()
+		_, pending := ws.sched.debounces[uri]
+		ws.sched.debounceMu.Unlock()
+		assert.False(t, pending)
+
+		ws.mu.Lock()
+		before := ws.membership
+		ws.mu.Unlock()
+		ws.CloseDocument(uri)
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		assert.Equal(t, before, ws.membership)
+	})
 }

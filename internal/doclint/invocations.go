@@ -1,7 +1,6 @@
 package doclint
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,11 +9,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/text"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
@@ -386,28 +383,28 @@ type invocation struct {
 
 // invocations returns every invocation of program in a Markdown document.
 func invocations(doc []byte, program string) ([]invocation, error) {
-	// CommonMark reads CRLF and a lone CR as line endings; goldmark reads LF.
-	doc = bytes.ReplaceAll(bytes.ReplaceAll(doc, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n"))
-	root := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser().Parse(text.NewReader(doc))
+	d := gfm.Parse(doc)
 	var out []invocation
-	err := ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	err := ast.Walk(d.Root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		switch n := n.(type) {
 		case *ast.FencedCodeBlock:
-			out = append(out, fencedInvocations(doc, n.Lines(), program)...)
+			if b, ok := d.FencedBlock(n); ok {
+				out = append(out, fencedInvocations(b, program)...)
+			}
 			return ast.WalkSkipChildren, nil
 		case *ast.CodeSpan:
 			var span strings.Builder
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
-					span.Write(t.Segment.Value(doc))
+					span.Write(t.Segment.Value(d.Source))
 				}
 			}
 			text := strings.ReplaceAll(span.String(), "\n", " ")
 			if first, ok := n.FirstChild().(*ast.Text); ok && invokes(text, program, false) {
-				out = append(out, invocation{line: lineOf(doc, first.Segment.Start), text: text})
+				out = append(out, invocation{line: d.Line(first.Segment.Start) + 1, text: text})
 			}
 			return ast.WalkSkipChildren, nil
 		}
@@ -419,9 +416,9 @@ func invocations(doc []byte, program string) ([]invocation, error) {
 	return out, nil
 }
 
-// fencedInvocations returns the invocations of a fenced code block, each at the line where its text starts. A
-// line that ends in a backslash is joined to the next.
-func fencedInvocations(doc []byte, lines *text.Segments, program string) []invocation {
+// fencedInvocations returns the invocations of a fenced code block, each at the 1-based line where its text
+// starts. A line that ends in a backslash is joined to the next.
+func fencedInvocations(b gfm.FencedBlock, program string) []invocation {
 	var out []invocation
 	var parts []string
 	start := 0
@@ -432,16 +429,15 @@ func fencedInvocations(doc []byte, lines *text.Segments, program string) []invoc
 			out = append(out, invocation{line: start, text: text})
 		}
 	}
-	for i := range lines.Len() {
-		seg := lines.At(i)
-		rest, more := strings.CutSuffix(strings.TrimSpace(string(seg.Value(doc))), `\`)
+	for i, line := range b.Lines {
+		rest, more := strings.CutSuffix(strings.TrimSpace(line.Text), `\`)
 		rest = strings.TrimSpace(rest)
 		if len(parts) == 0 {
 			rest = cutPrompt(rest)
 		}
 		if rest != "" {
 			if len(parts) == 0 {
-				start = lineOf(doc, seg.Start)
+				start = b.Open + 2 + i
 			}
 			parts = append(parts, rest)
 		}
@@ -460,8 +456,6 @@ func cutPrompt(line string) string {
 	}
 	return strings.TrimSpace(rest)
 }
-
-func lineOf(doc []byte, offset int) int { return 1 + bytes.Count(doc[:offset], []byte("\n")) }
 
 // invokes reports whether text is program followed by white space, or program alone when bare is set.
 func invokes(text, program string, bare bool) bool {

@@ -62,6 +62,7 @@ type Resolver interface {
 // DocumentManager is the view of the workspace that the document and file-watch handlers take.
 type DocumentManager interface {
 	OpenDocument(uri string, version int, text string)
+	OpenMarkdownDocument(uri string, version int, text string)
 	ChangeDocument(uri string, version int, text string)
 	CloseDocument(uri string)
 	FileChanged(uri string, changeType protocol.UInteger)

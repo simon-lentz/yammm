@@ -12,13 +12,21 @@ import (
 
 func handleDidOpen(ws DocumentManager, logger *slog.Logger) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DidOpenTextDocumentParams) error {
-		uri := params.TextDocument.URI
+		doc := params.TextDocument
 		logger.Debug(
 			"textDocument/didOpen",
-			slog.String("uri", uri),
-			slog.Int("version", int(params.TextDocument.Version)),
+			slog.String("uri", doc.URI),
+			slog.String("languageId", doc.LanguageID),
+			slog.Int("version", int(doc.Version)),
 		)
-		ws.OpenDocument(uri, int(params.TextDocument.Version), params.TextDocument.Text)
+		switch doc.LanguageID {
+		case "yammm":
+			ws.OpenDocument(doc.URI, int(doc.Version), doc.Text)
+		case "markdown":
+			ws.OpenMarkdownDocument(doc.URI, int(doc.Version), doc.Text)
+		default:
+			logger.Debug("ignoring a document of another language", slog.String("uri", doc.URI))
+		}
 		return nil
 	})
 }

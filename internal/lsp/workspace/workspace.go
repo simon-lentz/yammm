@@ -90,40 +90,45 @@ func (w *Workspace) SetNotifier(fn NotifyFunc) {
 	w.pub.mu.Unlock()
 }
 
-// OpenDocument opens a document and analyses it before it returns. It ignores a URI that names neither a
-// .yammm nor a markdown file.
+// OpenDocument opens a yammm document and analyses it before it returns. A Markdown document open under uri
+// is closed first.
 func (w *Workspace) OpenDocument(uri string, version int, text string) {
-	switch {
-	case lsputil.IsYammmURI(uri):
-		if !w.documentOpened(uri, version, text) {
-			return
-		}
-		w.analyzeAndPublish(w.sched.backgroundContext(), uri)
-		w.scheduleReaders(uri, w.readersOfOpened(uri))
-	case lsputil.IsMarkdownURI(uri):
-		w.markdownDocumentOpened(uri, version, text)
-		w.AnalyzeMarkdownAndPublish(w.sched.backgroundContext(), uri)
-	default:
-		w.logger.Debug("ignoring open for unsupported file type", slog.String("uri", uri))
+	if w.isMarkdown(uri) {
+		w.markdownDocumentClosed(uri)
 	}
+	if !w.documentOpened(uri, version, text) {
+		return
+	}
+	w.analyzeAndPublish(w.sched.backgroundContext(), uri)
+	w.scheduleReaders(uri, w.readersOfOpened(uri))
 }
 
-// ChangeDocument replaces a document's text and schedules its analysis and that of every entry that read it.
-// text is the whole document.
+// OpenMarkdownDocument opens a Markdown document and analyses its yammm code blocks before it returns. A yammm
+// document open under uri is closed first.
+func (w *Workspace) OpenMarkdownDocument(uri string, version int, text string) {
+	if w.isOpen(uri) {
+		w.CloseDocument(uri)
+	}
+	w.markdownDocumentOpened(uri, version, text)
+	w.AnalyzeMarkdownAndPublish(w.sched.backgroundContext(), uri)
+}
+
+// ChangeDocument replaces an open document's text and schedules its analysis and that of every entry that
+// read it. text is the whole document.
 func (w *Workspace) ChangeDocument(uri string, version int, text string) {
 	switch {
-	case lsputil.IsYammmURI(uri):
+	case w.isMarkdown(uri):
+		w.markdownDocumentChanged(uri, version, text)
+		w.scheduleMarkdownAnalysis(uri)
+	case w.isOpen(uri):
 		w.mu.Lock()
 		w.docs.ChangeDocument(uri, version, text, w.logger)
 		readers := w.readersLocked(func(s *analysis.Snapshot) bool { return s.ReadsDocument(uri) })
 		w.mu.Unlock()
 		w.scheduleAnalysis(uri)
 		w.scheduleReaders(uri, readers)
-	case lsputil.IsMarkdownURI(uri):
-		w.markdownDocumentChanged(uri, version, text)
-		w.scheduleMarkdownAnalysis(uri)
 	default:
-		w.logger.Debug("ignoring change for unsupported file type", slog.String("uri", uri))
+		w.logger.Debug("ignoring change of a document not open", slog.String("uri", uri))
 	}
 }
 
@@ -131,7 +136,9 @@ func (w *Workspace) ChangeDocument(uri string, version int, text string) {
 // text, which is now the next open document's of that file, or the disk's.
 func (w *Workspace) CloseDocument(uri string) {
 	switch {
-	case lsputil.IsYammmURI(uri):
+	case w.isMarkdown(uri):
+		w.markdownDocumentClosed(uri)
+	case w.isOpen(uri):
 		w.pub.mu.Lock()
 		w.mu.Lock()
 		w.docs.RemoveDocument(uri)
@@ -146,10 +153,8 @@ func (w *Workspace) CloseDocument(uri string) {
 
 		w.sched.cancelPending(uri)
 		w.scheduleReaders(uri, readers)
-	case lsputil.IsMarkdownURI(uri):
-		w.markdownDocumentClosed(uri)
 	default:
-		w.logger.Debug("ignoring close for unsupported file type", slog.String("uri", uri))
+		w.logger.Debug("ignoring close of a document not open", slog.String("uri", uri))
 	}
 }
 
@@ -529,5 +534,12 @@ func (w *Workspace) isMarkdown(uri string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_, ok := w.markdownDocs[uri]
+	return ok
+}
+
+func (w *Workspace) isOpen(uri string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, ok := w.docs.Open[uri]
 	return ok
 }

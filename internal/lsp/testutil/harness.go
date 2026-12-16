@@ -109,8 +109,7 @@ func (h *Harness) OpenDocument(path, content string) error {
 	})
 }
 
-// OpenMarkdownDocument is [Harness.OpenDocument] with the language ID "markdown". The server reads the URI's
-// extension, not the language ID.
+// OpenMarkdownDocument is [Harness.OpenDocument] with the language ID "markdown".
 func (h *Harness) OpenMarkdownDocument(path, content string) error {
 	h.t.Helper()
 

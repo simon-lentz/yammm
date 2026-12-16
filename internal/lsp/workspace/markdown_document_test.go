@@ -26,7 +26,7 @@ func TestAnalyzeMarkdown_ABlockIsASyntheticSourceAndNoFile(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 	uri := lsputil.PathToURI(path)
-	w.OpenDocument(uri, 1, markdownWithAnError)
+	w.OpenMarkdownDocument(uri, 1, markdownWithAnError)
 
 	snap := markdownState(w, uri)
 	if snap == nil || len(snap.Blocks) != 1 || len(snap.Snapshots) != 1 || snap.Snapshots[0] == nil {
@@ -57,7 +57,7 @@ func TestAnalyzeMarkdown_ARefusedDocumentShowsTheRefusal(t *testing.T) {
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 	uri := lsputil.PathToURI(path)
-	w.OpenDocument(uri, 1, markdownWithAnError)
+	w.OpenMarkdownDocument(uri, 1, markdownWithAnError)
 
 	diags := collector.DiagnosticsFor(uri)
 	if len(diags) != 1 || diags[0].Message != want.Error() {
@@ -100,7 +100,7 @@ func TestAnalyzeMarkdown_ADocumentRefusedAfterAPublishLosesItsEarlierDiagnostics
 	collector := &testutil.NotificationCollector{}
 	w.SetNotifier(collector.Notify)
 	uri := lsputil.PathToURI(path)
-	w.OpenDocument(uri, 1, markdownWithAnError)
+	w.OpenMarkdownDocument(uri, 1, markdownWithAnError)
 	if got := collector.DiagnosticsFor(uri); len(got) != 1 {
 		t.Fatalf("published %+v before the refusal, want the block's one diagnostic", got)
 	}

@@ -118,22 +118,3 @@ func namesDrive(path string) bool {
 func isWindowsDriveLetter(c byte) bool {
 	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
-
-// IsMarkdownURI reports whether uri names a .md or .markdown file, in any case.
-func IsMarkdownURI(uri string) bool {
-	path, err := URIToPath(uri)
-	if err != nil {
-		return false
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".md" || ext == ".markdown"
-}
-
-// IsYammmURI reports whether uri names a .yammm file, in any case.
-func IsYammmURI(uri string) bool {
-	path, err := URIToPath(uri)
-	if err != nil {
-		return false
-	}
-	return strings.ToLower(filepath.Ext(path)) == ".yammm"
-}

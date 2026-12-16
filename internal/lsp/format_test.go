@@ -1,8 +1,6 @@
 package lsp
 
 import (
-	"io"
-	"log/slog"
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -46,21 +44,4 @@ func TestHandleFormatting_WithDoc(t *testing.T) {
 	require.NotEmpty(t, result, "expected at least one text edit for unformatted document")
 	assert.NotEqual(t, unformatted, result[0].NewText, "formatted text should differ from input")
 	assert.Contains(t, result[0].NewText, "\tname String", "formatted text should use tab indentation")
-}
-
-func TestHandleFormatting_MarkdownURI(t *testing.T) {
-	t.Parallel()
-
-	resolver := &fakeResolver{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := handleFormatting(resolver, logger)
-
-	params := protocol.DocumentFormattingParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///doc.md"},
-	}
-
-	var edits []protocol.TextEdit
-	err := callHandler(t, h, params, &edits)
-	require.NoError(t, err)
-	assert.Empty(t, edits, "formatting a markdown URI should return empty edits")
 }

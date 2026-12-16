@@ -16,11 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/text"
 )
 
 // mermaidDir holds the lock-filed npm package that pins the Mermaid releases, the node script that drives
@@ -312,22 +309,12 @@ func dslMultiplicity(rel schema.Relation) string {
 // mermaidFences returns the body of every fenced code block GitHub's Markdown reads as a mermaid block,
 // nested blocks included, in document order.
 func mermaidFences(doc []byte) []string {
-	md := goldmark.New(goldmark.WithExtensions(extension.GFM))
-	root := md.Parser().Parse(text.NewReader(doc))
 	var fences []string
-	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		f, ok := n.(*ast.FencedCodeBlock)
-		if !entering || !ok || string(f.Language(doc)) != "mermaid" {
-			return ast.WalkContinue, nil
+	for _, b := range gfm.Parse(doc).FencedBlocks() {
+		if b.Language() == "mermaid" {
+			fences = append(fences, b.Text())
 		}
-		var b strings.Builder
-		for i := range f.Lines().Len() {
-			line := f.Lines().At(i)
-			b.Write(line.Value(doc))
-		}
-		fences = append(fences, b.String())
-		return ast.WalkSkipChildren, nil
-	})
+	}
 	return fences
 }
 
