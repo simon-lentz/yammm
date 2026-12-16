@@ -55,34 +55,25 @@ func (p *schemaParser) Parse(source []byte) *model {
 	return m
 }
 
-// importDecl resolves an import's alias. An import whose alias is refused is kept for its path, with no
-// alias.
+// importDecl binds the alias [parse.Import.DeclaredAlias] reports. An import that declares none is kept for
+// its path.
 func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
-	alias := imp.Alias
-	if imp.AliasRefused {
-		return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Span: imp.Span}
+	decl := &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Span: imp.Span}
+	alias, declared := imp.DeclaredAlias()
+	switch {
+	case declared:
+		decl.Alias = alias
+	case imp.AliasRefused:
+	case source.CheckImportPath(imp.Path) != nil:
+		if !source.NamesNoFile(imp.Path) {
+			decl.RefusedAlias = parse.DerivedAlias(imp.Path)
+		}
+	default: // the derived alias is reserved
+		p.collector.Collect(diag.NewIssue(diag.Error, diag.E_INVALID_ALIAS,
+			fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", parse.DerivedAlias(imp.Path))).
+			WithSpan(imp.Span).Build())
 	}
-	if !imp.HasAlias {
-		// An alias derived from a refused path would draw a duplicate the source never wrote.
-		if imp.PathRefused {
-			return &importDecl{PathRefused: true, Span: imp.Span}
-		}
-		if source.CheckImportPath(imp.Path) != nil {
-			decl := &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
-			if !source.NamesNoFile(imp.Path) {
-				decl.RefusedAlias = parse.DerivedAlias(imp.Path)
-			}
-			return decl
-		}
-		alias = parse.DerivedAlias(imp.Path)
-		if parse.IsReserved(alias) {
-			p.collector.Collect(diag.NewIssue(diag.Error, diag.E_INVALID_ALIAS,
-				fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", alias)).
-				WithSpan(imp.Span).Build())
-			return &importDecl{Path: imp.Path, PathRaw: imp.PathRaw, Span: imp.Span}
-		}
-	}
-	return &importDecl{Path: imp.Path, PathRefused: imp.PathRefused, PathRaw: imp.PathRaw, Alias: alias, Span: imp.Span}
+	return decl
 }
 
 func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {

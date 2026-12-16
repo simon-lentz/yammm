@@ -147,7 +147,8 @@ func WithIssueLimit(limit int) Option {
 
 // WithRevalidation makes [Unmarshal] and [Verify] run the validator over each root the structural checks left
 // whole, and report what it finds at severity, one of [diag.Fatal] to [diag.Hint]. At Fatal or Error a
-// finding refuses the document. Below Error it goes to [WithWarnings].
+// finding refuses the document. Below Error it goes to [WithWarnings]. A finding stands at the root's stored
+// provenance.
 func WithRevalidation(severity diag.Severity) Option {
 	return func(c *config) {
 		c.given = append(c.given, optRevalidation)

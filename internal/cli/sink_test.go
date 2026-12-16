@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,7 +18,12 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func warningResult(message string) diag.Result {
@@ -496,5 +502,50 @@ func TestClosePanic_AClosedSinkWritesNothingMore(t *testing.T) {
 		if out.Len() != before {
 			t.Errorf("%v: a closed sink wrote %q", format, out.String()[before:])
 		}
+	}
+}
+
+// A revalidation finding stands at its instance's stored provenance, not in the .ys file the read names.
+func TestDiagnosticSink_ASnapshotReadKeepsAFindingAtItsInstance(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, err := schema.LoadString(ctx, "schema \"p\"\ntype Person {\n id String primary\n age Integer[0, 150]\n}\n", "p.yammm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vi, err := instance.NewValidator(s).ValidateOne(ctx, "Person", instance.RawInstance{
+		Properties: map[string]any{"id": "p", "age": int64(30)},
+		Provenance: instance.NewProvenance("people.json", path.Root.Key("Person").Index(0), location.Span{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := graph.New(s)
+	if err := g.Add(ctx, vi); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := snapshot.Marshal(ctx, g.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := bytes.Replace(doc, []byte(`"age":30`), []byte(`"age":200`), 1)
+	ys := filepath.Join(t.TempDir(), "snap.ys")
+
+	var out strings.Builder
+	sink := NewDiagnosticSink(&out, FormatText, true, false)
+	opts := []snapshot.Option{snapshot.WithIntegrityCheck(false), sink.SnapshotWarnings(), snapshot.WithRevalidation(diag.Warning)}
+	if err := sink.AddSnapshotRead(ys, snapshot.Verify(ctx, data, s, opts...)); err != nil {
+		t.Fatal(err)
+	}
+	var found []diag.Issue
+	for iss := range sink.Result().Issues() {
+		found = append(found, iss)
+	}
+	_ = sink.Close(nil)
+	if len(found) != 1 || found[0].HasSpan() || found[0].SourceName() != "people.json" || found[0].Path() != "$.Person[0].age" {
+		t.Fatalf("issues = %v, want one at people.json $.Person[0].age with no span", found)
+	}
+	if !strings.Contains(out.String(), "people.json $.Person[0].age") || strings.Contains(out.String(), "snap.ys") {
+		t.Errorf("rendered output places the finding elsewhere; got:\n%s", out.String())
 	}
 }

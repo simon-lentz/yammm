@@ -88,8 +88,6 @@ func run(cmd *cobra.Command, version string) error {
 
 // serve runs server until its session ends or a signal stops it.
 func serve(logger *slog.Logger, server *lsp.Server) error {
-	// By default a write to a client that left ends the process. The server reads the failed write as a disconnect.
-	signal.Ignore(syscall.SIGPIPE)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)

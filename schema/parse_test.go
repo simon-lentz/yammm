@@ -11,6 +11,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -367,6 +368,48 @@ func TestParser_ReservedKeywordAlias(t *testing.T) {
 			require.Len(t, model.Imports, 1, "a refused alias keeps its import for its path")
 			assert.Equal(t, tt.wantPath, model.Imports[0].Path)
 			assert.Empty(t, model.Imports[0].Alias, "the import declares no alias, written or derived")
+		})
+	}
+}
+
+// The loader binds the alias [parse.Import.DeclaredAlias] reports, so the outline and the load agree.
+func TestParser_AnImportBindsTheAliasItDeclares(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, decl          string
+		alias, refusedAlias string
+		invalidAlias        bool
+	}{
+		{name: "a written alias", decl: `import "./parts" as p`, alias: "p"},
+		{name: "a derived alias", decl: `import "./parts"`, alias: "parts"},
+		{name: "a written alias on a path refused on its text", decl: `import "./a?" as p`, alias: "p"},
+		{name: "a refused as clause", decl: `import "./parts" as type`},
+		{name: "a refused as clause on a path whose derived alias is reserved", decl: `import "./type" as 3b`},
+		{name: "a refused as clause on a path refused on its text", decl: `import "./a?" as 3b`},
+		{name: "a path with no value", decl: `import "\xZZ"`},
+		{name: "a path refused on its text", decl: `import "./a?"`, refusedAlias: "a_"},
+		{name: "a path that names no file", decl: `import "./"`},
+		{name: "a reserved derived alias", decl: `import "./type"`, invalidAlias: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			src := []byte("schema \"s\"\n" + tt.decl + "\n")
+			id := sourcetest.ID("test://s.yammm")
+			f, _ := parse.Parse(src, id)
+			require.Len(t, f.Imports, 1)
+			declared, _ := f.Imports[0].DeclaredAlias()
+
+			collector := diag.NewCollector(0)
+			model := schema.TestNewParser(id, collector).Parse(src)
+			require.NotNil(t, model)
+			require.Len(t, model.Imports, 1)
+			imp := model.Imports[0]
+			assert.Equal(t, declared, imp.Alias, "the bound alias is the declared one")
+			assert.Equal(t, tt.alias, imp.Alias)
+			assert.Equal(t, tt.refusedAlias, imp.RefusedAlias)
+			assert.Equal(t, tt.invalidAlias, collector.Result().HasCode(diag.E_INVALID_ALIAS))
 		})
 	}
 }

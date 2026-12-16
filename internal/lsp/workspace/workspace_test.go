@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -238,6 +239,7 @@ func changeText(w *Workspace, uri string, version int, text string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.docs.ChangeDocument(uri, version, text, w.logger)
+	w.recordLocked(change{kind: changedText, uri: uri})
 }
 
 // markdownState returns the open markdown document at uri at its current version, with the blocks and
@@ -258,7 +260,7 @@ func markdownState(w *Workspace, uri string) *MarkdownDocumentSnapshot {
 func latest(w *Workspace, uri string) *analysis.Snapshot {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.snapshots[uri]
+	return w.accepted[uri].snapshot
 }
 
 func TestWorkspace_CancelPendingAnalysis(t *testing.T) {
@@ -894,15 +896,26 @@ func TestBlockPositionToMarkdown_WithPrefixLines(t *testing.T) {
 			wantChar:   10,
 		},
 		{
-			name: "synthetic line 0 maps to fence line (StartLine-1)",
+			name: "synthetic line 0 maps to the block's start",
 			blocks: []markdown.CodeBlock{
 				{StartLine: 5, EndLine: 10, PrefixLines: 1},
 			},
 			blockIndex: 0,
 			localLine:  0,
-			localChar:  0,
-			wantLine:   4, // 5 + 0 - 1, the fence's line
+			localChar:  7,
+			wantLine:   5,
 			wantChar:   0,
+		},
+		{
+			name: "synthetic line 0 maps to the start of an indented block",
+			blocks: []markdown.CodeBlock{
+				{StartLine: 5, EndLine: 10, PrefixLines: 1, Columns: []markdown.Column{{Start: 3}}},
+			},
+			blockIndex: 0,
+			localLine:  0,
+			localChar:  7,
+			wantLine:   5,
+			wantChar:   3,
 		},
 	}
 
@@ -1256,14 +1269,14 @@ func TestAnalyzeAndPublish_VersionGate(t *testing.T) {
 	w.publishDocumentAnalysis(uri, run)
 
 	w.mu.Lock()
-	_, stored := w.snapshots[uri]
+	_, stored := w.accepted[uri]
 	w.mu.Unlock()
 	assert.False(t, stored, "stale analysis must not store a snapshot")
 	assert.Empty(t, collector.DiagnosticsFor(uri), "stale analysis must not publish diagnostics")
 
 	w.analyzeAndPublish(t.Context(), uri)
 	w.mu.Lock()
-	snap := w.snapshots[uri]
+	snap := w.accepted[uri].snapshot
 	w.mu.Unlock()
 	require.NotNil(t, snap, "current-version analysis must store a snapshot")
 	assert.Equal(t, 2, snap.EntryVersion)
@@ -1663,77 +1676,452 @@ func TestOpenDocument_AnalysesTheEntriesThatReadTheFile(t *testing.T) {
 	}
 }
 
-// A request that waits for an analysis gets the text that analysis read, though the document changed again
-// before the request saw the analysis.
-func TestCurrent_ReturnsTheTextTheAnalysisRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
-		defer ws.Shutdown()
-		uri := lsputil.PathToURI(filepath.Join(t.TempDir(), "m.yammm"))
-		v2 := "schema \"m\"\n\ntype B {\n\tid String primary\n}\n"
-		ws.OpenDocument(uri, 1, "schema \"m\"\n\ntype A {\n\tid String primary\n}\n")
-		changeText(ws, uri, 2, v2)
-		ws.sched.cancelPending(uri)
+// A request about an entry waits for the analysis of an open import's new text.
+func TestCurrent_WaitsForTheAnalysisOfAnOpenImportsNewText(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, libPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	libV2 := "schema \"lib\"\n\n// moved\n\ntype A {\n\tid String primary\n\tname String\n}\n"
+	require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+	require.NoError(t, os.WriteFile(libPath, []byte(lib), 0o600))
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	mainURI, libURI := lsputil.PathToURI(mainPath), lsputil.PathToURI(libPath)
+	ws.OpenDocument(libURI, 1, lib)
+	ws.OpenDocument(mainURI, 1, main)
+	before := latest(ws, mainURI)
+	require.True(t, before.ReadsDocument(libURI), "the fixture must read the open import")
 
-		got := make(chan *docstate.Snapshot, 1)
-		go func() {
-			_, doc := ws.Current(t.Context(), uri)
-			got <- doc
-		}()
-		synctest.Wait()
-		run, ok := ws.analyzeDocument(t.Context(), uri)
-		require.True(t, ok)
-		ws.mu.Lock()
-		run.snapshot.EntryVersion = run.entryVersion
-		ws.snapshots[uri] = run.snapshot
-		ws.docs.ChangeDocument(uri, 3, "schema \"m\"\n", ws.logger)
-		ws.settleLocked()
-		ws.mu.Unlock()
-
-		doc := <-got
-		require.NotNil(t, doc)
-		assert.Equal(t, 2, doc.Version)
-		assert.Equal(t, v2, doc.Text)
-	})
+	ws.ChangeDocument(libURI, 2, libV2)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	s, doc := ws.Current(ctx, mainURI)
+	require.NotNil(t, s)
+	assert.NotSame(t, before, s, "the analysis of the import's old text was returned")
+	libID, err := location.SourceIDFromPath(libPath)
+	require.NoError(t, err)
+	read, _ := s.Sources.ContentBySource(libID)
+	assert.Equal(t, libV2, string(read))
+	assert.Equal(t, main, doc.Text)
+	assert.Same(t, s, latest(ws, mainURI), "a current analysis the request ran was not accepted")
 }
 
-// A request that waits for a document's analysis returns once the document closes.
-func TestCloseDocument_WakesARequestWaitingForTheDocument(t *testing.T) {
+// A change the analysis did not read leaves it current, so a request returns it at once, also past the
+// changes the workspace keeps.
+func TestCurrent_AChangeTheAnalysisDidNotReadLeavesItCurrent(t *testing.T) {
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
 	for _, tc := range []struct {
-		name, file string
-		wait       func(ws *Workspace, ctx context.Context, uri string) bool
+		name string
+		act  func(ws *Workspace, otherURI string)
 	}{
-		{"a schema", "m.yammm", func(ws *Workspace, ctx context.Context, uri string) bool {
-			s, _ := ws.Current(ctx, uri)
-			return s == nil
+		{"an open", func(ws *Workspace, otherURI string) { ws.OpenDocument(otherURI, 1, lib) }},
+		{"a close", func(ws *Workspace, otherURI string) {
+			ws.OpenDocument(otherURI, 1, lib)
+			ws.CloseDocument(otherURI)
 		}},
-		{"a markdown document", "m.md", func(ws *Workspace, ctx context.Context, uri string) bool {
-			return ws.waitForMarkdown(ctx, uri) == nil
+		{"more file changes than are kept", func(ws *Workspace, otherURI string) {
+			for range 2*maxChanges + 1 {
+				ws.FileChanged(otherURI, protocol.FileChangeTypeChanged)
+			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+				mainPath := filepath.Join(dir, "main.yammm")
+				require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+				for _, name := range []string{"lib.yammm", "other.yammm"} {
+					require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(lib), 0o600))
+				}
 				ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
 				defer ws.Shutdown()
-				uri := lsputil.PathToURI(filepath.Join(t.TempDir(), tc.file))
-				ws.OpenDocument(uri, 1, "schema \"m\"\n")
-				ws.ChangeDocument(uri, 2, "schema \"m\"\n\n")
-				ws.sched.cancelPending(uri)
+				mainURI := lsputil.PathToURI(mainPath)
+				ws.OpenDocument(mainURI, 1, main)
+				before := latest(ws, mainURI)
+				require.False(t, before.Schema.IsZero(), "the fixture must load")
 
-				returned := make(chan bool, 1)
-				go func() { returned <- tc.wait(ws, t.Context(), uri) }()
-				synctest.Wait()
-				ws.CloseDocument(uri)
-				synctest.Wait()
-				select {
-				case gotNil := <-returned:
-					assert.True(t, gotNil)
-				default:
-					t.Fatal("the request still waits for a closed document")
-				}
+				tc.act(ws, lsputil.PathToURI(filepath.Join(dir, "other.yammm")))
+				require.False(t, isScheduled(ws, mainURI), "a change the entry did not read scheduled it")
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				s, _ := ws.Current(ctx, mainURI)
+				assert.Same(t, before, s)
 			})
 		})
 	}
+}
+
+// A request while the user types is answered from one analysis, though every keystroke cancels the scheduled
+// one and outdates any that ends.
+func TestCurrent_ARequestWhileTheUserTypesIsAnswered(t *testing.T) {
+	t.Parallel()
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	for _, typedIn := range []string{"main.yammm", "lib.yammm"} {
+		t.Run(typedIn, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			mainPath, libPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm")
+			require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+			require.NoError(t, os.WriteFile(libPath, []byte(lib), 0o600))
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			mainURI, libURI := lsputil.PathToURI(mainPath), lsputil.PathToURI(libPath)
+			ws.OpenDocument(libURI, 1, lib)
+			ws.OpenDocument(mainURI, 1, main)
+			typed := map[string]string{"main.yammm": main, "lib.yammm": lib}[typedIn]
+			typedURI := lsputil.PathToURI(filepath.Join(dir, typedIn))
+
+			stop, typing := make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(typing)
+				for version := 2; ; version++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					ws.ChangeDocument(typedURI, version, fmt.Sprintf("%s// %d\n", typed, version))
+				}
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			for ws.GetDocumentSnapshot(typedURI).Version < 3 {
+				runtime.Gosched()
+			}
+			s, doc := ws.Current(ctx, mainURI)
+			close(stop)
+			<-typing
+
+			require.NotNil(t, s, "the request was not answered while the user typed")
+			read := doc.Text
+			if typedIn == "main.yammm" {
+				assert.Equal(t, fmt.Sprintf("%s// %d\n", typed, doc.Version), doc.Text, "the text is not that of the version returned")
+			} else {
+				libID, err := location.SourceIDFromPath(libPath)
+				require.NoError(t, err)
+				content, _ := s.Sources.ContentBySource(libID)
+				read = string(content)
+			}
+			assert.NotEqual(t, typed, read, "the analysis read the text from before the typing")
+		})
+	}
+}
+
+// The analysis a Markdown request ran is accepted and published when the document did not change meanwhile.
+func TestResolveAllUnits_AMarkdownAnalysisARequestRanIsAccepted(t *testing.T) {
+	t.Parallel()
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	collector := &testutil.NotificationCollector{}
+	ws.SetNotifier(collector.Notify)
+	uri := lsputil.PathToURI(filepath.Join(t.TempDir(), "doc.md"))
+	ws.OpenMarkdownDocument(uri, 1, "```yammm\nschema \"m\"\n```\n")
+	ws.markdownDocumentChanged(uri, 2, markdownWithAnError)
+
+	require.Len(t, ws.ResolveAllUnits(t.Context(), uri), 1)
+	ws.mu.Lock()
+	analyzed := ws.markdownDocs[uri].AnalyzedVersion
+	ws.mu.Unlock()
+	assert.Equal(t, 2, analyzed)
+	assert.Len(t, collector.DiagnosticsFor(uri), 1)
+}
+
+// A request after the workspace shut down starts no analysis.
+func TestResolveAllUnits_ARequestAfterShutdownStartsNoAnalysis(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"m.yammm", "m.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			uri := lsputil.PathToURI(filepath.Join(t.TempDir(), name))
+			if name == "m.md" {
+				ws.OpenMarkdownDocument(uri, 1, "```yammm\nschema \"m\"\n```\n")
+				ws.markdownDocumentChanged(uri, 2, "```yammm\nschema \"n\"\n```\n")
+			} else {
+				ws.OpenDocument(uri, 1, "schema \"m\"\n")
+				changeText(ws, uri, 2, "schema \"n\"\n")
+			}
+			ws.Shutdown()
+
+			assert.Nil(t, ws.ResolveAllUnits(t.Context(), uri))
+		})
+	}
+}
+
+// manyTypes returns a schema of n types, whose analysis takes long enough for a test to act while it runs.
+func manyTypes(n int) string {
+	var b strings.Builder
+	b.WriteString("schema \"main\"\n")
+	for i := range n {
+		fmt.Fprintf(&b, "\ntype T%d {\n\tid String primary\n\tname String\n}\n", i)
+	}
+	return b.String()
+}
+
+// requestInFlight returns the request analysis that runs for uri, or nil.
+func requestInFlight(ws *Workspace, uri string) *requestRun {
+	ws.sched.requestsMu.Lock()
+	defer ws.sched.requestsMu.Unlock()
+	for key, run := range ws.sched.requests {
+		if key.uri == uri {
+			return run
+		}
+	}
+	return nil
+}
+
+// waiters returns the number of requests that wait on run.
+func waiters(ws *Workspace, run *requestRun) int {
+	ws.sched.requestsMu.Lock()
+	defer ws.sched.requestsMu.Unlock()
+	return run.waiters
+}
+
+// openOutdated opens a .yammm document of text whose accepted analysis a later edit outdates, and returns its
+// URI.
+func openOutdated(t *testing.T, ws *Workspace, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "main.yammm")
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	uri := lsputil.PathToURI(path)
+	ws.OpenDocument(uri, 1, text)
+	changeText(ws, uri, 2, text+"// 2\n")
+	return uri
+}
+
+// Shutdown cancels an analysis a request started, so the request is not answered and nothing is published
+// after Shutdown returns.
+func TestCurrent_ShutdownCancelsARequestsAnalysis(t *testing.T) {
+	t.Parallel()
+	ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
+	notes := &testutil.NotificationCollector{}
+	ws.SetNotifier(notes.Notify)
+	uri := openOutdated(t, ws, manyTypes(500))
+
+	answered := make(chan *analysis.Snapshot)
+	go func() {
+		s, _ := ws.Current(context.Background(), uri)
+		answered <- s
+	}()
+	for requestInFlight(ws, uri) == nil {
+		runtime.Gosched()
+	}
+	ws.Shutdown()
+	published := len(notes.Entries())
+
+	assert.Nil(t, <-answered, "the request was answered from an analysis Shutdown did not cancel")
+	assert.Len(t, notes.Entries(), published, "the request's analysis published after Shutdown returned")
+}
+
+// Concurrent requests about one outdated document are answered from one analysis.
+func TestCurrent_ConcurrentRequestsShareOneAnalysis(t *testing.T) {
+	t.Parallel()
+	const requests = 8
+	for _, name := range []string{"main.yammm", "doc.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			var request func() any
+			if name == "doc.md" {
+				uri := lsputil.PathToURI(filepath.Join(t.TempDir(), name))
+				text := "```yammm\n" + manyTypes(300) + "```\n"
+				ws.OpenMarkdownDocument(uri, 1, text)
+				ws.markdownDocumentChanged(uri, 2, text+"\n")
+				request = func() any {
+					if md := ws.currentMarkdown(t.Context(), uri); md != nil && len(md.Snapshots) == 1 {
+						return md.Snapshots[0]
+					}
+					return nil
+				}
+			} else {
+				uri := openOutdated(t, ws, manyTypes(300))
+				request = func() any {
+					s, _ := ws.Current(t.Context(), uri)
+					return s
+				}
+			}
+
+			got := make([]any, requests)
+			var wg sync.WaitGroup
+			for i := range requests {
+				wg.Go(func() { got[i] = request() })
+			}
+			wg.Wait()
+
+			require.NotNil(t, got[0])
+			analyses := map[any]bool{}
+			for _, s := range got {
+				analyses[s] = true
+			}
+			assert.Len(t, analyses, 1, "concurrent requests ran more than one analysis of one text")
+			assert.Empty(t, ws.sched.sem, "an analysis slot stayed taken after the requests returned")
+		})
+	}
+}
+
+// A request that leaves does not end the analysis it shares with a request that still waits.
+func TestCurrent_ARequestThatLeavesLeavesTheSharedAnalysisRunning(t *testing.T) {
+	t.Parallel()
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	uri := openOutdated(t, ws, manyTypes(500))
+
+	ctx, leave := context.WithCancel(t.Context())
+	left, waited := make(chan *analysis.Snapshot), make(chan *analysis.Snapshot)
+	go func() {
+		s, _ := ws.Current(ctx, uri)
+		left <- s
+	}()
+	var run *requestRun
+	for run == nil {
+		runtime.Gosched()
+		run = requestInFlight(ws, uri)
+	}
+	go func() {
+		s, _ := ws.Current(t.Context(), uri)
+		waited <- s
+	}()
+	for waiters(ws, run) < 2 {
+		runtime.Gosched()
+	}
+	leave()
+
+	assert.Nil(t, <-left)
+	s := <-waited
+	<-run.done
+	shared, ok := run.result.(documentAnalysis)
+	require.True(t, ok, "the shared analysis ended with the request that left")
+	assert.Same(t, shared.snapshot, s)
+}
+
+// Requests that leave while the user types end the analyses they started.
+func TestCurrent_RequestsThatLeaveWhileTheUserTypesLeaveNoAnalysisRunning(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "main.yammm")
+	text := manyTypes(500)
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	uri := lsputil.PathToURI(path)
+	ws.OpenDocument(uri, 1, text)
+
+	for version := 2; version < 26; version++ {
+		changeText(ws, uri, version, fmt.Sprintf("%s// %d\n", text, version))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		ws.Current(ctx, uri)
+		cancel()
+	}
+	assert.Nil(t, requestInFlight(ws, uri), "an analysis no request waits for still runs")
+	s, _ := ws.Current(t.Context(), uri)
+	assert.NotNil(t, s)
+}
+
+// A request after a change is answered from the new text, not from the analysis of the old text that runs.
+func TestCurrent_ARequestAfterAChangeIsAnsweredFromTheNewText(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"main.yammm", "doc.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+			path := filepath.Join(t.TempDir(), name)
+			uri := lsputil.PathToURI(path)
+			var change func(version int)
+			var answer func() int
+			if name == "doc.md" {
+				text := "```yammm\n" + manyTypes(500) + "```\n"
+				ws.OpenMarkdownDocument(uri, 1, text)
+				change = func(version int) { ws.markdownDocumentChanged(uri, version, text+strings.Repeat("\n", version)) }
+				answer = func() int {
+					if md := ws.currentMarkdown(t.Context(), uri); md != nil {
+						return md.Version
+					}
+					return 0
+				}
+			} else {
+				text := manyTypes(500)
+				require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+				ws.OpenDocument(uri, 1, text)
+				change = func(version int) { changeText(ws, uri, version, fmt.Sprintf("%s// %d\n", text, version)) }
+				answer = func() int {
+					if _, doc := ws.Current(t.Context(), uri); doc != nil {
+						return doc.Version
+					}
+					return 0
+				}
+			}
+
+			change(2)
+			first := make(chan int, 1)
+			go func() { first <- answer() }()
+			for requestInFlight(ws, uri) == nil || len(ws.sched.sem) == 0 {
+				runtime.Gosched()
+			}
+			change(3)
+
+			assert.Equal(t, 3, answer())
+			<-first
+		})
+	}
+}
+
+// A request's analysis waits for a free analysis slot, and Shutdown ends the wait.
+func TestCurrent_ARequestsAnalysisWaitsForAFreeSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(quietLogger(), Config{DebounceDelay: time.Hour})
+		uri := openOutdated(t, ws, "schema \"main\"\n")
+		for range maxConcurrentAnalysis {
+			ws.sched.sem <- struct{}{}
+		}
+
+		answered := make(chan *analysis.Snapshot, 1)
+		go func() {
+			s, _ := ws.Current(context.Background(), uri)
+			answered <- s
+		}()
+		synctest.Wait()
+		assert.Empty(t, answered, "a request's analysis ran with every slot taken")
+
+		start := time.Now()
+		ws.Shutdown()
+		assert.Less(t, time.Since(start), 3*time.Second, "Shutdown waited out its bound for an analysis waiting for a slot")
+		assert.Nil(t, <-answered)
+	})
+}
+
+// A request about a Markdown document while the user types is answered from one analysis, though every
+// keystroke cancels the scheduled one.
+func TestResolveAllUnits_AMarkdownRequestWhileTheUserTypesIsAnswered(t *testing.T) {
+	t.Parallel()
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	uri := lsputil.PathToURI(filepath.Join(t.TempDir(), "doc.md"))
+	text := func(version int) string {
+		return fmt.Sprintf("# Doc\n\n```yammm\nschema \"doc\"\n// %d\n```\n", version)
+	}
+	ws.OpenMarkdownDocument(uri, 1, text(1))
+
+	stop, typing := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(typing)
+		for version := 2; ; version++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			ws.ChangeDocument(uri, version, text(version))
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	for v, _ := ws.MarkdownCurrentTextForTest(uri); v == text(1) || v == text(2); v, _ = ws.MarkdownCurrentTextForTest(uri) {
+		runtime.Gosched()
+	}
+	units := ws.ResolveAllUnits(ctx, uri)
+	close(stop)
+	<-typing
+
+	require.Len(t, units, 1, "the request was not answered while the user typed")
+	assert.Contains(t, units[0].Doc.Text, fmt.Sprintf("// %d", units[0].Doc.Version), "the block is not that of the version returned")
+	assert.Greater(t, units[0].Doc.Version, 1, "the analysis read the text from before the typing")
 }
 
 // A file change the analysis did not read leaves it current, and one that came before the oldest change kept
@@ -1759,10 +2147,72 @@ func TestPublishDocumentAnalysis_AFileItDidNotReadLeavesItCurrent(t *testing.T) 
 
 	run, ok = ws.analyzeDocument(t.Context(), mainURI)
 	require.True(t, ok)
-	for range 2*maxFileChanges + 1 {
+	for range 2*maxChanges + 1 {
 		ws.FileChanged(lsputil.PathToURI(otherPath), protocol.FileChangeTypeChanged)
 	}
 	assert.True(t, ws.publishDocumentAnalysis(mainURI, run), "an analysis older than the changes kept was accepted")
+}
+
+// An open of a file the analysis did not read while it ran leaves it current.
+func TestPublishDocumentAnalysis_AnOpenOfAFileItDidNotReadLeavesItCurrent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, otherPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "other.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	lib := "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"
+	require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+	for _, p := range []string{filepath.Join(dir, "lib.yammm"), otherPath} {
+		require.NoError(t, os.WriteFile(p, []byte(lib), 0o600))
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	mainURI := lsputil.PathToURI(mainPath)
+	ws.OpenDocument(mainURI, 1, main)
+
+	run, ok := ws.analyzeDocument(t.Context(), mainURI)
+	require.True(t, ok)
+	ws.OpenDocument(lsputil.PathToURI(otherPath), 1, lib)
+	assert.False(t, ws.publishDocumentAnalysis(mainURI, run), "an open it did not read outdated the analysis")
+	assert.Same(t, run.snapshot, latest(ws, mainURI))
+}
+
+// An edit of the entry outdates an analysis that read none of its text, such as one under a module root the
+// loader refuses.
+func TestPublishDocumentAnalysis_AnEditOfTheEntryOutdatesAnAnalysisThatReadNoneOfIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ws := newTestWorkspace(t, quietLogger(), Config{ModuleRoot: filepath.Join(dir, "caf\xff"), DebounceDelay: time.Hour})
+	uri := lsputil.PathToURI(filepath.Join(dir, "m.yammm"))
+	ws.OpenDocument(uri, 1, "schema \"m\"\n")
+
+	run, ok := ws.analyzeDocument(t.Context(), uri)
+	require.True(t, ok)
+	require.False(t, run.snapshot.ReadsDocument(uri), "the fixture must read none of the entry's text")
+	changeText(ws, uri, 2, "schema \"n\"\n")
+	assert.True(t, ws.publishDocumentAnalysis(uri, run), "the entry is not analysed again")
+}
+
+// A change the workspace no longer keeps still outdates the accepted analysis it reached.
+func TestRecordLocked_AnAnalysisAChangeReachedStaysOutdatedPastTheChangesKept(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, libPath, otherPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "lib.yammm"), filepath.Join(dir, "other.yammm")
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	require.NoError(t, os.WriteFile(mainPath, []byte(main), 0o600))
+	for _, p := range []string{libPath, otherPath} {
+		require.NoError(t, os.WriteFile(p, []byte("schema \"lib\"\n\ntype A {\n\tid String primary\n}\n"), 0o600))
+	}
+	ws := newTestWorkspace(t, quietLogger(), Config{DebounceDelay: time.Hour})
+	mainURI := lsputil.PathToURI(mainPath)
+	ws.OpenDocument(mainURI, 1, main)
+	ws.FileChanged(lsputil.PathToURI(libPath), protocol.FileChangeTypeChanged)
+	ws.sched.cancelPending(mainURI)
+	for range 2*maxChanges + 1 {
+		ws.FileChanged(lsputil.PathToURI(otherPath), protocol.FileChangeTypeChanged)
+	}
+
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	assert.False(t, ws.currentLocked(mainURI, ws.accepted[mainURI]))
 }
 
 // A document opened in one language and then in the other is open in the second alone.
@@ -1793,11 +2243,11 @@ func TestWorkspace_AChangeOrCloseOfADocumentNotOpenIsIgnored(t *testing.T) {
 		assert.False(t, pending)
 
 		ws.mu.Lock()
-		before := ws.membership
+		before := ws.seq
 		ws.mu.Unlock()
 		ws.CloseDocument(uri)
 		ws.mu.Lock()
 		defer ws.mu.Unlock()
-		assert.Equal(t, before, ws.membership)
+		assert.Equal(t, before, ws.seq)
 	})
 }

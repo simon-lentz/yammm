@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// DescriptorName returns a name of the file descriptor fd holds, as fcntl(F_GETPATH) gives it: the name the
-// file was last reached by, which can be another of its hard links. It reports false for a pipe or a socket.
-func DescriptorName(fd int) (string, bool) {
+// rawDescriptorName returns the name fcntl(F_GETPATH) gives for the file descriptor fd holds: the name the
+// file was last reached by, which can be another of its hard links or a name since removed.
+func rawDescriptorName(fd int) (string, bool) {
 	buf := make([]byte, darwinPathMax)
 	_, _, errno := syscallSyscall(libcFcntlTrampolineAddr, uintptr(fd), unix.F_GETPATH, uintptr(unsafe.Pointer(&buf[0])))
 	if errno != 0 {

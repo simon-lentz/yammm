@@ -119,9 +119,8 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 	}
 }
 
-// A value the check knows no kind of may be an instance. Beside a value that is no instance, the key keeps
-// the refusal.
-func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
+// A member read fails on the input that selects the key, whatever the other alternatives are.
+func TestLoad_AMemberIsNotReadFromAValueThatMayBeAKey(t *testing.T) {
 	t.Parallel()
 	const (
 		settled   = "type T {\n    id String primary\n}\n"
@@ -132,17 +131,18 @@ func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
 		target, read string
 		want         map[diag.Code]int
 	}{
-		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{}},
-		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{}},
-		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{}},
-		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
-		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestLoad_AMemberReadsThroughAKeyBesideAValueOfUnknownKind(t *testing.T) {
 				return schema.LoadString(t.Context(), body, "main.yammm", schema.WithWarnings(warn))
 			})
 			wantCounts(t, res, tt.want)
-			if tt.want[diag.E_INVALID_INVARIANT] > 0 && !strings.Contains(res.String(), "is read through an association") {
+			if tt.want[diag.E_INVALID_INVARIANT] > 0 && !strings.Contains(res.String(), "an association evaluates to the target key") {
 				t.Errorf("the refusal names no association: %v", res)
 			}
 		})

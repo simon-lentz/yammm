@@ -7,8 +7,9 @@
 // ignored. A header line is at most 4096 bytes. Content-Length is required, given once, and digits alone from
 // 0 to 2147483647.
 //
-// Content-Type is optional and given at most once. A message with a charset other than UTF-8 draws
-// InvalidRequest when it has an ID or is a batch, and is dropped otherwise, and the session goes on. Any
+// Content-Type is optional and given at most once. A message with a charset other than UTF-8 is refused
+// and the session goes on: the client's answer to a request the server sent fails that request with
+// InvalidRequest, any other message with an ID or a batch draws InvalidRequest, and the rest are dropped. Any
 // other fault in a header, or an input that ends inside a message, ends the session: [Server.RunStdio]
 // returns the fault.
 //

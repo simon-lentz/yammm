@@ -65,13 +65,16 @@ func (snap *MarkdownDocumentSnapshot) MarkdownPositionToBlock(line, char int) *B
 	return nil
 }
 
-// BlockPositionToMarkdown is the inverse of [MarkdownDocumentSnapshot.MarkdownPositionToBlock]. It returns
-// (-1, -1) for a block that does not exist.
+// BlockPositionToMarkdown is the inverse of [MarkdownDocumentSnapshot.MarkdownPositionToBlock]. A position in
+// the synthetic prefix is the block's start, and (-1, -1) is returned for a block that does not exist.
 func (snap *MarkdownDocumentSnapshot) BlockPositionToMarkdown(blockIndex, localLine, localChar int) (int, int) {
 	if blockIndex < 0 || blockIndex >= len(snap.Blocks) {
 		return -1, -1
 	}
 	block := snap.Blocks[blockIndex]
 	i := localLine - block.PrefixLines
+	if i < 0 {
+		i, localChar = 0, 0
+	}
 	return block.StartLine + i, block.ToDocument(i, localChar)
 }

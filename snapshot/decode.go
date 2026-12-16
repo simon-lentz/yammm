@@ -1276,10 +1276,11 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 	}
 	inst.Edges = edges
 	target := sd.revalidatorFor(t)
-	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst)}))
+	prov := storedProvenance(inst)
+	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	if res.CodeCounts(diag.Error)[diag.E_DUPLICATE_EDGE] > 0 {
-		inst.Edges = withoutListings(t, inst.Edges, repeatedListings(res))
-		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst)}))
+		inst.Edges = withoutListings(t, inst.Edges, diagbuild.Base(prov), repeatedListings(res))
+		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	}
 	// MergeRetag keeps the validator's order, so a capped collector evicts by when a finding was raised.
 	sev := sd.loadCfg.revalidateSeverity
@@ -1331,12 +1332,12 @@ func repeatedListings(res diag.Result) map[string]bool {
 }
 
 // withoutListings returns a copy of edges without the listings at the paths in drop, each written as the
-// validator writes it.
-func withoutListings(t schema.Type, edges map[string][]edgeWire, drop map[string]bool) map[string][]edgeWire {
+// validator writes it for an instance at base.
+func withoutListings(t schema.Type, edges map[string][]edgeWire, base path.Path, drop map[string]bool) map[string][]edgeWire {
 	out := make(map[string][]edgeWire, len(edges))
 	for relation, list := range edges {
 		rel, _ := t.Relation(relation)
-		field := path.Root.Key(rel.FieldName())
+		field := base.Key(rel.FieldName())
 		kept := make([]edgeWire, 0, len(list))
 		for i, e := range list {
 			if !drop[field.Index(i).String()] {
@@ -2184,11 +2185,17 @@ func (sd *streamDecoder) instanceParts(row int, inst instWire) snapparts.Instanc
 		}
 	}
 
-	if inst.Provenance != nil {
-		ip.Provenance = instance.NewProvenance(inst.Provenance.SourceName, path.Path(inst.Provenance.Path), location.Span{})
-	}
-
+	ip.Provenance = storedProvenance(inst)
 	return ip
+}
+
+// storedProvenance returns the provenance inst stores, the zero one when it stores none. A document records
+// no span.
+func storedProvenance(inst instWire) instance.Provenance {
+	if inst.Provenance == nil {
+		return instance.Provenance{}
+	}
+	return instance.NewProvenance(inst.Provenance.SourceName, path.Path(inst.Provenance.Path), location.Span{})
 }
 
 // countInstances keys each count by the row's identity, so two same-named types stay apart. It reports

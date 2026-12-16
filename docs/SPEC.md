@@ -425,9 +425,9 @@ A marker file holds at most 64 KiB, and only blank lines and comment lines. A bl
 | ----------- | ------ |
 | Its text, extension included, climbs above the root, even when it comes back in by the root's name: `../z/dep` or `../z` from the root directory `z` | `E_PATH_ESCAPE`, offering a wider root |
 | An absolute symlink is among its first 8 links, wherever the link points | `E_PATH_ESCAPE` |
-| A symlink leads outside the root, and the walk meets a ninth link | `E_PATH_ESCAPE` |
+| A symlink among the walk's first 255 links leads outside the root, and the walk meets a ninth link | `E_PATH_ESCAPE` |
 | Any other relative symlink leads outside the root, even when its target comes back in by the root's name | `E_PATH_ESCAPE`, offering a wider root |
-| The walk meets more than 8 links and stays under the root | Fatal `E_LOAD_IO_FAILURE` |
+| The walk meets more than 8 links and stays under the root for its first 255 links | Fatal `E_LOAD_IO_FAILURE` |
 
 The message offers a wider root only when the root defaulted to the schema file's own directory.
 
@@ -1086,7 +1086,7 @@ RelationName = upper_letter { upper_letter | decimal_digit | "_" } .   // except
 
 A relation name is UPPER_SNAKE. Any other spelling is `E_INVALID_NAME`, or `E_SYNTAX` for a [keyword](#keywords). Its **field name**, the key that holds it in instance data, is the name in lower case: `WORKS_AT` arrives as `works_at`, and under no other spelling.
 
-An invariant reads the relation by its declared name alone (`WORKS_AT`, `$self.WORKS_AT`, `$WORKS_AT`). Any other casing, the field name included, is `E_INVALID_NAME` at load where the checker knows that the value read from is an instance of a type holding the relation. Elsewhere, as on an element of a list literal that mixes an instance with another kind, it reads `nil`.
+An invariant reads the relation by its declared name alone (`WORKS_AT`, `$self.WORKS_AT`, `$WORKS_AT`). Any other casing, the field name included, is `E_INVALID_NAME` at load where the checker knows that the value read from is an instance of a type holding the relation. Elsewhere, where the check cannot tell the kind of the value read from, as in `([$self] -> Reduce(nil) |$a, $x| { $x }).works_at`, it reads `nil`.
 
 Examples:
 
@@ -1594,7 +1594,7 @@ The load refuses these, among others:
 
 - a member that the type does not declare, however the instance was reached (`E_UNKNOWN_PROPERTY`)
 - a relation's name in another casing (`E_INVALID_NAME`)
-- a member read through an association key, a scalar or a list (`E_INVALID_INVARIANT`)
+- a member read from a value that may be an association key, a scalar or a list (`E_INVALID_INVARIANT`)
 - a named variable that nothing binds, or a function the language does not define (`E_INVALID_INVARIANT`)
 - a call with a missing or an unexpected lambda, too many parameters, or too few or too many arguments (`E_INVALID_INVARIANT`)
 - a receiver, an argument or a body of a kind that the function never takes (`E_INVALID_INVARIANT`): `age -> Upper`, `name -> Match("nor")`, `name -> Substring("a")`, `tags -> All { 1 }`, `name -> Max(tags)`
@@ -1628,10 +1628,12 @@ A conditional and a list literal join their alternatives in the same way, but ta
 - A scalar and a list are a value of unknown kind that has no members.
 - An instance and a scalar or a list are a value of unknown kind.
 
+A member read is refused at load (`E_INVALID_INVARIANT`) when any alternative of the value read from has no members: a scalar, a list or an association's key. An alternative whose kind the check cannot tell, such as `tags -> Reduce(nil) |$a, $t| { $a }`, is not judged.
+
 **Relations are in scope** under their declared names ([Associations](#associations)):
 
 - A **composition** reads as its children: a list for a `many` composition, and the single child otherwise. Each child's properties are readable, as in `ITEMS[0].qty`.
-- An **association** reads as the target's key, not the target's row: a list for a `many` association, ordered as `Sort` orders it, and the single key otherwise. A key is a string, and a composite key is a list of strings: `PLACED_BY -> Upper` and `REGION -> Len == 2` load. A property of the target is refused at load (`E_INVALID_INVARIANT`) where the checker knows that the value read from is the key.
+- An **association** reads as the target's key, not the target's row: a list for a `many` association, ordered as `Sort` orders it, and the single key otherwise. A key is a string, and a composite key is a list of strings: `PLACED_BY -> Upper` and `REGION -> Len == 2` load.
 
 A `many` relation that holds nothing is an empty list, whether or not the data writes it. So `LINES -> Len > 0` is its presence test, and `LINES != nil` is always true. A single-valued relation with no value is `nil`. An association's targets read as a set, so an invariant judges a merged root, or one rebuilt from a snapshot, as it judges one record that holds all of it.
 
@@ -1998,7 +2000,7 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 - `E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM` — the snapshot header names an unrecognized schema hash algorithm. `Unmarshal`, `Verify`, `Stat` and `UpdateMetadata` refuse the document with an Error. `ReadHeader` and `ScanDir` accept the header and draw nothing. For them the CLI reports a Warning, unless the header fails another way
 - `E_SNAPSHOT_IO` — a file that fails to open during `ScanDir`, a failing reader under `ReadHeader`, or a directory `yammm snapshot info --dir` fails to read
 - `W_SNAPSHOT_UNRESOLVED_REQUIRED` — under `WithRevalidation`, a loaded document carries an unresolved record, one no structural check refused, for a required association
-- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written where a scan for `.ys` files does not find it. Neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write went through one of the process's own descriptors, such as `/dev/stdout`, and the name the host reports for its file does not end in `.ys`. The write succeeded
+- `W_SNAPSHOT_PATH_EXTENSION` (Warning) — a snapshot was written where a scan for `.ys` files does not find it. Neither the path nor a link it follows has a name that ends in `.ys` and names a regular file in a directory the process can list, or the write went through one of the process's own descriptors, such as `/dev/stdout`, and the host reports no name that reaches its file, or a name that does not end in `.ys`. The write succeeded
 
 **Neo4j** — Neo4j mapping, diff and write errors:
 

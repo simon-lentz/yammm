@@ -49,8 +49,8 @@
 // A doc comment is a Go doc comment (go.dev/doc/comment), written as go/doc/comment's Printer writes Markdown.
 // Its headings sit one level below the section that holds it. A doc link of a type's name links that type's
 // section in the declaring schema, and one of an import alias and a type's name that type's section in the
-// import; any other doc link is its text. What the printer leaves and GitHub reads as syntax is escaped as
-// schema text is: a dollar, a tilde, an ampersand, a ">", a heading's "#" and an autolink.
+// import; any other bracketed text reads literally. What the printer leaves and GitHub reads as syntax is
+// escaped as schema text is: a dollar, a tilde, an ampersand, a ">", a heading's "#" and an autolink.
 //
 // A description cell holds the comment on one line: a heading as its text, blocks apart by two <br>
 // elements, list items by one, and a code block as a <code> element.

@@ -68,11 +68,11 @@ func RemapDocumentSymbolRanges(docSymbols []protocol.DocumentSymbol, remap *Bloc
 	return result
 }
 
-// ResolveUnit returns the unit at a cursor position once the analysis of the document's current text is
-// accepted, or nil when the document is not open, the cursor is in no code block or ctx ends.
+// ResolveUnit returns the unit at a cursor position from an analysis of the document's current text, or nil
+// when the document is not open, the cursor is in no code block or ctx ends.
 func (w *Workspace) ResolveUnit(ctx context.Context, uri string, line, char int) *Unit {
 	if w.isMarkdown(uri) {
-		mdSnap := w.waitForMarkdown(ctx, uri)
+		mdSnap := w.currentMarkdown(ctx, uri)
 		if mdSnap == nil {
 			return nil
 		}
@@ -96,11 +96,11 @@ func (w *Workspace) ResolveUnit(ctx context.Context, uri string, line, char int)
 	return &Unit{Snapshot: snapshot, Doc: doc, LocalLine: line, LocalChar: char}
 }
 
-// ResolveAllUnits returns the document's analysed texts, the .yammm document or each code block, once the
-// analysis of its current text is accepted.
+// ResolveAllUnits returns the document's analysed texts, the .yammm document or each code block, from an
+// analysis of its current text.
 func (w *Workspace) ResolveAllUnits(ctx context.Context, uri string) []Unit {
 	if w.isMarkdown(uri) {
-		mdSnap := w.waitForMarkdown(ctx, uri)
+		mdSnap := w.currentMarkdown(ctx, uri)
 		if mdSnap == nil {
 			return nil
 		}

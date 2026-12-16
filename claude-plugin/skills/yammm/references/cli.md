@@ -19,7 +19,7 @@ Flags that several commands share:
 
 | Flag | Commands | Meaning |
 | ---- | -------- | ------- |
-| `--json` | All but `lsp` | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout. An `-o` that writes stderr's file exits 2 |
+| `--json` | All but `lsp` | One JSON document of diagnostics on stderr. `snapshot info` also prints its report as JSON on stdout. An `-o` that writes stderr's file exits 2, unless that file is a terminal or another device, or the path names stdout's own descriptor, such as `/dev/stdout` |
 | `--no-color` | All | No ANSI color |
 | `--module-root <dir>` | All that load a schema | The root of module-style imports. Default: the nearest ancestor with `yammm.mod`, else the schema's directory |
 
@@ -34,9 +34,9 @@ A write replaces the named file whole, so a command that fails leaves the old fi
 | 0 | No errors. **Warnings may be on stderr**, so read it |
 | 1 | An error in the schema or data, or drift that `neo4j diff` found. For `lsp`, an `exit` before `shutdown` |
 | 2 | Wrong flags or arguments |
-| 3 | A file, database or internal failure, a failed write of stdout or of the `--json` document, a signal off Unix, or an index `neo4j diff` could not verify |
+| 3 | A file, database or internal failure, a failed write of stdout or of the `--json` document, a signal, or an index `neo4j diff` could not verify |
 
-When several apply, 2 comes before 3, and 3 before 1. On SIGINT or SIGTERM a command stops, writes its diagnostics and dies of the signal, so a shell reads 128 plus its number. A second signal, 5 seconds without a stop, a signal while the diagnostics are written, or a closed stdout pipe ends the run at once, and the diagnostics can be cut short. `lsp` exits 0.
+When several apply, 2 comes before 3, and 3 before 1. On SIGINT or SIGTERM a command stops, writes its diagnostics and exits 3. A second signal, or a signal while the diagnostics are written, ends the run at once, and the diagnostics can be cut short. `lsp` exits 0.
 
 With `--json`, stderr is one `{"issues": [...]}` document, empty when clean. Each issue holds `code`, `severity` and `message`, and `path` and `span` where they apply.
 

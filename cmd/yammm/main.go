@@ -4,6 +4,8 @@ package main
 import (
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -16,16 +18,15 @@ import (
 var version = "dev"
 
 func main() {
-	code, sig := run()
-	if sig != nil {
-		cli.Raise(sig)
-	}
-	os.Exit(code)
+	// A write to a closed pipe on standard output or standard error would end the process. Ignored, the write
+	// fails, and the run reports the failure.
+	signal.Ignore(syscall.SIGPIPE)
+	os.Exit(run())
 }
 
 // run executes the CLI, writes a failure no command's sink wrote, as a document under --json, and returns the
-// exit code. It also returns the signal that stopped the command, for main to re-raise.
-func run() (int, os.Signal) {
+// exit code.
+func run() int {
 	rootCmd := newRootCmd(resolveVersion(version))
 	found, err := executeC(rootCmd)
 	stderr := rootCmd.ErrOrStderr()
@@ -34,13 +35,7 @@ func run() (int, os.Signal) {
 	} else {
 		cli.ReportError(stderr, err)
 	}
-	// cobra gives no context to a command it found and then refused.
-	if ctx := found.Context(); ctx != nil {
-		if sig, ok := cli.CaughtSignal(ctx); ok {
-			return cli.ExitForError(err), sig
-		}
-	}
-	return cli.ExitForError(err), nil
+	return cli.ExitForError(err)
 }
 
 // executeC runs cmd with its standard output checked by a [cli.Stdout], and returns the command cobra found, cmd

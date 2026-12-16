@@ -62,6 +62,9 @@ func validateInstances(ctx context.Context, s schema.Schema, parsed map[string]j
 		valids, result := validateBatch(ctx, doc.validator, typeName, batch)
 		collector.Merge(result)
 		doc.batches = append(doc.batches, validatedBatch{typeName: typeName, raws: raws, valids: valids})
+		if result.HasCode(diag.E_CONTEXT_CANCELLED) {
+			break
+		}
 	}
 	return doc, collector.Result()
 }
@@ -122,20 +125,27 @@ func buildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc val
 	collector := diag.NewCollector(diag.NoLimit)
 	valids := doc.instances()
 	added := make(map[instance.ValidInstance]error, len(valids))
-	refusals := false
+	refusals, cancelled := false, false
 	for _, valid := range valids {
 		err := g.Add(ctx, valid)
 		added[valid] = err
+		if err != nil && FailureIssues(err).HasCode(diag.E_CONTEXT_CANCELLED) {
+			cancelled = true
+			break
+		}
 		refusals = refusals || err != nil
 	}
-	check := FailureIssues(g.Check(ctx))
+	var check diag.Result
 	var dv verdict
-	if ctx.Err() == nil && (refusals || len(valids) < doc.rootCount()) {
-		dv = documentVerdict(s, g, base != nil, doc, added)
-		check = dv.explain(check)
-	}
-	if read.HasCode(clicode.DataParse) {
-		check = withoutMissingTargets(check)
+	if !cancelled {
+		check = FailureIssues(g.Check(ctx))
+		if !check.HasCode(diag.E_CONTEXT_CANCELLED) && (refusals || len(valids) < doc.rootCount()) {
+			dv = documentVerdict(s, g, base != nil, doc, added)
+			check = dv.explain(check)
+		}
+		if read.HasCode(clicode.DataParse) {
+			check = withoutMissingTargets(check)
+		}
 	}
 	for _, valid := range valids {
 		if !dv.renamed[valid] {

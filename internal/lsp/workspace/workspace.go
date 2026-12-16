@@ -42,17 +42,14 @@ type Workspace struct {
 
 	markdownDocs map[string]*markdownDocument
 
-	// snapshots holds the analysis last accepted for each entry URI.
-	snapshots map[string]*analysis.Snapshot
+	// accepted holds the analysis last accepted for each entry URI.
+	accepted map[string]documentAnalysis
 
-	// membership counts the opens and closes of .yammm documents, and disk the file changes. changes holds the
-	// latest file changes, the first of them numbered changesFrom.
-	membership, disk uint64
-	changes          []fileChange
-	changesFrom      uint64
-
-	// settled is closed and replaced each time an analysis ends, accepted or not.
-	settled chan struct{}
+	// seq counts the changes of what an analysis can read. changes holds the latest of them, the first numbered
+	// changesFrom.
+	seq         uint64
+	changes     []change
+	changesFrom uint64
 
 	sched *analysisScheduler
 
@@ -75,9 +72,8 @@ func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
 	return &Workspace{
 		logger:       logger.With(slog.String("component", "workspace")),
 		config:       cfg,
-		snapshots:    make(map[string]*analysis.Snapshot),
+		accepted:     make(map[string]documentAnalysis),
 		markdownDocs: make(map[string]*markdownDocument),
-		settled:      make(chan struct{}),
 		sched:        newAnalysisScheduler(logger, bgCtx, bgCancel, cfg.DebounceDelay),
 		pub:          newPublisher(),
 	}
@@ -96,11 +92,12 @@ func (w *Workspace) OpenDocument(uri string, version int, text string) {
 	if w.isMarkdown(uri) {
 		w.markdownDocumentClosed(uri)
 	}
-	if !w.documentOpened(uri, version, text) {
+	readers, ok := w.documentOpened(uri, version, text)
+	if !ok {
 		return
 	}
 	w.analyzeAndPublish(w.sched.backgroundContext(), uri)
-	w.scheduleReaders(uri, w.readersOfOpened(uri))
+	w.scheduleReaders(uri, readers)
 }
 
 // OpenMarkdownDocument opens a Markdown document and analyses its yammm code blocks before it returns. A yammm
@@ -123,7 +120,7 @@ func (w *Workspace) ChangeDocument(uri string, version int, text string) {
 	case w.isOpen(uri):
 		w.mu.Lock()
 		w.docs.ChangeDocument(uri, version, text, w.logger)
-		readers := w.readersLocked(func(s *analysis.Snapshot) bool { return s.ReadsDocument(uri) })
+		readers := w.recordLocked(change{kind: changedText, uri: uri})
 		w.mu.Unlock()
 		w.scheduleAnalysis(uri)
 		w.scheduleReaders(uri, readers)
@@ -142,10 +139,8 @@ func (w *Workspace) CloseDocument(uri string) {
 		w.pub.mu.Lock()
 		w.mu.Lock()
 		w.docs.RemoveDocument(uri)
-		delete(w.snapshots, uri)
-		w.membership++
-		readers := w.readersLocked(func(s *analysis.Snapshot) bool { return s.ReadsDocument(uri) })
-		w.settleLocked()
+		delete(w.accepted, uri)
+		readers := w.recordLocked(change{kind: changedText, uri: uri})
 		versions := w.versionsLocked()
 		w.mu.Unlock()
 		w.pub.closed(uri, versions)
@@ -158,48 +153,26 @@ func (w *Workspace) CloseDocument(uri string) {
 	}
 }
 
-// documentOpened opens a document under the URI the client sent, and reports false for one that is no file
-// URI. A path the resolver refuses is still opened, so its analysis reports the refusal.
-func (w *Workspace) documentOpened(uri string, version int, text string) bool {
-	if _, err := lsputil.URIToPath(uri); err != nil {
+// documentOpened opens a document under the URI the client sent, and returns the entries whose accepted
+// analysis the open reaches. It reports false for a URI that is no file URI; a path the resolver refuses is
+// still opened, so its analysis reports the refusal.
+func (w *Workspace) documentOpened(uri string, version int, text string) ([]string, bool) {
+	path, err := lsputil.URIToPath(uri)
+	if err != nil {
 		w.logger.Warn(
 			"failed to parse document URI",
 			slog.String("uri", uri),
 			slog.Any("error", err),
 		)
-		return false
+		return nil, false
 	}
+	// Resolved outside the lock, since this reads the disk.
+	id, _ := location.SourceIDFromPath(path) //nolint:errcheck // a refused path names no source an entry read
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.docs.OpenDocument(uri, version, text)
-	w.membership++
-	return true
-}
-
-// readersOfOpened returns the entries whose analysis read the file uri now names, or found no schema, which a
-// missing import may explain.
-func (w *Workspace) readersOfOpened(uri string) []string {
-	var id location.SourceID
-	if path, err := lsputil.URIToPath(uri); err == nil {
-		id, _ = location.SourceIDFromPath(path) //nolint:errcheck // a refused path names no source another entry read
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.readersLocked(func(s *analysis.Snapshot) bool {
-		return (!id.IsZero() && s.Reads(id)) || s.Schema.IsZero()
-	})
-}
-
-// readersLocked returns every open .yammm entry whose accepted analysis reads says it read.
-func (w *Workspace) readersLocked(reads func(*analysis.Snapshot) bool) []string {
-	var entries []string
-	for entryURI, snapshot := range w.snapshots {
-		if reads(snapshot) {
-			entries = append(entries, entryURI)
-		}
-	}
-	return entries
+	return w.recordLocked(change{kind: openedDocument, uri: uri, id: id}), true
 }
 
 func (w *Workspace) scheduleReaders(uri string, readers []string) {
@@ -235,14 +208,14 @@ func (w *Workspace) analyzeAndPublish(analyzeCtx context.Context, uri string) {
 	}
 }
 
-// documentAnalysis is one analysis of a document and the state it read: the document versions, the opens and
-// closes, and the file changes.
+// documentAnalysis is one analysis of a document: the entry's version and text it read, and seq, the number of
+// changes recorded when it started.
 type documentAnalysis struct {
-	entryVersion     int
-	versions         map[string]int
-	membership, disk uint64
-	snapshot         *analysis.Snapshot
-	err              error
+	entryVersion int
+	entryText    string
+	seq          uint64
+	snapshot     *analysis.Snapshot
+	err          error
 }
 
 // analyzeDocument analyzes the document's current text. It reports false when the document is not open, its
@@ -254,12 +227,7 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 		w.mu.Unlock()
 		return documentAnalysis{}, false
 	}
-	run := documentAnalysis{
-		entryVersion: doc.Version,
-		versions:     w.docs.Versions(),
-		membership:   w.membership,
-		disk:         w.disk,
-	}
+	run := documentAnalysis{entryVersion: doc.Version, entryText: doc.Text, seq: w.seq}
 	opened := w.docs.InOpenOrder()
 	w.mu.Unlock()
 
@@ -337,11 +305,10 @@ func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) bo
 	current := w.currentLocked(uri, run)
 	if current {
 		run.snapshot.EntryVersion = run.entryVersion
-		w.snapshots[uri] = run.snapshot
+		w.accepted[uri] = run
 	}
 	_, open := w.docs.Open[uri]
 	versions := w.versionsLocked()
-	w.settleLocked()
 	w.mu.Unlock()
 
 	if !current {
@@ -352,63 +319,84 @@ func (w *Workspace) publishDocumentAnalysis(uri string, run documentAnalysis) bo
 	return false
 }
 
-// currentLocked reports whether nothing run read has changed: the entry and every open document it read are at
-// the versions it read, no document opened or closed, and no file changed under an analysis that read a file
-// or found no schema, which a missing file may explain.
+// currentLocked reports whether the entry is open and no change since run started reaches it.
 func (w *Workspace) currentLocked(uri string, run documentAnalysis) bool {
-	doc, open := w.docs.Open[uri]
-	if !open || doc.Version != run.entryVersion || run.membership != w.membership {
-		return false
-	}
-	s := run.snapshot
-	if w.changedSinceLocked(run.disk, s) {
-		return false
-	}
-	for docURI, d := range w.docs.Open {
-		if d.Version != run.versions[docURI] && s.ReadsDocument(docURI) {
-			return false
-		}
-	}
-	return true
+	_, open := w.docs.Open[uri]
+	return open && !w.changedLocked(uri, run, w.seq)
 }
 
-// maxFileChanges bounds the file changes the workspace keeps. An analysis that started before the oldest kept
-// is outdated by any file change.
-const maxFileChanges = 1024
-
-// fileChange is one watched-file change, and whether it names a module-root marker.
-type fileChange struct {
-	analysis.FileChange
-	marker bool
-}
-
-// reaches reports whether c can change what s read: a marker moves every root, and a file can explain a
-// schema s did not find.
-func (c fileChange) reaches(s *analysis.Snapshot) bool {
-	return c.marker || s.ReadsFile(c.FileChange) || s.Schema.IsZero()
-}
-
-func (w *Workspace) recordChangeLocked(c fileChange) {
-	w.disk++
-	w.changes = append(w.changes, c)
-	if len(w.changes) > 2*maxFileChanges {
-		w.changes = slices.Clone(w.changes[len(w.changes)-maxFileChanges:])
-		w.changesFrom = w.disk - maxFileChanges
-	}
-}
-
-// changedSinceLocked reports whether a file change after the first disk changes can change what s read.
-func (w *Workspace) changedSinceLocked(disk uint64, s *analysis.Snapshot) bool {
-	if disk < w.changesFrom {
+// changedLocked reports whether a change numbered from run's start up to until reaches it. Every change before
+// the oldest kept reaches an analysis that started before it.
+func (w *Workspace) changedLocked(entry string, run documentAnalysis, until uint64) bool {
+	if run.seq < w.changesFrom {
 		return true
 	}
-	return slices.ContainsFunc(w.changes[disk-w.changesFrom:], func(c fileChange) bool { return c.reaches(s) })
+	return slices.ContainsFunc(w.changes[run.seq-w.changesFrom:until-w.changesFrom], func(c change) bool {
+		return c.reaches(entry, run.snapshot)
+	})
 }
 
-// settleLocked wakes every request that waits for an analysis.
-func (w *Workspace) settleLocked() {
-	close(w.settled)
-	w.settled = make(chan struct{})
+// maxChanges bounds the changes the workspace keeps.
+const maxChanges = 1024
+
+type changeKind int
+
+const (
+	changedText    changeKind = iota // a document's text changed, or the document closed
+	openedDocument                   // a document opened, or opened again in place of its text
+	changedFile                      // a watched file or directory changed
+)
+
+// change is one change of what an analysis can read.
+type change struct {
+	kind   changeKind
+	uri    string            // the document
+	id     location.SourceID // the opened document's identity, zero when the resolver refused it
+	file   analysis.FileChange
+	marker bool // the file is a module-root marker
+}
+
+// reaches reports whether c can change what the analysis of entry that produced s read. An opened document or
+// a file can explain a schema s did not find, and a marker moves every root.
+func (c change) reaches(entry string, s *analysis.Snapshot) bool {
+	switch c.kind {
+	case changedText:
+		return c.uri == entry || s.ReadsDocument(c.uri)
+	case openedDocument:
+		return (!c.id.IsZero() && s.Reads(c.id)) || s.Schema.IsZero()
+	default:
+		return c.marker || s.ReadsFile(c.file) || s.Schema.IsZero()
+	}
+}
+
+// recordLocked records c and returns the entries whose accepted analysis it reaches.
+func (w *Workspace) recordLocked(c change) []string {
+	w.changes = append(w.changes, c)
+	w.seq++
+	var readers []string
+	for entry, run := range w.accepted {
+		if c.reaches(entry, run.snapshot) {
+			readers = append(readers, entry)
+		}
+	}
+	if len(w.changes) > 2*maxChanges {
+		w.trimLocked()
+	}
+	return readers
+}
+
+// trimLocked keeps the latest maxChanges changes, and moves each accepted analysis that no dropped change
+// reaches past them, since no change scheduled its entry.
+func (w *Workspace) trimLocked() {
+	from := w.seq - maxChanges
+	for entry, run := range w.accepted {
+		if run.seq < from && !w.changedLocked(entry, run, from) {
+			run.seq = from
+			w.accepted[entry] = run
+		}
+	}
+	w.changes = slices.Clone(w.changes[len(w.changes)-maxChanges:])
+	w.changesFrom = from
 }
 
 // versionsLocked returns the version of every open document.
@@ -428,22 +416,21 @@ func (w *Workspace) FileChanged(uri string, _ protocol.UInteger) {
 	if err != nil {
 		return
 	}
-	change := fileChange{FileChange: analysis.NewFileChange(path), marker: filepath.Base(path) == moduleroot.Marker}
+	c := change{kind: changedFile, file: analysis.NewFileChange(path), marker: filepath.Base(path) == moduleroot.Marker}
 	w.mu.Lock()
-	w.recordChangeLocked(change)
-	readers := w.readersLocked(change.reaches)
+	readers := w.recordLocked(c)
 	w.mu.Unlock()
 
 	// A marker moves the root of every document beneath it, and no document imports one.
-	if change.marker {
+	if c.marker {
 		w.reanalyzeOpenDocuments()
 		return
 	}
 	w.scheduleReaders("", readers)
 }
 
-// Shutdown cancels every pending and running analysis, and waits at most three seconds for those that run. No
-// scheduled analysis starts after it.
+// Shutdown cancels every analysis and waits at most three seconds for the scheduled and the requested analyses
+// that run. Neither kind starts after it.
 func (w *Workspace) Shutdown() {
 	w.sched.shutdown()
 }
@@ -456,41 +443,29 @@ func (w *Workspace) FindModuleRoot(path string) (root, origin string, err error)
 	return moduleroot.Resolve(w.config.ModuleRoot, path) //nolint:wrapcheck // the error is the loader's, unwrapped
 }
 
-// Current returns the analysis of the open .yammm document at uri and the text it read, once the analysis of
-// the version open when it was called is accepted. It returns nil when the document is not open or ctx ends.
+// Current returns the analysis of the open .yammm document at uri and the document's text it read: the
+// accepted analysis when nothing it read has changed, else an analysis of the current text that concurrent
+// requests share, accepted when nothing changed while it ran. It returns nil when the document is not open, ctx
+// ends first or the workspace has shut down.
 func (w *Workspace) Current(ctx context.Context, uri string) (*analysis.Snapshot, *docstate.Snapshot) {
-	target, seen := 0, false
-	for {
-		w.mu.Lock()
-		doc := w.docs.Open[uri]
-		if doc == nil {
-			w.mu.Unlock()
-			return nil, nil
-		}
-		if !seen {
-			target, seen = doc.Version, true
-		}
-		if s := w.snapshots[uri]; s != nil && (s.EntryVersion == doc.Version || s.EntryVersion == target) {
-			text := doc.Text
-			if s.EntryVersion != doc.Version {
-				content, _ := s.Sources.ContentBySource(s.EntrySourceID)
-				text = string(content)
+	w.mu.Lock()
+	run, ok := w.accepted[uri]
+	ok = ok && w.currentLocked(uri, run)
+	key := requestKey{uri: uri, seq: w.seq}
+	w.mu.Unlock()
+	if !ok {
+		run, ok = request(ctx, w.sched, key, func(ctx context.Context) (documentAnalysis, bool) {
+			run, ok := w.analyzeDocument(ctx, uri)
+			if ok {
+				w.publishDocumentAnalysis(uri, run)
 			}
-			w.mu.Unlock()
-			return s, &docstate.Snapshot{URI: uri, Version: s.EntryVersion, Text: text}
-		}
-		settled := w.settled
-		w.mu.Unlock()
-
-		w.sched.flush(uri)
-		select {
-		case <-settled:
-		case <-ctx.Done():
-			return nil, nil
-		case <-w.sched.backgroundContext().Done():
+			return run, ok
+		})
+		if !ok {
 			return nil, nil
 		}
 	}
+	return run.snapshot, &docstate.Snapshot{URI: uri, Version: run.entryVersion, Text: run.entryText}
 }
 
 // GetDocumentSnapshot returns a copy of the .yammm document at uri, or nil if it is not open.
@@ -500,33 +475,32 @@ func (w *Workspace) GetDocumentSnapshot(uri string) *docstate.Snapshot {
 	return w.docs.GetSnapshot(uri)
 }
 
-// waitForMarkdown is [Workspace.Current] for a markdown document: its blocks and their analyses, once those
-// of its current text are accepted.
-func (w *Workspace) waitForMarkdown(ctx context.Context, uri string) *MarkdownDocumentSnapshot {
-	for {
-		w.mu.Lock()
-		md := w.markdownDocs[uri]
-		if md == nil {
-			w.mu.Unlock()
-			return nil
-		}
-		if md.analyzed && md.AnalyzedVersion == md.Version {
-			snap := md.snapshot()
-			w.mu.Unlock()
-			return snap
-		}
-		settled := w.settled
+// currentMarkdown is [Workspace.Current] for a markdown document: its blocks and their analyses.
+func (w *Workspace) currentMarkdown(ctx context.Context, uri string) *MarkdownDocumentSnapshot {
+	w.mu.Lock()
+	md := w.markdownDocs[uri]
+	if md == nil {
 		w.mu.Unlock()
-
-		w.sched.flush(uri)
-		select {
-		case <-settled:
-		case <-ctx.Done():
-			return nil
-		case <-w.sched.backgroundContext().Done():
-			return nil
-		}
+		return nil
 	}
+	if md.analyzed && md.AnalyzedVersion == md.Version {
+		snap := md.snapshot()
+		w.mu.Unlock()
+		return snap
+	}
+	key := requestKey{uri: uri, markdown: true, version: md.Version}
+	w.mu.Unlock()
+	run, ok := request(ctx, w.sched, key, func(ctx context.Context) (markdownAnalysis, bool) {
+		run, ok := w.analyzeMarkdown(ctx, uri)
+		if ok {
+			w.publishMarkdownAnalysis(uri, run)
+		}
+		return run, ok
+	})
+	if !ok {
+		return nil
+	}
+	return run.snapshot(uri)
 }
 
 // isMarkdown reports whether uri is an open markdown document.

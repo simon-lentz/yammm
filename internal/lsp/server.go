@@ -185,10 +185,10 @@ func sessionResult(input *stoppableChannel, err error) error {
 	return nil
 }
 
-// Close cancels every analysis, waits at most three seconds for those that run, and ends the input, so
-// [Server.RunStdio] returns once the requests already taken are answered or its bound passes. A read of the
-// input in progress goes on until the input delivers or ends, and what it takes is dropped. Close always
-// returns nil, and a second call does nothing.
+// Close cancels every analysis, waits at most three seconds for the scheduled and the requested analyses that
+// run, and ends the input, so [Server.RunStdio] returns once the requests already taken are answered or its
+// bound passes. A read of the input in progress goes on until the input delivers or ends, and what it takes is
+// dropped. Close always returns nil, and a second call does nothing.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		s.logger.Info("initiating shutdown")

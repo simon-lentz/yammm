@@ -6,6 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -69,16 +70,19 @@ type Import struct {
 }
 
 // DeclaredAlias returns the alias the import declares: the one written, else one derived from the path by
-// [DerivedAlias]. It reports false when the "as" clause or the path was refused.
+// [DerivedAlias]. It reports false when the "as" clause was refused, and for an import with no alias written
+// when its path was refused or the derived alias is reserved ([IsReserved]).
 func (i *Import) DeclaredAlias() (string, bool) {
 	switch {
 	case i.HasAlias:
 		return i.Alias, true
-	case i.AliasRefused || i.PathRefused:
+	case i.AliasRefused || source.CheckImportPath(i.Path) != nil:
 		return "", false
-	default:
-		return DerivedAlias(i.Path), true
 	}
+	if alias := DerivedAlias(i.Path); !IsReserved(alias) {
+		return alias, true
+	}
+	return "", false
 }
 
 // DerivedAlias returns the alias of an import with none written: the path's last element less ".yammm", with

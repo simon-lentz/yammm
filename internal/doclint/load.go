@@ -30,15 +30,8 @@ type Package struct {
 	fset  *token.FileSet
 	files []*ast.File
 	names map[string]struct{}
-	// docs holds the package doc of each non-test file, save one whose build constraint is "ignore".
-	docs []packageDoc
 	// otherBuildNames holds the names of a directory whose every non-test file the pinned context excludes.
 	otherBuildNames map[string]struct{}
-}
-
-type packageDoc struct {
-	file string
-	text string
 }
 
 // Module is every package under the walk root, indexed by import path and by package name.
@@ -224,7 +217,6 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 				if !isIgnored(f) {
 					collectNames(f, otherNames)
 					otherName = f.Name.Name
-					pkg.addDoc(full, f)
 				}
 				continue
 			}
@@ -236,9 +228,6 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 		}
 		pkg.files = append(pkg.files, f)
 		collectNames(f, pkg.names)
-		if !isTestFile(e.Name()) {
-			pkg.addDoc(full, f)
-		}
 		name := f.Name.Name
 		if strings.HasSuffix(name, "_test") || strings.HasSuffix(e.Name(), "_test.go") {
 			if testName == "" {
@@ -263,12 +252,6 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 
 	pkg.Dir = rel
 	return pkg, true, nil
-}
-
-func (p *Package) addDoc(file string, f *ast.File) {
-	if f.Doc != nil {
-		p.docs = append(p.docs, packageDoc{file: file, text: f.Doc.Text()})
-	}
 }
 
 // collectNames adds every name f declares: package-level identifiers bare, and fields and methods as

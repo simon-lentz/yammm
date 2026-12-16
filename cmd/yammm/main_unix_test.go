@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 // startOnFIFO starts name with args and the path of a new FIFO appended, and returns the process, its stderr
@@ -59,8 +61,23 @@ func waitSignaled(t *testing.T, cmd *exec.Cmd, sig syscall.Signal) bool {
 
 const fifoSchema = "schema \"s\"\n\ntype T {\n\tid UUID primary\n}\n"
 
-// A run a signal stops writes its document, then dies of the signal, so a shell sees 128+n.
-func TestRun_ASignalIsReRaisedAfterTheDocument(t *testing.T) {
+// waitExit waits for cmd and fails the test when it outlives bound.
+func waitExit(t *testing.T, cmd *exec.Cmd, bound time.Duration) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(bound):
+		t.Fatalf("the process outlived %v", bound)
+	}
+}
+
+// A run a signal stops writes its document and exits 3, the exit code the document states.
+func TestRun_ASignalExitsRuntimeWithTheDocument(t *testing.T) {
 	t.Parallel()
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
@@ -69,18 +86,24 @@ func TestRun_ASignalIsReRaisedAfterTheDocument(t *testing.T) {
 			if err := cmd.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
+			// The run reads no context, so it ends once its input does.
+			time.Sleep(300 * time.Millisecond)
 			if _, err := w.WriteString(fifoSchema); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if !waitSignaled(t, cmd, sig) {
-				t.Errorf("the process did not die of %v: %v\n%s", sig, cmd.ProcessState, stderr)
+			waitExit(t, cmd, 30*time.Second)
+			if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
+				t.Errorf("%v, want exit %d\n%s", cmd.ProcessState, cli.ExitRuntime, stderr)
 			}
 			doc := decodeDocument(t, stderr.String())
 			if len(doc.Issues) != 1 || doc.Issues[0].Code != "E_COMMAND_FAILED" || !strings.Contains(doc.Issues[0].Message, "signal received") {
-				t.Errorf("the document must state the signal: %+v", doc.Issues)
+				t.Fatalf("the document must state the signal: %+v", doc.Issues)
+			}
+			if exit, ok := doc.Issues[0].detail("exit_code"); !ok || exit != "3" {
+				t.Errorf("the exit_code detail = %q (present %v), want 3", exit, ok)
 			}
 		})
 	}
@@ -94,38 +117,22 @@ func TestRun_ASecondSignalKillsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
-	start := time.Now()
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
-	if !waitSignaled(t, cmd, syscall.SIGINT) || stderr.Len() != 0 {
-		t.Errorf("the process did not die of SIGINT writing nothing: %v\n%s", cmd.ProcessState, stderr)
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("the process died %v after the second signal, want at once", took)
-	}
-}
-
-// A run blocked where it reads no context still ends by the signal, after the grace.
-func TestRun_OneSignalEndsARunThatIgnoresIt(t *testing.T) {
-	t.Parallel()
-	cmd, stderr, _ := startOnFIFO(t, "yammm", "--json", "fmt")
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan bool, 1)
-	go func() { done <- waitSignaled(t, cmd, syscall.SIGTERM) }()
+	signaled := make(chan bool, 1)
+	go func() { signaled <- waitSignaled(t, cmd, syscall.SIGINT) }()
 	select {
-	case signaled := <-done:
-		if !signaled || stderr.Len() != 0 {
-			t.Errorf("the process did not die of SIGTERM writing nothing: %v\n%s", cmd.ProcessState, stderr)
+	case ok := <-signaled:
+		if !ok || stderr.Len() != 0 {
+			t.Errorf("the process did not die of SIGINT writing nothing: %v\n%s", cmd.ProcessState, stderr)
 		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the process outlived the signal")
+	case <-time.After(3 * time.Second):
+		t.Fatal("the process outlived the second signal")
 	}
 }
 
-// The trap is released before the document is written, so a signal then takes its default action.
+// The signals are released before the document is written, so a signal then takes its default action.
 func TestRun_ASignalWhileTheDocumentIsWrittenEndsTheRunAtOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -219,8 +226,8 @@ func TestRun_ASignalEndsCobrasOwnOutput(t *testing.T) {
 	}
 }
 
-// A signal the process starts with ignored stays ignored.
-func TestRun_AnIgnoredSignalStaysIgnored(t *testing.T) {
+// SIGINT the process starts with ignored stays ignored.
+func TestRun_AnIgnoredInterruptStaysIgnored(t *testing.T) {
 	t.Parallel()
 	yammm, err := exec.LookPath("yammm")
 	if err != nil {
@@ -239,5 +246,44 @@ func TestRun_AnIgnoredSignalStaysIgnored(t *testing.T) {
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("exit: %v, want 0\n%s", err, stderr)
+	}
+}
+
+// A closed pipe fails the write of standard output, and the run reports it, where SIGPIPE would end the process.
+func TestRun_AClosedStandardOutputExitsRuntimeWithTheDocument(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"--json", "gen", "--to", "md", "testdata/valid.yammm"},
+		{"--json", "--help"},
+		{"gen", "--to", "md", "testdata/valid.yammm"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "yammm", args...)
+			var stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = w, &stderr
+			err = cmd.Run()
+			_ = w.Close()
+			if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
+				t.Fatalf("%v, want exit %d\n%s", err, cli.ExitRuntime, stderr.String())
+			}
+			if args[0] != "--json" {
+				if !strings.Contains(stderr.String(), "error: write standard output: broken pipe") {
+					t.Errorf("stderr does not state the failed write:\n%s", stderr.String())
+				}
+				return
+			}
+			doc := decodeDocument(t, stderr.String())
+			if len(doc.Issues) != 1 || doc.Issues[0].Code != "E_COMMAND_FAILED" || !strings.Contains(doc.Issues[0].Message, "write standard output: broken pipe") {
+				t.Errorf("the document must state the failed write: %+v", doc.Issues)
+			}
+		})
 	}
 }

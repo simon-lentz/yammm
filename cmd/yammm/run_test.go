@@ -44,7 +44,7 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 		})
 	}
 
-	code, _ = run()
+	code = run()
 
 	os.Args, os.Stdout, os.Stderr = origArgs, origOut, origErr
 	_ = outW.Close()
@@ -230,8 +230,7 @@ func runStreams(t *testing.T, stdout, stderr *os.File, args ...string) int {
 	defer func() { os.Args, os.Stdout, os.Stderr = origArgs, origOut, origErr }()
 	os.Args = append([]string{"yammm"}, args...)
 	os.Stdout, os.Stderr = stdout, stderr
-	code, _ := run()
-	return code
+	return run()
 }
 
 // unwritableFile returns a file open for reading alone, so every write to it fails.

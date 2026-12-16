@@ -256,15 +256,11 @@ func renderInvariant(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-// docMarkdown writes a doc comment, a Go doc comment, as Markdown. A hover resolves no doc link, so a link
-// shows as its text, and an editor drops raw HTML, so every escape is a backslash.
+// docMarkdown writes a doc comment, a Go doc comment, as Markdown. A hover resolves no doc link, so bracketed
+// text reads literally, and an editor drops raw HTML, so every escape is a backslash.
 func docMarkdown(doc string) string {
-	var p comment.Parser
-	printer := comment.Printer{
-		HeadingID:  func(*comment.Heading) string { return "" },
-		DocLinkURL: func(*comment.DocLink) string { return "" },
-	}
-	return doccomment.Markdown(&printer, p.Parse(doc), doccomment.Backslash)
+	printer := comment.Printer{HeadingID: func(*comment.Heading) string { return "" }}
+	return doccomment.Markdown(&printer, doccomment.Parse(doc, nil), doccomment.Backslash)
 }
 
 // relativeSourcePath returns sourceID's path under moduleRoot as "./" and a slash-separated path, or the

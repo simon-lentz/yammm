@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/markdown"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
@@ -120,5 +123,25 @@ func TestAnalyzeMarkdown_ADocumentRefusedAfterAPublishLosesItsEarlierDiagnostics
 
 	if got := collector.DiagnosticsFor(uri); len(got) != 1 || got[0].Message != want.Error() {
 		t.Errorf("published %+v after the refusal, want the refusal %q alone", got, want.Error())
+	}
+}
+
+// A diagnostic with no span is at the start of the analysed text, the synthetic prefix's line, and goes out at
+// the block's first line.
+func TestMarkdownDiagnostics_ASpanlessDiagnosticInAPrefixedBlockIsAtTheBlocksStart(t *testing.T) {
+	t.Parallel()
+	w := newTestWorkspace(t, quietLogger(), Config{})
+	uri := "file:///test/doc.md"
+	issue := protocol.Diagnostic{Message: "no model to complete"}
+	snap := &MarkdownDocumentSnapshot{
+		URI:       uri,
+		Blocks:    []markdown.CodeBlock{{Content: "schema \"snippet\"\ntype A {}", StartLine: 3, EndLine: 4, PrefixLines: 1}},
+		Snapshots: []*analysis.Snapshot{{LSPDiagnostics: []analysis.URIDiagnostic{{URI: uri, Diagnostic: issue}}}},
+	}
+
+	want := issue
+	want.Range = protocol.Range{Start: protocol.Position{Line: 3}, End: protocol.Position{Line: 3}}
+	if diff := cmp.Diff([]protocol.Diagnostic{want}, w.markdownDiagnostics(snap)); diff != "" {
+		t.Errorf("markdownDiagnostics (-want +got):\n%s", diff)
 	}
 }

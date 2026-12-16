@@ -4,7 +4,7 @@ Geo reference vocabulary for county-level records.
 
 ## Sources
 
-Counts come from the census at [https://www.census.gov](https://www.census.gov), and a county belongs to one [State](#state).
+Counts come from the census at [https://www.census.gov](<https://www.census.gov>), and a county belongs to one [State](#state).
 
 ## Class Diagram
 

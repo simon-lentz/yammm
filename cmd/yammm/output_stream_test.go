@@ -94,6 +94,55 @@ func TestOutput_StandardErrorsFileIsRefusedUnderJSON(t *testing.T) {
 	}
 }
 
+// When standard output and standard error share a file, a payload written through standard output lands before
+// the document, as without --output. Any other descriptor or name of the file is refused: descriptor 3 has its
+// own offset, so the document would overwrite the payload.
+func TestOutput_StandardOutputSharedWithStandardErrorIsWrittenThrough(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("off Unix only the name is judged")
+	}
+	t.Parallel()
+	payload, err := exec.CommandContext(t.Context(), "yammm", "gen", "--to", "md", "testdata/valid.yammm").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{"/dev/stdout", "/dev/fd/1"} {
+		streams, read := fileStream(t)
+		cmd := exec.CommandContext(t.Context(), "yammm", "gen", "--json", "--to", "md", "-o", out, "testdata/valid.yammm")
+		cmd.Stdout, cmd.Stderr = streams, streams
+		if err := cmd.Run(); err != nil {
+			t.Errorf("-o %s: %v, want exit 0:\n%s", out, err, read())
+			continue
+		}
+		if got, want := read(), string(payload)+"{\"issues\":[]}\n"; got != want {
+			t.Errorf("-o %s: the shared file holds\n%q\nwant the payload, then the document\n%q", out, got, want)
+		}
+	}
+	for _, route := range []string{"/dev/stderr", "/dev/fd/2", "/dev/fd/3", "name"} {
+		streams, read := fileStream(t)
+		out := route
+		if route == "name" {
+			out = streams.Name()
+		}
+		own, err := os.OpenFile(streams.Name(), os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = own.Close() })
+		cmd := exec.CommandContext(t.Context(), "yammm", "gen", "--json", "--to", "md", "-o", out, "testdata/valid.yammm")
+		cmd.Stdout, cmd.Stderr = streams, streams
+		cmd.ExtraFiles = []*os.File{own}
+		if err := cmd.Run(); cmd.ProcessState.ExitCode() != cli.ExitUsage {
+			t.Errorf("-o %s: %v, want exit %d:\n%s", route, err, cli.ExitUsage, read())
+			continue
+		}
+		doc := decodeDocument(t, read())
+		if len(doc.Issues) != 1 || !strings.Contains(doc.Issues[0].Message, "standard error carries the diagnostics document") {
+			t.Errorf("-o %s: the document must hold the one refusal: %+v", route, doc.Issues)
+		}
+	}
+}
+
 // A terminal or /dev/null is shared by design: only descriptor 2 reaches standard error there.
 func TestOutput_ACharacterDeviceIsNotStandardErrorsFile(t *testing.T) {
 	if runtime.GOOS == "windows" {

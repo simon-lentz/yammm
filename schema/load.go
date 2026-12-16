@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -359,12 +361,19 @@ func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	return nil, &importReadError{err: err}
 }
 
-// handleOpenError converts the error of a path [rootLoader.judge] took as local, so a refusal to leave the
-// root is a link's. A path that names nothing is the schema's to correct, and any other answer is an
-// [importReadError].
+// handleOpenError converts the error of a path [rootLoader.judge] took as local, so an escape or a walk past
+// the link limit is judged by [rootLoader.walkLinks]. A path that names nothing is the schema's to correct, and
+// any other answer is an [importReadError].
 func (rl *rootLoader) handleOpenError(err error, requestedPath string) error {
 	if rl.escapes != nil && errors.Is(err, rl.escapes) {
-		return &pathEscapeError{path: requestedPath, link: rl.walkLinks(requestedPath)}
+		return &pathEscapeError{path: requestedPath, link: cmp.Or(rl.walkLinks(requestedPath), linkOutward)}
+	}
+	// os.Root answers ELOOP at the link past rootMaxLinks without reading its target.
+	if errors.Is(err, syscall.ELOOP) {
+		if link := rl.walkLinks(requestedPath); link != 0 {
+			return &pathEscapeError{path: requestedPath, link: link}
+		}
+		return &importReadError{err: fmt.Errorf("open import file %q: %w", requestedPath, err)}
 	}
 
 	// Windows answers a file in the way as a missing path, and ClassifyIn as "not a directory" on every host.
@@ -385,6 +394,9 @@ func pathElements(p string) []string {
 // rootMaxLinks is the number of symbolic links os.Root follows in one path (rootMaxSymlinks in package os).
 const rootMaxLinks = 8
 
+// maxWalkLinks bounds [rootLoader.walkLinks] as filepath.EvalSymlinks bounds its own walk, so a cycle ends.
+const maxWalkLinks = 255
+
 // linkRefusal is what refuses a path whose text stays under the root.
 type linkRefusal int
 
@@ -393,19 +405,35 @@ const (
 	linkOutward linkRefusal = iota + 1
 	// linkAbsolute: a link's target is absolute, which every root refuses.
 	linkAbsolute
-	// linkTooMany: the walk meets more links than os.Root follows, so every root refuses it.
+	// linkTooMany: the walk leaves the root and meets more links than os.Root follows, so every root refuses it.
 	linkTooMany
 )
 
-// walkLinks walks rel from the root as os.Root does and reports what refuses it. The walk does not stop at
-// the root, since a wider root walks on.
+// walkLinks walks rel from the root as os.Root does, on past the root and past rootMaxLinks to maxWalkLinks,
+// and reports what refuses it. It returns zero for a walk that never leaves the root.
 func (rl *rootLoader) walkLinks(rel string) linkRefusal {
-	dir, err := filepath.EvalSymlinks(rl.root.Name())
+	root, err := filepath.EvalSymlinks(rl.root.Name())
 	if err != nil {
+		return 0
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return 0
+	}
+	dir := root
+	// seeking: the walk follows an absolute target from its volume and has not reached the root.
+	links, left, seeking := 0, false, false
+	verdict := func() linkRefusal {
+		switch {
+		case !left && !seeking:
+			return 0
+		case links > rootMaxLinks:
+			return linkTooMany
+		}
 		return linkOutward
 	}
 	pending := pathElements(filepath.Clean(rel))
-	for links := 0; len(pending) > 0; {
+	for len(pending) > 0 {
 		elem := pending[0]
 		pending = pending[1:]
 		switch elem {
@@ -413,30 +441,51 @@ func (rl *rootLoader) walkLinks(rel string) linkRefusal {
 			continue
 		case "..":
 			dir = filepath.Dir(dir)
+		default:
+			next := filepath.Join(dir, elem)
+			info, err := os.Lstat(next)
+			if err != nil {
+				return verdict()
+			}
+			if info.Mode()&fs.ModeSymlink == 0 {
+				dir = next
+				break
+			}
+			if links++; links > maxWalkLinks {
+				return verdict()
+			}
+			target, err := os.Readlink(next)
+			if err != nil {
+				return verdict()
+			}
+			if vol := filepath.VolumeName(target); filepath.IsAbs(target) || vol != "" || (target != "" && os.IsPathSeparator(target[0])) {
+				if links <= rootMaxLinks {
+					return linkAbsolute
+				}
+				dir, seeking = vol+string(filepath.Separator), true
+				target = target[len(vol):]
+			}
+			pending = append(pathElements(target), pending...)
 			continue
 		}
-		next := filepath.Join(dir, elem)
-		info, err := os.Lstat(next)
-		if err != nil {
-			return linkOutward
+		switch {
+		case !seeking:
+			left = left || !withinDir(root, dir)
+		case sameDir(dir, rootInfo):
+			dir, seeking = root, false
 		}
-		if info.Mode()&fs.ModeSymlink == 0 {
-			dir = next
-			continue
-		}
-		if links++; links > rootMaxLinks {
-			return linkTooMany
-		}
-		target, err := os.Readlink(next)
-		if err != nil {
-			return linkOutward
-		}
-		if filepath.IsAbs(target) || filepath.VolumeName(target) != "" || (target != "" && os.IsPathSeparator(target[0])) {
-			return linkAbsolute
-		}
-		pending = append(pathElements(target), pending...)
 	}
-	return linkOutward
+	return verdict()
+}
+
+// withinDir reports whether p is dir or names a path under it, by text.
+func withinDir(dir, p string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+}
+
+func sameDir(p string, dir fs.FileInfo) bool {
+	info, err := os.Stat(p)
+	return err == nil && os.SameFile(info, dir)
 }
 
 func (rl *rootLoader) Close() error {

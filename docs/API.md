@@ -10,7 +10,7 @@ A call that can fail returns `(T, error)`, or an `error` alone when it has no va
 
 - an option the call does not take, or an option, a `cypher.Edition` or a `cypher.TypeConstraints` outside its domain
 - a value or a snapshot that `neo4j` refuses, such as `neo4j.ErrUnrepresentable`
-- a failure of a call that draws no issues, such as `markdown.Marshal` or `neo4j.CoerceParams`
+- a failure of a call that draws no issues, such as `neo4j.CoerceParams`
 
 **Warnings go to a callback, never into the error.** A call that can draw a Warning, Info or Hint takes a `WithWarnings(func(diag.Issue))` option. The callback runs on the calling goroutine, once for each issue in the order found, before the call returns. Without a callback the issues are discarded.
 

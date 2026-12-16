@@ -223,13 +223,8 @@ func TestCheckOutput_RefusesStandardErrorUnderJSONAlone(t *testing.T) {
 		t.Errorf("WrittenNames of a link to /dev/stderr in directory form = %q, %v, want ENOTDIR, RefusedWrite's answer for that spelling", names, err)
 	}
 	refused := []string{"/dev/stderr", "/dev/fd/2", descriptorChain(t, t.TempDir(), "2", true)}
-	passed := []string{fifo, "/dev/stderr/", "/dev/fd/2/.", filepath.Join(linkDir, "x") + "/"}
-	// go test can give standard output and standard error one pipe.
-	if sharesStandardError(t, os.Stdout) {
-		refused = append(refused, "/dev/stdout")
-	} else {
-		passed = append(passed, "/dev/stdout")
-	}
+	// go test can give standard output and standard error one pipe, and standard output passes either way.
+	passed := []string{fifo, "/dev/stderr/", "/dev/fd/2/.", filepath.Join(linkDir, "x") + "/", "/dev/stdout"}
 	for _, path := range refused {
 		if err := CheckOutput(path, FormatJSON); ExitForError(err) != ExitUsage {
 			t.Errorf("CheckOutput(%s, json) = %v, want a usage error", path, err)
@@ -243,20 +238,6 @@ func TestCheckOutput_RefusesStandardErrorUnderJSONAlone(t *testing.T) {
 			t.Errorf("CheckOutput(%s, json) = %v, want the path left to the write", path, err)
 		}
 	}
-}
-
-// sharesStandardError reports whether f holds the file standard error holds, other than a character device.
-func sharesStandardError(t *testing.T, f *os.File) bool {
-	t.Helper()
-	info, err := f.Stat()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, err := os.Stderr.Stat()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return os.SameFile(info, stderr) && stderr.Mode()&fs.ModeCharDevice == 0
 }
 
 // The cause is ENOENT or ENOTDIR, not the length of a joined text no lookup needs.

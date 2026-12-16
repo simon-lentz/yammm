@@ -10,23 +10,16 @@ import (
 )
 
 // parseDoc reads text, a doc comment declared in sch, as a Go doc comment whose doc links name the types sch
-// declares or imports. Go reads an upper-case alias as a receiver.
+// declares or imports.
 func parseDoc(sch schema.Schema, text string) *comment.Doc {
-	var p comment.Parser
-	if !sch.IsZero() {
-		p.LookupPackage = func(name string) (string, bool) {
-			_, ok := sch.ImportByAlias(name)
-			return name, ok
-		}
-		p.LookupSym = func(recv, name string) bool {
-			_, ok := docLinkType(sch, &comment.DocLink{Recv: recv, Name: name})
-			return ok
-		}
-	}
-	return p.Parse(text)
+	return doccomment.Parse(text, func(l *comment.DocLink) bool {
+		_, ok := docLinkType(sch, l)
+		return ok
+	})
 }
 
-// docLinkType returns the type a doc link in a doc comment declared in sch names.
+// docLinkType returns the type a doc link in a doc comment declared in sch names. Go reads an upper-case alias
+// as a receiver.
 func docLinkType(sch schema.Schema, l *comment.DocLink) (schema.Type, bool) {
 	name := l.Name
 	switch {
@@ -40,17 +33,14 @@ func docLinkType(sch schema.Schema, l *comment.DocLink) (schema.Type, bool) {
 	return sch.ResolveTypeName(name)
 }
 
-// printer returns the Markdown printer of a doc comment declared in sch, its headings at level. A doc link
-// names its type's section, and a link to anything else is its text.
+// printer returns the Markdown printer of a doc comment parseDoc read in sch, its headings at level. A doc link
+// names its type's section.
 func (g *generator) printer(sch schema.Schema, level int) *comment.Printer {
 	return &comment.Printer{
 		HeadingLevel: level,
 		HeadingID:    func(*comment.Heading) string { return "" },
 		DocLinkURL: func(l *comment.DocLink) string {
-			t, ok := docLinkType(sch, l)
-			if !ok {
-				return ""
-			}
+			t, _ := docLinkType(sch, l)
 			return "#" + g.types[t.ID()].anchor
 		},
 	}

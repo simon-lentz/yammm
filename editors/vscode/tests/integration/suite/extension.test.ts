@@ -137,7 +137,8 @@ function platformDir(): string {
 }
 
 // Instance is a fresh copy of the bundled extension. The test answers its prompts, fires its configuration
-// changes, and reads its messages, output, file watchers and server processes.
+// changes, reads its messages, output, file watchers and server processes, and can have the system refuse
+// every signal sent to a server.
 class Instance {
     readonly extension: Extension;
     readonly pending: ((item: string | undefined) => void)[] = [];
@@ -146,6 +147,7 @@ class Instance {
     readonly lines: { level: Level; text: string }[] = [];
     readonly watchers: { disposed: boolean }[] = [];
     readonly servers: cp.ChildProcess[] = [];
+    refuseKill = false;
     readonly root = fs.mkdtempSync(path.join(os.tmpdir(), 'yammm-extension-'));
     readonly subscriptions: vscode.Disposable[] = [];
     private readonly configuration = new vscode.EventEmitter<vscode.ConfigurationChangeEvent>();
@@ -213,6 +215,12 @@ class Instance {
             spawn: (command: string, args: readonly string[], options: cp.SpawnOptions) => {
                 const child = cp.spawn(command, args, options);
                 this.servers.push(child);
+                // ChildProcess.kill reports a refused signal as an 'error' event when its handle returns an errno.
+                const handle = (child as unknown as { _handle: { kill(signal: number): number } | null })._handle;
+                if (handle) {
+                    const kill = handle.kill.bind(handle);
+                    handle.kill = (signal) => (this.refuseKill ? -os.constants.errno.EPERM : kill(signal));
+                }
                 return child;
             },
         };
@@ -279,6 +287,7 @@ class Instance {
     }
 
     kill(): void {
+        this.refuseKill = false;
         for (const d of this.subscriptions.splice(0)) {
             d.dispose();
         }
@@ -300,6 +309,17 @@ async function withoutPath<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+// writeClosingServer writes a server that runs yammm until the returned file exists. The first server to see
+// the file removes it, ends yammm, which closes the connection, and stays alive.
+function writeClosingServer(ext: Instance, yammm: string): string {
+    const close = path.join(ext.root, 'close');
+    ext.writeServer(
+        `#!/bin/sh\n'${yammm}' "$@" <&0 &\nexec >&-\n` +
+            `while ! rm '${close}' 2>/dev/null; do sleep 0.1; done\nkill $!\nexec sleep 30\n`
+    );
+    return close;
+}
 
 suite('YAMMM extension server lifecycle', () => {
     let instances: Instance[] = [];
@@ -541,8 +561,77 @@ suite('YAMMM extension server lifecycle', () => {
         ext.writeServer(`#!/bin/sh\n'${yammm}' "$@"\nexec sleep 30\n`);
         ext.activate();
         await ext.awaitStarted(1);
+        const closing = Date.now();
         await ext.close();
         assert.strictEqual(ext.live(), 0, 'the server outlived the extension');
+        const took = Date.now() - closing;
+        assert.ok(took < 3_500, `the server was ended ${took} ms after the stop began, want about 2000`);
+    });
+
+    test('a server whose initialize fails is ended', async () => {
+        const ext = instance();
+        const body = '{"jsonrpc":"2.0","id":0,"error":{"code":-32603,"message":"initialize refused"}}';
+        ext.writeServer(
+            '#!/bin/sh\nIFS= read -r header\nIFS= read -r blank\n' +
+                `printf 'Content-Length: ${body.length}\\r\\n\\r\\n%s' '${body}'\nexec sleep 30\n`
+        );
+        ext.activate();
+        const failed = await pollUntil(
+            () => ext.errors.find((e) => e.startsWith('YAMMM: Failed to start language server')),
+            10_000
+        );
+        assert.ok(failed, `the start did not fail: ${ext.errors.join('; ')}`);
+        const ended = await pollUntil(() => (ext.live() === 0 ? true : undefined), 6_000);
+        assert.ok(ended, 'the server outlived its failed start');
+        assert.strictEqual(ext.servers.length, 1);
+    });
+
+    test('a server whose connection closes is ended', async () => {
+        const yammm = (process.env.PATH ?? '')
+            .split(path.delimiter)
+            .map((dir) => path.join(dir, 'yammm'))
+            .find((file) => fs.existsSync(file));
+        assert.ok(yammm, 'a yammm binary is on PATH');
+        const ext = instance();
+        const close = writeClosingServer(ext, yammm);
+        ext.activate();
+        await ext.awaitStarted(1);
+        fs.writeFileSync(close, '');
+        const first = ext.servers[0];
+        const ended = await pollUntil(() => (first.exitCode !== null || first.signalCode !== null ? true : undefined), 8_000);
+        assert.ok(ended, 'the server outlived its closed connection');
+        await ext.close();
+        assert.strictEqual(ext.live(), 0, `${ext.live()} of ${ext.servers.length} servers outlived the extension`);
+    });
+
+    test('a close while the library restarts a server ends the old server too', async () => {
+        const yammm = (process.env.PATH ?? '')
+            .split(path.delimiter)
+            .map((dir) => path.join(dir, 'yammm'))
+            .find((file) => fs.existsSync(file));
+        assert.ok(yammm, 'a yammm binary is on PATH');
+        const ext = instance();
+        const close = writeClosingServer(ext, yammm);
+        ext.activate();
+        await ext.awaitStarted(1);
+        fs.writeFileSync(close, '');
+        const restarted = await pollUntil(() => (ext.servers.length >= 2 ? true : undefined), 10_000, 10);
+        assert.ok(restarted, 'the library restarts a server whose connection closed');
+        await ext.extension.deactivate();
+        const alive = ext.servers.filter((s) => s.exitCode === null && s.signalCode === null && !s.killed);
+        assert.strictEqual(alive.length, 0, `${alive.length} of ${ext.servers.length} servers outlived deactivate`);
+    });
+
+    test('a kill the system refuses is logged, not thrown', async () => {
+        const ext = instance();
+        ext.writeServer('#!/bin/sh\nexec sleep 120\n');
+        ext.refuseKill = true;
+        ext.activate();
+        await pollUntil(() => (ext.servers.length === 1 ? true : undefined), 10_000);
+        await assert.doesNotReject(async () => ext.extension.deactivate());
+        const refused = ext.lines.find((l) => l.text.includes('EPERM'));
+        assert.strictEqual(refused?.level, 'error', 'the refused kill is logged as an error');
+        assert.strictEqual(ext.live(), 1);
     });
 
     test('a server that cannot be spawned fails its start', async () => {

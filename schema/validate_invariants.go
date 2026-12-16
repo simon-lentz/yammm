@@ -18,7 +18,7 @@ import (
 type staticKind uint8
 
 const (
-	kindUnknown    staticKind = iota // no claim, so a member reads through it unchecked
+	kindUnknown    staticKind = iota // no claim of its kind
 	kindInstance                     // an instance of one of typs
 	kindList                         // a list of elem
 	kindScalar                       // a string, a number or a boolean
@@ -80,7 +80,19 @@ type staticType struct {
 	typs           []Type      // kindInstance; in unionTypes' order, no duplicates
 	elem           *staticType // kindList, and kindMemberless for the list it may be; nil names no element kind
 	viaAssociation bool
+	memberless     *staticType // kindUnknown and kindInstance: the join of the alternatives with no members, or nil
 	staticFacts
+}
+
+// memberlessPart is what t may be that has no members: t itself for a scalar, a list or a memberless value,
+// else what a join kept.
+func (t staticType) memberlessPart() *staticType {
+	switch t.kind {
+	case kindScalar, kindList, kindMemberless:
+		return &t
+	case kindUnknown, kindInstance, kindNil:
+	}
+	return t.memberless
 }
 
 var (
@@ -434,6 +446,10 @@ func arithmeticType(l, r staticType) staticType {
 func join(a, b staticType) (staticType, bool) {
 	t, disjoint := joinKinds(a, b)
 	t.staticFacts = a.and(b.staticFacts)
+	// The parts join only below an unknown or an instance, so the recursion ends.
+	if t.kind == kindUnknown || t.kind == kindInstance {
+		t.memberless = joinElements(a.memberlessPart(), b.memberlessPart())
+	}
 	return t, disjoint
 }
 
@@ -920,24 +936,30 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 	recv := c.typeExpr(children[0], sc, owner, inv)
 	name, _ := expr.StringLiteral(children[1])
 
-	switch {
+	memberless := recv.kind != kindUnknown && recv.kind != kindInstance
+	switch part := recv.memberlessPart(); {
+	case memberless && recv.viaAssociation:
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"%q is read through an association in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
+			name, inv.Name(), c.typeRef(owner))
+	case recv.kind == kindList:
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"%q is read from a list in invariant %q on type %q: index or pipe the list first",
+			name, inv.Name(), c.typeRef(owner))
+	case memberless:
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"%q is read from a value that has no members in invariant %q on type %q",
+			name, inv.Name(), c.typeRef(owner))
+	case part != nil && part.viaAssociation:
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"%q is read from a value that may be an association's key in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
+			name, inv.Name(), c.typeRef(owner))
+	case part != nil:
+		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			"%q is read from a value that may be a scalar or a list in invariant %q on type %q",
+			name, inv.Name(), c.typeRef(owner))
 	case recv.kind == kindInstance:
 		return c.typeInstanceMember(recv, name, owner, inv)
-	case recv.kind != kindUnknown:
-		switch {
-		case recv.viaAssociation:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%q is read through an association in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
-				name, inv.Name(), c.typeRef(owner))
-		case recv.kind == kindList:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%q is read from a list in invariant %q on type %q: index or pipe the list first",
-				name, inv.Name(), c.typeRef(owner))
-		default:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-				"%q is read from a value that has no members in invariant %q on type %q",
-				name, inv.Name(), c.typeRef(owner))
-		}
 	}
 	return unknownType
 }
@@ -1229,7 +1251,15 @@ func flattened(elem staticType) (staticType, bool) {
 	inner := elem
 	switch elem.kind {
 	case kindUnknown:
-		return unknownType, true
+		// A list among its alternatives leaves its elements, and a scalar leaves itself.
+		if elem.memberless == nil {
+			return unknownType, true
+		}
+		part, ok := flattened(*elem.memberless)
+		if !ok {
+			return unknownType, true
+		}
+		return mergeType(unknownType, part), true
 	case kindMemberless:
 		inner = staticType{kind: kindScalar, viaAssociation: elem.viaAssociation}.present()
 		if elem.elem != nil {

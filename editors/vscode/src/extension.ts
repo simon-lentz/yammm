@@ -37,8 +37,11 @@ export function deactivate(): Thenable<void> | undefined {
 }
 
 // startWait bounds how long a stop waits for a start in progress: a server that never answers initialize would
-// hold every later start and stop.
+// hold every later start and stop. It is also how long a server the client is done with has to exit.
 const startWait = 2000;
+
+// stopWait bounds a stop by the protocol. It is the library's default, which its own stops use.
+const stopWait = 2000;
 
 // ServerController owns the language client. Its starts and stops run one at a time, its file watchers outlive
 // every client, and once closed it starts no client.
@@ -49,6 +52,8 @@ class ServerController implements Disposable {
     private closed = false;
     private readonly watchers: FileSystemWatcher[];
     private readonly servers = new WeakMap<LanguageClient, ChildProcess>();
+    private readonly endings = new WeakMap<ChildProcess, Promise<void>>();
+    private readonly pending = new Set<Promise<void>>();
 
     constructor(private readonly context: ExtensionContext) {
         // A yammm.mod created, edited or deleted moves the module root of every schema beneath it, and the
@@ -129,12 +134,22 @@ class ServerController implements Disposable {
             stdioOptions: { stdout: logByLevel, stderr: logByLevel },
             errorHandler: {
                 error: (error, message, count) => crashes.error(error, message, count),
-                // A client the controller stopped is not restarted when its server closes.
+                // A server is not restarted when it closes after the controller stopped its client or ended it.
                 closed: () =>
-                    this.client === client ? crashes.closed() : { action: CloseAction.DoNotRestart, handled: true },
+                    this.client === client && !this.ended(client)
+                        ? crashes.closed()
+                        : { action: CloseAction.DoNotRestart, handled: true },
             },
         });
         const crashes = client.createDefaultErrorHandler();
+        // The library stops a client by itself too, and it ends no server it did not spawn. A client that leaves
+        // Running may still be stopping its server by the protocol.
+        client.onDidChangeState(({ oldState, newState }) => {
+            const server = this.servers.get(client);
+            if (this.client === client && server && (newState === State.Stopped || newState === State.StartFailed)) {
+                void this.end(server, oldState === State.Running ? stopWait + startWait : startWait);
+            }
+        });
         this.client = client;
         client.start().then(
             () => outputChannel.info('YAMMM Language Server started'),
@@ -153,6 +168,8 @@ class ServerController implements Disposable {
     private async spawnServer(client: LanguageClient, command: string, args: string[]): Promise<ChildProcess> {
         const server = spawn(command, args);
         this.servers.set(client, server);
+        // A ChildProcess throws an 'error' event no listener takes, and kill reports a refused signal as one.
+        server.on('error', (error) => outputChannel.error(`Server process error: ${error}`));
         server.on('exit', (code, signal) => {
             if (code === 0) {
                 outputChannel.info('Server process exited successfully');
@@ -170,7 +187,7 @@ class ServerController implements Disposable {
     }
 
     // The library stops a running client alone. A start in progress is waited for up to startWait and then
-    // ended by its server, as is a server that outlives its exit.
+    // ended by its server. A stop waits for the end of every server the controller is ending.
     private async stopClient(): Promise<void> {
         const client = this.client;
         this.client = undefined;
@@ -180,19 +197,44 @@ class ServerController implements Disposable {
         const starting = client.state === State.Starting ? client.start().catch(() => undefined) : undefined;
         if (starting && !(await settlesWithin(starting, startWait))) {
             this.servers.get(client)?.kill();
-            return;
-        }
-        if (client.isRunning()) {
-            try {
-                await client.stop();
-            } catch (error) {
-                outputChannel.error(`Failed to stop language server: ${error}`);
+        } else {
+            if (client.isRunning()) {
+                try {
+                    await client.stop(stopWait);
+                } catch (error) {
+                    outputChannel.error(`Failed to stop language server: ${error}`);
+                }
+            }
+            const server = this.servers.get(client);
+            if (server) {
+                void this.end(server, startWait);
             }
         }
+        await Promise.all(this.pending);
+    }
+
+    // ended reports whether the controller is ending client's server.
+    private ended(client: LanguageClient): boolean {
         const server = this.servers.get(client);
-        if (server && !(await settlesWithin(exited(server), startWait))) {
-            server.kill();
+        return server !== undefined && this.endings.has(server);
+    }
+
+    // end kills server unless it exits within ms milliseconds. A server is ended once: a later call returns the
+    // first call's promise.
+    private end(server: ChildProcess, ms: number): Promise<void> {
+        const started = this.endings.get(server);
+        if (started) {
+            return started;
         }
+        const ending = settlesWithin(exited(server), ms).then((gone) => {
+            if (!gone) {
+                server.kill();
+            }
+        });
+        this.endings.set(server, ending);
+        this.pending.add(ending);
+        void ending.then(() => this.pending.delete(ending));
+        return ending;
     }
 }
 

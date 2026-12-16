@@ -24,8 +24,8 @@ type debounceEntry struct {
 	cancel context.CancelFunc
 }
 
-// analysisScheduler runs debounced analyses. debounceMu guards debounces, and must never be acquired while
-// Workspace.mu is held.
+// analysisScheduler runs debounced analyses and request analyses. debounceMu guards debounces, and must never be
+// acquired while Workspace.mu is held.
 type analysisScheduler struct {
 	debounceMu sync.Mutex
 	debounces  map[string]*debounceEntry
@@ -47,6 +47,27 @@ type analysisScheduler struct {
 	// stoppingMu makes goAttach's check of stopping and its start of a goroutine one step to shutdown.
 	stoppingMu sync.RWMutex
 	stopping   bool
+
+	requestsMu sync.Mutex
+	requests   map[requestKey]*requestRun
+}
+
+// requestKey names one request analysis: of a yammm document after change seq, or of a markdown document at
+// version.
+type requestKey struct {
+	uri      string
+	markdown bool
+	seq      uint64
+	version  int
+}
+
+// requestRun is a request analysis that every request for its key shares. result is set before done is
+// closed, and is nil when the analysis reports false.
+type requestRun struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	result  any
 }
 
 func newAnalysisScheduler(logger *slog.Logger, bgCtx context.Context, bgCancel context.CancelFunc, debounceDelay time.Duration) *analysisScheduler {
@@ -55,6 +76,7 @@ func newAnalysisScheduler(logger *slog.Logger, bgCtx context.Context, bgCancel c
 	}
 	s := &analysisScheduler{
 		debounces:     make(map[string]*debounceEntry),
+		requests:      make(map[requestKey]*requestRun),
 		bgCtx:         bgCtx,
 		bgCancel:      bgCancel,
 		analyzer:      analysis.NewAnalyzer(logger),
@@ -128,12 +150,59 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 	s.debounces[uri] = entry
 }
 
-// flush starts the analysis pending for uri now, in place of at the end of its delay.
-func (s *analysisScheduler) flush(uri string) {
-	s.debounceMu.Lock()
-	defer s.debounceMu.Unlock()
-	if entry, ok := s.debounces[uri]; ok && entry.timer.Stop() {
-		entry.timer.Reset(0)
+// request returns analyzeFn's result for key, run once in a slot for the requests that ask while it runs, and
+// cancelled by shutdown or by the last of them to leave, never by a change. It reports false when ctx ends
+// first, analyzeFn does, or the scheduler has shut down.
+func request[T any](ctx context.Context, s *analysisScheduler, key requestKey, analyzeFn func(context.Context) (T, bool)) (T, bool) { //nolint:contextcheck // a run outlives the request that starts it
+	var zero T
+	s.requestsMu.Lock()
+	run, ok := s.requests[key]
+	if !ok {
+		runCtx, cancel := context.WithCancel(s.bgCtx)
+		run = &requestRun{done: make(chan struct{}), cancel: cancel}
+		if !s.goAttach(func() {
+			defer close(run.done)
+			defer cancel()
+			select {
+			case s.sem <- struct{}{}:
+				if result, ok := analyzeFn(runCtx); ok {
+					run.result = result
+				}
+				<-s.sem
+			case <-runCtx.Done():
+			}
+			s.requestsMu.Lock()
+			s.forgetLocked(key, run)
+			s.requestsMu.Unlock()
+		}) {
+			s.requestsMu.Unlock()
+			cancel()
+			return zero, false
+		}
+		s.requests[key] = run
+	}
+	run.waiters++
+	s.requestsMu.Unlock()
+
+	select {
+	case <-run.done:
+		result, ok := run.result.(T)
+		return result, ok
+	case <-ctx.Done():
+		s.requestsMu.Lock()
+		if run.waiters--; run.waiters == 0 {
+			run.cancel()
+			s.forgetLocked(key, run)
+		}
+		s.requestsMu.Unlock()
+		return zero, false
+	}
+}
+
+// forgetLocked removes run from the requests, unless a later run for key has replaced it.
+func (s *analysisScheduler) forgetLocked(key requestKey, run *requestRun) {
+	if s.requests[key] == run {
+		delete(s.requests, key)
 	}
 }
 

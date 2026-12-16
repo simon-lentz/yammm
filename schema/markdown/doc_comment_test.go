@@ -171,6 +171,7 @@ var docCorpus = []struct{ name, doc string }{
 	{"a heading of hashes", "Intro.\n\n# B ## #\n\nMore."},
 	{"autolinks", "See www.x.com, WWW.Y.ORG, ops@x.com, ftp://x.y and mailto:a@b.c."},
 	{"an autolink in a heading", "Intro.\n\n# See www.x.com\n\nMore."},
+	{"a link definition with a space, a tab and a control character", "See [x].\n\n[x]: https://e.com/a b\tc\x01d"},
 	{"a link with parentheses", "See [x], [y] and [z].\n\n[x]: https://e.com/a)b\n[y]: https://e.com/(a\\b\n[z]: https://e.com/?q&amp;r"},
 	{"a code block of GitHub syntax", "Ex:\n\n\t$a$ ~~b~~ &amp; www.x.com a@b.c\n\t> q\n\nEnd."},
 	{"a line of carriage returns", "one\rtwo\r\n\r\n# Three\r\n\r\nfour"},
@@ -227,19 +228,40 @@ func TestMarshal_ADocLinkThroughAnUpperCaseAlias(t *testing.T) {
 }
 
 // A doc link names a type of the schema that declares the doc comment, so an inherited member's link resolves
-// in its ancestor's schema. A link to anything else is its text.
+// in its ancestor's schema. Any other bracketed name is text.
 func TestMarshal_ADocLinkNamesItsTypeInTheDeclaringSchema(t *testing.T) {
 	t.Parallel()
 
 	doc := string(marshalRead(t, loadSources(t, linkSources)))
 	for _, want := range []string{
-		"    Its [Car](#car), [m.Vehicle](#mvehicle), \\[Person] and os.File.\n",
+		"    Its [Car](#car), [m.Vehicle](#mvehicle), \\[Person] and \\[os.File].\n",
 		"| `make` | `String` | from m.Vehicle | Made by a [Person](#mperson). |\n",
 		"-   `--> MAKER (one)` [m.Person](#mperson) — from m.Vehicle\n\n    Owned by a [Person](#mperson).\n",
 		"| `make` | `String` |  | Made by a [Person](#mperson). |\n",
 	} {
 		require.Contains(t, doc, want)
 	}
+}
+
+// A bracketed name that names no type of the declaring schema or its imports reads literally, brackets included,
+// though Go reads it as a package or an import path.
+func TestMarshal_ABracketedNameThatNamesNoTypeIsText(t *testing.T) {
+	t.Parallel()
+
+	doc := string(marshalRead(t, loadSources(t, map[string][]byte{
+		"entry.yammm": []byte("schema \"e\"\nimport \"far.yammm\" as far\n/* See [time], [encoding/json], [io.Reader], [a/b.C], [docs/guide], [read/write], [Foo], [far], [far.Nope], [far.F], [A] and [x/y.Z]. */\ntype A {\n\tid String primary\n\t--> TO (one) far.F\n}\n"),
+		"far.yammm":   []byte("schema \"far\"\ntype F {\n\tid String primary\n}\n"),
+	})))
+	require.Contains(t, doc, "\nSee \\[time], \\[encoding/json], \\[io.Reader], \\[a/b.C], \\[docs/guide], \\[read/write], \\[Foo], \\[far], \\[far.Nope], [far.F](#farf), [A](#a) and \\[x/y.Z].\n")
+}
+
+// A link definition's URL keeps its space, in a section and in a cell.
+func TestMarshal_ALinkWhoseURLHoldsASpaceIsOneLink(t *testing.T) {
+	t.Parallel()
+
+	doc := marshalString(t, "schema \"s\"\n/* See [Spec].\n\n[Spec]: https://x.y/a b */\ntype T {\n\t/* See [Spec].\n\n\t[Spec]: https://x.y/a b */\n\tid String primary\n}\n")
+	require.Contains(t, doc, "\nSee [Spec](<https://x.y/a b>).\n")
+	require.Contains(t, doc, "| `id` | `String` | primary | See [Spec](<https://x.y/a b>). |\n")
 }
 
 // GitHub reads math, strikethrough, a character reference, a block quote and an autolink that Go's printer
@@ -250,7 +272,7 @@ func TestMarshal_GitHubSyntaxInADocCommentIsText(t *testing.T) {
 	doc := marshalString(t, "schema \"s\"\n/* Costs $5 or $6, ~~no~~, &amp; AT&T, ![x](y) a > b, <b>c</b>, *d* and `e`.\n\n> quoted\n\n~~~\n\nAt www.x.com, a@b.c or https://x.y/(z). */\ntype T {\n\t/* $a$ | ~b~\n\n\tMore:\n\n\t\t$c$ */\n\tid String primary\n}\n")
 	for _, want := range []string{
 		"\nCosts <span>$</span>5 or <span>$</span>6, \\~\\~no\\~\\~, \\&amp; AT\\&T, !\\[x](y) a \\> b, \\<b\\>c\\</b\\>, \\*d\\* and \\`e\\`.\n\n\\> quoted\n\n\\~\\~\\~\n",
-		"\nAt www<span></span>.x.com, a<span></span>@b.c or [https://x.y/(z)](https://x.y/\\(z\\)).\n",
+		"\nAt www<span></span>.x.com, a<span></span>@b.c or [https://x.y/(z)](<https://x.y/(z)>).\n",
 		"| `id` | `String` | primary | <span>$</span>a<span>$</span> \\| \\~b\\~<br><br>More:<br><br><code>&#36;c&#36;</code> |\n",
 	} {
 		require.Contains(t, doc, want)

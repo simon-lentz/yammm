@@ -248,9 +248,10 @@ func TestStaticCheck_EveryClaimHoldsOnEveryInstance(t *testing.T) {
 	}
 	refused := 0
 	for _, j := range judgeAll(t, sources, scopes) {
-		// Two rules refuse by kind what an evaluation may answer: a guard's alternatives agree, and the order
-		// ranks no instance.
-		if j.refusal == "" || strings.Contains(j.refusal, "of its receiver's kind") || strings.Contains(j.refusal, "the total order ranks") {
+		// Three rules refuse by kind what an evaluation may answer: a guard's alternatives agree, the order ranks
+		// no instance, and a member is read only from a value whose every alternative has members.
+		if j.refusal == "" || strings.Contains(j.refusal, "of its receiver's kind") || strings.Contains(j.refusal, "the total order ranks") ||
+			strings.Contains(j.refusal, "is read from a value that may be") {
 			continue
 		}
 		refused++

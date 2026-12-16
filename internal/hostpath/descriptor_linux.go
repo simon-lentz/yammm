@@ -24,11 +24,11 @@ func procDescriptorTable(dir string) bool {
 	return err == nil && filepath.Base(resolved) == "fd"
 }
 
-// DescriptorName returns the name of the file descriptor fd holds, as procfs gives it. It reports false for a
-// pipe or a socket, whose entry names no path.
-func DescriptorName(fd int) (string, bool) {
+// rawDescriptorName returns the target of descriptor fd's procfs entry, which names no file for a pipe, a
+// socket, a memfd or an unlinked file.
+func rawDescriptorName(fd int) (string, bool) {
 	p, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
-	return p, err == nil && filepath.IsAbs(p)
+	return p, err == nil
 }
 
 // ownDescriptorTable reports whether dir is the process's own descriptor table: the one /dev/fd reaches, or

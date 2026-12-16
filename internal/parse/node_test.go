@@ -4,8 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
 func TestMultiplicity(t *testing.T) {
@@ -69,6 +71,38 @@ func TestDerivedAlias(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := parse.DerivedAlias(tt.input)
 			assert.Equal(t, tt.expected, result, "DerivedAlias(%q)", tt.input)
+		})
+	}
+}
+
+func TestImport_DeclaredAlias(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, decl string
+		alias      string
+		declared   bool
+	}{
+		{"a written alias", `import "./parts" as p`, "p", true},
+		{"a derived alias", `import "./parts"`, "parts", true},
+		{"a written alias on a path refused on its text", `import "./a?" as p`, "p", true},
+		{"a written alias on a path with no value", `import "\xZZ" as p`, "p", true},
+		{"a refused as clause", `import "./parts" as type`, "", false},
+		{"a refused as clause on a path whose derived alias is reserved", `import "./type" as 3b`, "", false},
+		{"a path with no value", `import "\xZZ"`, "", false},
+		{"a path refused on its text", `import "./a?"`, "", false},
+		{"a path that names no file", `import "./"`, "", false},
+		{"a reserved derived alias", `import "./type"`, "", false},
+		{"a derived alias that is a built-in type name", `import "./String.yammm"`, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := parse.Parse([]byte("schema \"s\"\n"+tt.decl+"\n"), sourcetest.ID("s.yammm"))
+			require.Len(t, f.Imports, 1)
+			alias, declared := f.Imports[0].DeclaredAlias()
+			assert.Equal(t, tt.alias, alias)
+			assert.Equal(t, tt.declared, declared)
 		})
 	}
 }

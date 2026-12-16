@@ -115,9 +115,9 @@ func WriteFile(path string, data []byte) error {
 }
 
 // CheckOutput refuses, under --json, an output path whose write reaches this process's standard error, which
-// carries the diagnostics document: through descriptor 2, or, unless descriptor 2 holds a character device
-// such as a terminal, to its file by any name or descriptor. A path that does not resolve, or that
-// [WriteFile] refuses, is left to the write. Off Unix only the name is judged.
+// carries the diagnostics document: descriptor 2 by any name, and, unless descriptor 2 holds a character device
+// such as a terminal, its file by any name or descriptor other than descriptor 1. A path that does not resolve,
+// or that [WriteFile] refuses, is left to the write. Off Unix only the name is judged.
 func CheckOutput(path string, format OutputFormat) error {
 	if format != FormatJSON {
 		return nil
@@ -138,6 +138,10 @@ func reachesStandardError(path string) bool {
 	if t.ownFD && t.fd == 2 {
 		return true
 	}
+	// A write through a duplicate of descriptor 1 shares its offset, so it lands where standard output does.
+	if t.ownFD && t.fd == 1 {
+		return false
+	}
 	stderr, ok := descriptorInfo(2)
 	if !ok || stderr.Mode()&fs.ModeCharDevice != 0 {
 		return false
@@ -157,7 +161,7 @@ func reachesStandardError(path string) bool {
 
 // WrittenNames returns the names another process reaches the file a [WriteFile] of path writes by: the path
 // [HostPath] gives, then each symlink destination it follows. A write through one of this process's
-// descriptors is reached by the held file's name alone, none when the host names no file
+// descriptors is reached by the held file's name alone, none when no name reaches it
 // ([hostpath.DescriptorName]). A path WriteFile refuses is refused with the write's cause.
 func WrittenNames(path string) ([]string, error) {
 	t, err := resolveWriteTarget(path)

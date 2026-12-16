@@ -55,7 +55,6 @@ func (w *Workspace) markdownDocumentClosed(uri string) {
 	w.pub.mu.Lock()
 	w.mu.Lock()
 	delete(w.markdownDocs, uri)
-	w.settleLocked()
 	versions := w.versionsLocked()
 	w.mu.Unlock()
 	w.pub.closed(uri, versions)
@@ -86,6 +85,11 @@ type markdownAnalysis struct {
 	blocks       []markdown.CodeBlock
 	snapshots    []*analysis.Snapshot
 	refusal      *analysis.Snapshot
+}
+
+// snapshot returns run as the analysed state of the document at uri.
+func (run markdownAnalysis) snapshot(uri string) *MarkdownDocumentSnapshot {
+	return &MarkdownDocumentSnapshot{URI: uri, Version: run.entryVersion, Blocks: run.blocks, Snapshots: run.snapshots}
 }
 
 // analyzeMarkdown analyzes the document's current code blocks. It reports false when the document is not open
@@ -164,14 +168,11 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) bo
 	w.mu.Lock()
 	md := w.markdownDocs[uri]
 	current := md != nil && md.Version == run.entryVersion
-	var snap *MarkdownDocumentSnapshot
 	if current {
 		md.Blocks, md.Snapshots = run.blocks, run.snapshots
 		md.AnalyzedVersion, md.analyzed = run.entryVersion, true
-		snap = md.snapshot()
 	}
 	versions := w.versionsLocked()
-	w.settleLocked()
 	w.mu.Unlock()
 
 	if !current {
@@ -186,7 +187,7 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) bo
 			diagnostics = append(diagnostics, d.Diagnostic)
 		}
 	} else {
-		diagnostics = w.markdownDiagnostics(snap)
+		diagnostics = w.markdownDiagnostics(run.snapshot(uri))
 	}
 	w.pub.publish(uri, map[sourceKey]contribution{{uri: uri}: {uri: uri, diags: diagnostics}}, versions)
 	return false
@@ -203,12 +204,6 @@ func (w *Workspace) markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protoc
 
 		for _, uriDiag := range snapshot.LSPDiagnostics {
 			d := uriDiag.Diagnostic
-
-			// The reader sees no synthetic prefix.
-			if int(d.Range.Start.Line) < snap.Blocks[i].PrefixLines {
-				continue
-			}
-
 			startLine, startChar := snap.BlockPositionToMarkdown(i,
 				int(d.Range.Start.Line), int(d.Range.Start.Character))
 			endLine, endChar := snap.BlockPositionToMarkdown(i,

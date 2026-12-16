@@ -436,3 +436,15 @@ func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
 	sym := snapshot.ResolveTypeReference(ref, sourceID)
 	assert.Nil(t, sym, "RefDataType should not resolve to SymbolType")
 }
+
+func TestNewIndex_AnImportThatDeclaresNoAliasIsNamedByItsPath(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{`"./a?"`, `"./"`, `"./type"`} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			idx := index(t, "schema \"s\"\nimport "+path+"\n")
+			imp := find(t, idx, path, symbols.SymbolImport)
+			assert.Equal(t, "import "+path, imp.Detail)
+		})
+	}
+}

@@ -89,3 +89,114 @@ func TestSchedule_DebounceCoalescesBeforeTimerFires(t *testing.T) {
 		}
 	})
 }
+
+// Shutdown cancels a request's analysis and returns once it has ended and left the scheduler.
+func TestRequest_ShutdownWaitsForTheAnalysis(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(testutil.DiscardLogger(), Config{})
+		var ended atomic.Bool
+		go request(context.Background(), ws.sched, requestKey{uri: "file:///test.yammm"}, func(ctx context.Context) (struct{}, bool) {
+			<-ctx.Done()
+			time.Sleep(time.Second)
+			ended.Store(true)
+			return struct{}{}, false
+		})
+		synctest.Wait()
+
+		ws.Shutdown()
+		if !ended.Load() {
+			t.Error("Shutdown returned before the request's analysis ended")
+		}
+		if len(ws.sched.requests) != 0 {
+			t.Error("an ended request analysis stayed in the scheduler")
+		}
+	})
+}
+
+// The last request to leave an analysis cancels it, and removes it so that it runs for no later request.
+func TestRequest_TheLastRequestToLeaveCancelsTheAnalysis(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(testutil.DiscardLogger(), Config{})
+		defer ws.Shutdown()
+		var cancelled atomic.Bool
+		ctx, leave := context.WithCancel(context.Background())
+		go request(ctx, ws.sched, requestKey{uri: "file:///test.yammm"}, func(ctx context.Context) (struct{}, bool) {
+			<-ctx.Done()
+			cancelled.Store(true)
+			return struct{}{}, false
+		})
+		synctest.Wait()
+
+		leave()
+		synctest.Wait()
+		if !cancelled.Load() {
+			t.Error("the analysis ran on after its last request left")
+		}
+	})
+}
+
+// A request after every request for its key left starts a fresh analysis, and does not wait on the one they
+// left.
+func TestRequest_ARequestAfterEveryRequestLeftStartsAFreshAnalysis(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(testutil.DiscardLogger(), Config{})
+		defer ws.Shutdown()
+		key := requestKey{uri: "file:///test.yammm"}
+		release := []chan struct{}{make(chan struct{}), make(chan struct{})}
+		var calls atomic.Int32
+		analyze := func(context.Context) (int32, bool) {
+			n := calls.Add(1)
+			<-release[n-1]
+			return n, true
+		}
+		ctx, leave := context.WithCancel(context.Background())
+		go request(ctx, ws.sched, key, analyze)
+		synctest.Wait()
+		leave()
+		synctest.Wait()
+
+		answered := make(chan int32, 1)
+		go func() {
+			n, _ := request(context.Background(), ws.sched, key, analyze)
+			answered <- n
+		}()
+		synctest.Wait()
+		close(release[0])
+		synctest.Wait()
+		if len(ws.sched.requests) != 1 {
+			t.Error("the analysis that was left removed the fresh one")
+		}
+		close(release[1])
+		if n := <-answered; n != 2 {
+			t.Errorf("the request was answered by analysis %d, want the fresh analysis 2", n)
+		}
+	})
+}
+
+// An analysis whose every request left while it waited for a slot never starts.
+func TestRequest_AnAnalysisLeftWhileItWaitsForASlotNeverStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ws := NewWorkspace(testutil.DiscardLogger(), Config{})
+		defer ws.Shutdown()
+		for range maxConcurrentAnalysis {
+			ws.sched.sem <- struct{}{}
+		}
+		var calls atomic.Int32
+		ctx, leave := context.WithCancel(context.Background())
+		go request(ctx, ws.sched, requestKey{uri: "file:///test.yammm"}, func(context.Context) (struct{}, bool) {
+			calls.Add(1)
+			return struct{}{}, true
+		})
+		synctest.Wait()
+		leave()
+		synctest.Wait()
+
+		for range maxConcurrentAnalysis {
+			<-ws.sched.sem
+		}
+		synctest.Wait()
+		if n := calls.Load(); n != 0 {
+			t.Errorf("an analysis no request waits for started %d times", n)
+		}
+	})
+}

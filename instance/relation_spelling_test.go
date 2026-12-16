@@ -10,7 +10,7 @@ import (
 )
 
 // For each spelling, the checker's verdict on a read it types, MAIN_LINE.S, agrees with the evaluator's on
-// one it cannot type, [MAIN_LINE, name][0].S.
+// one it cannot type, the same read of MAIN_LINE as a Reduce yields it.
 func TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule(t *testing.T) {
 	t.Parallel()
 	for _, spelling := range []string{"ITEM", "item", "Item", "iTEM", "ItEm"} {
@@ -25,7 +25,7 @@ func TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule(t *testing.T)
 					t.Fatalf("the typed read is refused, but not with E_INVALID_NAME: %v", typed)
 				}
 			}
-			s, err := schema.LoadString(t.Context(), contractSource("[MAIN_LINE, name][0]."+spelling+" != nil"), "s.yammm")
+			s, err := schema.LoadString(t.Context(), contractSource("([MAIN_LINE] -> Reduce(nil) |$a, $x| { $x })."+spelling+" != nil"), "s.yammm")
 			if err != nil {
 				t.Fatalf("the untyped read does not load: %v", err)
 			}
@@ -41,7 +41,7 @@ func TestInvariant_TheCheckerAndTheEvaluatorReadARelationByOneRule(t *testing.T)
 			t.Parallel()
 			_, err := schema.LoadString(t.Context(), contractSource("self."+spelling+" != nil"), "s.yammm")
 			admitted := err == nil
-			s, err := schema.LoadString(t.Context(), contractSource("[$self, name][0]."+spelling+" != nil"), "s.yammm")
+			s, err := schema.LoadString(t.Context(), contractSource("([$self] -> Reduce(nil) |$a, $x| { $x })."+spelling+" != nil"), "s.yammm")
 			if err != nil {
 				t.Fatalf("the untyped read does not load: %v", err)
 			}

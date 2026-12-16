@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -939,4 +940,89 @@ func TestInvariantInheritance_Diamond(t *testing.T) {
 	assert.Contains(t, names, "root_check")
 	assert.Contains(t, names, "left_check")
 	assert.Contains(t, names, "right_check")
+}
+
+const memberReadSchema = `schema "s"
+
+type Customer {
+	id String primary
+	name String
+}
+
+part type Line {
+	id String primary
+	name String
+}
+
+part type Memo {
+	id String primary
+	name String
+}
+
+type Order {
+	id String primary
+	note String
+	tags List<String>
+	--> PLACED_BY (one) Customer
+	*-> LINE (one) Line
+	*-> MEMO (one) Memo
+	! "probe" `
+
+func loadMemberRead(t *testing.T, inv string) diag.Result {
+	t.Helper()
+	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(t.Context(), memberReadSchema+inv+"\n}\n", "s.yammm", schema.WithWarnings(warn))
+	})
+	return res
+}
+
+// RED is of unknown kind: a seeded Reduce over a list that may hold an element.
+func TestValidateInvariant_MemberReadRefusedWhenAnAlternativeHasNoMembers(t *testing.T) {
+	t.Parallel()
+
+	const red = `(tags -> Reduce(0) |$a, $t| { $a })`
+	const viaKey = "is read from a value that may be an association's key"
+	const viaValue = "is read from a value that may be a scalar or a list"
+	for inv, want := range map[string]string{
+		`(PLACED_BY -> Default(` + red + `)).name == "x"`:                                         viaKey,
+		`(PLACED_BY -> Coalesce(` + red + `)).name == "x"`:                                        viaKey,
+		`(PLACED_BY -> Lest { ` + red + ` }).name == "x"`:                                         viaKey,
+		`((tags -> Len > 0) ? { PLACED_BY : ` + red + ` }).name == "x"`:                           viaKey,
+		`[PLACED_BY, ` + red + `][0].name == "x"`:                                                 viaKey,
+		`((PLACED_BY -> Default(` + red + `)) -> Default(LINE)).name == "x"`:                      viaKey,
+		`((tags -> Len > 0) ? { PLACED_BY : LINE }).name == "x"`:                                  viaKey,
+		`((tags -> Len > 0) ? { ((tags -> Len > 0) ? { note : LINE }) : PLACED_BY }).name == "x"`: viaKey,
+		`(note -> Default(` + red + `)).name == "x"`:                                              viaValue,
+		`([1, LINE] -> Flatten -> First).name == "x"`:                                             viaValue,
+		`([PLACED_BY, LINE] -> Flatten -> First).name == "x"`:                                     viaKey,
+		`[1, LINE][0].name == "x"`:                                                                viaValue,
+		`([1, [LINE]] -> Flatten -> First).name == "x"`:                                           viaValue,
+		`([[1, LINE]] -> Flatten -> Flatten -> First).name == "x"`:                                viaValue,
+		`((tags -> Len > 0) ? { tags : LINE }).name == "x"`:                                       viaValue,
+	} {
+		t.Run(inv, func(t *testing.T) {
+			t.Parallel()
+			res := loadMemberRead(t, inv)
+			require.Error(t, diagtest.Err(res))
+			assert.True(t, hasCodeMentioning(res, diag.E_INVALID_INVARIANT, want), "want E_INVALID_INVARIANT mentioning %q; got %v", want, res)
+		})
+	}
+}
+
+func TestValidateInvariant_MemberReadEveryAlternativeAnswersLoads(t *testing.T) {
+	t.Parallel()
+
+	for _, inv := range []string{
+		`((tags -> Len > 0) ? { LINE : MEMO }).name == "x"`,
+		`(LINE -> Default(MEMO)).name == "x"`,
+		`((tags -> Len > 0) ? { LINE : nil }).name == "x"`,
+		`(LINE -> Default(tags -> Reduce(0) |$a, $t| { $a })).name == "x"`,
+		`([[LINE], LINE] -> Flatten -> First).name == "x"`,
+		`([[[LINE]], LINE] -> Flatten -> Flatten -> First).name == "x"`,
+	} {
+		t.Run(inv, func(t *testing.T) {
+			t.Parallel()
+			assert.NoError(t, diagtest.Err(loadMemberRead(t, inv)))
+		})
+	}
 }

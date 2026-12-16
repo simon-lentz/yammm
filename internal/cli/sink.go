@@ -204,15 +204,16 @@ func SourceOf(path string) location.SourceID {
 	return id
 }
 
-// PlaceIn returns result with each issue that has no span placed in the file at path, named by [SourceOf].
-// E_SNAPSHOT_IO names its own path, and a cancellation or an internal fault is no fact of the file, so each
-// stays as it is.
+// PlaceIn returns result with each issue that has no span and no source name placed in the file at path,
+// named by [SourceOf]. E_SNAPSHOT_IO names its own path, and a cancellation or an internal fault is no fact of
+// the file, so each stays as it is.
 func PlaceIn(path string, result diag.Result) diag.Result {
 	id := SourceOf(path)
 	c := diag.NewCollector(diag.NoLimit)
 	c.MergeFunc(result, func(iss diag.Issue) diag.Issue {
 		switch {
 		case iss.HasSpan(),
+			iss.SourceName() != "",
 			iss.Code() == diag.E_SNAPSHOT_IO,
 			iss.Code() == diag.E_CONTEXT_CANCELLED,
 			iss.Code() == diag.E_INTERNAL:

@@ -1,7 +1,7 @@
-// Package doccomment writes a doc comment, a Go doc comment, as Markdown that holds no syntax beyond the
-// printer's. go/doc/comment's Printer leaves text a reader can take as syntax, so [Markdown] also escapes math,
-// strikethrough, a character reference, a block quote, a heading's "#", the "!" that would make a link an image,
-// and an autolink.
+// Package doccomment reads a doc comment, a Go doc comment, and writes it as Markdown that holds no syntax
+// beyond the printer's. go/doc/comment's Printer leaves text a reader can take as syntax, so [Markdown] also
+// escapes math, strikethrough, a character reference, a block quote, a heading's "#", the "!" that would make
+// a link an image, and an autolink.
 package doccomment
 
 import (
@@ -43,6 +43,60 @@ func BreaksLinkAt[T ~string | ~[]byte](s T, i int) bool {
 		return i >= 3 && s[i-3]|0x20 == 'w' && s[i-2]|0x20 == 'w' && s[i-1]|0x20 == 'w'
 	}
 	return false
+}
+
+// Parse reads text as a Go doc comment whose doc links are those resolves accepts. Go also reads a package
+// name and an import path in brackets as a doc link; each link resolves rejects is its text in brackets. A nil
+// resolves accepts none.
+func Parse(text string, resolves func(*comment.DocLink) bool) *comment.Doc {
+	p := comment.Parser{
+		LookupPackage: func(name string) (string, bool) { return name, true },
+		LookupSym:     func(string, string) bool { return true },
+	}
+	d := p.Parse(text)
+	for _, b := range d.Content {
+		switch b := b.(type) {
+		case *comment.Paragraph:
+			b.Text = unlink(b.Text, resolves)
+		case *comment.List:
+			for _, item := range b.Items {
+				for _, blk := range item.Content {
+					if para, ok := blk.(*comment.Paragraph); ok {
+						para.Text = unlink(para.Text, resolves)
+					}
+				}
+			}
+		}
+	}
+	return d
+}
+
+// unlink returns text with each doc link resolves rejects written as its text in brackets, joined to the plain
+// text around it.
+func unlink(text []comment.Text, resolves func(*comment.DocLink) bool) []comment.Text {
+	var out []comment.Text
+	add := func(t comment.Text) {
+		if p, ok := t.(comment.Plain); ok && len(out) > 0 {
+			if last, ok := out[len(out)-1].(comment.Plain); ok {
+				out[len(out)-1] = last + p
+				return
+			}
+		}
+		out = append(out, t)
+	}
+	for _, t := range text {
+		l, ok := t.(*comment.DocLink)
+		if !ok || resolves != nil && resolves(l) {
+			add(t)
+			continue
+		}
+		add(comment.Plain("["))
+		for _, lt := range l.Text {
+			add(lt)
+		}
+		add(comment.Plain("]"))
+	}
+	return out
 }
 
 // Markdown prints d with p, and escapes what the printer leaves, each "$" and link break as e writes them.
@@ -97,7 +151,7 @@ func markText(text []comment.Text, heading, inLink bool) []comment.Text {
 		case comment.Italic:
 			out[i] = comment.Italic(markPlain(string(t), heading, inLink))
 		case *comment.Link:
-			out[i] = &comment.Link{Auto: t.Auto, URL: linkDestination.Replace(t.URL), Text: markText(t.Text, heading, true)}
+			out[i] = &comment.Link{Auto: t.Auto, URL: "<" + linkDestination.Replace(t.URL) + ">", Text: markText(t.Text, heading, true)}
 		case *comment.DocLink:
 			l := *t
 			l.Text = markText(t.Text, heading, inLink)
@@ -161,9 +215,9 @@ var (
 		HTML:      unmarker(DollarSpan, LinkBreak),
 		Backslash: unmarker(`\$`, `\`),
 	}
-	// linkDestination escapes what would end a link's destination early, or start an escape or a character
-	// reference in it.
-	linkDestination = strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`, "&", `\&`)
+	// linkDestination escapes what would end a link's destination in angle brackets early, or start an escape, a
+	// character reference or a mark in it.
+	linkDestination = strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`, "&", `\&`, string(markRune), string(markRune)+"0")
 )
 
 // unmarker returns the replacer that writes each mark, a "$" as dollar and a link break as linkBreak.

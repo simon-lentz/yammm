@@ -208,17 +208,19 @@ func isCall(m *jrpc2.ParsedRequest) bool {
 	return m.Error == nil && m.Method != ""
 }
 
-// isResponse reports whether jrpc2 reads bits as a response: a message with a result, an error or no method.
+// isResponse reports whether jrpc2 reads bits, a JSON object, as a response: one with a result, an error other
+// than null, or no method that is a non-empty string.
 func isResponse(bits []byte) bool {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(bits, &m) != nil {
 		return false
 	}
 	var method string
+	_ = json.Unmarshal(m["method"], &method) //nolint:errcheck // a method that is no string is empty, as in jrpc2
 	var e *jrpc2.Error
+	_ = json.Unmarshal(m["error"], &e) //nolint:errcheck // a failed decode leaves e allocated, as in jrpc2
 	_, result := m["result"]
-	return result || json.Unmarshal(m["method"], &method) != nil || method == "" ||
-		(json.Unmarshal(m["error"], &e) == nil && e != nil)
+	return method == "" || e != nil || result
 }
 
 // admit judges one message and reports whether the input goes on.
@@ -364,18 +366,34 @@ func (c *stoppableChannel) judge(method, id string) (code jrpc2.Code, msg string
 	return 0, ""
 }
 
-// refuse answers a message the framing read whole and the session refuses: a batch, or a message with an ID.
-// It drops anything else.
+// refuse answers a message the framing read whole and the session refuses, a batch or a message with an ID,
+// and drops anything else. The client's answer to a request the server sent is not answered: that request
+// fails with the refusal.
 func (c *stoppableChannel) refuse(bits []byte, code jrpc2.Code, msg string) {
 	if isBatch(bits) {
 		c.reply("", code, msg)
 		return
 	}
-	if m, ok := parseOne(bits); ok && m.ID != "" {
+	m, ok := parseOne(bits)
+	switch {
+	case !ok || m.ID == "":
+		c.logger.Debug("message dropped", slog.String("reason", msg))
+	case isResponse(bits) && c.answersCall(m.ID):
+		c.failCall(m.ID, code, msg)
+	default:
 		c.reply(m.ID, code, msg)
+	}
+}
+
+// failCall hands jrpc2 an error answer to the server's request id, which jrpc2 gives that request and does not
+// answer.
+func (c *stoppableChannel) failCall(id string, code jrpc2.Code, msg string) {
+	bits, err := encodeError(id, code, msg)
+	if err != nil {
+		c.logger.Error("encode a failed call's answer", slog.Any("error", err))
 		return
 	}
-	c.logger.Debug("message dropped", slog.String("reason", msg))
+	c.forward(frame{bits: bits})
 }
 
 func (c *stoppableChannel) forward(f frame) {
@@ -395,14 +413,19 @@ type errorResponse struct {
 	Error   *jrpc2.Error    `json:"error"`
 }
 
-// reply queues the gate's refusal under id, "" for a null ID. The refusal holds id open until it is written,
-// unless a message under id holds it already.
-func (c *stoppableChannel) reply(id string, code jrpc2.Code, msg string) {
+// encodeError returns an error response under id, "" for a null ID.
+func encodeError(id string, code jrpc2.Code, msg string) ([]byte, error) {
 	raw := json.RawMessage("null")
 	if id != "" {
 		raw = json.RawMessage(id)
 	}
-	bits, err := json.Marshal(errorResponse{JSONRPC: "2.0", ID: raw, Error: &jrpc2.Error{Code: code, Message: msg}})
+	return json.Marshal(errorResponse{JSONRPC: "2.0", ID: raw, Error: &jrpc2.Error{Code: code, Message: msg}}) //nolint:wrapcheck // the caller logs it
+}
+
+// reply queues the gate's refusal under id, "" for a null ID. The refusal holds id open until it is written,
+// unless a message under id holds it already.
+func (c *stoppableChannel) reply(id string, code jrpc2.Code, msg string) {
+	bits, err := encodeError(id, code, msg)
 	if err != nil {
 		c.logger.Error("encode a refusal", slog.Any("error", err))
 		return

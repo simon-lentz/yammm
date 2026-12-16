@@ -227,16 +227,22 @@ type TestType {
 	yammmtest.Golden(t, "render_symbol", []byte(rendered))
 }
 
-// A hover resolves no doc link: a type's name in brackets stays text, and a standard package's link shows its
-// words.
+// A hover resolves no doc link, so every bracketed name stays text.
 func TestDocMarkdown_IsGoDocCommentMarkdown(t *testing.T) {
 	t.Parallel()
 
-	got := docMarkdown("Intro [Person], [os.File] and $5.\n\n# Usage\n\nSteps:\n  - one\n  - two\n\n\tcode | here")
-	require.Equal(t, "Intro \\[Person], os.File and \\$5.\n\n### Usage\n\nSteps:\n\n  - one\n\n  - two\n\n    code | here\n", got)
+	got := docMarkdown("Intro [Person], [os.File], [time], [a/b.C] and $5.\n\n# Usage\n\nSteps:\n  - one\n  - [io.Reader]\n\n\tcode | here")
+	require.Equal(t, "Intro \\[Person], \\[os.File], \\[time], \\[a/b.C] and \\$5.\n\n### Usage\n\nSteps:\n\n  - one\n\n  - \\[io.Reader]\n\n    code | here\n", got)
 
 	got = docMarkdown("a ~~b~~ &amp; c\n\n> not a quote\n\nmail a@b.c or www.x.org")
 	require.Equal(t, "a \\~\\~b\\~\\~ \\&amp; c\n\n\\> not a quote\n\nmail a\\@b.c or www\\.x.org\n", got)
+}
+
+// A link definition's URL keeps its space.
+func TestDocMarkdown_ALinkWhoseURLHoldsASpaceIsOneLink(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, "See [Spec](<https://x.y/a b>).\n", docMarkdown("See [Spec].\n\n[Spec]: https://x.y/a b"))
 }
 
 // A name that starts with two dots lies under the root, and a root spelled in NFD or through a link holds the

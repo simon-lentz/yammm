@@ -316,13 +316,18 @@ func TestStaticInvariant_AMisshapenLambdaIsOneIssue(t *testing.T) {
 // The check does not know which of the two the value is, and the order of its alternatives must not matter.
 func TestStaticInvariant_AScalarOrAListHasNoMember(t *testing.T) {
 	t.Parallel()
-	const none = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+	const (
+		none  = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+		mayBe = `E_INVALID_INVARIANT "b" is read from a value that may be a scalar or a list`
+	)
 	wantIssues(t, map[string][]string{
-		`(f1 ? { 1 : tags }).b == nil`:                   {none},
-		`(f1 ? { tags : 1 }).b == nil`:                   {none},
-		`([1, tags, nil] -> First).b == nil`:             {none},
-		`(f1 ? { (f1 ? { tags : 1 }) : "a" }).b == nil`:  {none},
-		`([[1], "a"] -> Compact -> All { $0.b == nil })`: {none},
+		`(f1 ? { 1 : tags }).b == nil`:                        {none},
+		`(f1 ? { tags : 1 }).b == nil`:                        {none},
+		`([1, tags, nil] -> First).b == nil`:                  {none},
+		`(f1 ? { (f1 ? { tags : 1 }) : "a" }).b == nil`:       {none},
+		`([[1], "a"] -> Compact -> All { $0.b == nil })`:      {none},
+		`(f1 ? { (f1 ? { 1 : tags }) : MAIN_LINE }).b == nil`: {mayBe},
+		`(f1 ? { MAIN_LINE : (f1 ? { 1 : tags }) }).b == nil`: {mayBe},
 	})
 	wantLoads(t,
 		`((f1 ? { 1 : tags }) -> Len) == 1`,
@@ -332,32 +337,34 @@ func TestStaticInvariant_AScalarOrAListHasNoMember(t *testing.T) {
 		`([1] + (tags -> Reduce(0) |$a, $x| { $x })) -> Len == 1`,
 		`(f1 ? { 1 : tags })[0] == 1`,
 		`f1 ? { true : tags }`,
-		`(f1 ? { (f1 ? { 1 : tags }) : MAIN_LINE }).b == nil`,
-		`(f1 ? { MAIN_LINE : (f1 ? { 1 : tags }) }).b == nil`,
 	)
 }
 
-// Flattened, an instance in the list keeps its members.
+// Flattened, a list holds what its lists hold, so a member is read from it only when each holds instances.
 func TestStaticInvariant_AMixedListFlattensToWhatItsListsHold(t *testing.T) {
 	t.Parallel()
-	const none = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+	const (
+		none  = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+		mayBe = `E_INVALID_INVARIANT "qty" is read from a value that may be a scalar or a list`
+	)
 	wantIssues(t, map[string][]string{
-		`([["a"], 1] -> Flatten -> First).b == nil`:                {none},
-		`([tags, 1] -> Flatten -> First).b == nil`:                 {none},
-		`([[["a"], 1]] -> Flatten -> Flatten -> First).b == nil`:   {none},
-		`([[[1], 1], [["a"]]] -> Flatten -> Flatten -> First).b`:   {none},
-		`([[1, []], "a"] -> Flatten -> Flatten -> First).b == nil`: {none},
-		`([PLACED_BY, ["a"]] -> Flatten -> First).b == nil`:        {`E_INVALID_INVARIANT "b" is read through an association`},
+		`([["a"], 1] -> Flatten -> First).b == nil`:                                      {none},
+		`([tags, 1] -> Flatten -> First).b == nil`:                                       {none},
+		`([[["a"], 1]] -> Flatten -> Flatten -> First).b == nil`:                         {none},
+		`([[[1], 1], [["a"]]] -> Flatten -> Flatten -> First).b`:                         {none},
+		`([[1, []], "a"] -> Flatten -> Flatten -> First).b == nil`:                       {none},
+		`([PLACED_BY, ["a"]] -> Flatten -> First).b == nil`:                              {`E_INVALID_INVARIANT "b" is read through an association`},
+		`([[MAIN_LINE], 1] -> Flatten -> First).qty != nil || true`:                      {mayBe},
+		`([1, [MAIN_LINE]] -> Flatten -> First).qty != nil || true`:                      {mayBe},
+		`[LINES, 1] -> Flatten -> Filter |$l| { $l != 1 } -> All |$l| { $l.qty != nil }`: {mayBe},
+		`([LINES, name] -> Flatten -> First).qty != nil || true`:                         {mayBe},
+		`([LINES, PLACED_BY] -> Flatten -> First).qty != nil || true`:                    {`E_INVALID_INVARIANT "qty" is read from a value that may be an association's key`},
+		`([[[MAIN_LINE], 1]] -> Flatten -> Flatten -> First).qty != nil || true`:         {mayBe},
+		`(([[MAIN_LINE], 1] + [tags]) -> Flatten -> First).qty != nil || true`:           {mayBe},
 	})
 	wantLoads(t,
-		`([[MAIN_LINE], 1] -> Flatten -> First).qty != nil || true`,
-		`([1, [MAIN_LINE]] -> Flatten -> First).qty != nil || true`,
-		`[LINES, 1] -> Flatten -> Filter |$l| { $l != 1 } -> All |$l| { $l.qty != nil }`,
-		`([LINES, name] -> Flatten -> First).qty != nil || true`,
-		`([LINES, PLACED_BY] -> Flatten -> First).qty != nil || true`,
+		`([[MAIN_LINE], LINES] -> Flatten -> First).qty != nil || true`,
 		`([[MAIN_LINE], 1] -> Flatten -> First) -> Default(MAIN_LINE) != nil`,
-		`([[[MAIN_LINE], 1]] -> Flatten -> Flatten -> First).qty != nil || true`,
-		`(([[MAIN_LINE], 1] + [tags]) -> Flatten -> First).qty != nil || true`,
 	)
 }
 

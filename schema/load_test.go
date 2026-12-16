@@ -1143,6 +1143,60 @@ func TestLoad_ALinkIsJudgedOnTheWalkTheRootTakes(t *testing.T) {
 		requireOneEscape(t, load(t, root, "./l"), "./l", "the path meets more than 8 symbolic links, the most a module root follows", false)
 		require.Error(t, diagtest.Err(load(t, root, "./l", schema.WithModuleRoot(tmp))), "no root takes a chain past os.Root's link limit")
 	})
+	// Links l1.yammm to ln.yammm under a new root, each to the next and the last to last; real.yammm is a file
+	// under it.
+	links := func(name string, n int, last string) string {
+		root := filepath.Join(tmp, name)
+		require.NoError(t, os.MkdirAll(root, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "real.yammm"), []byte(`schema "dep"`), 0o600))
+		for k := 1; k < n; k++ {
+			link("l"+strconv.Itoa(k+1)+".yammm", filepath.Join(root, "l"+strconv.Itoa(k)+".yammm"))
+		}
+		link(last, filepath.Join(root, "l"+strconv.Itoa(n)+".yammm"))
+		return root
+	}
+	tooMany := "the path meets more than 8 symbolic links, the most a module root follows"
+	outside := filepath.Join("..", "outside", "dep.yammm")
+	t.Run("a ninth link that leads out", func(t *testing.T) {
+		requireOneEscape(t, load(t, links("ninthout", 9, outside), "./l1"), "./l1", tooMany, false)
+	})
+	t.Run("a tenth link that leads out", func(t *testing.T) {
+		requireOneEscape(t, load(t, links("tenthout", 10, outside), "./l1"), "./l1", tooMany, false)
+	})
+	t.Run("an absolute ninth link to a file outside", func(t *testing.T) {
+		requireOneEscape(t, load(t, links("ninthabsout", 9, dep), "./l1"), "./l1", tooMany, false)
+	})
+	t.Run("an absolute ninth link to a file under the root", func(t *testing.T) {
+		root := filepath.Join(tmp, "ninthabsin")
+		requireReadFailure(t, load(t, links("ninthabsin", 9, filepath.Join(root, "real.yammm")), "./l1"))
+	})
+	t.Run("nine links under the root", func(t *testing.T) {
+		requireReadFailure(t, load(t, links("ninthin", 9, "real.yammm"), "./l1"))
+	})
+	t.Run("a cycle of links under the root", func(t *testing.T) {
+		requireReadFailure(t, load(t, links("cycle", 2, "l1.yammm"), "./l1"))
+	})
+}
+
+// requireReadFailure requires one Fatal E_LOAD_IO_FAILURE and no E_PATH_ESCAPE.
+func requireReadFailure(t *testing.T, result diag.Result) {
+	t.Helper()
+	var got []string
+	failures := 0
+	for issue := range result.Issues() {
+		got = append(got, issue.Code().String()+": "+issue.Message())
+		switch issue.Code() {
+		case diag.E_LOAD_IO_FAILURE:
+			if issue.Severity() == diag.Fatal {
+				failures++
+			}
+		case diag.E_PATH_ESCAPE:
+			failures = -1
+		}
+	}
+	if failures != 1 {
+		t.Errorf("want one Fatal E_LOAD_IO_FAILURE and no E_PATH_ESCAPE; got %q", got)
+	}
 }
 
 func TestLoad_BoundaryPath_AtRoot(t *testing.T) {
