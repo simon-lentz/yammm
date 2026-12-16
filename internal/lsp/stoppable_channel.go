@@ -69,6 +69,7 @@ type stoppableChannel struct {
 	writing bool                // a reply is being written
 	broken  bool                // a reply's write failed, so no later reply is queued
 	pending map[string]int      // IDs of messages jrpc2 took, until their answer is written
+	calls   map[string]struct{} // IDs of the server's own requests, until the client answers
 	initID  string              // initialize's ID while the session is initializing
 	open    map[string]struct{} // IDs of messages whose answer is not yet being written
 	// cancelled holds each open ID a $/cancelRequest named, and running the cancel of each running handler.
@@ -107,6 +108,7 @@ func newStoppableChannel(ch channel.Channel, logger *slog.Logger) *stoppableChan
 		ch:        ch,
 		logger:    logger,
 		pending:   map[string]int{},
+		calls:     map[string]struct{}{},
 		open:      map[string]struct{}{},
 		cancelled: map[string]bool{},
 		running:   map[string]context.CancelFunc{},
@@ -206,6 +208,19 @@ func isCall(m *jrpc2.ParsedRequest) bool {
 	return m.Error == nil && m.Method != ""
 }
 
+// isResponse reports whether jrpc2 reads bits as a response: a message with a result, an error or no method.
+func isResponse(bits []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(bits, &m) != nil {
+		return false
+	}
+	var method string
+	var e *jrpc2.Error
+	_, result := m["result"]
+	return result || json.Unmarshal(m["method"], &method) != nil || method == "" ||
+		(json.Unmarshal(m["error"], &e) == nil && e != nil)
+}
+
 // admit judges one message and reports whether the input goes on.
 func (c *stoppableChannel) admit(bits []byte) bool {
 	if isBatch(bits) {
@@ -216,6 +231,9 @@ func (c *stoppableChannel) admit(bits []byte) bool {
 	switch {
 	case !ok || !isCall(m) && m.ID == "":
 		// jrpc2 answers a body it cannot read under a null ID, if at all, and the body moves no state.
+		c.forward(frame{bits: bits})
+	case isResponse(bits) && c.answersCall(m.ID):
+		// jrpc2 hands the answer to the server's waiting call and writes nothing.
 		c.forward(frame{bits: bits})
 	case !isCall(m):
 		// jrpc2 answers a message it refuses, and a response, under its ID. Neither moves the state.
@@ -556,10 +574,13 @@ func (c *stoppableChannel) Recv() ([]byte, error) {
 // open set before the write, so a client that reuses it once answered is not refused.
 func (c *stoppableChannel) Send(msg []byte) error {
 	msg = requestCancelled(msg)
-	resps := responses(msg)
+	resps, calls := outgoing(msg)
 	ids := make([]string, len(resps))
 	c.writer <- struct{}{}
 	c.mu.Lock()
+	for _, id := range calls {
+		c.calls[id] = struct{}{}
+	}
 	for i, r := range resps {
 		ids[i] = r.id
 		delete(c.open, r.id)
@@ -625,21 +646,35 @@ type response struct {
 	failed bool
 }
 
-func responses(msg []byte) []response {
+// outgoing returns the responses jrpc2's message carries, and the IDs of the requests it carries.
+func outgoing(msg []byte) (resps []response, calls []string) {
 	var one envelope
 	var many []envelope
 	if json.Unmarshal(msg, &one) == nil {
 		many = []envelope{one}
 	} else if json.Unmarshal(msg, &many) != nil {
-		return nil
+		return nil, nil
 	}
-	var out []response
 	for _, env := range many {
-		if env.Method == nil && !isNullID(env.ID) {
-			out = append(out, response{id: compactID(env.ID), failed: len(env.Error) > 0 && string(env.Error) != "null"})
+		switch {
+		case isNullID(env.ID):
+		case env.Method == nil:
+			resps = append(resps, response{id: compactID(env.ID), failed: len(env.Error) > 0 && string(env.Error) != "null"})
+		default:
+			calls = append(calls, compactID(env.ID))
 		}
 	}
-	return out
+	return resps, calls
+}
+
+// answersCall reports whether id is that of a request the server sent and the client has not answered, and
+// forgets it.
+func (c *stoppableChannel) answersCall(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.calls[id]
+	delete(c.calls, id)
+	return ok
 }
 
 func (c *stoppableChannel) settle(ids []string) {

@@ -26,6 +26,7 @@ const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
 type response struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
 		Code int `json:"code"`
@@ -619,4 +620,114 @@ func TestServer_ACancelledRequestThatHasNotStartedNeverRuns(t *testing.T) {
 	if r := next("2"); r.Error != nil {
 		t.Errorf("ID 2 used again drew code %d", r.Error.Code)
 	}
+}
+
+func hoverBody(id string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`, id)
+}
+
+// formattingProvider returns the documentFormattingProvider of initialize's result, or "" when it has none.
+func formattingProvider(t *testing.T, r response) string {
+	t.Helper()
+	var result struct {
+		Capabilities map[string]json.RawMessage `json:"capabilities"`
+	}
+	if err := json.Unmarshal(r.Result, &result); err != nil {
+		t.Fatalf("initialize's result %s: %v", r.Result, err)
+	}
+	return string(result.Capabilities["documentFormattingProvider"])
+}
+
+// A static capability covers every document the client sends, Markdown included.
+func TestServer_FormattingIsOfferedForYammmDocumentsAlone(t *testing.T) {
+	t.Run("without dynamic registration", func(t *testing.T) {
+		input, next, _ := startSession(t)
+		writeMessage(t, input, initializeBody)
+		if got := formattingProvider(t, next("1")); got != "true" {
+			t.Errorf("documentFormattingProvider = %q, want true", got)
+		}
+	})
+
+	t.Run("with dynamic registration", func(t *testing.T) {
+		write, read := dynamicSession(t)
+		write(hoverBody("2"))
+
+		// The hover is answered while the registration waits for the client.
+		var reg response
+		for hovered := false; reg.Method == "" || !hovered; {
+			switch r := read(); {
+			case r.Method == "client/registerCapability":
+				reg = r
+			case string(r.ID) == "2" && r.Error == nil:
+				hovered = true
+			default:
+				t.Fatalf("the server wrote %s %s %+v, want the registration and the hover's answer", r.ID, r.Method, r.Error)
+			}
+		}
+		const want = `{"registrations":[{"id":"textDocument/formatting","method":"textDocument/formatting",` +
+			`"registerOptions":{"documentSelector":[{"language":"yammm","scheme":"file"}]}}]}`
+		if string(reg.Params) != want {
+			t.Errorf("registration = %s, want %s", reg.Params, want)
+		}
+
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":null}`, reg.ID))
+		write(hoverBody(string(reg.ID)))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error != nil {
+			t.Fatalf("a request under the registration's ID %s drew %s %+v, want its answer", reg.ID, r.ID, r.Error)
+		}
+		write(hoverBody("3"))
+		if r := read(); string(r.ID) != "3" {
+			t.Errorf("the server wrote %s %+v, want the answer to 3", r.ID, r.Error)
+		}
+	})
+
+	t.Run("a malformed request under the registration's ID", func(t *testing.T) {
+		write, read := dynamicSession(t)
+		reg := read()
+		if reg.Method != "client/registerCapability" {
+			t.Fatalf("the server wrote %s %s, want the registration", reg.ID, reg.Method)
+		}
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"textDocument/hover","params":"x"}`, reg.ID))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error == nil {
+			t.Fatalf("the malformed request drew %s %+v, want an error", r.ID, r.Error)
+		}
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":null}`, reg.ID))
+		write(hoverBody(string(reg.ID)))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error != nil {
+			t.Errorf("a request under the registration's ID %s drew %s %+v, want its answer", reg.ID, r.ID, r.Error)
+		}
+	})
+}
+
+// dynamicSession runs a server for a client that registers formatting dynamically, through initialized.
+func dynamicSession(t *testing.T) (write func(string), read func() response) {
+	t.Helper()
+	input, output := stdioPipes(t)
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.RunStdio() }()
+	serverOutput := os.Stdout
+	timer := time.AfterFunc(30*time.Second, func() { _ = serverOutput.Close() })
+	t.Cleanup(func() { timer.Stop() })
+	rd := bufio.NewReader(output)
+	write = func(body string) { writeMessage(t, input, body) }
+	read = func() response {
+		t.Helper()
+		body, err := readFrame(rd)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		var r response
+		if err := json.Unmarshal(body, &r); err != nil {
+			t.Fatalf("message %q: %v", body, err)
+		}
+		return r
+	}
+	write(strings.Replace(initializeBody, `"capabilities":{}`,
+		`"capabilities":{"textDocument":{"formatting":{"dynamicRegistration":true}}}`, 1))
+	if got := formattingProvider(t, read()); got != "" {
+		t.Errorf("documentFormattingProvider = %s, want none", got)
+	}
+	write(`{"jsonrpc":"2.0","method":"initialized","params":{}}`)
+	return write, read
 }

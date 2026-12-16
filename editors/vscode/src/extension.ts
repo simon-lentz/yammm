@@ -1,88 +1,216 @@
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
+import * as readline from 'readline';
+import { ChildProcess, spawn } from 'child_process';
+import { once } from 'events';
+import { Readable } from 'stream';
 import {
     workspace,
+    ConfigurationChangeEvent,
+    Disposable,
     ExtensionContext,
+    FileSystemWatcher,
     window,
     LogOutputChannel,
 } from 'vscode';
-import {
-    LanguageClient,
-    LanguageClientOptions,
-    ServerOptions,
-    TransportKind,
-    Trace,
-} from 'vscode-languageclient/node';
+import { CloseAction, LanguageClient, State } from 'vscode-languageclient/node';
 
-let client: LanguageClient | undefined;
+let controller: ServerController | undefined;
 let outputChannel: LogOutputChannel;
 
 export function activate(context: ExtensionContext) {
-    // vscode-languageclient v10 requires LogOutputChannel for the
-    // outputChannel/traceOutputChannel client options ({ log: true }).
     outputChannel = window.createOutputChannel('YAMMM', { log: true });
-    context.subscriptions.push(outputChannel);
     outputChannel.info('YAMMM extension activating...');
-
-    const serverPath = getServerPath(context);
-    if (!serverPath) {
-        window.showErrorMessage(
-            'YAMMM: Could not find the yammm binary. Please configure yammm.lsp.serverPath or install the binary.'
-        );
-        return;
-    }
-
-    outputChannel.info(`Using server: ${serverPath}`);
-
-    // Verify the binary exists
-    if (!fs.existsSync(serverPath)) {
-        window.showErrorMessage(
-            `YAMMM: Server binary not found at ${serverPath}`
-        );
-        return;
-    }
-
-    startLanguageServer(context, serverPath);
-
-    // Listen for configuration changes (3.3)
+    const server = new ServerController(context);
+    controller = server;
     context.subscriptions.push(
-        workspace.onDidChangeConfiguration(async (e) => {
-            if (e.affectsConfiguration('yammm.lsp') || e.affectsConfiguration('yammm.trace')) {
-                const action = await window.showInformationMessage(
-                    'YAMMM configuration changed. Restart language server?',
-                    'Restart',
-                    'Later'
-                );
-                if (action === 'Restart') {
-                    await restartLanguageClient(context);
-                }
-            }
-        })
+        outputChannel,
+        server,
+        workspace.onDidChangeConfiguration((e) => server.configurationChanged(e))
     );
+    void server.restart();
 }
 
-// Helper to convert trace level string to Trace enum (3.4)
-function convertTraceLevel(level: string): Trace {
-    switch (level) {
-        case 'messages':
-            return Trace.Messages;
-        case 'verbose':
-            return Trace.Verbose;
-        default:
-            return Trace.Off;
+export function deactivate(): Thenable<void> | undefined {
+    return controller?.close();
+}
+
+// startWait bounds how long a stop waits for a start in progress: a server that never answers initialize would
+// hold every later start and stop.
+const startWait = 2000;
+
+// ServerController owns the language client. Its starts and stops run one at a time, its file watchers outlive
+// every client, and once closed it starts no client.
+class ServerController implements Disposable {
+    private client: LanguageClient | undefined;
+    private queue: Promise<void> = Promise.resolve();
+    private prompting = false;
+    private closed = false;
+    private readonly watchers: FileSystemWatcher[];
+    private readonly servers = new WeakMap<LanguageClient, ChildProcess>();
+
+    constructor(private readonly context: ExtensionContext) {
+        // A yammm.mod created, edited or deleted moves the module root of every schema beneath it, and the
+        // server caches no root, so this event is its only signal that resolution changed.
+        this.watchers = [
+            workspace.createFileSystemWatcher('**/*.yammm'),
+            workspace.createFileSystemWatcher('**/yammm.mod'),
+        ];
+    }
+
+    restart(): Promise<void> {
+        return this.enqueue(async () => {
+            await this.stopClient();
+            if (!this.closed) {
+                this.startClient();
+            }
+        });
+    }
+
+    close(): Promise<void> {
+        this.closed = true;
+        return this.enqueue(() => this.stopClient());
+    }
+
+    // A change made while the prompt is open needs no prompt of its own: a restart reads the settings when it runs.
+    async configurationChanged(e: ConfigurationChangeEvent): Promise<void> {
+        if (!e.affectsConfiguration('yammm.lsp') || this.prompting) {
+            return;
+        }
+        this.prompting = true;
+        let action: string | undefined;
+        try {
+            action = await window.showInformationMessage(
+                'YAMMM configuration changed. Restart language server?',
+                'Restart',
+                'Later'
+            );
+        } finally {
+            this.prompting = false;
+        }
+        if (action === 'Restart') {
+            await this.restart();
+        }
+    }
+
+    dispose(): void {
+        for (const watcher of this.watchers) {
+            watcher.dispose();
+        }
+    }
+
+    private enqueue(step: () => Promise<void>): Promise<void> {
+        const run = this.queue.then(step);
+        this.queue = run.catch(() => undefined);
+        return run;
+    }
+
+    private startClient(): void {
+        const serverPath = getServerPath(this.context);
+        if (!serverPath) {
+            void window.showErrorMessage(
+                'YAMMM: Could not find the yammm binary. Please configure yammm.lsp.serverPath or install the binary.'
+            );
+            return;
+        }
+        outputChannel.info(`Using server: ${serverPath}`);
+
+        const args = serverArgs();
+        const spawnServer = () => this.spawnServer(client, serverPath, args);
+        const client: LanguageClient = new LanguageClient('yammm', 'YAMMM Language Server', spawnServer, {
+            documentSelector: [
+                { scheme: 'file', language: 'yammm' },
+                { scheme: 'file', language: 'markdown' },
+            ],
+            synchronize: { fileEvents: this.watchers },
+            outputChannel: outputChannel,
+            traceOutputChannel: outputChannel,
+            stdioOptions: { stdout: logByLevel, stderr: logByLevel },
+            errorHandler: {
+                error: (error, message, count) => crashes.error(error, message, count),
+                // A client the controller stopped is not restarted when its server closes.
+                closed: () =>
+                    this.client === client ? crashes.closed() : { action: CloseAction.DoNotRestart, handled: true },
+            },
+        });
+        const crashes = client.createDefaultErrorHandler();
+        this.client = client;
+        client.start().then(
+            () => outputChannel.info('YAMMM Language Server started'),
+            (error: unknown) => {
+                if (this.client !== client) {
+                    return;
+                }
+                outputChannel.error(`Failed to start language server: ${error}`);
+                void window.showErrorMessage(`YAMMM: Failed to start language server: ${error}`);
+            }
+        );
+    }
+
+    // spawnServer starts a server for client. The controller spawns it, not the library, so that a stop can end
+    // the server of a client that still starts.
+    private async spawnServer(client: LanguageClient, command: string, args: string[]): Promise<ChildProcess> {
+        const server = spawn(command, args);
+        this.servers.set(client, server);
+        server.on('exit', (code, signal) => {
+            if (code === 0) {
+                outputChannel.info('Server process exited successfully');
+            } else if (code !== null) {
+                outputChannel.error(`Server process exited with code ${code}.`);
+            } else {
+                outputChannel.error(`Server process exited with signal ${signal}.`);
+            }
+        });
+        if (server.pid === undefined) {
+            const [error] = (await once(server, 'error')) as [Error];
+            throw error;
+        }
+        return server;
+    }
+
+    // The library stops a running client alone. A start in progress is waited for up to startWait and then
+    // ended by its server, as is a server that outlives its exit.
+    private async stopClient(): Promise<void> {
+        const client = this.client;
+        this.client = undefined;
+        if (!client) {
+            return;
+        }
+        const starting = client.state === State.Starting ? client.start().catch(() => undefined) : undefined;
+        if (starting && !(await settlesWithin(starting, startWait))) {
+            this.servers.get(client)?.kill();
+            return;
+        }
+        if (client.isRunning()) {
+            try {
+                await client.stop();
+            } catch (error) {
+                outputChannel.error(`Failed to stop language server: ${error}`);
+            }
+        }
+        const server = this.servers.get(client);
+        if (server && !(await settlesWithin(exited(server), startWait))) {
+            server.kill();
+        }
     }
 }
 
-// Restart the language client when configuration changes (3.3)
-async function restartLanguageClient(context: ExtensionContext): Promise<void> {
-    if (client) {
-        await client.stop();
-        client = undefined;
-    }
-    const serverPath = getServerPath(context);
-    if (serverPath) {
-        startLanguageServer(context, serverPath);
+// exited settles once server has exited.
+function exited(server: ChildProcess): Promise<unknown> {
+    return server.exitCode !== null || server.signalCode !== null ? Promise.resolve() : once(server, 'exit');
+}
+
+// settlesWithin reports whether promise settles within ms milliseconds.
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+    });
+    try {
+        return await Promise.race([promise.then(() => true), timeout]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -247,16 +375,13 @@ function getServerPath(context: ExtensionContext): string | undefined {
     return undefined;
 }
 
-function startLanguageServer(context: ExtensionContext, serverPath: string) {
+function serverArgs(): string[] {
     // Pass first workspace folder as scope so folder-level .vscode/settings.json is included
     const folderScope = workspace.workspaceFolders?.[0]?.uri;
     const config = workspace.getConfiguration('yammm.lsp', folderScope);
     const logLevel = config.get<string>('logLevel', 'info');
     const logFileConfig = config.get<string>('logFile', '');
     const moduleRootConfig = config.get<string>('moduleRoot', '');
-    // Read trace setting (3.4)
-    const traceConfig = workspace.getConfiguration('yammm.trace', folderScope);
-    const traceLevel = traceConfig.get<string>('server', 'off');
 
     // Resolve moduleRoot with ~ expansion and relative path handling
     let moduleRoot: string | undefined;
@@ -361,73 +486,48 @@ function startLanguageServer(context: ExtensionContext, serverPath: string) {
         }
     }
 
-    // Build server arguments (base args without --log-level to avoid duplication in debug mode)
-    const baseArgs: string[] = ['lsp'];
+    const args = ['lsp', '--log-level', logLevel, '--stdio'];
     if (moduleRoot) {
-        baseArgs.push('--module-root', moduleRoot);
+        args.push('--module-root', moduleRoot);
     }
     if (logFile) {
-        baseArgs.push('--log-file', logFile);
+        args.push('--log-file', logFile);
     }
-
-    const serverOptions: ServerOptions = {
-        run: {
-            command: serverPath,
-            args: [...baseArgs, '--log-level', logLevel],
-            transport: TransportKind.stdio,
-        },
-        debug: {
-            command: serverPath,
-            args: [...baseArgs, '--log-level', 'debug'],
-            transport: TransportKind.stdio,
-        },
-    };
-
-    const clientOptions: LanguageClientOptions = {
-        documentSelector: [
-            { scheme: 'file', language: 'yammm' },
-            { scheme: 'file', language: 'markdown' },
-        ],
-        synchronize: {
-            // The marker watcher is not optional decoration: creating,
-            // editing or deleting a yammm.mod moves the module root for every
-            // schema beneath it, and the server caches no root, so this event
-            // is the only signal that resolution changed.
-            fileEvents: [
-                workspace.createFileSystemWatcher('**/*.yammm'),
-                workspace.createFileSystemWatcher('**/yammm.mod'),
-            ],
-        },
-        outputChannel: outputChannel,
-        traceOutputChannel: outputChannel,
-    };
-
-    client = new LanguageClient(
-        'yammm',
-        'YAMMM Language Server',
-        serverOptions,
-        clientOptions
-    );
-
-    // Apply trace level (3.4)
-    client.setTrace(convertTraceLevel(traceLevel));
-
-    // Start the client (also starts the server)
-    // Note: No disposable is pushed here. Cleanup is handled by:
-    // - restartLanguageClient() when restarting
-    // - deactivate() when the extension is deactivated
-    // This avoids accumulating disposables on each restart.
-    client.start().then(() => {
-        outputChannel.info('YAMMM Language Server started');
-    }).catch((error) => {
-        outputChannel.error(`Failed to start language server: ${error}`);
-        window.showErrorMessage(`YAMMM: Failed to start language server: ${error}`);
-    });
+    return args;
 }
 
-export function deactivate(): Thenable<void> | undefined {
-    if (!client) {
+// logByLevel writes each line the server prints at the level of its slog record. A line that is no record is
+// an error.
+function logByLevel(input: Readable, channel: LogOutputChannel): void {
+    readline
+        .createInterface({ input, crlfDelay: Infinity, terminal: false, historySize: 0 })
+        .on('line', (line: string) => {
+            const level = slogLevel(line);
+            if (level === undefined || level >= 8) {
+                channel.error(line);
+            } else if (level >= 4) {
+                channel.warn(line);
+            } else if (level >= 0) {
+                channel.info(line);
+            } else if (level >= -4) {
+                channel.debug(line);
+            } else {
+                channel.trace(line);
+            }
+        });
+}
+
+const slogLevels: Record<string, number> = { DEBUG: -4, INFO: 0, WARN: 4, ERROR: 8 };
+
+// slogLevel reads a JSON record's level as slog writes it: a name and an optional offset, as in DEBUG-4.
+function slogLevel(line: string): number | undefined {
+    let record: unknown;
+    try {
+        record = JSON.parse(line);
+    } catch {
         return undefined;
     }
-    return client.stop();
+    const level = (record as { level?: unknown } | null)?.level;
+    const m = typeof level === 'string' ? /^(DEBUG|INFO|WARN|ERROR)([+-]\d+)?$/.exec(level) : null;
+    return m ? slogLevels[m[1]] + Number(m[2] ?? 0) : undefined;
 }

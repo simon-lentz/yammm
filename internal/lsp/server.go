@@ -80,8 +80,8 @@ type Server struct {
 	input   *stoppableChannel
 	closed  bool
 
-	// jrpc2 can run setTrace and shutdown at once.
-	traceValue atomic.Value // a protocol.TraceValue
+	// registerFormatting is set by initialize and read by initialized, which run on different goroutines.
+	registerFormatting atomic.Bool
 
 	closeOnce sync.Once
 }
@@ -293,6 +293,9 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 
 	s.logClientCapabilities(params.Capabilities)
 
+	dynamic := formattingIsDynamic(params.Capabilities)
+	s.registerFormatting.Store(dynamic)
+
 	syncKind := protocol.TextDocumentSyncKindFull
 	capabilities := protocol.ServerCapabilities{
 		TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -302,10 +305,12 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 		CompletionProvider: &protocol.CompletionOptions{
 			TriggerCharacters: []string{".", " "},
 		},
-		HoverProvider:              true,
-		DefinitionProvider:         true,
-		DocumentSymbolProvider:     true,
-		DocumentFormattingProvider: true,
+		HoverProvider:          true,
+		DefinitionProvider:     true,
+		DocumentSymbolProvider: true,
+	}
+	if !dynamic {
+		capabilities.DocumentFormattingProvider = true
 	}
 
 	version := s.config.Version
@@ -318,20 +323,46 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 	}, nil
 }
 
-func (s *Server) initialized(_ context.Context, _ *protocol.InitializedParams) error {
+func (s *Server) initialized(ctx context.Context, _ *protocol.InitializedParams) error {
 	s.logger.Info("server initialized")
+	if s.registerFormatting.Load() {
+		// jrpc2 dispatches no later message while a notification's handler runs, and the client answers when
+		// it will. The call ends with its answer or with the session.
+		go s.registerYammmFormatting(ctx)
+	}
 	return nil
+}
+
+// registerYammmFormatting registers formatting for yammm documents alone. A static capability covers every
+// document the client sends, Markdown included.
+func (s *Server) registerYammmFormatting(ctx context.Context) {
+	params := protocol.RegistrationParams{Registrations: []protocol.Registration{{
+		ID:     "textDocument/formatting",
+		Method: "textDocument/formatting",
+		RegisterOptions: protocol.TextDocumentRegistrationOptions{
+			DocumentSelector: []protocol.DocumentFilter{{Language: "yammm", Scheme: "file"}},
+		},
+	}}}
+	if _, err := jrpc2.ServerFromContext(ctx).Callback(ctx, "client/registerCapability", params); err != nil {
+		s.logger.Warn("formatting was not registered", slog.Any("error", err))
+	}
+}
+
+// formattingIsDynamic reports whether the client registers formatting dynamically.
+func formattingIsDynamic(caps protocol.ClientCapabilities) bool {
+	f := caps.TextDocument
+	return f != nil && f.Formatting != nil && f.Formatting.DynamicRegistration != nil && *f.Formatting.DynamicRegistration
 }
 
 func (s *Server) shutdown(_ context.Context) (any, error) {
 	s.logger.Info("shutdown request received")
-	s.traceValue.Store(protocol.TraceValueOff)
 	return nil, nil //nolint:nilnil // LSP shutdown response is always null
 }
 
+// setTrace takes the client's $/setTrace, which it sends at every configuration change. The server writes no
+// trace.
 func (s *Server) setTrace(_ context.Context, params *protocol.SetTraceParams) error {
 	s.logger.Debug("setTrace", slog.String("value", params.Value))
-	s.traceValue.Store(params.Value)
 	return nil
 }
 

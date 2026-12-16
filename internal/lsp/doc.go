@@ -24,6 +24,7 @@
 //   - Before initialize and after shutdown, every notification but exit is dropped. A notification named
 //     initialize or shutdown is dropped in every state.
 //   - A message whose ID is that of a message not yet answered draws InvalidRequest and moves no state.
+//   - The client's answer to a request the server sent goes to that request, whatever its ID.
 //   - A batch draws InvalidRequest, since the protocol sends one message a frame.
 //
 // The server reads each message with jrpc2's own parse, so a message jrpc2 refuses moves no state, and jrpc2
@@ -64,7 +65,8 @@
 // The blocks are the fenced code blocks GitHub reads whose info string's first word is yammm, in any case. Each is
 // analysed alone, as a synthetic source that reaches no filesystem, and one that does not start with a schema
 // declaration is given one. An import in a block is an E_IMPORT_NOT_ALLOWED error. A Markdown document at a
-// path the resolver refuses is shown the refusal alone, and Markdown documents are not formatted.
+// path the resolver refuses is shown the refusal alone, and Markdown documents are not formatted. A client that
+// registers formatting dynamically is offered it for yammm documents alone.
 //
 // # Module root
 //

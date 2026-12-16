@@ -29,7 +29,7 @@ The language server also analyzes fenced yammm blocks inside markdown documents.
 | `yammm.lsp.moduleRoot` | `""` | Override the module root for import resolution. If empty, uses the nearest `yammm.mod` above the file, else the file's directory. |
 | `yammm.trace.server` | `"off"` | Trace communication between VS Code and the YAMMM language server: `off`, `messages`, or `verbose`. |
 
-Changing any of these prompts to restart the language server.
+Changing a `yammm.lsp` setting prompts to restart the language server. `yammm.trace.server` applies at once.
 
 ## Notes
 

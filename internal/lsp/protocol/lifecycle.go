@@ -67,7 +67,28 @@ type DefinitionClientCapabilities struct{}
 
 type DocumentSymbolClientCapabilities struct{}
 
-type DocumentFormattingClientCapabilities struct{}
+type DocumentFormattingClientCapabilities struct {
+	DynamicRegistration *bool `json:"dynamicRegistration,omitempty"`
+}
+
+type RegistrationParams struct {
+	Registrations []Registration `json:"registrations"`
+}
+
+type Registration struct {
+	ID              string `json:"id"`
+	Method          string `json:"method"`
+	RegisterOptions any    `json:"registerOptions,omitempty"`
+}
+
+type TextDocumentRegistrationOptions struct {
+	DocumentSelector []DocumentFilter `json:"documentSelector"`
+}
+
+type DocumentFilter struct {
+	Language string `json:"language,omitempty"`
+	Scheme   string `json:"scheme,omitempty"`
+}
 
 type ServerCapabilities struct {
 	TextDocumentSync           any                `json:"textDocumentSync,omitempty"`
