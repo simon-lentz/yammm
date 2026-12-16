@@ -310,12 +310,12 @@ async function withoutPath<T>(fn: () => Promise<T>): Promise<T> {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-// writeClosingServer writes a server that runs yammm until the returned file exists. The first server to see
-// the file removes it, ends yammm, which closes the connection, and stays alive.
+// writeClosingServer writes a server that runs yammm until it removes the returned file, then ends yammm and
+// stays alive. yammm reads standard input through descriptor 3, since dash gives a background command /dev/null.
 function writeClosingServer(ext: Instance, yammm: string): string {
     const close = path.join(ext.root, 'close');
     ext.writeServer(
-        `#!/bin/sh\n'${yammm}' "$@" <&0 &\nexec >&-\n` +
+        `#!/bin/sh\nexec 3<&0\n'${yammm}' "$@" <&3 3<&- &\nexec >&-\n` +
             `while ! rm '${close}' 2>/dev/null; do sleep 0.1; done\nkill $!\nexec sleep 30\n`
     );
     return close;
