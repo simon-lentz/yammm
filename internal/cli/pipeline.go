@@ -20,9 +20,9 @@ func CheckDataOperands(paths ...string) error {
 	return nil
 }
 
-// AssembleGraph reads the JSON files as one document, whose valid instances go into base or a new graph
-// ([buildGraph]). A cancellation stops it at the stage it cancels: a cancelled read or validation builds
-// nothing and returns base.
+// AssembleGraph reads the JSON files as one document, whose valid instances go into base or a new graph. A
+// cancellation stops it at the stage it cancels: a cancelled read or validation builds nothing and returns
+// base.
 func AssembleGraph(cmd *cobra.Command, sink *DiagnosticSink, s schema.Schema, paths []string, base *graph.Graph) (*graph.Graph, error) {
 	parsed := make(map[string]jsondata.Batch)
 	var read []diag.Result

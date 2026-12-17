@@ -5,8 +5,9 @@
 //
 // [AssertNoDanglingLinks] reports each doc link that names nothing. A link is what go/doc/comment makes one:
 // a bracketed name whose final component is a capitalized Go identifier (Name, Type.Method, pkg.Name), or a
-// bracketed package. Any other bracketed lowercase name renders as literal text, and the gate cannot see one
-// that names a deleted symbol.
+// bracketed package. Any other bracketed lowercase name renders as literal text. The gate reports one that
+// names an unexported declaration of the module, in a package doc or the doc of an exported declaration, field
+// or interface method, and cannot see one that names a deleted symbol.
 //
 // The resolution unit is the directory, test files included, so a doc comment can anchor a regression test by
 // name. Where git can list the tracked files, only those are read. The build context pins GOOS and GOARCH to
@@ -81,6 +82,32 @@
 // Every flag is judged against the command the lookup reached, the flags it inherits included, and is read as
 // pflag parses it. Brackets and alternatives are read, so [--output <path>] names --output and [-w|--check]
 // names both flags. After "--" no word is read.
+//
+// # Go snippets
+//
+// [AssertSnippetsCompile] type-checks each Go snippet: a fence marked go in a Markdown file outside testdata,
+// and a code block that go doc shows for a package outside internal. A snippet is a file, a list of
+// declarations, or the body of a function that returns an error. A fence that is none of these is reported. A
+// code block that is none is not read, since nothing marks a block as Go, so the caller's floor is what sees
+// one that stops parsing.
+//
+// A name that the snippet neither declares nor imports is looked up in the caller's [SnippetRules], then as a
+// public package of the module. An unused variable is no fault, since a snippet can stop before it uses what it
+// makes. Nothing runs, so the gate cannot see a false claim about what a call returns.
+//
+// # Qualified names
+//
+// [AssertQualifiedNamesExist] reads pkg.Name and pkg.Type.Member in each code span of a Markdown file outside
+// testdata and in each Go comment, and Type.Member in a code span alone. Type is an exported name that a public
+// package declares. A package part is resolved in a comment against the file's own imports first, then as the
+// name of any package of the module. A name whose first part is no package or type of the module is not read,
+// nor is a name alone.
+//
+// # Markdown links
+//
+// [AssertMarkdownLinksResolve] reads each link and image of a Markdown file outside testdata, save one with a
+// scheme or a host. A path is resolved from the file's directory, or from the root when it opens with "/", and
+// must be tracked. A fragment into a Markdown file must be the anchor GitHub gives one of its headings.
 //
 // # Names
 //

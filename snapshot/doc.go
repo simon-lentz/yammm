@@ -8,7 +8,7 @@
 //	for entry, err := range snapshot.ScanDir(ctx, dir) {
 //	    if err != nil { /* the scan stopped */ }
 //	    if entry.Err != nil { /* this file failed; the next one follows */ }
-//	    use(entry.Header)
+//	    fmt.Println(entry.Header)
 //	}
 //
 // # What a reader refuses

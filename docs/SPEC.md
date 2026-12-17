@@ -728,7 +728,7 @@ A property with neither modifier is **optional**.
 
 - A required property draws `E_MISSING_REQUIRED`.
 - A required composition draws `E_UNRESOLVED_REQUIRED_COMPOSITION`.
-- A required association draws `graph.Check`'s `E_UNRESOLVED_REQUIRED` with the reason `absent`.
+- A required association draws `Graph.Check`'s `E_UNRESOLVED_REQUIRED` with the reason `absent`.
 - An optional property or relation is dropped.
 
 The key of a `null` is still matched to a member, and is an unknown field when it names none.
@@ -1979,7 +1979,7 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
   - A stored key contradicts its key properties, or a root's stored key holds a component that is not a JSON string.
   - `graph.ParseKey` cannot read back a component of a key or a target key, or a target key has the wrong arity.
   - A `Timestamp`, `Date` or `UUID` component is not the text its kind stores, in a stored key, a target key, a record's source key, or a duplicate's key or conflict key.
-  - A reason is undocumented, a record contradicts itself, or a record is one that `graph.Add` would not derive.
+  - A reason is undocumented, a record contradicts itself, or a record is one that `Graph.Add` would not derive.
   - A duplicate states no conflict, the wrong conflict, a parent or a relation. A `null` `parent_type`, and a `null` or empty `parent_key` or `relation`, state none, and the next `Marshal` drops the member.
 
   `snapshot.Stat` reads no kind and compares keys as written. Where a component's text parts two keys that name one address, it draws `E_SNAPSHOT_DANGLING_REFERENCE` for a reference and its root. It draws `E_SNAPSHOT_MALFORMED` for a duplicate's key and its instance's key, or its conflict and its own key.

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/anchor"
 	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -215,7 +216,7 @@ func readBack(tb testing.TB, g *generator, doc []byte) {
 	if last, ok := root.LastChild().(*ast.Paragraph); !ok || string(last.Lines().Value(src)) != sentinel {
 		tb.Errorf("the document ends inside an open block")
 	}
-	var alloc anchorAllocator
+	var alloc anchor.Allocator
 	anchors := map[string]bool{}
 	var headings []string
 	var rows []int
@@ -234,18 +235,18 @@ func readBack(tb testing.TB, g *generator, doc []byte) {
 				}
 			}
 			text := html.UnescapeString(tag.ReplaceAllString(b.String(), ""))
-			anchor := alloc.allocate(text)
+			got := alloc.Allocate(text)
 			if i := len(headings); i < len(g.headings) && g.headings[i].outline >= 0 {
 				want := g.outline[g.headings[i].outline]
 				if n.Parent() != root || n.Level != want.level {
 					tb.Errorf("heading %q is read at level %d inside %s, want level %d at the top", text, n.Level, n.Parent().Kind(), want.level)
 				}
-				if anchor != want.anchor {
-					tb.Errorf("heading %q takes #%s, want #%s", text, anchor, want.anchor)
+				if got != want.anchor {
+					tb.Errorf("heading %q takes #%s, want #%s", text, got, want.anchor)
 				}
 			}
 			headings = append(headings, text)
-			anchors[anchor] = true
+			anchors[got] = true
 			return ast.WalkSkipChildren, nil
 		case *ast.Link:
 			if anchor, ok := strings.CutPrefix(string(n.Destination), "#"); ok {

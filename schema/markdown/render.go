@@ -15,28 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// slug derives a heading's anchor as GitHub does: lowercased, every character outside \p{Word}, the hyphen
-// and the space removed, and each space made a hyphen. Lowercasing maps U+0130 to "i" and a combining dot, as
-// GitHub's full case mapping does.
-func slug(heading string) string {
-	var b strings.Builder
-	b.Grow(len(heading))
-	for _, r := range strings.ToLower(strings.ReplaceAll(heading, "\u0130", "i\u0307")) {
-		switch {
-		case r == ' ':
-			b.WriteByte('-')
-		case r == '-' || isWordRune(r):
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// isWordRune reports whether r is in GitHub's \p{Word}, the two join controls included.
-func isWordRune(r rune) bool {
-	return r == '\u200c' || r == '\u200d' || unicode.In(r, unicode.L, unicode.M, unicode.Nd, unicode.Nl, unicode.Pc, unicode.Other_Alphabetic)
-}
-
 // lfLineEndings makes every CR LF and every lone CR of s an LF, each of which CommonMark reads as a line end.
 func lfLineEndings(s string) string {
 	if !strings.Contains(s, "\r") {

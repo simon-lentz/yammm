@@ -261,7 +261,7 @@ func TestSchemaBuilder_EdgeTo_LeavesARequiredEdgePropertyToTheValidator(t *testi
 }
 
 func TestSchemaBuilder_Cardinality_ManyZeroCalls(t *testing.T) {
-	// An empty (many) association is graph.Check's to judge.
+	// An empty (many) association is graph.Graph.Check's to judge.
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
 	require.NoError(t, err)

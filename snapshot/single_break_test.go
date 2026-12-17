@@ -1418,7 +1418,7 @@ func TestRead_ARootWhoseKeyIsRefusedStillStandsAtItsAddress(t *testing.T) {
 		"a Person with no key property":               {sbP2, strings.Replace(sbP2, `{"id":"p2"}`, `{}`, 1)},
 		"an Order with composed children":             {sbO1, strings.Replace(sbO1, `{"id":"o1"}`, `{"id":"ox"}`, 1)},
 		"a Person's stored key, its references stale": {sbP2, strings.Replace(sbP2, `["p2"]`, `["pz"]`, 1)},
-		// p9 is the target of p2's MENTOR record, and a root whose key is refused is none graph.Add holds.
+		// p9 is the target of p2's MENTOR record, and a root whose key is refused is none graph.Graph.Add holds.
 		"a root at a record's target whose key is refused": {sbLastOrder, sbLastOrder + `{"key":["p9"],"properties":{"id":"px"},"provenance":null},`},
 	} {
 		t.Run(name, func(t *testing.T) {

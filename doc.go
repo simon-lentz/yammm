@@ -39,8 +39,6 @@
 //
 // Schema loading:
 //
-//	import "github.com/simon-lentz/yammm/schema"
-//
 //	s, err := schema.Load(ctx, "path/to/schema.yammm", schema.WithWarnings(func(w diag.Issue) {
 //	    // Each warning, as the load finds it
 //	}))
@@ -54,10 +52,8 @@
 //
 // Instance validation:
 //
-//	import "github.com/simon-lentz/yammm/instance"
-//
 //	validator := instance.NewValidator(s)
-//	valids, err := validator.Validate(ctx, typeName, rawInstances)
+//	valids, err := validator.Validate(ctx, "Person", records)
 //	if err != nil {
 //	    // Validation failures (type mismatch, missing required, etc.); a batch
 //	    // that ran still returns one entry per raw instance
@@ -66,11 +62,11 @@
 //
 // Graph construction:
 //
-//	import "github.com/simon-lentz/yammm/graph"
-//
 //	g := graph.New(s)
 //	for _, inst := range valids {
-//	    if inst.IsZero() { continue }
+//	    if inst.IsZero() {
+//	        continue
+//	    }
 //	    if err := g.Add(ctx, inst); err != nil {
 //	        // Diagnostic issues (duplicate PK, etc.); errors.Is(err, diag.E_DUPLICATE_PK)
 //	    }
