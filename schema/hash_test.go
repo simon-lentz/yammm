@@ -91,7 +91,7 @@ part type Q {
 	id String primary
 }
 
-type T extends Base {
+type T extends Base, Mark {
 	a String primary
 	b String primary
 	x String required
@@ -128,7 +128,7 @@ func TestStructuralHash_MovesWithEachRule(t *testing.T) {
 		"a type's name":                 {"type Other {", "type Others {"},
 		"an abstract type":              {"type Other {", "abstract type Other {"},
 		"a part type":                   {"type Other {", "part type Other {"},
-		"a supertype":                   {"extends Base {", "extends Base, Mark {"},
+		"a supertype":                   {"extends Base, Mark {", "extends Base {"},
 		"the key's order":               {"a String primary\n\tb String primary", "b String primary\n\ta String primary"},
 		"a key property":                {"b String primary", "b String required"},
 		"a key's constraint":            {"a String primary", "a Date primary"},
@@ -161,6 +161,12 @@ func TestStructuralHash_MovesWithTheSchemasName(t *testing.T) {
 	assert.NotEqual(t, hashOf(t, "schema \"r\"\n"), hashOf(t, "schema \"s\"\n"))
 }
 
+func TestStructuralHash_KeepsTheOrderOfInheritedMembers(t *testing.T) {
+	t.Parallel()
+	const source = "schema \"s\"\nabstract type A {\n\ta Integer\n}\nabstract type B {\n\tb Integer\n}\ntype T extends A, B {\n\tid String primary\n}\n"
+	assert.Equal(t, hashOf(t, source), hashOf(t, strings.Replace(source, "extends A, B", "extends B, A", 1)))
+}
+
 func TestStructuralHash_MovesWithTheOrderOfInheritedKeys(t *testing.T) {
 	t.Parallel()
 	const source = "schema \"s\"\nabstract type A {\n\ta String primary\n}\nabstract type B {\n\tb String primary\n}\ntype K extends A, B {\n\tz String primary\n}\n"
@@ -181,6 +187,8 @@ func TestStructuralHash_KeepsWhatDecidesNoData(t *testing.T) {
 		"the order of compositions":         {"*-> C (one) P\n\t*-> D (many) P", "*-> D (many) P\n\t*-> C (one) P"},
 		"the order of invariants":           {"! \"positive\" y > 0\n\t! \"small\" y < 9", "! \"small\" y < 9\n\t! \"positive\" y > 0"},
 		"an invariant's name":               {`"positive"`, `"above zero"`},
+		"the order of supertypes":           {"extends Base, Mark {", "extends Mark, Base {"},
+		"a repeated supertype":              {"extends Base, Mark {", "extends Base, Mark, Base {"},
 		"the data type of a property":       {"w Word", "w String[1, 8]"},
 		"the data type of an edge property": {"word Word", "word String[1, 8]"},
 		"the order of an Enum":              {`Enum["A", "B"]`, `Enum["B", "A"]`},

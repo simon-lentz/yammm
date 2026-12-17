@@ -3,6 +3,7 @@ package schema_test
 import (
 	"iter"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,4 +130,28 @@ func TestType_ListsItsOwnKeyThenTheInheritedOnesInLinearizationOrder(t *testing.
 	t.Parallel()
 	s := loadOK(t, "schema \"s\"\nabstract type A {\n\ta String primary\n}\nabstract type B {\n\tb String primary\n}\ntype K extends B, A {\n\tz String primary\n\ty String primary\n}\n")
 	assert.Equal(t, []string{"z", "y", "b", "a"}, memberNames(schemaType(t, s, "K").PrimaryKeys()))
+}
+
+func TestType_TheExtendsClauseHoldsEachSpelling(t *testing.T) {
+	t.Parallel()
+	a := schemaType(t, loadOK(t, "schema \"m\"\ntype B { id String primary }\ntype C { id String primary }\ntype A extends B, C, B { }\n"), "A")
+	clause := slices.Collect(a.ExtendsClause())
+	assert.Equal(t, []string{"B", "C", "B"}, memberNames(slices.Values(clause)))
+	assert.Equal(t, clause[:2], slices.Collect(a.Inherits()), "Inherits holds the first spelling of each name")
+}
+
+func TestType_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"/virtual/f.yammm": []byte("schema \"f\"\ntype R { rid String primary }\n"),
+		"/virtual/e.yammm": []byte("schema \"e\"\nimport \"./f\" as a\ntype R { id String primary }\ntype X extends R, a.R, R { }\n"),
+	}, "/virtual/e.yammm", schema.WithModuleRoot("/virtual"))
+	require.NoError(t, err)
+	x := schemaType(t, s, "X")
+	var inherits []string
+	for ref := range x.Inherits() {
+		inherits = append(inherits, ref.String())
+	}
+	assert.Equal(t, []string{"R", "a.R"}, inherits)
+	assert.Len(t, slices.Collect(x.SuperTypes()), 2)
 }

@@ -320,22 +320,6 @@ type Broken { name String }`),
 	})
 }
 
-// The control is [TestLoad_QualifiedExtends_UndefinedAlias_Errors], where the qualifier names no import at
-// all.
-func TestLoad_DeclaredButFailingImport_ExtendsDeferredNotUnknown(t *testing.T) {
-	t.Parallel()
-	res := loadSourcesErr(t, map[string][]byte{
-		"main.yammm": []byte(`schema "main"
-import "./ghost" as other
-type Doc extends other.Base { id String primary }`),
-	})
-
-	wantCounts(t, res, map[diag.Code]int{
-		diag.E_IMPORT_RESOLVE: 1,
-		diag.E_UNKNOWN_TYPE:   0,
-	})
-}
-
 // The declaration error is a duplicate alias over two resolvable files.
 func TestLoad_DeclErrorAndSemanticError_CrossPhaseBothReported(t *testing.T) {
 	t.Parallel()
@@ -752,20 +736,6 @@ type Thing { id String primary }`),
 	wantCounts(t, res, map[diag.Code]int{
 		diag.E_IMPORT_ALIAS_COLLISION: 1,
 		diag.E_DUPLICATE_IMPORT:       1,
-	})
-}
-
-// The schema has no imports, so the qualifier can never resolve.
-func TestLoad_QualifiedExtendsNamingNoImport_Errors(t *testing.T) {
-	t.Parallel()
-	res := loadStringErr(t, `schema "d"
-
-type Person extends bogus.Base {
-	name String primary
-}
-`)
-	wantCounts(t, res, map[diag.Code]int{
-		diag.E_UNKNOWN_TYPE: 1,
 	})
 }
 

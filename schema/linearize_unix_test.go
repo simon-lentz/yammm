@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -33,9 +36,7 @@ func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) 
 		_, _ = schema.LoadString(t.Context(), src, "m.yammm")
 		return yammmtest.CPUTime(t) - start
 	})
-	if ratio >= maxLinearRatio {
-		t.Errorf("eight times the names cost %.0f times the load, want under %d", ratio, maxLinearRatio)
-	}
+	assert.Less(t, ratio, float64(maxLinearRatio), "the cost of eight times the names")
 }
 
 // Declared names reach the reduction over direct supertypes, which unknown names do not.
@@ -52,12 +53,8 @@ func TestExtendsClause_ALongClauseOfDeclaredTypesLoadsInLinearTime(t *testing.T)
 		src.WriteString("type A extends " + strings.Join(names, ", ") + " { id String primary }\n")
 		start := yammmtest.CPUTime(t)
 		_, err := schema.LoadString(t.Context(), src.String(), "m.yammm")
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		return yammmtest.CPUTime(t) - start
 	})
-	if ratio >= maxLinearRatio {
-		t.Errorf("eight times the names cost %.0f times the load, want under %d", ratio, maxLinearRatio)
-	}
+	assert.Less(t, ratio, float64(maxLinearRatio), "the cost of eight times the names")
 }
