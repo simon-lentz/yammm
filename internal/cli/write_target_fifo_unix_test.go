@@ -3,10 +3,16 @@
 package cli
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"testing"
+	"time"
+
+	"github.com/simon-lentz/yammm/diag"
 )
 
 // platformTargetCases returns the target kinds only a Unix host can create. The syscall package has no Mkfifo
@@ -28,4 +34,25 @@ func platformTargetCases() []writeTargetCase {
 			return ""
 		},
 	}}
+}
+
+// A FIFO's open for writing waits for a reader.
+func TestWriteFile_TheContextsEndStopsTheWaitForAReader(t *testing.T) {
+	t.Parallel()
+	fifo := filepath.Join(t.TempDir(), "out.md")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A reader ends an open left waiting.
+	t.Cleanup(func() {
+		if r, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = r.Close()
+		}
+	})
+	ctx := stopSoon(t)
+	err := returnsWithin(t, 10*time.Second, func() error { return WriteFile(ctx, fifo, []byte("x")) })
+	stop, ok := errors.AsType[*diag.ResultError](err)
+	if !ok || !stop.Result.HasCode(diag.E_CONTEXT_CANCELLED) || !strings.Contains(err.Error(), "write "+fifo+": stopped") {
+		t.Errorf("WriteFile = %v, want a cancellation naming the operand and the context's cause", err)
+	}
 }

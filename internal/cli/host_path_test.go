@@ -257,7 +257,7 @@ func TestHostPathSite_EveryStepRestoresItsSite(t *testing.T) {
 	site := newHostPathSite(t, absoluteStart)
 	sep := string(filepath.Separator)
 	var f hostPathFailures
-	checkWriteLandsWhereTheLoaderReads(t, &f, WriteFile, site, site.prefix+sep+"m"+sep+"n.json", "/m/n.json")
+	checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, site.prefix+sep+"m"+sep+"n.json", "/m/n.json")
 	if len(f.list) != 0 {
 		t.Fatalf("the checks failed: %q", f.list)
 	}
@@ -334,6 +334,12 @@ func (f *hostPathFailures) report(t *testing.T) {
 	}
 }
 
+// writeFile is [WriteFile] under t's context.
+func writeFile(t *testing.T) func(string, []byte) error {
+	t.Helper()
+	return func(path string, data []byte) error { return WriteFile(t.Context(), path, data) }
+}
+
 // checkWriteLandsWhereTheLoaderReads holds a write to typed to [hostpath.Resolve]: it succeeds exactly when
 // the file the resolver names sits in a directory that exists, and it changes that file alone. It restores
 // the site.
@@ -389,7 +395,7 @@ func TestWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
 			site := newHostPathSite(t, absoluteStart)
 			for _, rel := range hostPathSpellings("", 3) {
 				typed := site.prefix + rel + string(filepath.Separator) + name
-				checkWriteLandsWhereTheLoaderReads(t, &f, WriteFile, site, typed, rel+"/"+name)
+				checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, typed, rel+"/"+name)
 			}
 			f.report(t)
 		})
@@ -449,7 +455,7 @@ func TestWriteFile_RelativeSpellingsLandWhereTheLoaderReads(t *testing.T) {
 	site := newHostPathSite(t, logicalStart)
 	for _, rel := range hostPathSpellings("", 3) {
 		for _, name := range hostPathFiles {
-			checkWriteLandsWhereTheLoaderReads(t, &f, WriteFile, site, site.prefix+rel+sep+name, "."+rel+"/"+name)
+			checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, site.prefix+rel+sep+name, "."+rel+"/"+name)
 		}
 	}
 	f.report(t)
@@ -490,7 +496,7 @@ func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
 	if err := sealDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteFile(filepath.Join(dir, "u.json"), []byte(targetPayload)); err != nil {
+	if err := WriteFile(t.Context(), filepath.Join(dir, "u.json"), []byte(targetPayload)); err != nil {
 		t.Fatalf("write through u.json: %v", err)
 	}
 	if got := expectPayload(reached); got != "" {
@@ -517,8 +523,8 @@ func TestWriteFile_ALinkIntoDevThroughALinkedDotDotIsWrittenThrough(t *testing.T
 	if err := os.Symlink("u"+sep+".."+fdPath, out); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteFile(out, []byte(targetPayload)); err != nil {
-		t.Fatalf("WriteFile(%s -> u/..%s): %v", out, fdPath, err)
+	if err := WriteFile(t.Context(), out, []byte(targetPayload)); err != nil {
+		t.Fatalf("WriteFile(t.Context(), %s -> u/..%s): %v", out, fdPath, err)
 	}
 	if got, _ := os.ReadFile(f.Name()); string(got) != earlierOutput+targetPayload {
 		t.Errorf("the descriptor's file holds %q, want %q", got, earlierOutput+targetPayload)
@@ -529,11 +535,11 @@ func TestReadFile_NamesThePathAsSpelled(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
 	typed := t.TempDir() + sep + "d" + sep + ".." + sep + "missing.yammm"
-	if _, err := ReadFile(typed); err == nil || !strings.Contains(err.Error(), typed) {
-		t.Errorf("ReadFile(%q) error %v does not name the path as typed", typed, err)
+	if _, err := ReadFile(t.Context(), typed); err == nil || !strings.Contains(err.Error(), typed) {
+		t.Errorf("ReadFile(t.Context(), %q) error %v does not name the path as typed", typed, err)
 	}
-	if _, err := Open(typed); err == nil || !strings.Contains(err.Error(), typed) {
-		t.Errorf("Open(%q) error %v does not name the path as typed", typed, err)
+	if _, err := open(typed); err == nil || !strings.Contains(err.Error(), typed) {
+		t.Errorf("open(%q) error %v does not name the path as typed", typed, err)
 	}
 	// A directory opens and fails at its read, which names the path too.
 	dir := t.TempDir()
@@ -541,8 +547,8 @@ func TestReadFile_NamesThePathAsSpelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	typedDir := dir + sep + "d" + sep + ".." + sep + "d.json"
-	if _, err := ReadFile(typedDir); err == nil || !strings.Contains(err.Error(), typedDir) {
-		t.Errorf("ReadFile(%q) error %v does not name the path as typed", typedDir, err)
+	if _, err := ReadFile(t.Context(), typedDir); err == nil || !strings.Contains(err.Error(), typedDir) {
+		t.Errorf("ReadFile(t.Context(), %q) error %v does not name the path as typed", typedDir, err)
 	}
 }
 
@@ -551,9 +557,9 @@ func TestReadFile_QuotesAnOperandThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
 	typed := t.TempDir() + sep + "b\xff" + sep + ".." + sep + "missing.json"
-	_, err := ReadFile(typed)
+	_, err := ReadFile(t.Context(), typed)
 	if err == nil || !strings.Contains(err.Error(), strconv.Quote(typed)) || !utf8.ValidString(err.Error()) {
-		t.Errorf("ReadFile(%q) error %q; want the operand quoted", typed, err)
+		t.Errorf("ReadFile(t.Context(), %q) error %q; want the operand quoted", typed, err)
 	}
 }
 
@@ -566,7 +572,7 @@ func TestReadFile_AllocatesTheFileOnce(t *testing.T) {
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		data, err := ReadFile(path)
+		data, err := ReadFile(t.Context(), path)
 		runtime.ReadMemStats(&after)
 		if err != nil || len(data) != size {
 			t.Fatalf("ReadFile = %d bytes, %v; want %d", len(data), err, size)
@@ -574,5 +580,23 @@ func TestReadFile_AllocatesTheFileOnce(t *testing.T) {
 		if got := after.TotalAlloc - before.TotalAlloc; got > uint64(size)+uint64(size)/4 {
 			t.Errorf("ReadFile of %d bytes allocated %d bytes; want one buffer of the file's size", size, got)
 		}
+	}
+}
+
+// A pipe's Size counts its unread bytes.
+func TestRegularSize_ReportsNoSizeForAPipe(t *testing.T) {
+	t.Parallel()
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := w.Write([]byte("unread bytes")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if got := regularSize(r); got != 0 {
+		t.Errorf("regularSize(pipe) = %d, want 0", got)
 	}
 }

@@ -67,15 +67,18 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		errs = append(errs, fmtPath(cmd, sink, path, list, write))
 		// A file's diagnostics reach a terminal before the next file's output.
 		sink.Flush()
+		if cmd.Context().Err() != nil {
+			break
+		}
 	}
 	return cli.JoinExitErrors(errs...)
 }
 
 // fmtPath formats one path. A syntax error is also a diagnostic, added to sink.
 func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, write bool) error {
-	content, err := cli.ReadFile(path)
+	content, err := cli.ReadFile(cmd.Context(), path)
 	if err != nil {
-		return err
+		return sink.AddFailure(err)
 	}
 
 	formatted, err := format.Source(content)
@@ -100,7 +103,7 @@ func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, wr
 		fmt.Fprintln(cmd.OutOrStdout(), termtext.String(path))
 	}
 	if write {
-		return cli.WriteFile(path, formatted)
+		return sink.AddFailure(cli.WriteFile(cmd.Context(), path, formatted))
 	}
 	return nil
 }

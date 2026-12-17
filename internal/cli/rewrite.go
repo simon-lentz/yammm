@@ -34,7 +34,7 @@ func writtenThrough(path string) (writeTarget, bool) {
 	return t, t.through
 }
 
-// sameFile reports whether t, a target written through, and read, as [Open] reads it, are one file.
+// sameFile reports whether t, a target written through, and read, as [ReadFile] reads it, are one file.
 func sameFile(t writeTarget, read string) bool {
 	wi, ok := targetInfo(t)
 	if !ok {

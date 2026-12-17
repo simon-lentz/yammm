@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,8 @@ type DiagnosticSink struct {
 	results  []diag.Result
 	flushed  int
 	closed   bool
+	ctx      context.Context //nolint:containedctx // the run's: a flush still waiting when it ends is abandoned
+	wedged   bool            // a flush the run's end stopped holds the stream
 	load     *diag.Collector // the schema load schemaLoadOptions began
 	read     *diag.Collector // the snapshot read SnapshotWarnings began
 }
@@ -64,7 +68,7 @@ func (s *DiagnosticSink) Result() diag.Result {
 // Flush writes, under [FormatText], every result added since the last flush. Call it before a payload, so the
 // diagnostics come first. Under [FormatJSON] it writes nothing.
 func (s *DiagnosticSink) Flush() {
-	if s.format == FormatJSON || s.closed {
+	if s.format == FormatJSON || s.closed || s.wedged {
 		return
 	}
 	s.renderFrom(s.flushed)
@@ -83,8 +87,16 @@ func (s *DiagnosticSink) Close(err error) error {
 	s.closed = true
 	if s.stdout != nil {
 		if failed := s.stdout.Err(); failed != nil {
+			if stop, ok := errors.AsType[*diag.ResultError](failed); ok {
+				s.results = append(s.results, stop.Result)
+				failed = Exit(ExitForResult(stop.Result))
+			}
 			err = JoinExitErrors(err, failed)
 		}
+	}
+	// A message would wait on the stream the abandoned flush holds.
+	if s.wedged {
+		return JoinExitErrors(Exit(ExitForError(err)), Exit(ExitRuntime))
 	}
 	if s.format == FormatJSON {
 		if failure, ok := FailureResult(err); ok {
@@ -124,14 +136,42 @@ func (s *DiagnosticSink) closePanic(r any, stack []byte) error {
 	return err
 }
 
-// renderFrom writes the results from index i on, as one result, and marks them written.
+// renderFrom writes the results from index i on, as one result, and marks them written. A write the run's end
+// stops wedges the sink, which writes nothing more.
 func (s *DiagnosticSink) renderFrom(i int) {
 	s.flushed = len(s.results)
 	if i >= len(s.results) {
 		return
 	}
+	var text bytes.Buffer
 	renderer := NewRenderer(s.format, s.isTTY, s.noColor, s.provider, s.root)
-	_ = RenderResult(s.w, renderer, s.format, MergeResults(s.results[i:]...))
+	_ = RenderResult(&text, renderer, s.format, MergeResults(s.results[i:]...))
+	// Once the run has ended, its signals are released, so a second signal ends a write that waits.
+	if s.ctx == nil || s.closed || s.ctx.Err() != nil {
+		_, _ = s.w.Write(text.Bytes())
+		return
+	}
+	if _, stop := untilDone(s.ctx, func() error { _, err := s.w.Write(text.Bytes()); return err }); stop != nil {
+		s.wedged = true
+	}
+}
+
+// bind gives the sink and its [Stdout] the run's context, so a write still waiting on a reader when the run
+// ends fails.
+func (s *DiagnosticSink) bind(ctx context.Context) {
+	s.ctx = ctx
+	if s.stdout != nil {
+		s.stdout.ctx = ctx
+	}
+}
+
+// AddFailure adds the issues of a *[diag.ResultError] err wraps, such as a stopped [ReadFile] or
+// [WriteFile], and returns the exit they earn. Any other err is returned as a runtime failure.
+func (s *DiagnosticSink) AddFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return s.addCall(nil, err, "")
 }
 
 // schemaLoadOptions returns the options that keep a schema load's sources and warnings on the sink, so a load

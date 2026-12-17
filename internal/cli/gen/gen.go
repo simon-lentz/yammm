@@ -207,8 +207,8 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s", data)
 		return nil
 	}
-	if err := cli.WriteFile(outputPath, data); err != nil {
-		return cli.Runtimef("write output: %v", err)
+	if err := cli.WriteFile(cmd.Context(), outputPath, data); err != nil {
+		return sink.AddFailure(fmt.Errorf("write output: %w", err))
 	}
 	return nil
 }

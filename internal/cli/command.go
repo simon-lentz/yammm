@@ -23,6 +23,7 @@ func WithDiagnostics(run func(*cobra.Command, []string, *DiagnosticSink) error) 
 		sink.stdout, _ = cmd.OutOrStdout().(*Stdout)
 		ctx, release := notifySignals(cmd.Context())
 		cmd.SetContext(ctx)
+		sink.bind(ctx)
 		// The signals are released before the sink writes, so a signal then takes its default action.
 		defer func() {
 			if r := recover(); r != nil {

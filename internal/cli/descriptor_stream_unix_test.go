@@ -26,7 +26,7 @@ func TestWriteFile_StandardErrorContinuesItsStream(t *testing.T) {
 		if _, err := os.Stderr.WriteString(earlierOutput); err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteFile("/dev/stderr", []byte(targetPayload)); err != nil {
+		if err := WriteFile(t.Context(), "/dev/stderr", []byte(targetPayload)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stderr.WriteString("later output\n"); err != nil {
@@ -125,7 +125,7 @@ func TestWriteFile_AnotherProcessesDescriptorIsAppendedTo(t *testing.T) {
 	if err != nil || line != "ready\n" {
 		t.Fatalf("the child did not get ready: %q, %v", line, err)
 	}
-	writeErr := WriteFile(fmt.Sprintf("/proc/%d/fd/3", child.Process.Pid), []byte(targetPayload))
+	writeErr := WriteFile(t.Context(), fmt.Sprintf("/proc/%d/fd/3", child.Process.Pid), []byte(targetPayload))
 	if err := stdin.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestWriteFile_HoldsNoDescriptor(t *testing.T) {
 	before := openDescriptors(t)
 	for range 16 {
 		for _, p := range paths {
-			_ = WriteFile(filepath.Join(dir, p), []byte(targetPayload))
+			_ = WriteFile(t.Context(), filepath.Join(dir, p), []byte(targetPayload))
 			_, _ = WrittenNames(filepath.Join(dir, p))
 		}
 	}
@@ -173,7 +173,7 @@ func TestWriteFile_AnEmptyLinkNamesThePathOnce(t *testing.T) {
 	if err := os.Symlink("", link); err != nil {
 		t.Skipf("this host makes no empty link: %v", err)
 	}
-	err := WriteFile(link, []byte(targetPayload))
+	err := WriteFile(t.Context(), link, []byte(targetPayload))
 	if err == nil {
 		t.Fatal("a write through an empty link reported success")
 	}

@@ -20,9 +20,12 @@ import (
 )
 
 // loadAndParseJSON parses the file at path into its elements. The error is the filesystem's refusal, and the
-// result carries the parse's diagnostics.
+// result carries its diagnostics.
 func loadAndParseJSON(ctx context.Context, path string) (map[string]jsondata.Batch, diag.Result, error) {
-	data, err := ReadFile(path)
+	data, err := ReadFile(ctx, path)
+	if stopped, ok := errors.AsType[*diag.ResultError](err); ok {
+		return nil, stopped.Result, nil
+	}
 	if err != nil {
 		return nil, diag.Result{}, fmt.Errorf("read data file: %w", err)
 	}
@@ -186,10 +189,10 @@ func MergeResults(results ...diag.Result) diag.Result {
 }
 
 // LoadSnapshotFile reads the .ys file at path and returns its snapshot and the header the document carries.
-// The header is nil when the error is not. A document the load refuses returns a *[diag.ResultError], and any
-// other error is an I/O failure.
+// The header is nil when the error is not. A document the load refuses, or a read the run's end stops, returns
+// a *[diag.ResultError], and any other error is an I/O failure.
 func LoadSnapshotFile(ctx context.Context, path string, s schema.Schema) (graph.Snapshot, *snapshot.Header, error) {
-	data, err := ReadFile(path)
+	data, err := ReadFile(ctx, path)
 	if err != nil {
 		return graph.Snapshot{}, nil, fmt.Errorf("read snapshot file: %w", err)
 	}

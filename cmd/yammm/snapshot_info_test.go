@@ -113,6 +113,17 @@ func TestSnapshotInfo_HeaderOnlyNamesAnUnsupportedHashAlgorithm(t *testing.T) {
 	assert.Equal(t, filepath.ToSlash(hashAlgoFixture)+": warning[E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM]: "+message+"\n", stderr)
 }
 
+// A file that does not open is an open failure.
+func TestSnapshotInfo_AFileThatDoesNotOpenIsAnOpenFailure(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.ys")
+	for _, args := range [][]string{{"snapshot", "info", missing}, {"snapshot", "info", "--header-only", missing}} {
+		code, _, stderr := runCLI(t, args...)
+		if code != cli.ExitRuntime || !strings.Contains(stderr, "open file: open "+missing+":") {
+			t.Errorf("%v: exit %d, want %d and an open failure: %s", args, code, cli.ExitRuntime, stderr)
+		}
+	}
+}
+
 // A directory that does not open is named once, as typed.
 func TestSnapshotInfoDir_NamesAClimbingDirectoryAsTyped(t *testing.T) {
 	root := t.TempDir()

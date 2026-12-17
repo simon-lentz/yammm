@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"unicode/utf8"
@@ -75,9 +76,9 @@ func runUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 	if err := cli.CheckRewrite(path, path); err != nil {
 		return cli.Runtime(err)
 	}
-	data, err := cli.ReadFile(path)
+	data, err := cli.ReadFile(cmd.Context(), path)
 	if err != nil {
-		return cli.Runtimef("read snapshot file: %v", err)
+		return sink.AddSnapshotRead(path, fmt.Errorf("read snapshot file: %w", err))
 	}
 
 	// UpdateMetadata refuses a document whose hash does not verify, so a tampered file never gets a fresh
@@ -93,8 +94,8 @@ func runUpdateMetadata(cmd *cobra.Command, args []string, sink *cli.DiagnosticSi
 		return err
 	}
 
-	if err := cli.WriteFile(path, out); err != nil {
-		return cli.Runtimef("write snapshot file: %v", err)
+	if err := cli.WriteFile(cmd.Context(), path, out); err != nil {
+		return sink.AddFailure(fmt.Errorf("write snapshot file: %w", err))
 	}
 	return nil
 }

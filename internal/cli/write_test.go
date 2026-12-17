@@ -32,7 +32,7 @@ func TestWriteFile_RefusesATargetItMayNotWrite(t *testing.T) {
 		t.Fatalf("chmod fixture: %v", err)
 	}
 
-	err := WriteFile(path, []byte("replacement\n"))
+	err := WriteFile(t.Context(), path, []byte("replacement\n"))
 	if err == nil {
 		t.Fatal("a read-only target was overwritten")
 	}
@@ -84,7 +84,7 @@ func TestWriteFile_ModePolicy(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "new.txt")
-		if err := WriteFile(path, []byte("x")); err != nil {
+		if err := WriteFile(t.Context(), path, []byte("x")); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		assertPerm(t, path, NewFileMode)
@@ -102,7 +102,7 @@ func TestWriteFile_ModePolicy(t *testing.T) {
 		if err := os.Chmod(path, 0o640); err != nil { //nolint:gosec // see above
 			t.Fatalf("chmod fixture: %v", err)
 		}
-		if err := WriteFile(path, []byte("y")); err != nil {
+		if err := WriteFile(t.Context(), path, []byte("y")); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		assertPerm(t, path, 0o640)
@@ -117,11 +117,11 @@ func TestWriteFile_ModePolicy(t *testing.T) {
 			t.Fatalf("mkdir: %v", err)
 		}
 
-		if err := WriteFile(direct, []byte("a")); err != nil {
+		if err := WriteFile(t.Context(), direct, []byte("a")); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		assertPerm(t, direct, NewFileMode)
-		if err := WriteFile(spelled, []byte("b")); err != nil {
+		if err := WriteFile(t.Context(), spelled, []byte("b")); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		assertPerm(t, direct, NewFileMode)
@@ -138,7 +138,7 @@ func TestWriteFile_ADirectoryTargetIsRefusedAndNothingIsWritten(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	if err := WriteFile(path, []byte("x")); err == nil {
+	if err := WriteFile(t.Context(), path, []byte("x")); err == nil {
 		t.Fatal("writing over a directory reported success")
 	}
 	assertNoDebris(t, dir, path)
@@ -223,7 +223,7 @@ func TestWriteFile_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 		t.Fatalf("the target itself must be writable: %v", err)
 	}
 	for range 5 {
-		if err := WriteFile(path, []byte("new")); err != nil {
+		if err := WriteFile(t.Context(), path, []byte("new")); err != nil {
 			t.Fatalf("WriteFile through a 1,014-byte link = %v", err)
 		}
 	}

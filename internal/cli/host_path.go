@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -43,27 +44,56 @@ func HostPath(p string) (string, error) {
 	return hostpath.Text(p)
 }
 
-// ReadFile reads the file [HostPath] gives for path. An error names path as the operator spelled it.
-func ReadFile(path string) ([]byte, error) {
-	f, err := Open(path)
-	if err != nil {
-		return nil, err
+// ReadFile reads the file [HostPath] gives for path, as [ReadOperand] reads it.
+func ReadFile(ctx context.Context, path string) ([]byte, error) {
+	return ReadOperand(ctx, path, readAll)
+}
+
+// ReadOperand opens the file [HostPath] gives for path and returns what read makes of it. read gets the
+// file's size when it is a regular file, else 0. When ctx ends first, the error is a *[diag.ResultError]
+// holding one E_CONTEXT_CANCELLED issue. An error names path as the operator spelled it.
+func ReadOperand[T any](ctx context.Context, path string, read func(r io.Reader, size int64) (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
 	}
-	defer f.Close()
-	// Sized from the file, so a read allocates it once. A stream, or a size too large for one buffer, reads
-	// as it grows.
-	size := 0
-	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() < int64(math.MaxInt-bytes.MinRead) {
-		size = int(info.Size())
+	res, stop := untilDone(ctx, func() result {
+		f, err := open(path)
+		if err != nil {
+			return result{err: err}
+		}
+		defer f.Close()
+		v, err := read(spelledReader{f: f, path: path}, regularSize(f))
+		return result{v, err}
+	})
+	if stop != nil {
+		return res.v, stopped("read", operandName(path), stop)
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
-	_, err = buf.ReadFrom(SpelledReader(f, path))
+	return res.v, res.err
+}
+
+// readAll reads r whole into one buffer of size, which grows for a stream or a size too large for one buffer.
+func readAll(r io.Reader, size int64) ([]byte, error) {
+	if size >= int64(math.MaxInt-bytes.MinRead) {
+		size = 0
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, int(size)+bytes.MinRead))
+	_, err := buf.ReadFrom(r)
 	return buf.Bytes(), err
 }
 
-// Open opens the file [HostPath] gives for path for reading, as [hostpath.OpenFile] opens it. An error names
+// regularSize returns a regular file's size, or 0 for any other file: a pipe's Size counts its unread bytes.
+func regularSize(f *os.File) int64 {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return info.Size()
+}
+
+// open opens the file [HostPath] gives for path for reading, as [hostpath.OpenFile] opens it. An error names
 // path as the operator spelled it.
-func Open(path string) (*os.File, error) {
+func open(path string) (*os.File, error) {
 	host, err := HostPath(path)
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: operandName(path), Err: err}
@@ -72,12 +102,7 @@ func Open(path string) (*os.File, error) {
 	return f, NameOperand(err, path)
 }
 
-// SpelledReader returns a reader of f, which [Open] opened for path, whose errors name path as the operator
-// spelled it.
-func SpelledReader(f *os.File, path string) io.Reader {
-	return spelledReader{f: f, path: path}
-}
-
+// spelledReader reads f, which [open] opened for path, and its errors name path as the operator spelled it.
 type spelledReader struct {
 	f    *os.File
 	path string

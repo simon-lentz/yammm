@@ -330,7 +330,7 @@ func TestWriteFile_TargetKinds(t *testing.T) {
 				t.Fatalf("setup: %v", err)
 			}
 			received := drainFIFO(target)
-			err = WriteFile(target, []byte(targetPayload))
+			err = WriteFile(t.Context(), target, []byte(targetPayload))
 			checkRepairState(t, "WriteFile: "+tc.name, tc.check(dir, target, err)+received(err))
 		})
 	}
@@ -445,8 +445,8 @@ func TestWriteFile_DescriptorPathContinuesItsStream(t *testing.T) {
 			if err != nil {
 				t.Fatalf("stat: %v", err)
 			}
-			if err := WriteFile(path, []byte(targetPayload)); err != nil {
-				t.Errorf("%s: WriteFile(%s): %v", opened.name, path, err)
+			if err := WriteFile(t.Context(), path, []byte(targetPayload)); err != nil {
+				t.Errorf("%s: WriteFile(t.Context(), %s): %v", opened.name, path, err)
 				continue
 			}
 			if _, err := f.WriteString("later output\n"); err != nil {
@@ -457,10 +457,10 @@ func TestWriteFile_DescriptorPathContinuesItsStream(t *testing.T) {
 				t.Fatalf("stat after: %v", err)
 			}
 			if !os.SameFile(before, after) {
-				t.Errorf("%s: WriteFile(%s) replaced the file the descriptor holds, so the descriptor now names a file no path reaches", opened.name, path)
+				t.Errorf("%s: WriteFile(t.Context(), %s) replaced the file the descriptor holds, so the descriptor now names a file no path reaches", opened.name, path)
 			}
 			if got, _ := os.ReadFile(f.Name()); string(got) != earlierOutput+targetPayload+"later output\n" {
-				t.Errorf("%s: after WriteFile(%s) the descriptor's file holds %q, want %q: the payload must continue the stream", opened.name, path, got, earlierOutput+targetPayload+"later output\n")
+				t.Errorf("%s: after WriteFile(t.Context(), %s) the descriptor's file holds %q, want %q: the payload must continue the stream", opened.name, path, got, earlierOutput+targetPayload+"later output\n")
 			}
 		}
 	}
@@ -500,8 +500,8 @@ func TestWriteFile_ARegularFileUnderDevIsReplaced(t *testing.T) {
 		paths = append(paths, existing)
 	}
 	for _, path := range paths {
-		if err := WriteFile(path, []byte(targetPayload)); err != nil {
-			t.Errorf("WriteFile(%s): %v", path, err)
+		if err := WriteFile(t.Context(), path, []byte(targetPayload)); err != nil {
+			t.Errorf("WriteFile(t.Context(), %s): %v", path, err)
 			continue
 		}
 		if got := expectPayload(path); got != "" {

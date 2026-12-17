@@ -1,6 +1,8 @@
 package snapshot
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -50,9 +52,9 @@ func runVerify(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) erro
 		return err
 	}
 
-	data, err := cli.ReadFile(snapshotPath)
+	data, err := cli.ReadFile(cmd.Context(), snapshotPath)
 	if err != nil {
-		return cli.Runtimef("read snapshot file: %v", err)
+		return sink.AddSnapshotRead(snapshotPath, fmt.Errorf("read snapshot file: %w", err))
 	}
 
 	opts := []snapshot.Option{

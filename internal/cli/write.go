@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -97,13 +98,17 @@ func resolveWalk(w *hostpath.LinkWalk) (writeTarget, error) {
 
 // WriteFile writes data to the file [HostPath] gives for path, its symlinks followed, and never leaves a file
 // it replaces half-written. A regular or absent file is replaced by a rename, and a FIFO, a device,
-// /dev/stdin, /dev/stdout, /dev/stderr or /dev/fd/N is written through. Anything else is refused, and so is a
-// path that ends in a separator or a dot element. Every error names path once, as [Open] names it.
-func WriteFile(path string, data []byte) error {
+// /dev/stdin, /dev/stdout, /dev/stderr or /dev/fd/N is written through, a write ctx's end stops as
+// [ReadOperand] stops a read. Anything else is refused, and so is a path that ends in a separator or a dot
+// element. Every error names path once, as [ReadFile] names it.
+func WriteFile(ctx context.Context, path string, data []byte) error {
 	t, err := resolveWriteTarget(path)
 	if err == nil {
 		if t.through {
-			err = writeThrough(t, data)
+			var stop error
+			if err, stop = untilDone(ctx, func() error { return writeThrough(t, data) }); stop != nil {
+				return stopped("write", operandName(path), stop)
+			}
 		} else {
 			err = replace(t, data)
 		}

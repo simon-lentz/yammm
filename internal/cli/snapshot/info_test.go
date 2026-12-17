@@ -185,21 +185,3 @@ func TestScanEntryToDTO_ZeroModTimeRendersEmpty(t *testing.T) {
 		t.Error("mod_time is empty for a known time — the guard rejects what it should render")
 	}
 }
-
-// A pipe's Size counts its unread bytes.
-func TestStatSize_ReportsNoSizeForAPipe(t *testing.T) {
-	t.Parallel()
-
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	defer r.Close()
-	defer w.Close()
-	if _, err := w.Write([]byte("unread bytes")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if got := statSize(r); got != 0 {
-		t.Errorf("statSize(pipe) = %d, want 0", got)
-	}
-}

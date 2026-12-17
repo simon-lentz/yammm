@@ -22,7 +22,7 @@ func TestWriteFile_AFailedWriteLeavesNoStagingFile(t *testing.T) {
 		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteFile(filepath.Join(dir, "out.json"), []byte("0123456789")); err == nil {
+		if err := WriteFile(t.Context(), filepath.Join(dir, "out.json"), []byte("0123456789")); err == nil {
 			t.Fatal("a write past the file size limit reported success")
 		}
 		return

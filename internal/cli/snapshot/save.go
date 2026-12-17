@@ -134,8 +134,8 @@ func runSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	}
 
 	// The write is atomic however --output and --into spell the path.
-	if err := cli.WriteFile(outputPath, data); err != nil {
-		return cli.Runtimef("write output: %v", err)
+	if err := cli.WriteFile(cmd.Context(), outputPath, data); err != nil {
+		return sink.AddFailure(fmt.Errorf("write output: %w", err))
 	}
 
 	// Raised only once the file exists: the code states that a snapshot was written where a scan by extension

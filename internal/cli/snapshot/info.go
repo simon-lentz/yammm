@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -65,24 +66,32 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 		sink.SetSource(nil, wd)
 	}
 
-	f, err := cli.Open(args[0])
-	if err != nil {
-		return cli.Runtimef("open file: %v", err)
-	}
-	defer f.Close()
-	size := statSize(f)
-	r := cli.SpelledReader(f, args[0])
-
-	if headerOnly, _ := cmd.Flags().GetBool("header-only"); headerOnly {
-		header, err := snapshot.ReadHeader(cmd.Context(), r)
-		if err != nil {
-			return sink.AddSnapshotRead(args[0], err)
+	headerOnly, _ := cmd.Flags().GetBool("header-only")
+	in, err := cli.ReadOperand(cmd.Context(), args[0], func(r io.Reader, size int64) (infoInput, error) {
+		if headerOnly {
+			header, err := snapshot.ReadHeader(cmd.Context(), r)
+			return infoInput{size: size, header: header, headerErr: err}, nil
 		}
-		sink.Add(cli.PlaceIn(args[0], headerResult(header, nil)))
+		data, err := io.ReadAll(r)
+		return infoInput{size: size, data: data}, err
+	})
+	if err != nil {
+		what := "read file"
+		if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Op == "open" {
+			what = "open file"
+		}
+		return sink.AddSnapshotRead(args[0], fmt.Errorf("%s: %w", what, err))
+	}
+
+	if headerOnly {
+		if in.headerErr != nil {
+			return sink.AddSnapshotRead(args[0], in.headerErr)
+		}
+		sink.Add(cli.PlaceIn(args[0], headerResult(in.header, nil)))
 
 		sink.Flush()
 		w := cmd.OutOrStdout()
-		dto := newHeaderDTO(header, size)
+		dto := newHeaderDTO(in.header, in.size)
 		if sink.Format() == cli.FormatJSON {
 			enc, err := json.MarshalIndent(dto, "", "  ")
 			if err != nil {
@@ -95,13 +104,8 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 		return nil
 	}
 
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return cli.Runtimef("read file: %v", err)
-	}
-
 	// A document that decodes and fails a structural check has a summary beside its errors.
-	info, statErr := snapshot.Stat(cmd.Context(), data)
+	info, statErr := snapshot.Stat(cmd.Context(), in.data)
 	exit := sink.AddSnapshotRead(args[0], statErr)
 	if info == nil {
 		return exit
@@ -109,7 +113,7 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 
 	sink.Flush()
 	w := cmd.OutOrStdout()
-	dto := newInfoDTO(info, size)
+	dto := newInfoDTO(info, in.size)
 
 	if sink.Format() == cli.FormatJSON {
 		enc, err := json.MarshalIndent(dto, "", "  ")
@@ -124,14 +128,12 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	return exit
 }
 
-// statSize reports a regular file's size, or zero for any other handle: a pipe's Size counts its unread
-// bytes.
-func statSize(f *os.File) int64 {
-	stat, err := f.Stat()
-	if err != nil || !stat.Mode().IsRegular() {
-		return 0
-	}
-	return stat.Size()
+// infoInput is what info reads of a file: the header alone, or the whole document.
+type infoInput struct {
+	size      int64
+	header    *snapshot.Header
+	headerErr error
+	data      []byte
 }
 
 // Every text read from the document is written through [termtext.String], so no byte of a .ys acts on the

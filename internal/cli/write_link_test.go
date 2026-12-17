@@ -41,10 +41,10 @@ func TestWriteFile_FollowsAsManyLinksAsTheKernel(t *testing.T) {
 	if bound == chain {
 		t.Fatalf("the kernel followed a chain of %d links", chain)
 	}
-	if err := WriteFile(filepath.Join(dir, fmt.Sprintf("l%d", bound)), []byte("new")); err != nil {
+	if err := WriteFile(t.Context(), filepath.Join(dir, fmt.Sprintf("l%d", bound)), []byte("new")); err != nil {
 		t.Fatalf("a chain of %d links: %v", bound, err)
 	}
-	err := WriteFile(filepath.Join(dir, fmt.Sprintf("l%d", bound+1)), []byte("x"))
+	err := WriteFile(t.Context(), filepath.Join(dir, fmt.Sprintf("l%d", bound+1)), []byte("x"))
 	if !errors.Is(err, syscall.ELOOP) {
 		t.Errorf("a chain of %d links, past the kernel's %d: error %v, want ELOOP", bound+1, bound, err)
 	}
@@ -78,7 +78,7 @@ func TestWriteFile_ReplacesTheFileALongFinalLinkNames(t *testing.T) {
 		t.Fatalf("the joined target %d bytes long stats as %v, want ENAMETOOLONG", len(joined), err)
 	}
 	for range 3 {
-		if err := WriteFile(link, []byte("new")); err != nil {
+		if err := WriteFile(t.Context(), link, []byte("new")); err != nil {
 			t.Fatalf("WriteFile through a %d-byte link target = %v", len(joined), err)
 		}
 	}
@@ -111,7 +111,7 @@ func longFinalLink(t *testing.T, dir, base string) (link, joined string) {
 func TestWriteFile_QuotesAPathThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "absent\xff", "out.json")
-	err := WriteFile(path, []byte("x"))
+	err := WriteFile(t.Context(), path, []byte("x"))
 	if err == nil {
 		t.Fatal("a write under a missing directory reported success")
 	}
@@ -159,7 +159,7 @@ func TestWriteFile_ALinkToADescriptorContinuesItsStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteFile(link, []byte(targetPayload)); err != nil {
+		if err := WriteFile(t.Context(), link, []byte(targetPayload)); err != nil {
 			t.Errorf("long %v: WriteFile through a link to the descriptor: %v", long, err)
 			continue
 		}
@@ -195,8 +195,8 @@ func TestWriteFile_ADescriptorOpenForReadingRefusesTheWrite(t *testing.T) {
 	}
 	defer f.Close()
 	fd := fmt.Sprintf("/dev/fd/%d", f.Fd())
-	if err := WriteFile(fd, []byte(targetPayload)); err == nil {
-		t.Errorf("WriteFile(%s) through a read-only descriptor reported success", fd)
+	if err := WriteFile(t.Context(), fd, []byte(targetPayload)); err == nil {
+		t.Errorf("WriteFile(t.Context(), %s) through a read-only descriptor reported success", fd)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "held\n" {
 		t.Errorf("the descriptor's file holds %q, want it unchanged", got)
@@ -249,7 +249,7 @@ func TestWriteFile_ALongLinkIntoABadDirectoryNamesItsCause(t *testing.T) {
 			t.Fatal(err)
 		}
 		link, _ := longFinalLink(t, dir, base)
-		if err := WriteFile(link, []byte(targetPayload)); !errors.Is(err, want) {
+		if err := WriteFile(t.Context(), link, []byte(targetPayload)); !errors.Is(err, want) {
 			t.Errorf("%s: WriteFile = %v, want %v", base, err, want)
 		}
 	}
@@ -263,7 +263,7 @@ func TestWriteFile_ALongLinkToALinkReplacesTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	link, _ := longFinalLink(t, dir, "M")
-	if err := WriteFile(link, []byte(targetPayload)); err != nil {
+	if err := WriteFile(t.Context(), link, []byte(targetPayload)); err != nil {
 		t.Fatalf("WriteFile through a long link to a link: %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "x.ys")); string(got) != targetPayload {
@@ -278,7 +278,7 @@ func TestWriteFile_AnAbsoluteLinkIntoAMissingDirectoryIsNotExist(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "absent", "x.ys"), link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := WriteFile(link, []byte(targetPayload)); !errors.Is(err, fs.ErrNotExist) {
+	if err := WriteFile(t.Context(), link, []byte(targetPayload)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("WriteFile = %v, want ENOENT", err)
 	}
 	if names, err := WrittenNames(link); err != nil || len(names) != 2 {
@@ -307,8 +307,8 @@ func TestWrittenNames_RefusesWhatWriteFileRefuses(t *testing.T) {
 		if names, err := WrittenNames(p); !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("WrittenNames(%s) = %q, %v, want ENOTDIR", p, names, err)
 		}
-		if err := WriteFile(p, []byte(targetPayload)); !errors.Is(err, syscall.ENOTDIR) {
-			t.Errorf("WriteFile(%s) = %v, want ENOTDIR", p, err)
+		if err := WriteFile(t.Context(), p, []byte(targetPayload)); !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("WriteFile(t.Context(), %s) = %v, want ENOTDIR", p, err)
 		}
 	}
 	if got, _ := os.ReadFile(file); string(got) != "f" {
@@ -340,8 +340,8 @@ func TestWriteFile_ACycleInADirectoryIsRefused(t *testing.T) {
 		deep, filepath.Join(dir, "mid", "out.ys"),
 		filepath.Join(dir, "d1") + sep, filepath.Join(dir, "d1", "sub") + sep,
 	} {
-		if err := WriteFile(p, []byte(targetPayload)); !errors.Is(err, syscall.ELOOP) {
-			t.Errorf("WriteFile(%s) = %v, want ELOOP", p, err)
+		if err := WriteFile(t.Context(), p, []byte(targetPayload)); !errors.Is(err, syscall.ELOOP) {
+			t.Errorf("WriteFile(t.Context(), %s) = %v, want ELOOP", p, err)
 		}
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
@@ -364,7 +364,7 @@ func TestWriteFile_AnOperandPastThePathLimitIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, strings.Repeat("n", 240)+".ys")
-	if err := WriteFile(p, []byte(targetPayload)); !errors.Is(err, syscall.ENAMETOOLONG) {
+	if err := WriteFile(t.Context(), p, []byte(targetPayload)); !errors.Is(err, syscall.ENAMETOOLONG) {
 		t.Errorf("WriteFile of a %d-byte path = %v, want ENAMETOOLONG", len(p), err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
