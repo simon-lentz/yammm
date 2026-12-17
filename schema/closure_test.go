@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -137,7 +139,7 @@ func TestTypeByID(t *testing.T) {
 	})
 
 	t.Run("unknown TypeID misses", func(t *testing.T) {
-		if _, ok := s.TypeByID(schema.NewTypeID(sourceID(t, "nowhere.yammm"), "Ghost")); ok {
+		if _, ok := s.TypeByID(schema.NewTypeID(yammmtest.Must(location.NewSourceID("nowhere.yammm")), "Ghost")); ok {
 			t.Error("unknown TypeID must miss")
 		}
 	})

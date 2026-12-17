@@ -4,25 +4,13 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-var (
-	TestNewStringConstraint    = newStringConstraint
-	TestNewIntegerConstraint   = newIntegerConstraint
-	TestNewBooleanConstraint   = newBooleanConstraint
-	TestNewTimestampConstraint = newTimestampConstraint
-)
-
-var (
-	TestCompleteModel = completeModel
-	TestNewParser     = newParser
-)
+var TestNewParser = newParser
 
 type (
-	TestModel         = model
-	TestTypeDecl      = typeDecl
-	TestPropertyDecl  = propertyDecl
-	TestRelationDecl  = relationDecl
-	TestInvariantDecl = invariantDecl
-	TestASTTypeRef    = astTypeRef
+	TestModel        = model
+	TestTypeDecl     = typeDecl
+	TestRelationDecl = relationDecl
+	TestASTTypeRef   = astTypeRef
 )
 
 // NewTypeID builds an identity that no schema has to declare.

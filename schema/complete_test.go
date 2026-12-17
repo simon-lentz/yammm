@@ -355,10 +355,11 @@ func TestLoad_ARefusedMemberDrawsOneIssueAtItsLine(t *testing.T) {
 	}
 }
 
-func TestLoad_APropertyNamedSelfIsRefusedAtItsLine(t *testing.T) {
+// A type that inherits the property draws no issue of its own.
+func TestLoad_APropertyNamedSelfIsRefusedWhereItIsDeclared(t *testing.T) {
 	t.Parallel()
 	want := `E_INVALID_NAME@4:2 property "self" in type "T" cannot be named self: the bare name and $self resolve to the instance first, so the member is unreachable by its own name and readable only as self.self`
-	assert.Equal(t, []string{want}, issueLines(issuesOf(t, "type T {\n\tid String primary\n\tself String\n}\n")))
+	assert.Equal(t, []string{want}, issueLines(issuesOf(t, "abstract type T {\n\tid String primary\n\tself String\n}\ntype A extends T {}\ntype B extends T {}\n")))
 }
 
 // Resolution follows the references, not the declaration order.

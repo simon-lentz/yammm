@@ -146,9 +146,11 @@ abstract type A {
 }
 abstract type Left extends A {
 	l String
+	! "l" l != ""
 }
 abstract type Right extends A {
 	r String
+	! "r" r != ""
 }
 type Diamond extends Left, Right {
 }
@@ -164,4 +166,6 @@ type Diamond extends Left, Right {
 	diamond := schemaType(t, s, "Diamond")
 	assert.Equal(t, []string{"A", "Left", "Right"}, memberNames(diamond.SuperTypes()))
 	assert.Equal(t, []string{"a", "n", "l", "r"}, memberNames(diamond.AllProperties()))
+	assert.Empty(t, memberNames(diamond.Invariants()))
+	assert.Equal(t, []string{"l", "a", "r"}, memberNames(diamond.AllInvariants()))
 }
