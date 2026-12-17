@@ -476,7 +476,7 @@ type Doc extends M1, M2 { id String primary }`)
 	}
 }
 
-// The schema-level form of [TestAliasConstraint_Equal_ReflexiveWhenUndecidable].
+// An unresolved datatype reference still equals itself.
 func TestAnnotation_Chain_UnresolvableDatatypeDoesNotSelfConflict(t *testing.T) {
 	t.Parallel()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

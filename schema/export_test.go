@@ -54,10 +54,6 @@ var (
 
 var TestSetRelationTargetID = Relation.setTargetID
 
-var TestSetPropertyConstraint = Property.setConstraint
-
-var TestSetDataTypeConstraint = DataType.setConstraint
-
 // Import mutators.
 var (
 	TestSetImportSchema = Import.setSchema
@@ -83,7 +79,6 @@ var (
 	TestNewVectorConstraint     = newVectorConstraint
 	TestNewListConstraint       = newListConstraint
 	TestListMinLen              = listMinLen
-	TestListMaxLen              = listMaxLen
 	TestListLenBetween          = listLenBetween
 	TestNewAliasConstraint      = newAliasConstraint
 	TestParsedEnumConstraint    = func(values []string) EnumConstraint { return parsedEnumConstraint(values, 0) }
@@ -92,7 +87,6 @@ var (
 
 var (
 	TestConstraintEqual       = func(a, b Constraint) bool { return a.equal(b) }
-	TestConstraintNarrowsTo   = func(parent, child Constraint) bool { return parent.narrowsTo(child) }
 	TestConstraintIsResolved  = func(c Constraint) bool { return c.isResolved() }
 	TestPropertyEqual         = Property.equal
 	TestPropertyCanNarrowFrom = Property.canNarrowFrom

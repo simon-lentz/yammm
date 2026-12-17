@@ -632,3 +632,10 @@ type County {
 	assert.NotEqual(t, h1, schema.StructuralHash(without),
 		"a DataType-typed edge property must contribute to the hash")
 }
+
+// A Timestamp takes no format, and a .ys file stored when it could hold one must not go stale.
+func TestStructuralHash_ATimestampKeepsItsHash(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, "schema \"s\"\n\ntype At = Timestamp\n\ntype T {\n\tid String primary\n\tat Timestamp required\n\twhen At\n\tall List<Timestamp>\n}\n")
+	assert.Equal(t, "sha256:0f60e7065c0ec92a21519eb993fea36c46378f53912bc079e3dc8e49dcfcf02a", schema.StructuralHash(s))
+}

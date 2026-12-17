@@ -73,7 +73,7 @@ func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 		src := "schema \"s\"\n\n/* " + doc + " */\ntype Car {\n\tid String primary\n}\n"
 		if _, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadString(context.Background(), src, "s.yammm", schema.WithWarnings(warn))
-		}); !hasCode(res, diag.E_SYNTAX) {
+		}); !res.HasCode(diag.E_SYNTAX) {
 			t.Errorf("the DSL loads a doc comment holding %q: %s", doc, res.String())
 		}
 	}

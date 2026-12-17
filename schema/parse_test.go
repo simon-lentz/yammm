@@ -1,6 +1,7 @@
 package schema_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -327,6 +328,20 @@ func TestParser_EveryWrittenReservedAliasIsASyntaxError(t *testing.T) {
 				assert.NotEqual(t, word, imp.Alias, "a reserved alias reached the model")
 			}
 		})
+	}
+}
+
+func TestLoad_RefusesAReservedDeclaredName(t *testing.T) {
+	const car = "schema \"fleet\"\n\ntype Car {\n\tvin String primary\n\tschema String\n\t--> %s (one) Car\n}\n\n"
+	_, err := schema.LoadString(t.Context(), fmt.Sprintf(car, "LIST"), "fleet.yammm")
+	require.NoError(t, err)
+	for _, src := range []string{
+		fmt.Sprintf(car, "UUID"),
+		fmt.Sprintf(car, "LIST") + "type String = Integer\n",
+		fmt.Sprintf(car, "LIST") + "type List {\n\tid String primary\n}\n",
+	} {
+		_, err := schema.LoadString(t.Context(), src, "fleet.yammm")
+		require.Error(t, err, src)
 	}
 }
 

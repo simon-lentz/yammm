@@ -233,6 +233,11 @@ func TestLoad_ARedeclarationOfOneUnknownTypeKeepsItsAnnotationIssues(t *testing.
 				"type C extends Base {\n    code Nope\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.W_ANNOTATION_SHADOWED: 1},
 		},
+		"no shadow warning over another unknown type": {
+			body: "abstract type Base {\n    id String primary\n    code Nope @index\n}\n" +
+				"type C extends Base {\n    code Nada\n}\n",
+			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2},
+		},
 		"the disagreement on a subtype": {
 			body: "abstract type Base {\n    code Nope @writeOnce\n}\nabstract type L extends Base {\n}\n" +
 				"abstract type R extends Base {\n    code Nope\n}\npart type D extends L, R {\n}\n",
