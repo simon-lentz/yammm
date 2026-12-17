@@ -1,9 +1,24 @@
 package schema
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
+
+// assertClassified checks that classified holds one row for each field of rt.
+func assertClassified(t *testing.T, rt reflect.Type, classified map[string]string) {
+	t.Helper()
+	var fields []string
+	for f := range rt.Fields() {
+		fields = append(fields, f.Name)
+	}
+	assert.ElementsMatch(t, fields, slices.Collect(maps.Keys(classified)),
+		"%s: each field takes a row that says whether StructuralHash reads it, and a removed field loses its row", rt.Name())
+}
 
 // A new field must take a row here, or the hash silently under-covers the rules that decide validity.
 func TestStructuralHash_TypeFieldCoverage(t *testing.T) {
@@ -45,17 +60,7 @@ func TestStructuralHash_TypeFieldCoverage(t *testing.T) {
 		"sealed":     "excluded: lifecycle marker",
 	}
 
-	rt := reflect.TypeFor[typeState]()
-	for f := range rt.Fields() {
-		if _, ok := classified[f.Name]; !ok {
-			t.Errorf("Type field %q is not classified for StructuralHash — decide hashed or excluded, and record it here", f.Name)
-		}
-	}
-	for name := range classified {
-		if _, ok := rt.FieldByName(name); !ok {
-			t.Errorf("classified field %q no longer exists on Type; delete its row", name)
-		}
-	}
+	assertClassified(t, reflect.TypeFor[typeState](), classified)
 }
 
 // A new field must take a row here, as in [TestStructuralHash_TypeFieldCoverage].
@@ -84,15 +89,36 @@ func TestStructuralHash_SchemaFieldCoverage(t *testing.T) {
 		"sealed":        "excluded: lifecycle marker",
 	}
 
-	rt := reflect.TypeFor[schemaState]()
-	for f := range rt.Fields() {
-		if _, ok := classified[f.Name]; !ok {
-			t.Errorf("Schema field %q is not classified for StructuralHash — decide hashed or excluded, and record it here", f.Name)
-		}
+	assertClassified(t, reflect.TypeFor[schemaState](), classified)
+}
+
+// A new field must take a row here, as in [TestStructuralHash_TypeFieldCoverage].
+func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
+	t.Parallel()
+
+	const refused = "excluded: a schema that holds a refused argument does not load"
+	bounds := func(lo, hi string) map[string]string {
+		return map[string]string{lo: "hashed", hi: "hashed", "hasMin": "hashed", "hasMax": "hashed", "refusal": refused}
 	}
-	for name := range classified {
-		if _, ok := rt.FieldByName(name); !ok {
-			t.Errorf("classified field %q no longer exists on Schema; delete its row", name)
-		}
+	list := bounds("minLen", "maxLen")
+	list["element"] = "hashed"
+	for _, row := range []struct {
+		constraint Constraint
+		classified map[string]string
+	}{
+		{StringConstraint{}, bounds("minLen", "maxLen")},
+		{IntegerConstraint{}, bounds("min", "max")},
+		{FloatConstraint{}, bounds("min", "max")},
+		{BooleanConstraint{}, nil},
+		{TimestampConstraint{}, nil},
+		{DateConstraint{}, nil},
+		{UUIDConstraint{}, nil},
+		{EnumConstraint{}, map[string]string{"values": "hashed, order-independent", "lost": refused}},
+		{PatternConstraint{}, map[string]string{"pattern": "hashed", "compiled": "hashed by whether it is nil"}},
+		{VectorConstraint{}, map[string]string{"dimension": "hashed", "refused": refused}},
+		{ListConstraint{}, list},
+		{AliasConstraint{}, map[string]string{"dataTypeName": "excluded: the constraint it names is what decides", "resolved": "hashed via ResolveAlias"}},
+	} {
+		assertClassified(t, reflect.TypeOf(row.constraint), row.classified)
 	}
 }

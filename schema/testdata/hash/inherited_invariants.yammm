@@ -1,0 +1,11 @@
+schema "h"
+
+abstract type P {
+	id String primary
+
+	! "p" id != ""
+}
+
+type K extends P {
+	! "k" id != "x"
+}

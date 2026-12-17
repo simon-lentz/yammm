@@ -1,7 +1,9 @@
+/* Orders and the people who place them. */
 schema "orders"
 
 import "./parts" as parts
 
+/* A short code. */
 type Code = String[1, 8]
 
 abstract type Named {
@@ -38,5 +40,6 @@ type Order extends Named, parts.Tracked {
 	--> HAS_2_PARTS (one:many) parts.Part
 	*-> LINE2 (_:one) Note
 
+	/* An order costs something. */
 	! "positive" total > 0.0
 }

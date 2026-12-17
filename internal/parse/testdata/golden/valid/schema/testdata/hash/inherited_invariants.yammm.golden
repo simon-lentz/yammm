@@ -1,0 +1,88 @@
+{
+  "name": "\"h\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "P",
+      "name_span": {
+        "s": 26,
+        "e": 27
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 34,
+              "e": 40
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 31,
+            "e": 48
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"p\"",
+          "expr": "(!= (p \"id\") \"\")",
+          "span": {
+            "s": 51,
+            "e": 65
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 67
+      }
+    },
+    {
+      "name": "K",
+      "name_span": {
+        "s": 74,
+        "e": 75
+      },
+      "extends": [
+        {
+          "name": "P",
+          "span": {
+            "s": 84,
+            "e": 85
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"k\"",
+          "expr": "(!= (p \"id\") \"x\")",
+          "span": {
+            "s": 89,
+            "e": 104
+          }
+        }
+      ],
+      "span": {
+        "s": 69,
+        "e": 106
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 57,
+      "e": 65
+    },
+    {
+      "s": 95,
+      "e": 104
+    }
+  ]
+}

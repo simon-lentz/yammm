@@ -1,0 +1,9 @@
+schema "s"
+
+type T {
+	id String primary
+	n Integer
+	f Float
+
+	! "m" n > -5 && f > -0.5
+}

@@ -329,7 +329,7 @@ func typeNamed(message string) string {
 
 func TestLoad_ARelationReachedThroughSeveralAncestorsIsOneMember(t *testing.T) {
 	t.Parallel()
-	s := mustLoad(t, "schema \"main\"\n"+target+"abstract type A {\n    --> R (one) T\n    *-> P (one) Q\n}\n"+
+	s := loadOK(t, "schema \"main\"\n"+target+"abstract type A {\n    --> R (one) T\n    *-> P (one) Q\n}\n"+
 		"part type Q {\n    id String primary\n}\nabstract type M extends A {\n}\nabstract type N extends A {\n}\n"+
 		"type C extends M, N {\n    id String primary\n}\n")
 	c, _ := s.Type("C")

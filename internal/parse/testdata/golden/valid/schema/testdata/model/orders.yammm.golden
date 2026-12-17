@@ -1,22 +1,24 @@
 {
   "name": "\"orders\"",
+  "doc": "Orders and the people who place them.",
   "span": {
-    "s": 0,
-    "e": 15
+    "s": 44,
+    "e": 59
   },
   "imports": [
     {
       "path": "\"./parts\"",
       "alias": "parts",
       "span": {
-        "s": 17,
-        "e": 42
+        "s": 61,
+        "e": 86
       }
     }
   ],
   "datatypes": [
     {
       "name": "Code",
+      "doc": "A short code.",
       "constraint": {
         "kind": "String",
         "args": [
@@ -24,13 +26,13 @@
           "8"
         ],
         "span": {
-          "s": 56,
-          "e": 68
+          "s": 120,
+          "e": 132
         }
       },
       "span": {
-        "s": 44,
-        "e": 68
+        "s": 108,
+        "e": 132
       }
     }
   ],
@@ -38,8 +40,8 @@
     {
       "name": "Named",
       "name_span": {
-        "s": 84,
-        "e": 89
+        "s": 148,
+        "e": 153
       },
       "abstract": true,
       "props": [
@@ -49,14 +51,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 127,
-              "e": 133
+              "s": 191,
+              "e": 197
             }
           },
           "required": true,
           "span": {
-            "s": 122,
-            "e": 142
+            "s": 186,
+            "e": 206
           }
         }
       ],
@@ -65,42 +67,42 @@
           "kind": "assoc",
           "name": "OWNED_BY",
           "name_span": {
-            "s": 176,
-            "e": 184
+            "s": 240,
+            "e": 248
           },
           "doc": "Who answers for it.",
           "target": {
             "name": "Person",
             "span": {
-              "s": 189,
-              "e": 195
+              "s": 253,
+              "e": 259
             }
           },
           "optional": true,
           "span": {
-            "s": 172,
-            "e": 195
+            "s": 236,
+            "e": 259
           }
         },
         {
           "kind": "comp",
           "name": "NOTES",
           "name_span": {
-            "s": 201,
-            "e": 206
+            "s": 265,
+            "e": 270
           },
           "target": {
             "name": "Note",
             "span": {
-              "s": 214,
-              "e": 218
+              "s": 278,
+              "e": 282
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 197,
-            "e": 218
+            "s": 261,
+            "e": 282
           }
         }
       ],
@@ -109,29 +111,29 @@
           "msg": "\"named\"",
           "expr": "(!= (p \"name\") \"\")",
           "span": {
-            "s": 221,
-            "e": 241
+            "s": 285,
+            "e": 305
           }
         }
       ],
       "span": {
-        "s": 70,
-        "e": 243
+        "s": 134,
+        "e": 307
       }
     },
     {
       "name": "Person",
       "name_span": {
-        "s": 277,
-        "e": 283
+        "s": 341,
+        "e": 347
       },
       "doc": "A person who orders.",
       "extends": [
         {
           "name": "Named",
           "span": {
-            "s": 292,
-            "e": 297
+            "s": 356,
+            "e": 361
           }
         }
       ],
@@ -141,27 +143,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 304,
-              "e": 310
+              "s": 368,
+              "e": 374
             }
           },
           "primary": true,
           "span": {
-            "s": 301,
-            "e": 318
+            "s": 365,
+            "e": 382
           }
         }
       ],
       "span": {
-        "s": 272,
-        "e": 320
+        "s": 336,
+        "e": 384
       }
     },
     {
       "name": "Note",
       "name_span": {
-        "s": 332,
-        "e": 336
+        "s": 396,
+        "e": 400
       },
       "part": true,
       "props": [
@@ -170,42 +172,42 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 345,
-              "e": 351
+              "s": 409,
+              "e": 415
             }
           },
           "primary": true,
           "span": {
-            "s": 340,
-            "e": 359
+            "s": 404,
+            "e": 423
           }
         }
       ],
       "span": {
-        "s": 322,
-        "e": 361
+        "s": 386,
+        "e": 425
       }
     },
     {
       "name": "Order",
       "name_span": {
-        "s": 368,
-        "e": 373
+        "s": 432,
+        "e": 437
       },
       "extends": [
         {
           "name": "Named",
           "span": {
-            "s": 382,
-            "e": 387
+            "s": 446,
+            "e": 451
           }
         },
         {
           "qualifier": "parts",
           "name": "Tracked",
           "span": {
-            "s": 389,
-            "e": 402
+            "s": 453,
+            "e": 466
           }
         }
       ],
@@ -218,14 +220,14 @@
               "Code"
             ],
             "span": {
-              "s": 413,
-              "e": 417
+              "s": 477,
+              "e": 481
             }
           },
           "primary": true,
           "span": {
-            "s": 406,
-            "e": 425
+            "s": 470,
+            "e": 489
           }
         },
         {
@@ -233,14 +235,14 @@
           "constraint": {
             "kind": "Date",
             "span": {
-              "s": 431,
-              "e": 435
+              "s": 495,
+              "e": 499
             }
           },
           "primary": true,
           "span": {
-            "s": 427,
-            "e": 443
+            "s": 491,
+            "e": 507
           }
         },
         {
@@ -248,13 +250,13 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 451,
-              "e": 456
+              "s": 515,
+              "e": 520
             }
           },
           "span": {
-            "s": 445,
-            "e": 456
+            "s": 509,
+            "e": 520
           }
         },
         {
@@ -265,13 +267,13 @@
               "parts.Money"
             ],
             "span": {
-              "s": 464,
-              "e": 475
+              "s": 528,
+              "e": 539
             }
           },
           "span": {
-            "s": 458,
-            "e": 475
+            "s": 522,
+            "e": 539
           }
         },
         {
@@ -284,18 +286,18 @@
                 "parts.Money"
               ],
               "span": {
-                "s": 489,
-                "e": 500
+                "s": 553,
+                "e": 564
               }
             },
             "span": {
-              "s": 484,
-              "e": 501
+              "s": 548,
+              "e": 565
             }
           },
           "span": {
-            "s": 477,
-            "e": 501
+            "s": 541,
+            "e": 565
           }
         }
       ],
@@ -304,14 +306,14 @@
           "kind": "assoc",
           "name": "PLACED_BY",
           "name_span": {
-            "s": 508,
-            "e": 517
+            "s": 572,
+            "e": 581
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 524,
-              "e": 530
+              "s": 588,
+              "e": 594
             }
           },
           "props": [
@@ -320,14 +322,14 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 541,
-                  "e": 545
+                  "s": 605,
+                  "e": 609
                 }
               },
               "required": true,
               "span": {
-                "s": 535,
-                "e": 554
+                "s": 599,
+                "e": 618
               }
             },
             {
@@ -335,87 +337,88 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 562,
-                  "e": 568
+                  "s": 626,
+                  "e": 632
                 }
               },
               "span": {
-                "s": 557,
-                "e": 568
+                "s": 621,
+                "e": 632
               }
             }
           ],
           "span": {
-            "s": 504,
-            "e": 571
+            "s": 568,
+            "e": 635
           }
         },
         {
           "kind": "assoc",
           "name": "HAS_2_PARTS",
           "name_span": {
-            "s": 577,
-            "e": 588
+            "s": 641,
+            "e": 652
           },
           "target": {
             "qualifier": "parts",
             "name": "Part",
             "span": {
-              "s": 600,
-              "e": 610
+              "s": 664,
+              "e": 674
             }
           },
           "many": true,
           "span": {
-            "s": 573,
-            "e": 610
+            "s": 637,
+            "e": 674
           }
         },
         {
           "kind": "comp",
           "name": "LINE2",
           "name_span": {
-            "s": 616,
-            "e": 621
+            "s": 680,
+            "e": 685
           },
           "target": {
             "name": "Note",
             "span": {
-              "s": 630,
-              "e": 634
+              "s": 694,
+              "e": 698
             }
           },
           "optional": true,
           "span": {
-            "s": 612,
-            "e": 634
+            "s": 676,
+            "e": 698
           }
         }
       ],
       "invariants": [
         {
           "msg": "\"positive\"",
+          "doc": "An order costs something.",
           "expr": "(\u003e (p \"total\") 0)",
           "span": {
-            "s": 637,
-            "e": 661
+            "s": 734,
+            "e": 758
           }
         }
       ],
       "span": {
-        "s": 363,
-        "e": 663
+        "s": 427,
+        "e": 760
       }
     }
   ],
   "expressions": [
     {
-      "s": 231,
-      "e": 241
+      "s": 295,
+      "e": 305
     },
     {
-      "s": 650,
-      "e": 661
+      "s": 747,
+      "e": 758
     }
   ]
 }

@@ -34,7 +34,7 @@ abstract type Z { ! "m" 1 > 4 }
 
 func TestInvariant_AReplacedDefinitionMeetsNothingBelow(t *testing.T) {
 	t.Parallel()
-	mustLoad(t, `schema "s"
+	loadOK(t, `schema "s"
 abstract type X { ! "m" 1 > 2 }
 abstract type E { ! "m" 1 > 3 }
 abstract type A extends X { ! "m" 1 > 3 }

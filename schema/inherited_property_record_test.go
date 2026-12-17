@@ -7,7 +7,7 @@ import (
 // The subtype holds its supertype's record, with its documentation, scope and datatype.
 func TestInheritance_ARedeclarationStandsInPlaceOfWhatItRedeclares(t *testing.T) {
 	t.Parallel()
-	s := mustLoad(t, `schema "s"
+	s := loadOK(t, `schema "s"
 type D = Integer[0, 10]
 abstract type G {
 	/* the grandparent's */

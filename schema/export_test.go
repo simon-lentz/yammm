@@ -5,68 +5,13 @@ import (
 )
 
 var (
-	TestNewSchema    = newSchema
-	TestNewType      = newType
-	TestNewRelation  = newRelation
-	TestNewProperty  = newProperty
-	TestNewDataType  = newDataType
-	TestNewInvariant = newInvariant
-	TestNewImport    = newImport
-)
-
-var (
-	TestSealSchema   = Schema.seal
-	TestSealType     = Type.seal
-	TestSealRelation = Relation.seal
-	TestSealDataType = DataType.seal
-)
-
-var TestIsSealedSchema = func(s Schema) bool { return s.sealed }
-
-var (
-	TestSetSchemaTypes     = Schema.setTypes
-	TestSetSchemaDataTypes = Schema.setDataTypes
-	TestSetSchemaImports   = Schema.setImports
-	TestSetSchemaSources   = Schema.setSources
-)
-
-var (
-	TestSetTypeProperties      = Type.setProperties
-	TestSetTypeAssociations    = Type.setAssociations
-	TestSetTypeCompositions    = Type.setCompositions
-	TestSetTypeAllProperties   = Type.setAllProperties
-	TestSetTypePrimaryKeys     = Type.setPrimaryKeys
-	TestSetTypeAllAssociations = Type.setAllAssociations
-	TestSetTypeAllCompositions = Type.setAllCompositions
-	TestSetTypeSuperTypes      = Type.setSuperTypes
-)
-
-// Import mutators.
-var (
-	TestSetImportSchema = Import.setSchema
-)
-
-var (
 	TestNewStringConstraint     = newStringConstraint
-	TestStringMinLen            = stringMinLen
-	TestStringMaxLen            = stringMaxLen
 	TestStringLenBetween        = stringLenBetween
 	TestNewIntegerConstraint    = newIntegerConstraint
-	TestIntegerMin              = integerMin
-	TestIntegerMax              = integerMax
 	TestIntegerBetween          = integerBetween
-	TestNewFloatConstraint      = newFloatConstraint
-	TestFloatMin                = floatMin
-	TestFloatMax                = floatMax
-	TestFloatBetween            = floatBetween
 	TestNewBooleanConstraint    = newBooleanConstraint
 	TestNewTimestampConstraint  = newTimestampConstraint
 	TestNewDateConstraint       = newDateConstraint
-	TestNewUUIDConstraint       = newUUIDConstraint
-	TestNewVectorConstraint     = newVectorConstraint
-	TestNewListConstraint       = newListConstraint
-	TestListMinLen              = listMinLen
-	TestListLenBetween          = listLenBetween
 	TestNewAliasConstraint      = newAliasConstraint
 	TestParsedEnumConstraint    = func(values []string) EnumConstraint { return parsedEnumConstraint(values, 0) }
 	TestParsedPatternConstraint = parsedPatternConstraint
@@ -75,12 +20,6 @@ var (
 var (
 	TestConstraintEqual      = func(a, b Constraint) bool { return a.equal(b) }
 	TestConstraintIsResolved = func(c Constraint) bool { return c.isResolved() }
-)
-
-var (
-	TestNewTypeRef   = newTypeRef
-	TestLocalTypeRef = localTypeRef
-	TestNewSources   = newSources
 )
 
 var (

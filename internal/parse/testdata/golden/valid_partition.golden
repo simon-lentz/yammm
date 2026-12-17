@@ -196,6 +196,13 @@ schema/testdata/bench/invariants.yammm
 schema/testdata/bench/relations.yammm
 schema/testdata/bench/scalars.yammm
 schema/testdata/bench/wide.yammm
+schema/testdata/hash/constraint_rich.yammm
+schema/testdata/hash/inherited_invariants.yammm
+schema/testdata/hash/invariant_literals.yammm
+schema/testdata/hash/minimal.yammm
+schema/testdata/hash/relational.yammm
+schema/testdata/hash/signed_literals.yammm
+schema/testdata/hash/timestamps.yammm
 schema/testdata/model/orders.yammm
 schema/testdata/model/parts.yammm
 test/integration/testdata/relationships.yammm

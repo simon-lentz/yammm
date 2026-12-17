@@ -1,0 +1,16 @@
+schema "constraint_rich"
+
+type Everything {
+	id String primary
+	str_bounded String[1, 255] required
+	int_bounded Integer[0, 1000] required
+	flt_bounded Float[0.0, 100.0] required
+	flag Boolean required
+	ts Timestamp required
+	dt Date required
+	uid UUID required
+	status Enum["ACTIVE", "INACTIVE"] required
+	code Pattern["^[A-Z]{3}$"] required
+	embedding Vector[128] required
+	tags List<String>[1, 10] required
+}

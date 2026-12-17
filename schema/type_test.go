@@ -124,3 +124,9 @@ func TestType_FindsAMemberByItsExactName(t *testing.T) {
 	r, ok = order.RelationByField("PLACED_BY")
 	assert.True(t, !ok && r.IsZero())
 }
+
+func TestType_ListsItsOwnKeyThenTheInheritedOnesInLinearizationOrder(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, "schema \"s\"\nabstract type A {\n\ta String primary\n}\nabstract type B {\n\tb String primary\n}\ntype K extends B, A {\n\tz String primary\n\ty String primary\n}\n")
+	assert.Equal(t, []string{"z", "y", "b", "a"}, memberNames(schemaType(t, s, "K").PrimaryKeys()))
+}

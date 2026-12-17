@@ -105,3 +105,23 @@ type U extends T, P2 { id String primary }`, []string{`"C"`, `"U"`}},
 		})
 	}
 }
+
+func TestInvariant_ALiteralsSignDecidesWhetherTwoDefinitionsConflict(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		one, other string
+		conflicts  int
+	}{
+		{"f / 0.0 > 0.0", "f / -0.0 > 0.0", 1},
+		{"n > -1", "n > -(1)", 1},
+		{"n > -1", "n > - 1", 0},
+	} {
+		const members = "{\n\tf Float\n\tn Integer\n\t! \"m\" "
+		res := issuesOf(t, "abstract type P "+members+row.one+"\n}\nabstract type Q "+members+row.other+"\n}\ntype T extends P, Q {\n\tid String primary\n}\n")
+		var want map[diag.Code]int
+		if row.conflicts > 0 {
+			want = map[diag.Code]int{diag.E_INVARIANT_CONFLICT: row.conflicts}
+		}
+		wantCounts(t, res, want)
+	}
+}

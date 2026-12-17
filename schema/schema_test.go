@@ -5,361 +5,113 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-func TestSchema_Seal_PreventsMutation(t *testing.T) {
-	tests := []struct {
-		name   string
-		mutate func(s schema.Schema)
-	}{
-		{"SetTypes", func(s schema.Schema) { schema.TestSetSchemaTypes(s, []schema.Type{}) }},
-		{"SetDataTypes", func(s schema.Schema) { schema.TestSetSchemaDataTypes(s, []schema.DataType{}) }},
-		{"SetImports", func(s schema.Schema) { schema.TestSetSchemaImports(s, []schema.Import{}) }},
-		{"SetSources", func(s schema.Schema) { schema.TestSetSchemaSources(s, schema.Sources{}) }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-			schema.TestSealSchema(s)
-			assert.Panics(t, func() { tt.mutate(s) })
-		})
-	}
+func modelParts(t *testing.T, s schema.Schema) schema.Import {
+	t.Helper()
+	imp, ok := s.ImportByAlias("parts")
+	require.True(t, ok)
+	return imp
 }
 
-func TestSchema_SettersWorkBeforeSeal(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	schema.TestSetSchemaTypes(s, []schema.Type{})
-	schema.TestSetSchemaDataTypes(s, []schema.DataType{})
-	schema.TestSetSchemaImports(s, []schema.Import{})
-	schema.TestSetSchemaSources(s, schema.Sources{})
-}
-
-func TestNewSchema(t *testing.T) {
-	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
-	span := location.Span{
-		Source: sourceID,
-		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
-		End:    location.Position{Line: 50, Column: 1, Offset: 500},
-	}
-
-	s := schema.TestNewSchema("users", sourceID, span, "User management schema")
-
+func TestSchema_AnswersWhatItsSourceStates(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
 	assert.False(t, s.IsZero())
-	assert.Equal(t, "users", s.Name())
-	assert.Equal(t, sourceID, s.SourceID())
-	assert.Equal(t, span, s.Span())
-	assert.Equal(t, "User management schema", s.Documentation())
+	assert.Equal(t, "orders", s.Name())
+	assert.Equal(t, "Orders and the people who place them.", s.Documentation())
+	assert.Equal(t, `schema "orders"`, modelText(t, s, s.Span()))
+	assert.Equal(t, []string{"Named", "Person", "Note", "Order"}, memberNames(s.Types()))
+	assert.Equal(t, []string{"Code"}, memberNames(s.DataTypes()))
+	imports := slices.Collect(s.Imports())
+	assert.True(t, len(imports) == 1 && imports[0] == modelParts(t, s))
 }
 
-func TestSchema_Name(t *testing.T) {
-	s := schema.TestNewSchema("myschema", location.SourceID{}, location.Span{}, "")
-
-	assert.Equal(t, "myschema", s.Name())
-}
-
-func TestSchema_SourceID(t *testing.T) {
-	sourceID := yammmtest.Must(location.NewSourceID("test://source"))
-
-	s := schema.TestNewSchema("test", sourceID, location.Span{}, "")
-
-	assert.Equal(t, sourceID, s.SourceID())
-}
-
-func TestSchema_Span(t *testing.T) {
-	span := location.Span{
-		Source: yammmtest.Must(location.NewSourceID("test://span")),
-		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
-		End:    location.Position{Line: 100, Column: 1, Offset: 1000},
+func TestSchema_FindsADeclarationByItsExactName(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	for ty := range s.Types() {
+		got, ok := s.Type(ty.Name())
+		assert.True(t, ok && got == ty, ty.Name())
 	}
-
-	s := schema.TestNewSchema("test", location.SourceID{}, span, "")
-
-	result := s.Span()
-	assert.Equal(t, span.Start.Line, result.Start.Line)
-	assert.Equal(t, span.End.Offset, result.End.Offset)
-}
-
-func TestSchema_Documentation(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "Schema documentation")
-
-	assert.Equal(t, "Schema documentation", s.Documentation())
-}
-
-func TestSchema_Type_Found(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	schema.TestSetSchemaTypes(s, []schema.Type{typ})
-
-	result, ok := s.Type("Person")
-
-	assert.True(t, ok)
-	if typ != result {
-		t.Error("typ and result do not name one record")
-	}
-}
-
-func TestSchema_Type_NotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	result, ok := s.Type("NonExistent")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_Types_Iterator(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	t1 := schema.TestNewType("Type1", location.SourceID{}, location.Span{}, "", false, false)
-	t2 := schema.TestNewType("Type2", location.SourceID{}, location.Span{}, "", false, false)
-	schema.TestSetSchemaTypes(s, []schema.Type{t1, t2})
-
-	count := 0
-	for typ := range s.Types() {
-		name := typ.Name()
-		assert.NotEmpty(t, name)
-		assert.False(t, typ.IsZero())
-		assert.Equal(t, name, typ.Name())
-		count++
-	}
-	assert.Equal(t, 2, count)
-}
-
-func TestSchema_Types(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	t1 := schema.TestNewType("Type1", location.SourceID{}, location.Span{}, "", false, false)
-	schema.TestSetSchemaTypes(s, []schema.Type{t1})
-
-	result := slices.Collect(s.Types())
-
-	assert.Len(t, result, 1)
-	if t1 != result[0] {
-		t.Error("t1 and result[0] do not name one record")
-	}
-}
-
-func TestSchema_ResolveType_Local(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	typ := schema.TestNewType("Customer", location.SourceID{}, location.Span{}, "", false, false)
-	schema.TestSetSchemaTypes(s, []schema.Type{typ})
-
-	ref := schema.TestNewTypeRef("", "Customer", location.Span{})
-	result, ok := s.ResolveType(ref)
-
-	assert.True(t, ok)
-	if typ != result {
-		t.Error("typ and result do not name one record")
-	}
-}
-
-func TestSchema_ResolveType_LocalNotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	ref := schema.TestNewTypeRef("", "NonExistent", location.Span{})
-	result, ok := s.ResolveType(ref)
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_ResolveType_QualifiedNoImport(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	ref := schema.TestNewTypeRef("users", "Person", location.Span{})
-	result, ok := s.ResolveType(ref)
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_DataType_Found(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	dt := schema.TestNewDataType("Email", schema.TestNewStringConstraint(), location.Span{}, "")
-	schema.TestSetSchemaDataTypes(s, []schema.DataType{dt})
-
-	result, ok := s.DataType("Email")
-
-	assert.True(t, ok)
-	if dt != result {
-		t.Error("dt and result do not name one record")
-	}
-}
-
-func TestSchema_DataType_NotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	result, ok := s.DataType("NonExistent")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_DataTypes_Iterator(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	dt1 := schema.TestNewDataType("Email", nil, location.Span{}, "")
-	dt2 := schema.TestNewDataType("Phone", nil, location.Span{}, "")
-	schema.TestSetSchemaDataTypes(s, []schema.DataType{dt1, dt2})
-
-	count := 0
 	for dt := range s.DataTypes() {
-		name := dt.Name()
-		assert.NotEmpty(t, name)
-		assert.False(t, dt.IsZero())
-		assert.Equal(t, name, dt.Name())
-		count++
+		got, ok := s.DataType(dt.Name())
+		assert.True(t, ok && got == dt, dt.Name())
 	}
-	assert.Equal(t, 2, count)
+	ty, ok := s.Type("order")
+	assert.True(t, !ok && ty.IsZero())
+	dt, ok := s.DataType("code")
+	assert.True(t, !ok && dt.IsZero())
+	imp, ok := s.ImportByAlias("Parts")
+	assert.True(t, !ok && imp.IsZero())
 }
 
-func TestSchema_DataTypes(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	dt := schema.TestNewDataType("Money", nil, location.Span{}, "")
-	schema.TestSetSchemaDataTypes(s, []schema.DataType{dt})
-
-	result := slices.Collect(s.DataTypes())
-
-	assert.Len(t, result, 1)
-	if dt != result[0] {
-		t.Error("dt and result[0] do not name one record")
-	}
-}
-
-func TestSchema_ResolveDataType_Local(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	dt := schema.TestNewDataType("Currency", nil, location.Span{}, "")
-	schema.TestSetSchemaDataTypes(s, []schema.DataType{dt})
-
-	result, ok := s.ResolveDataType("Currency")
-
+func TestSchema_FindsTheAliasOfAnImportedSchemaAlone(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	alias, ok := s.FindImportAlias(modelParts(t, s).Schema().SourceID())
 	assert.True(t, ok)
-	if dt != result {
-		t.Error("dt and result do not name one record")
+	assert.Equal(t, "parts", alias)
+	for _, id := range []location.SourceID{s.SourceID(), {}} {
+		alias, ok = s.FindImportAlias(id)
+		assert.False(t, ok)
+		assert.Empty(t, alias)
 	}
 }
 
-func TestSchema_ResolveDataType_LocalNotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	result, ok := s.ResolveDataType("NonExistent")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_ResolveDataType_QualifiedNoImport(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	result, ok := s.ResolveDataType("types.Email")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_Imports_Iterator(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	imp1 := schema.TestNewImport("./types.yammm", "types", location.SourceID{}, location.Span{})
-	imp2 := schema.TestNewImport("./users.yammm", "users", location.SourceID{}, location.Span{})
-	schema.TestSetSchemaImports(s, []schema.Import{imp1, imp2})
-
-	count := 0
-	for imp := range s.Imports() {
-		assert.False(t, imp.IsZero())
-		count++
-	}
-	assert.Equal(t, 2, count)
-}
-
-func TestSchema_Imports(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	imp := schema.TestNewImport("./types.yammm", "types", location.SourceID{}, location.Span{})
-	schema.TestSetSchemaImports(s, []schema.Import{imp})
-
-	result := slices.Collect(s.Imports())
-
-	assert.Len(t, result, 1)
-	if imp != result[0] {
-		t.Error("imp and result[0] do not name one record")
+func TestSchema_ResolvesAReferenceAsItsDeclarerReadsIt(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	parts := modelParts(t, s).Schema()
+	order := schemaType(t, s, "Order")
+	for relation, want := range map[string]schema.Type{
+		"PLACED_BY":   schemaType(t, s, "Person"),
+		"HAS_2_PARTS": schemaType(t, parts, "Part"),
+	} {
+		r, ok := order.Relation(relation)
+		require.True(t, ok)
+		got, ok := s.ResolveType(r.Target())
+		assert.True(t, ok && got == want, relation)
+		// parts declares no Person, and imports nothing under the alias parts.
+		got, ok = parts.ResolveType(r.Target())
+		assert.True(t, !ok && got.IsZero(), relation)
 	}
 }
 
-func TestSchema_ImportByAlias_Found(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	imp := schema.TestNewImport("./types.yammm", "types", location.SourceID{}, location.Span{})
-	schema.TestSetSchemaImports(s, []schema.Import{imp})
-
-	result, ok := s.ImportByAlias("types")
-
-	assert.True(t, ok)
-	if imp != result {
-		t.Error("imp and result do not name one record")
+func TestSchema_ResolveTypeName(t *testing.T) {
+	t.Parallel()
+	s := loadClosureFixture(t)
+	for name, want := range map[string]string{"Root": "Root", "a.Alpha": "Alpha", "b.Beta": "Beta"} {
+		ty, ok := s.ResolveTypeName(name)
+		assert.True(t, ok && ty.Name() == want, name)
+	}
+	for _, name := range []string{
+		"Alpha",         // an imported type is not addressable bare
+		"base.Ground",   // a transitively imported type has no name form
+		"a.base.Ground", // a qualifier is one alias
+		".Root",         // a leading dot is not an empty alias
+		"Root.", "", "absent.Root", "a.Absent",
+	} {
+		ty, ok := s.ResolveTypeName(name)
+		assert.True(t, !ok && ty.IsZero(), name)
 	}
 }
 
-func TestSchema_ImportByAlias_NotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	result, ok := s.ImportByAlias("nonexistent")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestSchema_FindImportAlias_Found(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	resolvedID := yammmtest.Must(location.NewSourceID("test://types"))
-	imp := schema.TestNewImport("./types.yammm", "types", resolvedID, location.Span{})
-	schema.TestSetSchemaImports(s, []schema.Import{imp})
-
-	alias, ok := s.FindImportAlias(resolvedID)
-
-	assert.True(t, ok)
-	assert.Equal(t, "types", alias)
-}
-
-func TestSchema_FindImportAlias_NotFound(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	alias, ok := s.FindImportAlias(yammmtest.Must(location.NewSourceID("test://unknown")))
-
-	assert.False(t, ok)
-	assert.Empty(t, alias)
-}
-
-func TestSchema_FindImportAlias_OwnPath(t *testing.T) {
-	sourceID := yammmtest.Must(location.NewSourceID("test://self"))
-	s := schema.TestNewSchema("test", sourceID, location.Span{}, "")
-
-	alias, ok := s.FindImportAlias(sourceID)
-
-	assert.False(t, ok)
-	assert.Empty(t, alias)
-}
-
-func TestSchema_Sources_Zero(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	assert.True(t, s.Sources().IsZero())
-}
-
-func TestSchema_Sources_Set(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	sources := schema.TestNewSources(nil) // nil registry creates nil Sources
-
-	schema.TestSetSchemaSources(s, sources)
-
-	assert.True(t, s.Sources().IsZero())
-}
-
-func TestSchema_IsSealed(t *testing.T) {
-	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-
-	assert.False(t, schema.TestIsSealedSchema(s), "new schema should not be sealed")
-
-	schema.TestSealSchema(s)
-	assert.True(t, schema.TestIsSealedSchema(s), "sealed schema should report IsSealed() == true")
+func TestSchema_ResolveDataType(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	code, _ := s.DataType("Code")
+	money, _ := modelParts(t, s).Schema().DataType("Money")
+	for name, want := range map[string]schema.DataType{"Code": code, "parts.Money": money} {
+		got, ok := s.ResolveDataType(name)
+		assert.True(t, ok && got == want, name)
+	}
+	for _, name := range []string{"Money", "parts.Code", "absent.Money", ".Code", "Code.", ""} {
+		got, ok := s.ResolveDataType(name)
+		assert.True(t, !ok && got.IsZero(), name)
+	}
 }
