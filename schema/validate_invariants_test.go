@@ -485,12 +485,14 @@ func TestStaticInvariant_AnArgumentIsWhatTheFunctionTakes(t *testing.T) {
 	)
 }
 
-// A wrong count is not also judged on the receiver shape it implies.
+// A wrong count is the call's one issue.
 func TestStaticInvariant_ACallHoldsTheArgumentsAndLambdaTheFunctionTakes(t *testing.T) {
 	t.Parallel()
 	wantIssue(t, "E_INVALID_INVARIANT Split requires at least 1 argument(s)", `name -> Split -> Len > 0`)
 	wantIssue(t, "E_INVALID_INVARIANT Substring accepts at most 2 argument(s)", `name -> Substring(1, 2, 3) != ""`)
 	wantIssue(t, "E_INVALID_INVARIANT Min accepts at most 1 argument(s)", `tags -> Min("a", "b") != ""`)
+	wantIssue(t, "E_INVALID_INVARIANT Default accepts at most 1 argument(s)", `(nil -> Default(1, "a")) == nil`, `(name -> Default(1, 2)) == nil`)
+	wantIssue(t, "E_INVALID_INVARIANT Coalesce requires at least 1 argument(s)", `(name -> Coalesce) == nil`)
 	wantIssue(t, "E_INVALID_INVARIANT All requires a lambda", `LINES -> All`)
 	// a body that is nil is a body
 	wantLoads(t, `(name -> Then |$n| { nil }) == nil`, `(name -> Then |$n| { _ }) == nil`)
@@ -1194,13 +1196,14 @@ func TestStaticInvariant_AGuardComparesEveryAlternative(t *testing.T) {
 	t.Parallel()
 	const (
 		def      = "E_INVALID_INVARIANT Default takes a fallback of its receiver's kind"
-		coalesce = "E_INVALID_INVARIANT Coalesce takes a fallback of its receiver's kind"
+		coalesce = "E_INVALID_INVARIANT Coalesce takes fallbacks of one kind"
 	)
 	wantIssues(t, map[string][]string{
 		`(tags -> Filter { false } -> Default([1])) == nil`:            {def},
 		`(tags -> Filter { false } -> Compact -> Default([1])) == nil`: {def},
 		`(tags -> Filter { false } -> Flatten -> Default([1])) == nil`: {def},
 		`(nil -> Coalesce("a", 1)) == "a"`:                             {coalesce},
+		`((f1 ? { note : 1 }) -> Coalesce("a", 1)) == "a"`:             {coalesce},
 	})
 	wantLoads(t,
 		`(tags -> Filter { false } -> Default(["b"])) == nil`,
