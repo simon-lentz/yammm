@@ -1,0 +1,85 @@
+{
+  "name": "\"parts\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "datatypes": [
+    {
+      "name": "Money",
+      "constraint": {
+        "kind": "Float",
+        "args": [
+          "0.0",
+          "_"
+        ],
+        "span": {
+          "s": 29,
+          "e": 42
+        }
+      },
+      "span": {
+        "s": 16,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 49,
+        "e": 53
+      },
+      "props": [
+        {
+          "name": "sku",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 61,
+              "e": 67
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 57,
+            "e": 75
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 77
+      }
+    },
+    {
+      "name": "Tracked",
+      "name_span": {
+        "s": 93,
+        "e": 100
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "tracked_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 115,
+              "e": 124
+            }
+          },
+          "span": {
+            "s": 104,
+            "e": 124
+          }
+        }
+      ],
+      "span": {
+        "s": 79,
+        "e": 126
+      }
+    }
+  ]
+}

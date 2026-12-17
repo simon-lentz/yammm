@@ -1,0 +1,11 @@
+schema "parts"
+
+type Money = Float[0.0, _]
+
+type Part {
+	sku String primary
+}
+
+abstract type Tracked {
+	tracked_at Timestamp
+}

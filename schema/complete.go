@@ -757,7 +757,7 @@ func (c *completer) resolveConstraint(con Constraint, span location.Span) (Const
 		if !ok {
 			return con, false
 		}
-		x.element = held(elem)
+		x.element = elem
 		return x, true
 	}
 	return con, true

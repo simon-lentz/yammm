@@ -196,6 +196,8 @@ schema/testdata/bench/invariants.yammm
 schema/testdata/bench/relations.yammm
 schema/testdata/bench/scalars.yammm
 schema/testdata/bench/wide.yammm
+schema/testdata/model/orders.yammm
+schema/testdata/model/parts.yammm
 test/integration/testdata/relationships.yammm
 test/integration/testdata/roundtrip.yammm
 

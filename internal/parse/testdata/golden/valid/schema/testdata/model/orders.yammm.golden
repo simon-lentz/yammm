@@ -1,0 +1,421 @@
+{
+  "name": "\"orders\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 17,
+        "e": 42
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Code",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "8"
+        ],
+        "span": {
+          "s": 56,
+          "e": 68
+        }
+      },
+      "span": {
+        "s": 44,
+        "e": 68
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Named",
+      "name_span": {
+        "s": 84,
+        "e": 89
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "name",
+          "doc": "The name people read.",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 127,
+              "e": 133
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 122,
+            "e": 142
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "OWNED_BY",
+          "name_span": {
+            "s": 176,
+            "e": 184
+          },
+          "doc": "Who answers for it.",
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 189,
+              "e": 195
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 172,
+            "e": 195
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NOTES",
+          "name_span": {
+            "s": 201,
+            "e": 206
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 214,
+              "e": 218
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 197,
+            "e": 218
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"named\"",
+          "expr": "(!= (p \"name\") \"\")",
+          "span": {
+            "s": 221,
+            "e": 241
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 243
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 277,
+        "e": 283
+      },
+      "doc": "A person who orders.",
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 292,
+            "e": 297
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 304,
+              "e": 310
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 301,
+            "e": 318
+          }
+        }
+      ],
+      "span": {
+        "s": 272,
+        "e": 320
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 332,
+        "e": 336
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 345,
+              "e": 351
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 340,
+            "e": 359
+          }
+        }
+      ],
+      "span": {
+        "s": 322,
+        "e": 361
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 368,
+        "e": 373
+      },
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 382,
+            "e": 387
+          }
+        },
+        {
+          "qualifier": "parts",
+          "name": "Tracked",
+          "span": {
+            "s": 389,
+            "e": 402
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Code"
+            ],
+            "span": {
+              "s": 413,
+              "e": 417
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 406,
+            "e": 425
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 431,
+              "e": 435
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 427,
+            "e": 443
+          }
+        },
+        {
+          "name": "total",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 451,
+              "e": 456
+            }
+          },
+          "span": {
+            "s": 445,
+            "e": 456
+          }
+        },
+        {
+          "name": "price",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "parts.Money"
+            ],
+            "span": {
+              "s": 464,
+              "e": 475
+            }
+          },
+          "span": {
+            "s": 458,
+            "e": 475
+          }
+        },
+        {
+          "name": "prices",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "parts.Money"
+              ],
+              "span": {
+                "s": 489,
+                "e": 500
+              }
+            },
+            "span": {
+              "s": 484,
+              "e": 501
+            }
+          },
+          "span": {
+            "s": 477,
+            "e": 501
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "PLACED_BY",
+          "name_span": {
+            "s": 508,
+            "e": 517
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 524,
+              "e": 530
+            }
+          },
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 541,
+                  "e": 545
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 535,
+                "e": 554
+              }
+            },
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 562,
+                  "e": 568
+                }
+              },
+              "span": {
+                "s": 557,
+                "e": 568
+              }
+            }
+          ],
+          "span": {
+            "s": 504,
+            "e": 571
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "HAS_2_PARTS",
+          "name_span": {
+            "s": 577,
+            "e": 588
+          },
+          "target": {
+            "qualifier": "parts",
+            "name": "Part",
+            "span": {
+              "s": 600,
+              "e": 610
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 573,
+            "e": 610
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "LINE2",
+          "name_span": {
+            "s": 616,
+            "e": 621
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 630,
+              "e": 634
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 612,
+            "e": 634
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"positive\"",
+          "expr": "(\u003e (p \"total\") 0)",
+          "span": {
+            "s": 637,
+            "e": 661
+          }
+        }
+      ],
+      "span": {
+        "s": 363,
+        "e": 663
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 231,
+      "e": 241
+    },
+    {
+      "s": 650,
+      "e": 661
+    }
+  ]
+}

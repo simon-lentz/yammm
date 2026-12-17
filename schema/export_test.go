@@ -21,11 +21,7 @@ var (
 	TestSealDataType = DataType.seal
 )
 
-var (
-	TestIsSealedSchema   = func(s Schema) bool { return s.sealed }
-	TestIsSealedType     = func(t Type) bool { return t.sealed }
-	TestIsSealedRelation = func(r Relation) bool { return r.sealed }
-)
+var TestIsSealedSchema = func(s Schema) bool { return s.sealed }
 
 var (
 	TestSetSchemaTypes     = Schema.setTypes
@@ -35,24 +31,15 @@ var (
 )
 
 var (
-	TestSetTypeSchemaName            = Type.setSchemaName
-	TestSetTypeProperties            = Type.setProperties
-	TestSetTypeAssociations          = Type.setAssociations
-	TestSetTypeCompositions          = Type.setCompositions
-	TestSetTypeInvariants            = Type.setInvariants
-	TestSetTypeAnnotations           = Type.setAnnotations
-	TestSetTypeAllAnnotations        = Type.setAllAnnotations
-	TestSetTypeInherits              = Type.setInherits
-	TestSetTypeAllProperties         = Type.setAllProperties
-	TestSetTypePrimaryKeys           = Type.setPrimaryKeys
-	TestSetTypeAllAssociations       = Type.setAllAssociations
-	TestSetTypeAllCompositions       = Type.setAllCompositions
-	TestSetTypeSuppressedAnnotations = Type.setSuppressedAnnotations
-	TestSetTypeSuperTypes            = Type.setSuperTypes
-	TestSetTypeSubTypes              = Type.setSubTypes
+	TestSetTypeProperties      = Type.setProperties
+	TestSetTypeAssociations    = Type.setAssociations
+	TestSetTypeCompositions    = Type.setCompositions
+	TestSetTypeAllProperties   = Type.setAllProperties
+	TestSetTypePrimaryKeys     = Type.setPrimaryKeys
+	TestSetTypeAllAssociations = Type.setAllAssociations
+	TestSetTypeAllCompositions = Type.setAllCompositions
+	TestSetTypeSuperTypes      = Type.setSuperTypes
 )
-
-var TestSetRelationTargetID = Relation.setTargetID
 
 // Import mutators.
 var (
@@ -86,22 +73,14 @@ var (
 )
 
 var (
-	TestConstraintEqual       = func(a, b Constraint) bool { return a.equal(b) }
-	TestConstraintIsResolved  = func(c Constraint) bool { return c.isResolved() }
-	TestPropertyEqual         = Property.equal
-	TestPropertyCanNarrowFrom = Property.canNarrowFrom
-	TestRelationEqual         = Relation.equal
+	TestConstraintEqual      = func(a, b Constraint) bool { return a.equal(b) }
+	TestConstraintIsResolved = func(c Constraint) bool { return c.isResolved() }
 )
 
 var (
-	TestNewTypeRef     = newTypeRef
-	TestLocalTypeRef   = localTypeRef
-	TestTypeScope      = typeScope
-	TestRelationScope  = relationScope
-	TestNewSources     = newSources
-	TestNewDataTypeRef = func(qualifier, name string, span location.Span) DataTypeRef {
-		return DataTypeRef{qualifier: qualifier, name: name, span: span}
-	}
+	TestNewTypeRef   = newTypeRef
+	TestLocalTypeRef = localTypeRef
+	TestNewSources   = newSources
 )
 
 var (

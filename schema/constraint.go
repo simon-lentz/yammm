@@ -3,7 +3,6 @@ package schema
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -512,19 +511,19 @@ type ListConstraint struct {
 }
 
 func newListConstraint(element Constraint) ListConstraint {
-	return ListConstraint{element: held(element)}
+	return ListConstraint{element: element}
 }
 
 func listMinLen(element Constraint, lo int64) ListConstraint {
-	return ListConstraint{element: held(element), minLen: lo, hasMin: true}
+	return ListConstraint{element: element, minLen: lo, hasMin: true}
 }
 
 func listMaxLen(element Constraint, hi int64) ListConstraint {
-	return ListConstraint{element: held(element), maxLen: hi, hasMax: true}
+	return ListConstraint{element: element, maxLen: hi, hasMax: true}
 }
 
 func listLenBetween(element Constraint, lo, hi int64) ListConstraint {
-	return ListConstraint{element: held(element), minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
+	return ListConstraint{element: element, minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
 }
 
 func (ListConstraint) Kind() ConstraintKind { return KindList }
@@ -840,15 +839,7 @@ type AliasConstraint struct {
 }
 
 func newAliasConstraint(dataTypeName string, resolved Constraint) AliasConstraint {
-	return AliasConstraint{dataTypeName: dataTypeName, resolved: held(resolved)}
-}
-
-// held returns c, or nil for a nil pointer, whose methods would panic.
-func held(c Constraint) Constraint {
-	if v := reflect.ValueOf(c); v.Kind() == reflect.Pointer && v.IsNil() {
-		return nil
-	}
-	return c
+	return AliasConstraint{dataTypeName: dataTypeName, resolved: resolved}
 }
 
 func (AliasConstraint) Kind() ConstraintKind { return KindAlias }
