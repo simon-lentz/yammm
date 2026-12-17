@@ -50,7 +50,7 @@ func TestLoad_AnOwnRelationCollidesAtItsOwnLine(t *testing.T) {
 func TestLoad_APartTypesOwnAssociationDrawsOneError(t *testing.T) {
 	t.Parallel()
 	issues := issuesOfSource(t, "schema \"c\"\n\ntype X {\n\tid String primary\n}\n\npart type L {\n\tn String\n\t--> FOO (one) X\n}\n")
-	if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_ASSOCIATION_TARGET || !strings.Contains(issues[0].Message(), "cannot declare") {
+	if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_ASSOCIATION_TARGET || !strings.Contains(issues[0].Message(), `part type "L" cannot declare association`) {
 		t.Errorf("issues = %v, want one refusal of the declaration", issues)
 	}
 }

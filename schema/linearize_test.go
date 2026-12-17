@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 )
 
@@ -117,4 +119,49 @@ abstract type B extends A, E { }
 			t.Errorf("%s: %v with T declared first, %v with T declared last", name, first, last)
 		}
 	}
+}
+
+// Supertypes stand ancestor first. Members stand with the type's own first, then in that order, save that an
+// inherited invariant comes from the nearest supertype first.
+func TestLoad_InheritedMembersFollowTheLinearization(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "s"
+type D extends C {
+	d String
+	n Integer[0, 9] required
+	! "d" d != ""
+}
+abstract type C extends B {
+	c String
+	! "c" c != ""
+}
+abstract type B extends A {
+	b String
+	! "b" b != ""
+}
+abstract type A {
+	a String primary
+	n Integer
+	! "a" a != ""
+}
+abstract type Left extends A {
+	l String
+}
+abstract type Right extends A {
+	r String
+}
+type Diamond extends Left, Right {
+}
+`)
+	d := schemaType(t, s, "D")
+	assert.Equal(t, []string{"A", "B", "C"}, memberNames(d.SuperTypes()))
+	assert.Equal(t, []string{"d", "n", "a", "b", "c"}, memberNames(d.AllProperties()))
+	assert.Equal(t, []string{"d", "c", "b", "a"}, memberNames(d.AllInvariants()))
+	n := typeProperty(t, d, "n")
+	assert.Equal(t, "Integer[0, 9]", n.Constraint().String())
+	assert.True(t, n.IsRequired())
+
+	diamond := schemaType(t, s, "Diamond")
+	assert.Equal(t, []string{"A", "Left", "Right"}, memberNames(diamond.SuperTypes()))
+	assert.Equal(t, []string{"a", "n", "l", "r"}, memberNames(diamond.AllProperties()))
 }

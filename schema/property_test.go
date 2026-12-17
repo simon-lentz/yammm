@@ -4,10 +4,20 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/schema"
 )
+
+func mustEdgeProperty(t *testing.T, s schema.Schema, typeName, relation, property string) schema.Property {
+	t.Helper()
+	r, ok := schemaType(t, s, typeName).Relation(relation)
+	require.True(t, ok, relation)
+	p, ok := r.Property(property)
+	require.True(t, ok, property)
+	return p
+}
 
 func TestDeclaringScopeKind_String(t *testing.T) {
 	t.Parallel()

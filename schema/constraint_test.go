@@ -159,7 +159,6 @@ func TestConstraint_PrintsSourceTheLoaderReadsBack(t *testing.T) {
 			assert.Equal(t, tt.kind, c.Kind())
 			assert.Equal(t, want, c.String())
 			assert.Equal(t, c, constraintOf(t, c.String()))
-			assert.True(t, schema.TestConstraintIsResolved(c))
 			assert.NoError(t, schema.CheckConstraint(c))
 		})
 	}

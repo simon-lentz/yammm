@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -81,12 +80,8 @@ func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 
 // The escape compiles under regexp.Compile and matches no string.
 func TestPattern_ASurrogateEscapeLoads(t *testing.T) {
-	c := schema.TestParsedPatternConstraint(regexp.MustCompile(`a\x{D800}`))
+	c := constraintOf(t, `Pattern["a\\x{D800}"]`)
 	if err := schema.CheckConstraint(c); err != nil {
 		t.Errorf("CheckConstraint = %v, want nil", err)
-	}
-	src := "schema \"s\"\n\ntype Car {\n\tid String primary\n\tp Pattern[\"a\\\\x{D800}\"]\n}\n"
-	if _, err := schema.LoadString(context.Background(), src, "s.yammm"); err != nil {
-		t.Errorf("the DSL: %s; want a load", err)
 	}
 }

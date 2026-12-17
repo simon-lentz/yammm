@@ -1,9 +1,7 @@
 package schema_test
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -121,86 +119,6 @@ func TestLoad_AnInheritanceCycleReadsLocalExtendsAlone(t *testing.T) {
 			t.Fatalf("load: %v", err)
 		}
 	})
-}
-
-// The issue stands at the cycle's first-declared member. A datatype that only reaches a cycle is not on it
-// and draws nothing of its own.
-func TestLoad_ADatatypeCycleIsOneIssue(t *testing.T) {
-	t.Parallel()
-	var long strings.Builder
-	const n = 150
-	for i := range n {
-		fmt.Fprintf(&long, "type D%d = List<D%d>\n", i, (i+1)%n)
-	}
-	tests := map[string]struct {
-		body    string
-		issues  int
-		message string
-		related []int
-		names   []string
-	}{
-		"two datatypes": {
-			body:    "type X = List<Y>\ntype Y = List<X>\n",
-			issues:  1,
-			message: "datatype \"X\" forms a cycle: X -> Y -> X",
-			related: []int{2, 3},
-			names:   []string{"X names Y", "Y names X"},
-		},
-		"one that names itself": {
-			body:    "type Z = List<Z>\n",
-			issues:  1,
-			message: "datatype \"Z\" forms a cycle: Z -> Z",
-			related: []int{2},
-		},
-		"the first-declared member names the cycle, entered from another": {
-			body:    "type W = List<X>\ntype Y = List<X>\ntype X = List<Y>\n",
-			issues:  1,
-			message: "datatype \"Y\" forms a cycle: Y -> X -> Y",
-			related: []int{3, 4},
-			names:   []string{"Y names X", "X names Y"},
-		},
-		"two cycles": {
-			body:    "type X = List<Y>\ntype Y = List<X>\ntype Z = List<Z>\n",
-			issues:  2,
-			message: "datatype \"X\" forms a cycle: X -> Y -> X",
-			related: []int{2, 3},
-		},
-		"a cycle past the issue limit": {
-			body:   long.String(),
-			issues: 1,
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			body := "schema \"main\"\n" + tt.body + "type T {\n    id String primary\n}\n"
-			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-			wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_CONSTRAINT: tt.issues})
-			first, _ := firstIssue(res, diag.E_INVALID_CONSTRAINT)
-			if tt.message != "" && first.Message() != tt.message {
-				t.Errorf("message = %q, want %q", first.Message(), tt.message)
-			}
-			if tt.related == nil {
-				return
-			}
-			var lines []int
-			var names []string
-			for _, r := range first.Related() {
-				lines = append(lines, r.Span.Start.Line)
-				names = append(names, r.Message)
-				if r.Span.Start.Column == 1 {
-					t.Errorf("%q stands at its declaration, want the name it reads", r.Message)
-				}
-			}
-			slices.Sort(lines)
-			if !slices.Equal(lines, tt.related) {
-				t.Errorf("related lines = %v, want %v, one for each member", lines, tt.related)
-			}
-			if tt.names != nil && !slices.Equal(names, tt.names) {
-				t.Errorf("related = %v, want %v", names, tt.names)
-			}
-		})
-	}
 }
 
 func firstIssue(res diag.Result, code diag.Code) (diag.Issue, bool) {

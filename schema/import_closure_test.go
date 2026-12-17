@@ -3,7 +3,6 @@ package schema_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
@@ -18,14 +17,6 @@ func importedSchema(s schema.Schema, name string) schema.Schema {
 		}
 	}
 	return schema.Schema{}
-}
-
-func issueLines(res diag.Result) string {
-	var lines []string
-	for issue := range res.Issues() {
-		lines = append(lines, issue.Code().String()+": "+issue.Message())
-	}
-	return strings.Join(lines, "; ")
 }
 
 func writeSchema(t *testing.T, dir, name, body string) {

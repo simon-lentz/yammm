@@ -10,8 +10,15 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
+
+func sourceID(t *testing.T, name string) location.SourceID {
+	t.Helper()
+	return yammmtest.Must(location.NewSourceID("test://" + name))
+}
 
 func TestValidateInvariant_ValidProperty(t *testing.T) {
 	t.Parallel()

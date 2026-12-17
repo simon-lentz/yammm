@@ -46,7 +46,7 @@ func invariantNamed(t *testing.T, typ schema.Type, name string) schema.Invariant
 }
 
 // The linearized ancestor list puts the grandparent first, so a merge that walked it would pick the
-// grandparent's declaration. Both are named "bound", so the goldens, which record names, cannot see it.
+// grandparent's declaration. Both are named "bound", so the test compares the declarations.
 func TestInvariantOverride_SubtypeInheritsTheNearestDeclaration(t *testing.T) {
 	s := loadOverrideChain(t)
 

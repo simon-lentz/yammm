@@ -14,7 +14,7 @@ func TestExpressionHooks_PanicOnAnotherType(t *testing.T) {
 	t.Parallel()
 	assert.Panics(t, func() { expr.InvariantExpression(42) })
 	assert.Panics(t, func() { expr.PatternRegexp(42) })
-	assert.Panics(t, func() { expr.PatternRegexp(schema.TestParsedEnumConstraint([]string{"a"})) })
+	assert.Panics(t, func() { expr.PatternRegexp(schema.EnumConstraint{}) })
 }
 
 func TestExpressionReads_LeaveTheExportedSurface(t *testing.T) {
