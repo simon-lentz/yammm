@@ -15,13 +15,12 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// maxLinearRatio separates eight times the names at linear cost, measured at 6 to 9
-// in CPU time on a loaded host, from quadratic cost, measured at 24 to 46.
+// maxLinearRatio separates eight times the names at linear cost, measured at 6 to 9 in CPU time on a loaded
+// host, from quadratic cost, measured at 24 to 46.
 const maxLinearRatio = 16
 
-// The CPU time of a load carries the shape in both tests here: a repeated comparison
-// allocates nothing, so no count shows it. Unknown names are refused, after the clause's
-// spellings are deduped and before the supertypes are reduced.
+// A repeated comparison allocates nothing, so the test measures CPU time and not a count. Unknown names are
+// refused before the supertypes are reduced.
 func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	ratio := costratio.Ratio(t, 8000, func(n int) time.Duration {
@@ -39,8 +38,7 @@ func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) 
 	}
 }
 
-// A clause of declared names reaches the reduction over direct supertypes too, which a
-// clause of unknown names does not.
+// Declared names reach the reduction over direct supertypes, which unknown names do not.
 func TestExtendsClause_ALongClauseOfDeclaredTypesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	ratio := costratio.Ratio(t, 2000, func(n int) time.Duration {

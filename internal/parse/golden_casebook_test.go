@@ -12,22 +12,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// Golden set 2 — the malformed casebook. Fifty-one seeded cases, each
-// planting known defects, frozen on two axes: what this parser says about
-// malformed input, and which declarations survive it.
-//
-// The survival axis is the reason this set is not just the diagnostics. A
-// recovery rule once scored better than the reference parser on recall,
-// first-hit and noise while silently deleting three well-formed properties
-// from a type; diagnostics alone could not see it. Freezing the declaration
-// inventory means the same regression fails by name.
-//
-// Both axes used to be checked against a second implementation at run time.
-// That oracle is untracked and retires with the harness, so the exemptions it
-// justified — the oracle_only entries below — are carried here as prose. They
-// are the only record of why a difference from the reference parser is
-// deliberate.
-
+// caseManifest lists malformed cases, each planting known defects. Their goldens freeze the diagnostics and
+// the declarations that survive, since diagnostics alone do not show a well-formed property that recovery
+// deleted.
 type caseManifest struct {
 	Cases []caseSpec `json:"cases"`
 }
@@ -46,9 +33,8 @@ type defectSpec struct {
 	ExpectCode    string `json:"expect_code"`
 	Anchor        [2]int `json:"anchor"`
 	AllowSpanless bool   `json:"allow_spanless,omitempty"`
-	// OracleOnly marks a defect the reference parser reports and this one does
-	// not. The assertion runs in the direction that keeps it honest: such a
-	// defect must stay unmatched, so the flag cannot cover one that comes back.
+	// OracleOnly marks a defect a reference parser reports and this one does not. Such a defect must stay
+	// unmatched, so the flag cannot cover one that comes back.
 	OracleOnly bool   `json:"oracle_only,omitempty"`
 	Note       string `json:"note,omitempty"`
 }
@@ -74,10 +60,8 @@ func TestGoldenCasebook(t *testing.T) {
 	}
 }
 
-// TestGoldenCasebookSurvival freezes the two axes in one readable artifact:
-// which planted defect each case's diagnostics reach, and which declarations
-// come out of the parse. A lost declaration is a one-line diff here, where in
-// the per-case projection it would be a span-shaped delta among many.
+// The golden names each planted defect a case's diagnostics reach and each declaration that comes out of the
+// parse, so a lost declaration is a one-line diff.
 func TestGoldenCasebookSurvival(t *testing.T) {
 	cases, dir := loadCasebook(t)
 	var b strings.Builder
@@ -141,8 +125,6 @@ func TestGoldenCasebookSurvival(t *testing.T) {
 	yammmtest.Golden(t, filepath.Join("golden", "casebook_survival"), []byte(b.String()))
 }
 
-// declInventory names every declaration the parse produced, in the vocabulary
-// the retired survival comparison used, so its records stay readable.
 func declInventory(s *projSchema) []string {
 	var out []string
 	for _, d := range s.DataTypes {
@@ -161,8 +143,8 @@ func declInventory(s *projSchema) []string {
 	return out
 }
 
-// classify returns the id of the first defect an issue satisfies — code
-// equality plus anchor-line overlap, or spanless tolerance — or "" for noise.
+// classify returns the id of the first defect an issue satisfies, by code and anchor-line overlap or spanless
+// tolerance, or "" for noise.
 func classify(defects []defectSpec, code string, hasSpan bool, startLine, endLine int) string {
 	for _, d := range defects {
 		if code != d.ExpectCode {
@@ -194,7 +176,7 @@ func loadCasebook(tb testing.TB) ([]caseSpec, string) {
 	}
 	sort.Slice(m.Cases, func(i, j int) bool { return m.Cases[i].File < m.Cases[j].File })
 
-	// Manifest and corpus must describe each other exactly, so neither drifts.
+	// Manifest and corpus must describe each other exactly.
 	present := map[string]bool{}
 	for _, c := range m.Cases {
 		present[c.File] = true

@@ -14,10 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// canonicalKeySchema declares a canonicalizing kind at every position the Add
-// path fills: a root property, a composed child's key and a child property,
-// and an association whose TARGET KEY canonicalizes, so the agreement test
-// reaches an edge position as well as an instance one.
+// canonicalKeySchema declares a canonicalizing kind on a root property, a composed child's key and property,
+// and an association's target key.
 func canonicalKeySchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), canonicalKeySource, "canon_add_path.yammm")
@@ -48,12 +46,8 @@ part type Reading {
 }
 `
 
-// TestCanonicalization_AddAndRebuildAgree is the second implementation for
-// the Add path: one record built through Graph.Add, its Timestamps handed over as
-// time.Time, and the same record rebuilt from a document's text hold the same key
-// and the same properties at every position, because the rebuild path stores the
-// form a validator stores. The document's keys are the stored text, as the
-// reader requires; its properties spell the instant another way.
+// One record added with time.Time values, and the same record rebuilt from a document that spells its
+// properties another way, hold the same keys and properties.
 func TestCanonicalization_AddAndRebuildAgree(t *testing.T) {
 	t.Parallel()
 	s := canonicalKeySchema(t)
@@ -69,8 +63,7 @@ func TestCanonicalization_AddAndRebuildAgree(t *testing.T) {
 	siteID := mustTypeID(t, s, "Site")
 
 	site := instancetest.Valid(t, s, "Site", map[string]any{"established_at": spelled})
-	// The edge names its target by the RAW spelling: the validator stores the
-	// canonical text, which the document's edge holds.
+	// The edge names its target by the raw spelling, and the validator stores the canonical text.
 	sensor := instancetest.Valid(t, s, "Sensor", map[string]any{
 		"id":         "s1",
 		"created_at": parsed,
@@ -125,9 +118,7 @@ func TestCanonicalization_AddAndRebuildAgree(t *testing.T) {
 	assertSameEdges(t, added, rebuilt)
 }
 
-// assertSameProperties compares two property sets over the UNION of their
-// names, so a name present on either side alone is reported. Iterating one
-// side's names cannot see the other side dropping a property.
+// assertSameProperties compares two property sets over the union of their names.
 func assertSameProperties(t *testing.T, what string, a, b immutable.Properties) {
 	t.Helper()
 	names := map[string]bool{}
@@ -152,8 +143,7 @@ func assertSameProperties(t *testing.T, what string, a, b immutable.Properties) 
 	}
 }
 
-// assertSameInstance compares the key and every property of two instances by
-// the rendered form the wire carries, over both sides' name sets.
+// assertSameInstance compares the key and every property of two instances as the wire renders them.
 func assertSameInstance(t *testing.T, what string, a, b graph.Instance) {
 	t.Helper()
 	if a.PrimaryKey().String() != b.PrimaryKey().String() {
@@ -162,9 +152,7 @@ func assertSameInstance(t *testing.T, what string, a, b graph.Instance) {
 	assertSameProperties(t, what, a.Properties(), b.Properties())
 }
 
-// edgePosition renders the address an edge occupies: its relation and both
-// endpoints as the graph holds them. Two edges agree on position when this
-// string is equal, and the properties at that position are then comparable.
+// edgePosition renders an edge's relation and both endpoints.
 func edgePosition(e graph.Edge) string {
 	return fmt.Sprintf("%s: %s%s -> %s%s",
 		e.Relation(),
@@ -172,10 +160,7 @@ func edgePosition(e graph.Edge) string {
 		e.Target().TypeName(), e.Target().PrimaryKey())
 }
 
-// assertSameEdges compares every edge position of two snapshots and the
-// properties at each. An instance-only comparison cannot see an edge address
-// or an edge property diverging between the two paths, which is the half of
-// the agreement contract [assertSameInstance] does not reach.
+// assertSameEdges compares every edge position of two snapshots and the properties at each.
 func assertSameEdges(t *testing.T, added, rebuilt graph.Snapshot) {
 	t.Helper()
 	index := func(snap graph.Snapshot) map[string]graph.Edge {

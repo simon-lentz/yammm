@@ -25,9 +25,7 @@ func TestProvenance_TheZeroHandleAnswersAsTheRoot(t *testing.T) {
 	}
 }
 
-// TestProvenance_KeepsWhatItWasGiven holds a record to its three parts as given:
-// the path verbatim, including text the path methods would spell another way
-// and the empty text, which is not the root.
+// The path is kept verbatim, and the empty path is not the root.
 func TestProvenance_KeepsWhatItWasGiven(t *testing.T) {
 	span := location.Span{
 		Source: sourcetest.ID("test://data.json"),

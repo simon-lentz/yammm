@@ -58,12 +58,8 @@ func TestSourceID_Rel(t *testing.T) {
 	}
 }
 
-// TestSourceID_Rel_OverResolvedPaths holds Rel to identities minted from real
-// paths: under the base it writes the path past the base, a decomposed name in
-// NFC, and elsewhere it climbs.
-// TestSourceID_Rel_AllocatesOnlyToClimb holds Rel's cost on the renderer's
-// path, one call per located issue: a source under the base is a slice of the
-// source's own text, and a source beside it allocates its one result.
+// Rel runs once per located issue. A source under the base is a slice of its own text, and one beside it
+// allocates its one result.
 func TestSourceID_Rel_AllocatesOnlyToClimb(t *testing.T) {
 	under := SourceID{cp: canonicalPath{path: "/r/a/b/c.yammm"}}
 	beside := SourceID{cp: canonicalPath{path: "/s/a/b/c.yammm"}}

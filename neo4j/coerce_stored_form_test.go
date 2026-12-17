@@ -19,10 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The scalar rule takes a value in the form the validator stores at the kind
-// and refuses every other Go form, a width, a named type and a pointer among
-// them. It judges the form alone: a value outside the constraint's bounds,
-// members or pattern passes.
 func TestCoerceValue_TakesTheStoredFormAlone(t *testing.T) {
 	t.Parallel()
 	type (
@@ -75,8 +71,6 @@ func TestCoerceValue_TakesTheStoredFormAlone(t *testing.T) {
 	}
 }
 
-// A value that holds none is nil at every kind, and no constraint passes a
-// value as given.
 func TestCoerceValue_AValueThatHoldsNoneIsNil(t *testing.T) {
 	t.Parallel()
 	for _, c := range []schema.Constraint{schematest.Constraint(t, "Integer"), schematest.Constraint(t, "Timestamp"), schematest.Constraint(t, "Vector[2]")} {
@@ -91,9 +85,6 @@ func TestCoerceValue_AValueThatHoldsNoneIsNil(t *testing.T) {
 	}
 }
 
-// The list rule takes each element in the form the validator stores and builds
-// the typed slice the driver sends. An element of another Go form is refused
-// with its index.
 func TestCoerceSlice_TakesTheStoredFormAtEachElement(t *testing.T) {
 	t.Parallel()
 	type namedText string
@@ -130,25 +121,36 @@ func TestCoerceSlice_TakesTheStoredFormAtEachElement(t *testing.T) {
 	}
 }
 
-// A UUID is sent as its canonical text, as a scalar and as a list element, and
-// a string that is no UUID is refused at both: 38 bytes that hold a UUID
-// between two bytes that are not braces included.
+// A UUID goes in its stored text alone, since every caller hands the form the validator stores. The 38-byte
+// case holds a UUID between two bytes that are not braces.
 func TestCoerceValue_AUUIDIsSentAsItsCanonicalText(t *testing.T) {
 	t.Parallel()
 	const canonical = "12345678-1234-1234-1234-123456789abc"
 	scalar, list := schematest.Constraint(t, "UUID"), schematest.Constraint(t, "List<UUID>")
+	if got, err := coerceValue(scalar, canonical); err != nil || got != canonical {
+		t.Errorf("coerceValue(UUID, %q) = %#v, %v; want it unchanged", canonical, got, err)
+	}
+	if got, err := coerceValue(list, []any{canonical}); err != nil || !reflect.DeepEqual(got, []string{canonical}) {
+		t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want [%q]", canonical, got, err, canonical)
+	}
 	for _, s := range []string{
-		canonical,
 		"12345678-1234-1234-1234-123456789ABC",
 		"{12345678-1234-1234-1234-123456789abc}",
 		"urn:uuid:12345678-1234-1234-1234-123456789abc",
 		"12345678123412341234123456789abc",
 	} {
-		if got, err := coerceValue(scalar, s); err != nil || got != canonical {
-			t.Errorf("coerceValue(UUID, %q) = %#v, %v; want %q", s, got, err, canonical)
+		want := "coerce UUID: " + diag.QuoteValue(s) + " is not in its stored form " + diag.QuoteValue(canonical)
+		if got, err := coerceValue(scalar, s); !errors.Is(err, ErrUnrepresentable) || err.Error() != want {
+			t.Errorf("coerceValue(UUID, %q) = %#v, %v; want %q", s, got, err, want)
 		}
-		if got, err := coerceValue(list, []any{s}); err != nil || !reflect.DeepEqual(got, []string{canonical}) {
-			t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want [%q]", s, got, err, canonical)
+		if got, err := coerceValue(list, []any{s}); !errors.Is(err, ErrUnrepresentable) {
+			t.Errorf("coerceValue(List<UUID>, [%q]) = %#v, %v; want ErrUnrepresentable", s, got, err)
+		}
+	}
+	timestamp := schematest.Constraint(t, "Timestamp")
+	for _, s := range []string{"2024-01-02T03:04:05,5Z", "2024-01-02T03:04:05+00:00", "2024-01-02T03:04:05.500Z"} {
+		if got, err := coerceValue(timestamp, s); !errors.Is(err, ErrUnrepresentable) || !strings.Contains(err.Error(), "is not in its stored form") {
+			t.Errorf("coerceValue(Timestamp, %q) = %#v, %v; want a refusal naming the stored form", s, got, err)
 		}
 	}
 	for _, s := range []string{"zz", "x" + canonical + "y", "{" + canonical + ")"} {
@@ -161,8 +163,6 @@ func TestCoerceValue_AUUIDIsSentAsItsCanonicalText(t *testing.T) {
 	}
 }
 
-// A refusal names the kind, the Go type it was given and the form the kind
-// stores, at a scalar and at a list element.
 func TestCoerceValue_ARefusalNamesTheFormTheKindStores(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -193,9 +193,7 @@ func TestCoerceValue_ARefusalNamesTheFormTheKindStores(t *testing.T) {
 	}
 }
 
-// CoerceParams reads a number as the validator does where the scalar rule takes
-// an int64 alone: every Go integer width, a named integer and an integer
-// literal reach the driver as int64, and a float is refused, whole or not.
+// CoerceParams reads a number as the validator does, where the scalar rule takes an int64 alone.
 func TestCoerceParams_ReadsAnIntegerOfEveryWidth(t *testing.T) {
 	t.Parallel()
 	type count int16
@@ -220,9 +218,6 @@ func TestCoerceParams_ReadsAnIntegerOfEveryWidth(t *testing.T) {
 	}
 }
 
-// CoerceParams reads every Go integer width, a float32 and a number literal at a
-// Float as the float64 the validator stores, so no Float reaches the driver as
-// an integer.
 func TestCoerceParams_ReadsAFloatOfEveryWidth(t *testing.T) {
 	t.Parallel()
 	types := ParamTypes{"f": schematest.Constraint(t, "Float")}
@@ -234,8 +229,7 @@ func TestCoerceParams_ReadsAFloatOfEveryWidth(t *testing.T) {
 	}
 }
 
-// CoerceParams judges a value as the validator does, bounds, members and
-// pattern included, where the write path judges the form alone.
+// CoerceParams judges a value as the validator does, where the write path judges the form alone.
 func TestCoerceParams_JudgesBoundsMembersAndPatterns(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -260,10 +254,8 @@ func TestCoerceParams_JudgesBoundsMembersAndPatterns(t *testing.T) {
 	}
 }
 
-// CoerceParams reads what it returned as it read what it was given, so a
-// second pass sends the same values: an instant, a typed slice, and a map or
-// rows it passed as given. A date returns as a dbtype.Date, which it refuses
-// as the validator does ([TestCoerceParams_RefusesADriverDate]).
+// A second pass sends the same values. A date is left out, since it returns as a dbtype.Date, which
+// CoerceParams refuses ([TestCoerceParams_RefusesADriverDate]).
 func TestCoerceParams_ReadsItsOwnOutput(t *testing.T) {
 	t.Parallel()
 	types := ParamTypes{

@@ -5,26 +5,33 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestHandleDidOpen_CallsOpenDocument(t *testing.T) {
+// The language ID decides how a document is read, whatever its file's extension.
+func TestHandleDidOpen_RoutesByLanguageID(t *testing.T) {
 	t.Parallel()
-	dm := &fakeDocManager{}
-	h := handleDidOpen(dm, testutil.DiscardLogger())
-	err := callHandler(t, h, &protocol.DidOpenTextDocumentParams{
-		TextDocument: protocol.TextDocumentItem{
-			URI:     "file:///test.yammm",
-			Version: 1,
-			Text:    "schema \"test\"",
-		},
-	}, nil)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"file:///test.yammm"}, dm.openCalls)
+	for _, tt := range []struct {
+		uri, languageID string
+		yammm, markdown []string
+	}{
+		{"file:///a.yammm", "yammm", []string{"file:///a.yammm"}, nil},
+		{"file:///a.mdown", "markdown", nil, []string{"file:///a.mdown"}},
+		{"file:///a.md", "yammm", []string{"file:///a.md"}, nil},
+		{"file:///a.md", "plaintext", nil, nil},
+	} {
+		dm := &fakeDocManager{}
+		err := callHandler(t, handleDidOpen(dm, testutil.DiscardLogger()), &protocol.DidOpenTextDocumentParams{
+			TextDocument: protocol.TextDocumentItem{URI: tt.uri, LanguageID: tt.languageID, Version: 1, Text: "x"},
+		}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, tt.yammm, dm.openCalls, "%s as %s", tt.uri, tt.languageID)
+		assert.Equal(t, tt.markdown, dm.markdownOpenCalls, "%s as %s", tt.uri, tt.languageID)
+	}
 }
 
 func TestHandleDidChange_ExtractsFullSyncText(t *testing.T) {
@@ -53,8 +60,6 @@ func TestHandleDidClose_CallsCloseDocument(t *testing.T) {
 	assert.Equal(t, []string{"file:///test.yammm"}, dm.closeCalls)
 }
 
-// TestHandleDidChange_IncrementalIgnored verifies that non-full-sync (incremental)
-// changes are ignored and do not call ChangeDocument.
 func TestHandleDidChange_IncrementalIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +67,6 @@ func TestHandleDidChange_IncrementalIgnored(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := handleDidChange(dm, logger)
 
-	// Incremental change (has Range set) should be ignored
 	changeRange := protocol.Range{
 		Start: protocol.Position{Line: 0, Character: 0},
 		End:   protocol.Position{Line: 0, Character: 5},

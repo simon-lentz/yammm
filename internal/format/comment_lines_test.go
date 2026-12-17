@@ -5,14 +5,7 @@ import (
 	"testing"
 )
 
-// The formatter decides line structure once, from the token stream, and every
-// text pass reads that decision. These tests pin the defects that existed
-// while each pass re-derived it: a doc-comment continuation line shaped
-// like a property joined an alignment group, set its column width, and a
-// long comment line could be wrapped as if it were a declaration.
-
-// The consumer's reproduction: the second comment line is padded to the
-// member column, and `fmt -l` then calls the result formatted.
+// The comment's second line has the shape of a property named is.
 const docCommentContinuation = `schema "t"
 
 type T {
@@ -34,10 +27,7 @@ func TestSource_DocCommentInteriorIsNotAligned(t *testing.T) {
 	}
 }
 
-// The second direction: the comment line does not only get padded, it sets
-// the width for the real members around it. Here the comment's first word
-// is longer than any member name, so the members must align to each other
-// and not to it.
+// The comment's first word is longer than any member name, so a column it set would show.
 func TestSource_DocCommentDoesNotSetTheColumnWidth(t *testing.T) {
 	t.Parallel()
 
@@ -68,8 +58,7 @@ type T {
 	}
 }
 
-// A comment line longer than the threshold is prose, whatever it contains;
-// the wrapper must not read an Enum out of it.
+// The comment spells an Enum.
 func TestSource_LongCommentLineIsNotWrapped(t *testing.T) {
 	t.Parallel()
 
@@ -88,8 +77,7 @@ func TestSource_LongCommentLineIsNotWrapped(t *testing.T) {
 	}
 }
 
-// A comment inside a multiline Enum is not a value. The construct passes
-// through unchanged rather than collapsing with the comment folded in.
+// The construct is re-indented and keeps its lines, since folding would move the comment.
 func TestSource_CommentInsideMultilineEnumIsKept(t *testing.T) {
 	t.Parallel()
 
@@ -113,8 +101,6 @@ type T {
 	}
 }
 
-// A comment inside a multiline extends list is not a type name. The list is
-// re-indented, not collapsed with the comment folded into the declaration.
 func TestSource_CommentInsideMultilineExtendsIsKept(t *testing.T) {
 	t.Parallel()
 

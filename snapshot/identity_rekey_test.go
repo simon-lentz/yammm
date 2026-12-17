@@ -16,15 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The identity-keyed snapshot.
-//
-// A tag form is a rendering of an identity: bare for a local type,
-// alias-qualified for a directly imported one. A BARE name cannot tell two
-// same-named types apart, so every position that must denote a type exactly is
-// keyed by [schema.TypeID]. These tests drive the positions where a name key
-// merged or dropped instances.
-
-// hasCode reports whether the result carries an issue with the given code.
 func hasCode(result diag.Result, code diag.Code) bool {
 	for issue := range result.Issues() {
 		if issue.Code() == code {
@@ -34,10 +25,7 @@ func hasCode(result diag.Result, code diag.Code) bool {
 	return false
 }
 
-// TestImportSnapshot_KeepsATransitivelyImportedComposedChild drives the
-// graph-side import of a child whose type the entry schema cannot name. Such a
-// type has no alias to qualify with, so a name-resolved import dropped it; a
-// composed child is addressed through its parent and must survive.
+// The entry schema has no name for the child's type, which is addressed through its parent.
 func TestImportSnapshot_KeepsATransitivelyImportedComposedChild(t *testing.T) {
 	t.Parallel()
 	s := loadIdentitySchema(t)
@@ -92,18 +80,8 @@ func TestImportSnapshot_KeepsATransitivelyImportedComposedChild(t *testing.T) {
 	}
 }
 
-// Identity keying over one name two schemas declare.
-//
-// A local type and a DIRECTLY imported one of the same name render different
-// tags and share one bare name. Every position that must denote a type exactly
-// is keyed by [schema.TypeID], and one keyed by the bare name merges the pair.
-// A type the entry schema cannot name holds a root too, and renders the bare
-// name its entry namesake renders; the identity oracle's transitive root cases
-// hold that pair.
-
-// sameNameBeacons builds a snapshot holding the entry schema's Beacon beside
-// the one it imports as base. Both are addressable, their tags differ, and
-// their bare names do not.
+// sameNameBeacons holds the entry schema's Beacon beside base's: their tags differ, and their bare names do
+// not.
 func sameNameBeacons(t *testing.T, s schema.Schema) (graph.Snapshot, schema.TypeID, schema.TypeID) {
 	t.Helper()
 	localBeacon := mustTypeIDIn(t, s, "", "Beacon")
@@ -137,9 +115,6 @@ func sameNameBeacons(t *testing.T, s schema.Schema) (graph.Snapshot, schema.Type
 	return built, localBeacon, importedBeacon
 }
 
-// TestLoad_SeparatesOneNameTwoSchemasDeclare pins the reader's path. A name-keyed
-// group map cannot even express this input; an identity-keyed one must carry both
-// groups through.
 func TestLoad_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	t.Parallel()
 	s := loadIdentitySchema(t)
@@ -153,8 +128,6 @@ func TestLoad_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	}
 }
 
-// TestGraphSnapshot_SeparatesOneNameTwoSchemasDeclare drives Graph.Snapshot
-// itself, reached through the import path so both groups arrive together.
 func TestGraphSnapshot_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	t.Parallel()
 	s := loadIdentitySchema(t)
@@ -171,9 +144,6 @@ func TestGraphSnapshot_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	}
 }
 
-// TestRoundTrip_SeparatesOneNameTwoSchemasDeclare is the end-to-end bar: both
-// groups survive Marshal and Load, each denoted by its own types-table row
-// rather than by the bare name the two share.
 func TestRoundTrip_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -196,9 +166,7 @@ func TestRoundTrip_SeparatesOneNameTwoSchemasDeclare(t *testing.T) {
 	}
 }
 
-// TestImportSnapshot_ResolvesJSONFieldForImportedSource pins the source-side
-// lookup behind an unresolved edge's reported input field: the relation's field
-// name, read through an imported source type whose tag is alias-qualified.
+// The source type is imported, so its tag is alias-qualified.
 func TestImportSnapshot_ResolvesJSONFieldForImportedSource(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -252,9 +220,6 @@ func TestImportSnapshot_ResolvesJSONFieldForImportedSource(t *testing.T) {
 	}
 }
 
-// TestInfo_InstanceCountsKeyedByIdentity pins the schema-less Info surface
-// over two same-named types, the entry schema's Beacon and base's: each counts
-// under its own TypeRef key, and the per-type counts sum to the total.
 func TestInfo_InstanceCountsKeyedByIdentity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -293,21 +258,13 @@ func TestInfo_InstanceCountsKeyedByIdentity(t *testing.T) {
 	}
 }
 
-// The TypeRef contract.
-//
-// TypeRef is a report projection, not a serialization format: it renders and
-// does not parse. These three tests pin the rendering, the reason the method
-// exists, and the decision that there is no inverse.
-
 const typeRefRendered = "a#Person"
 
 func sampleTypeRef() snapshot.TypeRef {
 	return snapshot.TypeRef{Schema: "a", Name: "Person"}
 }
 
-// TestTypeRef_RendersSchemaHashName pins the display form. The
-// separator is the contract: schema.TypeID renders "path:name" and TypeRef
-// renders "schema#name", the one form this package states a type identity in.
+// schema.TypeID renders "path:name", and TypeRef "schema#name".
 func TestTypeRef_RendersSchemaHashName(t *testing.T) {
 	t.Parallel()
 	ref := sampleTypeRef()
@@ -324,9 +281,7 @@ func TestTypeRef_RendersSchemaHashName(t *testing.T) {
 	}
 }
 
-// TestTypeRef_SerializesAsAStringKey pins what MarshalText is for. A
-// map[TypeRef]int has no JSON encoding without a TextMarshaler key, so
-// deleting the method takes `yammm snapshot info --json` with it.
+// A map[TypeRef]int has no JSON encoding without a text marshaler for its key.
 func TestTypeRef_SerializesAsAStringKey(t *testing.T) {
 	t.Parallel()
 
@@ -347,12 +302,8 @@ func TestTypeRef_SerializesAsAStringKey(t *testing.T) {
 	}
 }
 
-// TestTypeRef_IsWriteOnly pins a decision, not a defect. The rendering is
-// injective over the values yammm produces — a DSL type name is
-// [A-Z][A-Za-z0-9_]* and holds no '#' — but not over an arbitrary TypeRef, and
-// no consumer has asked for the inverse. Adding UnmarshalText is additive and
-// allowed; it moves this test and the write-only statement in docs/API.md
-// together.
+// A type name holds no '#', so the rendering is injective over the values yammm produces, but not over an
+// arbitrary TypeRef. docs/API.md states that TypeRef is write-only.
 func TestTypeRef_IsWriteOnly(t *testing.T) {
 	t.Parallel()
 
@@ -367,9 +318,7 @@ func TestTypeRef_IsWriteOnly(t *testing.T) {
 	}
 }
 
-// schemaNameOf returns the declared name of the closure member that declares
-// id — the form a .ys types-table row carries since the wire was keyed by
-// schema name rather than source path.
+// schemaNameOf returns the declared name of the closure member that declares id.
 func schemaNameOf(t *testing.T, s schema.Schema, id schema.TypeID) string {
 	t.Helper()
 	for cs := range s.Closure() {

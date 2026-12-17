@@ -7,10 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Every constraint's String is its DSL source form: a property declared with
-// it loads to a constraint that prints the same and holds the same values.
-// Enum and pattern values hold the characters Go's %q writes as escapes no
-// yammm literal accepts: a bell, a vertical tab, a tag character, a NUL.
+// Enum and pattern values hold the characters Go's %q writes as escapes no yammm literal accepts: a bell, a
+// vertical tab, a tag character, a NUL.
 func TestConstraint_StringIsSourceTheLoaderReadsBack(t *testing.T) {
 	t.Parallel()
 	declared := []string{

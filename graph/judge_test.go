@@ -21,10 +21,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// grownSchema has a root whose invariants read its associations, with a
-// property of every stored kind, a composite-keyed target, edge properties and
-// a composition, so a grown root's held form carries each shape the judge
-// rebuilds.
+// A root with invariants over its associations, a property of every stored kind, a composite-keyed target,
+// edge properties and a composition, so a grown root's held form carries each shape.
 const grownSchema = `schema "grown"
 
 type Vendor {
@@ -81,8 +79,7 @@ func loadGrown(t *testing.T) schema.Schema {
 	return s
 }
 
-// account returns the Account a1 with every property set and the given
-// association fields.
+// account returns the Account a1 with every property set and the given association fields.
 func account(t *testing.T, s schema.Schema, fields map[string]any) instance.ValidInstance {
 	t.Helper()
 	props := map[string]any{
@@ -97,8 +94,7 @@ func account(t *testing.T, s schema.Schema, fields map[string]any) instance.Vali
 	return instancetest.Valid(t, s, "Account", props)
 }
 
-// listing returns a1 as a source lists it under another parent: its key and
-// the given association fields, with no composed children, which a merge
+// listing returns a1 as a source lists it under another parent, with no composed children, which a merge
 // refuses.
 func listing(t *testing.T, s schema.Schema, fields map[string]any) instance.ValidInstance {
 	t.Helper()
@@ -116,8 +112,7 @@ func vendors(ids ...string) []any {
 	return out
 }
 
-// grownGraph adds the vendors and sites the fixtures name, then a1 with
-// first's associations, then merges each listing in more.
+// grownGraph adds the vendors and sites, then a1 with first's associations, then merges each listing in more.
 func grownGraph(t *testing.T, s schema.Schema, first map[string]any, more ...map[string]any) *graph.Graph {
 	t.Helper()
 	g := graph.New(s)
@@ -200,8 +195,7 @@ func TestCheck_JudgesTwoOneAssociationsMergesFilled(t *testing.T) {
 	}
 }
 
-// Every shape a held form rebuilds, a forward reference included, revalidates
-// clean when the grown root keeps its invariants.
+// The held form rebuilds a forward reference too.
 func TestCheck_ALawfulMergeIsClean(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -221,8 +215,6 @@ func TestCheck_ALawfulMergeIsClean(t *testing.T) {
 	}
 }
 
-// The judge and the reader's revalidation rebuild one held form, so a graph
-// and the document it writes draw one verdict.
 func TestCheck_AndTheReadersRevalidationDrawOneVerdict(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -268,9 +260,7 @@ func TestCheck_JudgesARootGrownOnASeededGraph(t *testing.T) {
 	}
 }
 
-// A seeded root stands on the seed's claim, one an earlier graph's merge grew
-// included: Check judges only what a merge in its own graph grew, and the
-// reader's revalidation is what judges the document.
+// The reader's revalidation is what judges a document's roots.
 func TestCheck_LeavesASeededRootToTheSeedsClaim(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -298,7 +288,6 @@ func TestCheck_LeavesASeededRootToTheSeedsClaim(t *testing.T) {
 	}
 }
 
-// A merge that names only targets the root already holds grows nothing.
 func TestCheck_AMergeThatAddsNothingLeavesTheRootUnjudged(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -311,8 +300,7 @@ func TestCheck_AMergeThatAddsNothingLeavesTheRootUnjudged(t *testing.T) {
 	}
 }
 
-// A merge cannot carry a listing past a lower bound: the validator judges each
-// listing alone and refuses one under the bound before any graph sees it.
+// The validator refuses a listing under the bound before any graph sees it.
 func TestMerge_ALowerBoundRefusesAOneTargetListing(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "lower"
@@ -364,8 +352,6 @@ func TestCheck_IssueCarriesTheHeldRootsSpan(t *testing.T) {
 	t.Fatalf("no E_INVARIANT_FAIL at the held root's source, path and span in %v", err)
 }
 
-// A cancellation at any check the judgement makes ends Check with the
-// cancellation and no verdict on the root it was judging.
 func TestCheck_ACancelledJudgementReportsTheCancellation(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -419,8 +405,7 @@ type Beacon {
 }
 `
 
-// A root the entry schema cannot name is judged by its own schema, and its issues
-// name it as the graph does, though the entry schema declares another Beacon.
+// The entry schema declares another Beacon.
 func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -496,8 +481,7 @@ func stringKeyed(ids ...string) []any {
 	return out
 }
 
-// judgedTwice returns Check's invariant failures and the reader's, over the
-// document g writes.
+// judgedTwice returns Check's invariant failures and the reader's, over the document g writes.
 func judgedTwice(t *testing.T, g *graph.Graph, s schema.Schema) (checked, read []string) {
 	t.Helper()
 	checked = invariantFailures(t, g.Check(t.Context()))
@@ -526,9 +510,8 @@ type Account {
 }
 `
 
-// A merged root is judged as the records it holds, never as its listings were
-// written: a many association written empty reads as the empty list it holds,
-// and its targets read in key order whether or not each target is held.
+// A many association written empty reads as the empty list, and targets read in key order whether or not each
+// is held.
 func TestCheck_JudgesTheRecordsARootHolds(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, recordSetSchema)
@@ -558,8 +541,6 @@ func TestCheck_JudgesTheRecordsARootHolds(t *testing.T) {
 	})
 }
 
-// A merge that adds nothing to a root already past its bound leaves it
-// unjudged: only a merge that grows a root puts it before Check.
 func TestCheck_AMergeThatAddsNothingToARootPastItsBoundLeavesItUnjudged(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -625,8 +606,6 @@ part type Sub {
 }
 `
 
-// A grown root's held form carries its composed children, each with its own
-// compositions, so an invariant over them reads what the root holds.
 func TestCheck_ReadsAGrownRootsComposedChildren(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, composedSchema)
@@ -641,8 +620,7 @@ func TestCheck_ReadsAGrownRootsComposedChildren(t *testing.T) {
 	}
 }
 
-// failingRoots returns a graph holding three Accounts, a, m and z, each grown
-// past few_vendors.
+// failingRoots returns a graph holding three Accounts, a, m and z, each grown past few_vendors.
 func failingRoots(t *testing.T, s schema.Schema) *graph.Graph {
 	t.Helper()
 	g := graph.New(s)
@@ -653,8 +631,7 @@ func failingRoots(t *testing.T, s schema.Schema) *graph.Graph {
 	return g
 }
 
-// failedKeys returns the key of each root an E_INVARIANT_FAIL in err names, in
-// the order the issues stand.
+// failedKeys returns the key of each root an E_INVARIANT_FAIL in err names, in issue order.
 func failedKeys(t *testing.T, err error) []string {
 	t.Helper()
 	var keys []string
@@ -680,8 +657,7 @@ func TestCheck_JudgesEveryGrownRoot(t *testing.T) {
 	}
 }
 
-// Check judges the grown roots in (type, key) order, so a cancellation keeps
-// the verdicts of a prefix of that order, and only those.
+// Check judges the grown roots in (type, key) order.
 func TestCheck_ACancellationKeepsTheVerdictsOfTheRootsJudgedBeforeIt(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
@@ -725,8 +701,7 @@ type Account {
 }
 `
 
-// A cancelled judgement ends Check: it reports neither a verdict on the roots
-// left unjudged nor the completeness check that follows.
+// Check reports no completeness issue either.
 func TestCheck_ACancelledJudgementEndsCheck(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, requiredSchema)
@@ -765,9 +740,8 @@ type Bounded {
 }
 `
 
-// seededFrom returns a graph seeded from the document g writes, with each old
-// replaced by new and no integrity check, so the seed holds what no validator
-// judged.
+// seededFrom returns a graph seeded from the document g writes with each old replaced by new, so the seed
+// holds what no validator judged.
 func seededFrom(t *testing.T, g *graph.Graph, s schema.Schema, old, new string) *graph.Graph {
 	t.Helper()
 	data, err := snapshot.Marshal(t.Context(), g.Snapshot())
@@ -782,8 +756,6 @@ func seededFrom(t *testing.T, g *graph.Graph, s schema.Schema, old, new string) 
 	return graph.NewFromSnapshot(snap)
 }
 
-// Check judges only a root whose type declares an invariant: a grown root of
-// any other type stands on the claim it entered under.
 func TestCheck_JudgesNoRootOfATypeWithoutAnInvariant(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
@@ -796,8 +768,7 @@ func TestCheck_JudgesNoRootOfATypeWithoutAnInvariant(t *testing.T) {
 	}
 }
 
-// A target_missing record's key is judged as held, as the reader judges it, so
-// a seed's unjudged key draws one verdict from Check and the reader.
+// A seed can hold a key no validator judged.
 func TestCheck_JudgesATargetMissingKeyAsHeld(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
@@ -818,9 +789,7 @@ func TestCheck_JudgesATargetMissingKeyAsHeld(t *testing.T) {
 	}
 }
 
-// A held target's key is judged as the reader judges an edge's: taken as
-// judged, since a root stands at it, so a seed's unjudged key at a held target
-// draws no failure on the source from Check or the reader.
+// A root stands at the held target's key, so the key is taken as judged.
 func TestCheck_TakesAHeldTargetsKeyAsJudged(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
@@ -864,8 +833,6 @@ part type Note {
 }
 `
 
-// A grown root with no child under a single composition reads that
-// composition as nil, as the record that wrote it did.
 func TestCheck_ReadsAnEmptySingleCompositionAsNil(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, oneComposedSchema)
@@ -877,8 +844,6 @@ func TestCheck_ReadsAnEmptySingleCompositionAsNil(t *testing.T) {
 	}
 }
 
-// A grown root's failures are not capped: Check stores every one, as the
-// reader's revalidation does under a read that caps none.
 func TestCheck_StoresEveryFailureOfAGrownRoot(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder

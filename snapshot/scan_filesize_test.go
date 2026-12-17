@@ -8,9 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Every entry the scan yields carries the file's size on disk, and a parsed
-// header repeats it. Consumers accounting for disk space would otherwise stat
-// each path a second time.
 func TestScanDir_PopulatesFileSize(t *testing.T) {
 	dir := t.TempDir()
 	seedValidYS(t, filepath.Join(dir, "a.ys"))
@@ -41,8 +38,6 @@ func TestScanDir_PopulatesFileSize(t *testing.T) {
 	}
 }
 
-// The size is why the field sits on the entry rather than only on the header: a
-// corrupt file has no header and still occupies disk.
 func TestScanDir_PopulatesFileSizeForACorruptEntry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "corrupt.ys")
@@ -73,10 +68,7 @@ func TestScanDir_PopulatesFileSizeForACorruptEntry(t *testing.T) {
 	}
 }
 
-// The walk admits regular files rather than merely excluding directories. A
-// symlink to a directory is the portable stand-in for the class: os.ReadDir
-// reports it as a symlink, so the old IsDir-only filter let it through to
-// os.Open, which succeeded on the directory and failed inside the header read.
+// os.ReadDir reports the link as a symlink, and os.Open of the directory succeeds.
 func TestScanDir_SkipsASymlinkToADirectory(t *testing.T) {
 	dir := t.TempDir()
 	seedValidYS(t, filepath.Join(dir, "real.ys"))
@@ -101,8 +93,6 @@ func TestScanDir_SkipsASymlinkToADirectory(t *testing.T) {
 	}
 }
 
-// The other half of the same rule: a symlink whose target is a regular file is
-// followed and scanned, which is what the documented contract promises.
 func TestScanDir_FollowsASymlinkToARegularFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.dat")
@@ -123,8 +113,7 @@ func TestScanDir_FollowsASymlinkToARegularFile(t *testing.T) {
 		if entry.Err != nil {
 			t.Errorf("link.ys reported errors: %v", entry.Err)
 		}
-		// f.Stat answers for the symlink's target, which is the file that was
-		// actually read.
+		// f.Stat answers for the link's target, the file that was read.
 		info, err := os.Stat(target)
 		if err != nil {
 			t.Fatalf("stat: %v", err)
@@ -138,8 +127,6 @@ func TestScanDir_FollowsASymlinkToARegularFile(t *testing.T) {
 	}
 }
 
-// A broken symlink keeps its documented per-file E_SNAPSHOT_IO entry rather
-// than vanishing from the walk.
 func TestScanDir_BrokenSymlinkStillYieldsAnIOEntry(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Symlink(filepath.Join(dir, "nothing-here"), filepath.Join(dir, "broken.ys")); err != nil {

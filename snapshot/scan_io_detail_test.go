@@ -13,7 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// detailOf returns the named detail on the first issue carrying code.
+// detailOf returns the named detail of the first issue carrying code.
 func detailOf(res diag.Result, code diag.Code, key string) (string, bool) {
 	for issue := range res.Issues() {
 		if issue.Code() != code {
@@ -28,16 +28,7 @@ func detailOf(res diag.Result, code diag.Code, key string) (string, bool) {
 	return "", false
 }
 
-// A per-file open failure carries the underlying os error as a STRUCTURED
-// detail. Three documents promise this — docs/API.md's Directory Iteration
-// prose, ScanDir's godoc, and diag/code.go's E_SNAPSHOT_IO doc — and the error
-// reached the free-text message only, so an operator could recover the cause
-// by scraping the string or not at all.
-//
-// A broken symlink is the reachable trigger: the entry is included by design
-// and open fails on it.
-//
-// Mutation: removing the DetailKeyDetail call in scanFile turns this red.
+// A broken symbolic link is admitted by the scan, and its open fails.
 func TestScanIODetail_PerFileCarriesTheOSError(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "broken.ys")
@@ -65,8 +56,7 @@ func TestScanIODetail_PerFileCarriesTheOSError(t *testing.T) {
 	if !ok {
 		t.Fatalf("E_SNAPSHOT_IO carries no %q detail: %s", diag.DetailKeyDetail, res)
 	}
-	// The os error names the link, not its target, and its text differs by
-	// host, so the want is the errno a stat that follows the same link reports.
+	// The error's text differs by host, so the want is the errno a stat of the same link reports.
 	_, statErr := os.Stat(link)
 	pathErr, ok := errors.AsType[*fs.PathError](statErr)
 	if !ok {

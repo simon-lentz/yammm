@@ -13,7 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Every part below is 40 bytes of ASCII, past the 32 bytes a message repeats.
+// Each part is 40 bytes of ASCII, past the 32 bytes a message repeats.
 var (
 	lidSchemaName = strings.Repeat("s", 40)
 	lidOwnerName  = "Owner" + strings.Repeat("o", 35)
@@ -27,8 +27,8 @@ func lidCut(s string) string {
 	return s[:32] + "… (" + strconv.Itoa(len(s)) + " bytes)"
 }
 
-// lidInfoDoc is a document whose types table holds two rows no schema
-// resolves, Owner at row 0 and Part at row 1, both under one long schema name.
+// lidInfoDoc is a document whose types table holds two rows no schema resolves, Owner at row 0 and Part at
+// row 1, under one long schema name.
 func lidInfoDoc(instances, duplicates, unresolved string) []byte {
 	return fmt.Appendf(nil,
 		`{"yammm_snapshot":{"version":%d,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":"sha256:00","schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":%q,"name":%q},{"schema":%q,"name":%q}],"instances":[%s],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
@@ -36,8 +36,7 @@ func lidInfoDoc(instances, duplicates, unresolved string) []byte {
 		lidSchemaName, lidOwnerName, lidSchemaName, lidPartName, instances, duplicates, unresolved)
 }
 
-// lidRequire fails unless res holds an issue of code whose message is want, and
-// unless no message repeats a long part whole.
+// lidRequire also fails when a message repeats a long part whole.
 func lidRequire(t *testing.T, res diag.Result, code diag.Code, want string) {
 	t.Helper()
 	found := false
@@ -172,8 +171,6 @@ func TestLoad_ANameTheDocumentWritesIsCut(t *testing.T) {
 	}
 }
 
-// A name the schema declares is shown whole, however long: only a name the
-// document writes is cut.
 func TestLoad_ADeclaredAssociationNameIsWhole(t *testing.T) {
 	declared := "EMPLOYER_" + strings.Repeat("E", 31)
 	s, err := schema.LoadString(t.Context(), strings.Replace(lidLoadSchema, "EMPLOYER", declared, 1), "lid.yammm")

@@ -16,13 +16,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// backslashRule is the sentence errImportBackslash states to a user. The tests
-// below read it, so a reworded refusal that stops naming the rule fails here.
+// backslashRule is what errImportBackslash states to a user, so a reworded refusal that stops naming the rule
+// fails here.
 const backslashRule = "an import path separates its segments with / and holds no backslash"
 
-// TestImportPath_BackslashIsRefused holds every import path holding a backslash
-// to one E_IMPORT_RESOLVE naming the separator rule. A backslash reaches the
-// path only through an escape, so every row writes one.
+// A backslash reaches the path only through an escape, so every row writes one.
 func TestImportPath_BackslashIsRefused(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -67,10 +65,8 @@ func TestImportPath_BackslashIsRefused(t *testing.T) {
 	}
 }
 
-// TestImportPath_BackslashRefusalIsLoadBearing holds the refusal to a file the
-// import would otherwise reach: on Unix a backslash is an ordinary file-name
-// character, so a\b.yammm is one file and the load would succeed without the
-// rule. Windows reads the same import as the path a/b.
+// On Unix a backslash is an ordinary file-name character, so without the rule a\b.yammm is one file and the
+// load would succeed. Windows reads the same import as the path a/b.
 func TestImportPath_BackslashRefusalIsLoadBearing(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a backslash is a path separator on Windows, so a\\b.yammm is not one file name")
@@ -104,9 +100,6 @@ func TestImportPath_BackslashRefusalIsLoadBearing(t *testing.T) {
 	}
 }
 
-// TestImportPath_ModuleStyleRequiresAModuleRoot holds the sentence a
-// module-style import draws when no module root is in play. The clause after it
-// names the root's provenance; this row reads the refusal itself.
 func TestImportPath_ModuleStyleRequiresAModuleRoot(t *testing.T) {
 	t.Parallel()
 
@@ -132,8 +125,6 @@ func TestImportPath_ModuleStyleRequiresAModuleRoot(t *testing.T) {
 	}
 }
 
-// writeImportRows writes each named file under root, parents included, with a
-// schema body of its own.
 func writeImportRows(t *testing.T, root string, names ...string) {
 	t.Helper()
 	for i, name := range names {
@@ -146,9 +137,7 @@ func writeImportRows(t *testing.T, root string, names ...string) {
 	}
 }
 
-// TestImportPath_APathNamingNoFileIsRefused holds that a path with no file name
-// draws E_IMPORT_RESOLVE though the dotfile or the sibling file the extension rule
-// would reach is present.
+// The dotfile or the sibling file the extension rule would reach is present.
 func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -190,9 +179,7 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	}
 }
 
-// TestImportPath_ATrailingSeparatorNamesNoFile holds that an import path ending
-// in a separator ends in no file name, so it is refused at its declaration
-// whatever the disk holds beside it, on disk and in memory alike.
+// The path ends in no file name, so it is refused whatever the disk holds beside it.
 func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -231,9 +218,6 @@ func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 	}
 }
 
-// TestLoadSources_APathOfSeparatorsBindsNoSourceKey holds that the in-memory arm
-// answers as the disk does, though a source sits under the key the extension rule
-// would reach.
 func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -252,8 +236,6 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 	}
 }
 
-// TestSyntheticImportKey_RefusesATrailingSeparator holds the key rule to the
-// loader's refusal of an import path that ends in no file name.
 func TestSyntheticImportKey_RefusesATrailingSeparator(t *testing.T) {
 	t.Parallel()
 	for _, importPath := range []string{"sub/b/", "sub/b//", "sub/b.yammm/", "./sub/b/", "/"} {
@@ -263,8 +245,8 @@ func TestSyntheticImportKey_RefusesATrailingSeparator(t *testing.T) {
 	}
 }
 
-// TestImportPath_SpellingTheRootEscapes holds that a relative path spelling the
-// module root or an ancestor names the file beside that directory, above the root.
+// A relative path spelling the module root or an ancestor names the file beside that directory, above the
+// root.
 func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -293,8 +275,7 @@ func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 	}
 }
 
-// TestSyntheticImportPath_APathNamingNoFileIsRefused holds the same refusal where
-// a load looks imports up by key, and in the function that states the key rule.
+// A load from memory looks imports up by key.
 func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, importPath := range []string{"", "./", "../", ".", "..", "./a/..", "/", "//"} {
@@ -320,10 +301,7 @@ func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	}
 }
 
-// TestImportPath_UnderARegularFileIsNotADirectory holds an import whose path
-// climbs into a regular file to one refusal on every host: Windows answers the
-// open as a missing path, so the loader judges the first element above it that
-// exists, and the open reads "not a directory" as Unix's own answer does.
+// Windows answers the open as a missing path, so the loader judges the first element above it that exists.
 func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -350,10 +328,7 @@ func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 	}
 }
 
-// TestLoad_APathThatNamesNoFileDerivesNoAlias holds each import whose path names
-// no file to its own E_IMPORT_RESOLVE: no alias is derived from such a path, so
-// two of them draw no duplicate-alias report, and one beside an import whose
-// alias the path would have derived leaves that import loading.
+// A derived alias would draw a duplicate-alias report beside the refusal.
 func TestLoad_APathThatNamesNoFileDerivesNoAlias(t *testing.T) {
 	t.Parallel()
 	for name, row := range map[string]struct {

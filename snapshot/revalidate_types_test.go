@@ -16,11 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A wire row naming a type the relation does not declare is a structural
-// fault: graph.Add stages every edge at its association's declared target and
-// matches a composed child to its composition's, so Load refuses the document
-// with no option. These two tests pin it for an edge and a composed child.
-
 const typeMismatchSchema = `schema "tmis"
 
 type Station {
@@ -61,9 +56,7 @@ func typeMismatchTypeID(t *testing.T, s schema.Schema, n string) schema.TypeID {
 	return ty.ID()
 }
 
-// TestLoad_RefusesEdgeTargetTypeMismatch drives an edge whose wire row names a
-// type the association does not declare, with the target instance present so
-// the dangling-reference guard cannot fire instead.
+// The target is present, so the dangling-reference check cannot fire instead.
 func TestLoad_RefusesEdgeTargetTypeMismatch(t *testing.T) {
 	ctx := context.Background()
 	s := typeMismatchLoad(t)
@@ -79,8 +72,7 @@ func TestLoad_RefusesEdgeTargetTypeMismatch(t *testing.T) {
 	if validateErr != nil {
 		t.Fatalf("sensor: %s", validateErr)
 	}
-	// A Sensor sharing the target's key, so re-pointing the edge finds a real
-	// instance and E_SNAPSHOT_DANGLING_REFERENCE cannot fire first.
+	// The decoy shares the target's key, so the edited edge still finds a root.
 	decoy, validateErr := v.ValidateOne(ctx, "Sensor", instance.RawInstance{Properties: map[string]any{"id": "a"}})
 	if validateErr != nil {
 		t.Fatalf("decoy: %s", validateErr)
@@ -106,7 +98,7 @@ func TestLoad_RefusesEdgeTargetTypeMismatch(t *testing.T) {
 		!strings.Contains(doc, `{"schema":"tmis","name":"Station"}`) {
 		t.Fatalf("rows not found in %s", doc)
 	}
-	// Sensor sorts before Station, so the edge's target row moves 1 -> 0.
+	// Sensor sorts before Station, so the target row moves from 1 to 0.
 	edited := strings.Replace(doc, `"target_type":1`, `"target_type":0`, 1)
 	if edited == doc {
 		t.Fatalf("no target_type edit possible in %s", doc)
@@ -118,8 +110,6 @@ func TestLoad_RefusesEdgeTargetTypeMismatch(t *testing.T) {
 	}
 }
 
-// TestLoad_RefusesComposedChildTypeMismatch drives a composed child whose wire
-// row names a part type the composition does not declare.
 func TestLoad_RefusesComposedChildTypeMismatch(t *testing.T) {
 	ctx := context.Background()
 	s := typeMismatchLoad(t)
@@ -138,7 +128,7 @@ func TestLoad_RefusesComposedChildTypeMismatch(t *testing.T) {
 					Properties: immutable.WrapProperties(map[string]any{"last4": "4242"}),
 				}}},
 			},
-			// Puts Tag in the types table, where the edit below can name it.
+			// Puts Tag in the types table, where the edit can name it.
 			{
 				TypeID:     sensor,
 				PrimaryKey: immutable.WrapKey([]any{"s2"}),
@@ -157,7 +147,7 @@ func TestLoad_RefusesComposedChildTypeMismatch(t *testing.T) {
 	}
 
 	doc := string(data)
-	// Rows sort Card(0), Sensor(1), Tag(2). Re-point the composed child at Tag.
+	// The rows are Card (0), Sensor (1) and Tag (2).
 	edited := strings.Replace(doc, `"composed":{"CARDS":[{"key":["4242"],"type":0`,
 		`"composed":{"CARDS":[{"key":["4242"],"type":2`, 1)
 	if edited == doc {

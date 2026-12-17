@@ -9,10 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// The UTF-8 rule reads every byte of every string a row holds, once at the
-// check and once at the coercion. These three time what it adds where it
-// costs most: one long string, the same length in multibyte text, and a row of
-// many short strings. Not a CI gate.
+// The check and the coercion each read every byte of a string. These time one long string, its length in
+// multibyte text, and a row of many short strings.
 
 func benchCheckString(b *testing.B, s string) {
 	b.Helper()

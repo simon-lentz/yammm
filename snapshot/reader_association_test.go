@@ -16,11 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The reader holds every association record, and every root or root duplicate,
-// to the rules Graph.Add builds them by, in the walk Verify and Load share. Each
-// refusal case hand-edits a Marshal-produced document and asserts the refusal of
-// the fault it names.
-
 const readerSchema = `schema "rd"
 
 type Company {
@@ -111,7 +106,6 @@ func tableRow(t *testing.T, doc, name string) int {
 	return -1
 }
 
-// readBoth returns Verify's and Load's results for doc.
 func readBoth(t *testing.T, s schema.Schema, doc string) map[string]diag.Result {
 	t.Helper()
 	_, l := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
@@ -137,8 +131,8 @@ func requireReaderRule(t *testing.T, name string, got map[string]diag.Result, co
 	}
 }
 
-// personDoc holds p1 with an unresolved WORKS_AT and KNOWS record, and an edge
-// to p0 under BOSS, so each record can be edited alone.
+// personDoc gives p1 a record under WORKS_AT and KNOWS and an edge to p0 under BOSS, so each can be edited
+// alone.
 func personDoc(t *testing.T, s schema.Schema) string {
 	t.Helper()
 	return readerDoc(t, s,
@@ -179,8 +173,6 @@ func TestReader_RefusesAnUnresolvedRecordTheGraphCannotStage(t *testing.T) {
 	}
 }
 
-// A (one) association holding two records is reported once, the record counted
-// at the source key it states.
 func TestReader_CountsAOneOnceAtItsSource(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -203,8 +195,7 @@ func TestReader_CountsAOneOnceAtItsSource(t *testing.T) {
 	}
 }
 
-// A required association given an empty list draws an "empty" record, which
-// names no target and so has no target key to judge.
+// An "empty" record names no target, so it has no target key to judge.
 func TestReader_AcceptsAnEmptyRecord(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -232,8 +223,6 @@ func TestReader_AcceptsAnEmptyRecord(t *testing.T) {
 	}
 }
 
-// A root duplicate's type must be able to hold a root, and the refusal names
-// the duplicate record, not an instances entry.
 func TestReader_RefusesARootDuplicateOfAnIneligibleType(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -249,8 +238,6 @@ func TestReader_RefusesARootDuplicateOfAnIneligibleType(t *testing.T) {
 	requireReaderRule(t, "a part type", readBoth(t, s, edited), diag.E_SNAPSHOT_INVALID_ROOT, "duplicate record 0 denotes")
 }
 
-// A composed child under a name the type does not declare as a composition is
-// refused by Verify as well as by Load.
 func TestReader_RefusesChildrenUnderAnUndeclaredComposition(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -264,8 +251,6 @@ func TestReader_RefusesChildrenUnderAnUndeclaredComposition(t *testing.T) {
 		diag.E_SNAPSHOT_INVALID_COMPOSED, `under "NOPE", which the type does not declare as a composition`)
 }
 
-// W_SNAPSHOT_UNRESOLVED_REQUIRED follows the schema, whatever the document's
-// own required flag says.
 func TestReader_TakesRequiredFromTheSchema(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -291,8 +276,7 @@ func TestReader_TakesRequiredFromTheSchema(t *testing.T) {
 	}
 }
 
-// A type breaking two root rules draws the rule Graph.Add names first: a
-// keyless abstract type is keyless.
+// A keyless abstract type is keyless.
 func TestReader_JudgesARootTypeInAddsOrder(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"o\"\n\nabstract type A {\n\tname String\n}\n\ntype B {\n\tid String primary\n}\n", "o.yammm")
@@ -301,7 +285,7 @@ func TestReader_JudgesARootTypeInAddsOrder(t *testing.T) {
 	}
 	doc := readerDoc(t, s, map[string]any{"$type": "B", "id": "b1"})
 	got := readBoth(t, s, editOnce(t, doc, `"name":"B"`, `"name":"A"`))
-	requireReaderRule(t, "a keyless abstract type", got, diag.E_SNAPSHOT_INVALID_ROOT, "which declares no primary key")
+	requireReaderRule(t, "a keyless abstract type", got, diag.E_SNAPSHOT_INVALID_ROOT, "which has no primary key")
 	for surface, res := range got {
 		if strings.Contains(res.String(), "is abstract") {
 			t.Errorf("%s named the abstract rule Graph.Add checks after the key: %s", surface, res)
@@ -309,10 +293,6 @@ func TestReader_JudgesARootTypeInAddsOrder(t *testing.T) {
 	}
 }
 
-// A stored key or a record's target key whose component is a JSON array or
-// object, a number no float64 holds, or a number graph.ParseKey reads back as
-// another rendering is one graph.ParseKey cannot read back as written. Every
-// read refuses it, the schema-less Info included.
 func TestReader_RefusesAKeyComponentParseKeyCannotRead(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)

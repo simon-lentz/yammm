@@ -55,9 +55,7 @@ func TestFollowLink_ReadsATargetFromTheLinksDirectoryUncleaned(t *testing.T) {
 	}
 }
 
-// TestParent_NamesTheDirectoryTheKernelWritesIn holds Parent to the kernel on a
-// tree where cleaning and the kernel disagree: a file created at p is found in
-// Parent(p) under p's last element.
+// The judge is the kernel: a file created at p is found in Parent(p) under p's last element.
 func TestParent_NamesTheDirectoryTheKernelWritesIn(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "real", "deep", "x"), 0o750); err != nil {
@@ -90,9 +88,6 @@ func TestParent_NamesTheDirectoryTheKernelWritesIn(t *testing.T) {
 	}
 }
 
-// TestFollowLink_NamesTheFileTheKernelReaches creates a file through links
-// whose targets, relative and absolute, climb out of a linked directory, and
-// finds it at the path followLink gives.
 func TestFollowLink_NamesTheFileTheKernelReaches(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "real", "deep", "x"), 0o750); err != nil {
@@ -127,9 +122,6 @@ func TestFollowLink_NamesTheFileTheKernelReaches(t *testing.T) {
 	}
 }
 
-// TestText_EvaluatesADotDotOnTheText holds Text to the text rule, and to
-// ending in a separator where the path ends in one or in a "." element, the
-// spellings that make the kernel require a directory.
 func TestText_EvaluatesADotDotOnTheText(t *testing.T) {
 	sep := string(filepath.Separator)
 	wd, err := os.Getwd()
@@ -163,9 +155,7 @@ func TestText_EvaluatesADotDotOnTheText(t *testing.T) {
 	}
 }
 
-// A path that climbs out of a working directory entered through a symbolic link
-// climbs from the directory's logical spelling, as filepath.Abs spells it, where
-// the kernel would climb from the directory the link reached.
+// The kernel would climb from the directory the link reached.
 func TestText_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "phys", "inner"), 0o750); err != nil {
@@ -188,8 +178,6 @@ func TestText_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	}
 }
 
-// TestDirectoryForm_CarriesTheDirectoryAnswerPastAClean holds DirectoryForm to
-// NamesDirectory's answer for p, whatever cleaned holds, and to one separator.
 func TestDirectoryForm_CarriesTheDirectoryAnswerPastAClean(t *testing.T) {
 	sep := string(filepath.Separator)
 	for _, c := range []struct{ p, cleaned, want string }{
@@ -207,9 +195,6 @@ func TestDirectoryForm_CarriesTheDirectoryAnswerPastAClean(t *testing.T) {
 	}
 }
 
-// TestNamesDirectory_ARootAloneDoesNotAsk holds a path with nothing after its
-// root, and "." alone, to false: each names a directory already, so a caller
-// has no directory form to carry.
 func TestNamesDirectory_ARootAloneDoesNotAsk(t *testing.T) {
 	sep := string(filepath.Separator)
 	for _, p := range []string{"", sep, sep + sep, "/", "."} {

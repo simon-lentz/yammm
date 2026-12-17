@@ -1,11 +1,7 @@
 package graph
 
-// NewFromSnapshot creates a Graph over snap's own schema, holding snap's
-// contents, ready for [Graph.Add] calls that resolve against them. Every
-// constructor of a [Snapshot] holds it to the package doc's "Structural facts"
-// under its schema, so the import refuses nothing and rewrites nothing.
-//
-// Panics if snap is zero (programmer error).
+// NewFromSnapshot returns a Graph over snap's own schema that holds snap's contents, so a later [Graph.Add]
+// resolves against them. It panics on a zero snap.
 func NewFromSnapshot(snap Snapshot) *Graph {
 	if snap.IsZero() {
 		panic("graph.NewFromSnapshot: zero Snapshot")
@@ -15,8 +11,8 @@ func NewFromSnapshot(snap Snapshot) *Graph {
 	return g
 }
 
-// importSnapshot installs snap's records into g, a fresh Graph of snap's
-// schema, as clones, bypassing Add: no duplicate detection, no extraction.
+// importSnapshot installs clones of snap's records into g, a new Graph. A snapshot holds the package doc's
+// "Structural facts", so it judges nothing.
 func (g *Graph) importSnapshot(snap Snapshot) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -34,8 +30,8 @@ func (g *Graph) importSnapshot(snap Snapshot) {
 		}
 	}
 
-	// Importing no instance imports no unproven data, and a snapshot with no
-	// claim makes the graph's Values claim false, as a false claim does.
+	// An import of no instance brings no unproven data. A snapshot with no claim makes the Values claim
+	// false.
 	if imported > 0 {
 		att := snap.Attestation()
 		g.attestValues = g.attestValues && att != nil && att.Values
@@ -53,8 +49,7 @@ func (g *Graph) importSnapshot(snap Snapshot) {
 	}
 }
 
-// installPending installs u, an unresolved record of source, as [Graph.Add]
-// stages it, with whether the association is required read from the schema.
+// installPending installs u, an unresolved record of source.
 func (g *Graph) installPending(source Instance, u UnresolvedEdge) {
 	typ, _ := g.schema.TypeByID(source.typeID)
 	rel, _ := typ.Relation(u.relation)

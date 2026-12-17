@@ -43,9 +43,6 @@ func TestGoBaseType(t *testing.T) {
 	}
 }
 
-// TestGoBaseType_ATemporalNameDeclaresWhatItNeeds pins that the one place that
-// writes a temporal name records what the file must declare for it: the time
-// import for a Timestamp, and the Date type for a Date.
 func TestGoBaseType_ATemporalNameDeclaresWhatItNeeds(t *testing.T) {
 	for name, tc := range map[string]struct {
 		c                    schema.Constraint
@@ -68,10 +65,7 @@ func TestGoBaseType_ATemporalNameDeclaresWhatItNeeds(t *testing.T) {
 	}
 }
 
-// TestGoFieldType_UnregisteredListElementDataTypeIsAnError pins that a List
-// property whose element names a DataType the pre-pass did not record fails,
-// as the scalar DataType position does, rather than degrading to the
-// primitive.
+// Degrading to the primitive would hide the gap.
 func TestGoFieldType_UnregisteredListElementDataTypeIsAnError(t *testing.T) {
 	g, err := newGenerator(loadFixture(t, "named"))
 	if err != nil {

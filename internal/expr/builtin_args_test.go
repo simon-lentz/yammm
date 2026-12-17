@@ -6,12 +6,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// TestLookupBuiltin_ArgsDoNotAliasTheCatalogue pins that a caller cannot write
-// through a returned spec into the package-level table. BuiltinSpec is a value
-// type whose every other field is a scalar, so a shared Args backing array
-// breaks the reading its shape invites: before the clone, mutating one lookup's
-// Args[0] changed every later lookup in the process. Removing the clone from
-// LookupBuiltin turns this red.
 func TestLookupBuiltin_ArgsDoNotAliasTheCatalogue(t *testing.T) {
 	first, ok := expr.LookupBuiltin("Substring")
 	if !ok {
@@ -36,10 +30,7 @@ func TestLookupBuiltin_ArgsDoNotAliasTheCatalogue(t *testing.T) {
 	}
 }
 
-// TestBuiltinSpec_ArgAtRepeatsTheLastKind pins the repeat-last rule ArgAt's
-// godoc states. It is vacuous on the catalogue as it stands — Coalesce is the
-// only unbounded builtin and its repeating kind is ArgAny — so the rule is
-// driven on a spec built here, which is the only way to falsify it.
+// The catalogue cannot pin this rule: its one unbounded builtin repeats ArgAny.
 func TestBuiltinSpec_ArgAtRepeatsTheLastKind(t *testing.T) {
 	spec := expr.BuiltinSpec{Args: []expr.ArgKind{expr.ArgString, expr.ArgNumber}}
 

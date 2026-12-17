@@ -7,28 +7,24 @@ import (
 	"github.com/alecthomas/participle/v2/lexer"
 )
 
-// MaxNesting is the most levels an expression's tree and a List's element
-// nesting each hold. Every walk of either recurses a bounded number of times
-// per level, so the bound keeps a source of any size inside the stack. The schema layer holds a List to
-// it through the datatypes the List names, which no one type expression shows.
+// MaxNesting is the most levels an expression's tree and a List's element nesting each hold, so a source of
+// any size stays inside the stack. The schema layer holds a List to it through the datatypes the List names.
 const MaxNesting = 1000
 
-// listLevel is the interface ParseTypeWith is registered for at a List's
-// element. Its parse function reads no token: it fails an element nested past
-// MaxNesting before the grammar recurses into it.
+// listLevel is the interface ParseTypeWith is registered for at a List's element. Its parse function reads no
+// token: it fails an element nested past MaxNesting before the grammar recurses into it.
 type listLevel interface{ listLevel() }
 
 type listLevelOK struct{}
 
 func (listLevelOK) listLevel() {}
 
-// errListTooDeep fails the construct that holds the List. participle keeps
-// another branch's error over it, so [builder.syntaxErr] names the defect from
-// the tokens, as it names a malformed number.
+// errListTooDeep fails the construct that holds the List. participle keeps another branch's error over it, so
+// [builder.syntaxErr] names the defect from the tokens.
 var errListTooDeep = errors.New("a List nests too deeply")
 
-// checkListLevel counts the `List <` pairs that end at the lexer's position,
-// which are the Lists the element there is nested in.
+// checkListLevel counts the `List <` pairs that end at the lexer's position, which are the Lists the element
+// there is nested in.
 func checkListLevel(lx *lexer.PeekingLexer, tok tokenTypes) (listLevel, error) {
 	level, opened := 0, false
 	for _, t := range slices.Backward(lx.Range(0, lx.RawCursor())) {
@@ -54,9 +50,8 @@ func (tok tokenTypes) isList(t *lexer.Token) bool {
 	return t.Type == tok.ucWord && t.Value == "List"
 }
 
-// firstDeepList returns the first List keyword starting in [from, to) that is
-// nested in MaxNesting others, or nil. [checkListLevel] fails at that token,
-// and a construct that failed for another cause can hold one too.
+// firstDeepList returns the first List keyword starting in [from, to) that is nested in MaxNesting others, or
+// nil.
 func (b *builder) firstDeepList(from, to int) *lexer.Token {
 	tok := b.ps.tok
 	i, _ := slices.BinarySearchFunc(b.toks, from, func(t lexer.Token, target int) int {
@@ -102,26 +97,23 @@ const (
 	skipThen        // a conditional's first branch, which a colon ends
 )
 
-// skipBracket is a bracket skipExpression is inside.
 type skipBracket struct {
 	holds int
 	close lexer.TokenType
 	after int // the state its close returns to
 }
 
-// What the token before the one [skipExpression] reads did to a list or an
-// argument list: the two close only where an element can start.
+// What the token before the one [skipExpression] reads did to a list or an argument list: the two close only
+// where an element can start.
 const (
 	skipInside = iota // neither
 	skipOpened        // opened it
 	skipComma         // separated two of its elements
 )
 
-// skipExpression moves lx from an expression's first token to the first token
-// the expression parser does not read, with no call per level, and returns that
-// token's offset. whole reports that a well-formed expression ends there, and
-// else the parser fails at that token: the scan reads what [exprParser.parse]
-// reads.
+// skipExpression moves lx from an expression's first token to the first token [exprParser.parse] does not
+// read, with no call per level, and returns that token's offset. whole reports that a well-formed expression
+// ends there; else the parser fails at that token.
 func skipExpression(lx *lexer.PeekingLexer, tok tokenTypes) (end int, whole bool) {
 	var open []skipBracket
 	state, last := skipOperand, skipInside
@@ -216,9 +208,8 @@ func skipExpression(lx *lexer.PeekingLexer, tok tokenTypes) (end int, whole bool
 	}
 }
 
-// skipParameters moves lx past a lambda's parameters, whose opening pipe is
-// next, as [exprParser.lambdaParams] reads them. It returns false with the
-// offset of the token that parser refuses.
+// skipParameters moves lx past a lambda's parameters, whose opening pipe is next, as
+// [exprParser.lambdaParams] reads them. It returns false with the offset of the token that parser refuses.
 func skipParameters(lx *lexer.PeekingLexer, tok tokenTypes) (int, bool) {
 	lx.Next()
 	for {

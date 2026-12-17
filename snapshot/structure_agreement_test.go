@@ -15,11 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A snapshot's structural facts — type identity, composition slot, stored key
-// with its key properties, declared names and association shape — are held by
-// the .ys decoder. The class below builds one legal graph under revisionBase and
-// offers it, under every revision of that schema, to snapshot.Load.
-
 const revisionBase = `schema "rev"
 
 type Audit {
@@ -55,12 +50,11 @@ type Person {
 }
 `
 
-// revision is one point of the class: each field moves one structural fact
-// of revisionBase, and 0 keeps it.
+// revision is one point of the class: each field moves one structural fact of revisionBase, and 0 keeps it.
 type revision struct {
 	audit int // 1: Audit is not declared (identity)
-	// 1: Company's key is code (key moved); 2: id and region (arity); 3: vat,
-	// which the data does not hold (key property absent)
+	// 1: Company's key is code (key moved); 2: id and region (arity); 3: vat, which the data does not hold
+	// (key property absent)
 	key      int
 	badges   int // 1: BADGES targets Note (slot retargeted); 2: renamed TOKENS
 	nickname int // 1: Person declares no nickname (undeclared property)
@@ -138,8 +132,8 @@ func (r revision) source() string {
 	return b.String()
 }
 
-// revisions generates the class: every combination of the seven moves, and
-// the legal revision widened by declarations the base graph does not use.
+// revisions returns every combination of the seven moves, and the legal revision widened by unused
+// declarations.
 func revisions() []revision {
 	var out []revision
 	for audit := range 2 {
@@ -172,10 +166,8 @@ func loadRevisionSchema(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// revisionGraph is a legal graph under revisionBase holding each fact at every
-// position that stores it: a root of every type, a composed child, an edge
-// with a property, an unresolved record with a property, a duplicate, and a
-// (many) association holding an edge and an unresolved record of one source.
+// revisionGraph is a legal graph under revisionBase holding each fact at every position that stores it. The
+// (many) association holds an edge and an unresolved record of one source.
 func revisionGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 	t.Helper()
 	ctx := t.Context()
@@ -213,9 +205,8 @@ func revisionGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 
 var schemaHashField = regexp.MustCompile(`"schema_hash":"[^"]*"`)
 
-// loadClaimingSchema marshals snap and loads it against s as a writer that claims s
-// would have written it: the header names s's hash, and the integrity hash
-// is not checked. A refusal then comes from the document's contents.
+// The header names s's hash and the integrity hash is not checked, so a refusal comes from the document's
+// contents.
 func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag.Result {
 	t.Helper()
 	data, err := snapshot.Marshal(t.Context(), snap)
@@ -235,12 +226,11 @@ func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag
 	return res
 }
 
-// wantRules lists the issue each moved fact must draw at the decoder behind
-// snapshot.Load: a snapshot code, or a graph code where the graph shares the rule.
+// wantRules lists the code and phrase each moved fact must draw from snapshot.Load.
 func wantRules(r revision) [][2]string {
 	var want [][2]string
-	// A types-table row the schema does not declare stops the decoder before
-	// the body, so the body's rules are judged only where every row resolves.
+	// An undeclared types-table row stops the decoder before the body, so the body's rules are judged only
+	// where every row resolves.
 	load := func(code diag.Code, phrase string) {
 		if r.audit == 0 {
 			want = append(want, [2]string{code.String(), phrase})
@@ -290,8 +280,6 @@ func hasRule(res diag.Result, code, phrase string) bool {
 	return false
 }
 
-// A property the document holds and the schema does not declare is named in the
-// refusal's details, beside the type, and the association when an edge holds it.
 func TestStructuralFacts_AnUndeclaredPropertyIsNamedInTheDetails(t *testing.T) {
 	t.Parallel()
 	base := loadRevisionSchema(t, revisionBase)

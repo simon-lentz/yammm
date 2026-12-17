@@ -15,18 +15,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// FuzzGraph_ConcurrentOperations tests that concurrent graph operations
-// don't cause panics or data races. Uses random seeds to drive operation
-// sequences across multiple goroutines.
 func FuzzGraph_ConcurrentOperations(f *testing.F) {
-	// Seed corpus with various random seeds
 	f.Add(int64(0), 10, 5)
 	f.Add(int64(42), 20, 10)
 	f.Add(int64(12345), 50, 20)
 	f.Add(int64(-1), 100, 50)
 
 	f.Fuzz(func(t *testing.T, seed int64, numWorkers, opsPerWorker int) {
-		// Constrain inputs to reasonable ranges
 		if numWorkers < 1 {
 			numWorkers = 1
 		}
@@ -40,28 +35,23 @@ func FuzzGraph_ConcurrentOperations(f *testing.F) {
 			opsPerWorker = 50
 		}
 
-		// Create schema
 		s := buildFuzzSchema(t)
 		g := graph.New(s)
 		ctx := t.Context()
 
-		// Run concurrent operations
 		var wg sync.WaitGroup
 		for w := range numWorkers {
 			wg.Go(func() {
-				// Each worker gets deterministic randomness based on seed and ID
 				r := rand.New(rand.NewSource(seed + int64(w))) //nolint:gosec // fuzz test
 				runFuzzOperations(t, g, s, ctx, r, w, opsPerWorker)
 			})
 		}
 		wg.Wait()
 
-		// Verify final graph state is consistent
 		verifyGraphConsistency(t, g)
 	})
 }
 
-// buildFuzzSchema creates a simple schema for fuzz testing.
 func buildFuzzSchema(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -79,21 +69,19 @@ type Person {
 	return s
 }
 
-// runFuzzOperations performs random graph operations.
 func runFuzzOperations(t *testing.T, g *graph.Graph, s schema.Schema, ctx context.Context, r *rand.Rand, workerID, numOps int) {
 	t.Helper()
 
 	validator := instance.NewValidator(s)
 
 	for range numOps {
-		op := r.Intn(4) // 0=Add, 1=Snapshot, 2=Check, 3=InstanceByKey
+		op := r.Intn(4)
 
 		switch op {
 		case 0: // Add
-			id := r.Intn(100) // Use limited ID space to create some duplicates
+			id := r.Intn(100)
 			data := map[string]any{"id": formatID(workerID, id), "name": formatName(workerID, id)}
-			// Half the instances carry a friend reference, so edges and
-			// unresolved records both form and the oracle's edge block runs.
+			// Half the instances carry a friend reference, so edges and unresolved records both form.
 			if r.Intn(2) == 0 {
 				data["friend"] = map[string]any{"_target_id": formatID(workerID, r.Intn(100))}
 			}
@@ -102,14 +90,12 @@ func runFuzzOperations(t *testing.T, g *graph.Graph, s schema.Schema, ctx contex
 				t.Errorf("validate Person: %s", err)
 				return
 			}
-			// Ignore results - we just want to test for races/panics
 			if err := g.Add(ctx, inst); err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 				t.Errorf("Add: %v", err)
 			}
 
 		case 1: // Snapshot
 			snap := g.Snapshot()
-			// Read from snapshot to ensure no concurrent modification issues
 			_ = snap.Types()
 			_ = slices.Collect(snap.Edges())
 			_ = slices.Collect(snap.Unresolved())
@@ -133,17 +119,14 @@ func formatName(workerID, id int) string {
 	return "Person-" + formatID(workerID, id)
 }
 
-// verifyGraphConsistency checks that the graph is in a valid state.
 func verifyGraphConsistency(t *testing.T, g *graph.Graph) {
 	t.Helper()
 
 	snap := g.Snapshot()
 
-	// Basic consistency checks
 	types := snap.Types()
 	for _, typeName := range types {
 		instances := slices.Collect(snap.InstancesOf(typeName))
-		// Each instance should be retrievable by key
 		for _, inst := range instances {
 			_, ok := snap.InstanceByKey(typeName, inst.PrimaryKey().String())
 			if !ok {
@@ -152,10 +135,6 @@ func verifyGraphConsistency(t *testing.T, g *graph.Graph) {
 		}
 	}
 
-	// Both endpoints of every resolved edge are in the graph, and the source
-	// of every unresolved record is too. The corpus must produce edges for
-	// this to mean anything; runFuzzOperations gives half its instances a
-	// friend reference for that reason.
 	for edge := range snap.Edges() {
 		for _, endpoint := range []graph.Instance{edge.Source(), edge.Target()} {
 			if _, ok := snap.InstanceByKey(endpoint.TypeID(), endpoint.PrimaryKey().String()); !ok {
@@ -170,8 +149,6 @@ func verifyGraphConsistency(t *testing.T, g *graph.Graph) {
 	}
 }
 
-// FuzzGraph_AddSequence tests that adding instances in various orders
-// produces consistent results.
 func FuzzGraph_AddSequence(f *testing.F) {
 	f.Add(int64(0))
 	f.Add(int64(42))
@@ -184,13 +161,11 @@ func FuzzGraph_AddSequence(f *testing.F) {
 
 		r := rand.New(rand.NewSource(seed)) //nolint:gosec // fuzz test
 
-		// Generate a sequence of 20 random instance IDs
 		ids := make([]int, 20)
 		for i := range ids {
-			ids[i] = r.Intn(10) // Only 10 unique IDs to create overlaps
+			ids[i] = r.Intn(10)
 		}
 
-		// Add instances in the random order
 		for _, id := range ids {
 			pk := []any{"p" + string(rune('0'+id))}
 			inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk[0], "name": "Person-" + string(rune('0'+id))})
@@ -199,13 +174,11 @@ func FuzzGraph_AddSequence(f *testing.F) {
 			}
 		}
 
-		// Count unique IDs we tried to add
 		uniqueIDs := make(map[int]bool)
 		for _, id := range ids {
 			uniqueIDs[id] = true
 		}
 
-		// Graph should have exactly the unique instances (duplicates ignored)
 		snap := g.Snapshot()
 		instanceCount := len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person"))))
 		if instanceCount != len(uniqueIDs) {

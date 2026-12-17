@@ -17,13 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Every file the loader reads must be a regular file. Opening a FIFO blocks
-// until a writer appears and neither the open nor the read takes a context, so
-// a named pipe in place of a schema, an import or the module-root marker would
-// hang the loader with no way to cancel it.
-//
-// Each test runs the load in a goroutine and fails on timeout rather than
-// blocking the suite, so a regression is reported instead of hanging CI.
+// Opening a FIFO blocks until a writer appears, and neither the open nor the read takes a context. The load
+// runs in a goroutine, so a regression fails on timeout instead of hanging CI.
 
 func loadWithWatchdog(t *testing.T, load func() diag.Result) diag.Result {
 	t.Helper()
@@ -91,8 +86,7 @@ func TestLoad_RefusesANonRegularImport(t *testing.T) {
 	}
 }
 
-// The module-root marker is read before either schema file, through the
-// discovery walk a load with no explicit root performs.
+// The marker is read before either schema file, by the discovery walk of a load with no explicit root.
 func TestLoad_RefusesANonRegularModuleRootMarker(t *testing.T) {
 	t.Parallel()
 
@@ -117,8 +111,8 @@ func TestLoad_RefusesANonRegularModuleRootMarker(t *testing.T) {
 	}
 }
 
-// shortTempDir is a temporary directory short enough to hold a unix socket.
-// A socket path is bounded by sun_path, which t.TempDir's is too long for.
+// shortTempDir is a temporary directory short enough to hold a unix socket, whose path is bounded by
+// sun_path.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "ys") //nolint:usetesting // t.TempDir's path exceeds sun_path
@@ -129,9 +123,7 @@ func shortTempDir(t *testing.T) string {
 	return dir
 }
 
-// A socket's open fails outright where a FIFO's succeeds, so the kind cannot
-// be read from a descriptor. The refusal must still name the file kind rather
-// than surfacing the platform's errno.
+// A socket's open fails outright where a FIFO's succeeds, so the kind cannot be read from a descriptor.
 func mksocket(t *testing.T, path string) {
 	t.Helper()
 	var lc net.ListenConfig
@@ -186,8 +178,8 @@ func TestLoad_RefusesASocketAsAModuleRootMarker(t *testing.T) {
 	}
 }
 
-// The sandboxed read is the third of the loader's three, and the only one
-// whose stat goes through the module root rather than the filesystem.
+// This read is the only one of the loader's three whose stat goes through the module root rather than the
+// filesystem.
 func TestLoad_RefusesASocketAsAnImport(t *testing.T) {
 	t.Parallel()
 

@@ -7,15 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Every comparison against a column the SERVER fills has to fold case. The
-// columns are canonically upper-case today, so none of this is reachable
-// against a current server — which is the point: an unfolded comparison fails
-// silently and only under a server that changes, so the fold is pinned here
-// rather than left to be discovered the next time one does.
-
-// lowerCased is the mutation these tests apply: a server returning the same
-// value in another case. Applied to whole records rather than one field, so a
-// site that folds one column and not its neighbour is still caught.
+// lowerCased is rc as a server that reports its columns in another case would give it.
 func lowerCased(rc RemoteConstraint) RemoteConstraint {
 	rc.Type = strings.ToLower(rc.Type)
 	rc.EntityType = strings.ToLower(rc.EntityType)
@@ -62,9 +54,6 @@ func TestConstraintDiff_FoldsServerColumnCase(t *testing.T) {
 	}
 }
 
-// The TYPE-constraint comparison is the one that reads propertyType, and it
-// compares against a string schema/cypher emits rather than one it looks up, so a
-// fold there is easy to leave out. A genuine mismatch must still be drift.
 func TestConstraintDiff_TypeExprFoldDoesNotHideRealDrift(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}

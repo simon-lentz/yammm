@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creachadair/jrpc2"
+
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
 )
 
@@ -24,24 +26,28 @@ const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
 type response struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
 		Code int `json:"code"`
 	} `json:"error"`
 }
 
-// startSession runs a server on pipes standing in for stdio and returns the
-// input's write end, a reader of the responses, and RunStdio's result.
+// startSession runs a server on pipes standing in for stdio. It returns the input's write end, a reader of
+// the responses, and RunStdio's result.
 func startSession(t *testing.T) (io.Writer, func(id string) response, <-chan error) {
 	t.Helper()
 	return startSessionLogging(t, slog.DiscardHandler)
 }
 
-// startSessionLogging is startSession with the server's log going to log.
 func startSessionLogging(t *testing.T, log slog.Handler) (io.Writer, func(id string) response, <-chan error) {
 	t.Helper()
+	return startServer(t, lsp.NewServer(slog.New(log), lsp.Config{}))
+}
+
+func startServer(t *testing.T, server *lsp.Server) (io.Writer, func(id string) response, <-chan error) {
+	t.Helper()
 	input, output := stdioPipes(t)
-	server := lsp.NewServer(slog.New(log), lsp.Config{})
 	t.Cleanup(func() { _ = server.Close() })
 
 	done := make(chan error, 1)
@@ -52,8 +58,7 @@ func startSessionLogging(t *testing.T, log slog.Handler) (io.Writer, func(id str
 	timer := time.AfterFunc(30*time.Second, func() { _ = serverOutput.Close() })
 	t.Cleanup(func() { timer.Stop() })
 	rd := bufio.NewReader(output)
-	// The server answers requests in the order their handlers finish, so next
-	// keeps a response it reads before its turn.
+	// The server answers in the order its handlers finish, so next keeps a response it reads before its turn.
 	early := map[string]response{}
 	next := func(id string) response {
 		t.Helper()
@@ -112,7 +117,6 @@ func errorCode(t *testing.T, r response) int {
 	return r.Error.Code
 }
 
-// A request before initialize draws the protocol's -32002 (ServerNotInitialized).
 func TestServer_ARequestBeforeInitializeIsRefused(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, `{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`)
@@ -121,7 +125,6 @@ func TestServer_ARequestBeforeInitializeIsRefused(t *testing.T) {
 	}
 }
 
-// After shutdown every request draws InvalidRequest, as the protocol asks.
 func TestServer_ARequestAfterShutdownIsRefused(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, initializeBody)
@@ -138,7 +141,6 @@ func TestServer_ARequestAfterShutdownIsRefused(t *testing.T) {
 	}
 }
 
-// The protocol takes initialize once.
 func TestServer_InitializeIsTakenOnce(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, initializeBody)
@@ -151,15 +153,14 @@ func TestServer_InitializeIsTakenOnce(t *testing.T) {
 	}
 }
 
-// A message jrpc2 refuses moves no state: an initialize or shutdown it refuses
-// leaves the session as it was, and jrpc2 answers it.
+// jrpc2 answers the message, and the session stays as it was.
 func TestServer_AMessageJrpc2RefusesMovesNoState(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, `{"jsonrpc":"2.0","id":{"k":1},"method":"initialize","params":{}}`)
 	if got := errorCode(t, next("null")); got != -32600 {
 		t.Errorf("the initialize with an object ID drew code %d, want jrpc2's -32600", got)
 	}
-	// Each is answered before the next is sent: jrpc2 answers in no fixed order.
+	// Each is answered before the next is sent, since jrpc2 answers in no fixed order.
 	for id, body := range map[string]string{
 		"5": `{"id":5,"method":"initialize","params":{}}`,
 		"6": `{"jsonrpc":"2.0","id":6,"method":"initialize","params":{},"x":1}`,
@@ -184,8 +185,7 @@ func TestServer_AMessageJrpc2RefusesMovesNoState(t *testing.T) {
 	}
 }
 
-// A message jrpc2 runs is judged by the session's rules whatever members it
-// holds: a null error member leaves a request a request.
+// A message jrpc2 runs is judged by the session's rules whatever members it holds.
 func TestServer_ARequestHoldingANullErrorMemberIsJudgedByTheSession(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, `{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}},"error":null}`)
@@ -210,9 +210,8 @@ func TestServer_ARequestHoldingANullErrorMemberIsJudgedByTheSession(t *testing.T
 	}
 }
 
-// jrpc2 answers a message its parse refuses with ParseError when a member does
-// not decode, and with InvalidRequest otherwise; the null ID stands in for one it
-// refused or never read.
+// jrpc2 answers ParseError when a member does not decode, and InvalidRequest otherwise. A null ID stands in
+// for one it refused or never read.
 func TestServer_AMessageJrpc2RefusesDrawsItsCode(t *testing.T) {
 	input, next, _ := startSession(t)
 	for _, tt := range []struct {
@@ -246,8 +245,6 @@ func TestServer_AMessageJrpc2RefusesDrawsItsCode(t *testing.T) {
 	}
 }
 
-// An initialize the server answers with an error leaves the session
-// uninitialized: a request still draws -32002, and the next initialize is taken.
 func TestServer_AnInitializeAnsweredWithAnErrorMayBeSentAgain(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":5}}`)
@@ -268,8 +265,7 @@ func TestServer_AnInitializeAnsweredWithAnErrorMayBeSentAgain(t *testing.T) {
 	}
 }
 
-// A request jrpc2 answers with no handler of its own frees its ID as any other
-// does: an unknown method, a reserved rpc. name and a request named exit.
+// An unknown method, a reserved rpc. name and a request named exit have no handler.
 func TestServer_AnIDAnsweredWithoutAHandlerMayBeUsedAgain(t *testing.T) {
 	input, next, _ := startSession(t)
 	writeMessage(t, input, initializeBody)
@@ -291,9 +287,7 @@ func TestServer_AnIDAnsweredWithoutAHandlerMayBeUsedAgain(t *testing.T) {
 	}
 }
 
-// An initialize retried under the ID of a request that failed and was answered
-// is taken, and the session is then initialized. The request sent with the
-// first initialize is judged once that initialize has failed, so it draws -32002
+// The request sent with the first initialize is judged once that initialize has failed, so it draws -32002
 // whatever the handler's timing.
 func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
 	input, next, _ := startSession(t)
@@ -323,9 +317,6 @@ func TestServer_AnInitializeRetriedUnderAnAnsweredIDIsTaken(t *testing.T) {
 	}
 }
 
-// A message sent with initialize, under initialize's ID, is read only once
-// initialize's answer is written: it finds the ID free, is judged against
-// initialize's outcome, and its answer follows initialize's.
 func TestServer_AMessagePipelinedUnderInitializesIDIsJudgedAfterItsAnswer(t *testing.T) {
 	failing := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":"x","capabilities":{}}}`
 	for _, tt := range []struct {
@@ -359,9 +350,8 @@ func TestServer_AMessagePipelinedUnderInitializesIDIsJudgedAfterItsAnswer(t *tes
 	}
 }
 
-// A message jrpc2 refuses under an ID, read before initialize, can be answered
-// before initialize: the session still ends initializing at initialize's own
-// answer, so a request after it is taken and a second initialize is refused.
+// A refused message read before initialize can be answered first. The session must still end initializing at
+// initialize's own answer.
 func TestServer_ARefusedMessageAnsweredFirstLeavesInitializeToEndInitializing(t *testing.T) {
 	for _, first := range []string{
 		`{"jsonrpc":"2.0","id":7,"result":null}`,
@@ -423,9 +413,7 @@ func (c completedRequests) WithAttrs([]slog.Attr) slog.Handler { return c }
 
 func (c completedRequests) WithGroup(string) slog.Handler { return c }
 
-// A notification named initialize or shutdown runs no handler in any state:
-// jrpc2 runs a notification before any later message, so the calls logged by the
-// last answer are all the calls that ran.
+// jrpc2 runs a notification before any later message, so every call that ran is logged by the last answer.
 func TestServer_ALifecycleNotificationRunsNoHandler(t *testing.T) {
 	completed := make(completedRequests, 16)
 	input, next, _ := startSessionLogging(t, completed)
@@ -458,8 +446,7 @@ func TestServer_ALifecycleNotificationRunsNoHandler(t *testing.T) {
 	}
 }
 
-// exit arrives before shutdown's handler runs, and the reply to shutdown must
-// still reach the client before RunStdio returns nil.
+// exit arrives before shutdown's handler runs.
 func TestServer_ExitRightAfterShutdownStillAnswersShutdown(t *testing.T) {
 	input, next, done := startSession(t)
 	writeMessage(t, input, initializeBody)
@@ -484,8 +471,7 @@ func TestServer_ExitRightAfterShutdownStillAnswersShutdown(t *testing.T) {
 	}
 }
 
-// The protocol's base specification lets a Content-Type leave out its charset and
-// asks that utf8 be read as utf-8; each such header reads the message.
+// The protocol lets a Content-Type leave out its charset, and asks that utf8 be read as utf-8.
 func TestServer_AContentTypeTheProtocolAllowsIsRead(t *testing.T) {
 	for _, header := range []string{
 		"application/vscode-jsonrpc",
@@ -505,7 +491,6 @@ func TestServer_AContentTypeTheProtocolAllowsIsRead(t *testing.T) {
 	}
 }
 
-// A charset other than UTF-8 draws an error for that request, and the session goes on.
 func TestServer_ACharsetOtherThanUTF8IsRefusedAndTheSessionGoesOn(t *testing.T) {
 	input, next, _ := startSession(t)
 	if _, err := fmt.Fprintf(input, "Content-Type: application/vscode-jsonrpc; charset=latin1\r\nContent-Length: %d\r\n\r\n%s", len(initializeBody), initializeBody); err != nil {
@@ -520,7 +505,6 @@ func TestServer_ACharsetOtherThanUTF8IsRefusedAndTheSessionGoesOn(t *testing.T) 
 	}
 }
 
-// warnCounter counts the records logged at Warn or above.
 type warnCounter struct{ n atomic.Int64 }
 
 func (h *warnCounter) Enabled(context.Context, slog.Level) bool { return true }
@@ -535,9 +519,7 @@ func (h *warnCounter) Handle(_ context.Context, r slog.Record) error {
 func (h *warnCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *warnCounter) WithGroup(string) slog.Handler      { return h }
 
-// A session the client reads to its end logs no warning: the drain's bound is
-// the only end that warns. The race between the drain and jrpc2's own end is
-// run many times.
+// Only the drain's bound warns. The drain races jrpc2's own end, so the session runs many times.
 func TestServer_ASessionReadToItsEndLogsNoWarning(t *testing.T) {
 	for range 25 {
 		input, output := stdioPipes(t)
@@ -555,4 +537,197 @@ func TestServer_ASessionReadToItsEndLogsNoWarning(t *testing.T) {
 			t.Fatalf("a session read to its end logged %d warnings", n)
 		}
 	}
+}
+
+// A $/cancelRequest cancels the running handler, which is answered RequestCancelled, and the session goes on.
+func TestServer_ACancelledRequestIsAnsweredRequestCancelled(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	started := make(chan struct{})
+	server.Handle("test/wait", func(ctx context.Context, _ *jrpc2.Request) (any, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	input, next, _ := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/wait"}`)
+	<-started
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}`)
+	if code := errorCode(t, next("2")); code != -32800 {
+		t.Errorf("the cancelled request drew code %d, want -32800", code)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":3,"method":"shutdown"}`)
+	if r := next("3"); r.Error != nil {
+		t.Errorf("shutdown after the cancel drew code %d", r.Error.Code)
+	}
+}
+
+// A handler that panics is answered InternalError, and the session ends with an error, since the panic may have
+// left the server's state or locks broken.
+func TestServer_AHandlerThatPanicsIsAnsweredAndEndsTheSession(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	server.Handle("test/panic", func(context.Context, *jrpc2.Request) (any, error) { panic("boom") })
+	input, next, done := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/panic"}`)
+	if code := errorCode(t, next("2")); code != -32603 {
+		t.Errorf("the panic drew code %d, want -32603", code)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("RunStdio after a panic = nil, want an error")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("RunStdio did not return after a panic")
+	}
+}
+
+// A request jrpc2 holds behind a running notification and the client cancels never runs, and is answered
+// RequestCancelled. Its ID is free again once answered.
+func TestServer_ACancelledRequestThatHasNotStartedNeverRuns(t *testing.T) {
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	release := make(chan struct{})
+	server.Handle("test/hold", func(context.Context, *jrpc2.Request) (any, error) {
+		<-release
+		return "released", nil
+	})
+	var ran atomic.Int32
+	server.Handle("test/work", func(context.Context, *jrpc2.Request) (any, error) {
+		ran.Add(1)
+		return "ran", nil
+	})
+	input, next, _ := startServer(t, server)
+	writeMessage(t, input, initializeBody)
+	next("1")
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"test/hold"}`)
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/work"}`)
+	writeMessage(t, input, `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}`)
+	// The gate answers a second initialize itself, so its answer shows the cancel before it was read.
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":9,"method":"initialize","params":{"capabilities":{}}}`)
+	next("9")
+	close(release)
+
+	if code := errorCode(t, next("2")); code != -32800 {
+		t.Errorf("the cancelled request drew code %d, want -32800", code)
+	}
+	if n := ran.Load(); n != 0 {
+		t.Errorf("the cancelled request's handler ran %d times", n)
+	}
+	writeMessage(t, input, `{"jsonrpc":"2.0","id":2,"method":"test/work"}`)
+	if r := next("2"); r.Error != nil {
+		t.Errorf("ID 2 used again drew code %d", r.Error.Code)
+	}
+}
+
+func hoverBody(id string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.yammm"},"position":{"line":0,"character":0}}}`, id)
+}
+
+// formattingProvider returns the documentFormattingProvider of initialize's result, or "" when it has none.
+func formattingProvider(t *testing.T, r response) string {
+	t.Helper()
+	var result struct {
+		Capabilities map[string]json.RawMessage `json:"capabilities"`
+	}
+	if err := json.Unmarshal(r.Result, &result); err != nil {
+		t.Fatalf("initialize's result %s: %v", r.Result, err)
+	}
+	return string(result.Capabilities["documentFormattingProvider"])
+}
+
+// A static capability covers every document the client sends, Markdown included.
+func TestServer_FormattingIsOfferedForYammmDocumentsAlone(t *testing.T) {
+	t.Run("without dynamic registration", func(t *testing.T) {
+		input, next, _ := startSession(t)
+		writeMessage(t, input, initializeBody)
+		if got := formattingProvider(t, next("1")); got != "true" {
+			t.Errorf("documentFormattingProvider = %q, want true", got)
+		}
+	})
+
+	t.Run("with dynamic registration", func(t *testing.T) {
+		write, read := dynamicSession(t)
+		write(hoverBody("2"))
+
+		// The hover is answered while the registration waits for the client.
+		var reg response
+		for hovered := false; reg.Method == "" || !hovered; {
+			switch r := read(); {
+			case r.Method == "client/registerCapability":
+				reg = r
+			case string(r.ID) == "2" && r.Error == nil:
+				hovered = true
+			default:
+				t.Fatalf("the server wrote %s %s %+v, want the registration and the hover's answer", r.ID, r.Method, r.Error)
+			}
+		}
+		const want = `{"registrations":[{"id":"textDocument/formatting","method":"textDocument/formatting",` +
+			`"registerOptions":{"documentSelector":[{"language":"yammm","scheme":"file"}]}}]}`
+		if string(reg.Params) != want {
+			t.Errorf("registration = %s, want %s", reg.Params, want)
+		}
+
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":null}`, reg.ID))
+		write(hoverBody(string(reg.ID)))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error != nil {
+			t.Fatalf("a request under the registration's ID %s drew %s %+v, want its answer", reg.ID, r.ID, r.Error)
+		}
+		write(hoverBody("3"))
+		if r := read(); string(r.ID) != "3" {
+			t.Errorf("the server wrote %s %+v, want the answer to 3", r.ID, r.Error)
+		}
+	})
+
+	t.Run("a malformed request under the registration's ID", func(t *testing.T) {
+		write, read := dynamicSession(t)
+		reg := read()
+		if reg.Method != "client/registerCapability" {
+			t.Fatalf("the server wrote %s %s, want the registration", reg.ID, reg.Method)
+		}
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"textDocument/hover","params":"x"}`, reg.ID))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error == nil {
+			t.Fatalf("the malformed request drew %s %+v, want an error", r.ID, r.Error)
+		}
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":null}`, reg.ID))
+		write(hoverBody(string(reg.ID)))
+		if r := read(); string(r.ID) != string(reg.ID) || r.Error != nil {
+			t.Errorf("a request under the registration's ID %s drew %s %+v, want its answer", reg.ID, r.ID, r.Error)
+		}
+	})
+}
+
+// dynamicSession runs a server for a client that registers formatting dynamically, through initialized.
+func dynamicSession(t *testing.T) (write func(string), read func() response) {
+	t.Helper()
+	input, output := stdioPipes(t)
+	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.RunStdio() }()
+	serverOutput := os.Stdout
+	timer := time.AfterFunc(30*time.Second, func() { _ = serverOutput.Close() })
+	t.Cleanup(func() { timer.Stop() })
+	rd := bufio.NewReader(output)
+	write = func(body string) { writeMessage(t, input, body) }
+	read = func() response {
+		t.Helper()
+		body, err := readFrame(rd)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		var r response
+		if err := json.Unmarshal(body, &r); err != nil {
+			t.Fatalf("message %q: %v", body, err)
+		}
+		return r
+	}
+	write(strings.Replace(initializeBody, `"capabilities":{}`,
+		`"capabilities":{"textDocument":{"formatting":{"dynamicRegistration":true}}}`, 1))
+	if got := formattingProvider(t, read()); got != "" {
+		t.Errorf("documentFormattingProvider = %s, want none", got)
+	}
+	write(`{"jsonrpc":"2.0","method":"initialized","params":{}}`)
+	return write, read
 }

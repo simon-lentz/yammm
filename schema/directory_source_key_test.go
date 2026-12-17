@@ -9,11 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoadSources_AKeyThatNamesADirectoryIsRefused holds an in-memory source
-// key that ends in a separator or a "." or ".." element to one refusal, relative or
-// absolute, under a module root on disk or a synthetic root: a key names a
-// file, so the key is refused whatever the disk holds at its element, where
-// the same key without the ending loads.
+// A key names a file, so one that names a directory is refused whatever the disk holds at its element.
 func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -39,16 +35,20 @@ func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 	if err := load("x.yammm", synthetic); err != nil {
 		t.Fatalf("the plain key was refused under the synthetic root: %v", err)
 	}
-	for _, row := range []struct {
+	type row struct {
 		key  string
 		opts []schema.Option
-	}{
+	}
+	rows := []row{
 		{"x.yammm" + sep, []schema.Option{onDisk}},
 		{"x.yammm" + sep + ".", []schema.Option{onDisk}},
 		{"d.yammm" + sep, []schema.Option{onDisk}},
 		{"absent.yammm" + sep, []schema.Option{onDisk}},
 		{filepath.Join(root, "x.yammm") + sep, []schema.Option{onDisk}},
 		{filepath.Join(root, "x.yammm") + sep, nil},
+		{sep, nil},
+		{sep, []schema.Option{onDisk}},
+		{sep + sep, nil},
 		{"x.yammm/", []schema.Option{synthetic}},
 		{"x.yammm/.", []schema.Option{synthetic}},
 		{".", []schema.Option{onDisk}},
@@ -56,7 +56,11 @@ func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 		{"sub" + sep + "..", []schema.Option{onDisk}},
 		{"sub" + sep + ".." + sep + "..", []schema.Option{onDisk}},
 		{"sub/x/..", []schema.Option{synthetic}},
-	} {
+	}
+	if volume := filepath.VolumeName(root); volume != "" {
+		rows = append(rows, row{volume, nil})
+	}
+	for _, row := range rows {
 		err := load(row.key, row.opts...)
 		if err == nil {
 			t.Errorf("key %q loaded", row.key)

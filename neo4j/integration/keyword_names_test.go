@@ -19,10 +19,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// cypherWords are names a schema may declare that Cypher spells as keywords:
-// the reserved words of Cypher 5, PROPERTY_EXISTS (a keyword of the Cypher 25
-// lexer that Neo4j 2026.05 refuses unquoted in every name position) and a
-// control word no Cypher version reserves.
+// cypherWords are Cypher 5's reserved words, PROPERTY_EXISTS, which Neo4j 2026.05 refuses unquoted in every
+// name position, and a control word no Cypher version reserves.
 var cypherWords = []string{
 	"ADD", "ALL", "AND", "AS", "ASC", "ASCENDING", "BY", "CALL", "CASE",
 	"CONSTRAINT", "CONTAINS", "CREATE", "DELETE", "DESC", "DESCENDING",
@@ -36,19 +34,17 @@ var cypherWords = []string{
 	"CTRLWORD",
 }
 
-// keywordCase is one word in every name position: the main type, the
-// association and the composition named by relName, and propName as a primary
-// key and as an indexed, required, list and vector property.
+// keywordCase is one word in every name position: a type, an association and a composition, and propName as a
+// key, an indexed, a required, a list and a vector property.
 type keywordCase struct {
 	schemaName, separator     string
 	typeName, relName, suffix string
 	propName                  string
 }
 
-// newKeywordCase places word under schema "kw", where the type's label is
-// kw__<word>, or, with spelled set, splits it as schema word[:1], separator
-// word[1:2] and type word[2:], so the label is the word itself. The DSL refuses
-// as, in, true and false as property names, so those take a suffix there.
+// newKeywordCase places word under schema "kw", or, with spelled set, splits it over schema, separator and
+// type so the label is the word itself. The DSL refuses as, in, true and false as property names, so those
+// take a suffix.
 func newKeywordCase(i int, word string, spelled bool) keywordCase {
 	c := keywordCase{schemaName: "kw", typeName: word, relName: word, suffix: strconv.Itoa(i)}
 	if spelled {
@@ -133,12 +129,7 @@ func stringList(t *testing.T, v any) []string {
 	return out
 }
 
-// Every emitted statement executes with a Cypher keyword as a label, a
-// relationship type, a property key and a primary key, and the server stores
-// the name itself: labels(n), keys(n), type(r) and SHOW CONSTRAINTS / SHOW
-// INDEXES read back exactly the names the schema declares. The spelled
-// configuration makes the word the label; a two-letter word cannot be one, as
-// the label rule gives every part at least one byte.
+// A two-letter word cannot be a whole label, as the identifier rule gives every part at least one byte.
 func TestKeywordNames_RoundTripThroughTheServer(t *testing.T) {
 	ctx := context.Background()
 	wipe := func() {
@@ -243,8 +234,6 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 		}
 	}
 
-	// Each node: its labels are exactly its label, and its keys hold the
-	// declared names.
 	for typ, wantKeys := range map[string][]string{
 		kc.typeName:          {kc.propName},
 		"Prop" + kc.suffix:   {"prop_id", kc.propName},
@@ -269,7 +258,6 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 		}
 	}
 
-	// The association and the composition carry the word as type(r).
 	for _, pair := range [][2]string{
 		{"Src" + kc.suffix, kc.typeName},
 		{"Holder" + kc.suffix, "Part" + kc.suffix},
@@ -282,8 +270,6 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 		}
 	}
 
-	// The server holds each declared constraint and index under its name, on
-	// its label and properties.
 	type object struct{ labels, props []string }
 	held := func(show string) map[string]object {
 		out := map[string]object{}

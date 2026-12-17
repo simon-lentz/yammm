@@ -5,7 +5,7 @@
 1. "Install yammm on my machine"
 2. "How do I set up the yammm CLI?"
 3. "The session warning says yammm is not found -- how do I install it?"
-4. "Install yammm-lsp for editor diagnostics"
+4. "Install yammm for editor diagnostics"
 5. "Set up the yammm toolchain from scratch"
 6. "I need jq for the auto-validation hook -- how do I install it?"
 7. "Get me the pre-built binary for yammm on Linux ARM"

@@ -5,8 +5,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// checkValueRecovering runs value.Check and converts a panic into an
-// internalError of kindConstraintPanic.
+// checkValueRecovering runs value.Check and returns a panic as an internalError of kindConstraintPanic.
 func checkValueRecovering(val any, c schema.Constraint) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -17,8 +16,7 @@ func checkValueRecovering(val any, c schema.Constraint) (err error) {
 	return value.Check(val, c)
 }
 
-// coerceValueRecovering runs value.Coerce under the same recovery rule as
-// [checkValueRecovering].
+// coerceValueRecovering runs value.Coerce under [checkValueRecovering]'s recovery rule.
 func coerceValueRecovering(val any, c schema.Constraint) (result any, err error) {
 	defer func() {
 		if r := recover(); r != nil {

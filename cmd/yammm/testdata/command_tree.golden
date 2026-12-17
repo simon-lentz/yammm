@@ -1,0 +1,90 @@
+yammm
+  --help -h bool default="false"
+  --version bool default="false"
+  --json bool default="false" (persistent)
+  --no-color bool default="false" (persistent)
+yammm check <schema.yammm> <data-file> [data-file...]
+  --help -h bool default="false"
+  --module-root string default=""
+yammm completion
+  --help -h bool default="false"
+yammm completion bash
+  --help -h bool default="false"
+  --no-descriptions bool default="false"
+yammm completion fish
+  --help -h bool default="false"
+  --no-descriptions bool default="false"
+yammm completion powershell
+  --help -h bool default="false"
+  --no-descriptions bool default="false"
+yammm completion zsh
+  --help -h bool default="false"
+  --no-descriptions bool default="false"
+yammm fmt [-l] [-w] <schema.yammm>...
+  --help -h bool default="false"
+  --list -l bool default="false"
+  --write -w bool default="false"
+yammm gen <schema.yammm>
+  --edition string default="enterprise" values=enterprise|community
+  --help -h bool default="false"
+  --initialisms strings default=""
+  --module-root string default=""
+  --no-class-diagram bool default="false"
+  --no-class-members bool default="false"
+  --node-keys bool default="false"
+  --output -o string default=""
+  --package string default=""
+  --prefix string default=""
+  --separator string default="__"
+  --to string default="" values=go|cypher|md
+  --type-constraints string default="all" values=all|required|none
+yammm help [command]
+  --help -h bool default="false"
+yammm lsp
+  --debounce-delay duration default="0s"
+  --help -h bool default="false"
+  --log-file string default=""
+  --log-level string default="info" values=error|warn|info|debug|trace
+  --module-root string default=""
+  --stdio bool default="false"
+  --version bool default="false"
+yammm neo4j
+  --help -h bool default="false"
+yammm neo4j diff <schema.yammm>
+  --database string default="neo4j"
+  --edition string default="enterprise" values=enterprise|community
+  --help -h bool default="false"
+  --module-root string default=""
+  --node-keys bool default="false"
+  --password string default=""
+  --prefix string default=""
+  --separator string default="__"
+  --type-constraints string default="all" values=all|required|none
+  --uri string default=""
+  --username string default="neo4j"
+yammm snapshot
+  --help -h bool default="false"
+yammm snapshot info [<snapshot.ys>]
+  --dir string default=""
+  --header-only bool default="false"
+  --help -h bool default="false"
+yammm snapshot save <schema.yammm> <data-file> [data-file...]
+  --help -h bool default="false"
+  --indent bool default="false"
+  --into string default=""
+  --metadata -m stringArray default="[]"
+  --module-root string default=""
+  --output -o string default=""
+  --timestamp bool default="false"
+yammm snapshot update-metadata <snapshot.ys>
+  --help -h bool default="false"
+  --set -s stringArray default="[]"
+  --unset stringArray default="[]"
+yammm snapshot verify <schema.yammm> <snapshot.ys>
+  --help -h bool default="false"
+  --module-root string default=""
+  --revalidate bool default="false"
+  --skip-integrity-check bool default="false"
+yammm validate <schema.yammm>
+  --help -h bool default="false"
+  --module-root string default=""

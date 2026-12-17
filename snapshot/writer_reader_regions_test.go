@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
 
@@ -20,10 +22,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Round-trip and divergence pins for writer and reader regions no other test
-// file drives. Each test names the mutation that turns it red.
-
-// nestedSchema composes to depth two.
 const nestedSchema = `schema "nested"
 
 type Root {
@@ -43,8 +41,7 @@ part type Leaf {
 }
 `
 
-// crossSchemaEdgeSchema adds a cross-schema relation to the shape
-// identity_test.go declares, which has types on both sides and no edge between.
+// identity_test.go's schemas have types on both sides and no edge between them.
 const crossSchemaEdgeEntry = `schema "geo"
 
 import "base.yammm" as base
@@ -64,11 +61,7 @@ type Basin {
 }
 `
 
-// Provenance must survive the round trip at every instance position. Stated in a
-// document because that is the only entry point that sets each position's
-// provenance directly.
-//
-// Mutation: w.Provenance = nil in marshalInstance.
+// A document is the only entry point that sets each position's provenance directly.
 func TestMarshal_ProvenanceSurvivesTheRoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -134,9 +127,6 @@ func TestMarshal_ProvenanceSurvivesTheRoundTrip(t *testing.T) {
 	}
 }
 
-// A composed child's own composed children must survive the round trip.
-//
-// Mutation: cw.Composed = nil after the recursive marshalInstance call.
 func TestMarshal_NestedCompositionSurvivesToDepthTwo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -207,11 +197,6 @@ func TestMarshal_NestedCompositionSurvivesToDepthTwo(t *testing.T) {
 	}
 }
 
-// A resolved edge whose target is an instance of an imported type must keep
-// the target's identity across the schema boundary — the position most likely
-// to lose an alias.
-//
-// Mutation: the e.Target().TypeID() row lookup in marshalInstance's edge loop.
 func TestRoundTrip_ResolvedEdgeToImportedTypeTarget(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -283,18 +268,13 @@ func TestRoundTrip_ResolvedEdgeToImportedTypeTarget(t *testing.T) {
 	}
 }
 
-// UpdateMetadata preserves an int-shaped body while Marshal(Load(x)) heals
-// it — the divergence the wire contract documents.
-//
-// Mutation: have UpdateMetadata rebuild the body rather than reuse it.
 func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := loadWireTestSchema(t)
 	snap := buildWireTestSnapshot(t, s, float64(2), []any{float64(1)})
 
-	// Marshal always writes the healed form, so the int shape is put back by
-	// hand and the document re-sealed.
+	// Marshal writes the healed form, so the int shape is put back by hand and the document sealed again.
 	written, readErr := snapshot.Marshal(ctx, snap)
 	if err := readErr; err != nil {
 		t.Fatalf("Marshal: %v", err)
@@ -307,7 +287,7 @@ func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T)
 		t.Fatalf("fixture is not int-shaped:\n%s", intShaped)
 	}
 
-	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, map[string]string{"stage": "done"})
+	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
 	if err := readErr; err != nil {
 		t.Fatalf("UpdateMetadata: %v", err)
 	}
@@ -321,8 +301,6 @@ func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T)
 		t.Fatalf("re-marshal: %v", err)
 	}
 
-	// The divergence itself: one path keeps the body it was given, the other
-	// re-encodes it under the schema and gains the float indicator.
 	if !bytes.Contains(updated, []byte(`"reading":2,`)) {
 		t.Errorf("UpdateMetadata healed the body; it must reuse the input's bytes verbatim:\n%s", updated)
 	}
@@ -331,8 +309,7 @@ func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T)
 	}
 }
 
-// parallelEdgeSchema declares many associations from one instance to the same
-// targets, so a document holds many edges that agree on all but one arm.
+// A document under this schema holds many edges that agree on all but the relation.
 var parallelEdgeSchema = func() string {
 	var src strings.Builder
 	src.WriteString("schema \"parallel\"\n\ntype Node {\n\tid String primary\n")
@@ -343,17 +320,10 @@ var parallelEdgeSchema = func() string {
 	return src.String()
 }()
 
-// parallelRelations names the associations the fixture declares and fills.
 const parallelRelations = "ABCDEFGHIJKLMNOP"
 
-// TestLoad_ParallelEdgeOrderIsDeterministic pins the round trip against map
-// iteration order: the reader reads each root's edge lists in map order, and
-// the sort that follows is not stable, so only a total edge order keeps the
-// bytes.
-//
-// The fixture is deliberately large: Go's sort runs insertion sort below a
-// dozen elements and is stable there by accident, so a small fixture passes
-// whether or not the order is total.
+// The reader reads each root's edge lists in map order and the sort is not stable, so only a total edge order
+// keeps the bytes. Go's sort is stable below a dozen elements, so a small fixture always passes.
 func TestLoad_ParallelEdgeOrderIsDeterministic(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

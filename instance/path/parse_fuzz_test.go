@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// FuzzParse verifies that the grammar's reader does not panic on arbitrary
-// input and that a path it reads writes a form it reads back to itself.
+// FuzzParse holds that the reader does not panic, and that a path it accepts writes a form it reads back to
+// itself.
 func FuzzParse(f *testing.F) {
-	// Seed corpus with valid path patterns
 	f.Add("$")
 	f.Add("$.foo")
 	f.Add("$.foo.bar")
@@ -21,7 +20,6 @@ func FuzzParse(f *testing.F) {
 	f.Add(`$["say \"hello\""]`)
 	f.Add(`$["a.b.c"]`)
 
-	// Edge cases
 	f.Add("")
 	f.Add("$.")
 	f.Add("$[")
@@ -36,7 +34,6 @@ func FuzzParse(f *testing.F) {
 	f.Add("$\x00")
 	f.Add("$\xff")
 
-	// Unicode
 	f.Add("$.日本語")
 	f.Add(`$["emoji🎉"]`)
 	f.Add("$.αβγ")
@@ -46,7 +43,6 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// A path parse accepts writes a form parse reads back to itself.
 		s := b.String()
 		again, err := parse(s)
 		if err != nil {
@@ -58,9 +54,8 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// FuzzPathRoundTrip builds a key and an index. A path the grammar spells must
-// satisfy parse(p.String()).String() == p.String(), and a negative index must
-// panic with that refusal.
+// FuzzPathRoundTrip holds that a path the methods build is one the grammar reads back, and that a negative
+// index panics.
 func FuzzPathRoundTrip(f *testing.F) {
 	f.Add("name", 0)
 	f.Add("with \"quotes\" and \\", 3)
@@ -85,7 +80,6 @@ func FuzzPathRoundTrip(f *testing.F) {
 	})
 }
 
-// FuzzParseQuotedString verifies quoted string parsing robustness.
 func FuzzParseQuotedString(f *testing.F) {
 	f.Add(`"hello"`)
 	f.Add(`"with \"escape\""`)

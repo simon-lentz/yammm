@@ -7,7 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An Enum holding fewer than two values is refused, the zero value too.
 func TestEnumConstraint_IsJudgedOnTheValuesItHolds(t *testing.T) {
 	for name, c := range map[string]schema.Constraint{
 		"the zero value": schema.EnumConstraint{},
@@ -19,8 +18,7 @@ func TestEnumConstraint_IsJudgedOnTheValuesItHolds(t *testing.T) {
 	}
 }
 
-// Two Enums of one length holding one set of values are equal and narrow to
-// each other, whichever value each repeats.
+// Two Enums of one length and one set of values are equal, whichever value each repeats.
 func TestEnumConstraint_ComparesByItsValuesAlone(t *testing.T) {
 	a := schema.TestParsedEnumConstraint([]string{"a", "a", "b"})
 	b := schema.TestParsedEnumConstraint([]string{"a", "b", "b"})
@@ -35,7 +33,6 @@ func TestEnumConstraint_ComparesByItsValuesAlone(t *testing.T) {
 	}
 }
 
-// Judging a constraint a schema holds allocates nothing, whatever its kind.
 func TestCheckConstraint_AcceptingAllocatesNothing(t *testing.T) {
 	raceskip.Skip(t)
 	values := make([]string, 40)

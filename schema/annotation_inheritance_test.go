@@ -7,8 +7,6 @@ import (
 
 func TestAnnotation_Inheritance_PropertyLevelViaSharedPointer(t *testing.T) {
 	t.Parallel()
-	// A child inherits the parent's annotated property unchanged; the
-	// annotation travels with the shared Property, no merge code needed.
 	s := loadOK(t, `schema "main"
 type Base {
 	id String primary
@@ -25,7 +23,6 @@ type Derived extends Base {
 
 func TestAnnotation_Inheritance_TypeLevelLinearizes(t *testing.T) {
 	t.Parallel()
-	// An abstract parent's @@index appears in a concrete child's AllAnnotations.
 	s := loadOK(t, `schema "main"
 abstract type Base {
 	id String primary
@@ -43,8 +40,6 @@ type Derived extends Base {
 
 func TestAnnotation_Inheritance_ExactDuplicateDedupsKeepFirst(t *testing.T) {
 	t.Parallel()
-	// Child re-declares the same @@index the parent already has: two identical
-	// composites dedup to one in the child's merged view (keep-first).
 	s := loadOK(t, `schema "main"
 abstract type Base {
 	id String primary
@@ -61,8 +56,6 @@ type Derived extends Base {
 
 func TestAnnotation_Inheritance_DifferentArgListsBothSurvive(t *testing.T) {
 	t.Parallel()
-	// Two @@index differing only in argument list are distinct indexes: both
-	// survive, own first then inherited.
 	s := loadOK(t, `schema "main"
 abstract type Base {
 	id String primary

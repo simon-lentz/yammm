@@ -1,110 +1,73 @@
 # Quick DSL Reference
 
-Compact syntax overview for `.yammm` schema files. For the full grammar, see `dsl-syntax.md`. For constraint type details, see `type-system.md`.
+The syntax on one page. Rules are in `dsl-syntax.md`, value and inheritance semantics in `type-system.md`, functions in `expressions.md`.
 
----
+```yammm-schema
+schema "shop"
 
-## Schema Structure
+// import "./geo" as geo            then: geo.Region
 
-```text
-schema "name"
-import "./path" as alias         // alias optional, derived from the path's last segment
-type AliasName = BuiltInType     // custom data type alias
+type Sku = String[3, 50]            // alias of a built-in type
+
+abstract type Auditable {           // not instantiable
+    created_at Timestamp required @writeOnce
+    updated_at Timestamp
+}
+
+part type LineItem {                // exists only inside a parent
+    sku Sku primary
+    quantity Integer[1, _] required
+}
+
+type Customer extends Auditable {   // extends A, B
+    id UUID primary                 // unique, implies required
+    email String[3, 320] required   // never null
+    nickname String[1, 50]          // optional
+}
+
+type Order extends Auditable {
+    id UUID primary
+    status Enum["open", "paid", "shipped"] required @index
+    tags List<String[1, 50]>[_, 20]
+    notes String[_, 2000] @fulltext
+    embedding Vector[768] @vector(cosine)
+    paid_at Timestamp
+
+    --> PLACED_BY (one) Customer {  // association, with edge properties
+        channel Enum["web", "store"] required
+    }
+    *-> ITEMS (one:many) LineItem   // composition of a part type
+
+    @@index(status, created_at)     // composite index, ordered
+
+    ! "paid_has_date" status == "open" || paid_at != nil
+    ! "max_units" ITEMS -> Map |$i| { $i.quantity } -> Sum <= 500
+}
 ```
 
-Reserved keywords: `schema`, `import`, `as`, `type`, `datatype`, `abstract`, `part`, `extends`, `includes`, `required`, `primary`, `one`, `many`, `in`, `true`, `false`, `nil`. Built-in type names (`Integer`, `Float`, `Boolean`, `String`, `Enum`, `Pattern`, `Timestamp`, `Date`, `UUID`, `Vector`, `List`) are also reserved.
+## Built-in Types
 
----
+| Syntax | Notes |
+| ------ | ----- |
+| `String[min, max]` | Length in runes |
+| `Integer[min, max]` | Inclusive |
+| `Float[min, max]` | Inclusive. `Float[0, 1.0]` is legal |
+| `Boolean` | |
+| `Timestamp` | RFC 3339 |
+| `Date` | `YYYY-MM-DD` |
+| `UUID` | |
+| `Enum["a", "b"]` | At least two options |
+| `Pattern["regex"]` | One Go regexp, matched as a search: anchor with `^` and `$` |
+| `Vector[dims]` | Numbers, fixed length |
+| `List<Type>[min, max]` | Any element type, nested lists included |
 
-## Type Definitions
+Brackets are optional on `String`, `Integer`, `Float` and `List`. When present they take both bounds. `_` is unbounded.
 
-```text
-type Concrete { ... }                              // instantiable
-abstract type Shared { ... }                       // must be extended
-part type Owned { ... }                            // composition-only
-type Child extends Parent1, Parent2 { ... }        // inheritance
-```
+## Multiplicity
 
----
-
-## Properties
-
-```yammm-snippet
-field_name Type primary    // unique, implicitly required
-field_name Type required   // must be non-null
-field_name Type            // optional (nullable)
-```
-
-Using `primary required` together is a parse error -- `primary` already implies required.
-
----
-
-## Built-in Constraint Types
-
-| Type | Syntax | Notes |
-| ---- | ------ | ----- |
-| `String` | `String[min, max]` | Length in runes; `_` = unbounded |
-| `Integer` | `Integer[min, max]` | Signed; negative bounds allowed |
-| `Float` | `Float[min, max]` | Inclusive bounds |
-| `Boolean` | `Boolean` | No parameters |
-| `Timestamp` | `Timestamp` | RFC 3339 |
-| `Date` | `Date` | Date only |
-| `UUID` | `UUID` | UUID string |
-| `Enum` | `Enum["a", "b", ...]` | Minimum 2 options |
-| `Pattern` | `Pattern["regex"]` | One pattern; a match is a search |
-| `Vector` | `Vector[dims]` | Fixed-dimension numeric |
-| `List` | `List<Type>` or `List<Type>[min, max]` | Ordered collection |
-
-Primary key types: `String`, `UUID`, `Date`, `Timestamp` only. Aliases that resolve to these are accepted.
-
----
-
-## Relationships
-
-```text
---> REL_NAME (multiplicity) TargetType              // association
---> REL_NAME (multiplicity) TargetType { props }    // with edge properties
-*-> REL_NAME (multiplicity) PartType                 // composition
-```
-
-| Multiplicity | Required | Cardinality |
-| ----------- | -------- | ----------- |
-| (omitted) / `(_)` / `(_:one)` | No | One |
-| `(one)` / `(one:one)` | Yes | One |
-| `(_:many)` / `(many)` | No | Many (0+) |
-| `(one:many)` | Yes | Many (1+) |
-
----
-
-## Annotations
-
-Validated metadata for downstream tools (indexes, write-once). Property-level `@name`, type-level `@@name`.
-
-```yammm-snippet
-state      String      @index                // single-property range index
-title      String      @fulltext             // single-property fulltext index
-embedding  Vector[768] @vector(cosine)       // cosine | euclidean
-first_seen Timestamp   @writeOnce            // set on create only
-@@index(state, published_on)                 // composite range index (ordered)
-@@fulltext(title, state)                     // multi-property fulltext index
-```
-
-- `@index` — a scalar property; refused only when every concrete type that emits it keys on that property alone (a `part` type never does; an emitter in another schema file is not seen).
-- `@@index(p, …)` — one or more scalar references (order matters); primary-key members allowed; one argument is refused only where `@index` on it is.
-- `@vector(sim)` — a `Vector[N]` property, N at most 4096; `sim` is `cosine` or `euclidean`.
-- `@fulltext` — a text property (`String`, `Pattern`, `Enum`); primary keys allowed (the range-index redundancy rule does not apply).
-- `@@fulltext(p, …)` — one or more text references (order matters); primary-key members allowed.
-- `@writeOnce` — any non-primary-key property.
-- An annotation trails the datatype and any modifier; `@index()` (empty parens) is a syntax error.
-
----
-
-## Invariants
-
-```yammm-snippet
-! "error_id" expression
-! "guard" end_date == nil || end_date > start_date
-! "all_valid" ITEMS -> All |$item| { $item.quantity > 0 }
-```
-
-A built-in function name is matched exactly, capital first: `Len`, `All`, `Any`, `Filter`, `Map`, `Reduce`, `Contains`, `Sum`, `Default`, `Coalesce`, `IsNil`, etc. See `expressions.md` for the full expression language.
+| Syntax | Required | Cardinality |
+| ------ | -------- | ----------- |
+| omitted, `(_)`, `(_:one)` | No | One |
+| `(one)`, `(one:one)` | Yes | One |
+| `(many)`, `(_:many)` | No | 0 or more |
+| `(one:many)` | Yes | 1 or more |

@@ -40,12 +40,7 @@ func loadClosureDDLSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// An imported type the write path creates nodes for must also get its DDL and
-// its ownership. The write path's shape walks the import closure and gives base.Basin a
-// label, so NodeQueries writes Basin nodes; a constraint walk over the
-// entry schema's own types alone left those nodes with no uniqueness
-// constraint, no index, and no place in Ownership — which also made them
-// invisible to the diff, so nothing would ever report the gap.
+// The write path creates nodes for an imported type, so the type needs its DDL and its ownership too.
 func TestClosureDDL_ImportedTypeGetsConstraintsIndexesAndOwnership(t *testing.T) {
 	t.Parallel()
 	s := loadClosureDDLSchema(t)
@@ -88,9 +83,7 @@ func TestClosureDDL_ImportedTypeGetsConstraintsIndexesAndOwnership(t *testing.T)
 	}
 }
 
-// The emit set and the own set are one set. Every label any emitter produces is
-// a label Ownership holds, so the diff can never plan a DROP for a label the
-// emitter still writes.
+// The diff must never plan a DROP for a label the emitter still writes.
 func TestClosureDDL_EmitSetAndOwnSetAgree(t *testing.T) {
 	t.Parallel()
 	s := loadClosureDDLSchema(t)

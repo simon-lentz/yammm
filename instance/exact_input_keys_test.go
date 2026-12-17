@@ -35,9 +35,7 @@ type Order {
 }
 `
 
-// issuesAt renders each issue of res as its code and path, sorted, and fails
-// when an issue carries a reason detail: a key in another case is unknown
-// and nothing more.
+// issuesAt renders each issue as its code and path, sorted, and fails on one with a reason detail.
 func issuesAt(t *testing.T, res diag.Result) []string {
 	t.Helper()
 	var out []string
@@ -51,8 +49,7 @@ func issuesAt(t *testing.T, res diag.Result) []string {
 	return out
 }
 
-// A property or relation field spelled in another case names no member: it is
-// an unknown field, and the member it was meant for stays absent.
+// The member the key was meant for stays absent.
 func TestValidate_AKeyInAnotherCaseIsAnUnknownField(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, exactKeysSchema))
@@ -76,8 +73,7 @@ func TestValidate_AKeyInAnotherCaseIsAnUnknownField(t *testing.T) {
 			map[string]any{"id": "p", "name": "n", "LINES": []any{map[string]any{"n": "a"}}},
 			[]string{"E_UNKNOWN_FIELD $.LINES"},
 		},
-		// An edge object or child that breaks its own rules shows whether the
-		// member was read: an absent member reports none of its breaks.
+		// A member that was read would report its broken rules.
 		{
 			"an association's field holding a broken edge",
 			map[string]any{"id": "p", "name": "n", "Works_At": map[string]any{"title": "t"}},
@@ -102,8 +98,6 @@ func TestValidate_AKeyInAnotherCaseIsAnUnknownField(t *testing.T) {
 	}
 }
 
-// In an edge object a foreign-key field or an edge property spelled in another
-// case is an unknown edge field, and the member it was meant for stays absent.
 func TestValidate_AnEdgeKeyInAnotherCaseIsAnUnknownEdgeField(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, exactKeysSchema))
@@ -135,8 +129,6 @@ func TestValidate_AnEdgeKeyInAnotherCaseIsAnUnknownEdgeField(t *testing.T) {
 	}
 }
 
-// A required composition spelled in another case is absent, and its absence is
-// reported beside the unknown field.
 func TestValidate_ARequiredCompositionInAnotherCaseIsAbsent(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, exactKeysSchema))
@@ -153,8 +145,7 @@ func TestValidate_ARequiredCompositionInAnotherCaseIsAbsent(t *testing.T) {
 	yammmtest.Diff(t, []string{"E_UNKNOWN_FIELD $.REQ", "E_UNRESOLVED_REQUIRED_COMPOSITION $"}, got)
 }
 
-// Under a cap of one issue, the unknown edge field kept is the first in sorted
-// order on every run, as on the node path.
+// The issue kept is the first in sorted order on every run.
 func TestValidate_UnknownEdgeFieldsAreSortedUnderACap(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, exactKeysSchema), instance.WithIssueLimit(1))
@@ -172,7 +163,6 @@ func TestValidate_UnknownEdgeFieldsAreSortedUnderACap(t *testing.T) {
 	}
 }
 
-// A foreign-key value of the wrong type is reported at the foreign-key field.
 func TestValidate_AForeignKeyValueIssueNamesItsField(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, exactKeysSchema))

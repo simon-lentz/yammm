@@ -6,12 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestConstraint_ANilPointerHeldIsNoConstraint pins that each constructor that
-// holds a constraint reads a nil pointer of any constraint type as nil: a List
-// built over one answers String, Equal, NarrowsTo and IsResolved as a List with
-// no element does, and a reference to one answers Equal, NarrowsTo and
-// IsResolved as a reference to no constraint does. Called through the nil
-// pointer, each of those methods panics.
+// A nil pointer of any constraint type satisfies Constraint, and each of these methods panics when called
+// through it. Each constructor that holds a constraint must read one as nil.
 func TestConstraint_ANilPointerHeldIsNoConstraint(t *testing.T) {
 	t.Parallel()
 	nilString := (*schema.StringConstraint)(nil)

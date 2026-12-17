@@ -10,28 +10,19 @@ import (
 	"github.com/creachadair/jrpc2/handler"
 
 	"github.com/simon-lentz/yammm/internal/format"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-// handleFormatting returns a handler for textDocument/formatting requests.
-// params.Options (FormattingOptions) is intentionally ignored: yammm formatting
-// is canonical (like gofmt) — tabs for indentation, trailing whitespace trimmed,
-// final newline enforced. All style decisions are hardcoded.
+// handleFormatting ignores params.Options, since the format is canonical.
 func handleFormatting(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 	return formattingHandler(ws, logger, format.Source)
 }
 
-// formattingHandler is [handleFormatting] with the formatter as a parameter, so
-// a refusal is testable without an input the formatter mishandles.
+// formattingHandler is [handleFormatting] with the formatter as a parameter, so a test can make it refuse.
 func formattingHandler(ws Resolver, logger *slog.Logger, source func([]byte) ([]byte, error)) jrpc2.Handler {
 	return handler.New(func(_ context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
 		uri := params.TextDocument.URI
-
-		if lsputil.IsMarkdownURI(uri) {
-			return []protocol.TextEdit{}, nil
-		}
-
 		logger.Debug("formatting request", "uri", uri)
 
 		doc := ws.GetDocumentSnapshot(uri)

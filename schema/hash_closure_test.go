@@ -6,8 +6,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadClosure loads entry from an in-memory source set and fails the test on
-// any load error.
 func loadClosure(t *testing.T, sources map[string]string, entry string) schema.Schema {
 	t.Helper()
 	bytesBy := make(map[string][]byte, len(sources))
@@ -31,14 +29,11 @@ type Root {
 }
 `
 
-// depWith returns the dep schema with the given member declarations.
 func depWith(members string) string {
 	return "schema \"dep\"\n\ntype Dep {\n\tid String primary\n" + members + "}\n"
 }
 
-// The defect's direct inverse: two closures that differ only in an imported
-// type's constraint must hash differently, because the importing schema's
-// validator enforces that constraint on every Dep instance it admits.
+// The importing schema's validator enforces the imported constraint on every Dep instance it admits.
 func TestStructuralHash_CoversImportedTypeConstraints(t *testing.T) {
 	t.Parallel()
 	loose := loadClosure(t, map[string]string{
@@ -54,9 +49,7 @@ func TestStructuralHash_CoversImportedTypeConstraints(t *testing.T) {
 	}
 }
 
-// A transitively imported schema decides validity too — relation targets
-// resolve through the whole closure and cross-schema supertypes merge their
-// members — so a change two imports away must move the entry's hash.
+// Relation targets resolve through the whole closure, and cross-schema supertypes merge their members.
 func TestStructuralHash_CoversTransitiveImports(t *testing.T) {
 	t.Parallel()
 	diamond := func(base string) map[string]string {
@@ -78,26 +71,20 @@ const (
 	codeDecl = "type Code = String[3, 3]\n"
 )
 
-// withEntry adds an entry schema importing a and b, with the given declarations.
 func withEntry(members map[string]string, decls string) map[string]string {
 	members["entry.yammm"] = "schema \"entry\"\n\nimport \"a.yammm\" as a\nimport \"b.yammm\" as b\n\n" + decls
 	return members
 }
 
-// twoBases is a closure whose members a and b each declare Base alike.
 func twoBases(decls string) map[string]string {
 	return withEntry(map[string]string{"a.yammm": "schema \"a\"\n\n" + baseDecl, "b.yammm": "schema \"b\"\n\n" + baseDecl}, decls)
 }
 
-// twoCodes is a closure whose members a and b each declare Code alike.
 func twoCodes(decls string) map[string]string {
 	return withEntry(map[string]string{"a.yammm": "schema \"a\"\n\n" + codeDecl, "b.yammm": "schema \"b\"\n\n" + codeDecl}, decls)
 }
 
-// TestStructuralHash_ClosureCoverage is the closure-level coverage statement:
-// which facts about a schema's import closure enter the digest and which are
-// deliberately excluded, each pinned by a pair of loads. A change to what the
-// walk covers must take a row here.
+// A change to what the closure walk covers must take a row here.
 func TestStructuralHash_ClosureCoverage(t *testing.T) {
 	t.Parallel()
 	entryVia := func(alias, path string) string {
@@ -210,10 +197,8 @@ func TestStructuralHash_ClosureCoverage(t *testing.T) {
 	}
 }
 
-// Every schema's hash moved at algorithm 3, including one with no imports:
-// the uniform closure walk frames the entry schema like any other member. The
-// digest below is the algorithm-2 value of buildVectorSchemaMinimal, kept so
-// nothing can quietly restore byte-equality with a v2 hash.
+// The closure walk frames the entry schema like any other member, so a schema with no imports must not hash
+// as algorithm 2 did. The constant is the algorithm-2 hash of buildVectorSchemaMinimal.
 func TestStructuralHash_NoImportHashMovedFromAlgorithm2(t *testing.T) {
 	t.Parallel()
 	const v2Minimal = "sha256:e295ab45c0118bcfa0a910c2a071d83fff13fc1a60d0d863a444d15ecd87845e"
@@ -222,9 +207,8 @@ func TestStructuralHash_NoImportHashMovedFromAlgorithm2(t *testing.T) {
 	}
 }
 
-// A type's rendered record holds its inherited invariants as well as its own. The
-// parent renders the invariant too, so only the digest tells the two forms apart;
-// it moves when the hash algorithm does.
+// The parent renders the invariant too, so only the digest tells the two forms apart. It moves when the hash
+// algorithm does.
 func TestStructuralHash_ATypeHoldsItsInheritedInvariants(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"h\"\n\nabstract type P {\n\tid String primary\n\t! \"p\" id != \"\"\n}\n\ntype K extends P {\n\t! \"k\" id != \"x\"\n}\n", "h.yammm")

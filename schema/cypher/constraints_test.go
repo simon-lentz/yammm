@@ -14,12 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestConstraints_StatementGolden pins the complete default-option statement
-// list per schema fixture: statement text, statement count, and emission
-// order. Absences are load-bearing — the abstract_types and inheritance
-// goldens contain no statements for their abstract types, and the per-fixture
-// type mappings (aliases, enum/pattern, lists, UUID→STRING) are pinned in
-// full rather than per-substring.
+// Absences matter: the abstract_types and inheritance goldens hold no statement for their abstract types.
 func TestConstraints_StatementGolden(t *testing.T) {
 	t.Parallel()
 	fixtures := []string{
@@ -42,14 +37,13 @@ func TestConstraints_StatementGolden(t *testing.T) {
 func TestConstraints_NamedConstraints(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "basic.yammm")
-	a := Config{} // Default: named=true.
+	a := Config{}
 
 	stmts, result := constraintStatements(t, a, s)
 	if err := diagtest.Err(result); err != nil {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// Every statement should contain a name before IF NOT EXISTS.
 	for _, stmt := range stmts {
 		prefix := "CREATE CONSTRAINT "
 		after := strings.TrimPrefix(stmt, prefix)
@@ -58,7 +52,6 @@ func TestConstraints_NamedConstraints(t *testing.T) {
 		}
 	}
 
-	// Check specific names.
 	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_unique` IF NOT EXISTS")
 	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_not_null` IF NOT EXISTS")
 	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_type` IF NOT EXISTS")
@@ -74,14 +67,12 @@ func TestConstraints_NodeKey(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// Should use NODE KEY instead of UNIQUE.
 	assertContains(t, stmts, "REQUIRE n.`id` IS NODE KEY")
 	assertNotContains(t, stmts, "IS UNIQUE")
 
-	// PK property NOT NULL should be omitted (NODE KEY implies NOT NULL).
+	// NODE KEY implies NOT NULL.
 	assertNotContains(t, stmts, "REQUIRE n.`id` IS NOT NULL")
 
-	// Non-PK required properties should still have NOT NULL.
 	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
 }
 
@@ -98,15 +89,12 @@ func TestConstraints_NodeKeyComposite(t *testing.T) {
 	assertContains(t, stmts, "REQUIRE (n.`schema_id`, n.`record_id`) IS NODE KEY")
 	assertNotContains(t, stmts, "IS UNIQUE")
 
-	// PK NOT NULL should be omitted.
 	assertNotContains(t, stmts, "REQUIRE n.`schema_id` IS NOT NULL")
 	assertNotContains(t, stmts, "REQUIRE n.`record_id` IS NOT NULL")
 
-	// Non-PK required should remain.
 	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
 }
 
-// countCode returns how many issues in r carry code.
 func countCode(r diag.Result, code diag.Code) int {
 	n := 0
 	for issue := range r.Issues() {
@@ -117,13 +105,7 @@ func countCode(r diag.Result, code diag.Code) int {
 	return n
 }
 
-// TestConstraints_NodeKeyCommunity_DegradesToUnique pins the fix for a silent
-// total loss of primary-key enforcement: NODE KEY is Enterprise-only, so under
-// [Community] the emitter must fall back to the UNIQUE half rather than emit a
-// kind the edition filter then discards. Before the fix this fixture produced
-// ZERO constraints — the NODE KEY was filtered out and the PK's NOT NULL had
-// already been skipped on the assumption NODE KEY covered it — so a Community
-// user asking for STRONGER keys via NodeKeys got none at all.
+// NODE KEY is Enterprise-only, so a Community emitter that chose it would lose the key to the edition filter.
 func TestConstraints_NodeKeyCommunity_DegradesToUnique(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "basic.yammm")
@@ -134,22 +116,14 @@ func TestConstraints_NodeKeyCommunity_DegradesToUnique(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// The PK is enforced, by the strongest kind Community supports.
 	assertContains(t, stmts, "REQUIRE n.`id` IS UNIQUE")
 	assertNotContains(t, stmts, "IS NODE KEY")
 
-	// Exactly the UNIQUE constraint survives: NOT NULL and TYPE are
-	// Enterprise-only and correctly dropped, matching plain Community.
 	if len(stmts) != 1 {
 		t.Errorf("expected exactly 1 constraint (UNIQUE), got %d: %v", len(stmts), stmts)
 	}
 }
 
-// TestConstraints_NodeKeyCommunity_MatchesPlainCommunity states the invariant
-// behind the degrade directly: on Community, asking for NODE KEY must produce
-// exactly what not asking produces. NodeKeys selects how primary
-// keys are ENCODED, and Community affords one encoding, so the flag cannot
-// change the output there.
 func TestConstraints_NodeKeyCommunity_MatchesPlainCommunity(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range []string{"basic", "composite_pk", "multiple_types", "inheritance"} {
@@ -174,8 +148,7 @@ func TestConstraints_NodeKeyCommunity_MatchesPlainCommunity(t *testing.T) {
 	}
 }
 
-// TestConstraints_NodeKeyCommunity_Composite covers the tuple form, whose
-// suffix is built on a separate branch from the single-property form.
+// The tuple form's suffix is built on a separate branch from the single-property form's.
 func TestConstraints_NodeKeyCommunity_Composite(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "composite_pk.yammm")
@@ -190,10 +163,6 @@ func TestConstraints_NodeKeyCommunity_Composite(t *testing.T) {
 	assertNotContains(t, stmts, "IS NODE KEY")
 }
 
-// TestConstraints_NodeKeyCommunity_WarnsOncePerCall pins both that the degrade
-// is announced and that it is announced at configuration altitude. A per-type
-// warning would scale with schema size and bury the one fact being reported;
-// multiple_types exists precisely to catch that.
 func TestConstraints_NodeKeyCommunity_WarnsOncePerCall(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
@@ -204,7 +173,6 @@ func TestConstraints_NodeKeyCommunity_WarnsOncePerCall(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// A warning, not an error: the caller still gets usable output.
 	if diagtest.Err(result) != nil {
 		t.Errorf("degrade must not fail the call: %v", result)
 	}
@@ -212,10 +180,7 @@ func TestConstraints_NodeKeyCommunity_WarnsOncePerCall(t *testing.T) {
 		t.Errorf("expected exactly 1 %s, got %d", W_NEO4J_NODE_KEY_UNSUPPORTED, got)
 	}
 
-	// Severity is asserted, not assumed. Warning is the contract: high enough
-	// that HasWarnings sees it and default renderers print it, low enough that it
-	// is not a failure. Info would still render and still carry the code, so
-	// every other assertion here passes at that severity too.
+	// An Info would carry the code too, but HasWarnings would not see it.
 	for issue := range result.Issues() {
 		if issue.Code() != W_NEO4J_NODE_KEY_UNSUPPORTED {
 			continue
@@ -229,19 +194,8 @@ func TestConstraints_NodeKeyCommunity_WarnsOncePerCall(t *testing.T) {
 	}
 }
 
-// TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull asserts the
-// coupling between the two emitters BEFORE the edition filter runs, which is the
-// only place it is observable.
-//
-// notNullConstraints skips a primary key's NOT NULL whenever a NODE KEY is
-// emitted to cover it. Post-filter that skip is invisible on Community — NOT
-// NULL is Enterprise-only and would be dropped anyway — so an emitter that
-// consulted the raw flag instead of the shared predicate would produce identical
-// output today and pass every other test here. It would also be one filter
-// change away from reinstating the original bug, where the primary key lost its
-// uniqueness to the filter and its NOT NULL to a skip that assumed a NODE KEY
-// that was never kept. Asserting pre-filter pins the invariant that actually
-// matters: the skip happens only where the covering NODE KEY does.
+// A primary key's NOT NULL is skipped only where a NODE KEY covers it. Only the list before the edition
+// filter shows it, as the filter drops every NOT NULL on Community.
 func TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "basic.yammm")
@@ -279,9 +233,6 @@ func TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull(t *testing.T)
 	}
 }
 
-// TestConstraints_NodeKeyWarning_OnlyOnTheDegrade is the control: the warning
-// must fire on the combination that degrades and nowhere else, or it becomes
-// noise operators learn to ignore.
 func TestConstraints_NodeKeyWarning_OnlyOnTheDegrade(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -320,7 +271,6 @@ func TestConstraints_CommunityEdition(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// Only UNIQUE constraints should be present.
 	for _, stmt := range stmts {
 		if !strings.Contains(stmt, "IS UNIQUE") {
 			t.Errorf("Community edition should only have UNIQUE, got: %s", stmt)
@@ -341,14 +291,12 @@ func TestConstraints_RequiredOnlyTypes(t *testing.T) {
 		t.Fatalf("Constraints failed: %v", err)
 	}
 
-	// Required properties should have TYPE constraints.
 	assertContains(t, stmts, "REQUIRE n.`id` IS :: STRING")
 	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
 	assertContains(t, stmts, "REQUIRE n.`count` IS :: INTEGER")
 	assertContains(t, stmts, "REQUIRE n.`active` IS :: BOOLEAN")
 	assertContains(t, stmts, "REQUIRE n.`created_at` IS :: ZONED DATETIME")
 
-	// Optional properties should NOT have TYPE constraints.
 	assertNotContains(t, stmts, "REQUIRE n.`description` IS :: STRING")
 	assertNotContains(t, stmts, "REQUIRE n.`score` IS :: FLOAT")
 	assertNotContains(t, stmts, "REQUIRE n.`birth_date` IS :: DATE")
@@ -356,14 +304,7 @@ func TestConstraints_RequiredOnlyTypes(t *testing.T) {
 	assertNotContains(t, stmts, "REQUIRE n.`embedding` IS ::")
 }
 
-// NoProperties suppresses EVERY property-type constraint,
-// list-shaped and scalar alike.
-//
-// They are one kind of statement. A Vector and a List<Float> emit the same
-// expression, so gating them apart meant the option suppressed the constraint
-// for one declaration and not for an identical one.
-//
-// Mutation: moving listTypeConstraints back outside the gate turns this red.
+// A Vector and a List<Float> emit the same expression, so the option suppresses both or neither.
 func TestConstraints_TypeConstraintsDisabled(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "list_properties.yammm")
@@ -388,7 +329,6 @@ func TestConstraints_TypeConstraintsDisabled(t *testing.T) {
 		}
 	}
 
-	// The gate is the only thing suppressed: keys and NOT NULL still emit.
 	if len(stmts) == 0 {
 		t.Error("every constraint was suppressed; the gate should reach type constraints alone")
 	}
@@ -396,8 +336,6 @@ func TestConstraints_TypeConstraintsDisabled(t *testing.T) {
 
 func TestConstraints_DeterministicOrder(t *testing.T) {
 	t.Parallel()
-	// Call-to-call determinism; the emission order itself is pinned by the
-	// per-fixture goldens in TestConstraints_StatementGolden.
 	s := loadSchema(t, "multiple_types.yammm")
 	a := Config{}
 
@@ -415,9 +353,6 @@ func TestConstraints_DeterministicOrder(t *testing.T) {
 	}
 }
 
-// TestConstraints_Golden pins the full structured form — Name,
-// Kind, Label, Properties, TypeExpr, and the complete Statement — for the
-// default options over the basic fixture.
 func TestConstraints_Golden(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "basic.yammm")
@@ -449,9 +384,7 @@ func assertNotContains(t *testing.T, stmts []string, substring string) {
 	}
 }
 
-// enterpriseKindCounts returns how many constraints of each kind the default
-// (Enterprise) configuration emits for s, which is what Community must report
-// as omitted for the kinds it cannot hold.
+// enterpriseKindCounts returns how many constraints of each kind the default configuration emits for s.
 func enterpriseKindCounts(t *testing.T, s schema.Schema) map[ConstraintKind]int {
 	t.Helper()
 	constraints, genErr := Config{}.Constraints(s)
@@ -465,8 +398,8 @@ func enterpriseKindCounts(t *testing.T, s schema.Schema) map[ConstraintKind]int 
 	return counts
 }
 
-// editionOmissionMessage returns the one W_NEO4J_EDITION_CONSTRAINT_OMITTED
-// message in result, failing when there is not exactly one.
+// editionOmissionMessage returns the one W_NEO4J_EDITION_CONSTRAINT_OMITTED message in result, failing when
+// there is not exactly one.
 func editionOmissionMessage(t *testing.T, result diag.Result) string {
 	t.Helper()
 	if got := countCode(result, W_NEO4J_EDITION_CONSTRAINT_OMITTED); got != 1 {
@@ -483,10 +416,6 @@ func editionOmissionMessage(t *testing.T, result diag.Result) string {
 	return ""
 }
 
-// TestConstraints_EditionOmission_WarnsOncePerCallWithCounts pins that
-// Community reports what it dropped: once per call, with the count of each
-// omitted kind, so an operator reading the script knows which guarantees
-// the schema declares and the database will not hold.
 func TestConstraints_EditionOmission_WarnsOncePerCallWithCounts(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
@@ -518,16 +447,13 @@ func TestConstraints_EditionOmission_WarnsOncePerCallWithCounts(t *testing.T) {
 	}
 }
 
-// TestConstraints_EditionOmission_OrderIsFixed pins that the kinds are listed
-// in one order on every run, so two operators reading two runs see one
-// message rather than a map-order shuffle.
 func TestConstraints_EditionOmission_OrderIsFixed(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
 	a := Config{Edition: Community}
 
-	// Sixty-four calls: a two-key map iterates in the wrong order about one
-	// time in eight, so one comparison would miss a map-ordered rendering.
+	// A two-key map iterates in the wrong order about one time in eight, so one comparison would miss a
+	// map-ordered rendering.
 	var first string
 	for i := range 64 {
 		_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
@@ -546,11 +472,8 @@ func TestConstraints_EditionOmission_OrderIsFixed(t *testing.T) {
 	}
 }
 
-// TestConstraints_EditionOmission_OnlyWhenSomethingIsDropped pins the two
-// silent cases: Enterprise drops nothing, and a Community schema with no
-// emittable type has nothing to drop. The second is the only Community call
-// that drops nothing, since every concrete type carries a primary key whose
-// NOT NULL Community cannot hold.
+// Every concrete type carries a primary key whose NOT NULL Community cannot hold, so only a schema with no
+// emittable type drops nothing there.
 func TestConstraints_EditionOmission_OnlyWhenSomethingIsDropped(t *testing.T) {
 	t.Parallel()
 	t.Run("enterprise", func(t *testing.T) {
@@ -581,8 +504,6 @@ func TestConstraints_EditionOmission_OnlyWhenSomethingIsDropped(t *testing.T) {
 	})
 }
 
-// TestConstraints_EditionOmission_CoexistsWithNodeKeyWarning pins that the
-// two Community warnings are independent facts reported independently.
 func TestConstraints_EditionOmission_CoexistsWithNodeKeyWarning(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
@@ -596,12 +517,6 @@ func TestConstraints_EditionOmission_CoexistsWithNodeKeyWarning(t *testing.T) {
 	}
 }
 
-// RequiredProperties skips an OPTIONAL list property, the same way it skips an
-// optional scalar. The list walk carries its own copy of
-// that skip and no test reached it.
-//
-// Mutation: removing the typeConstraintsFor check from listTypeConstraints
-// turns this red.
 func TestConstraints_RequiredOnlyTypes_SkipsOptionalList(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "list_properties.yammm")
@@ -611,20 +526,14 @@ func TestConstraints_RequiredOnlyTypes_SkipsOptionalList(t *testing.T) {
 		t.Fatalf("Constraints: %v", err)
 	}
 
-	// tags, scores, ratios, flags, times and dates are all optional lists.
 	for _, optional := range []string{"tags", "scores", "ratios", "flags", "times", "dates"} {
 		assertNotContains(t, stmts, "REQUIRE n."+optional+" IS ::")
 	}
-	// A required scalar still gets one, so the option narrowed rather than
-	// disabled.
 	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
 }
 
-// docs/SPEC.md promises a nested-collection property is rejected with
-// E_NEO4J_UNSUPPORTED_TYPE unconditionally — "constraint generation is
-// all-or-nothing [and] emits nothing for the whole schema". The volume option
-// gates emission, so it must not gate that rejection: the property is optional,
-// which is exactly what RequiredProperties skips.
+// docs/SPEC.md promises the rejection whatever the options, and RequiredProperties would skip this optional
+// property.
 func TestConstraints_NestedListRejectedEvenWhenSkippedForVolume(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "nested_list_optional.yammm")

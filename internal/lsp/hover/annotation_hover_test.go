@@ -1,0 +1,167 @@
+package hover
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+)
+
+func TestAtPosition_PropertyAnnotationHover(t *testing.T) {
+	t.Parallel()
+	// The cursor is on "index".
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tstate String @index\n}\n"}
+	h, err := AtPosition(nil, doc, 2, 16)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h == nil {
+		t.Fatal("expected annotation hover for @index, got nil")
+	}
+	if !strings.Contains(h.Contents.Value, "@index") {
+		t.Errorf("hover content should mention @index; got %q", h.Contents.Value)
+	}
+}
+
+func TestAtPosition_TypeAnnotationHover(t *testing.T) {
+	t.Parallel()
+	// The cursor is on "index".
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n\t@@index(id)\n}\n"}
+	h, err := AtPosition(nil, doc, 3, 5)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h == nil {
+		t.Fatal("expected annotation hover for @@index, got nil")
+	}
+	if !strings.Contains(h.Contents.Value, "@@index") {
+		t.Errorf("hover content should mention @@index; got %q", h.Contents.Value)
+	}
+}
+
+func TestAtPosition_FulltextAnnotationHover(t *testing.T) {
+	t.Parallel()
+	// The cursor is on "fulltext".
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String @fulltext\n}\n"}
+	h, err := AtPosition(nil, doc, 2, 18)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h == nil {
+		t.Fatal("expected annotation hover for @fulltext, got nil")
+	}
+	if !strings.Contains(h.Contents.Value, "@fulltext") {
+		t.Errorf("hover content should mention @fulltext; got %q", h.Contents.Value)
+	}
+}
+
+func TestAtPosition_FulltextTypeAnnotationHover(t *testing.T) {
+	t.Parallel()
+	// The cursor is on "fulltext".
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\ttitle String\n\t@@fulltext(title)\n}\n"}
+	h, err := AtPosition(nil, doc, 3, 5)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h == nil {
+		t.Fatal("expected annotation hover for @@fulltext, got nil")
+	}
+	if !strings.Contains(h.Contents.Value, "@@fulltext") {
+		t.Errorf("hover content should mention @@fulltext; got %q", h.Contents.Value)
+	}
+}
+
+// Each Ω is one UTF-16 unit and two bytes, so unit 7 is the 'i' of @index at byte 10.
+func TestAtPosition_AnnotationHover_MultibytePrefix(t *testing.T) {
+	t.Parallel()
+	doc := &docstate.Snapshot{Text: "Ω Ω Ω @index"}
+	h, err := AtPosition(nil, doc, 0, 7)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h == nil {
+		t.Fatal("expected annotation hover for @index after a multi-byte prefix, got nil")
+	}
+	if !strings.Contains(h.Contents.Value, "@index") {
+		t.Errorf("hover content should mention @index; got %q", h.Contents.Value)
+	}
+	// "@index" spans bytes 9 to 15 and UTF-16 units 6 to 12.
+	if h.Range == nil {
+		t.Fatal("annotation hover should carry a range")
+	}
+	if got, want := h.Range.Start.Character, protocol.UInteger(6); got != want {
+		t.Errorf("range start character = %d, want %d (UTF-16 units, not bytes)", got, want)
+	}
+	if got, want := h.Range.End.Character, protocol.UInteger(12); got != want {
+		t.Errorf("range end character = %d, want %d (UTF-16 units, not bytes)", got, want)
+	}
+}
+
+func TestAtPosition_AnnotationHover_InStringNoHover(t *testing.T) {
+	t.Parallel()
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\temail Pattern[\"user@index.com\"]\n}\n"}
+	h, err := AtPosition(nil, doc, 2, 22)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h != nil {
+		t.Errorf("no annotation hover expected inside a string literal, got %q", h.Contents.Value)
+	}
+}
+
+func TestAtPosition_AnnotationHover_InCommentNoHover(t *testing.T) {
+	t.Parallel()
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t/* see @vector */\n}\n"}
+	h, err := AtPosition(nil, doc, 2, 10)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h != nil {
+		t.Errorf("no annotation hover expected inside a comment, got %q", h.Contents.Value)
+	}
+}
+
+// An email pattern in an invariant holds an '@'.
+func TestAtPosition_AnnotationHover_InRegexNoHover(t *testing.T) {
+	t.Parallel()
+	doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\t! \"bad\" tag =~ /^@index$/\n}\n"}
+	h, err := AtPosition(nil, doc, 2, 20)
+	if err != nil {
+		t.Fatalf("hover error: %v", err)
+	}
+	if h != nil {
+		t.Errorf("no annotation hover expected inside a regex literal, got %q", h.Contents.Value)
+	}
+}
+
+// An annotation hover shows the catalogue's entry at the token's placement. It shows nothing for a name the
+// catalogue does not hold there.
+func TestAtPosition_AnnotationHoverShowsTheEntryAtItsPlacement(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		line string
+		want string
+	}{
+		{"\tstate String @index", "**@index**\n\nSingle-property range index on a scalar property."},
+		{"\t@@index(id)", "**@@index**\n\nComposite range index over ordered scalar properties.\n\n*Arguments:* property, …"},
+		{"\te Vector[4] @vector(cosine)", "**@vector**\n\nApproximate-nearest-neighbour vector index on a Vector property.\n\n*Arguments:* cosine | euclidean"},
+		{"\t@@vector(cosine)", ""},
+		{"\t@@writeOnce", ""},
+		{"\tx String @nope", ""},
+		{"\t@@nope", ""},
+	} {
+		doc := &docstate.Snapshot{Text: "schema \"m\"\ntype T {\n\tid String primary\n" + c.line + "\n}\n"}
+		h, err := AtPosition(nil, doc, 3, strings.LastIndex(c.line, "@")+1)
+		if err != nil {
+			t.Fatalf("%q: hover error: %v", c.line, err)
+		}
+		var got string
+		if h != nil {
+			got = h.Contents.Value
+		}
+		if got != c.want {
+			t.Errorf("hover on %q = %q, want %q", c.line, got, c.want)
+		}
+	}
+}

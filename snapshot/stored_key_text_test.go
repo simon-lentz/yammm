@@ -49,10 +49,8 @@ const (
 	partUUID, partAt     = "550e8400-e29b-41d4-a716-446655440003", "2022-01-02T03:04:05Z"
 )
 
-// keyTextInputs are the instances keyTextDocument adds, each key component
-// spelled by uuid or at: a K root with a record under TO_M naming a missing M,
-// a second K at its address, which is a duplicate, and a T root with an edge
-// to the K and a composed P.
+// keyTextInputs are the instances keyTextDocument adds: a K root with a record under TO_M naming a missing M,
+// a duplicate of the K, and a T root with an edge to the K and a composed P.
 func keyTextInputs(uuid, at func(string) string) []struct {
 	typ   string
 	props map[string]any
@@ -76,9 +74,7 @@ func keyTextInputs(uuid, at func(string) string) []struct {
 	}
 }
 
-// keyTextDocument marshals the graph keyTextInputs describe, every key spelled
-// by uuid or at, and re-signs it. Every key position of the format holds a UUID
-// and a Timestamp component.
+// keyTextDocument marshals the graph of keyTextInputs, every key spelled by uuid or at, and signs it again.
 func keyTextDocument(t *testing.T, uuid, at func(string) string) (schema.Schema, []byte) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), keyTextSchema, "key_text.yammm")
@@ -100,9 +96,7 @@ func keyTextDocument(t *testing.T, uuid, at func(string) string) (schema.Schema,
 
 func asWritten(s string) string { return s }
 
-// keyPosition is one key the format states, the text that holds it in
-// keyTextDocument's document, its UUID and Timestamp components, and the
-// issues Info reports when it alone is respelled.
+// keyPosition is one key the format states, and issues counts what Info reports when it alone is respelled.
 type keyPosition struct {
 	name, holder, uuid, at string
 	info                   map[diag.Code]int
@@ -124,7 +118,6 @@ func keyPositions() []keyPosition {
 	}
 }
 
-// keySpelling is another spelling of one value its kind reads.
 type keySpelling struct {
 	name   string
 	uuid   bool
@@ -143,7 +136,7 @@ func keySpellings() []keySpelling {
 	}
 }
 
-// respellAt rewrites the one key at p with sp, and re-signs the document.
+// respellAt rewrites the one key at p with sp, and signs the document again.
 func respellAt(t *testing.T, doc []byte, p keyPosition, sp keySpelling) []byte {
 	t.Helper()
 	if n := bytes.Count(doc, []byte(p.holder)); n != 1 {
@@ -158,8 +151,6 @@ func respellAt(t *testing.T, doc []byte, p keyPosition, sp keySpelling) []byte {
 	return rehashDocument(t, bytes.Replace(doc, []byte(p.holder), []byte(holder), 1))
 }
 
-// respelledText is what the issue for the key at p respelled by sp says: the
-// component it names and the text that component's kind stores.
 func respelledText(p keyPosition, sp keySpelling) []string {
 	index, stored := 1, p.at
 	if sp.uuid {
@@ -168,7 +159,6 @@ func respelledText(p keyPosition, sp keySpelling) []string {
 	return []string{fmt.Sprintf("spells component %d in a form", index), "; it stores " + diag.QuoteValue(stored)}
 }
 
-// errorCodes returns the codes of the Error and Fatal issues res counts.
 func errorCodes(res diag.Result) map[diag.Code]int {
 	out := res.CodeCounts(diag.Error)
 	for code, n := range res.CodeCounts(diag.Fatal) {
@@ -177,11 +167,8 @@ func errorCodes(res diag.Result) map[diag.Code]int {
 	return out
 }
 
-// A key component its kind stores as other text is one malformation, at every
-// key position the format has: a document holds one spelling of a key, as
-// every writer writes it, so Load and Verify read it as no other key. Info
-// reads no kind and compares keys as written, so it reports the component only
-// where it parts two keys that name one address.
+// Info reads no kind and compares keys as written, so it reports a component only where it parts two keys of
+// one address.
 func TestRead_AKeyComponentSpelledOtherwiseThanItsKindStoresIsMalformed(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -220,9 +207,8 @@ func TestRead_AKeyComponentSpelledOtherwiseThanItsKindStoresIsMalformed(t *testi
 	}
 }
 
-// A key its kind stores as written is no respelling: a String key holding a
-// UUID's text in upper case, and one instant at another offset, which is
-// another address.
+// A String key holding a UUID's text in upper case, and one instant at another offset, which is another
+// address.
 func TestRead_AKeyItsKindStoresAsWrittenIsNotRespelled(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -268,9 +254,6 @@ func TestRead_AKeyItsKindStoresAsWrittenIsNotRespelled(t *testing.T) {
 	}
 }
 
-// Info compares keys as written, since it reads no schema, so it reports no
-// edge or record dangling that Load resolves: Load accepts no key its kind
-// stores as other text.
 func TestInfo_ReportsNoDanglingReferenceLoadResolves(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -296,10 +279,8 @@ func TestInfo_ReportsNoDanglingReferenceLoadResolves(t *testing.T) {
 	}
 }
 
-// storedKeys matches every key a document states.
 var storedKeys = regexp.MustCompile(`"(key|target_key|source_key)":\[[^\]]*\]`)
 
-// keysOf returns every key data states, sorted.
 func keysOf(data []byte) []string {
 	var out []string
 	for _, m := range storedKeys.FindAll(data, -1) {
@@ -309,8 +290,6 @@ func keysOf(data []byte) []string {
 	return out
 }
 
-// A document Load accepts keeps every key on a Marshal of what it loaded, so a
-// reload addresses what the document addressed.
 func TestLoad_AnAcceptedDocumentKeepsEveryKeyOnReMarshal(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -350,9 +329,6 @@ func TestLoad_AnAcceptedDocumentKeepsEveryKeyOnReMarshal(t *testing.T) {
 	}
 }
 
-// The writer writes every spelling a validator reads as the text its kind
-// stores, at every key position, so a document it wrote holds no key the reader
-// refuses.
 func TestMarshal_WritesEverySpellingOfAKeyAsItsKindStoresIt(t *testing.T) {
 	t.Parallel()
 	_, want := keyTextDocument(t, asWritten, asWritten)
@@ -369,9 +345,6 @@ func TestMarshal_WritesEverySpellingOfAKeyAsItsKindStoresIt(t *testing.T) {
 	}
 }
 
-// A duplicate's conflict key is a key position of its own: a component its
-// kind stores as other text there is a malformation beside any other break of
-// the record, a parent the record states or another of its keys respelled.
 func TestRead_ADuplicatesConflictKeyIsJudgedBesideTheRecordsOtherBreaks(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -413,10 +386,6 @@ func TestRead_ADuplicatesConflictKeyIsJudgedBesideTheRecordsOtherBreaks(t *testi
 	}
 }
 
-// Two children of one keyed (many) slot are compared at their keys as written.
-// A child whose key component its kind stores as other text is malformed and
-// no second holder of its slot, so only children both written in stored text
-// share a key.
 func TestRead_TwoChildrenOfOneSlotCompareTheirKeysAsWritten(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
@@ -454,12 +423,8 @@ func TestRead_TwoChildrenOfOneSlotCompareTheirKeysAsWritten(t *testing.T) {
 	}
 }
 
-// A respelled key beside a break that stands for it draws that one break: a
-// record or duplicate whose row names no type is judged at no type's key, and
-// a component graph.ParseKey cannot read back is refused before its
-// neighbours. A refused root stands at its key as written and at the address
-// its properties state, so a reference to its key in stored text dangles. A
-// row two entries reference is one break more, drawn at its first entry.
+// A row two entries reference is one break more, drawn at its first entry. A refused root stands at its key
+// as written and at the address its properties state, so a reference to its key in stored text dangles.
 func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)

@@ -19,7 +19,6 @@ const (
 	ScopeRelation
 )
 
-// String returns a human-readable name for the scope kind.
 func (k DeclaringScopeKind) String() string {
 	switch k {
 	case ScopeType:
@@ -31,45 +30,38 @@ func (k DeclaringScopeKind) String() string {
 	}
 }
 
-// DeclaringScope identifies where a property was declared.
-// For inherited properties, this identifies the original declaring ancestor.
+// DeclaringScope identifies where a property was declared. For an inherited property it identifies the
+// original declaring ancestor.
 type DeclaringScope struct {
 	kind    DeclaringScopeKind
-	typeID  TypeID // for ScopeType: the declaring type's identity
-	relName string // for ScopeRelation: relation name
+	typeID  TypeID // for ScopeType
+	relName string // for ScopeRelation
 }
 
-// typeScope creates a DeclaringScope for a property the type id declares in its body.
 func typeScope(id TypeID) DeclaringScope {
 	return DeclaringScope{kind: ScopeType, typeID: id}
 }
 
-// relationScope creates a DeclaringScope for an edge property on a relation.
 func relationScope(relationName string) DeclaringScope {
 	return DeclaringScope{kind: ScopeRelation, relName: relationName}
 }
 
-// Kind returns the scope kind.
 func (s DeclaringScope) Kind() DeclaringScopeKind {
 	return s.kind
 }
 
-// TypeID returns the declaring type's identity for ScopeType declarations,
-// and the zero TypeID for ScopeRelation. [TagForm] names it as a schema that
-// reads it does.
+// TypeID returns the declaring type's identity for ScopeType, and the zero TypeID for ScopeRelation.
 func (s DeclaringScope) TypeID() TypeID {
 	return s.typeID
 }
 
-// RelationName returns the relation name for ScopeRelation declarations.
-// Returns empty string for ScopeType.
+// RelationName returns the relation name for ScopeRelation, and "" for ScopeType.
 func (s DeclaringScope) RelationName() string {
 	return s.relName
 }
 
-// String returns the declaring type's identity as [TypeID.String] writes it,
-// the relation name for ScopeRelation, and "unknown" for the zero
-// DeclaringScope.
+// String returns the declaring type's identity as [TypeID.String] writes it, the relation name for
+// ScopeRelation, and "unknown" for the zero DeclaringScope.
 func (s DeclaringScope) String() string {
 	switch s.kind {
 	case ScopeType:
@@ -81,36 +73,27 @@ func (s DeclaringScope) String() string {
 	}
 }
 
-// Property represents a property definition on a type or a relation.
-// Properties are immutable after schema completion.
+// Property is a property of a type or of a relation. It is immutable.
 type Property struct{ *propertyState }
 
 // IsZero reports whether the handle names no record.
 func (p Property) IsZero() bool { return p.propertyState == nil }
 
-// propertyState is the record a [Property] names.
 type propertyState struct {
 	name         string
 	span         location.Span
 	doc          string
 	constraint   Constraint
-	dataTypeRef  DataTypeRef // syntactic reference with span (for alias constraints)
+	dataTypeRef  DataTypeRef
 	optional     bool
 	isPrimaryKey bool
 	scope        DeclaringScope
-	annotations  []Annotation // property-trailing @name(args) decorators, in source order
+	annotations  []Annotation // in source order
 
-	// origin points at the declared Property this one was synthesized from
-	// during inheritance merging, and is zero on a declared property. See
-	// [Property.Origin].
+	// origin is the declared Property this one was synthesized from, and is zero on a declared property.
 	origin Property
 }
 
-// newProperty creates a new Property.
-//
-// The dataTypeRef parameter captures the syntactic reference (with span) when the
-// constraint is an alias to a named DataType. Pass zero-value DataTypeRef for
-// built-in constraints. This enables LSP navigation to DataType definitions.
 func newProperty(
 	name string,
 	span location.Span,
@@ -135,74 +118,55 @@ func newProperty(
 	}}
 }
 
-// Name returns the property name.
 func (p Property) Name() string {
 	return p.name
 }
 
-// Span returns the source location of this property declaration.
 func (p Property) Span() location.Span {
 	return p.span
 }
 
-// Documentation returns the documentation comment, if any.
 func (p Property) Documentation() string {
 	return p.doc
 }
 
-// Constraint returns the typed constraint for this property.
 func (p Property) Constraint() Constraint {
 	return p.constraint
 }
 
-// DataTypeRef returns the syntactic reference to a DataType, if any.
-// Returns a zero-value DataTypeRef for built-in constraints (String, Integer, etc.).
-// Use IsZero() to check if this property references a named DataType.
+// DataTypeRef returns the reference to the DataType that the property's type names, alone or inside a List at
+// any depth, and the zero DataTypeRef when it names none.
 func (p Property) DataTypeRef() DataTypeRef {
 	return p.dataTypeRef
 }
 
-// setConstraint sets the constraint (called during alias resolution).
-// Internal use only; called during schema completion.
 func (p Property) setConstraint(c Constraint) {
 	p.constraint = c
 }
 
-// IsOptional reports whether this property is optional.
 func (p Property) IsOptional() bool {
 	return p.optional
 }
 
-// IsRequired reports whether this property is required (not optional).
 func (p Property) IsRequired() bool {
 	return !p.optional
 }
 
-// IsPrimaryKey reports whether this property is a primary key.
-// Primary key properties are implicitly required.
 func (p Property) IsPrimaryKey() bool {
 	return p.isPrimaryKey
 }
 
-// DeclaringScope returns where this property was declared.
-// For inherited properties, returns the original declaring ancestor.
 func (p Property) DeclaringScope() DeclaringScope {
 	return p.scope
 }
 
-// Annotations returns an iterator over this property's annotations.
-// Duplicate names are rejected during completion, so each name appears at most
-// once. Order depends on the view: source order on a declared property, and
-// the reading type's own `extends`-clause order on a merged view
-// ([Type.AllProperties]) — stable-per-load, not authored order. Consumers that
-// care about a specific annotation should look it up with [Property.Annotation].
+// Annotations returns an iterator over this property's annotations, each name at most once. The order is
+// source order on a declared property, and the reading type's own extends-clause order on a merged view
+// ([Type.AllProperties]).
 func (p Property) Annotations() iter.Seq[Annotation] {
 	return slices.Values(p.annotations)
 }
 
-// Annotation returns the annotation with the given name, if present. The result
-// is unambiguous because duplicate annotation names on one property are a load
-// error.
 func (p Property) Annotation(name string) (Annotation, bool) {
 	for _, a := range p.annotations {
 		if a.name == name {
@@ -212,18 +176,9 @@ func (p Property) Annotation(name string) (Annotation, bool) {
 	return Annotation{}, false
 }
 
-// Origin returns the property as declared: p itself for a property a type
-// declares, and the declaring ancestor's property for one synthesized while
-// merging an inherited property whose merged annotations differ from the declared
-// property's. Never zero on a record.
-//
-// Use it as the key of any identity-keyed map built from declared properties
-// ([Type.Properties], [Relation.Properties]) and read back while
-// iterating a merged view ([Type.AllProperties]): the two views do not
-// hold one record for a synthesized property, and Origin bridges them.
-// Everything Origin discards is annotation state; name, constraint, datatype
-// reference, optionality, primary-key status, span, doc comment, and declaring scope
-// are all preserved on the synthesized copy.
+// Origin returns the property as declared: p itself, or the declaring ancestor's property for a copy that a
+// merged view ([Type.AllProperties]) holds. Use it as the key of any map built from declared properties and
+// read back while iterating a merged view. The copy differs from its origin in its annotations alone.
 func (p Property) Origin() Property {
 	if !p.origin.IsZero() {
 		return p.origin
@@ -231,14 +186,8 @@ func (p Property) Origin() Property {
 	return p
 }
 
-// cloneWithAnnotations returns a shallow copy of p carrying the given annotation
-// set in place of p's own. Used during linearization to give a type a merged
-// view of a property inherited from multiple ancestors without mutating the
-// shared ancestor Property; every other field is preserved from p.
-//
-// The copy records p's declared origin so identity-keyed consumers can recover
-// it (see [Property.Origin]). Origins are flattened, so a copy of a copy still
-// points at the declared property rather than at an intermediate merge result.
+// cloneWithAnnotations returns a copy of p that carries anns, since the ancestor's Property is shared. A copy
+// of a copy still points at the declared property.
 func (p Property) cloneWithAnnotations(anns []Annotation) Property {
 	clone := *p.propertyState
 	clone.annotations = anns
@@ -246,14 +195,8 @@ func (p Property) cloneWithAnnotations(anns []Annotation) Property {
 	return Property{&clone}
 }
 
-// canNarrowFrom reports whether this (child) property is a valid narrowing of
-// the parent property. A child narrows its parent when:
-//   - Names match (case-sensitive)
-//   - PK status is identical (structural, cannot change)
-//   - Optionality narrows: optional->required is allowed, required->optional is NOT
-//   - Constraint narrows: child's valid set is a subset of parent's (via narrowsTo)
-//
-// Both zero returns true. One zero returns false.
+// canNarrowFrom reports whether p, a child's declaration, is a valid narrowing of parent, by SPEC's property
+// narrowing rules. Two zero properties narrow each other.
 func (p Property) canNarrowFrom(parent Property) bool {
 	if p.IsZero() || parent.IsZero() {
 		return p == parent
@@ -264,33 +207,20 @@ func (p Property) canNarrowFrom(parent Property) bool {
 	if p.isPrimaryKey != parent.isPrimaryKey {
 		return false
 	}
-	// Cannot widen: required -> optional
 	if !parent.optional && p.optional {
 		return false
 	}
-	// Both nil constraints: OK
 	if p.constraint == nil && parent.constraint == nil {
 		return true
 	}
-	// One nil, one non-nil: not compatible
 	if p.constraint == nil || parent.constraint == nil {
 		return false
 	}
 	return parent.constraint.narrowsTo(p.constraint)
 }
 
-// equal reports whether two properties are structurally equal.
-// Compares: name (case-sensitive), optionality, PK status, constraint.
-// It does not compare span, docs, scope, annotations, the data type reference or
-// the origin. Scope is excluded because
-// properties inherited from different ancestors should be considered equal for
-// deduplication purposes during type completion—two ancestors may define
-// identical properties, and we want to merge them rather than flag a conflict.
-// Annotations are excluded so a child re-declaration that drops an inherited
-// annotation is still equal rather than a structural conflict. The drop is
-// surfaced separately, by W_ANNOTATION_SHADOWED — queued during linearization
-// and emitted after annotation validation, and suppressed when the annotation or
-// the re-declaration was itself rejected.
+// equal compares name, optionality, primary-key status and constraint. Scope and annotations are excluded, so
+// two ancestors' identical declarations merge and a re-declaration that drops an annotation is no conflict.
 func (p Property) equal(other Property) bool {
 	if p.IsZero() || other.IsZero() {
 		return p == other

@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestCalls_RefuseAnOptionTheyDoNotTake holds each call to the options it takes:
-// any other is refused before anything is read, whatever its value, by an error
-// that names the first such option and the call and carries no diagnostic code.
 func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -39,7 +38,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	}
 	verify := func(opts ...snapshot.Option) error { return snapshot.Verify(ctx, data, s, opts...) }
 	update := func(opts ...snapshot.Option) error {
-		out, err := snapshot.UpdateMetadata(ctx, data, map[string]string{"k": "v"}, opts...)
+		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), opts...)
 		if out != nil && err != nil {
 			t.Error("UpdateMetadata returned bytes beside an error")
 		}
@@ -107,9 +106,6 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	}
 }
 
-// TestCalls_RefuseAnOptionBeforeTheyReadTheContext pins that a refused option
-// is refused under a cancelled context too: the refusal comes before the call
-// reads anything, its context included.
 func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -127,7 +123,10 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 		{"Marshal", func() error { _, err := snapshot.Marshal(ctx, snap, refused); return err }(), "snapshot.Marshal does not take the WithIssueLimit option"},
 		{"Unmarshal", func() error { _, err := snapshot.Unmarshal(ctx, data, s, indent); return err }(), "snapshot.Unmarshal does not take the WithIndent option"},
 		{"Verify", snapshot.Verify(ctx, data, s, indent), "snapshot.Verify does not take the WithIndent option"},
-		{"UpdateMetadata", func() error { _, err := snapshot.UpdateMetadata(ctx, data, nil, refused); return err }(), "snapshot.UpdateMetadata does not take the WithIssueLimit option"},
+		{"UpdateMetadata", func() error {
+			_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil), refused)
+			return err
+		}(), "snapshot.UpdateMetadata does not take the WithIssueLimit option"},
 	}
 	for _, c := range calls {
 		if c.err == nil || c.err.Error() != c.want {
@@ -136,8 +135,6 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 	}
 }
 
-// UpdateMetadata under WithIntegrityCheck(false) updates a document whose hash
-// does not verify, and seals the edited body under the new hash.
 func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -146,11 +143,11 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
 	if err := snapshot.Verify(ctx, edited, s); !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
 		t.Fatalf("Verify of the edited document: %v, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
 	}
-	if _, err := snapshot.UpdateMetadata(ctx, edited, map[string]string{"k": "v"}); !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
+	if _, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"})); !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
 		t.Fatalf("UpdateMetadata checking the hash: %v, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
 	}
 
-	out, err := snapshot.UpdateMetadata(ctx, edited, map[string]string{"k": "v"}, snapshot.WithIntegrityCheck(false))
+	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
 	if err != nil {
 		t.Fatalf("UpdateMetadata skipping the hash check: %v", err)
 	}
@@ -159,8 +156,6 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
 	}
 }
 
-// Stat returns its Info beside the error for a document whose body breaks a
-// check, and nil beside the error for one whose header it refuses.
 func TestStat_ReturnsAnInfoBesideABodyFailure(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

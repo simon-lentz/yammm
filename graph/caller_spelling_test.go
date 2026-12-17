@@ -15,10 +15,7 @@ const (
 	canonInstant = "2020-01-02T03:04:05Z"
 )
 
-// callerSpellingSchema declares a Timestamp-keyed root that composes a part and
-// associates to a Timestamp-keyed peer, so every address the graph receives
-// — an edge endpoint, an unresolved target — has a
-// canonical spelling distinct from the one a caller may hold.
+// callerSpellingSchema gives every address a canonical spelling distinct from the one a caller may hold.
 func callerSpellingSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "caller_spelling"
@@ -44,7 +41,6 @@ type Tag {
 	return s
 }
 
-// runInstance validates a Run over s, its key and its NEXT target spelled as given.
 func runInstance(t *testing.T, s schema.Schema, at, next string) instance.ValidInstance {
 	t.Helper()
 	data := map[string]any{"at": at}
@@ -54,9 +50,6 @@ func runInstance(t *testing.T, s schema.Schema, at, next string) instance.ValidI
 	return instancetest.Valid(t, s, "Run", data)
 }
 
-// TestAdd_AnUnresolvedTargetCarriesTheCanonicalKey pins that a forward
-// reference whose target key the caller spelled non-canonically carries the
-// text its kind stores, the one spelling a document may hold.
 func TestAdd_AnUnresolvedTargetCarriesTheCanonicalKey(t *testing.T) {
 	t.Parallel()
 	s := callerSpellingSchema(t)

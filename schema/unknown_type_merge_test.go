@@ -6,9 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A member whose type is not known is reported where the type is written. A
-// redeclaration of that member in a subtype, or beside it in a second
-// supertype, draws no conflict from it.
+// The unknown type is already reported where it is written.
 func TestLoad_AMemberOfUnknownTypeDrawsNoInheritanceConflict(t *testing.T) {
 	t.Parallel()
 
@@ -79,8 +77,7 @@ func TestLoad_AMemberOfUnknownTypeDrawsNoInheritanceConflict(t *testing.T) {
 	}
 }
 
-// Two definitions whose types are known still conflict, and so does one of
-// unknown type whose known parts no resolution could reconcile.
+// A member of unknown type conflicts too when no resolution could reconcile its known parts.
 func TestLoad_AMemberOfKnownTypeStillConflicts(t *testing.T) {
 	t.Parallel()
 
@@ -135,10 +132,8 @@ func TestLoad_AMemberOfKnownTypeStillConflicts(t *testing.T) {
 	}
 }
 
-// A definition of unknown type withholds only the verdicts it decides, in any
-// order of the extends clause: two known definitions beside it that differ
-// draw one conflict, and a relation whose edge properties differ from both in
-// a part every resolution leaves apart draws its own.
+// Two known definitions that differ draw one conflict. A relation whose edge properties differ from both in a
+// part that every resolution leaves apart draws its own.
 func TestLoad_AKnownPairBesideADefinitionOfUnknownTypeIsJudgedInAnyOrder(t *testing.T) {
 	t.Parallel()
 
@@ -172,10 +167,8 @@ func TestLoad_AKnownPairBesideADefinitionOfUnknownTypeIsJudgedInAnyOrder(t *test
 	}
 }
 
-// A known pair is judged at the type it reaches, whatever definition of
-// unknown type stands beside it: a type that re-declares the member with an
-// unknown type withholds only its own verdicts, and a subtype that does not
-// judges the pair it inherits.
+// A type that re-declares the member with an unknown type withholds only its own verdicts, and a subtype that
+// does not judges the pair it inherits.
 func TestLoad_AKnownPairIsJudgedBesideADefinitionOfUnknownType(t *testing.T) {
 	t.Parallel()
 
@@ -201,11 +194,8 @@ func TestLoad_AKnownPairIsJudgedBesideADefinitionOfUnknownType(t *testing.T) {
 	}
 }
 
-// The merge runs on a member that is not judged as on any other, and only its
-// conflict is withheld. So a redeclaration that conflicts with what it inherits
-// decides nothing about the annotations of the member, as one that draws the
-// conflict decides nothing: no shadow warning, and no dropped annotation for a
-// subtype.
+// Only the conflict is withheld, so the redeclaration decides nothing about annotations, as one that draws
+// the conflict decides nothing.
 func TestLoad_ARedeclarationRefusedUnreportedDecidesNoAnnotation(t *testing.T) {
 	t.Parallel()
 
@@ -230,10 +220,7 @@ func TestLoad_ARedeclarationRefusedUnreportedDecidesNoAnnotation(t *testing.T) {
 	}
 }
 
-// A redeclaration that reads the same unresolved name as the definition it
-// inherits agrees with it. Its annotations are judged as for any property: the
-// annotation it leaves out draws the shadow warning, and a subtype beside a
-// supertype that keeps the annotation draws the disagreement.
+// The redeclaration reads the same unresolved name as the definition it inherits, so the two agree.
 func TestLoad_ARedeclarationOfOneUnknownTypeKeepsItsAnnotationIssues(t *testing.T) {
 	t.Parallel()
 

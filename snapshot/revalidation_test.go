@@ -18,9 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The revalidation matrix schema: one type carrying a bound, an enum, a pattern, an
-// invariant, an edge with a declared property, a required association, and a
-// required composition — each violated by exactly one matrix row.
+// revalSchema holds one position per constraint class, each violated by exactly one matrix row.
 const revalSchema = `schema "reval"
 
 type Target {
@@ -55,8 +53,7 @@ func revalLoadSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// revalThing is Thing t1 holding a value at every constrained position and one
-// item, which the validator accepts.
+// revalThing is a valid Thing t1 with a value at every constrained position and one item.
 func revalThing() map[string]any {
 	return map[string]any{
 		"id": "t1", "count": int64(5), "state": "on", "code": "c-9",
@@ -64,12 +61,11 @@ func revalThing() map[string]any {
 	}
 }
 
-// revalEdit rewrites a document's text: from is a regular expression.
+// revalEdit rewrites a document's text, and from is a regular expression.
 type revalEdit struct{ from, to string }
 
-// revalDocumentOf marshals insts, applies edits to the text and rehashes it, so
-// Load reads a document whose integrity holds and whose values no validator
-// approved. Its header states so.
+// revalDocumentOf marshals insts, edits the text and rehashes it, so the hash holds over values no validator
+// approved.
 func revalDocumentOf(t *testing.T, s schema.Schema, insts []instance.ValidInstance, edits ...revalEdit) []byte {
 	t.Helper()
 	g := graph.New(s)
@@ -92,9 +88,7 @@ func revalDocumentOf(t *testing.T, s schema.Schema, insts []instance.ValidInstan
 	return rehashDocument(t, data)
 }
 
-// revalDocument is the document of the Thing props states. A Target "x1" rides
-// along so an edge to it resolves: an unresolved edge moves to the diagnostics
-// section and never reaches the instance's edges.
+// revalDocument is the document of one Thing and the Target "x1", so an edge to it resolves.
 func revalDocument(t *testing.T, s schema.Schema, props map[string]any, edits ...revalEdit) []byte {
 	t.Helper()
 	return revalDocumentOf(t, s, []instance.ValidInstance{
@@ -103,9 +97,6 @@ func revalDocument(t *testing.T, s schema.Schema, props map[string]any, edits ..
 	}, edits...)
 }
 
-// TestLoad_RevalidationMatrix pins the revalidation matrix: every constraint
-// class the validator enforces is reported under WithRevalidation and
-// silent without it.
 func TestLoad_RevalidationMatrix(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -128,7 +119,6 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 			t.Parallel()
 			data := revalDocument(t, s, revalThing(), tc.edit)
 
-			// Silent without the option.
 			_, plain := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithWarnings(warn))
 			})
@@ -139,7 +129,6 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 				t.Fatalf("plain Load already reports %s; the option gates nothing", tc.want)
 			}
 
-			// Reported under the option, still loading at Warning severity.
 			snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithRevalidation(diag.Warning), snapshot.WithWarnings(warn))
 			})
@@ -150,7 +139,6 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 				t.Errorf("revalidation did not report %s: %s", tc.want, res.String())
 			}
 
-			// Error severity refuses the document.
 			snap, res = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
 			})
@@ -161,8 +149,6 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 	}
 }
 
-// revalCleanDocument marshals a validator-built Target and Thing, so a
-// revalidating load of it reports nothing about the data.
 func revalCleanDocument(t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	v := instance.NewValidator(s)
@@ -212,9 +198,7 @@ func TestLoad_RevalidationCleanDataSilent(t *testing.T) {
 	}
 }
 
-// cancelAfterPolls is a context that reports itself cancelled from its n-th
-// Err poll on. Nothing under Load selects on Done, so a load can be cancelled
-// at any one of the points it polls.
+// cancelAfterPolls reports itself cancelled from its n-th Err poll on. Nothing under Load selects on Done.
 type cancelAfterPolls struct {
 	mu    sync.Mutex
 	polls int
@@ -241,12 +225,8 @@ func (c *cancelAfterPolls) polled() int {
 	return c.polls
 }
 
-// TestLoad_RevalidationReportsACancelledRowAtItsOwnSeverity pins that a row
-// the revalidator could not finish reports the Fatal E_CONTEXT_CANCELLED the
-// validator raised, not a Warning about the data, whatever severity the option
-// names. The load is cancelled at each of its polls in turn, which puts one
-// cancellation inside a revalidated row, where the issue carries the row's
-// root path.
+// One of the cancellations falls inside a revalidated row, which then reports the validator's Fatal
+// E_CONTEXT_CANCELLED and no Warning about the data.
 func TestLoad_RevalidationReportsACancelledRowAtItsOwnSeverity(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -294,9 +274,6 @@ func TestLoad_RevalidationReportsACancelledRowAtItsOwnSeverity(t *testing.T) {
 	}
 }
 
-// TestLoad_RefusesAnEdgeUnderAnUndeclaredRelation pins that an edge under a
-// relation name the type does not declare as an association is a structural
-// fault: Load and Verify refuse the document with no option.
 func TestLoad_RefusesAnEdgeUnderAnUndeclaredRelation(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -320,9 +297,6 @@ func TestLoad_RefusesAnEdgeUnderAnUndeclaredRelation(t *testing.T) {
 	}
 }
 
-// TestLoad_RevalidationUnresolvedRequired pins W_SNAPSHOT_UNRESOLVED_REQUIRED:
-// an unresolved record for a Required association is reported only under the
-// option.
 func TestLoad_RevalidationUnresolvedRequired(t *testing.T) {
 	t.Parallel()
 	s := revalLoadSchema(t)
@@ -345,12 +319,7 @@ func TestLoad_RevalidationUnresolvedRequired(t *testing.T) {
 	}
 }
 
-// TestLoad_RevalidationJudgesANumberByItsText pins that revalidation hands the
-// validator the document's own number text: an Integer literal outside int64
-// is refused on both sides of the range, where the value just below the
-// minimum once rounded to math.MinInt64 and passed, and a float literal is
-// refused at an Integer whole or not. The body is tampered under
-// WithIntegrityCheck(false), because the writer never emits one.
+// A literal just below the int64 minimum would round to math.MinInt64 and pass if it were read as a float.
 func TestLoad_RevalidationJudgesANumberByItsText(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -425,10 +394,6 @@ type T {
 	}
 }
 
-// TestLoad_RevalidationJudgesAnEdgePropertyNumberByItsText pins the same rule
-// on an edge: an Integer edge property holding a literal just below int64 is
-// refused as written, not passed as math.MinInt64, and a number at a
-// target_missing record's target key is named as the decoder's json.Number.
 func TestLoad_RevalidationJudgesAnEdgePropertyNumberByItsText(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

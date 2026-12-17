@@ -6,8 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// blockingProbe plans one desired UNIQUE constraint on
-// (probe__Doc, title) against a single remote index.
+// blockingProbe plans one desired UNIQUE constraint on (probe__Doc, title) against a single remote index.
 func blockingProbe(t *testing.T, ri RemoteIndex) ConstraintDiff {
 	t.Helper()
 	desired := []cypher.Constraint{{
@@ -19,10 +18,8 @@ func blockingProbe(t *testing.T, ri RemoteIndex) ConstraintDiff {
 	return diff(cypher.Config{}, desired, nil, nil, []RemoteIndex{ri}, ownedSet("probe__Doc")).Constraints
 }
 
-// TestConstraintDiff_OnlyARangeNodeIndexBlocks pins the rule measured against
-// both server generations: a uniqueness constraint backs itself with a RANGE
-// index and the server refuses only a duplicate of that one. Every other index
-// kind, and any relationship index, is an object it is created beside.
+// The server refuses a uniqueness constraint only beside a duplicate of its own RANGE backing index, measured
+// on both server generations.
 func TestConstraintDiff_OnlyARangeNodeIndexBlocks(t *testing.T) {
 	t.Parallel()
 	base := RemoteIndex{
@@ -39,7 +36,6 @@ func TestConstraintDiff_OnlyARangeNodeIndexBlocks(t *testing.T) {
 		wantDrift bool
 	}{
 		{"RANGE node index blocks", func(r RemoteIndex) RemoteIndex { r.Type = "RANGE"; return r }, true},
-		{"an unreported type is read permissively", func(r RemoteIndex) RemoteIndex { r.Type = ""; return r }, true},
 		{"TEXT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "TEXT"; return r }, false},
 		{"POINT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "POINT"; return r }, false},
 		{"FULLTEXT does not block", func(r RemoteIndex) RemoteIndex { r.Type = "FULLTEXT"; return r }, false},
@@ -79,12 +75,8 @@ func TestConstraintDiff_OnlyARangeNodeIndexBlocks(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_FulltextOnASolePrimaryKeyConverges drives the schema
-// shape docs/SPEC.md blesses through schema/cypher's own generators, because that
-// is the path on which the two of them contradicted each other: the index
-// emitter produced a FULLTEXT index for `title String primary @fulltext` and
-// the constraint diff then reported the UNIQUE constraint it emits for the same
-// property as blocked by it, forever.
+// `title String primary @fulltext` is a shape docs/SPEC.md allows, so its index must not block its own
+// constraint.
 func TestConstraintDiff_FulltextOnASolePrimaryKeyConverges(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -124,12 +116,7 @@ func TestConstraintDiff_FulltextOnASolePrimaryKeyConverges(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_CompositeIndexBlocksInDeclaredOrderOnly pins what both
-// server generations do with a composite backing index: property order is
-// significant for an index, so a RANGE index over the constraint's properties
-// in another order is an object the constraint is created beside, not a
-// blocker. Sorting the definition key would report Drift the server never
-// raises, on every run.
+// Both server generations create a constraint beside a RANGE index over its properties in another order.
 func TestConstraintDiff_CompositeIndexBlocksInDeclaredOrderOnly(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{

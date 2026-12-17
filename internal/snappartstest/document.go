@@ -23,8 +23,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Loaded loads the document [Document] writes for parts and fails tb when the
-// reader refuses it.
+// Loaded loads the document [Document] writes for parts and fails tb when the reader refuses it.
 func Loaded(tb testing.TB, s schema.Schema, parts snapparts.Parts) graph.Snapshot {
 	tb.Helper()
 	snap, err := snapshot.Unmarshal(tb.Context(), Document(tb, s, parts), s)
@@ -34,12 +33,9 @@ func Loaded(tb testing.TB, s schema.Schema, parts snapparts.Parts) graph.Snapsho
 	return snap
 }
 
-// Document writes parts as the .ys document that states them, for a fixture the
-// reader judges: a document may hold what a validator refuses, such as a number
-// no finite float64 holds, or a text under an Integer. It carries the integrity
-// hash of its own bytes, and each edge stands under the root its source key
-// spells. A value no document holds, such as a time.Time or a string that is not
-// valid UTF-8, fails tb.
+// Document writes parts as the .ys document that states them, with the integrity hash of its own bytes. The
+// document may hold what a validator refuses, such as a text under an Integer. A value no document holds,
+// such as a time.Time or a string that is not valid UTF-8, fails tb.
 func Document(tb testing.TB, s schema.Schema, parts snapparts.Parts) []byte {
 	tb.Helper()
 	w := documentWriter{tb: tb, s: s, names: make(map[schema.TypeID]tableEntry), rows: make(map[schema.TypeID]int)}
@@ -95,15 +91,11 @@ func Document(tb testing.TB, s schema.Schema, parts snapparts.Parts) []byte {
 	return sign(tb, bytes.TrimSpace(buf.Bytes()))
 }
 
-// unsigned is the header member a document holds before it is signed: the
-// canonical form the integrity hash is computed over.
+// unsigned is the header member of a document before it is signed, as the integrity hash is computed over it.
 var unsigned = []byte(`"integrity_hash":""`)
 
-// sign stores in data the integrity hash of data itself, as Marshal does: the
-// SHA-256 of the document whose integrity_hash is empty. The header is encoded
-// first, and each member before its integrity_hash is a number or a string,
-// whose quotes JSON escapes, so the header's member is the first one: a
-// property of that name holding "" comes after it.
+// sign stores in data the integrity hash of data itself, as Marshal does. The header comes first and JSON
+// escapes its quotes, so the first match is the header's member and not a property of that name.
 func sign(tb testing.TB, data []byte) []byte {
 	tb.Helper()
 	before, after, found := bytes.Cut(data, unsigned)
@@ -115,8 +107,7 @@ func sign(tb testing.TB, data []byte) []byte {
 	return slices.Concat(before, []byte(sum), after)
 }
 
-// The wire shapes the reader decodes, field for field in the order Marshal writes
-// them.
+// The wire shapes the reader decodes, field for field in the order Marshal writes them.
 type (
 	header struct {
 		Version             int          `json:"version"`
@@ -190,8 +181,8 @@ type documentWriter struct {
 	table []tableEntry
 }
 
-// collect fixes the types table: every identity parts names or reaches through an
-// association, ordered as Marshal orders it.
+// collect fixes the types table: every identity parts names or reaches through an association, ordered as
+// Marshal orders it.
 func (w *documentWriter) collect(parts snapparts.Parts) {
 	seen := make(map[schema.TypeID]struct{})
 	var inst func(snapparts.Instance)
@@ -257,8 +248,8 @@ func (w *documentWriter) relation(source schema.TypeID, name string) schema.Rela
 	return rel
 }
 
-// groups writes one entry per root type and per denoted type, in table order, and
-// files each edge under its source root.
+// groups writes one entry per root type and per denoted type, in table order, and files each edge under its
+// source root.
 func (w *documentWriter) groups(parts snapparts.Parts) []rootGroup {
 	w.tb.Helper()
 	byType := make(map[schema.TypeID][]snapparts.Instance)
@@ -357,8 +348,8 @@ func (w *documentWriter) members(m map[string]any) map[string]any {
 	return m
 }
 
-// value writes one value as encoding/json would, with a float's indicator kept so
-// the reader reads back a float.
+// value writes one value as encoding/json would, with a float's indicator kept so the reader reads back a
+// float.
 func (w *documentWriter) value(v any) any {
 	w.tb.Helper()
 	switch t := v.(type) {
@@ -387,8 +378,7 @@ func (w *documentWriter) value(v any) any {
 	return nil
 }
 
-// WrittenVersion returns the wire-format version [snapshot.Marshal] writes, the
-// one version the reader accepts.
+// WrittenVersion returns the wire-format version [snapshot.Marshal] writes.
 func WrittenVersion(tb testing.TB, s schema.Schema) int {
 	tb.Helper()
 	data, err := snapshot.Marshal(tb.Context(), graph.New(s).Snapshot())

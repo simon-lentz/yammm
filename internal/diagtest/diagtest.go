@@ -1,7 +1,5 @@
-// Package diagtest reads the issues a call of the module draws, for tests of
-// any package above diag: each warning a call's warnings callback received and
-// each failure its *[diag.ResultError] holds, as one [diag.Result]. It imports
-// diag alone, so a package's own tests can use it without an import cycle.
+// Package diagtest reads the issues a call of the module draws, as one [diag.Result]. It imports diag alone,
+// so a package's own tests can use it without an import cycle.
 package diagtest
 
 import (
@@ -11,10 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// Capture runs call, which must pass warn as its call's warnings callback, and
-// returns the call's value beside every issue it drew: each warning warn
-// received and each failure its error holds, in one Result. An error holding no
-// [diag.ResultError], such as a refused option, fails tb.
+// Capture runs call, which must pass warn as its warnings callback, and returns the call's value and every
+// issue it drew. An error holding no [diag.ResultError], such as a refused option, fails tb.
 func Capture[T any](tb testing.TB, call func(warn func(diag.Issue)) (T, error)) (T, diag.Result) {
 	tb.Helper()
 	issues := diag.NewCollector(diag.NoLimit)
@@ -31,8 +27,7 @@ func CaptureErr(tb testing.TB, call func(warn func(diag.Issue)) error) diag.Resu
 	return issues.Result()
 }
 
-// Issues runs call, a call that draws no issue below failure severity, and
-// returns its value beside the failures its error holds.
+// Issues is [Capture] for a call that draws no issue below failure severity.
 func Issues[T any](tb testing.TB, call func() (T, error)) (T, diag.Result) {
 	tb.Helper()
 	v, err := call()
@@ -48,8 +43,8 @@ func Failures(tb testing.TB, err error) diag.Result {
 	return issues.Result()
 }
 
-// Err returns nil when r saw no Fatal or Error issue, stored or dropped, and
-// otherwise the failure [diag.Collector.Err] builds from r: its failures alone.
+// Err returns nil when r saw no Fatal or Error issue, stored or dropped, and otherwise a [diag.ResultError]
+// of r's failures alone.
 func Err(r diag.Result) error {
 	c := diag.NewCollector(diag.NoLimit)
 	c.Merge(r)

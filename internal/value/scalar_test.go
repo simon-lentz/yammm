@@ -19,9 +19,6 @@ type (
 
 func (selfMarshal) MarshalJSON() ([]byte, error) { return []byte(`"spelled"`), nil }
 
-// Scalar reads a value as its one form: a scalar of a predeclared or named
-// type as its base value, three library types as themselves, a value that holds
-// none as nil, and nothing else. A pointer is no form, a nil one too.
 func TestScalar_ReadsTheOneForm(t *testing.T) {
 	t.Parallel()
 	type selfPointer *selfPointer

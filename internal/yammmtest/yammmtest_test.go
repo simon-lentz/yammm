@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// probeTB records helper failures without stopping the test, so the failure
-// paths of the helpers under test can themselves be asserted.
+// probeTB records a helper's failure without stopping the test.
 type probeTB struct {
 	testing.TB
 	errored bool
@@ -29,7 +28,6 @@ func (p *probeTB) Fatalf(format string, args ...any) {
 	p.msg = fmt.Sprintf(format, args...)
 }
 
-// withUpdate flips the package -update flag for the duration of the test.
 func withUpdate(t *testing.T, v bool) {
 	t.Helper()
 	old := *update
@@ -75,9 +73,7 @@ func TestGolden_MismatchReportsDiff(t *testing.T) {
 func TestGolden_MissingFileIsFatalWithHint(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	// Pin the flag: under a real `go test -update` run the update path
-	// would create the missing golden instead of fataling, and this probe
-	// asserts the non-update behavior.
+	// Under a real `go test -update` run the update path would create the missing golden and not fail.
 	withUpdate(t, false)
 
 	probe := &probeTB{TB: t}
@@ -116,7 +112,7 @@ func TestGoldenJSON_RoundTrip(t *testing.T) {
 }
 
 func TestDiff_PassAndFail(t *testing.T) {
-	Diff(t, []int{1, 2}, []int{1, 2}) // equal: must not fail the real t
+	Diff(t, []int{1, 2}, []int{1, 2})
 
 	probe := &probeTB{TB: t}
 	Diff(probe, []int{1, 2}, []int{1, 3})

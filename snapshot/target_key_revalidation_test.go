@@ -28,10 +28,6 @@ type T {
 }
 `
 
-// Revalidation judges a target key at the address it names, once: a key its
-// root's constraint refuses draws that root's one issue, not one more at each
-// edge naming it, and a root whose edge names it is judged whole, so its own
-// break is still reported.
 func TestRevalidation_ATargetKeyIsJudgedOnceAtItsRoot(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), judgedOnceSchema, "judged_once.yammm")
@@ -55,8 +51,7 @@ func TestRevalidation_ATargetKeyIsJudgedOnceAtItsRoot(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("marshal: %s", readErr)
 	}
-	// N's key leaves its bounds at every place the document states it, and t2
-	// breaks its invariant.
+	// N's key leaves its bounds at every place the document states it, and t2 breaks its invariant.
 	if bytes.Count(data, []byte(`"n1"`)) != 4 || bytes.Count(data, []byte(`"size":2`)) != 1 {
 		t.Fatalf("the document does not hold the fixture's values:\n%s", data)
 	}
@@ -91,9 +86,6 @@ type S {
 }
 `
 
-// A record's source key is compared as written: a record that spells its
-// source's UUID in upper case is malformed and names no root, so the root it
-// would name is still revalidated and its own break still reported.
 func TestRevalidation_ARecordsRespelledSourceLeavesTheRootJudged(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), respelledSourceSchema, "respelled_source.yammm")

@@ -12,8 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// sameRead reports whether got is want, each float64 compared by its bits so a
-// negative zero is not zero.
+// sameRead reports whether got is want, each float64 compared by its bits so a negative zero is not zero.
 func sameRead(got, want any) bool {
 	g, gf := got.(float64)
 	w, wf := want.(float64)
@@ -72,7 +71,6 @@ func TestRead_ReadsEveryNumberAsClassifyDoes(t *testing.T) {
 	}
 }
 
-// Read rewrites a list and a map where they are and returns them.
 func TestRead_RewritesInPlace(t *testing.T) {
 	t.Parallel()
 	inner := []any{json.Number("1.5")}
@@ -90,7 +88,6 @@ func TestRead_RewritesInPlace(t *testing.T) {
 	}
 }
 
-// A number deeper than any fixed bound is still read.
 func TestRead_HasNoDepthBound(t *testing.T) {
 	t.Parallel()
 	var deep any = json.Number("99")

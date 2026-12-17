@@ -2,31 +2,9 @@ package markdown
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
-
-func TestMultiplicity(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name           string
-		optional, many bool
-		want           string
-	}{
-		{"required single", false, false, "one"},
-		{"required many", false, true, "one:many"},
-		{"optional many", true, true, "many"},
-		{"optional single", true, false, "_"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := multiplicity(tt.optional, tt.many); got != tt.want {
-				t.Errorf("multiplicity(%v, %v) = %q, want %q", tt.optional, tt.many, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestSlug(t *testing.T) {
 	t.Parallel()
@@ -84,6 +62,7 @@ func TestCodeCell(t *testing.T) {
 		{"a line break takes the code tag", "a\nb", "<code>a<br>b</code>"},
 		{"a CRLF is one break", "a\r\nb", "<code>a<br>b</code>"},
 		{"a lone CR is a break", "a\rb", "<code>a<br>b</code>"},
+		{"a dollar in a code tag is an entity", "a`$b$", "<code>a&#96;&#36;b&#36;</code>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,9 +74,6 @@ func TestCodeCell(t *testing.T) {
 	}
 }
 
-// TestEscapeInline pins every character escapeInline escapes, and the
-// underscore rule: an underscore between two letters or digits opens no
-// emphasis and is left alone; any other underscore is escaped.
 func TestEscapeInline(t *testing.T) {
 	t.Parallel()
 
@@ -117,10 +93,12 @@ func TestEscapeInline(t *testing.T) {
 		{"a `d`", "a \\`d\\`"},
 		{"*[]<>&~|!#", `\*\[\]\<\>\&\~\|\!\#`},
 		{"a (b) c.d", "a (b) c.d"},
-		{"www.x", "www<!---->.x"},
-		{"xWwW.y", "xWwW<!---->.y"},
+		{"www.x", "www<span></span>.x"},
+		{"xWwW.y", "xWwW<span></span>.y"},
 		{"ww.x", "ww.x"},
-		{"a:b@c", "a<!---->:b<!---->@c"},
+		{"a:b@c", "a:b<span></span>@c"},
+		{"http://x", "http<span></span>://x"},
+		{"x:/", "x:/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -132,9 +110,6 @@ func TestEscapeInline(t *testing.T) {
 	}
 }
 
-// TestAnchorAllocator pins GitHub's allocation: a repeated slug takes the next
-// free suffix, skipping a suffixed form an earlier heading holds as its own
-// slug.
 func TestAnchorAllocator(t *testing.T) {
 	t.Parallel()
 
@@ -152,8 +127,6 @@ func TestAnchorAllocator(t *testing.T) {
 	}
 }
 
-// TestUniqueMermaidID pins that a taken id takes the first free _N suffix of
-// its own base.
 func TestUniqueMermaidID(t *testing.T) {
 	t.Parallel()
 
@@ -204,19 +177,16 @@ func TestNewTable(t *testing.T) {
 	t.Parallel()
 
 	var g generator
-	g.newTable(0, "Property", "Type", "Modifiers", "Description").row(tableCell{md: "`vin`"}, tableCell{md: "`String`"}, tableCell{md: "primary"}, tableCell{})
+	g.newTable(0, "Property", "Type", "Modifiers", "Description").row("`vin`", "`String`", "primary", "")
 	want := "| Property | Type | Modifiers | Description |\n| --- | --- | --- | --- |\n| `vin` | `String` | primary |  |\n"
 	if got := g.buf.String(); got != want {
 		t.Errorf("table = %q, want %q", got, want)
 	}
 	var indented generator
-	indented.newTable(bulletIndent, "A").row(tableCell{md: "x", author: true})
+	indented.newTable(bulletIndent, "A").row("x")
 	want = "    | A |\n    | --- |\n    | x |\n"
 	if got := indented.buf.String(); got != want {
 		t.Errorf("indented table = %q, want %q", got, want)
-	}
-	if len(indented.authored) != 1 || indented.buf.String()[indented.authored[0].start:indented.authored[0].end] != "x" {
-		t.Errorf("authored spans = %+v, want the one description cell", indented.authored)
 	}
 }
 
@@ -247,10 +217,6 @@ func TestWriteFence(t *testing.T) {
 	}
 }
 
-// TestMermaidChars pins the characters an edge label or a member line writes
-// as entity codes: the quote, the colon and semicolon that end an edge label,
-// the percent sign that opens a comment or directive, the number sign that
-// opens an entity, and the characters a rendered label reads as HTML.
 func TestMermaidChars(t *testing.T) {
 	t.Parallel()
 
@@ -268,9 +234,6 @@ func TestMermaidChars(t *testing.T) {
 	}
 }
 
-// TestMermaidLabel pins the class label's allowlist: ASCII letters and
-// digits, a dot and an underscore between two ASCII letters or digits stay,
-// and every other character is its decimal entity code.
 func TestMermaidLabel(t *testing.T) {
 	t.Parallel()
 
@@ -291,8 +254,6 @@ func TestMermaidLabel(t *testing.T) {
 	}
 }
 
-// TestCommonPrefix pins the shared leading bytes of two indents, empty when
-// they differ from the first byte.
 func TestCommonPrefix(t *testing.T) {
 	t.Parallel()
 
@@ -305,5 +266,15 @@ func TestCommonPrefix(t *testing.T) {
 		if got := commonPrefix(tt.a, tt.b); got != tt.want {
 			t.Errorf("commonPrefix(%q, %q) = %q, want %q", tt.a, tt.b, got, tt.want)
 		}
+	}
+}
+
+// The bullet quotes the message as the schema writes it: yammm has no \v escape, which strconv.Quote writes.
+func TestMarshal_AnInvariantBulletQuotesAsTheSchemaDoes(t *testing.T) {
+	t.Parallel()
+
+	out := marshalString(t, "schema \"s\"\ntype A {\n  id String primary\n  ! \"a\\u000Bb\" true\n}\n")
+	if want := "-   \"a\\\\u000Bb\"\n"; !strings.Contains(out, want) {
+		t.Errorf("Marshal does not write the bullet %q:\n%s", want, out)
 	}
 }

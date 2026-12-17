@@ -59,8 +59,6 @@ func loadValidRecords(t *testing.T) schema.Schema {
 	return s
 }
 
-// managerTarget validates an Employee whose MANAGER target holds edgeProps and
-// returns that target.
 func managerTarget(t *testing.T, edgeProps map[string]any) instance.ValidEdgeTarget {
 	t.Helper()
 	manager := map[string]any{"_target_id": "1"}
@@ -355,8 +353,7 @@ func TestValidInstance_Composed(t *testing.T) {
 		assert.Empty(t, slices.Collect(vi.Composed("NONE")))
 		assert.Len(t, slices.Collect(vi.Composed("addresses")), 1, "the field-name spelling")
 
-		// A writer ranges it once per record, so a range that moved its
-		// variables to the heap would cost each record an allocation.
+		// A writer ranges it once per record.
 		for _, name := range []string{"ADDRESSES", "addresses", "NONE"} {
 			allocs := testing.AllocsPerRun(10, func() {
 				for child := range vi.Composed(name) {

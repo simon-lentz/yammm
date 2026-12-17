@@ -6,16 +6,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// ComposedKeyProp is the property carrying a part node's identity. Sibling
-// uniqueness is not a Neo4j constraint, so a part's declared primary key
-// cannot key its node; this composed path string can. No declared property
-// can begin with an underscore, so the name cannot collide.
+// ComposedKeyProp is the property that holds a part node's composed path, its identity. A part's declared
+// primary key is unique among its siblings alone, so it cannot key the node. No declared property begins with
+// an underscore, so the name cannot collide.
 const ComposedKeyProp = "_composed_key"
 
-// ListElementType maps a yammm list element constraint to a Neo4j type string.
-// Returns the element type name used inside LIST<...> syntax (e.g., "STRING NOT NULL").
-// For an element kind Neo4j cannot store in a list, the error names the kind
-// and no package: each caller reports it under its own.
+// ListElementType returns the Neo4j type name of a list element inside LIST<...>, such as "STRING NOT NULL".
+// For an element kind Neo4j cannot store in a list, the error names the kind and no package, so that each
+// caller reports it under its own.
 func ListElementType(c schema.Constraint) (string, error) {
 	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
@@ -39,8 +37,8 @@ func ListElementType(c schema.Constraint) (string, error) {
 	}
 }
 
-// The remote type strings SHOW CONSTRAINTS and SHOW INDEXES report for the
-// kinds the DSL declares, and the one a kind outside its enum renders as.
+// The type strings SHOW CONSTRAINTS and SHOW INDEXES report for the kinds the DSL declares, and the one a
+// kind outside its enum renders as.
 const (
 	Uniqueness            = "UNIQUENESS"
 	NodePropertyExistence = "NODE_PROPERTY_EXISTENCE"
@@ -57,13 +55,9 @@ const (
 	UnknownRemoteType = "UNKNOWN"
 )
 
-// DeclarableConstraintTypes returns the remote types of the constraint kinds an
-// edition can hold, which are the kinds the generator emits and the kinds a
-// diff owns. A Community server holds UNIQUE alone; the node existence, type
-// and key kinds and the relationship existence and type kinds are
-// Enterprise's. The generator's
-// edition filter and the diff's declarability gate both read this, so the
-// desired side and the owned actual side cannot disagree.
+// DeclarableConstraintTypes returns the remote types of the constraint kinds an edition can hold. Community
+// holds uniqueness alone. The generator's edition filter and the diff's declarability gate both read it, so
+// the desired side and the owned actual side agree.
 func DeclarableConstraintTypes(community bool) []string {
 	if community {
 		return []string{Uniqueness}
@@ -74,13 +68,12 @@ func DeclarableConstraintTypes(community bool) []string {
 	}
 }
 
-// RelationshipConstraintType reports whether remoteType, canonically spelled,
-// is a constraint kind on a relationship type rather than on a label.
+// RelationshipConstraintType reports whether remoteType is a constraint kind on a relationship type.
 func RelationshipConstraintType(remoteType string) bool {
 	return remoteType == RelationshipPropertyExistence || remoteType == RelationshipPropertyType
 }
 
-// IndexTypes lists the remote types of the index kinds the DSL declares.
+// IndexTypes returns the remote types of the index kinds the DSL declares.
 func IndexTypes() []string {
 	return []string{Range, Vector, Fulltext}
 }

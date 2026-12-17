@@ -6,9 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestModuleRootClause_DiscoveredNamesTheMarkerUnderTheRoot holds the
-// discovered clause to the marker joined under the root's identity by one "/",
-// the separator every identity uses, at a root that already ends in one too.
+// The root's identity can already end in the "/" that joins the marker to it.
 func TestModuleRootClause_DiscoveredNamesTheMarkerUnderTheRoot(t *testing.T) {
 	t.Parallel()
 

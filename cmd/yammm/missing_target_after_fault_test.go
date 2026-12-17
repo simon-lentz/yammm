@@ -20,13 +20,8 @@ type Person {
 }
 `
 
-// After a data file that draws an E_DATA_PARSE, a target the data lacks is not
-// reported missing, as go build checks no types after a syntax error: the
-// fault stopped the read or refused an element, and that element may be the
-// target's instance. A refused type tag names no declared type, so its element
-// is no target and the report stays. An association an instance leaves out or
-// holds empty is reported either way, and the fault of one file holds for
-// every file the command reads, in either order.
+// The faulted part can hold the target's instance, in any file the command reads. A refused type tag names no
+// declared type, so the report stays, and so does one for an association left out or empty.
 func TestCheck_ReportsNoMissingTargetAfterAParseFault(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -25,8 +25,7 @@ func duplicateOrderSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// marshalDuplicates adds one root and then a rejected copy of it per provenance,
-// in the order given, and returns the document.
+// marshalDuplicates adds one root and then a rejected copy of it per provenance, in the order given.
 func marshalDuplicates(t *testing.T, s schema.Schema, provs []instance.Provenance) []byte {
 	t.Helper()
 	g := graph.New(s)
@@ -52,8 +51,7 @@ func marshalDuplicates(t *testing.T, s schema.Schema, provs []instance.Provenanc
 	return data
 }
 
-// A document writes a duplicate's source name and path and no span, so those two
-// decide its place: arrival order must not reach the bytes.
+// A document writes a duplicate's source name and path and no span, so those two decide its place.
 func TestMarshal_DuplicateOrderIgnoresAddOrder(t *testing.T) {
 	t.Parallel()
 	s := duplicateOrderSchema(t)

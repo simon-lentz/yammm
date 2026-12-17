@@ -11,9 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// A source the registry already holds with other bytes is a loader fault, never
-// the author's: each of the three sites that register a source raises one Fatal
-// E_INTERNAL for it.
+// A source the registry already holds with other bytes is a loader fault, never the author's.
 func TestLoad_ARegistryCollisionIsAnInternalFault(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

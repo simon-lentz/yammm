@@ -23,7 +23,6 @@ func testSourceID(name string) location.SourceID {
 	return sourcetest.ID("test://" + name)
 }
 
-// buildMinimalSchema creates a sealed schema with optional types and data types.
 func buildMinimalSchema(
 	name string,
 	types []schema.Type,
@@ -47,12 +46,10 @@ func buildMinimalSchema(
 	return s
 }
 
-// makeProp creates a property with the given name, constraint, and optional/pk flags.
 func makeProp(name string, c schema.Constraint, optional, pk bool) schema.Property {
 	return schema.TestNewProperty(name, zeroSpan, "", c, schema.DataTypeRef{}, optional, pk, schema.DeclaringScope{}, nil)
 }
 
-// makeAssoc creates an association relation.
 func makeAssoc(name, targetName string, optional, many bool, edgeProps []schema.Property) schema.Relation { //nolint:unparam // test helper - name varies across test files
 	targetID := schema.NewTypeID(location.SourceID{}, targetName)
 	return schema.TestNewRelation(
@@ -70,7 +67,6 @@ func makeAssoc(name, targetName string, optional, many bool, edgeProps []schema.
 	)
 }
 
-// makeComp creates a composition relation.
 func makeComp(name, targetName string, optional, many bool) schema.Relation {
 	targetID := schema.NewTypeID(location.SourceID{}, targetName)
 	return schema.TestNewRelation(
@@ -88,7 +84,6 @@ func makeComp(name, targetName string, optional, many bool) schema.Relation {
 	)
 }
 
-// buildTypeWithProps creates a type with AllProperties and PrimaryKeys set.
 func buildTypeWithProps(name string, props []schema.Property) schema.Type {
 	typ := schema.TestNewType(name, location.SourceID{}, zeroSpan, "", false, false)
 	schema.TestSetTypeProperties(typ, props)
@@ -127,7 +122,6 @@ func TestStructuralHash_Determinism(t *testing.T) {
 
 	assert.Equal(t, h1, h2, "same schema must produce identical hashes")
 	assert.True(t, strings.HasPrefix(h1, "sha256:"), "hash must have sha256: prefix")
-	// SHA-256 hex is 64 chars.
 	assert.Len(t, strings.TrimPrefix(h1, "sha256:"), 64)
 }
 
@@ -160,11 +154,11 @@ func TestStructuralHash_PropertyConstraintSensitivity(t *testing.T) {
 }
 
 func TestStructuralHash_RequiredVsOptional(t *testing.T) {
-	propReq := makeProp("email", schema.TestNewStringConstraint(), false, false) // required
+	propReq := makeProp("email", schema.TestNewStringConstraint(), false, false)
 	typReq := buildTypeWithProps("User", []schema.Property{propReq})
 	sReq := buildMinimalSchema("app", []schema.Type{typReq}, nil)
 
-	propOpt := makeProp("email", schema.TestNewStringConstraint(), true, false) // optional
+	propOpt := makeProp("email", schema.TestNewStringConstraint(), true, false)
 	typOpt := buildTypeWithProps("User", []schema.Property{propOpt})
 	sOpt := buildMinimalSchema("app", []schema.Type{typOpt}, nil)
 
@@ -241,10 +235,6 @@ func TestStructuralHash_CompositionSensitivity(t *testing.T) {
 		"different composition targets must produce different hashes")
 }
 
-// TestStructuralHash_ConstraintSensitivity drives every constraint-level
-// hash distinction through one table: each row's two constraints land on
-// the same property/type/schema scaffold and the hashes must differ
-// (wantSame=false) or match (wantSame=true — sorted-set semantics).
 func TestStructuralHash_ConstraintSensitivity(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -262,7 +252,6 @@ func TestStructuralHash_ConstraintSensitivity(t *testing.T) {
 		{"float different min", schema.TestFloatMin(1.5), schema.TestFloatMin(2.5), false},
 		{"float different max", schema.TestFloatMax(100.0), schema.TestFloatMax(200.0), false},
 		{"enum different values", schema.TestParsedEnumConstraint([]string{"ACTIVE", "INACTIVE"}), schema.TestParsedEnumConstraint([]string{"ACTIVE", "DELETED"}), false},
-		// Enum values are sorted before hashing, so order must not matter.
 		{"enum order insensitive", schema.TestParsedEnumConstraint([]string{"B", "A"}), schema.TestParsedEnumConstraint([]string{"A", "B"}), true},
 		{"enum different count", schema.TestParsedEnumConstraint([]string{"A"}), schema.TestParsedEnumConstraint([]string{"A", "B"}), false},
 		{"pattern different patterns", schema.TestParsedPatternConstraint(regexp.MustCompile(`^[A-Z]+$`)), schema.TestParsedPatternConstraint(regexp.MustCompile(`^[0-9]+$`)), false},
@@ -313,12 +302,10 @@ func TestStructuralHash_DataTypeName(t *testing.T) {
 }
 
 func TestStructuralHash_SuperTypeSensitivity(t *testing.T) {
-	// Type with a super type reference.
 	typ1 := buildTypeWithProps("Admin", nil)
 	schema.TestSetTypeSuperTypes(typ1, []schema.TypeID{schema.NewTypeID(location.SourceID{}, "User")})
 	s1 := buildMinimalSchema("app", []schema.Type{typ1}, nil)
 
-	// Same type without super type.
 	typ2 := buildTypeWithProps("Admin", nil)
 	s2 := buildMinimalSchema("app", []schema.Type{typ2}, nil)
 
@@ -340,12 +327,10 @@ func TestStructuralHash_PrimaryKeySensitivity(t *testing.T) {
 }
 
 func TestStructuralHash_AliasResolution(t *testing.T) {
-	// Schema with a direct StringMinLen(1) constraint on a property.
 	propDirect := makeProp("email", schema.TestStringMinLen(1), false, false)
 	typDirect := buildTypeWithProps("User", []schema.Property{propDirect})
 	sDirect := buildMinimalSchema("app", []schema.Type{typDirect}, nil)
 
-	// Schema with an alias that resolves to StringMinLen(1).
 	alias := schema.TestNewAliasConstraint("Email", schema.TestStringMinLen(1))
 	propAlias := makeProp("email", alias, false, false)
 	typAlias := buildTypeWithProps("User", []schema.Property{propAlias})
@@ -356,13 +341,11 @@ func TestStructuralHash_AliasResolution(t *testing.T) {
 }
 
 func TestStructuralHash_TypeOrderingDeterministic(t *testing.T) {
-	// Create schema with types added in one order.
 	propA := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
 	propB := makeProp("name", schema.TestNewStringConstraint(), false, false)
 	typA := buildTypeWithProps("Alpha", []schema.Property{propA})
 	typB := buildTypeWithProps("Beta", []schema.Property{propB})
 
-	// The hash sorts members, so declaration order does not reach it.
 	// Each schema seals its own records, so the second gets fresh ones.
 	s1 := buildMinimalSchema("app", []schema.Type{typB, typA}, nil)
 	typA2 := buildTypeWithProps("Alpha", []schema.Property{makeProp("id", schema.TestNewUUIDConstraint(), false, true)})
@@ -387,7 +370,6 @@ func TestStructuralHash_Format(t *testing.T) {
 }
 
 func TestStructuralHash_ComprehensiveSchema(t *testing.T) {
-	// Build a schema with types, properties, associations, compositions, data types.
 	idProp := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
 	nameProp := makeProp("name", schema.TestStringLenBetween(1, 255), false, false)
 	ageProp := makeProp("age", schema.TestIntegerBetween(0, 200), true, false)
@@ -424,8 +406,6 @@ func TestStructuralHash_ComprehensiveSchema(t *testing.T) {
 	assert.True(t, strings.HasPrefix(h1, "sha256:"))
 }
 
-// assertConstraintsDiffer verifies two properties with different constraints
-// produce different schema hashes.
 func assertConstraintsDiffer(t *testing.T, propA, propB schema.Property) {
 	t.Helper()
 	typA := buildTypeWithProps("T", []schema.Property{propA})
@@ -435,8 +415,6 @@ func assertConstraintsDiffer(t *testing.T, propA, propB schema.Property) {
 	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB))
 }
 
-// assertConstraintsMatch verifies two properties with equivalent constraints
-// produce the same schema hash.
 func assertConstraintsMatch(t *testing.T, propA, propB schema.Property) {
 	t.Helper()
 	typA := buildTypeWithProps("T", []schema.Property{propA})
@@ -446,61 +424,52 @@ func assertConstraintsMatch(t *testing.T, propA, propB schema.Property) {
 	assert.Equal(t, schema.StructuralHash(sA), schema.StructuralHash(sB))
 }
 
-// TestStructuralHash_ConstraintFieldCoverage uses reflection to enumerate all
-// fields of each concrete constraint type and verifies that each field is covered
-// by a hash stability test. This catches the case where a developer adds a new
-// field to an existing constraint type without updating the hash function.
-//
-// The default panic on ConstraintKind guards against new *kinds*; this test
-// guards against new *fields on existing kinds*.
+// A new field on an existing constraint type must take a row here and be hashed.
 func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
-	// Map of constraint type name → set of field names that are hashed.
-	// Each entry must correspond to a field on the concrete struct.
-	// "compiled" on PatternConstraint is hashed by whether it is nil. A field
-	// mapped to false marks an argument the parser refused: a schema that
-	// holds one does not load, so no hash reads it.
+	// The fields of each constraint type that the hash reads. One mapped to false marks an argument the
+	// parser refused: a schema that holds one does not load, so no hash reads it.
 	hashedFields := map[string]map[string]bool{
 		"StringConstraint": {
-			"minLen":  true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs min")
-			"maxLen":  true, // TestStructuralHash_ConstraintSensitivity ("string unbounded vs max")
+			"minLen":  true,
+			"maxLen":  true,
 			"hasMin":  true, // implied by minLen presence
 			"hasMax":  true, // implied by maxLen presence
 			"refusal": false,
 		},
 		"IntegerConstraint": {
-			"min":     true, // TestStructuralHash_ConstraintSensitivity ("integer unbounded vs min")
-			"max":     true, // TestStructuralHash_ConstraintSensitivity ("integer different max")
+			"min":     true,
+			"max":     true,
 			"hasMin":  true,
 			"hasMax":  true,
 			"refusal": false,
 		},
 		"FloatConstraint": {
-			"min":     true, // TestStructuralHash_ConstraintSensitivity ("float unbounded vs min")
-			"max":     true, // TestStructuralHash_ConstraintSensitivity ("float different max")
+			"min":     true,
+			"max":     true,
 			"hasMin":  true,
 			"hasMax":  true,
 			"refusal": false,
 		},
-		"BooleanConstraint":   {}, // no fields
-		"TimestampConstraint": {}, // no fields
-		"DateConstraint":      {}, // no fields
-		"UUIDConstraint":      {}, // no fields
+		"BooleanConstraint":   {},
+		"TimestampConstraint": {},
+		"DateConstraint":      {},
+		"UUIDConstraint":      {},
 		"EnumConstraint": {
-			"values": true, // TestStructuralHash_ConstraintSensitivity ("enum different values")
+			"values": true,
 			"lost":   false,
 		},
 		"PatternConstraint": {
-			"pattern":  true, // TestStructuralHash_ConstraintSensitivity ("pattern different patterns")
-			"compiled": true, // TestStructuralHash_ConstraintSensitivity ("pattern empty and none")
+			"pattern":  true,
+			"compiled": true, // hashed by whether it is nil
 		},
 		"VectorConstraint": {
-			"dimension": true, // TestStructuralHash_ConstraintSensitivity ("vector dimension")
+			"dimension": true,
 			"refused":   false,
 		},
 		"ListConstraint": {
-			"element": true, // TestStructuralHash_ConstraintSensitivity ("list different element types")
-			"minLen":  true, // TestStructuralHash_ConstraintSensitivity ("list unbounded vs bounded")
-			"maxLen":  true, // TestStructuralHash_ConstraintSensitivity ("list different max")
+			"element": true,
+			"minLen":  true,
+			"maxLen":  true,
 			"hasMin":  true,
 			"hasMax":  true,
 			"refusal": false,
@@ -536,7 +505,6 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 				typeName, field.Name, field.Type)
 		}
 
-		// Also verify the coverage map doesn't list fields that don't exist
 		for fieldName := range covered {
 			found := false
 			for field := range rt.Fields() {
@@ -552,9 +520,8 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 	}
 }
 
-// TestStructuralHashVectors reads schema/testdata/hash_vectors.json and verifies
-// that programmatically constructed schemas produce the expected hashes. These
-// vectors serve as cross-language reference values for Python implementors.
+// The vectors in schema/testdata/hash_vectors.json are cross-language reference values for Python
+// implementors.
 func TestStructuralHashVectors(t *testing.T) {
 	data, err := os.ReadFile("testdata/hash_vectors.json")
 	require.NoError(t, err, "hash_vectors.json must exist")
@@ -567,7 +534,6 @@ func TestStructuralHashVectors(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &vectors))
 	require.NotEmpty(t, vectors, "hash_vectors.json must contain at least one vector")
 
-	// Build the three reference schemas matching the vector descriptions
 	schemas := map[string]schema.Schema{
 		"minimal":         buildVectorSchemaMinimal(),
 		"relational":      buildVectorSchemaRelational(),
@@ -587,14 +553,12 @@ func TestStructuralHashVectors(t *testing.T) {
 	}
 }
 
-// buildVectorSchemaMinimal: single type, one string PK, no relations.
 func buildVectorSchemaMinimal() schema.Schema {
 	idProp := makeProp("id", schema.TestNewStringConstraint(), false, true)
 	typ := buildTypeWithProps("Item", []schema.Property{idProp})
 	return buildMinimalSchema("minimal", []schema.Type{typ}, nil)
 }
 
-// buildVectorSchemaRelational: two types with association (+ edge props) and composition.
 func buildVectorSchemaRelational() schema.Schema {
 	personID := makeProp("id", schema.TestNewStringConstraint(), false, true)
 	personName := makeProp("name", schema.TestNewStringConstraint(), false, false)
@@ -619,7 +583,6 @@ func buildVectorSchemaRelational() schema.Schema {
 		[]schema.Type{personType, companyType, addressType}, nil)
 }
 
-// buildVectorSchemaConstraintRich: one type with properties exercising every constraint kind.
 func buildVectorSchemaConstraintRich() schema.Schema {
 	props := []schema.Property{
 		makeProp("id", schema.TestNewStringConstraint(), false, true),
@@ -639,11 +602,7 @@ func buildVectorSchemaConstraintRich() schema.Schema {
 	return buildMinimalSchema("constraint_rich", []schema.Type{typ}, nil)
 }
 
-// TestStructuralHash_DataTypeEdgeProperty pins the loaded-schema shape whose
-// association declares a DataType-typed edge property: completion resolves the
-// edge property's alias constraint, so hashing reaches a resolved terminal
-// instead of the unrecognized-kind panic an unresolved alias produces. The
-// hash must be deterministic and sensitive to the edge property's presence.
+// Hashing panics on an unresolved alias, so completion must resolve the edge property's.
 func TestStructuralHash_DataTypeEdgeProperty(t *testing.T) {
 	load := func(edgeProps string) schema.Schema {
 		t.Helper()

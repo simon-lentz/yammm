@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadSchema parses src as a single-source schema and fails the test on any
-// load error.
 func loadSchema(t *testing.T, src string) schema.Schema {
 	t.Helper()
 	s, loadErr := schema.LoadString(context.Background(), src, "test.yammm")
@@ -19,8 +17,7 @@ func loadSchema(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// loadSources loads a multi-source schema with entry.yammm as the entry
-// point and fails the test on any load error.
+// loadSources loads a multi-source schema with entry.yammm as the entry point.
 func loadSources(t *testing.T, sources map[string][]byte) schema.Schema {
 	t.Helper()
 	s, loadErr := schema.LoadSourcesWithEntry(context.Background(), sources, "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
@@ -30,13 +27,11 @@ func loadSources(t *testing.T, sources map[string][]byte) schema.Schema {
 	return s
 }
 
-// newTestGenerator builds a generator with Marshal's default options.
 func newTestGenerator(t *testing.T, s schema.Schema) *generator {
 	t.Helper()
 	return newGenerator(s, config{classDiagram: true, classMembers: true})
 }
 
-// sectionFor renders the named type's section and returns it.
 func sectionFor(t *testing.T, s schema.Schema, typeName string) string {
 	t.Helper()
 	g := newTestGenerator(t, s)
@@ -45,7 +40,7 @@ func sectionFor(t *testing.T, s schema.Schema, typeName string) string {
 	return g.buf.String()
 }
 
-// findType locates a type anywhere in the generator's closure by bare name.
+// findType finds a type anywhere in the generator's closure by bare name.
 func findType(t *testing.T, g *generator, name string) schema.Type {
 	t.Helper()
 	for _, sch := range g.closure {
@@ -312,9 +307,6 @@ type Person {
 	}
 }
 
-// TestEmitTypeSection_InvariantKeepsItsSourceLayout pins that each
-// continuation line loses the declaration line's own indentation and keeps
-// the rest, so the fence shows the declaration as laid out in its source.
 func TestEmitTypeSection_InvariantKeepsItsSourceLayout(t *testing.T) {
 	t.Parallel()
 
@@ -361,9 +353,6 @@ type Person {
 	}
 }
 
-// TestEmitTypeSection_InvariantMessageIsLiteral pins that an invariant's
-// message renders as the string it is: emphasis, raw HTML and a link inside
-// it are escaped, not rendered.
 func TestEmitTypeSection_InvariantMessageIsLiteral(t *testing.T) {
 	t.Parallel()
 
@@ -451,9 +440,6 @@ type Car extends Vehicle {
 }
 `)
 	got := sectionFor(t, s, "Car")
-	// Own relations (DEALER) carry no marker; inherited relations (OWNER,
-	// WHEELS) name the declaring ancestor, exactly as the property table's
-	// "from <Owner>" marks inherited rows.
 	want := "### Car\n" +
 		"\n" +
 		"Extends: [Vehicle](#vehicle).\n" +
@@ -496,8 +482,6 @@ type Person extends Base {
 }
 `)
 	got := sectionFor(t, s, "Person")
-	// The type's own invariant carries no marker; the inherited one names its
-	// declaring ancestor.
 	wantInv := "**Invariants**\n" +
 		"\n" +
 		"-   \"positive score\"\n" +

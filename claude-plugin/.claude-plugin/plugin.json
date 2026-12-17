@@ -1,6 +1,6 @@
 {
   "name": "yammm",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "description": "Schema DSL, Go library, and CLI support for yammm — typed data validation, graph construction, Neo4j DDL and drift diffs, and Go / Markdown generation",
   "author": {
     "name": "Simon Lentz"

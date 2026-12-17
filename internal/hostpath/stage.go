@@ -11,14 +11,11 @@ import (
 	"syscall"
 )
 
-// errNoStagingName is the cause of a staging file that found no unused name
-// beside its target; it is an [fs.ErrExist].
 var errNoStagingName = fmt.Errorf("no unused staging name: %w", fs.ErrExist)
 
-// Staging is a file created beside a target, for a write that renames it over
-// the target. On darwin and Linux the create and the rename go through one
-// descriptor of the directory that holds the target ([stageDir]), so each names
-// one element and both name one directory; elsewhere each spells the path.
+// Staging is a file created beside a target, for a write that renames it over the target. On darwin and Linux
+// the create and the rename go through one descriptor of the directory, so both name one directory; elsewhere
+// each spells the path.
 type Staging struct {
 	File *os.File // the staging file, open for reading and writing
 	dir  stageDir
@@ -27,16 +24,13 @@ type Staging struct {
 	base string // the target's name in dir
 }
 
-// Stage opens the directory that holds target, as the kernel reaches it
-// ([Parent]), and creates in it a staging file of mode perm under the umask,
-// named name(token) for a random token. The file holds every byte before any
-// later chmod, so perm is the widest mode its content may have. A name another
-// file already holds is retried, as os.CreateTemp retries. A target in
-// directory form ([NamesDirectory]) is refused with EISDIR, as rename(2)
-// refuses a file over a directory.
+// Stage creates, in the directory that holds target ([Parent]), a staging file of mode perm under the umask,
+// named name(token) for a random token. It tries another token while the name is taken, and gives up with
+// [fs.ErrExist] after 10,000. The file holds every byte before any later chmod, so perm is the widest mode
+// its content may have. A target in directory form ([NamesDirectory]) is refused with EISDIR.
 func Stage(target string, perm fs.FileMode, name func(token string) string) (*Staging, error) {
-	// filepath.Base drops the ending, so the rename would replace the element
-	// itself, a link to a directory among them.
+	// filepath.Base drops the ending, so the rename would replace the element itself, a link to a directory
+	// among them.
 	if NamesDirectory(target) {
 		return nil, &fs.PathError{Op: "stage", Path: target, Err: syscall.EISDIR}
 	}
@@ -47,8 +41,8 @@ func Stage(target string, perm fs.FileMode, name func(token string) string) (*St
 	return stageIn(dir, target, filepath.Base(target), perm, name)
 }
 
-// stageIn is [Stage] in dir, the directory that holds target, whose name there
-// is base. It owns dir: the staging file holds it, and a failure closes it.
+// stageIn is [Stage] in dir, the directory that holds target, whose name there is base. It owns dir: the
+// staging file holds it, and a failure closes it.
 func stageIn(dir stageDir, target, base string, perm fs.FileMode, name func(token string) string) (*Staging, error) {
 	for range 10000 {
 		token := strconv.FormatUint(uint64(rand.Uint32()), 10) //nolint:gosec // O_EXCL makes the name unique; the token only spreads the attempts
@@ -67,9 +61,8 @@ func stageIn(dir stageDir, target, base string, perm fs.FileMode, name func(toke
 	return nil, &fs.PathError{Op: "stage", Path: target, Err: errNoStagingName}
 }
 
-// path names the element name of d, written after d's name with no cleaning: a
-// cleaned join cancels a ".." against the link before it, and names the
-// directory the text names, not the one the kernel reached.
+// path names the element name of d with no cleaning: a cleaned join cancels a ".." against the link before
+// it.
 func (d stageDir) path(name string) string {
 	if os.IsPathSeparator(d.name[len(d.name)-1]) {
 		return d.name + name
@@ -77,9 +70,8 @@ func (d stageDir) path(name string) string {
 	return d.name + string(filepath.Separator) + name
 }
 
-// Commit renames the staging file over the target, whose [Staging.File] the
-// caller has closed, and releases the directory. A refused rename leaves the
-// staging file for [Staging.Discard].
+// Commit renames the staging file over the target and releases the directory. The caller closes
+// [Staging.File] first. A refused rename leaves the staging file for [Staging.Discard].
 func (s *Staging) Commit() error {
 	if err := s.dir.rename(s.name, s.base); err != nil {
 		return err
@@ -89,8 +81,8 @@ func (s *Staging) Commit() error {
 	return nil
 }
 
-// Discard closes the staging file, removes it, and releases the directory. It
-// does nothing after a [Staging.Commit] that landed.
+// Discard closes and removes the staging file and releases the directory. It does nothing after a
+// [Staging.Commit] that landed.
 func (s *Staging) Discard() {
 	if !s.open {
 		return

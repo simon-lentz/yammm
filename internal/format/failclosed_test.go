@@ -6,16 +6,8 @@ import (
 	"testing"
 )
 
-// Formatting fails closed on syntax and only on syntax. Both directions are
-// pinned here because the suite covered only one of them: a source that will
-// not parse must not be rewritten, and a source that parses but is
-// semantically invalid must still format.
-//
-// The second direction is the one that can regress silently. The parse result
-// carries constraint findings as well as syntax errors, so a filter that
-// rejects any diagnostic would refuse to format schemas the released
-// formatter has always accepted, and no golden would notice.
-
+// failClosedFixture parses and is semantically invalid, so it must still format: a filter that refused any
+// diagnostic would refuse it.
 const failClosedFixture = "testdata/golden/semantically_invalid.yammm"
 
 func TestSource_FormatsSemanticallyInvalidSource(t *testing.T) {
@@ -48,9 +40,7 @@ func TestSource_FormatsSemanticallyInvalidSource(t *testing.T) {
 	}
 }
 
-// The fixture earns its place only while it carries no syntax error and at
-// least one semantic one. A future edit that makes it merely well-formed would
-// leave the test above passing for the wrong reason.
+// The test above means something only while its fixture has no syntax error and at least one semantic one.
 func TestSource_FailClosedFixtureIsStillSemanticallyInvalid(t *testing.T) {
 	t.Parallel()
 

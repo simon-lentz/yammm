@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// canon runs Canonical and fails the test on error, for the cases where the
-// error is not what is under test.
+// canon runs Canonical and fails the test on error.
 func canon(t *testing.T, in any, c schema.Constraint) any {
 	t.Helper()
 	got, err := value.Canonical(in, c)
@@ -26,9 +25,6 @@ func canon(t *testing.T, in any, c schema.Constraint) any {
 	return got
 }
 
-// TestCanonical_TimestampReachesOneSpelling covers both representations and
-// every RFC 3339 spelling that renders differently from its input: the set in
-// which two spellings of one instant would become two keys.
 func TestCanonical_TimestampReachesOneSpelling(t *testing.T) {
 	t.Parallel()
 	bare := schematest.Constraint(t, "Timestamp")
@@ -57,10 +53,8 @@ func TestCanonical_TimestampReachesOneSpelling(t *testing.T) {
 	}
 }
 
-// TestCanonical_TimestampMovesNoKey is the assertion that keeps the release
-// from re-keying every stored instance. computeKeyString renders a key through
-// encoding/json, so the canonical text has to be the text json.Marshal already
-// produces for the same time.Time.
+// A key is rendered through encoding/json, so the canonical text has to be what json.Marshal writes for the
+// same time.Time.
 func TestCanonical_TimestampMovesNoKey(t *testing.T) {
 	t.Parallel()
 	bare := schematest.Constraint(t, "Timestamp")
@@ -86,9 +80,7 @@ func TestCanonical_TimestampMovesNoKey(t *testing.T) {
 	}
 }
 
-// TestCanonical_UUIDCollapsesEverySpelling pins the fix for the silent
-// primary-key split: uuid.Parse accepts five spellings and every one of them
-// produced its own key.
+// A second spelling of one UUID would be a second primary key.
 func TestCanonical_UUIDCollapsesEverySpelling(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "UUID")
@@ -112,8 +104,6 @@ func TestCanonical_UUIDCollapsesEverySpelling(t *testing.T) {
 	}
 }
 
-// TestCanonical_UUIDMovesNoKey holds the Go-native form to the text
-// MarshalText already produces, so canonicalizing moves no stored key.
 func TestCanonical_UUIDMovesNoKey(t *testing.T) {
 	t.Parallel()
 	u := uuid.MustParse("0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b")
@@ -126,9 +116,6 @@ func TestCanonical_UUIDMovesNoKey(t *testing.T) {
 	}
 }
 
-// TestCanonical_DateAcceptsATimeTime is the widening that makes gogen's
-// generated time.Time field usable for a Date, and it truncates in the value's
-// own location rather than in UTC.
 func TestCanonical_DateAcceptsATimeTime(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Date")
@@ -136,8 +123,7 @@ func TestCanonical_DateAcceptsATimeTime(t *testing.T) {
 	if got := canon(t, time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC), c); got != "2026-08-19" {
 		t.Errorf("Canonical of a UTC time.Time = %#v", got)
 	}
-	// 00:30 +02:00 is the 19th where it was observed; the same instant is the
-	// 18th at 22:30Z. The location the caller built the value in decides.
+	// The same instant is the 18th at 22:30Z.
 	east := time.Date(2026, 8, 19, 0, 30, 0, 0, time.FixedZone("", 2*60*60))
 	if got := canon(t, east, c); got != "2026-08-19" {
 		t.Errorf("Canonical of a +02:00 time.Time = %#v, want the local day", got)
@@ -156,8 +142,6 @@ func TestCanonical_DateAcceptsATimeTime(t *testing.T) {
 	}
 }
 
-// TestCanonical_IsIdempotent is the property the fixpoint round trip rests on:
-// a second pass over canonical text has to leave it alone.
 func TestCanonical_IsIdempotent(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -183,8 +167,6 @@ func TestCanonical_IsIdempotent(t *testing.T) {
 	}
 }
 
-// TestCanonical_ListsCanonicalizeElementwise pins the list arm. A suite with
-// only scalar cases cannot tell the recursion from dead code.
 func TestCanonical_ListsCanonicalizeElementwise(t *testing.T) {
 	t.Parallel()
 	ts := schematest.Constraint(t, "List<Timestamp>")
@@ -212,8 +194,6 @@ func TestCanonical_ListsCanonicalizeElementwise(t *testing.T) {
 	}
 }
 
-// TestCanonical_ResolvesThroughAnAlias holds the DataType path: a Timestamp
-// reached through an alias is rendered as a Timestamp is.
 func TestCanonical_ResolvesThroughAnAlias(t *testing.T) {
 	t.Parallel()
 	alias := schematest.Constraint(t, "EventTime", "type EventTime = Timestamp")
@@ -222,8 +202,6 @@ func TestCanonical_ResolvesThroughAnAlias(t *testing.T) {
 	}
 }
 
-// TestCanonical_PassesEveryOtherKindThrough is the negative half: the rule
-// moves three kinds and must leave the rest identical.
 func TestCanonical_PassesEveryOtherKindThrough(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -249,9 +227,6 @@ func TestCanonical_PassesEveryOtherKindThrough(t *testing.T) {
 	}
 }
 
-// TestCanonical_ReturnsTheInputOnFailure is what lets a write arm ignore the
-// error and use the value: it heals what it can and passes through what it
-// cannot, never failing a write.
 func TestCanonical_ReturnsTheInputOnFailure(t *testing.T) {
 	t.Parallel()
 	type carrier string
@@ -286,8 +261,6 @@ func TestCanonical_ReturnsTheInputOnFailure(t *testing.T) {
 	}
 }
 
-// TestCanonical_NilInputsPassThrough covers the two guards every call site
-// relies on: an absent optional value and an unconstrained property.
 func TestCanonical_NilInputsPassThrough(t *testing.T) {
 	t.Parallel()
 	if got := canon(t, nil, schematest.Constraint(t, "Timestamp")); got != nil {
@@ -298,9 +271,7 @@ func TestCanonical_NilInputsPassThrough(t *testing.T) {
 	}
 }
 
-// canonicalUUID reads a named string as checkUUID accepts it (schema/gogen's
-// shape for a DataType over UUID): a value the check passes must not fail the
-// coercion that follows it.
+// The check accepts a named string, schema/gogen's shape for a DataType, so the coercion must.
 func TestCanonical_UUIDReadsANamedString(t *testing.T) {
 	t.Parallel()
 	type userID string
@@ -311,8 +282,6 @@ func TestCanonical_UUIDReadsANamedString(t *testing.T) {
 	}
 }
 
-// A pointer has no canonical form at any kind that has one, nil or not:
-// Canonical refuses it and returns it as given.
 func TestCanonical_RefusesAPointer(t *testing.T) {
 	t.Parallel()
 	text := "2026-08-19"
@@ -336,10 +305,7 @@ func TestCanonical_RefusesAPointer(t *testing.T) {
 	}
 }
 
-// A non-list under a List constraint is an error, not a value already in
-// canonical form: the check side's coerceList refuses it through the same
-// reader, and both halves of the stored-form rule agree. A uuid.UUID is
-// [16]byte, so under a List it reads as sixteen bytes and fails at the first.
+// A uuid.UUID is [16]byte, so it must not read as a list of sixteen bytes.
 func TestCanonical_ListRefusesANonList(t *testing.T) {
 	t.Parallel()
 	lc := schematest.Constraint(t, "List<Timestamp>")
@@ -357,8 +323,7 @@ func TestCanonical_ListRefusesANonList(t *testing.T) {
 	}
 }
 
-// An immutable.Slice is a slice for every purpose in this package, the list
-// arm included: it is what a stored List property unwraps to.
+// A stored List property unwraps to an immutable.Slice.
 func TestCanonical_ListReadsAnImmutableSlice(t *testing.T) {
 	t.Parallel()
 	lc := schematest.Constraint(t, "List<Timestamp>")
@@ -373,9 +338,6 @@ func TestCanonical_ListReadsAnImmutableSlice(t *testing.T) {
 	}
 }
 
-// An array is not a list at any reader: a fixed-size array is how a scalar
-// carrier is spelled (uuid.UUID is [16]byte), so a [1]string under
-// List<Timestamp> is refused rather than read elementwise.
 func TestCanonical_ListRefusesAnArray(t *testing.T) {
 	t.Parallel()
 	lc := schematest.Constraint(t, "List<Timestamp>")
@@ -384,8 +346,7 @@ func TestCanonical_ListRefusesAnArray(t *testing.T) {
 	}
 }
 
-// A time.Time whose text does not read back is refused with that text cut to
-// its head: a year past 9999 with nanoseconds and a half-hour zone runs 36 bytes.
+// A year past 9999 with nanoseconds and a half-hour zone renders as 36 bytes.
 func TestCanonical_AnUnreadTimeIsCutToItsHead(t *testing.T) {
 	t.Parallel()
 	_, err := value.Canonical(time.Date(10000, 1, 1, 0, 0, 0, 123456789, time.FixedZone("", 5*3600+1800)), schematest.Constraint(t, "Timestamp"))
@@ -395,7 +356,6 @@ func TestCanonical_AnUnreadTimeIsCutToItsHead(t *testing.T) {
 	}
 }
 
-// A string no kind reads is refused with that string cut to its head.
 func TestCanonical_ARefusedLongStringIsCut(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 100)
@@ -414,9 +374,7 @@ func TestCanonical_ARefusedLongStringIsCut(t *testing.T) {
 	}
 }
 
-// A value that holds none passes Canonical untouched at every kind, a nil
-// slice at a List included: it stays the nil it was and never becomes an
-// empty list, which a writer would write as [] where the nil writes null.
+// A nil slice must not become an empty list: a writer writes [] for that one and null for the nil.
 func TestCanonical_AValueThatHoldsNonePassesThrough(t *testing.T) {
 	t.Parallel()
 	for _, c := range []schema.Constraint{

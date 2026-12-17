@@ -31,12 +31,10 @@ func TestRegistry_Register_And_ContentBySource(t *testing.T) {
 	sourceID := sourcetest.ID("test://test.yammm")
 	content := []byte("type Person {\n  name: string\n}\n")
 
-	// Register content
 	if err := reg.Register(sourceID, content); err != nil {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Retrieve content
 	got, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false for registered source")
@@ -69,7 +67,6 @@ func TestRegistry_Content_Span(t *testing.T) {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Content via Span (adapter method)
 	span := location.Span{Source: sourceID, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}
 	got, ok := reg.Content(span)
 	if !ok {
@@ -87,17 +84,14 @@ func TestRegistry_Register_IdempotentSameContent(t *testing.T) {
 	sourceID := sourcetest.ID("test://test.yammm")
 	content := []byte("type Person {}")
 
-	// First registration
 	if err := reg.Register(sourceID, content); err != nil {
 		t.Fatalf("First Register() error: %v", err)
 	}
 
-	// Second registration with same content should succeed
 	if err := reg.Register(sourceID, content); err != nil {
 		t.Fatalf("Second Register() with same content error: %v", err)
 	}
 
-	// Verify only one entry
 	if got := len(reg.Keys()); got != 1 {
 		t.Errorf("registry holds %d sources; want 1 after idempotent registration", got)
 	}
@@ -111,12 +105,10 @@ func TestRegistry_Register_CollisionDifferentContent(t *testing.T) {
 	content1 := []byte("type Person {}")
 	content2 := []byte("type Vehicle {}")
 
-	// First registration
 	if err := reg.Register(sourceID, content1); err != nil {
 		t.Fatalf("First Register() error: %v", err)
 	}
 
-	// Second registration with different content should fail
 	err := reg.Register(sourceID, content2)
 	if err == nil {
 		t.Fatal("Register() with different content should return error")
@@ -142,10 +134,8 @@ func TestRegistry_Register_DefensiveCopy(t *testing.T) {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Mutate the original slice
 	content[0] = 'X'
 
-	// Registry should have the original content (defensive copy)
 	got, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false")
@@ -169,14 +159,12 @@ func TestRegistry_ContentBySource_DefensiveCopy(t *testing.T) {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Get content and mutate the returned slice
 	got1, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false")
 	}
-	got1[0] = 'X' // Mutate the returned slice
+	got1[0] = 'X'
 
-	// Get content again - should be unaffected by the mutation
 	got2, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false on second call")
@@ -194,9 +182,7 @@ func TestRegistry_PositionAt_SimpleASCII(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://test.yammm")
-	// Line 1: "hello\n" (bytes 0-5, newline at 5)
-	// Line 2: "world\n" (bytes 6-11, newline at 11)
-	// Line 3: "!\n" (bytes 12-13, newline at 13)
+	// The newlines are bytes 5, 11 and 13.
 	content := []byte("hello\nworld\n!\n")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -252,9 +238,7 @@ func TestRegistry_PositionAt_CRLF(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://crlf.yammm")
-	// Line 1: "ab\r\n" (bytes 0-3, CRLF at 2-3)
-	// Line 2: "cd\r\n" (bytes 4-7, CRLF at 6-7)
-	// Line 3: "e" (bytes 8, no newline)
+	// The CR LF pairs are bytes 2-3 and 6-7.
 	content := []byte("ab\r\ncd\r\ne")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -299,9 +283,7 @@ func TestRegistry_PositionAt_UTF8(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://utf8.yammm")
-	// "café" = c(1) a(1) f(1) é(2 bytes) = 5 bytes total
-	// Line 1: "café\n" (bytes 0-5)
-	// Line 2: "日本語" = 9 bytes (3 chars × 3 bytes each)
+	// Line 1 is bytes 0-5 with é two bytes, and each rune of line 2 is three bytes.
 	content := []byte("café\n日本語")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -359,9 +341,6 @@ func TestRegistry_LineStartByte(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://test.yammm")
-	// Line 1: "hello\n" (starts at 0)
-	// Line 2: "world\n" (starts at 6)
-	// Line 3: "!" (starts at 12)
 	content := []byte("hello\nworld\n!")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -376,9 +355,9 @@ func TestRegistry_LineStartByte(t *testing.T) {
 		{1, 0, true},
 		{2, 6, true},
 		{3, 12, true},
-		{0, 0, false},  // invalid line
-		{4, 0, false},  // beyond last line
-		{-1, 0, false}, // negative line
+		{0, 0, false},
+		{4, 0, false},
+		{-1, 0, false},
 	}
 
 	for _, tt := range tests {
@@ -419,7 +398,6 @@ func TestRegistry_EmptyContent(t *testing.T) {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Content retrieval
 	got, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false for registered empty source")
@@ -428,7 +406,6 @@ func TestRegistry_EmptyContent(t *testing.T) {
 		t.Errorf("ContentBySource() len = %d; want 0", len(got))
 	}
 
-	// Position at offset 0 (EOF position for empty content)
 	pos := reg.PositionAt(sourceID, 0)
 	if !pos.IsValid() {
 		t.Fatal("PositionAt(0) returned zero Position for empty content")
@@ -449,7 +426,6 @@ func TestRegistry_SingleLineNoNewline(t *testing.T) {
 		t.Fatalf("Register() error: %v", err)
 	}
 
-	// Position at various offsets
 	tests := []struct {
 		byteOffset int
 		wantLine   int
@@ -477,7 +453,6 @@ func TestRegistry_Keys(t *testing.T) {
 
 	reg := NewRegistry()
 
-	// Register multiple sources
 	sources := []string{"test://c.yammm", "test://a.yammm", "test://b.yammm"}
 	for _, s := range sources {
 		sourceID := sourcetest.ID(s)
@@ -491,7 +466,6 @@ func TestRegistry_Keys(t *testing.T) {
 		t.Fatalf("Keys() len = %d; want 3", len(keys))
 	}
 
-	// Should be sorted
 	want := []string{"test://a.yammm", "test://b.yammm", "test://c.yammm"}
 	for i, k := range keys {
 		if k.String() != want[i] {
@@ -499,7 +473,6 @@ func TestRegistry_Keys(t *testing.T) {
 		}
 	}
 
-	// Keys should be a defensive copy
 	keys[0] = sourcetest.ID("test://modified.yammm")
 	keysAgain := reg.Keys()
 	if keysAgain[0].String() == "test://modified.yammm" {
@@ -551,32 +524,14 @@ func TestRegistry_KeysCountsEachRegistration(t *testing.T) {
 	}
 }
 
-// UTF-8 Tests (adapted from v1 provenance_utf8_test.go)
-
 func TestProvenanceUTF8ByteOffsets(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://utf8_test.yammm")
 
-	// Test content with various UTF-8 sequences:
-	// - ASCII: 1 byte per char
-	// - é (latin): 2 bytes
-	// - 日本語 (CJK): 3 bytes each
-	// - emoji: 4 bytes
-	//
-	// Content: "type 日本語 { name: café 🎉 }\n"
-	// Byte breakdown:
-	// "type " = 5 bytes (0-4)
-	// "日" = 3 bytes (5-7)
-	// "本" = 3 bytes (8-10)
-	// "語" = 3 bytes (11-13)
-	// " { name: caf" = 12 bytes (14-25)
-	// "é" = 2 bytes (26-27)
-	// " " = 1 byte (28)
-	// "🎉" = 4 bytes (29-32)
-	// " }\n" = 3 bytes (33-35)
-	// Total: 36 bytes
+	// Bytes: "type " 0-4, 日 5-7, 本 8-10, 語 11-13, " { name: caf" 14-25, é 26-27, " " 28, 🎉 29-32, " }\n"
+	// 33-35.
 	content := []byte("type 日本語 { name: café 🎉 }\n")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -673,14 +628,8 @@ func TestProvenanceUTF8Roundtrip(t *testing.T) {
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://roundtrip_test.yammm")
 
-	// Mix of 1, 2, 3, and 4 byte characters
-	// "a" = 1 byte
-	// "é" = 2 bytes
-	// "中" = 3 bytes
-	// "🔥" = 4 bytes
 	content := []byte("aé中🔥\n")
-	// Byte offsets: a=0, é=1-2, 中=3-5, 🔥=6-9, \n=10
-	// Valid char boundaries: 0, 1, 3, 6, 10, 11(EOF)
+	// a=0, é=1-2, 中=3-5, 🔥=6-9, \n=10
 	validBoundaries := []int{0, 1, 3, 6, 10, 11}
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -695,7 +644,6 @@ func TestProvenanceUTF8Roundtrip(t *testing.T) {
 				t.Fatalf("PositionAt(%d) returned zero Position", byteOffset)
 			}
 
-			// Verify the byte offset is echoed back correctly
 			if pos.Offset != byteOffset {
 				t.Errorf("PositionAt(%d).Offset = %d; want %d",
 					byteOffset, pos.Offset, byteOffset)
@@ -710,12 +658,7 @@ func TestProvenanceUTF8MultiLineWithCJK(t *testing.T) {
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://multiline_cjk.yammm")
 
-	// Byte layout analysis:
-	// Line 1: "schema \"日本語\"\n" = 7 + 1 + 9 + 1 + 1 = 19 bytes (0-18)
-	// Line 2: "type 人 {\n" = 5 + 3 + 1 + 1 + 1 = 11 bytes (19-29)
-	// Line 3: "  名前: String\n" = 2 + 6 + 1 + 1 + 6 + 1 = 17 bytes (30-46)
-	// Line 4: "}\n" = 2 bytes (47-48)
-	// Total: 49 bytes (indices 0-48)
+	// Line 1 is bytes 0-18, line 2 is 19-29, line 3 is 30-46 and line 4 is 47-48.
 	content := []byte("schema \"日本語\"\ntype 人 {\n  名前: String\n}\n")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -758,8 +701,6 @@ func TestProvenanceUTF8MultiLineWithCJK(t *testing.T) {
 	}
 }
 
-// Thread-Safety Tests
-
 func TestRegistry_ConcurrentRegister(t *testing.T) {
 	t.Parallel()
 
@@ -767,12 +708,10 @@ func TestRegistry_ConcurrentRegister(t *testing.T) {
 
 	yammmtest.RunConcurrent(100, 1, func() {
 		sourceID := sourcetest.ID("test://concurrent.yammm")
-		// All goroutines register the same content
 		content := []byte("type Test {}")
 		_ = reg.Register(sourceID, content)
 	})
 
-	// Verify content was registered
 	sourceID := sourcetest.ID("test://concurrent.yammm")
 	content, ok := reg.ContentBySource(sourceID)
 	if !ok {
@@ -795,7 +734,6 @@ func TestRegistry_ConcurrentRead(t *testing.T) {
 	}
 
 	yammmtest.RunConcurrent(100, 1, func() {
-		// All these reads should succeed without data races
 		_, _ = reg.ContentBySource(sourceID)
 		_ = reg.PositionAt(sourceID, 5)
 		_, _ = reg.LineStartByte(sourceID, 2)
@@ -813,7 +751,6 @@ func TestRegistry_ConcurrentRegisterAndRead(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	// Writers
 	for i := range numSources {
 		wg.Go(func() {
 			sourceID := sourcetest.ID(fmt.Sprintf("test://source%d.yammm", i))
@@ -822,10 +759,9 @@ func TestRegistry_ConcurrentRegisterAndRead(t *testing.T) {
 		})
 	}
 
-	// Readers
 	for range numReaders {
 		wg.Go(func() {
-			// Read operations on potentially non-existent sources
+			// A source may not be registered yet.
 			for i := range numSources {
 				sourceID := sourcetest.ID(fmt.Sprintf("test://source%d.yammm", i))
 				_, _ = reg.ContentBySource(sourceID)
@@ -839,14 +775,12 @@ func TestRegistry_ConcurrentRegisterAndRead(t *testing.T) {
 	wg.Wait()
 }
 
-// Mid-rune offset tests (floor semantics verification)
-
 func TestRegistry_PositionAt_MidRuneOffset_CJK(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://midrune_cjk.yammm")
-	// "日本語" = 9 bytes: 日(0-2) 本(3-5) 語(6-8)
+	// 日 is bytes 0-2, 本 3-5 and 語 6-8.
 	content := []byte("日本語")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -890,7 +824,7 @@ func TestRegistry_PositionAt_MidRuneOffset_Latin(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://midrune_latin.yammm")
-	// "café" = 5 bytes: c(0) a(1) f(2) é(3-4)
+	// é is bytes 3-4.
 	content := []byte("café")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -930,7 +864,7 @@ func TestRegistry_PositionAt_MidRuneOffset_Emoji(t *testing.T) {
 
 	reg := NewRegistry()
 	sourceID := sourcetest.ID("test://midrune_emoji.yammm")
-	// "a🔥b" = 6 bytes: a(0) 🔥(1-4) b(5)
+	// 🔥 is bytes 1-4.
 	content := []byte("a🔥b")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -965,8 +899,6 @@ func TestRegistry_PositionAt_MidRuneOffset_Emoji(t *testing.T) {
 		})
 	}
 }
-
-// Helper function tests
 
 func TestComputeLineOffsets(t *testing.T) {
 	t.Parallel()
@@ -1017,8 +949,8 @@ func TestComputeRuneOffsets(t *testing.T) {
 		{"ASCII", "abc", []int{0, 1, 2}},
 		{"CJK", "日本語", []int{0, 3, 6}},
 		{"mixed", "a日b本c", []int{0, 1, 4, 5, 8}},
-		{"2-byte char", "café", []int{0, 1, 2, 3}}, // é is 2 bytes at index 3
-		{"4-byte char", "a🔥b", []int{0, 1, 5}},     // 🔥 is 4 bytes
+		{"2-byte char", "café", []int{0, 1, 2, 3}},
+		{"4-byte char", "a🔥b", []int{0, 1, 5}},
 	}
 
 	for _, tt := range tests {
@@ -1040,10 +972,6 @@ func TestComputeRuneOffsets(t *testing.T) {
 func TestFindLine(t *testing.T) {
 	t.Parallel()
 
-	// Content: "a\nb\nc" (bytes 0,1,2,3,4)
-	// Line 1: byte 0-1 (a + newline)
-	// Line 2: byte 2-3 (b + newline)
-	// Line 3: byte 4 (c)
 	lineOffsets := []int{0, 2, 4}
 
 	tests := []struct {
@@ -1065,8 +993,6 @@ func TestFindLine(t *testing.T) {
 		}
 	}
 }
-
-// Benchmarks
 
 func BenchmarkRegistry_Register(b *testing.B) {
 	content := []byte("type Person {\n  name: string\n  age: int\n}\n")
@@ -1091,7 +1017,6 @@ func BenchmarkRegistry_PositionAt(b *testing.B) {
 }
 
 func BenchmarkComputeLineOffsets_LargeFile(b *testing.B) {
-	// Simulate a large file with 1000 lines
 	var content []byte
 	for range 1000 {
 		content = append(content, []byte("type Person { name: string; age: int }\n")...)
@@ -1104,7 +1029,6 @@ func BenchmarkComputeLineOffsets_LargeFile(b *testing.B) {
 }
 
 func BenchmarkComputeRuneOffsets_LargeFile(b *testing.B) {
-	// Simulate a large file with mixed content
 	var content []byte
 	for range 1000 {
 		content = append(content, []byte("type 人物 { 名前: string; 年齢: int }\n")...)

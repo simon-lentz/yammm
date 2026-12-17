@@ -12,8 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// relationInvariantSrc carries a single and a many association and a many
-// composition, all optional, so an instance can omit any and still be valid.
+// relationInvariantSrc makes every relation optional, so an instance can omit any.
 const relationInvariantSrc = `schema "x"
 
 type Company { id String primary }
@@ -58,17 +57,6 @@ func populatedOrder() map[string]any {
 	}
 }
 
-// An invariant may name a relation, and it reads the relation's real value.
-// The schema completer admits a relation read by its declared name, so such an
-// invariant loaded clean — but invariants were evaluated before edges and
-// compositions were computed, against a scope holding node properties only. A
-// relation therefore read nil, and an invariant over one REJECTED EVERY
-// CONFORMING INSTANCE.
-//
-// Mutation: having invariantScope return props unchanged turns every subtest
-// red. Moving the evaluateInvariants block back above the relation passes does
-// not even compile — edges and composed do not exist yet, so the ordering this
-// fix depends on is enforced by the language rather than by a test.
 func TestInvariantRelationScope_ReadsRealValues(t *testing.T) {
 	props := populatedOrder()
 
@@ -94,8 +82,6 @@ func TestInvariantRelationScope_ReadsRealValues(t *testing.T) {
 	}
 }
 
-// A composition's children are part of the instance, so a lambda reads their
-// own properties. This is the shape the plugin corpus teaches.
 func TestInvariantRelationScope_CompositionLambdasReadChildProperties(t *testing.T) {
 	props := populatedOrder()
 
@@ -119,8 +105,6 @@ func TestInvariantRelationScope_CompositionLambdasReadChildProperties(t *testing
 	}
 }
 
-// An absent single-valued relation is nil, so the null-guard idiom SPEC
-// documents works for it exactly as it does for a property.
 func TestInvariantRelationScope_AbsentSingleRelationIsNil(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -137,9 +121,8 @@ func TestInvariantRelationScope_AbsentSingleRelationIsNil(t *testing.T) {
 	}
 }
 
-// A many relation is a list whether the data left it out or wrote it empty, as
-// a graph holds no record of either, so a root rebuilt from the graph reads as
-// the record that wrote it.
+// A graph holds no record of a relation left out or written empty, so a root rebuilt from one must read
+// alike.
 func TestInvariantRelationScope_AManyRelationIsAList(t *testing.T) {
 	for _, data := range []struct {
 		name  string
@@ -162,8 +145,7 @@ func TestInvariantRelationScope_AManyRelationIsAList(t *testing.T) {
 	}
 }
 
-// A many association reads its target keys as Sort orders them, never in the
-// order a listing wrote them: a graph holds the targets as a set.
+// A graph holds the targets as a set, so the order a listing wrote them in is not read.
 func TestInvariantRelationScope_AManyAssociationReadsKeysAsSortOrdersThem(t *testing.T) {
 	for _, ids := range [][]string{{"c2", "c1"}, {"Acme Corp", "Acme"}} {
 		var listing []any
@@ -178,10 +160,7 @@ func TestInvariantRelationScope_AManyAssociationReadsKeysAsSortOrdersThem(t *tes
 	}
 }
 
-// An association's target is a REFERENCE: the instance holds the foreign key,
-// never the target's row, so reaching for a target property can never read a
-// value. The static checker refuses it at load; the evaluator's own refusal
-// is pinned by the contract table's refuse rows.
+// The instance holds the target's key and never its row.
 func TestInvariantRelationScope_AssociationTargetPropertiesAreNotAvailable(t *testing.T) {
 	src := strings.Replace(relationInvariantSrc, "%EXPR%", `WORKS_AT -> Then |$c| { $c.id != "" }`, 1)
 	_, err := schema.LoadString(t.Context(), src, "x.yammm")

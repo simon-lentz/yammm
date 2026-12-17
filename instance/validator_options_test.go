@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// WithIssueLimit caps the issues one instance stores, as snapshot.WithIssueLimit
-// caps a load; 0 is unlimited and 100 the default.
 func TestWithIssueLimit_CapsPerInstanceAndReportsTruncation(t *testing.T) {
 	s := loadSrc(t, personOnly)
 	props := manyUnknownFields(150)
@@ -35,8 +33,7 @@ func TestWithIssueLimit_CapsPerInstanceAndReportsTruncation(t *testing.T) {
 	}
 }
 
-// The composed-nesting bound is the .ys wire's number; changing it is a wire
-// event, so the value is pinned here.
+// The .ys wire has the same bound, so a change of it is a change of the wire.
 func TestMaxComposedDepth_IsTheWireBound(t *testing.T) {
 	if instance.MaxComposedDepth != 32 {
 		t.Errorf("MaxComposedDepth = %d, want 32", instance.MaxComposedDepth)

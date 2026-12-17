@@ -88,7 +88,6 @@ func TestTypeRef_IsZero(t *testing.T) {
 }
 
 func TestTypeRef_IsZero_WithSpan(t *testing.T) {
-	// Not zero if span is non-zero
 	span := location.Span{Start: location.Position{Line: 1}}
 	ref := schema.TestNewTypeRef("", "", span)
 

@@ -2,5 +2,5 @@
 
 package raceskip
 
-// Enabled reports whether this binary was built with the race detector.
-const Enabled = true
+// enabled reports whether this binary was built with the race detector.
+const enabled = true

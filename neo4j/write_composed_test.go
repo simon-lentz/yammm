@@ -61,7 +61,6 @@ func TestNodeQueries_ComposedPhaseOrder(t *testing.T) {
 		}
 	}
 
-	// Parent-first by depth: the SECTIONS create precedes the NOTES create.
 	if !strings.Contains(queries[2].Statement, "[:`SECTIONS`]") {
 		t.Errorf("first create statement %q is not the depth-1 SECTIONS group", queries[2].Statement)
 	}
@@ -70,9 +69,7 @@ func TestNodeQueries_ComposedPhaseOrder(t *testing.T) {
 	}
 }
 
-// TestNodeQueries_ComposedReplaceStatement pins the rendered subtree
-// delete: every hop anchored by the closure's relation names and part
-// labels, so the path cannot escape the composed subtree.
+// Every hop names the closure's relations and part labels, so the path cannot leave the composed subtree.
 func TestNodeQueries_ComposedReplaceStatement(t *testing.T) {
 	t.Parallel()
 	a, snap := cypher.Config{}, nestedGraphResult(t)
@@ -95,8 +92,10 @@ func TestNodeQueries_ComposedReplaceStatement(t *testing.T) {
 
 	want := "UNWIND $rows AS row\n" +
 		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
-		"MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
-		"DETACH DELETE c\n" +
+		"CALL (p) {\n" +
+		"  MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
+		"  DETACH DELETE c\n" +
+		"}\n" +
 		"RETURN count(*) AS matched_rows"
 	if replace.Statement != want {
 		t.Errorf("replace statement = %q; want %q", replace.Statement, want)
@@ -146,7 +145,6 @@ func TestNodeQueries_ComposedCreateStatements(t *testing.T) {
 		t.Errorf("depth-2 create = %q; want %q", creates[1].Statement, wantNotes)
 	}
 
-	// No bookkeeping entry reaches the driver.
 	for _, q := range creates {
 		for _, row := range q.Params["rows"].([]map[string]any) {
 			if _, has := row["_parent_keys"]; has {
@@ -156,12 +154,8 @@ func TestNodeQueries_ComposedCreateStatements(t *testing.T) {
 	}
 }
 
-// TestNodeQueries_ComposedKeys pins the _composed_key values: every
-// address names the owning root's type identity and the root's key, then one
-// segment per composition hop. A keyed child's segment carries its own key
-// values; a keyless child's is positional; and a depth-2 child APPENDS its
-// segment rather than nesting the depth-1 address inside itself, so the address
-// grows linearly with depth and no escape compounds.
+// A keyed child's segment carries its key values, and a keyless child's its position. A depth-2 child appends
+// its segment rather than nesting the depth-1 address.
 func TestNodeQueries_ComposedKeys(t *testing.T) {
 	t.Parallel()
 	a, snap := cypher.Config{}, nestedGraphResult(t)
@@ -190,9 +184,7 @@ func TestNodeQueries_ComposedKeys(t *testing.T) {
 		}
 	}
 
-	// LITERALS, not a second call to the renderer under test. Comparing the
-	// write path's output against a value computed the same way pins nothing: it
-	// stays green under any format change that is applied consistently.
+	// Literals, so the renderer under test does not judge itself.
 	const (
 		s1CK = `["nested_test__Order",["o1"],["SECTIONS",["s1"]]]`
 		s2CK = `["nested_test__Order",["o1"],["SECTIONS",["s2"]]]`
@@ -210,9 +202,6 @@ func TestNodeQueries_ComposedKeys(t *testing.T) {
 		t.Errorf("Note parent_ck values = %v; want %v", got, want)
 	}
 
-	// The address carries the root's LABEL and no source path: a file-backed
-	// schema renders an absolute path in [schema.TypeID], which would put the
-	// writing machine's directory layout on every part node.
 	for label, keys := range cks {
 		for _, ck := range keys {
 			if strings.Contains(ck, "/") || strings.Contains(ck, `\\`) {
@@ -221,9 +210,6 @@ func TestNodeQueries_ComposedKeys(t *testing.T) {
 		}
 	}
 
-	// Flat, so the element count tracks depth: three at depth 1, four at depth
-	// 2. A nesting form keeps the count constant while each level's rendering
-	// grows.
 	for _, tc := range []struct {
 		name string
 		ck   string
@@ -252,8 +238,6 @@ func TestNodeQueries_ComposedChunkStraddle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The two Section rows straddle the chunk boundary: one create query per
-	// row, both in the depth-1 group, before every depth-2 query.
 	perStmt := map[string]int{}
 	var order []NodeQueryKind
 	for _, q := range queries {
@@ -282,10 +266,7 @@ func TestNodeQueries_ComposedChunkStraddle(t *testing.T) {
 	}
 }
 
-// oneCompositionGraphResult drives testdata/composed_one.yammm: a keyed part
-// and a keyless part, each reached by a (one) slot. Until this fixture existed
-// no schema in this package declared a (one) composition at all, so nothing
-// here could exercise the address a (one) slot writes.
+// oneCompositionGraphResult holds a keyed part and a keyless part, each reached by a (one) slot.
 func oneCompositionGraphResult(t *testing.T) graph.Snapshot {
 	t.Helper()
 	s, v := loadSchemaAndValidator(t, "composed_one.yammm")
@@ -304,10 +285,7 @@ func oneCompositionGraphResult(t *testing.T) graph.Snapshot {
 	return snap
 }
 
-// TestNodeQueries_OneCompositionComposedKeys pins the _composed_key a
-// (one) slot writes, for a keyed part and a keyless one. A (one) slot holds
-// exactly one child, so the relation name alone is the segment: an index would
-// always be 0 and the child's own key identifies nothing the name does not.
+// A (one) slot holds exactly one child, so the relation name alone is the segment.
 func TestNodeQueries_OneCompositionComposedKeys(t *testing.T) {
 	t.Parallel()
 	a, snap := cypher.Config{}, oneCompositionGraphResult(t)
@@ -332,8 +310,6 @@ func TestNodeQueries_OneCompositionComposedKeys(t *testing.T) {
 		}
 	}
 
-	// LITERALS, not a second call to the renderer under test. Comparing the
-	// write path's output against a value computed the same way pins nothing.
 	want := map[string]string{
 		"Address": `["one_test__Invoice",["i1"],["BILL_TO"]]`,
 		"Summary": `["one_test__Invoice",["i1"],["SUMMARY"]]`,

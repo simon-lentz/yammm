@@ -10,11 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// diagnosticDocument is the part of the --json diagnostic wire these
-// tests read.
+// diagnosticDocument is the part of the --json diagnostic wire these tests read.
 type diagnosticDocument struct {
 	Issues []documentIssue `json:"issues"`
 }
@@ -23,6 +22,7 @@ type documentIssue struct {
 	Severity string `json:"severity"`
 	Code     string `json:"code"`
 	Message  string `json:"message"`
+	Path     string `json:"path"`
 	Span     *struct {
 		Source string `json:"source"`
 		Start  struct {
@@ -46,7 +46,6 @@ type documentIssue struct {
 	} `json:"related"`
 }
 
-// detail returns the value of the issue's detail named key.
 func (iss documentIssue) detail(key string) (string, bool) {
 	for _, d := range iss.Details {
 		if d.Key == key {
@@ -69,12 +68,8 @@ func decodeDocument(t *testing.T, stderr string) diagnosticDocument {
 	return doc
 }
 
-// TestRun_JSONFailureIsInTheDocument asserts what a machine consumer receives
-// when a command fails for a reason that is not itself a diagnostic: the
-// failure is an E_COMMAND_FAILED issue inside the one document, carrying the
-// process exit code, and the process still exits with that code. The cases
-// cover a failure raised inside a command, one cobra raises before any command
-// runs, and one a grouping command raises.
+// The failure is an E_COMMAND_FAILED issue carrying the process exit code. The cases are a failure raised
+// inside a command, by cobra before any command runs, and by a grouping command.
 func TestRun_JSONFailureIsInTheDocument(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nonexistent.ys")
 	tests := []struct {
@@ -114,9 +109,7 @@ func TestRun_JSONFailureIsInTheDocument(t *testing.T) {
 	}
 }
 
-// TestRun_JSONFailureFindsTheFormatAnywhere asserts --json is honoured
-// wherever it sits on the command line, including after a flag or a command
-// cobra does not know and so parses no further.
+// cobra parses nothing after a flag or a command it does not know.
 func TestRun_JSONFailureFindsTheFormatAnywhere(t *testing.T) {
 	for _, args := range [][]string{
 		{"validate", "--nosuchflag", "testdata/valid.yammm", "--json"},
@@ -135,9 +128,7 @@ func TestRun_JSONFailureFindsTheFormatAnywhere(t *testing.T) {
 	}
 }
 
-// TestRun_FmtSyntaxErrorIsADiagnostic asserts fmt reports a syntax error the
-// way validate does: a positioned E_SYNTAX diagnostic naming the file, in text
-// and inside the one document under --json.
+// The diagnostic is a positioned E_SYNTAX that names the file, as validate's is.
 func TestRun_FmtSyntaxErrorIsADiagnostic(t *testing.T) {
 	broken := filepath.Join(t.TempDir(), "broken.yammm")
 	if err := os.WriteFile(broken, []byte("schema \"test\"\ntype Person {\n\n"), 0o600); err != nil {
@@ -170,9 +161,6 @@ func TestRun_FmtSyntaxErrorIsADiagnostic(t *testing.T) {
 	})
 }
 
-// TestRun_ParentCommandsNameAnUnknownSubcommand asserts a mistyped subcommand
-// is reported as what it is, naming the word the operator typed, where the
-// grouping command reported a missing subcommand instead.
 func TestRun_ParentCommandsNameAnUnknownSubcommand(t *testing.T) {
 	for _, args := range [][]string{
 		{"snapshot", "verfiy", "a.yammm", "b.ys"},
@@ -190,17 +178,13 @@ func TestRun_ParentCommandsNameAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// diagnosticCountLine matches the count line diag.Result.String opens with, and
-// the indented issue lines under it: renderings of a result, not messages.
+// diagnosticCountLine matches [diag.Result.String]'s count line and the indented issue lines under it.
 var diagnosticCountLine = regexp.MustCompile(`\d+ error\(s\)|^error: {2,}`)
 
-// TestRun_FailureLinesCarryAMessage asserts a failing run says why, and every
-// "error: " line says something: no line is the bare prefix, and none is a
-// line of a diagnostic result's String rendering printed as a message.
+// No "error: " line is the bare prefix or a line of a result's String rendering.
 func TestRun_FailureLinesCarryAMessage(t *testing.T) {
 	code, _, stderr := runCLI(t, "gen", "--to", "cypher", "--prefix", "1bad ", "testdata/valid.yammm")
-	// The label is the input's fault: a validation or a usage failure, never
-	// success and never an I/O failure, and the report names it.
+	// The label is the input's fault.
 	if code != cli.ExitValidation && code != cli.ExitUsage {
 		t.Errorf("a label that is not an identifier exited %d, want %d or %d", code, cli.ExitValidation, cli.ExitUsage)
 	}

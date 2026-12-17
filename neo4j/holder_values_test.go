@@ -57,9 +57,8 @@ type holderValues struct {
 	note  map[string]any
 }
 
-// holderSnapshot reads a document of Holder h1, which no validator judged: h.props
-// beside its key, one LINK to Target t1 carrying h.label, and one composed Note
-// holding h.note.
+// holderSnapshot reads a document of Holder h1 that no validator judged: h.props beside its key, one LINK to
+// Target t1 carrying h.label, and one composed Note holding h.note.
 func holderSnapshot(t *testing.T, h holderValues) graph.Snapshot {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), holderSchema, "holder.yammm")
@@ -97,7 +96,6 @@ func holderSnapshot(t *testing.T, h holderValues) graph.Snapshot {
 	return snap
 }
 
-// deepList holds leaf inside depth lists.
 func deepList(depth int, leaf any) any {
 	for range depth {
 		leaf = []any{leaf}
@@ -105,7 +103,6 @@ func deepList(depth int, leaf any) any {
 	return leaf
 }
 
-// deepMap holds leaf inside depth string-keyed maps.
 func deepMap(depth int, leaf any) any {
 	for range depth {
 		leaf = map[string]any{"k": leaf}
@@ -113,10 +110,7 @@ func deepMap(depth int, leaf any) any {
 	return leaf
 }
 
-// A document may hold a number no driver number holds and a list or a map nested
-// past the depth the write path writes. The call that would send one returns an error
-// under the value's own sentinel and the class, naming the site, and the other call
-// is not at fault.
+// The call that would send the value refuses it, and the other call does not.
 func TestBatchQueries_ADocumentValueNoDriverHoldsIsNeverSent(t *testing.T) {
 	t.Parallel()
 	const huge, wide = json.Number("1e400"), json.Number("1180591620717411303424")
@@ -159,7 +153,6 @@ func TestBatchQueries_ADocumentValueNoDriverHoldsIsNeverSent(t *testing.T) {
 	}
 }
 
-// sentProp returns the value the node queries send for property name, or nil.
 func sentProp(nodes []NodeQuery, name string) any {
 	for _, q := range nodes {
 		rows, _ := q.Params["rows"].([]map[string]any)
@@ -173,9 +166,6 @@ func sentProp(nodes []NodeQuery, name string) any {
 	return nil
 }
 
-// Each value is sent in its form, at a node and an edge alike: a Timestamp's
-// text spelled at another offset as the instant, and a UUID as its canonical
-// text.
 func TestBatchQueries_EachValueIsSentInItsForm(t *testing.T) {
 	t.Parallel()
 	const spelled = "2024-01-02T04:04:05+01:00"
@@ -218,8 +208,6 @@ func TestBatchQueries_EachValueIsSentInItsForm(t *testing.T) {
 	}
 }
 
-// Of several properties holding a number no driver number holds the error names the
-// first in sorted order, on every run, as the package's other value refusals do.
 func TestBatchQueries_TheRefusalNamesTheFirstPropertyInSortedOrder(t *testing.T) {
 	t.Parallel()
 	const huge = json.Number("1e400")
@@ -234,7 +222,6 @@ func TestBatchQueries_TheRefusalNamesTheFirstPropertyInSortedOrder(t *testing.T)
 	}
 }
 
-// Valid text is sent as the bytes the snapshot holds, U+FFFD itself included.
 func TestBatchQueries_ValidTextIsSentAsHeld(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{"a�b", "é✓", "", "\x00"} {
@@ -280,8 +267,6 @@ func TestBatchQueries_ValidTextIsSentAsHeld(t *testing.T) {
 	}
 }
 
-// A key is sent from the instance's properties, so a key no driver number holds is
-// refused too, beside another key's refusal the same call reports.
 func TestExtractKeyProps_AKeyNoDriverNumberHoldsIsRefusedBesideTheOthers(t *testing.T) {
 	t.Parallel()
 	shape := &nodeShape{

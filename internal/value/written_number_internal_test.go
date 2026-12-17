@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// TestWrittenNumber_MatchesEncodingJSON holds the text the stored-value order
-// ranks to the text encoding/json writes for every carrier the snapshot writer
-// passes to it, float32 at each magnitude included.
+// The carriers are every one the snapshot writer passes, float32 at each magnitude included.
 func TestWrittenNumber_MatchesEncodingJSON(t *testing.T) {
 	t.Parallel()
 	type named float64

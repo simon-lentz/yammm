@@ -50,7 +50,7 @@ type Zone {
 }
 `
 
-// copiesGraph holds two or more of each collection, and a no-property edge.
+// copiesGraph holds two or more of each collection, and an edge with no property.
 func copiesGraph(t *testing.T) (schema.Schema, *graph.Graph) {
 	t.Helper()
 	ctx := t.Context()

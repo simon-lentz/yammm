@@ -19,8 +19,6 @@ func hashOfInvariant(t *testing.T, invariant string) string {
 	return schema.StructuralHash(s)
 }
 
-// A signed number is one literal in the hash, however the sign is spaced, and
-// a negated operand is another expression.
 func TestStructuralHash_SignedLiteralIsOneLiteral(t *testing.T) {
 	t.Parallel()
 	signed := hashOfInvariant(t, "n > -5")
@@ -37,8 +35,7 @@ func TestStructuralHash_SignedLiteralIsOneLiteral(t *testing.T) {
 	}
 }
 
-// A float literal's zero keeps its sign in the hash: a quotient by each zero
-// is a different value.
+// A quotient by each zero is a different value.
 func TestStructuralHash_FloatLiteralZeroKeepsItsSign(t *testing.T) {
 	t.Parallel()
 	if pos, neg := hashOfInvariant(t, "f / 0.0 > 0.0"), hashOfInvariant(t, "f / -0.0 > 0.0"); pos == neg {
@@ -46,7 +43,6 @@ func TestStructuralHash_FloatLiteralZeroKeepsItsSign(t *testing.T) {
 	}
 }
 
-// Two inherited definitions that differ in a zero's sign are two definitions.
 func TestInvariantConflict_FloatLiteralZerosOfTwoSignsDiffer(t *testing.T) {
 	t.Parallel()
 	const src = `schema "s"
@@ -71,8 +67,6 @@ type T extends P, Q {
 	}
 }
 
-// A signed literal and a negated literal are two definitions at a merge, and
-// two spellings of one signed literal are one.
 func TestInvariantConflict_ASignedLiteralAndANegationDiffer(t *testing.T) {
 	t.Parallel()
 	load := func(p, q string) diag.Result {
@@ -91,9 +85,8 @@ func TestInvariantConflict_ASignedLiteralAndANegationDiffer(t *testing.T) {
 	}
 }
 
-// The digest of a schema whose invariant holds a signed literal. It moves when
-// the tree a signed literal is read as moves, which no test that compares two
-// hashes of one build can see.
+// The digest moves when the tree a signed literal is read as moves, which no test that compares two hashes of
+// one build can see.
 func TestStructuralHash_SignedLiteralDigest(t *testing.T) {
 	t.Parallel()
 	const want = "sha256:fa5b9b66e335935ed54f2726b05e95a1b0e2c443a146be08a9490ac1f7024c3a"

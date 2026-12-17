@@ -1,38 +1,24 @@
 package diag
 
-// Severity represents the severity level of a diagnostic issue.
-//
-// Severity is an ordered enumeration where lower numeric values are more severe.
-// The zero Severity names no severity. Only the zero [Issue] carries it, and a
-// [Collector] refuses that Issue.
+// Severity is how severe an [Issue] is. A lower value is more severe, and the zero Severity names none.
 type Severity uint8
 
 const (
-	// Fatal indicates an unrecoverable condition. Fatal issues typically halt
-	// further processing. Reaching a collection limit marks no severity; see
-	// [Result.LimitReached].
+	// Fatal is an unrecoverable condition. It and Error make the call that drew the issue fail.
 	Fatal Severity = iota + 1
 
-	// Error indicates a validation failure where collection can continue.
-	// An Error makes the call that drew it return a failure.
+	// Error is a validation failure after which collection can continue.
 	Error
 
-	// Warning indicates a condition that should be corrected but the target
-	// is still usable.
+	// Warning is a condition to correct in a target that is still usable.
 	Warning
 
-	// Info provides informational diagnostics that require no correction.
 	Info
 
-	// Hint provides suggestions for improvement.
 	Hint
 )
 
-// String returns the canonical lowercase label for the severity.
-//
-// These values are used by FormatResultJSON and are part of
-// the wire format stability guarantee. The returned strings are:
-// "fatal", "error", "warning", "info", "hint".
+// String returns the severity's name in lower case, which is part of the JSON wire format, or "unknown".
 func (s Severity) String() string {
 	//exhaustive:enforce
 	switch s {
@@ -57,8 +43,6 @@ func (s Severity) isFailure() bool {
 	return s == Fatal || s == Error
 }
 
-// isMoreSevereThan reports whether s is more severe than other; a lower value is
-// more severe.
 func (s Severity) isMoreSevereThan(other Severity) bool {
 	return s < other
 }

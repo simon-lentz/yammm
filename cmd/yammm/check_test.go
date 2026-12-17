@@ -8,14 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 func TestCheck_InvalidData_ExitCode(t *testing.T) {
 	t.Parallel()
 
-	// Person missing required "name" field — a data failure must exit with
-	// the validation code, not usage.
+	// The required name is missing.
 	tmpDir := t.TempDir()
 	dataPath := filepath.Join(tmpDir, "bad.json")
 	require.NoError(t, os.WriteFile(dataPath, []byte(`{"Person": [{"id": "x"}]}`), 0o600))
@@ -24,9 +23,7 @@ func TestCheck_InvalidData_ExitCode(t *testing.T) {
 	assert.Equal(t, cli.ExitValidation, code)
 }
 
-// TestCheck_AKeyThatIsNotItsTextIsRefusedNotRepeated pins that two keys that
-// are different bytes, each not valid UTF-8, are each refused at their string,
-// where encoding/json would read both as U+FFFD and report a repeated key.
+// encoding/json would read both keys as U+FFFD and report a repeated key.
 func TestCheck_AKeyThatIsNotItsTextIsRefusedNotRepeated(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "u.yammm")
@@ -43,9 +40,8 @@ func TestCheck_AKeyThatIsNotItsTextIsRefusedNotRepeated(t *testing.T) {
 	assert.Equal(t, []string{"E_DATA_PARSE", "E_DATA_PARSE"}, codes)
 }
 
-// TestCheck_ATextFaultRefusesAnInstanceTheDocumentStillStates pins that an
-// instance refused for a text fault keeps its key: a referrer to it draws no
-// missing-target issue, and another instance with its key is a duplicate.
+// An instance refused for a text fault keeps its key: a referrer to it draws no missing-target issue, and
+// another instance with its key is a duplicate.
 func TestCheck_ATextFaultRefusesAnInstanceTheDocumentStillStates(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "linked.yammm")
@@ -70,15 +66,13 @@ func TestCheck_ATextFaultRefusesAnInstanceTheDocumentStillStates(t *testing.T) {
 				"{\"id\":\"m\",\"name\":\"M\",\"n\xff\":1,\"manager\":{\"_target_id\":\"m\"}}]}",
 			[]string{"E_DATA_PARSE"},
 		},
-		// A refused instance is not in the graph, as one the validator refuses
-		// is not, so the edges it states are not judged.
+		// A refused instance is not in the graph, so the edges it states are not judged.
 		"a faulted name's instance and its edge": {
 			"{\"Person\":[{\"id\":\"a\",\"name\":\"A\",\"manager\":{\"_target_id\":\"m\"}}," +
 				"{\"id\":\"m\",\"name\":\"M\",\"n\xff\":1,\"manager\":{\"_target_id\":\"nobody\"}}]}",
 			[]string{"E_DATA_PARSE"},
 		},
-		// The validator judges none of a refused instance: its other breaks
-		// are reported once its text is the document's.
+		// The validator does not judge an instance refused for its text.
 		"a faulted string where an association's object belongs": {
 			"{\"Person\":[{\"id\":\"a\",\"name\":\"A\",\"manager\":{\"_target_id\":\"m\"}}," +
 				"{\"id\":\"m\",\"name\":\"M\",\"manager\":\"\xff\"}]}",
@@ -114,10 +108,8 @@ func TestCheck_ATextFaultRefusesAnInstanceTheDocumentStillStates(t *testing.T) {
 	}
 }
 
-// TestCheck_AnInstanceIndexCountsARefusedElement pins that a diagnostic's
-// instance index names its element among the type's elements when an element
-// before it was refused and not validated.
-func TestCheck_AnInstanceIndexCountsARefusedElement(t *testing.T) {
+// The validator's instance index counts a batch the CLI builds, so the path alone names the element.
+func TestCheck_WritesNoInstanceIndex(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "people.yammm")
 	require.NoError(t, os.WriteFile(schemaPath, []byte("schema \"people\"\n\ntype Person {\n\tid String primary\n"+
@@ -126,16 +118,14 @@ func TestCheck_AnInstanceIndexCountsARefusedElement(t *testing.T) {
 	require.NoError(t, os.WriteFile(dataPath, []byte("{\"Person\":[{\"id\":\"a\",\"name\":\"\xff\"},{\"id\":\"b\"}]}"), 0o600))
 	code, _, stderr := runCLI(t, "--json", "check", schemaPath, dataPath)
 	assert.Equal(t, cli.ExitValidation, code)
-	var indexes []string
+	var paths []string
 	for _, iss := range decodeDocument(t, stderr).Issues {
-		if iss.Code != "E_MISSING_REQUIRED" {
-			continue
-		}
 		for _, d := range iss.Details {
-			if d.Key == "instance_index" {
-				indexes = append(indexes, d.Value)
-			}
+			assert.NotEqual(t, "instance_index", d.Key, "%s carries an instance index", iss.Code)
+		}
+		if iss.Code == "E_MISSING_REQUIRED" {
+			paths = append(paths, iss.Path)
 		}
 	}
-	assert.Equal(t, []string{"1"}, indexes, "stderr: %s", stderr)
+	assert.Equal(t, []string{"$.Person[1]"}, paths, "stderr: %s", stderr)
 }

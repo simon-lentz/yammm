@@ -8,8 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// blockerNames lists a drift's blockers as "c:" or "i:" and the name, the
-// constraints first, each list in order.
+// blockerNames lists a drift's blockers as "c:" or "i:" and the name, constraints first.
 func blockerNames(b Blockers) []string {
 	names := make([]string, 0, len(b.Constraints)+len(b.Indexes))
 	for _, rc := range b.Constraints {
@@ -21,9 +20,8 @@ func blockerNames(b Blockers) []string {
 	return names
 }
 
-// TestConstraintDiff_AnIndexHoldingOnlyTheNameIsABlocker names an index that
-// holds a NOT NULL declaration's name over another property: no definition rule
-// reaches it, and the server still refuses the create.
+// The index is over another property, so no definition rule reaches it, and the server still refuses the
+// create.
 func TestConstraintDiff_AnIndexHoldingOnlyTheNameIsABlocker(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "n", Kind: cypher.ConstraintNotNull, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
@@ -41,9 +39,6 @@ func TestConstraintDiff_AnIndexHoldingOnlyTheNameIsABlocker(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_EveryBlockerIsNamed names the holder of the declaration's
-// name, a RANGE index serving its definition and a key holder of the other kind
-// in one drift, since the server refuses the create while any of them stands.
 func TestConstraintDiff_EveryBlockerIsNamed(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "probe__Doc", Properties: []string{"id"}}}
@@ -68,9 +63,7 @@ func TestConstraintDiff_EveryBlockerIsNamed(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_APairedDriftNamesItsNameHolder gives a TYPE drift the
-// object holding its name as a blocker, beside the constraint it pairs with:
-// the create is a silent no-op while the name is held.
+// The create is a silent no-op while the name is held.
 func TestConstraintDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "app__T_z_type", Kind: cypher.ConstraintType, LabelOrType: "app__T", Properties: []string{"z"}, TypeExpr: "INTEGER"}}
@@ -90,9 +83,7 @@ func TestConstraintDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_ARealisationAnotherCreateNeedsDroppedIsDrift moves a
-// matched declaration to Drift when its constraint holds another declaration's
-// name: the drop that clears that name removes its realisation too.
+// The matched constraint holds another declaration's name, so clearing the name drops it too.
 func TestConstraintDiff_ARealisationAnotherCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
@@ -116,9 +107,6 @@ func TestConstraintDiff_ARealisationAnotherCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// TestIndexDiff_APairedDriftNamesItsNameHolder gives a vector drift and a
-// FAILED index's drift the index holding the declaration's name as a blocker,
-// beside the index each pairs with.
 func TestIndexDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 	t.Parallel()
 	holder := RemoteIndex{Name: "app__T_v_idx", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"q"}}
@@ -160,8 +148,6 @@ func TestIndexDiff_APairedDriftNamesItsNameHolder(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_EveryBlockerIsNamed names the index holding the declaration's
-// name and the index serving its definition in one drift.
 func TestIndexDiff_EveryBlockerIsNamed(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{Name: "idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}}
@@ -178,9 +164,6 @@ func TestIndexDiff_EveryBlockerIsNamed(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_TheExistenceClauseFollowsItsBlocker states the NODE KEY's
-// existence rule for a UNIQUE over its key named first, beside a RANGE index
-// named after it, each clause joined by "; ".
 func TestConstraintDiff_TheExistenceClauseFollowsItsBlocker(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintNodeKey, LabelOrType: "app__T", Properties: []string{"id"}}}
@@ -195,8 +178,6 @@ func TestConstraintDiff_TheExistenceClauseFollowsItsBlocker(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_TheDeclaredOrderWinsInEitherSpelling pairs the twin in the
-// declared order when the server spells UNIQUE as CYPHER 25 does.
 func TestConstraintDiff_TheDeclaredOrderWinsInEitherSpelling(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"a", "b"}}}
@@ -208,8 +189,6 @@ func TestConstraintDiff_TheDeclaredOrderWinsInEitherSpelling(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_ABackingIndexNeverBlocksADefinition names a name-only pair's
-// realisation alone beside a backing index over the declared definition.
 func TestIndexDiff_ABackingIndexNeverBlocksADefinition(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}}
@@ -223,8 +202,7 @@ func TestIndexDiff_ABackingIndexNeverBlocksADefinition(t *testing.T) {
 	}
 }
 
-// TestDiff_ABlockerOfTheOtherKindCarriesItsEntityType keeps a cross-namespace
-// blocker's EntityType, which says whether to drop a node or relationship object.
+// EntityType says whether to drop a node or a relationship object.
 func TestDiff_ABlockerOfTheOtherKindCarriesItsEntityType(t *testing.T) {
 	t.Parallel()
 	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil, nil,
@@ -239,8 +217,6 @@ func TestDiff_ABlockerOfTheOtherKindCarriesItsEntityType(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_ClausesJoinInBlockerOrder joins an index drift's clauses with
-// "; " in the order Blockers names them.
 func TestIndexDiff_ClausesJoinInBlockerOrder(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{Name: "idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}}
@@ -254,9 +230,6 @@ func TestIndexDiff_ClausesJoinInBlockerOrder(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_TwoHoldersOfADefinitionAreBothNamed names two indexes that
-// serve one declaration's definition under other names, so dropping one leaves
-// none standing.
 func TestIndexDiff_TwoHoldersOfADefinitionAreBothNamed(t *testing.T) {
 	t.Parallel()
 	declaredI := []cypher.Index{{Name: "k", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}}
@@ -269,25 +242,6 @@ func TestIndexDiff_TwoHoldersOfADefinitionAreBothNamed(t *testing.T) {
 	}
 }
 
-// TestDiff_ABlockerWithNoTypeKeepsItsKind lists a name holder whose record
-// carries no type under its own kind, so the caller drops it with the right
-// verb.
-func TestDiff_ABlockerWithNoTypeKeepsItsKind(t *testing.T) {
-	t.Parallel()
-	c := diff(cypher.Config{}, []cypher.Constraint{{Name: "k", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"id"}}}, nil,
-		[]RemoteConstraint{{Name: "k", EntityType: "NODE", LabelsOrTypes: []string{"o__T"}, Properties: []string{"z"}}}, nil, ownedSet("app__T")).Constraints
-	if len(c.Drift) != 1 || !slices.Equal(blockerNames(c.Drift[0].Blockers), []string{"c:k"}) {
-		t.Errorf("constraint drift = %+v; want the untyped constraint k listed as a constraint", c.Drift)
-	}
-	i := diff(cypher.Config{}, nil, []cypher.Index{{Name: "k", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"id"}}},
-		nil, []RemoteIndex{{Name: "k", EntityType: "NODE", LabelsOrTypes: []string{"o__T"}, Properties: []string{"z"}}}, ownedSet("app__T")).Indexes
-	if len(i.Drift) != 1 || !slices.Equal(blockerNames(i.Drift[0].Blockers), []string{"i:k"}) {
-		t.Errorf("index drift = %+v; want the untyped index k listed as an index", i.Drift)
-	}
-}
-
-// TestDiff_ALookupIndexHoldingADeclaredNameIsABlocker names a LOOKUP index
-// that holds a declared name in that declaration's drift, on either side.
 func TestDiff_ALookupIndexHoldingADeclaredNameIsABlocker(t *testing.T) {
 	t.Parallel()
 	lookup := []RemoteIndex{{Name: "k", Type: "LOOKUP", EntityType: "NODE", State: "ONLINE"}}

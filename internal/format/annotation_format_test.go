@@ -30,9 +30,7 @@ type T {
 }
 
 func TestFormat_Annotation_MultiplicitySpacingPreserved(t *testing.T) {
-	// The annotation name→( spacing must collapse WITHOUT collapsing a relation
-	// multiplicity's `name (one)` space — they are the same token pair, so the
-	// annotation case is decided from loop state, not a pair rule.
+	// `name (` is also a relation's multiplicity, which keeps its space.
 	out, err := formatText(`schema "main"
 type T {
 	id String primary

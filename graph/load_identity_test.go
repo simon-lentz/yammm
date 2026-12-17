@@ -12,7 +12,6 @@ import (
 
 const loadIdentitySource = "schema \"loads\"\n\ntype T {\n\tid String primary\n}\n"
 
-// assertAnotherLoadPanic fails t unless add panics naming another schema load.
 func assertAnotherLoadPanic(t *testing.T, add func()) {
 	t.Helper()
 	defer func() {
@@ -25,8 +24,7 @@ func assertAnotherLoadPanic(t *testing.T, add func()) {
 	add()
 }
 
-// One text loaded twice is two loads. The panic is the graph's whole judgement of
-// the load, so it holds at every entry point, for the same text as for a different one.
+// The same text loaded twice is two loads.
 func TestAdd_InstanceOfAnotherLoadPanics(t *testing.T) {
 	t.Parallel()
 	s := loadSchemaAt(t, loadIdentitySource, "loads.yammm")
@@ -118,8 +116,7 @@ func TestClosure_DiamondImportGivesOneTypeHandle(t *testing.T) {
 	}
 }
 
-// A load holds one handle per type, so a validator over a member of one closure
-// serves a graph over any member that can name the root.
+// A load holds one handle per type.
 func TestAdd_TakesAValidatorOfAnyMemberOfOneLoad(t *testing.T) {
 	t.Parallel()
 	members := diamondClosure(t)

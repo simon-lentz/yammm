@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// declaredNamesSchema declares a property and an association on an abstract
-// parent, and a composition, so every position a snapshot stores a name at is
-// reachable: a root, an inherited member, a composed child, an edge.
+// A property and an association on an abstract parent, and a composition, reach every position a snapshot
+// stores a name at.
 const declaredNamesSchema = `schema "names"
 
 type Target {
@@ -45,9 +44,6 @@ func loadDeclaredNamesSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// A rebuild holds a declared name at every position a snapshot stores one: an
-// inherited member of a root, a composed child's member, an edge's, a duplicate's
-// and an unresolved record's.
 func TestRebuild_HoldsADeclaredNameAtEveryPosition(t *testing.T) {
 	t.Parallel()
 	s := loadDeclaredNamesSchema(t)

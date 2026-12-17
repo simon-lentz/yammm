@@ -15,34 +15,24 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Forward Reference Tests
-//
-// These tests verify that forward references (edges to not-yet-added targets)
-// are correctly tracked and resolved when the target instance is added.
-
 func TestGraph_ForwardReference_Basic(t *testing.T) {
-	// Add source before target, verify edge resolves when target added
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person (source) with edge to Company (target not yet added)
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
 
 	addErr := g.Add(ctx, person)
-	// Should succeed (forward ref is allowed)
 	if err := addErr; err != nil {
 		t.Errorf("Add person should succeed: %v", err)
 	}
 
-	// Snapshot should show unresolved edge
 	snap := g.Snapshot()
 	assertUnresolvedCount(t, snap, 1)
 	assertEdgeCount(t, snap, 0)
 
-	// Add Company (target)
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -51,12 +41,10 @@ func TestGraph_ForwardReference_Basic(t *testing.T) {
 		t.Errorf("Add company should succeed: %v", err)
 	}
 
-	// Snapshot should now show resolved edge
 	snap = g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
 	assertEdgeCount(t, snap, 1)
 
-	// Verify edge details
 	edges := slices.Collect(snap.Edges())
 	if edges[0].Source().TypeName() != "Person" {
 		t.Errorf("Edge source should be Person, got %s", edges[0].Source().TypeName())
@@ -70,12 +58,10 @@ func TestGraph_ForwardReference_Basic(t *testing.T) {
 }
 
 func TestGraph_ForwardReference_Multiple(t *testing.T) {
-	// Multiple sources reference the same target
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add multiple Persons all referencing same Company
 	for _, name := range []string{"alice", "bob", "carol"} {
 		person := mustValidInstanceWithEdge(t, s, "Person",
 			[]any{name}, map[string]any{"name": name},
@@ -86,15 +72,12 @@ func TestGraph_ForwardReference_Multiple(t *testing.T) {
 		}
 	}
 
-	// All 3 should be unresolved
 	snap := g.Snapshot()
 	assertInstanceCount(t, snap, mustTypeID(t, s, "Person"), 3)
-	// All 3 pending edges should be tracked (one per source)
 	if len(slices.Collect(snap.Unresolved())) != 3 {
 		t.Errorf("Expected 3 unresolved edges (one per source), got %d", len(slices.Collect(snap.Unresolved())))
 	}
 
-	// Add Company (target)
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -102,14 +85,12 @@ func TestGraph_ForwardReference_Multiple(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// All 3 edges should resolve
 	snap = g.Snapshot()
 	edges := slices.Collect(snap.Edges())
 	if len(edges) != 3 {
 		t.Errorf("Expected 3 resolved edges (one per source), got %d", len(edges))
 	}
 
-	// Verify all 3 sources have edges to the target
 	sources := make(map[string]bool)
 	for _, edge := range edges {
 		sources[edge.Source().PrimaryKey().String()] = true
@@ -128,12 +109,10 @@ func TestGraph_ForwardReference_Multiple(t *testing.T) {
 }
 
 func TestGraph_ForwardReference_Chain(t *testing.T) {
-	// A → B → C chain: add A first, then C, then B
 	s := testSchemaWithChainedAssociations(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add A (references B which doesn't exist)
 	typeA := mustValidInstanceWithEdge(t, s, "TypeA",
 		[]any{"a1"}, map[string]any{"name": "A1"},
 		"REF_B", [][]any{{"b1"}})
@@ -142,7 +121,6 @@ func TestGraph_ForwardReference_Chain(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add C (no forward references)
 	typeC := mustValidInstance(t, s, "TypeC",
 		[]any{"c1"}, map[string]any{"name": "C1"})
 
@@ -150,11 +128,9 @@ func TestGraph_ForwardReference_Chain(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Verify A→B still unresolved
 	snap := g.Snapshot()
 	assertUnresolvedCount(t, snap, 1)
 
-	// Add B (references C, resolves A→B)
 	typeB := mustValidInstanceWithEdge(t, s, "TypeB",
 		[]any{"b1"}, map[string]any{"name": "B1"},
 		"REF_C", [][]any{{"c1"}})
@@ -163,19 +139,16 @@ func TestGraph_ForwardReference_Chain(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// All edges should now be resolved
 	snap = g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
-	assertEdgeCount(t, snap, 2) // A→B and B→C
+	assertEdgeCount(t, snap, 2)
 }
 
 func TestGraph_ForwardReference_Snapshot(t *testing.T) {
-	// Verify pending edges appear in Unresolved() before resolution
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with forward ref
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
@@ -207,12 +180,10 @@ func TestGraph_ForwardReference_Snapshot(t *testing.T) {
 }
 
 func TestUnresolvedEdge_RequiredAndReasonFields(t *testing.T) {
-	// Verify Required and Reason fields are populated correctly
-	s := testSchemaWithAssociation(t) // Person -> Company (required)
+	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with reference to missing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing-company"}})
@@ -238,12 +209,10 @@ func TestUnresolvedEdge_RequiredAndReasonFields(t *testing.T) {
 }
 
 func TestUnresolvedEdge_OptionalAssociation(t *testing.T) {
-	// Optional associations should have Required=false
 	s := testSchemaWithOptionalAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with reference to missing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing-company"}})
@@ -269,12 +238,10 @@ func TestUnresolvedEdge_OptionalAssociation(t *testing.T) {
 }
 
 func TestUnresolvedEdge_AbsentReason(t *testing.T) {
-	// Absent required association field should have Reason="absent"
-	s := testSchemaWithAssociation(t) // Person -> Company (required)
+	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person WITHOUT employer field
 	person := mustValidInstance(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"})
 
@@ -302,12 +269,10 @@ func TestUnresolvedEdge_AbsentReason(t *testing.T) {
 }
 
 func TestUnresolvedEdge_EmptyReason(t *testing.T) {
-	// Empty required association array should have Reason="empty"
-	s := testSchemaWithManyAssociation(t) // Person -> Company (required many)
+	s := testSchemaWithManyAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with empty employers array
 	person := mustValidInstanceWithEmptyEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYERS")
@@ -336,12 +301,10 @@ func TestUnresolvedEdge_EmptyReason(t *testing.T) {
 }
 
 func TestGraph_ForwardReference_AfterResolution(t *testing.T) {
-	// Verify pending is removed after target is added
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with forward ref
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
@@ -350,13 +313,11 @@ func TestGraph_ForwardReference_AfterResolution(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Confirm pending exists
 	snap1 := g.Snapshot()
 	if len(slices.Collect(snap1.Unresolved())) == 0 {
 		t.Fatal("Expected unresolved edge before adding target")
 	}
 
-	// Add Company
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -364,29 +325,21 @@ func TestGraph_ForwardReference_AfterResolution(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Confirm pending is gone
 	snap2 := g.Snapshot()
 	if len(slices.Collect(snap2.Unresolved())) != 0 {
 		t.Errorf("Expected no unresolved edges after adding target, got %d", len(slices.Collect(snap2.Unresolved())))
 	}
 
-	// Confirm edge exists
 	if len(slices.Collect(snap2.Edges())) != 1 {
 		t.Errorf("Expected 1 edge after resolution, got %d", len(slices.Collect(snap2.Edges())))
 	}
 }
 
-// Check Tests
-//
-// These tests verify the Check() method for required association validation.
-
 func TestGraph_Check_RequiredMissing(t *testing.T) {
-	// Required association target missing → E_UNRESOLVED_REQUIRED
-	s := testSchemaWithAssociation(t) // Person -> Company (required)
+	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with edge to non-existent Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing-company"}})
@@ -395,7 +348,6 @@ func TestGraph_Check_RequiredMissing(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Check should report unresolved required
 	result := diagtest.Failures(t, g.Check(ctx))
 
 	if diagtest.Err(result) == nil {
@@ -406,12 +358,10 @@ func TestGraph_Check_RequiredMissing(t *testing.T) {
 }
 
 func TestGraph_Check_RequiredEmpty(t *testing.T) {
-	// Required array empty → E_UNRESOLVED_REQUIRED with "empty" reason
-	s := testSchemaWithManyAssociation(t) // Person -> Company (required many)
+	s := testSchemaWithManyAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with empty edge array
 	person := mustValidInstanceWithEmptyEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYERS")
@@ -420,7 +370,6 @@ func TestGraph_Check_RequiredEmpty(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Check should report unresolved required
 	result := diagtest.Failures(t, g.Check(ctx))
 
 	if diagtest.Err(result) == nil {
@@ -431,8 +380,8 @@ func TestGraph_Check_RequiredEmpty(t *testing.T) {
 	assertUnresolvedNamesNoTarget(t, result, "association array is empty")
 }
 
-// assertUnresolvedNamesNoTarget holds Check's one E_UNRESOLVED_REQUIRED issue to
-// the message for its reason and to no target detail: the record names no target.
+// assertUnresolvedNamesNoTarget holds Check's one E_UNRESOLVED_REQUIRED issue to the message for its reason,
+// with no target detail.
 func assertUnresolvedNamesNoTarget(t *testing.T, result diag.Result, why string) {
 	t.Helper()
 	for issue := range result.Issues() {
@@ -451,12 +400,10 @@ func assertUnresolvedNamesNoTarget(t *testing.T, result diag.Result, why string)
 }
 
 func TestGraph_Check_OptionalMissing(t *testing.T) {
-	// Optional association unresolved → no error
 	s := testSchemaWithOptionalAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with edge to non-existent Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing-company"}})
@@ -465,7 +412,6 @@ func TestGraph_Check_OptionalMissing(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Check should pass (optional unresolved is OK)
 	checkErr := g.Check(ctx)
 
 	if err := checkErr; err != nil {
@@ -474,16 +420,14 @@ func TestGraph_Check_OptionalMissing(t *testing.T) {
 }
 
 func TestGraph_Check_MultipleUnresolved(t *testing.T) {
-	// Multiple unresolved → multiple issues
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add multiple Persons with missing targets
 	for _, name := range []string{"alice", "bob", "carol"} {
 		person := mustValidInstanceWithEdge(t, s, "Person",
 			[]any{name}, map[string]any{"name": name},
-			"EMPLOYER", [][]any{{name + "-company"}}) // Each has unique missing target
+			"EMPLOYER", [][]any{{name + "-company"}})
 
 		if err := g.Add(ctx, person); err != nil {
 			t.Errorf("Add: %v", err)
@@ -496,7 +440,6 @@ func TestGraph_Check_MultipleUnresolved(t *testing.T) {
 		t.Error("Check should fail with multiple unresolved required associations")
 	}
 
-	// Count E_UNRESOLVED_REQUIRED issues
 	count := countCode(result, diag.E_UNRESOLVED_REQUIRED)
 	if count < 3 {
 		t.Errorf("Expected at least 3 E_UNRESOLVED_REQUIRED issues, got %d", count)
@@ -504,12 +447,10 @@ func TestGraph_Check_MultipleUnresolved(t *testing.T) {
 }
 
 func TestGraph_Check_Idempotent(t *testing.T) {
-	// Multiple Check() calls produce same result
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with missing target
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"missing"}})
@@ -518,16 +459,11 @@ func TestGraph_Check_Idempotent(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Call Check multiple times
 	result1 := diagtest.Failures(t, g.Check(ctx))
 	result2 := diagtest.Failures(t, g.Check(ctx))
 	result3 := diagtest.Failures(t, g.Check(ctx))
 
-	// OK() alone is trivially stable because Check holds no state; what the
-	// contract promises is that the issues themselves repeat.
-	// Compare the SET of issues, not Result.String(): Check walks g.pending,
-	// a map, so the rendered order is not stable even for one call's own
-	// output and a string comparison would be flaky rather than meaningful.
+	// Check walks a map, so the issues are compared as a set.
 	render := func(r diag.Result) []string {
 		var out []string
 		for issue := range r.Issues() {
@@ -545,15 +481,11 @@ func TestGraph_Check_Idempotent(t *testing.T) {
 	}
 }
 
-// Edge Properties Tests
-
 func TestGraph_Edge_Properties(t *testing.T) {
-	// Edge with properties captured correctly
 	s := testSchemaWithEdgeProperties(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// First add the Company (target)
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -561,7 +493,6 @@ func TestGraph_Edge_Properties(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add Person with edge properties
 	person := mustValidInstanceWithEdgeProps(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", []any{"acme"},
@@ -603,17 +534,11 @@ func TestGraph_Edge_Properties(t *testing.T) {
 	}
 }
 
-// TestGraph_UnresolvedEdge_Properties pins the pendingEdge.properties →
-// [graph.UnresolvedEdge] thread-through in [graph.Graph.Snapshot]. Without it a
-// regression in that conversion would surface only at the snapshot round-trip
-// layer. Parallel in shape to [TestGraph_Edge_Properties].
 func TestGraph_UnresolvedEdge_Properties(t *testing.T) {
 	s := testSchemaWithEdgeProperties(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person with a forward reference to a Company that is NEVER added —
-	// the edge remains unresolved when Snapshot() is called.
 	person := mustValidInstanceWithEdgeProps(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", []any{"missing-acme"},
@@ -651,15 +576,12 @@ func TestGraph_UnresolvedEdge_Properties(t *testing.T) {
 		t.Errorf("Property(since): got %d, want 2020", sinceInt)
 	}
 
-	// Properties() accessor returns the full set.
 	props := u.Properties()
 	if props.Len() != 2 {
 		t.Errorf("Properties().Len(): got %d, want 2", props.Len())
 	}
 }
 
-// TestUnresolvedEdge_NilReceiver pins the nil-safety contract on the
-// Property / Properties accessors — parallel to graph.Edge's nil-safety.
 func TestUnresolvedEdge_NilReceiver(t *testing.T) {
 	var u graph.UnresolvedEdge
 	if _, ok := u.Property("role"); ok {
@@ -673,8 +595,7 @@ func TestUnresolvedEdge_NilReceiver(t *testing.T) {
 	}
 }
 
-// The zero UnresolvedReason names no reason, so it is none of the three and its
-// text is no wire text; neither is an out-of-range value's.
+// The text of the zero value, or of one out of range, is no wire text.
 func TestUnresolvedReason_TheZeroNamesNoReason(t *testing.T) {
 	for _, r := range []graph.UnresolvedReason{0, graph.ReasonEmpty + 1} {
 		if r == graph.ReasonTargetMissing || r == graph.ReasonAbsent || r == graph.ReasonEmpty {
@@ -693,20 +614,15 @@ func TestDuplicate_NilReceiver(t *testing.T) {
 	}
 }
 
-// Multiple Forward References Tests - verify all edges are tracked and resolved
-
 func TestGraph_Check_MultipleUnresolved_SameTarget(t *testing.T) {
-	// Multiple sources reference the SAME missing target
-	// Each should emit a separate E_UNRESOLVED_REQUIRED
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add 3 Persons all referencing same non-existent Company
 	for _, name := range []string{"alice", "bob", "carol"} {
 		person := mustValidInstanceWithEdge(t, s, "Person",
 			[]any{name}, map[string]any{"name": name},
-			"EMPLOYER", [][]any{{"missing-acme"}}) // Same target!
+			"EMPLOYER", [][]any{{"missing-acme"}})
 
 		if err := g.Add(ctx, person); err != nil {
 			t.Errorf("Add: %v", err)
@@ -719,13 +635,11 @@ func TestGraph_Check_MultipleUnresolved_SameTarget(t *testing.T) {
 		t.Error("Check should fail with multiple unresolved required associations")
 	}
 
-	// Count E_UNRESOLVED_REQUIRED issues - should be 3
 	count := 0
 	sources := make(map[string]bool)
 	for issue := range result.Issues() {
 		if issue.Code() == diag.E_UNRESOLVED_REQUIRED {
 			count++
-			// Extract source from details (using standard pk key per)
 			for _, d := range issue.Details() {
 				if d.Key == diag.DetailKeyPK {
 					sources[d.Value] = true
@@ -736,7 +650,6 @@ func TestGraph_Check_MultipleUnresolved_SameTarget(t *testing.T) {
 	if count != 3 {
 		t.Errorf("Expected exactly 3 E_UNRESOLVED_REQUIRED issues, got %d", count)
 	}
-	// Verify all 3 sources are reported
 	for _, name := range []string{`["alice"]`, `["bob"]`, `["carol"]`} {
 		if !sources[name] {
 			t.Errorf("Missing diagnostic for source %s", name)
@@ -745,12 +658,10 @@ func TestGraph_Check_MultipleUnresolved_SameTarget(t *testing.T) {
 }
 
 func TestGraph_ForwardReference_Multiple_Unresolved_Snapshot(t *testing.T) {
-	// Multiple sources reference same target - verify Unresolved() returns all
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add 3 Persons all referencing same non-existent Company
 	for _, name := range []string{"alice", "bob", "carol"} {
 		person := mustValidInstanceWithEdge(t, s, "Person",
 			[]any{name}, map[string]any{"name": name},
@@ -768,7 +679,6 @@ func TestGraph_ForwardReference_Multiple_Unresolved_Snapshot(t *testing.T) {
 		t.Errorf("Expected 3 unresolved edges, got %d", len(unresolved))
 	}
 
-	// Verify all 3 sources are represented
 	sources := make(map[string]bool)
 	for _, ur := range unresolved {
 		sources[ur.Source().PrimaryKey().String()] = true
@@ -784,14 +694,10 @@ func TestGraph_ForwardReference_Multiple_Unresolved_Snapshot(t *testing.T) {
 }
 
 func TestGraph_Check_RequiredAbsent(t *testing.T) {
-	// Required association field is completely absent (not provided at all)
-	// Should emit E_UNRESOLVED_REQUIRED with reason="absent"
-	s := testSchemaWithAssociation(t) // Person -> Company (required)
+	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Person WITHOUT employer field at all
-	// mustValidInstance creates instance without edges
 	person := mustValidInstance(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"})
 
@@ -823,12 +729,10 @@ func TestGraph_Check_RequiredAbsent(t *testing.T) {
 }
 
 func TestGraph_Check_UnresolvedRequired_HasProvenanceSpan(t *testing.T) {
-	// Check diagnostics should include provenance span when source instance has provenance
-	s := testSchemaWithAssociation(t) // Person -> Company (required)
+	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Create provenance with a specific span
 	prov := instance.NewProvenance(
 		"test.json",
 		path.Root.Key("people").Index(0),
@@ -853,7 +757,6 @@ func TestGraph_Check_UnresolvedRequired_HasProvenanceSpan(t *testing.T) {
 		t.Fatal("Check should fail with unresolved required association")
 	}
 
-	// Find the E_UNRESOLVED_REQUIRED issue and verify span is attached
 	foundWithSpan := false
 	for issue := range result.Issues() {
 		if issue.Code() == diag.E_UNRESOLVED_REQUIRED {
@@ -870,18 +773,11 @@ func TestGraph_Check_UnresolvedRequired_HasProvenanceSpan(t *testing.T) {
 	}
 }
 
-// Backward Reference Tests
-//
-// These tests verify that backward references (adding target before source)
-// work correctly - edges should be immediately resolved.
-
 func TestGraph_BackwardReference_Basic(t *testing.T) {
-	// Add target before source - edge should resolve immediately
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Company (target) FIRST
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -890,12 +786,10 @@ func TestGraph_BackwardReference_Basic(t *testing.T) {
 		t.Errorf("Add company should succeed: %v", err)
 	}
 
-	// Snapshot should have no edges and no unresolved
 	snap := g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
 	assertEdgeCount(t, snap, 0)
 
-	// Now add Person (source) with edge to existing Company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
@@ -905,12 +799,10 @@ func TestGraph_BackwardReference_Basic(t *testing.T) {
 		t.Errorf("Add person should succeed: %v", err)
 	}
 
-	// Edge should be immediately resolved (no pending)
 	snap = g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
 	assertEdgeCount(t, snap, 1)
 
-	// Verify edge details
 	edges := slices.Collect(snap.Edges())
 	if edges[0].Source().TypeName() != "Person" {
 		t.Errorf("Edge source should be Person, got %s", edges[0].Source().TypeName())
@@ -921,12 +813,10 @@ func TestGraph_BackwardReference_Basic(t *testing.T) {
 }
 
 func TestGraph_BackwardReference_Multiple(t *testing.T) {
-	// Add target first, then multiple sources
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add Company (target) FIRST
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "Acme Corp"})
 
@@ -934,7 +824,6 @@ func TestGraph_BackwardReference_Multiple(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add multiple Persons all referencing existing Company
 	for _, name := range []string{"alice", "bob", "carol"} {
 		person := mustValidInstanceWithEdge(t, s, "Person",
 			[]any{name}, map[string]any{"name": name},
@@ -945,12 +834,10 @@ func TestGraph_BackwardReference_Multiple(t *testing.T) {
 		}
 	}
 
-	// All 3 edges should be immediately resolved
 	snap := g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
 	assertEdgeCount(t, snap, 3)
 
-	// Verify all 3 sources have edges
 	sources := make(map[string]bool)
 	for edge := range snap.Edges() {
 		sources[edge.Source().PrimaryKey().String()] = true
@@ -965,18 +852,11 @@ func TestGraph_BackwardReference_Multiple(t *testing.T) {
 	}
 }
 
-// Circular Reference Tests
-//
-// These tests verify that circular references (A → B → A or longer cycles)
-// are handled correctly without infinite loops or crashes.
-
 func TestGraph_CircularReference_Basic(t *testing.T) {
-	// A → B → A cycle - verify graph handles this correctly
 	s := testSchemaWithMutualAssociations(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add TypeA referencing TypeB (forward ref)
 	typeA := mustValidInstanceWithEdge(t, s, "TypeA",
 		[]any{"a1"}, map[string]any{"name": "A1"},
 		"REF_B", [][]any{{"b1"}})
@@ -985,11 +865,9 @@ func TestGraph_CircularReference_Basic(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// TypeA → TypeB is unresolved
 	snap := g.Snapshot()
 	assertUnresolvedCount(t, snap, 1)
 
-	// Add TypeB referencing TypeA (creates cycle, resolves A→B)
 	typeB := mustValidInstanceWithEdge(t, s, "TypeB",
 		[]any{"b1"}, map[string]any{"name": "B1"},
 		"REF_A", [][]any{{"a1"}})
@@ -998,12 +876,10 @@ func TestGraph_CircularReference_Basic(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Both edges should now be resolved
 	snap = g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
 	assertEdgeCount(t, snap, 2)
 
-	// Check should not infinite loop and should succeed
 	checkErr := g.Check(ctx)
 	if err := checkErr; err != nil {
 		t.Errorf("Check should succeed for resolved circular references: %v", err)
@@ -1011,12 +887,10 @@ func TestGraph_CircularReference_Basic(t *testing.T) {
 }
 
 func TestGraph_CircularReference_Chain(t *testing.T) {
-	// A → B → C → A cycle - longer cycle
 	s := testSchemaWithCircularChain(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add all three in sequence, each creating a forward ref
 	typeA := mustValidInstanceWithEdge(t, s, "TypeA",
 		[]any{"a1"}, map[string]any{"name": "A1"},
 		"REF_B", [][]any{{"b1"}})
@@ -1033,12 +907,10 @@ func TestGraph_CircularReference_Chain(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// At this point: A→B resolved, B→C unresolved
 	snap := g.Snapshot()
-	assertEdgeCount(t, snap, 1)       // A→B
-	assertUnresolvedCount(t, snap, 1) // B→C
+	assertEdgeCount(t, snap, 1)
+	assertUnresolvedCount(t, snap, 1)
 
-	// Add TypeC referencing TypeA (completes the cycle)
 	typeC := mustValidInstanceWithEdge(t, s, "TypeC",
 		[]any{"c1"}, map[string]any{"name": "C1"},
 		"REF_A", [][]any{{"a1"}})
@@ -1047,18 +919,15 @@ func TestGraph_CircularReference_Chain(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// All 3 edges should be resolved
 	snap = g.Snapshot()
 	assertUnresolvedCount(t, snap, 0)
-	assertEdgeCount(t, snap, 3) // A→B, B→C, C→A
+	assertEdgeCount(t, snap, 3)
 
-	// Check should complete without infinite loop
 	checkErr := g.Check(ctx)
 	if err := checkErr; err != nil {
 		t.Errorf("Check should succeed for resolved circular chain: %v", err)
 	}
 
-	// Verify edges form the expected cycle
 	edges := slices.Collect(snap.Edges())
 	if len(edges) != 3 {
 		t.Fatalf("Expected 3 edges in cycle, got %d", len(edges))
@@ -1071,7 +940,6 @@ func TestGraph_CircularReference_Chain(t *testing.T) {
 		edgeMap[src] = tgt
 	}
 
-	// Verify cycle: A→B, B→C, C→A
 	if edgeMap["TypeA"] != "TypeB" {
 		t.Errorf("Expected TypeA→TypeB, got TypeA→%s", edgeMap["TypeA"])
 	}

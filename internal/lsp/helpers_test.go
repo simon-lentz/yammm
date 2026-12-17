@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,17 +10,16 @@ import (
 	"github.com/creachadair/jrpc2"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/symbols"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/symbols"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 
 	"github.com/stretchr/testify/require"
 )
 
-// Compile-time interface satisfaction checks.
 var (
 	_ Resolver        = (*fakeResolver)(nil)
 	_ DocumentManager = (*fakeDocManager)(nil)
@@ -28,18 +28,17 @@ var (
 )
 
 // fakeResolver implements Resolver with settable return values.
-// Place in test files since it's only used for handler unit tests.
 type fakeResolver struct {
 	unit    *workspace.Unit
 	units   []workspace.Unit
 	docSnap *docstate.Snapshot
 }
 
-func (f *fakeResolver) ResolveUnit(_ string, _, _ int, _ bool) *workspace.Unit {
+func (f *fakeResolver) ResolveUnit(_ context.Context, _ string, _, _ int) *workspace.Unit {
 	return f.unit
 }
 
-func (f *fakeResolver) ResolveAllUnits(_ string) []workspace.Unit {
+func (f *fakeResolver) ResolveAllUnits(_ context.Context, _ string) []workspace.Unit {
 	return f.units
 }
 
@@ -49,13 +48,18 @@ func (f *fakeResolver) GetDocumentSnapshot(_ string) *docstate.Snapshot {
 
 // fakeDocManager implements DocumentManager with call tracking.
 type fakeDocManager struct {
-	openCalls   []string
-	changeCalls []string
-	closeCalls  []string
+	openCalls         []string
+	markdownOpenCalls []string
+	changeCalls       []string
+	closeCalls        []string
 }
 
 func (f *fakeDocManager) OpenDocument(uri string, _ int, _ string) {
 	f.openCalls = append(f.openCalls, uri)
+}
+
+func (f *fakeDocManager) OpenMarkdownDocument(uri string, _ int, _ string) {
+	f.markdownOpenCalls = append(f.markdownOpenCalls, uri)
 }
 
 func (f *fakeDocManager) ChangeDocument(uri string, _ int, _ string) {
@@ -65,7 +69,6 @@ func (f *fakeDocManager) ChangeDocument(uri string, _ int, _ string) {
 func (f *fakeDocManager) CloseDocument(uri string)                  { f.closeCalls = append(f.closeCalls, uri) }
 func (f *fakeDocManager) FileChanged(_ string, _ protocol.UInteger) {}
 
-// callHandler invokes a jrpc2.Handler with the given params and decodes the result.
 func callHandler(t *testing.T, h jrpc2.Handler, params any, result any) error {
 	t.Helper()
 	data, err := json.Marshal(params)
@@ -85,11 +88,7 @@ func callHandler(t *testing.T, h jrpc2.Handler, params any, result any) error {
 	return nil
 }
 
-// buildTestSnapshot analyzes a document with a type symbol at a known
-// position, open at a path in a fresh directory, and returns the snapshot and
-// the document.
-//
-// Source layout (0-indexed lines):
+// buildTestSnapshot analyzes this document at a path in a fresh directory:
 //
 //	0: schema "test"
 //	1: (empty)
@@ -106,8 +105,6 @@ func buildTestSnapshot(t *testing.T) (*analysis.Snapshot, *docstate.Snapshot) {
 	require.NoError(t, err, "schema should load without errors")
 	snapshot.EntryVersion = 1
 
-	// Verify the symbol index contains the expected symbols so callers
-	// can rely on hover, definition, and completion finding them.
 	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	require.NotNil(t, idx, "the entry must have a symbol index")
 	require.NotNil(t, idx.FindByName("test", symbols.SymbolSchema),
@@ -127,13 +124,8 @@ func buildTestSnapshot(t *testing.T) (*analysis.Snapshot, *docstate.Snapshot) {
 	return snapshot, doc
 }
 
-// buildCrossSchemaSnapshot creates a snapshot with cross-schema imports using
-// the real analyzer. It writes two schema files to a temp dir:
-//   - foundation.yammm: defines a Region type with properties
-//   - entry.yammm: imports foundation as "region" and extends region.Region
-//
-// Returns the snapshot (with resolved imports and symbol indices), docSnapshot
-// for the entry file, and the canonicalized temp dir.
+// buildCrossSchemaSnapshot analyzes entry.yammm, whose Listing extends region.Region from foundation.yammm.
+// It returns the snapshot, the entry's document and the canonical temp dir.
 func buildCrossSchemaSnapshot(t *testing.T) (*analysis.Snapshot, *docstate.Snapshot, string) {
 	t.Helper()
 	return buildCrossSchemaSnapshotOf(t, "schema \"entry\"\n\nimport \"./foundation\" as region\n\ntype Listing extends region.Region {\n\textra String\n}\n")
@@ -144,7 +136,7 @@ func buildCrossSchemaSnapshotOf(t *testing.T, entryContent string) (*analysis.Sn
 	t.Helper()
 
 	tmpDir := t.TempDir()
-	// Canonicalize for macOS /var → /private/var symlink.
+	// On macOS /var is a link to /private/var.
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
 	require.NoError(t, err)
 
@@ -176,7 +168,6 @@ func buildCrossSchemaSnapshotOf(t *testing.T, entryContent string) (*analysis.Sn
 	return snapshot, doc, tmpDir
 }
 
-// completionLabels extracts just the Label field from completion items for diagnostics.
 func completionLabels(items []protocol.CompletionItem) []string {
 	labels := make([]string, len(items))
 	for i, item := range items {

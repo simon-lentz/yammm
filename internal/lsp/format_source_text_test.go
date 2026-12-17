@@ -4,15 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 )
 
-// TestHandleFormatting_FormatsADocumentHoldingRefusedText pins that a document
-// whose one fault is a character the source rules refuse inside a comment or a
-// literal, or an escape whose value is not UTF-8, is still formatted: the grammar matches it, and its diagnostic is the
-// analysis's to publish.
+// The document's one fault is a refused character in a comment or a literal, or an escape whose value is not
+// UTF-8. The grammar matches it, and the analysis publishes the diagnostic.
 func TestHandleFormatting_FormatsADocumentHoldingRefusedText(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{

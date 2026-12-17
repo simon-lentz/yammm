@@ -47,12 +47,11 @@ part type Part {
 }
 `
 
-// keyShape names one way a stored key can stand beside the key properties, and
-// whether a key of those values standing so is legal.
+// keyShape names one way a stored key can stand beside the key properties, and whether a key of those values
+// standing so is legal.
 type keyShape struct {
 	name  string
 	legal func(vals []any) bool
-	// key and props build the instance from its declared key values.
 	key   func(vals []any) []any
 	props func(names []string, vals []any) map[string]any
 }
@@ -72,8 +71,7 @@ const (
 	rawStamp       = "2020-01-02T03:04:05+00:00"
 )
 
-// differ returns vals with its last component replaced by another valid value
-// of the same kind.
+// differ returns vals with its last component replaced by another valid value of the same kind.
 func differ(vals []any) []any {
 	out := append([]any(nil), vals...)
 	if v, ok := out[len(out)-1].(string); ok {
@@ -91,8 +89,7 @@ func differ(vals []any) []any {
 	return out
 }
 
-// respell writes every Timestamp and UUID component in another spelling of
-// the same value.
+// respell writes every Timestamp and UUID component in another spelling of the same value.
 func respell(vals []any) []any {
 	out := append([]any(nil), vals...)
 	for i, v := range out {
@@ -112,8 +109,7 @@ func keyShapes() []keyShape {
 	never := func([]any) bool { return false }
 	return []keyShape{
 		{"agree", always, same, propsOf},
-		// A key holds one spelling of its value, the text its kind stores, so a
-		// key another spelling moves is refused; its property may spell it so.
+		// A key holds one spelling of its value, and its property may spell it otherwise.
 		{"respelled_key", func(vals []any) bool { return slices.Equal(respell(vals), vals) }, respell, propsOf},
 		{"respelled_property", always, same, func(names []string, vals []any) map[string]any {
 			return propsOf(names, respell(vals))
@@ -133,7 +129,6 @@ func keyShapes() []keyShape {
 	}
 }
 
-// keyedType names a keyed type, its key properties, and one value for each.
 type keyedType struct {
 	name     string
 	composed bool
@@ -184,8 +179,7 @@ func (c storedKeyCase) parts(t *testing.T, s schema.Schema) snapparts.Parts {
 	}}}
 }
 
-// add offers a legal shape to Graph.Add as a validator states it: the key
-// properties' spelling is the input.
+// add offers a legal shape to Graph.Add as a validator states it: the key properties' spelling is the input.
 func (c storedKeyCase) add(t *testing.T, s schema.Schema) bool {
 	t.Helper()
 	props := c.props()
@@ -211,8 +205,7 @@ type keyWireGroup struct {
 	Items []keyWireItem `json:"items"`
 }
 
-// keyWireFrame marshals a legal snapshot holding every type, whose header and
-// types table each wire case reuses with its own instances section.
+// keyWireFrame marshals a legal snapshot of every type, whose header and types table each wire case reuses.
 func keyWireFrame(t *testing.T, s schema.Schema) (head, tail string, rows map[string]int) {
 	t.Helper()
 	var ids []schema.TypeID
@@ -268,14 +261,8 @@ func (c storedKeyCase) wire(t *testing.T, head, tail string, rows map[string]int
 	return []byte(head + string(body) + tail)
 }
 
-// TestStoredKey_TheReadersAcceptExactlyTheLegalShapes holds the key rule over the
-// class of key kinds (a String, a UUID and a Timestamp, both canonicalizing, and a
-// composite key ending in a Date) at a root and at a composed child, crossed with
-// every way a stored key can stand beside its key properties. snapshot.Load and
-// snapshot.Verify each accept exactly the legal shapes; a key property that is
-// absent or null is refused whatever the stored key holds, and so is a key
-// component its kind stores as other text. Graph.Add accepts each legal shape; a
-// validator states no other.
+// It crosses each key kind, at a root and at a composed child, with every way a stored key can stand beside
+// its properties. Graph.Add is offered the legal shapes alone, since a validator states no other.
 func TestStoredKey_TheReadersAcceptExactlyTheLegalShapes(t *testing.T) {
 	t.Parallel()
 	s := loadStoredKeySchema(t)

@@ -12,9 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoadSourcesWithEntry_ARefusedKeyNamesItsPathOnce holds a source key the
-// filesystem refuses to one spelling of its path in the load's message: a key
-// under a regular file and one that is not valid UTF-8, which is quoted.
 func TestLoadSourcesWithEntry_ARefusedKeyNamesItsPathOnce(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -44,9 +41,6 @@ func TestLoadSourcesWithEntry_ARefusedKeyNamesItsPathOnce(t *testing.T) {
 	}
 }
 
-// TestLoad_ARefusedModuleRootIsNamedOnce holds a module root the load refuses
-// to one spelling of it in the message: one that is not valid UTF-8, quoted,
-// and one that names a regular file, refused as the root is opened.
 func TestLoad_ARefusedModuleRootIsNamedOnce(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

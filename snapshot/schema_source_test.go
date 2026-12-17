@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Marshal writes no schema_source: a source path does not travel between
-// machines, and the schema's name and structural hash identify the schema.
 func TestMarshal_WritesNoSchemaSource(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -19,9 +19,7 @@ func TestMarshal_WritesNoSchemaSource(t *testing.T) {
 	}
 }
 
-// A document an earlier writer wrote carries a schema_source. Every reader
-// accepts it at the same version, and UpdateMetadata writes the header as
-// Marshal does, without it.
+// A document an earlier writer wrote carries the member at the same version.
 func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -45,11 +43,11 @@ func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
 	if _, err := snapshot.ReadHeader(ctx, bytes.NewReader(legacy)); err != nil {
 		t.Errorf("ReadHeader: %s", err)
 	}
-	out, err := snapshot.UpdateMetadata(ctx, legacy, nil)
+	out, err := snapshot.UpdateMetadata(ctx, legacy, yammmtest.ReplaceMetadata(nil))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
-	if !bytes.Equal(out, data) {
-		t.Errorf("UpdateMetadata wrote the header other than Marshal does:\n got:  %s\n want: %s", out, data)
+	if !bytes.Contains(out, []byte(`,"schema_source":"string://test.yammm"},"types":`)) {
+		t.Errorf("UpdateMetadata did not keep the schema_source after the declared members:\n%s", out)
 	}
 }

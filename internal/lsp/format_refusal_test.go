@@ -13,15 +13,13 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/format"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestFormattingHandler_LogsARefusalApartFromAParseError pins the two ways the
-// formatter declines: a refusal is a defect worth a warning, a parse error is
-// the normal state of a buffer mid-edit.
+// A refusal is a defect worth a warning. A parse error is the normal state of a buffer mid-edit.
 func TestFormattingHandler_LogsARefusalApartFromAParseError(t *testing.T) {
 	t.Parallel()
 
@@ -59,8 +57,7 @@ func TestFormattingHandler_LogsARefusalApartFromAParseError(t *testing.T) {
 	}
 }
 
-// TestHandleFormatting_ACanonicalDocumentGetsNoEdit pins the empty list, not
-// null and not an edit, for a document the formatter would leave as it is.
+// The answer is the empty list, not null.
 func TestHandleFormatting_ACanonicalDocumentGetsNoEdit(t *testing.T) {
 	t.Parallel()
 
@@ -79,9 +76,7 @@ func TestHandleFormatting_ACanonicalDocumentGetsNoEdit(t *testing.T) {
 	}
 }
 
-// TestHandleFormatting_NeverEditsWhatASchemaMeans formats a document with an
-// enum value on its opening line, a form whose layout is easy to get wrong: the
-// editor gets no edit, or one that means what the document meant.
+// An enum value on its opening line has a layout that is easy to get wrong.
 func TestHandleFormatting_NeverEditsWhatASchemaMeans(t *testing.T) {
 	t.Parallel()
 
@@ -115,8 +110,6 @@ func TestHandleFormatting_NeverEditsWhatASchemaMeans(t *testing.T) {
 	}
 }
 
-// lspSchemaHash loads src and returns its structural hash, reporting whether it
-// loaded.
 func lspSchemaHash(src string) (string, bool) {
 	s, err := schema.LoadString(context.Background(), src, "x.yammm")
 	if err != nil || s.IsZero() {

@@ -14,9 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestRecovery_IndependentDefectsAllReport pins the property the whole
-// recovery loop exists for: one broken member costs that member alone, so a
-// file with several unrelated mistakes reports all of them in one pass.
 func TestRecovery_IndependentDefectsAllReport(t *testing.T) {
 	src := `schema "s"
 type A {
@@ -51,8 +48,6 @@ type C {
 	}
 }
 
-// TestRecovery_GoodMembersSurviveABadOne pins that recovery re-syncs to the
-// next member rather than abandoning the body.
 func TestRecovery_GoodMembersSurviveABadOne(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tbroken @\n\tname String\n\tage Integer\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -69,9 +64,6 @@ func TestRecovery_GoodMembersSurviveABadOne(t *testing.T) {
 	}
 }
 
-// TestRecovery_MalformedNumberOwnsTheDiagnosis pins the override: whatever
-// token the parser stopped on, a malformed numeric literal inside the failed
-// construct is what gets reported.
 func TestRecovery_MalformedNumberOwnsTheDiagnosis(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -116,10 +108,8 @@ func TestRecovery_MalformedNumberOwnsTheDiagnosis(t *testing.T) {
 	}
 }
 
-// TestRecovery_SpansAreNeverInverted walks a malformed corpus and asserts every
-// span it produces stays inside the source. No source here reaches spanOf with
-// an end behind its start, so the clamp that keeps every span's end at or after
-// its start is covered by TestRecovery_SpanOfClampsAnInvertedPair instead.
+// No source here reaches spanOf with an end behind its start, so TestRecovery_SpanOfClampsAnInvertedPair
+// covers the clamp.
 func TestRecovery_SpansAreNeverInverted(t *testing.T) {
 	sources := []string{
 		"", "{", "}", "schema", "schema \"s\"\ntype", "schema \"s\"\ntype T {",
@@ -127,8 +117,8 @@ func TestRecovery_SpansAreNeverInverted(t *testing.T) {
 		"schema \"s\"\ntype T {\n\t! \"m\"\n}", "schema \"s\"\ntype T {\n\tn Integer[\n}",
 		"schema \"s\"\nimport", "schema \"s\"\nimport \"a\" as", "@@@@", "))))",
 		"schema \"s\"\ntype T {\n\tv Vector[\n}\n", "schema \"s\"\ntype T {\n\tl List<\n}\n",
-		// Relation, extends, annotation-argument and alias shapes: without
-		// these the walk below descends into nothing.
+		// Without these shapes the walk below descends into no relation, parent, annotation argument or
+		// alias.
 		"schema \"s\"\ntype T extends A, {\n\t--> R B\n}\n",
 		"schema \"s\"\ntype T extends a.B {\n\t--> R C /back { w Integer }\n\t*-> C D\n}\n",
 		"schema \"s\"\ntype T {\n\t--> R\n}\n",
@@ -147,10 +137,7 @@ func TestRecovery_SpansAreNeverInverted(t *testing.T) {
 	}
 }
 
-// TestRecovery_MembersAfterAFailedOneSurvive pins the property the whole
-// resync rule exists for: a member the author wrote reaches the tree unless it
-// is the one that failed. Every row here lost at least one member to an earlier
-// rule that keyed on token kind rather than on where the line begins.
+// A member the author wrote reaches the tree unless it is the one that failed.
 func TestRecovery_MembersAfterAFailedOneSurvive(t *testing.T) {
 	tests := []struct {
 		what  string
@@ -256,9 +243,7 @@ func TestRecovery_MembersAfterAFailedOneSurvive(t *testing.T) {
 	}
 }
 
-// TestRecovery_AModifierDoesNotRestartRecovery pins the other direction: a
-// modifier inside the failed member is not a member start, so one defect still
-// draws one diagnostic.
+// A modifier inside the failed member is no member start.
 func TestRecovery_AModifierDoesNotRestartRecovery(t *testing.T) {
 	for _, src := range []string{
 		"schema \"s\"\ntype T {\n\tid String primary\n\tx 123 primary\n}\n",
@@ -271,10 +256,8 @@ func TestRecovery_AModifierDoesNotRestartRecovery(t *testing.T) {
 	}
 }
 
-// TestRecovery_HeaderFailureOwnsItsOwnDiagnostic pins that the header's
-// malformed-numeric window ends at the failure. Its recovery runs to the first
-// declaration, so a literal in any construct it skips must not take over the
-// diagnostic — nor stamp the header's Fatal severity on an unrelated token.
+// The header's recovery runs to the first declaration, so a malformed literal it skips must not take over the
+// diagnostic, nor draw the header's Fatal severity.
 func TestRecovery_HeaderFailureOwnsItsOwnDiagnostic(t *testing.T) {
 	src := "schema\n\ty Integer[0x10, 5]\n"
 	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -289,9 +272,7 @@ func TestRecovery_HeaderFailureOwnsItsOwnDiagnostic(t *testing.T) {
 	}
 }
 
-// TestRecovery_DeclarationResyncHasAByteFloor covers the floor on the
-// declaration-level resync, the twin of the one inside a type body. Without it
-// recovery restarts before the failed construct and reports it twice.
+// Without the floor, recovery restarts before the failed construct and reports it twice.
 func TestRecovery_DeclarationResyncHasAByteFloor(t *testing.T) {
 	src := "/* d */ @\nA "
 	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -300,11 +281,8 @@ func TestRecovery_DeclarationResyncHasAByteFloor(t *testing.T) {
 	}
 }
 
-// TestRecovery_DeclarationLevelRegexIsNotADocComment is the declaration-level
-// twin of the member-level rule: "/*/" lexes as REGEXP, since no "*/" after it
-// closes a comment, so the alias that wants a constraint there fails once.
-// Declaration resync passes the literal with the failed alias and stops at the
-// next declaration keyword, which keeps the type that follows.
+// "/*/" lexes as REGEXP, since no "*/" after it closes a comment, so the alias that wants a constraint there
+// fails once.
 func TestRecovery_DeclarationLevelRegexIsNotADocComment(t *testing.T) {
 	src := "schema \"s\"\ntype A = \n/*/ \ntype B {\n\tid String primary\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -316,9 +294,7 @@ func TestRecovery_DeclarationLevelRegexIsNotADocComment(t *testing.T) {
 	}
 }
 
-// TestRecovery_ResumeFloorFallsBackToTheConstructStart covers the branch an
-// error carrying no position takes. Returning 0 there collapses the floor and
-// lets recovery restart before the construct that failed.
+// Returning 0 for an error with no position lets recovery restart before the construct that failed.
 func TestRecovery_ResumeFloorFallsBackToTheConstructStart(t *testing.T) {
 	const from = 42
 	if got, ends := resumeFloor(errors.New("no position"), from); got != from || ends {
@@ -326,9 +302,7 @@ func TestRecovery_ResumeFloorFallsBackToTheConstructStart(t *testing.T) {
 	}
 }
 
-// TestRecovery_TokenSpanAtCollapsesInsideAToken covers the fallback for an
-// offset that is not a token start. Underlining the next token instead would
-// highlight a region the diagnostic is not about.
+// Underlining the next token would highlight a region the diagnostic is not about.
 func TestRecovery_TokenSpanAtCollapsesInsideAToken(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	b := &builder{
@@ -348,10 +322,7 @@ func TestRecovery_TokenSpanAtCollapsesInsideAToken(t *testing.T) {
 	}
 }
 
-// TestRecovery_SpanOfClampsAnInvertedPair covers the clamp no source reaches.
-// A span whose end precedes its start is an LSP range a client refuses and an
-// excerpt with a negative width, so a clamp that stops working reaches every
-// reader of a recovered span.
+// No source reaches this clamp. A span whose end precedes its start is an LSP range a client refuses.
 func TestRecovery_SpanOfClampsAnInvertedPair(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	b := &builder{
@@ -369,10 +340,8 @@ func TestRecovery_SpanOfClampsAnInvertedPair(t *testing.T) {
 	}
 }
 
-// TestRecovery_ErrorWithoutAPositionIsStillReported covers syntaxErr's last
-// branch, which no source reaches: every failure the parsers raise implements
-// participle.Error. Deleting the branch would drop the diagnostic for a foreign
-// error while recovery still skipped the construct, which is silent acceptance.
+// No source reaches this branch, since every failure the parsers raise implements participle.Error. Without
+// it a foreign error would be dropped while recovery still skipped the construct.
 func TestRecovery_ErrorWithoutAPositionIsStillReported(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	from := strings.Index(src, "id")
@@ -404,8 +373,6 @@ func TestRecovery_ErrorWithoutAPositionIsStillReported(t *testing.T) {
 	}
 }
 
-// lexTokens returns the un-elided token slice Parse builds, so a test can drive
-// a builder method that reads it.
 func lexTokens(t *testing.T, src string) []lexer.Token {
 	t.Helper()
 	toks, err := lexAll(mustParsers(), src)
@@ -415,10 +382,7 @@ func lexTokens(t *testing.T, src string) []lexer.Token {
 	return toks
 }
 
-// TestRecovery_PositionAtClampsAnOutOfRangeOffset covers the guard that keeps
-// positionAt from slicing past the source. Every offset-derived span funnels
-// through it, so an unclamped one indexes b.src out of range and panics out of
-// Parse rather than returning a position.
+// An unclamped offset indexes the source out of range and panics out of Parse.
 func TestRecovery_PositionAtClampsAnOutOfRangeOffset(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	b := &builder{
@@ -437,8 +401,6 @@ func TestRecovery_PositionAtClampsAnOutOfRangeOffset(t *testing.T) {
 	}
 }
 
-// TestRecovery_UnclosedBodyReportsAtEOF pins that an unterminated type body is
-// reported rather than silently accepted.
 func TestRecovery_UnclosedBodyReportsAtEOF(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -453,10 +415,8 @@ func TestRecovery_UnclosedBodyReportsAtEOF(t *testing.T) {
 	}
 }
 
-// TestRecovery_LookaheadIsNotWiderThanTwo catches a widened lookahead only.
-// The source keeps its property and loses a diagnostic at UseLookahead(3), and
-// this goes red there — but it stays green at 1, so it is a one-sided guard
-// and not a pin on the value.
+// UseLookahead(3) keeps the property and loses a diagnostic. The test stays green at 1, so it does not pin
+// the value.
 func TestRecovery_LookaheadIsNotWiderThanTwo(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @a(x,\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -471,10 +431,7 @@ func TestRecovery_LookaheadIsNotWiderThanTwo(t *testing.T) {
 	}
 }
 
-// TestRecovery_ImportFailureIsAnError covers the second of the loop's four
-// recovery sites, in order: schema header, import declaration, declaration,
-// type body. A downgrade here would let a malformed import load clean, and a
-// resync that did not stop on "import" would swallow the one that follows.
+// A resync that did not stop on "import" would swallow the import that follows.
 func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 	src := "schema \"s\"\nimport 123\nimport \"b.yammm\" as bee\ntype T {\n\tid String primary\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -491,20 +448,15 @@ func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 		t.Errorf("imports = %+v, want the well-formed b.yammm recovered", file.Imports)
 	}
 
-	// The same defect with nothing after it: recovery has no following import
-	// to stop at, and must still report rather than run off the end quietly.
+	// With nothing after it, recovery has no following import to stop at.
 	_, atEOF := Parse([]byte("schema \"s\"\nimport 123\n"), sourcetest.ID("s.yammm"))
 	if len(atEOF) != 1 || atEOF[0].Code() != diag.E_SYNTAX {
 		t.Errorf("malformed import at end of file gave %v, want one E_SYNTAX", atEOF)
 	}
 }
 
-// TestRecovery_UnterminatedGroupsAreReported pins that a delimited construct
-// rejects a missing closing token. Every closer below can be made optional with
-// nothing else in the package going red, and the malformed source then loads
-// with no diagnostic at all. The counts, anchors and survivor tallies are
-// measured behaviour rather than a target; a remedy that improves them updates
-// these rows.
+// Every closer below can be made optional with nothing else in the package going red. The counts, anchors and
+// tallies are measured behaviour rather than a target.
 func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -520,7 +472,6 @@ func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 		{name: "pattern list", member: "p Pattern[\"^a$\"", wantIssues: 1, wantAnchor: "}"},
 		{name: "vector dimensions", member: "v Vector[128", wantIssues: 1, wantAnchor: "}"},
 		{name: "list element", member: "l List<String", wantIssues: 1, wantAnchor: "}"},
-		// The property survives, and the annotation whose list failed does not.
 		{
 			name: "annotation arguments", member: "id String primary @a(x",
 			wantProps: 1, wantIssues: 1, wantAnchor: "(", dropsAnn: true,
@@ -562,8 +513,6 @@ func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 	}
 }
 
-// TestRecovery_HeaderFailureIsFatalAndFlagged pins the two facts a loader
-// needs: the schema has no usable name, and the rest of the file still parsed.
 func TestRecovery_HeaderFailureIsFatalAndFlagged(t *testing.T) {
 	src := "schema\ntype T {\n\tid String primary\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -600,9 +549,7 @@ func assertSpansWithinSource(t *testing.T, src string, issues []diag.Issue) {
 	}
 }
 
-// assertNodeSpansWithinSource walks every span the node tree can hold. A span
-// built without spanOf's clamp can end before it starts, so a branch this walk
-// does not reach is an inverted span nothing is positioned to catch.
+// assertNodeSpansWithinSource walks every span the node tree can hold.
 func assertNodeSpansWithinSource(t *testing.T, src string, f *File) {
 	t.Helper()
 	check := func(what string, s location.Span) {
@@ -701,10 +648,8 @@ func assertNodeSpansWithinSource(t *testing.T, src string, f *File) {
 	}
 }
 
-// TestRecovery_ContextualKeywordPropertiesSurvive pins that recovery does not
-// delete a property whose name is one of the eleven contextual keywords. The
-// member-start predicate has to test the six spellings that are never names,
-// not the seventeen the language reserves somewhere.
+// The member-start predicate has to test the spellings that are never names, not the ones the language
+// reserves somewhere.
 func TestRecovery_ContextualKeywordPropertiesSurvive(t *testing.T) {
 	for _, name := range []string{"type", "schema", "import", "extends", "primary", "required", "one", "many", "abstract", "datatype", "includes"} {
 		t.Run(name, func(t *testing.T) {
@@ -728,9 +673,7 @@ func TestRecovery_ContextualKeywordPropertiesSurvive(t *testing.T) {
 	}
 }
 
-// TestRecovery_OneDefectDrawsOneDiagnostic pins that recovery does not restart
-// inside the member it just left. Each source holds one defect; a restart in
-// the middle of the failed member reports it again at a second position.
+// A restart inside the member recovery just left reports its one defect again at a second position.
 func TestRecovery_OneDefectDrawsOneDiagnostic(t *testing.T) {
 	for _, tc := range []struct{ name, member string }{
 		{"relation with junk after its name", "--> REL 123"},
@@ -750,10 +693,7 @@ func TestRecovery_OneDefectDrawsOneDiagnostic(t *testing.T) {
 	}
 }
 
-// TestRecovery_RegexIsNotADocComment pins that recovery classifies a doc
-// comment by token type. The rule table lets "/*/" lex as REGEXP, so a
-// text-prefix test halts recovery on a regex literal and re-parses at a token
-// no production can match, costing the member that follows it.
+// "/*/" lexes as REGEXP, so recovery must classify a doc comment by token type and not by its text's prefix.
 func TestRecovery_RegexIsNotADocComment(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tx @\n\t/*/\n\ty String\n}\n"
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -772,9 +712,8 @@ func TestRecovery_RegexIsNotADocComment(t *testing.T) {
 	}
 }
 
-// TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn pins that a failed
-// schema header costs the header alone. The failing token is itself the start
-// of the next declaration, so a resync that must consume one token eats it.
+// The failing token is itself the start of the next declaration, so a resync that must consume one token eats
+// it.
 func TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn(t *testing.T) {
 	t.Run("abstract survives", func(t *testing.T) {
 		file, _ := Parse([]byte("abstract type A {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
@@ -799,10 +738,8 @@ func TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn(t *testing.T) {
 	})
 }
 
-// TestRecovery_MalformedNumberDoesNotSwallowAnEarlierDefect pins the window the
-// malformed-numeric override searches. Measured after recovery, it covered
-// everything recovery skipped, so a literal in a later declaration replaced the
-// real diagnostic and the file reported one error about the wrong thing.
+// A window that covered everything recovery skipped would let a literal in a later declaration replace the
+// real diagnostic.
 func TestRecovery_MalformedNumberDoesNotSwallowAnEarlierDefect(t *testing.T) {
 	src := "type A {\n\ty Integer[0x10, 5]\n}\n"
 	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -817,9 +754,7 @@ func TestRecovery_MalformedNumberDoesNotSwallowAnEarlierDefect(t *testing.T) {
 	}
 }
 
-// TestRecovery_PositionAtSnapsIntoAValidRune pins the column ladder over a
-// multibyte rune: every offset inside one reports that rune's own start and
-// column, so a column never decreases as the offset grows.
+// Every offset inside a rune reports that rune's own start, so a column never decreases as the offset grows.
 func TestRecovery_PositionAtSnapsIntoAValidRune(t *testing.T) {
 	src := "€x"
 	b := &builder{
@@ -839,10 +774,8 @@ func TestRecovery_PositionAtSnapsIntoAValidRune(t *testing.T) {
 	}
 }
 
-// TestRecovery_PositionAtLeavesAnInvalidByteWhereItIs holds the rune walk to
-// valid runes. The lexer gives each invalid byte its own token and the column
-// counter counts each as one character, so moving an offset off an invalid byte
-// puts a token's end before its start and can cross a line break.
+// The lexer gives each invalid byte its own token, so moving an offset off one puts a token's end before its
+// start and can cross a line break.
 func TestRecovery_PositionAtLeavesAnInvalidByteWhereItIs(t *testing.T) {
 	src := "ab\n\x82\xe2\x82cd"
 	b := &builder{
@@ -862,8 +795,7 @@ func TestRecovery_PositionAtLeavesAnInvalidByteWhereItIs(t *testing.T) {
 	}
 }
 
-// TestRecovery_PositionAtHoldsAtOffsetZero covers the walk's lower guard: byte
-// zero is never left, so the line search cannot index lineStarts at -1.
+// Were byte zero left, the line search would index lineStarts at -1.
 func TestRecovery_PositionAtHoldsAtOffsetZero(t *testing.T) {
 	src := "\x82x"
 	b := &builder{
@@ -877,10 +809,7 @@ func TestRecovery_PositionAtHoldsAtOffsetZero(t *testing.T) {
 	}
 }
 
-// TestRecovery_ASyntaxErrorOnAnInvalidByteUnderlinesIt pins the span a
-// diagnostic carries when the offending byte is invalid UTF-8: it names the
-// byte's own line and covers it, because a zero-width range highlights no
-// character and a range on the line before underlines the wrong text.
+// A zero-width range highlights no character, and a range on the line before underlines the wrong text.
 func TestRecovery_ASyntaxErrorOnAnInvalidByteUnderlinesIt(t *testing.T) {
 	tests := []struct {
 		name                   string

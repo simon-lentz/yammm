@@ -15,9 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A type the entry schema cannot name: one reached only through an
-// intermediate import. A graph holds it by identity, as a root and as a
-// composed child, apart from the entry's own type of the same name.
+// Beacon of the deep schema is reached only through an intermediate import, and the entry declares its own
+// Beacon.
 
 const unnameableEntry = `schema "entry"
 
@@ -57,8 +56,8 @@ type Beacon {
 }
 `
 
-// unnameableFixture loads the three-schema closure and returns the entry
-// schema with the transitively imported Beacon's identity.
+// unnameableFixture loads the three-schema closure and returns the entry schema with the deep Beacon's
+// identity.
 func unnameableFixture(t *testing.T) (schema.Schema, schema.TypeID) {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -87,8 +86,6 @@ func unnameableFixture(t *testing.T) (schema.Schema, schema.TypeID) {
 	return s, typ.ID()
 }
 
-// TestRebuild_KeepsAnUnnameableComposedChild pins that a rebuilt graph keeps a
-// composed child of a transitively imported part type under its identity.
 func TestRebuild_KeepsAnUnnameableComposedChild(t *testing.T) {
 	t.Parallel()
 	s, _ := unnameableFixture(t)
@@ -137,9 +134,7 @@ func TestRebuild_KeepsAnUnnameableComposedChild(t *testing.T) {
 	}
 }
 
-// TestGraphAdd_KeepsAnUnnameableRootApartFromItsNamesake pins that Add takes a
-// root of a type the entry schema cannot name, under either schema's spelling,
-// and holds it apart from the entry's Beacon of the same name and key.
+// Add takes the root under either schema's spelling, and the entry's Beacon has the same name and key.
 func TestGraphAdd_KeepsAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	t.Parallel()
 	s, deepBeacon := unnameableFixture(t)
@@ -176,8 +171,8 @@ func TestGraphAdd_KeepsAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	}
 }
 
-// mustImportedType resolves a directly imported type, reporting rather than
-// failing so a caller can skip the rest of its assertions.
+// mustImportedType resolves a directly imported type. It reports rather than fails, so a caller can skip the
+// rest.
 func mustImportedType(t *testing.T, s schema.Schema, alias, name string) (schema.TypeID, bool) {
 	t.Helper()
 	imp, ok := s.ImportByAlias(alias)
@@ -193,10 +188,7 @@ func mustImportedType(t *testing.T, s schema.Schema, alias, name string) (schema
 	return typ.ID(), true
 }
 
-// TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake pins that a root of a
-// type the entry schema cannot name carries its declaring schema's name, so a
-// duplicate of it and a duplicate of the entry's Beacon at one key draw two
-// E_DUPLICATE_PK issues that name two types.
+// A duplicate of each Beacon at one key draws two issues that name two types.
 func TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	t.Parallel()
 	s, deepBeacon := unnameableFixture(t)
@@ -234,8 +226,6 @@ func TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	}
 }
 
-// An unresolved association names its source and its target as the graph renders
-// each, whatever schema declares them.
 func TestCheck_NamesAnUnnameableTargetAsTheGraphRendersIt(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -259,9 +249,7 @@ func TestCheck_NamesAnUnnameableTargetAsTheGraphRendersIt(t *testing.T) {
 	}
 }
 
-// TestGraphAdd_NamesARefusedTypeAsTheGraphRendersIt pins that Add's refusals of
-// a composed child read out as a root, and of a duplicate root, name the type by
-// the graph's rendering, not by the validating schema's own name.
+// The refusals are of a composed child read out as a root and of a duplicate root.
 func TestGraphAdd_NamesARefusedTypeAsTheGraphRendersIt(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -336,7 +324,6 @@ part type Shard {
 	}
 }
 
-// refusedTypeNames returns the type_name detail of each issue in res.
 func refusedTypeNames(res diag.Result) []string {
 	var names []string
 	for issue := range res.Issues() {

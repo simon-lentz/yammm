@@ -11,21 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A list whose ELEMENT is itself a collection is valid yammm — docs/SPEC.md
-// teaches both `List<List<Integer>>` and `List<Vector[768]>` — but Neo4j has no
-// nested collection property type, so the emitter cannot express one and says so.
-//
-// The failure is worth pinning because it is whole-schema: Constraints
-// documents returning (nil, result) on any validation error, so ONE such property
-// suppresses every constraint the schema would otherwise emit, including those of
-// unrelated types. That is the intended fail-fast contract — a partial DDL script
-// would silently drop guarantees an operator believes they applied — but it makes
-// the diagnostic the only thing standing between a user and an empty output, so
-// the message has to name the property and the offending kind.
-
-// loadInline builds a sealed schema from source, failing the test if it does not
-// load. These cases need schemas that are VALID yammm and unemittable, which is a
-// narrow enough combination that inline source reads better than a fixture file.
 func loadInline(t *testing.T, src string) schema.Schema {
 	t.Helper()
 	s, loadErr := schema.LoadString(context.Background(), src, "list_element.yammm")
@@ -51,10 +36,7 @@ func TestConstraints_UnsupportedListElement(t *testing.T) {
 		property: "embeddings List<Vector[768]> required",
 		wantKind: "Vector",
 	}, {
-		// An alias resolves before the element kind is judged, so a
-		// list-typed alias reports the kind it resolves TO, not "Alias".
-		// The KindAlias arm of mapping.ListElementType is unreachable for that
-		// reason and exists only to satisfy the exhaustiveness guard.
+		// An alias resolves before the element kind is judged, so the kind named is never "Alias".
 		name:     "list of a list-typed alias",
 		property: "codes List<Codes> required",
 		wantKind: "List",
@@ -79,9 +61,7 @@ type A {
 			if diagtest.Err(result) == nil {
 				t.Fatalf("emitted %d constraints for a property Neo4j cannot express", len(constraints))
 			}
-			// All-or-nothing: the schema's own id and name constraints are
-			// emittable and must still be withheld, or an operator applies a
-			// script that looks complete.
+			// A partial script would silently lack guarantees an operator believes were applied.
 			if constraints != nil {
 				t.Errorf("returned %d constraints alongside the error; the contract is (nil, result)", len(constraints))
 			}
@@ -96,8 +76,6 @@ type A {
 			}
 
 			joined := strings.Join(messages, " | ")
-			// The property name is what the user has to go and change; the kind
-			// is what tells them why. Without both, the only signal is empty output.
 			for _, want := range []string{propertyNameOf(tc.property), tc.wantKind} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("diagnostic does not name %q: %s", want, joined)
@@ -107,8 +85,7 @@ type A {
 	}
 }
 
-// The DDL's diagnostic states the element kind in its own words: the write
-// path's sentinel names the neo4j package, which this call never reaches.
+// The write path's sentinel names the neo4j package, which this call never reaches.
 func TestConstraints_UnsupportedListElementNamesNoPackage(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, `schema "le"
@@ -139,14 +116,11 @@ type A {
 	}
 }
 
-// propertyNameOf returns the declared name from a property line.
 func propertyNameOf(declaration string) string {
 	name, _, _ := strings.Cut(declaration, " ")
 	return name
 }
 
-// A refusal on an imported type names it as the importing schema writes it,
-// alias and all, in its message and its type_name detail.
 func TestConstraints_UnsupportedListElementNamesAnImportedTypeByItsAlias(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

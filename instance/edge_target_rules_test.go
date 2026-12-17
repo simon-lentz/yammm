@@ -26,8 +26,6 @@ type Person {
 }
 `
 
-// A present-but-invalid required edge property is a type error, not a missing
-// one — the same rule the node-property path applies.
 func TestEdgeProperty_PresentButInvalidIsNotMissing(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personCompany))
 	_, err := v.ValidateOne(t.Context(), "Person", instance.RawInstance{Properties: map[string]any{
@@ -38,8 +36,7 @@ func TestEdgeProperty_PresentButInvalidIsNotMissing(t *testing.T) {
 	}
 }
 
-// Only the target's own FK fields are FK fields; any other reserved-prefix key
-// is an unknown edge field, exactly the typo the code exists to catch.
+// Any other reserved-prefix key is an unknown edge field.
 func TestEdgeTarget_TypoedFKFieldIsUnknown(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personCompany))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -50,8 +47,6 @@ func TestEdgeTarget_TypoedFKFieldIsUnknown(t *testing.T) {
 	if got := mustIssue(t, res, diag.E_UNKNOWN_EDGE_FIELD).Path(); got != "$.works_at._target_bogus" {
 		t.Errorf("path = %q", got)
 	}
-	// A typo'd key with no correct key beside it is still unknown, reported
-	// beside the missing target rather than hidden behind it.
 	_, res = diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return v.ValidateOne(t.Context(), "Person", instance.RawInstance{Properties: map[string]any{
 			"id": "p", "works_at": map[string]any{"_target_di": "c1", "note": "n"},
@@ -62,8 +57,6 @@ func TestEdgeTarget_TypoedFKFieldIsUnknown(t *testing.T) {
 	}
 }
 
-// A null FK component is reported against the target key's underlying kind,
-// through any DataType alias the key is declared with.
 func TestEdgeTarget_NullFKNamesTheUnderlyingKind(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, `schema "p"
 

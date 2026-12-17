@@ -8,15 +8,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// diagramIDs matches the class ids a class line or an edge line of the diagram
-// names.
+// diagramIDs matches the class ids a class line or an edge line of the diagram names.
 var diagramIDs = regexp.MustCompile(`(?m)^    (?:class ([A-Za-z0-9_]+)|([A-Za-z0-9_]+) (?:<\|--|-->|\*--) ([A-Za-z0-9_]+))`)
 
-// TestMarshal_NoClassIDHoldsDirection pins that no class id holds
-// "direction": Mermaid reads a line ending in "direction", the line break and
-// a next line starting LR as a direction statement, which here would turn the
-// diagram left to right and drop both edges. Each such type takes the
-// labelled form, so its name still reads as written.
+// Mermaid reads a line ending in "direction" and a next line starting LR as a direction statement, which here
+// would turn the diagram and drop both edges.
 func TestMarshal_NoClassIDHoldsDirection(t *testing.T) {
 	t.Parallel()
 
@@ -35,10 +31,8 @@ func TestMarshal_NoClassIDHoldsDirection(t *testing.T) {
 	)
 }
 
-// TestMarshal_EntityCodesNeverSpellDirection pins that a schema named
-// "dir__ection_TB" generates: its label codes the two underscores between
-// "dir" and "ection", so no reading of it holds a direction statement. The self-check's reading of the
-// codes themselves is TestCheckDiagram_ReadsTheDiagramAsMermaidDoes's.
+// The label codes the two underscores between "dir" and "ection", so no reading of it holds a direction
+// statement.
 func TestMarshal_EntityCodesNeverSpellDirection(t *testing.T) {
 	t.Parallel()
 
@@ -46,10 +40,8 @@ func TestMarshal_EntityCodesNeverSpellDirection(t *testing.T) {
 	assertLines(t, doc, `    class Beacon__dir__ection_TB_["Beacon#32;#40;dir#95;#95;ection_TB#41;"] {`)
 }
 
-// TestMarshal_ClassLabelHoldsNoSyntax pins that a class label writes every
-// character but an ASCII letter or digit, a dot, and an underscore between two
-// ASCII letters or digits as an entity code: Mermaid 11 reads a label as Markdown, and Mermaid's render
-// rewrites the sequences it uses as entity placeholders.
+// Mermaid 11 reads a label as Markdown, and Mermaid's render rewrites the sequences it uses as entity
+// placeholders.
 func TestMarshal_ClassLabelHoldsNoSyntax(t *testing.T) {
 	t.Parallel()
 
@@ -57,10 +49,8 @@ func TestMarshal_ClassLabelHoldsNoSyntax(t *testing.T) {
 	assertLines(t, doc, `    class Mark__b__c__direc_tion_LR_["Mark#32;#40;b#95;#95;c#95;#95;direction_LR#41;"] {`)
 }
 
-// TestCheckDiagram_ReadsTheDiagramAsMermaidDoes pins two rules of the check's
-// model of Mermaid: an entity code is replaced by Mermaid's own placeholder,
-// which holds no white space and joins no letters around it, and a direction statement is read across a line
-// break outside a class body, but not inside one.
+// Mermaid's placeholder for an entity code holds no white space and joins no letters around it. A direction
+// statement is read across a line break outside a class body, but not inside one.
 func TestCheckDiagram_ReadsTheDiagramAsMermaidDoes(t *testing.T) {
 	t.Parallel()
 
@@ -92,8 +82,6 @@ func TestCheckDiagram_ReadsTheDiagramAsMermaidDoes(t *testing.T) {
 	}
 }
 
-// mustMarshal returns Marshal's document for s, failing the test when Marshal
-// refuses it.
 func mustMarshal(t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	out, err := Marshal(s)
@@ -103,12 +91,8 @@ func mustMarshal(t *testing.T, s schema.Schema) []byte {
 	return out
 }
 
-// TestCheckDiagram_ReadsEveryJavaScriptSpace pins that the direction rule reads
-// each character JavaScript's \s matches, which is how Mermaid's lexer reads
-// white space: ECMAScript's WhiteSpace and LineTerminator sets, written out
-// here rather than read from jsSpace, on a line after the first. A line feed
-// is the break between lines, which TestCheckDiagram_ReadsTheDiagramAsMermaidDoes
-// reads.
+// The characters are ECMAScript's WhiteSpace and LineTerminator sets, which JavaScript's \s matches, written
+// out here and not read from jsSpace.
 func TestCheckDiagram_ReadsEveryJavaScriptSpace(t *testing.T) {
 	t.Parallel()
 

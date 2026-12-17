@@ -10,8 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Neo4j stores no map as a property value, so a map is refused under every
-// constraint, at a property, a list element, a part's property and an edge's.
+// Neo4j stores no map as a property value.
 func TestBatchQueries_RefuseAMapValue(t *testing.T) {
 	t.Parallel()
 	const refusal = "cannot store map[string]interface {}, a map, as a property value"
@@ -39,8 +38,6 @@ func TestBatchQueries_RefuseAMapValue(t *testing.T) {
 
 type namedMap map[string]any
 
-// coerceScalar refuses a map whatever its key and element types, and
-// CoerceParams refuses one as the validator does.
 func TestCoerceScalar_RefusesAMapValue(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -70,8 +67,6 @@ func TestCoerceScalar_RefusesAMapValue(t *testing.T) {
 	}
 }
 
-// A nested collection's property type is refused before the value is read, so
-// a map there draws the nested collection's refusal.
 func TestCoerceScalar_ANestedCollectionIsRefusedBeforeAMap(t *testing.T) {
 	t.Parallel()
 	nested := schematest.Constraint(t, "List<List<String>>")

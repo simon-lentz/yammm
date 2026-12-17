@@ -10,9 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestResolveImportToRelative_UnrecordedImporterIsAnError holds the loader to
-// resolving a relative import only from a host path it recorded reading: a
-// file-backed identity it never read has no bytes known to name a file.
+// A file-backed identity the loader never read has no bytes known to name a file.
 func TestResolveImportToRelative_UnrecordedImporterIsAnError(t *testing.T) {
 	t.Parallel()
 
@@ -26,9 +24,7 @@ func TestResolveImportToRelative_UnrecordedImporterIsAnError(t *testing.T) {
 	}
 }
 
-// TestLoadImport_UnrecordedImporterIsInternal holds a relative import from an
-// importer with no recorded host path to one Fatal E_INTERNAL at the declaration,
-// never the author's E_IMPORT_RESOLVE, and binds its alias as failed.
+// The fault is the loader's, never the author's E_IMPORT_RESOLVE, and the import binds its alias as failed.
 func TestLoadImport_UnrecordedImporterIsInternal(t *testing.T) {
 	t.Parallel()
 

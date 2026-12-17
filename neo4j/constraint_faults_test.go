@@ -18,10 +18,8 @@ type faultRow struct {
 	c    schema.Constraint
 }
 
-// faultRows holds, for every constraint kind, one accepted constraint of the
-// kind and each fault a caller can hold: the zero value of a kind that needs an
-// argument, and a pointer to a constraint. The DSL refuses every other fault,
-// so no loaded schema holds one.
+// faultRows holds, for every constraint kind, one accepted constraint and each fault a caller can hold: the
+// zero value of a kind that needs an argument, and a pointer.
 func faultRows(tb testing.TB) []faultRow {
 	tb.Helper()
 	str := schematest.Constraint(tb, "String").(schema.StringConstraint)
@@ -75,8 +73,6 @@ func errAnswer(err error) string {
 	return err.Error()
 }
 
-// The judge's answers are held to a record: the message each door gives for
-// each fault, and which fault it reports first where a constraint holds two.
 func TestConstraintFaults_EveryDoorGivesTheRecordedAnswer(t *testing.T) {
 	var b strings.Builder
 	for _, row := range faultRows(t) {
@@ -88,9 +84,6 @@ func TestConstraintFaults_EveryDoorGivesTheRecordedAnswer(t *testing.T) {
 	yammmtest.Golden(t, "constraint_faults", []byte(b.String()))
 }
 
-// Of several refused keys CoerceParams names the first in sorted order, with
-// that key's own fault, whatever the map's iteration order and whichever keys
-// params holds.
 func TestCoerceParams_NamesTheFirstRefusedKeyWithItsOwnFault(t *testing.T) {
 	types := ParamTypes{
 		"a0": schematest.Constraint(t, "String"),
@@ -120,8 +113,6 @@ func TestCoerceParams_NamesTheFirstRefusedKeyWithItsOwnFault(t *testing.T) {
 	}
 }
 
-// An empty params whose types are all accepted comes back as the caller's own
-// map, and a refusal wraps the judge's error, so errors.Unwrap reaches it.
 func TestCoerceParams_ReturnsAnEmptyParamsAsGivenAndWrapsTheJudgesError(t *testing.T) {
 	empty := map[string]any{}
 	got, err := CoerceParams(empty, ParamTypes{"a": schematest.Constraint(t, "String")})

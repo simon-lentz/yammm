@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// TestEnabled_MatchesTheBuild holds Enabled to the -race setting the go command
-// records in the test binary, which the constant cannot influence.
+// The go command records the -race setting in the test binary, which the constant cannot influence.
 func TestEnabled_MatchesTheBuild(t *testing.T) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -19,8 +18,8 @@ func TestEnabled_MatchesTheBuild(t *testing.T) {
 			race = s.Value == "true"
 		}
 	}
-	if Enabled != race {
-		t.Errorf("Enabled = %v in a binary built with -race=%v", Enabled, race)
+	if enabled != race {
+		t.Errorf("enabled = %v in a binary built with -race=%v", enabled, race)
 	}
 }
 
@@ -36,11 +35,7 @@ func (r *recordingTB) Skip(args ...any) { r.skipped = fmt.Sprint(args...) }
 func TestSkip_SkipsExactlyWhenBuiltWithRace(t *testing.T) {
 	tb := &recordingTB{TB: t}
 	Skip(tb)
-	want := ""
-	if Enabled {
-		want = Reason
-	}
-	if tb.skipped != want {
-		t.Errorf("Skip with Enabled=%v skipped with %q, want %q", Enabled, tb.skipped, want)
+	if skipped := tb.skipped != ""; skipped != enabled {
+		t.Errorf("skipped = %v in a binary with enabled = %v", skipped, enabled)
 	}
 }

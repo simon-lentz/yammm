@@ -11,10 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A name the input wrote and no member claims is reported with the name in the
-// message and in the field detail. A Go caller can hand the validator a name
-// that is not valid UTF-8: the detail then holds the quoted spelling the
-// message holds, and a valid name is held as it was written.
+// A Go caller can send a name that is not valid UTF-8. The detail then holds the quoted spelling the message
+// holds.
 func TestValidateOne_AnUnknownFieldsDetailIsValidUTF8(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), utf8Schema, "utf8.yammm")

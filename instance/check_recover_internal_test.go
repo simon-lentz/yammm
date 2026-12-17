@@ -7,15 +7,18 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestCheckValueRecovering_RecoversAPanicIntoAnInternalError pins the recovery
-// the validator runs the checker under. A loaded schema holds no constraint
-// that makes the checker panic; the lever is a List with no element handed to
-// the recovery directly, whose element check dereferences it.
+// panickingConstraint panics in place of a nil dereference, whose recovery can end the process on Windows
+// (golang/go#81238).
+type panickingConstraint struct{ schema.Constraint }
+
+func (panickingConstraint) Kind() schema.ConstraintKind { panic("no kind") }
+
+// A loaded schema holds no constraint that makes the checker panic, so one is handed to the recovery directly.
 func TestCheckValueRecovering_RecoversAPanicIntoAnInternalError(t *testing.T) {
 	t.Parallel()
 	for name, run := range map[string]func() error{
-		"check":  func() error { return checkValueRecovering([]any{"x"}, schema.ListConstraint{}) },
-		"coerce": func() error { _, err := coerceValueRecovering([]any{"x"}, schema.ListConstraint{}); return err },
+		"check":  func() error { return checkValueRecovering([]any{"x"}, panickingConstraint{}) },
+		"coerce": func() error { _, err := coerceValueRecovering([]any{"x"}, panickingConstraint{}); return err },
 	} {
 		err := run()
 		internal, ok := errors.AsType[*internalError](err)

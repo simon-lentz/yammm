@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// self is bound to the instance in every invariant, at load and at
-// evaluation alike, so neither the bare name nor $self reaches a property named
-// self. The completer refuses it.
+// self is bound to the instance in every invariant, so neither the bare name nor $self reaches a property of
+// that name.
 func TestPropertyNamedSelf_RefusedAtLoad(t *testing.T) {
 	t.Parallel()
 	const src = `schema "s"
@@ -42,8 +41,6 @@ type T {
 	}
 }
 
-// Refused once, where it is declared: a subtype inherits the refusal, not a
-// second diagnostic.
 func TestPropertyNamedSelf_RefusedOnceWhereDeclared(t *testing.T) {
 	t.Parallel()
 	const src = `schema "s"

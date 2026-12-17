@@ -2,7 +2,6 @@ package immutable
 
 import "testing"
 
-// wantString asserts v holds a string equal to want.
 func wantString(t *testing.T, v Value, want string) {
 	t.Helper()
 	s, ok := v.AsString()
@@ -11,7 +10,6 @@ func wantString(t *testing.T, v Value, want string) {
 	}
 }
 
-// wantInt asserts v holds an int64 equal to want.
 func wantInt(t *testing.T, v Value, want int64) {
 	t.Helper()
 	n, ok := v.AsInt()
@@ -20,7 +18,6 @@ func wantInt(t *testing.T, v Value, want int64) {
 	}
 }
 
-// wantBool asserts v holds a bool equal to want.
 func wantBool(t *testing.T, v Value, want bool) {
 	t.Helper()
 	b, ok := v.AsBool()
@@ -29,7 +26,6 @@ func wantBool(t *testing.T, v Value, want bool) {
 	}
 }
 
-// wantNil asserts v holds literal nil.
 func wantNil(t *testing.T, v Value) {
 	t.Helper()
 	if v.Any() != nil {

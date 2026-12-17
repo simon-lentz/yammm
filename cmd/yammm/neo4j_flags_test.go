@@ -7,13 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestRun_LabelFlagsAreJudgedOverTheLoadedSchema: a --prefix or --separator
-// whose labels break the label rule is refused by [cypher.Config.CheckLabels]
-// over the loaded schema, with E_NEO4J_INVALID_IDENTIFIER, before gen writes a
-// statement and before neo4j diff connects.
+// [cypher.Config.CheckIdentifiers] refuses the labels before gen writes a statement and before neo4j diff
+// connects.
 func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 	commands := map[string][]string{
 		"gen --to cypher": {"gen", "--to", "cypher", "testdata/valid.yammm"},
@@ -31,7 +29,7 @@ func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 				if code != cli.ExitValidation {
 					t.Errorf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitValidation, stderr)
 				}
-				// Both generators judge the labels; the setting is reported once.
+				// Both generators judge the labels, and the setting is reported once.
 				if strings.Count(stderr, "E_NEO4J_INVALID_IDENTIFIER") != 1 || !strings.Contains(stderr, "compose no node label") {
 					t.Errorf("stderr does not report the label setting once:\n%s", stderr)
 				}
@@ -46,8 +44,6 @@ func TestRun_LabelFlagsAreJudgedOverTheLoadedSchema(t *testing.T) {
 	}
 }
 
-// An empty --separator is the default separator, as an empty
-// cypher.Config.LabelSeparator is.
 func TestRun_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--separator", "", "testdata/valid.yammm")
 	if code != cli.ExitOK {
@@ -58,9 +54,7 @@ func TestRun_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	}
 }
 
-// TestRun_OnlyDiffTakesTheConnectionFlags: gen opens no connection, so it
-// refuses a connection flag as unknown rather than accepting a value it would
-// ignore.
+// gen opens no connection, so it refuses a connection flag as unknown.
 func TestRun_OnlyDiffTakesTheConnectionFlags(t *testing.T) {
 	for _, flag := range []string{"--uri", "--username", "--password", "--database"} {
 		t.Run(flag, func(t *testing.T) {
@@ -78,9 +72,7 @@ func TestRun_OnlyDiffTakesTheConnectionFlags(t *testing.T) {
 	}
 }
 
-// TestRun_DiffRefusesAMissingURIBeforeLoading: without --uri or
-// YAMMM_NEO4J_URI, `neo4j diff` says so as a usage error before it loads the
-// schema, whose load warning would otherwise reach stderr.
+// The schema's load warning would otherwise reach stderr.
 func TestRun_DiffRefusesAMissingURIBeforeLoading(t *testing.T) {
 	t.Setenv("YAMMM_NEO4J_URI", "")
 	code, stdout, stderr := runCLI(t, "neo4j", "diff", shadowedSchema)
@@ -95,9 +87,7 @@ func TestRun_DiffRefusesAMissingURIBeforeLoading(t *testing.T) {
 	}
 }
 
-// TestRun_DiffJudgesTheURIBeforeAnyRead: a --uri that names no server on its
-// text is a usage error judged right after the required check, so the exit is
-// 2 whatever the schema holds, and nothing dials.
+// The exit is 2 whatever the schema holds, and nothing dials.
 func TestRun_DiffJudgesTheURIBeforeAnyRead(t *testing.T) {
 	uris := []string{"bogus://127.0.0.1", "bolt://", "bolt://127.0.0.1:", "bolt://127.0.0.1:99999", "bolt+unix://"}
 	schemas := map[string]string{
@@ -126,9 +116,7 @@ func TestRun_DiffJudgesTheURIBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// TestRun_DiffVerifiesTheServerBeforeItQueries pins that `neo4j diff` asks
-// the server whether it answers before its first query, so an unreachable one
-// fails at once, naming the check, and not after the driver's retry window.
+// An unreachable server fails at once, not after the driver's retry window.
 func TestRun_DiffVerifiesTheServerBeforeItQueries(t *testing.T) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -152,34 +140,56 @@ func TestRun_DiffVerifiesTheServerBeforeItQueries(t *testing.T) {
 	}
 }
 
-// TestRun_TypeConstraintsIsReadInAnyCase: --type-constraints none emits no
-// type constraint, in any case, and keeps every other constraint.
-func TestRun_TypeConstraintsIsReadInAnyCase(t *testing.T) {
-	for _, value := range []string{"none", "NONE"} {
-		code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--type-constraints", value, "testdata/valid.yammm")
-		if code != cli.ExitOK {
-			t.Fatalf("%s: exit code = %d, want %d; stderr:\n%s", value, code, cli.ExitOK, stderr)
-		}
-		if strings.Contains(stdout, "IS ::") {
-			t.Errorf("%s: stdout holds a type constraint:\n%s", value, stdout)
-		}
-		if !strings.Contains(stdout, "CREATE CONSTRAINT") {
-			t.Errorf("%s: stdout holds no constraint:\n%s", value, stdout)
+func TestRun_TypeConstraintsIsReadAsTyped(t *testing.T) {
+	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--type-constraints", "none", "testdata/valid.yammm")
+	if code != cli.ExitOK {
+		t.Fatalf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitOK, stderr)
+	}
+	if strings.Contains(stdout, "IS ::") || !strings.Contains(stdout, "CREATE CONSTRAINT") {
+		t.Errorf("stdout holds a type constraint or no constraint:\n%s", stdout)
+	}
+	for _, args := range [][]string{
+		{"gen", "--to", "cypher", "--type-constraints", "NONE", "testdata/valid.yammm"},
+		{"neo4j", "diff", "--uri", "bolt://127.0.0.1:1", "--type-constraints", "None", "testdata/valid.yammm"},
+	} {
+		code, stdout, stderr := runCLI(t, args...)
+		if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "must be all, required or none") {
+			t.Errorf("%q: exit code = %d, stdout %q, want %d and the values listed; stderr:\n%s", args, code, stdout, cli.ExitUsage, stderr)
 		}
 	}
 }
 
-// TestRun_EditionIsReadInAnyCase: --edition takes its value in any case.
-func TestRun_EditionIsReadInAnyCase(t *testing.T) {
-	lower, wantOut, stderr := runCLI(t, "gen", "--to", "cypher", "--edition", "community", "testdata/valid.yammm")
-	if lower != cli.ExitOK {
-		t.Fatalf("exit code = %d, want %d; stderr:\n%s", lower, cli.ExitOK, stderr)
+func TestRun_EditionIsReadAsTyped(t *testing.T) {
+	for _, args := range [][]string{
+		{"gen", "--to", "cypher", "--edition", "Community", "testdata/valid.yammm"},
+		{"gen", "--to", "cypher", "--edition", "COMMUNITY", "testdata/valid.yammm"},
+		{"neo4j", "diff", "--uri", "bolt://127.0.0.1:1", "--edition", "Enterprise", "testdata/valid.yammm"},
+	} {
+		code, stdout, stderr := runCLI(t, args...)
+		if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "must be enterprise or community") {
+			t.Errorf("%q: exit code = %d, stdout %q, want %d and the values listed; stderr:\n%s", args, code, stdout, cli.ExitUsage, stderr)
+		}
 	}
-	code, stdout, stderr := runCLI(t, "gen", "--to", "cypher", "--edition", "Community", "testdata/valid.yammm")
-	if code != cli.ExitOK {
-		t.Fatalf("exit code = %d, want %d; stderr:\n%s", code, cli.ExitOK, stderr)
+}
+
+// Port 0 asks a listener for a free port, so a dial reaches no server.
+func TestRun_Neo4jRefusesPortZero(t *testing.T) {
+	for _, uri := range []string{"bolt://localhost:0", "neo4j://127.0.0.1:00000"} {
+		code, _, stderr := runCLI(t, "neo4j", "diff", "--uri", uri, "testdata/valid.yammm")
+		if code != cli.ExitUsage || !strings.Contains(stderr, "port is 0") {
+			t.Errorf("%s: exit code = %d, want %d and the port refused; stderr:\n%s", uri, code, cli.ExitUsage, stderr)
+		}
 	}
-	if stdout != wantOut {
-		t.Errorf("--edition Community emits otherwise than --edition community:\n%s\nwant:\n%s", stdout, wantOut)
+}
+
+// The driver reads an empty database name as the user's home database. An empty variable reads as unset.
+func TestRun_Neo4jRefusesAnEmptyDatabase(t *testing.T) {
+	code, _, stderr := runCLI(t, "neo4j", "diff", "--uri", "bolt://127.0.0.1:1", "--database", "", "testdata/valid.yammm")
+	if code != cli.ExitUsage || !strings.Contains(stderr, `invalid --database ""`) {
+		t.Errorf("exit code = %d, want %d and the name refused; stderr:\n%s", code, cli.ExitUsage, stderr)
+	}
+	t.Setenv("YAMMM_NEO4J_DATABASE", "")
+	if code, _, stderr := runCLI(t, "neo4j", "diff", "--uri", "bolt://127.0.0.1:1", "testdata/valid.yammm"); code != cli.ExitRuntime {
+		t.Errorf("an empty YAMMM_NEO4J_DATABASE: exit code = %d, want %d, the dial's failure; stderr:\n%s", code, cli.ExitRuntime, stderr)
 	}
 }

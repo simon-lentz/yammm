@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// AppendWrittenFloat appends f as a snapshot writes a float64: encoding/json's
-// form, then ".0" when that form holds no float indicator, so a reader reads a
-// float back. f is finite.
+// AppendWrittenFloat appends f as a snapshot writes a float64: encoding/json's form, then ".0" when that form
+// holds no float indicator, so a reader reads a float back. f must be finite.
 func AppendWrittenFloat(b []byte, f float64) []byte {
 	start := len(b)
 	b = appendJSONFloat(b, f, 64)
@@ -20,9 +19,7 @@ func AppendWrittenFloat(b []byte, f float64) []byte {
 	return b
 }
 
-// appendJSONFloat appends f as encoding/json's float encoder writes a float of
-// the given bit size: 'f' form, and 'e' form with a one-digit negative exponent
-// unpadded below 1e-6 and from 1e21.
+// appendJSONFloat appends f as encoding/json writes a float of the given bit size.
 func appendJSONFloat(b []byte, f float64, bits int) []byte {
 	abs := math.Abs(f)
 	format := byte('f')
@@ -42,9 +39,7 @@ func appendJSONFloat(b []byte, f float64, bits int) []byte {
 	return b
 }
 
-// writtenNumber returns the text a snapshot writes for v, a number, and false
-// for a float that is not finite. A literal is written as held, a float64 as
-// [AppendWrittenFloat] writes it, and any other number as encoding/json does.
+// writtenNumber returns the text a snapshot writes for v, a number, and false for a float that is not finite.
 func writtenNumber(v any) (string, bool) {
 	if n, ok := NumberLiteral(v); ok {
 		return string(n), true
@@ -74,9 +69,8 @@ func writtenNumber(v any) (string, bool) {
 	return "", false
 }
 
-// orderStoredNumbers orders two numbers by the exact value of the text a
-// snapshot writes for each, then by that text, so 1 ranks before 1.0 and -0.0
-// before 0. A float that is not finite keeps its place in [orderNumbers]' order.
+// orderStoredNumbers orders two numbers by the exact value of the text a snapshot writes for each, then by
+// that text, so 1 ranks before 1.0. A float that is not finite keeps its place in [orderNumbers]' order.
 func orderStoredNumbers(left, right any) (int, error) {
 	lw, lok := writtenNumber(left)
 	rw, rok := writtenNumber(right)

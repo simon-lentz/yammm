@@ -2,8 +2,8 @@ package schema
 
 import "testing"
 
-// A reference no source writes comes back whole as its name with no qualifier,
-// so a reader that skipped the judge would look up a name no datatype has.
+// Any other reference comes back whole as its name, so a reader that skipped the judge would look up a name
+// no datatype has.
 func TestReferenceParts_SplitsOnlyWhatASourceWrites(t *testing.T) {
 	for _, tc := range []struct {
 		ref, qualifier, name string

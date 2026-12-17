@@ -2,9 +2,7 @@ package format
 
 import "testing"
 
-// TestSource_AlignsAPropertyOfAnImportedType pins that a property whose type an
-// import's alias qualifies joins its run of properties, whatever the alias's case,
-// and that the head and parent lines of a multi-line extends clause join none.
+// The alias's case does not matter, and the head and parent lines of a multi-line extends clause join no run.
 func TestSource_AlignsAPropertyOfAnImportedType(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

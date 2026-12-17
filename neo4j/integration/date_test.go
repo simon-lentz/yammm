@@ -12,13 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The calendar date a Date-constrained value reaches the server as, for the
-// cases only a server settles.
-//
-// dbtype.Date carries a whole time.Time and the driver derives its day number
-// from it; before v6.4.0 that division truncated toward zero, so a pre-1970
-// instant with a time of day arrived a day late. No unit test can see it: the
-// conversion is the driver's, not the library's.
+// A driver before v6.4.0 truncated a dbtype.Date's day number toward zero, so a pre-1970 instant with a time
+// of day arrived a day late. The conversion is the driver's, so only a server shows it.
 func TestCoerceDate_ServerStoresTheWallClockDate(t *testing.T) {
 	ctx := context.Background()
 	d := driver(t)

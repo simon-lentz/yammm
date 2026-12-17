@@ -12,10 +12,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestWriteFile_ATrailingSeparatorNamesADirectory holds WriteFile to the
-// kernel's reading of a path that ends in a separator or a "." element: it
-// names a directory, so no regular file is written under the bare name, and
-// the file such a path spells over is left as it was.
 func TestWriteFile_ATrailingSeparatorNamesADirectory(t *testing.T) {
 	t.Parallel()
 
@@ -46,12 +42,8 @@ func TestWriteFile_ATrailingSeparatorNamesADirectory(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ADirectoryFormIsRefusedBeforeStaging holds WriteFile's own
-// refusal of a directory-form path on every host: an [fs.PathError] that names
-// the path as given, matches syscall.ENOTDIR and never fs.ErrNotExist, tagged
-// with the resolve step, so no staging file is made. An existing directory is
-// refused and left a directory; in directory form it is refused by the staging
-// step's EISDIR, before a staging file is made beside it.
+// An existing directory in directory form is refused by the staging step's EISDIR, before a staging file is
+// made beside it.
 func TestWriteFile_ADirectoryFormIsRefusedBeforeStaging(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -117,13 +109,8 @@ func TestWriteFile_ADirectoryFormIsRefusedBeforeStaging(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ALinkTargetInDirectoryFormIsRefused holds WriteFile to the
-// directory-form rule at every link it follows: a link whose target text ends in
-// a separator is refused before staging, as that text typed would be, so the
-// file it names is neither replaced nor created. A link typed in directory form
-// is judged at the typed path before any link is followed: Win32 drops a trailing
-// "\." and reads the link itself. A loop of links in directory form is refused
-// before staging too.
+// A link typed in directory form is judged at the typed path before any link is followed, since Win32 drops a
+// trailing "\." and reads the link itself.
 func TestWriteFile_ALinkTargetInDirectoryFormIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -171,10 +158,6 @@ func TestWriteFile_ALinkTargetInDirectoryFormIsRefused(t *testing.T) {
 	}
 }
 
-// TestWriteFile_ALinkToADirectoryInDirectoryFormIsRefused holds a path in
-// directory form that reaches a link to a directory, typed or as a link's
-// target, to the refusal a bare directory takes: EISDIR, with the link and the
-// directory left as they were.
 func TestWriteFile_ALinkToADirectoryInDirectoryFormIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

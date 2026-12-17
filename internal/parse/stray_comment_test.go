@@ -22,8 +22,7 @@ func issuesAt(t *testing.T, src string) (*File, []string) {
 	return file, out
 }
 
-// A block comment that documents no declaration is one E_SYNTAX at the comment,
-// wherever it stands, and the text around it parses as if it were not there.
+// The text around the comment parses as if it were not there.
 func TestParse_AStrayBlockCommentIsOneSyntaxErrorAtTheComment(t *testing.T) {
 	t.Parallel()
 	const typeT = "type T {\n    id String primary\n}\n"
@@ -82,8 +81,6 @@ func TestParse_AStrayBlockCommentIsOneSyntaxErrorAtTheComment(t *testing.T) {
 	}
 }
 
-// Parsing carries on through a stray comment, so the construct around it is
-// kept whole.
 func TestParse_AStrayBlockCommentLeavesItsConstructWhole(t *testing.T) {
 	t.Parallel()
 	file, _ := issuesAt(t, "schema \"s\"\n\ntype T {\n    id String primary\n    n Integer[- /* c */ 5, 10]\n"+
@@ -101,8 +98,6 @@ func TestParse_AStrayBlockCommentLeavesItsConstructWhole(t *testing.T) {
 	}
 }
 
-// A doc comment is found past white space and line comments, and still
-// documents its declaration.
 func TestParse_ADocCommentAttachesPastLineComments(t *testing.T) {
 	t.Parallel()
 	file, issues := issuesAt(t, "schema \"s\"\n\n/* Doc. */\n// note\ntype T {\n    /* Key. */\n    // note\n"+
@@ -118,8 +113,7 @@ func TestParse_ADocCommentAttachesPastLineComments(t *testing.T) {
 	}
 }
 
-// A block comment is read as absent by the rule that an annotation which begins
-// a line is detached, the line breaks it holds included.
+// An annotation that begins a line is detached, and the comment's line breaks do not count.
 func TestParse_ABlockCommentIsAbsentToTheLineRule(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -148,9 +142,8 @@ func TestParse_ABlockCommentIsAbsentToTheLineRule(t *testing.T) {
 	}
 }
 
-// A declaration that fails after the words that name it still declares the
-// name, whether the parser fails at the name's own declaration or resumes at it
-// after an earlier failure.
+// The name is recorded whether the parser fails at its own declaration or resumes at it after an earlier
+// failure.
 func TestParse_AFailedDeclarationRecordsItsName(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\n\ntype A = Integer[0 5]\n\nabstract part type B {\n    x String\n}\n\ntype C extends {\n}\n\ntype D {\n    id String primary\n}\n"
@@ -171,10 +164,8 @@ func TestParse_AFailedDeclarationRecordsItsName(t *testing.T) {
 	}
 }
 
-// A block comment that documents nothing is reported in position order with
-// the grammar's failures; one in text a failed construct owns, a failed header
-// or an invariant left out of the tree, draws nothing; and a doc comment needs
-// no white space before its declaration.
+// A comment in text a failed construct owns, a failed header or an invariant left out of the tree, draws
+// nothing. A stray one is reported in position order with the grammar's failures.
 func TestParse_BlockCommentsBesideFailures(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

@@ -1,29 +1,11 @@
 #!/usr/bin/env bash
-# toolchain.sh — hold a run to the module's own Go toolchain. SOURCE it; running
-# it changes nothing, because an exported variable has to reach the caller.
+# toolchain.sh — hold a run to the toolchain that go.mod's `go` directive names, so a local run and CI read one
+# standard library. SOURCE it from the repository root.
 #
-# The gate and CI ran the same COMMANDS under different standard libraries. CI
-# resolves go.mod's `go` directive through actions/setup-go and pins the result
-# with GOTOOLCHAIN=local; a developer's `go` is whatever is on PATH. A host one
-# release ahead passes the gate that CI then fails, and the failure is in the
-# standard library rather than in the change: encoding/json reports a different
-# SyntaxError.Offset in go1.26 and go1.27, so assertions about diagnostic
-# positions passed here and failed on every CI host.
+# It sets GOTOOLCHAIN when the caller chose none, and stops the run when the version in effect is another. It turns
+# off a go.work, whose modules would replace the ones go.mod names.
 #
-# Two jobs, in this order:
-#
-#  1. A caller that chose no toolchain gets the module's. GOTOOLCHAIN names the
-#     version, so the go command fetches it once and uses it from then on.
-#  2. Whatever the caller chose, the version that will actually run is checked
-#     against go.mod and a mismatch stops the run. CI sets GOTOOLCHAIN=local,
-#     which claims the installed toolchain is already the right one; this is
-#     what checks that claim.
-#
-# The module file is the working directory's alone. A caller working on another
-# checkout changes into it first; a variable naming the root would reach every
-# script that sources this one, including ones that never meant to set it.
-#
-# Usage: source scripts/toolchain.sh          (from the repository root)
+# Usage: source scripts/toolchain.sh
 
 modfile=go.mod
 if [ ! -f "${modfile}" ]; then
@@ -31,7 +13,7 @@ if [ ! -f "${modfile}" ]; then
 	exit 2
 fi
 
-# A checkout written with CRLF line endings leaves a CR on the directive.
+# A CRLF checkout leaves a CR on the directive.
 want=$(awk '$1 == "go" { sub(/\r$/, "", $2); print $2; exit }' "${modfile}")
 if [ -z "${want}" ]; then
 	echo "toolchain: ${modfile} names no go directive" >&2
@@ -41,6 +23,8 @@ fi
 if [ -z "${GOTOOLCHAIN:-}" ]; then
 	export GOTOOLCHAIN="go${want}"
 fi
+
+export GOWORK=off
 
 have=$(go env GOVERSION)
 if [ "${have}" != "go${want}" ]; then

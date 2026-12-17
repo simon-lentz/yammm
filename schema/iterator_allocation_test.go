@@ -8,9 +8,8 @@ import (
 
 var rangedElements int
 
-// Each row is a range written out as a caller writes it, since a helper's parameter
-// would move the iterator to the heap. Every collection holds elements, because a copy
-// of an empty slice allocates nothing.
+// Each row writes the range out, since a helper's parameter would move the iterator to the heap. Every
+// collection holds elements, because a copy of an empty slice allocates nothing.
 func TestRecordIterators_ARangeAllocatesNothing(t *testing.T) {
 	sources := map[string][]byte{
 		"/virtual/f.yammm": []byte("schema \"f\"\ntype R { rid String primary }\n"),

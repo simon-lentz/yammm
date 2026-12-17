@@ -2,9 +2,7 @@ package format
 
 import "testing"
 
-// TestSource_FoldsTheEnumTheTreePlaces pins that folding a multiline Enum
-// slices its prefix at the Enum type the parse tree places, so an "Enum[" in a
-// value is data, on a property, an edge property or a data type.
+// An "Enum[" in a value is data: folding slices its prefix at the Enum type the parse tree places.
 func TestSource_FoldsTheEnumTheTreePlaces(t *testing.T) {
 	t.Parallel()
 

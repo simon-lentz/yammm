@@ -33,15 +33,13 @@ func countCode(res diag.Result, code diag.Code) int {
 	return n
 }
 
-// An absent required composition is reported beside a sibling composition's
-// own error: the gate is the relation's state, never the collector's.
 func TestComposition_AbsentRequiredIsReportedBesideASiblingsError(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\npart type Line {\n\tid String primary\n}\n\npart type Note {\n\tid String primary\n}\n\ntype Doc {\n\tid String primary\n\t*-> LINES (many) Line\n\t*-> NOTES (one:many) Note\n}\n")
 	v := instance.NewValidator(s)
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return v.ValidateOne(t.Context(), "Doc", instance.RawInstance{Properties: map[string]any{
-			"id": "d", "lines": []any{map[string]any{"id": 5}}, // a child with a type error; NOTES absent
+			"id": "d", "lines": []any{map[string]any{"id": 5}},
 		}})
 	})
 	if !res.HasCode(diag.E_TYPE_MISMATCH) {
@@ -52,16 +50,15 @@ func TestComposition_AbsentRequiredIsReportedBesideASiblingsError(t *testing.T) 
 	}
 }
 
-// checkInSecondRow returns a context that cancels at the first check after the
-// batch's head check for raws[1], which a run over raws[:1] calibrates.
+// checkInSecondRow returns a context that cancels at the first check after the batch's head check for
+// raws[1].
 func checkInSecondRow(t *testing.T, v *instance.Validator, typeName string, raws []instance.RawInstance) context.Context {
 	t.Helper()
 	first := yammmtest.CountChecks(t.Context(), func(ctx context.Context) { _, _ = v.Validate(ctx, typeName, raws[:1]) })
 	return yammmtest.NewCheckContext(t.Context(), first+2)
 }
 
-// One cancellation rule per batch: a batch that did not complete returns nil
-// and exactly one E_CONTEXT_CANCELLED, stamped with the row it stopped on.
+// The one E_CONTEXT_CANCELLED carries the index of the row it stopped on.
 func TestValidate_CancellationMidBatchIsReportedOnceOnItsRow(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
@@ -86,8 +83,7 @@ func TestValidate_CancellationMidBatchIsReportedOnceOnItsRow(t *testing.T) {
 	}
 }
 
-// A cancellation before the first row is batch-wide: it is anchored on the
-// batch's source at its root and names no row.
+// It is placed at the batch's source and names no row.
 func TestValidate_CancellationBeforeTheFirstRowIsBatchWide(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n}\n")
@@ -111,9 +107,7 @@ func TestValidate_CancellationBeforeTheFirstRowIsBatchWide(t *testing.T) {
 	}
 }
 
-// A shape mismatch on a nested composition carries the relation pair — name
-// and field — for the innermost relation only, so the outer composition
-// does not stack a second field under the same key.
+// The pair is the innermost relation's.
 func TestComposition_ShapeMismatchCarriesTheRelationPairOnce(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\npart type Item {\n\tid String primary\n}\n\npart type Line {\n\tid String primary\n\t*-> ITEM (one) Item\n}\n\ntype Doc {\n\tid String primary\n\t*-> LINES (many) Line\n}\n")
@@ -138,8 +132,6 @@ func TestComposition_ShapeMismatchCarriesTheRelationPairOnce(t *testing.T) {
 	}
 }
 
-// Edge accepts a relation's DSL name and its field name alike, the rule every
-// name-taking surface of this package follows.
 func TestValidInstance_EdgeAcceptsEitherSpelling(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, personCompany))
@@ -156,8 +148,6 @@ func TestValidInstance_EdgeAcceptsEitherSpelling(t *testing.T) {
 	}
 }
 
-// The unknown keys of an edge object are reported in sorted order, run after
-// run.
 func TestDiagnosticOrder_IsSortedAndStable(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, personCompany))
@@ -180,8 +170,6 @@ func TestDiagnosticOrder_IsSortedAndStable(t *testing.T) {
 	}
 }
 
-// A null foreign-key value is reported with got=null, so a structured
-// consumer reads the fact the message states.
 func TestEdgeTarget_NullFKCarriesGotNull(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(loadSrc(t, personCompany))

@@ -12,8 +12,7 @@ import (
 
 var rangeCount int
 
-// A writer ranges these once per record, so a range that moved its variables to the
-// heap would cost each record an allocation.
+// A writer ranges these once per record.
 func TestRecordIterators_ARangeAllocatesNothing(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)

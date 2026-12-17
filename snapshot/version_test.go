@@ -9,9 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// detailValue looks up a detail by key on an Issue. Issue.Details()
-// returns a defensive copy of all details; this helper wraps a linear
-// scan for the version-test call sites.
 func detailValue(iss diag.Issue, key string) (string, bool) {
 	for _, d := range iss.Details() {
 		if d.Key == key {
@@ -21,19 +18,12 @@ func detailValue(iss diag.Issue, key string) (string, bool) {
 	return "", false
 }
 
-// TestVersionConstants_Pinned catches any accidental bump of currentVersion or
-// minReadableVersion. docs/API.md's Wire Format Versions section states the
-// documented values.
 func TestVersionConstants_Pinned(t *testing.T) {
 	require.Equal(t, 4, currentVersion, "currentVersion is 4 since the types table was keyed by schema name")
 	require.Equal(t, currentVersion, minReadableVersion,
 		"minReadableVersion is DERIVED from currentVersion: this package reads only the version it writes, and two independent literals let a bump widen the accept range by accident")
 }
 
-// TestAcceptVersion_OnlyV4Accepted pins the live accept range: v4 is the only
-// readable version, and every other version — v3 included, the format it
-// replaced — is refused with the supported version named and the observed
-// version carried as a structured detail.
 func TestAcceptVersion_OnlyV4Accepted(t *testing.T) {
 	iss, ok := acceptVersion(4, minReadableVersion, currentVersion)
 	require.True(t, ok, "the reader must accept a v4 document")
@@ -53,32 +43,22 @@ func TestAcceptVersion_OnlyV4Accepted(t *testing.T) {
 	}
 }
 
-// TestAcceptVersion_OlderReaderRejectsNewerFile pins the "older reader rejects
-// newer file cleanly" half of the version-bump contract. An older reader
-// (simulated via bounds [2, 2]) rejects a v3 document with
-// E_SNAPSHOT_UNSUPPORTED_VERSION — operators running a pre-v0.12.0 binary
-// against a v0.12.0-written .ys see a structured diagnostic rather than a
-// misread types section.
+// The bounds [2, 2] stand in for an older reader.
 func TestAcceptVersion_OlderReaderRejectsNewerFile(t *testing.T) {
 	iss, ok := acceptVersion(3, 2, 2)
 	require.False(t, ok, "an older reader must reject a v3 document")
 	require.Equal(t, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code())
 	require.Equal(t, diag.Error, iss.Severity())
 
-	// Message names both the observed version and the supported bound.
 	require.Contains(t, iss.Message(), "3", "message should name observed version")
 	require.Contains(t, iss.Message(), "supported: 2",
 		"singular-bound message should read 'supported: 2'")
 
-	// Observed version is carried as a structured detail.
 	got, found := detailValue(iss, diag.DetailKeyVersion)
 	require.True(t, found, "version detail should be present")
 	require.Equal(t, "3", got)
 }
 
-// TestAcceptVersion_RangeMessageFormats pins both message forms through the
-// explicit-bounds seam: a multi-version range renders in brackets, and a
-// single-version range renders as "supported: N" with no brackets.
 func TestAcceptVersion_RangeMessageFormats(t *testing.T) {
 	iss, ok := acceptVersion(99, 2, 3)
 	require.False(t, ok)

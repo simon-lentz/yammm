@@ -57,9 +57,8 @@ func TestSnapshotAttestation_RequiredUnresolvedFlipsAssociations(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 
-	// The employer association is required; the validator defers its
-	// enforcement to the graph, so a validated Person without one is the
-	// honest-token case Associations exists for.
+	// A validated Person without the required association fails the Associations claim and not the Values
+	// one.
 	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +89,7 @@ func TestSnapshotAttestation_SeededGraphANDsTheLoadedClaim(t *testing.T) {
 		t.Fatalf("seed from a true claim plus validated adds attests %+v, want Values true", att)
 	}
 
-	// A false claim poisons the accumulator: later validated adds cannot
-	// launder the unproven imported data.
+	// Validated adds after a seed with a false claim do not make the claim true.
 	unproven := rebuild(s, snapparts.Parts{
 		Instances: []snapparts.Instance{{
 			TypeID:     mustTypeID(t, s, "Company"),

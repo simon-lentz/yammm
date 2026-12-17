@@ -8,8 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// syntaxIssue parses one invariant and returns the message and the covered
-// text of its first issue, which must be an E_SYNTAX.
+// syntaxIssue parses one invariant and returns the message and the covered text of its first issue, which
+// must be an E_SYNTAX.
 func syntaxIssue(t *testing.T, expression string) (message, covered string) {
 	t.Helper()
 	full := invariantSource(expression)
@@ -21,7 +21,6 @@ func syntaxIssue(t *testing.T, expression string) (message, covered string) {
 	return issues[0].Message(), full[sp.Start.Offset:sp.End.Offset]
 }
 
-// The expression language has no caret operator.
 func TestParse_CaretIsNoOperator(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]string{
@@ -35,8 +34,6 @@ func TestParse_CaretIsNoOperator(t *testing.T) {
 	}
 }
 
-// A datatype keyword is no operand, on the right of a match as anywhere else.
-// A name that is no keyword reads a member.
 func TestParse_DatatypeKeywordIsNoOperand(t *testing.T) {
 	t.Parallel()
 	keywords := []string{
@@ -63,8 +60,7 @@ func TestParse_DatatypeKeywordIsNoOperand(t *testing.T) {
 	}
 }
 
-// A bracket holds one index expression: none, two, and one with a trailing
-// comma are each refused where the bracket departs from that.
+// None, two, and one with a trailing comma are each refused where the bracket departs from one index.
 func TestParse_BracketHoldsOneIndex(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]struct{ message, covered string }{
@@ -95,8 +91,7 @@ func TestParse_BracketHoldsOneIndex(t *testing.T) {
 	}
 }
 
-// Any word after -> names a function, a keyword among them. The catalogue
-// decides whether the name is one, so the parser refuses only what is no word.
+// The catalogue decides whether the name is a function, so the parser refuses only what is no word.
 func TestParse_AnyWordNamesAFunction(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{

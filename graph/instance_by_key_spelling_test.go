@@ -11,11 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestInstanceByKey_AnySpellingOnEveryPath pins that a Timestamp-keyed
-// instance is found by its own key, by FormatKey of the canonical text and by
-// FormatKey of another spelling of it, on a snapshot built through Add from a
-// non-canonical spelling and on one rebuilt from parts, which hold the
-// canonical text.
+// The key is found by its stored text and by another spelling, in a snapshot Add built and in one rebuilt
+// from a document's parts.
 func TestInstanceByKey_AnySpellingOnEveryPath(t *testing.T) {
 	t.Parallel()
 	s := callerSpellingSchema(t)
@@ -64,17 +61,12 @@ func TestInstanceByKey_AnySpellingOnEveryPath(t *testing.T) {
 	}
 }
 
-// TestInstanceByKey_RefusedAddressMisses pins that a string ParseKey refuses
-// addresses nothing: the lookup misses under it and does not panic, on a
-// canonicalizing key type and on a plain String key alike.
+// A string ParseKey refuses addresses nothing, for a canonicalizing key and a String key alike.
 func TestInstanceByKey_RefusedAddressMisses(t *testing.T) {
 	t.Parallel()
 	s := callerSpellingSchema(t)
 	runID := mustTypeID(t, s, "Run")
-	// Tag is a ROOT with a plain String key. Step is a PART: no instance of
-	// it reaches the snapshot's index, so an arm written on Step returns at
-	// InstanceByKey's typeIndex == nil guard and never reaches the address
-	// path this test names.
+	// No instance of the part Step reaches the index, so a lookup of it never reaches the address path.
 	tagID := mustTypeID(t, s, "Tag")
 	g := graph.New(s)
 	if err := g.Add(t.Context(), runInstance(t, s, rawInstant, "")); err != nil {
@@ -86,7 +78,7 @@ func TestInstanceByKey_RefusedAddressMisses(t *testing.T) {
 	}
 	snap := g.Snapshot()
 	for _, id := range []schema.TypeID{runID, tagID} {
-		// The arm is only meaningful past the typeIndex guard.
+		// A type with no indexed instance returns before the address path.
 		if _, ok := snap.InstanceByKey(id, snapshotSomeKeyOf(t, snap, id)); !ok {
 			t.Fatalf("type %s has no indexed instance; the unparseable arm would return at the typeIndex guard", id)
 		}
@@ -96,8 +88,7 @@ func TestInstanceByKey_RefusedAddressMisses(t *testing.T) {
 	}
 }
 
-// snapshotSomeKeyOf returns the rendered key of one indexed instance of id,
-// which a lookup must find. It fails the test when the type has none.
+// snapshotSomeKeyOf returns the rendered key of one indexed instance of id.
 func snapshotSomeKeyOf(t *testing.T, snap graph.Snapshot, id schema.TypeID) string {
 	t.Helper()
 	insts := slices.Collect(snap.InstancesOf(id))

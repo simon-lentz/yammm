@@ -7,9 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestAnnotation_RefusalsReadInFull pins each annotation refusal's whole
-// message: the placement words and sigils of a misplaced or unknown name, the
-// sigil of a duplicated one, and the keyword list of each @vector refusal.
 func TestAnnotation_RefusalsReadInFull(t *testing.T) {
 	t.Parallel()
 	const head = "schema \"main\"\ntype T {\n\tid String primary\n"

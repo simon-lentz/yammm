@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestTypeCheck_RejectsForeignImport pins the hermetic importer's boundary:
-// it serves time and encoding/json, and any other path is a generator bug.
 func TestTypeCheck_RejectsForeignImport(t *testing.T) {
 	t.Parallel()
 	src := []byte("package p\n\nimport \"strconv\"\n\nvar _ = strconv.Itoa\n")
@@ -19,9 +17,6 @@ func TestTypeCheck_RejectsForeignImport(t *testing.T) {
 	}
 }
 
-// TestTypeCheck_ServesTimeAndJSON pins that the stub covers what the emitted
-// Date codec names: time.Parse, Time.Format, time.DateOnly, json.Marshal and
-// json.Unmarshal.
 func TestTypeCheck_ServesTimeAndJSON(t *testing.T) {
 	t.Parallel()
 	src := []byte(`package p
@@ -53,9 +48,7 @@ func (v *Date) UnmarshalJSON(b []byte) error {
 	}
 }
 
-// TestGenerate_RefusesSourceThatDoesNotTypeCheck drives emit's own
-// type-check: every type given one Go name formats cleanly and declares it
-// more than once, which emit must return as an error rather than as source.
+// Every type is given one Go name, which formats cleanly and does not type-check.
 func TestGenerate_RefusesSourceThatDoesNotTypeCheck(t *testing.T) {
 	t.Parallel()
 

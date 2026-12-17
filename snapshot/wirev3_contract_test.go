@@ -20,14 +20,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The wire contract.
-//
-// The wire carries type identity once, in a types table, and every other
-// position references a row by index. These tests drive the shapes that
-// reference goes wrong in — two entries claiming one row, a position that
-// carries no index at all, and a row whose schema no longer exists.
-
-// wireTypeTable reads a v3 document's types table.
 func wireTypeTable(t *testing.T, data []byte) []struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
@@ -45,8 +37,7 @@ func wireTypeTable(t *testing.T, data []byte) []struct {
 	return doc.Types
 }
 
-// duplicateOfAComposingRoot builds a Parent holding Child c1, and a duplicate of
-// that Parent the graph refused.
+// duplicateOfAComposingRoot builds a Parent holding Child c1, and a duplicate of that Parent.
 func duplicateOfAComposingRoot(t *testing.T) graph.Snapshot {
 	t.Helper()
 	ctx := context.Background()
@@ -70,7 +61,6 @@ func duplicateOfAComposingRoot(t *testing.T) graph.Snapshot {
 	return snap
 }
 
-// v3Doc marshals a small composed snapshot and returns the v3 bytes.
 func v3Doc(t *testing.T) []byte {
 	t.Helper()
 	ctx := context.Background()
@@ -81,17 +71,12 @@ func v3Doc(t *testing.T) []byte {
 	return data
 }
 
-// TestWireV3_DuplicateGroupEntryIsReported pins the structural rule that
-// replaced the parallel-array length check: the instances section holds at
-// most one entry per table row, so two entries claiming one row cannot be
-// read as one group.
 func TestWireV3_DuplicateGroupEntryIsReported(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
 	data := v3Doc(t)
 
-	// Spliced rather than re-marshalled: the top-level key order is part of the
-	// wire contract, and a map round trip loses it.
+	// Spliced, since a map round trip loses the top-level key order.
 	const boundary = `],"diagnostics":`
 	idx := bytes.Index(data, []byte(boundary))
 	if idx < 0 {
@@ -108,10 +93,7 @@ func TestWireV3_DuplicateGroupEntryIsReported(t *testing.T) {
 	}
 }
 
-// TestWireV3_ComposedChildWithoutTypeIsReported pins the one position a v3
-// writer must never leave to inference. A root instance takes its type from its
-// position; a composed child has no position to take one from, so a child
-// carrying no index is malformed rather than recoverable.
+// A root instance takes its type from its position, and a composed child has none to take one from.
 func TestWireV3_ComposedChildWithoutTypeIsReported(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -142,9 +124,7 @@ func TestWireV3_ComposedChildWithoutTypeIsReported(t *testing.T) {
 	}
 }
 
-// TestWireV3_TableIsOrderedByIdentity pins the table's ordering. Two types can
-// share a bare name, so ordering on the name is not a total order over the
-// rows; ordering on the identity is.
+// Two types can share a bare name, so ordering on the name is not a total order over the rows.
 func TestWireV3_TableIsOrderedByIdentity(t *testing.T) {
 	ctx := context.Background()
 	s := loadIdentitySchema(t)
@@ -179,8 +159,7 @@ func TestWireV3_TableIsOrderedByIdentity(t *testing.T) {
 		}
 	}
 
-	// A comparator that ties on the name leaves the tie to map iteration order,
-	// so repeated marshals of the same snapshot stop agreeing.
+	// A comparator that ties on the name leaves the tie to map iteration order.
 	for range 8 {
 		again, err := snapshot.Marshal(ctx, built)
 		if err != nil {
@@ -192,11 +171,7 @@ func TestWireV3_TableIsOrderedByIdentity(t *testing.T) {
 	}
 }
 
-// TestWireV4_UnresolvableSchemaNameIsReported pins the strict half of table
-// resolution: a document was written by a writer that resolved every
-// identity, so a row whose schema path no longer resolves means the schema
-// moved, and silent rebinding by bare name is the one wrong answer. The
-// document is refused with an Error the consumer can act on.
+// The schema moved, and rebinding by bare name would be silent.
 func TestWireV4_UnresolvableSchemaNameIsReported(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -231,8 +206,6 @@ func TestWireV4_UnresolvableSchemaNameIsReported(t *testing.T) {
 	}
 }
 
-// TestWireV3_UnknownTableRowIsReported pins the other half: a row whose path and
-// name both resolve to nothing is reported rather than silently bound.
 func TestWireV3_UnknownTableRowIsReported(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -261,9 +234,7 @@ func TestWireV3_UnknownTableRowIsReported(t *testing.T) {
 	}
 }
 
-// TestWireV3_TableCarriesUnresolvedTargetTypes pins that a type denoted only
-// as an unresolved edge's target still takes a table row; it holds no
-// instances, so it takes no instances entry.
+// It holds no instances, so it takes no instances entry.
 func TestWireV3_TableCarriesUnresolvedTargetTypes(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
@@ -295,20 +266,8 @@ func TestWireV3_TableCarriesUnresolvedTargetTypes(t *testing.T) {
 	}
 }
 
-// The four-key rule.
-//
-// The wire contract fixes four top-level keys. The reader used to normalise an
-// absent instances or diagnostics section into an empty one, so a truncated
-// document loaded as a valid empty snapshot. Presence is the signal — an
-// instances entry present with an empty items array means the snapshot holds
-// the type and no instance of it — so absence has to be malformed for presence
-// to mean anything. A null section is that same absence dressed as presence,
-// and every other wire position already refuses null.
-
-// sectionRange returns the byte range of one top-level section, from the comma
-// that precedes its key through the end of its value. It exploits the fixed key
-// order — instances runs to the diagnostics key, diagnostics runs to the
-// document's final brace — and fails loudly when the shape it assumes moves.
+// sectionRange returns the bytes of one top-level section, from the comma before its key through the end of
+// its value. It relies on the fixed key order and fails when that moves.
 func sectionRange(t *testing.T, data []byte, key string) (int, int) {
 	t.Helper()
 	anchor := fmt.Sprintf(`,%q:`, key)
@@ -334,16 +293,13 @@ func sectionRange(t *testing.T, data []byte, key string) (int, int) {
 	}
 }
 
-// dropSection removes one top-level section. Spliced rather than
-// re-marshalled: top-level key order is part of the wire contract and a map
-// round trip loses it.
+// dropSection splices out one top-level section, since a map round trip loses the key order.
 func dropSection(t *testing.T, data []byte, key string) []byte {
 	t.Helper()
 	start, end := sectionRange(t, data, key)
 	return append(append([]byte{}, data[:start]...), data[end:]...)
 }
 
-// nullSection replaces one top-level section's value with null.
 func nullSection(t *testing.T, data []byte, key string) []byte {
 	t.Helper()
 	start, end := sectionRange(t, data, key)
@@ -352,17 +308,12 @@ func nullSection(t *testing.T, data []byte, key string) []byte {
 	return append(out, data[end:]...)
 }
 
-// TestWireV3_AbsentSectionIsMalformed drives all three read surfaces against a
-// document missing a section, because the surfaces reach decodeSections by two
-// different routes: Load and Verify through the pipeline, Info on its own.
 func TestWireV3_AbsentSectionIsMalformed(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
 	data := v3Doc(t)
 
-	// The reason is asserted, not only the code. Absence and a null value both
-	// draw E_SNAPSHOT_MALFORMED, so a test that reads the code alone cannot tell
-	// the two guards apart and passes when the reader reports the wrong one.
+	// An absent section and a null one draw the same code, so the reason tells the two guards apart.
 	cases := []struct {
 		name       string
 		section    string
@@ -415,8 +366,6 @@ func TestWireV3_AbsentSectionIsMalformed(t *testing.T) {
 	}
 }
 
-// hasMalformedReason reports whether the result carries E_SNAPSHOT_MALFORMED
-// naming the given reason.
 func hasMalformedReason(result diag.Result, reason string) bool {
 	for issue := range result.Issues() {
 		if issue.Code() == diag.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), reason) {
@@ -426,9 +375,7 @@ func hasMalformedReason(result diag.Result, reason string) bool {
 	return false
 }
 
-// TestWireV3_EmptySectionsAreNotAbsence is the positive half of the rule. An
-// empty snapshot writes both sections present and empty, and every read surface
-// accepts it — so the refusal above is about absence, not about emptiness.
+// The control: an empty snapshot writes both sections present and empty.
 func TestWireV3_EmptySectionsAreNotAbsence(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -455,21 +402,10 @@ func TestWireV3_EmptySectionsAreNotAbsence(t *testing.T) {
 	}
 }
 
-// The reader's half of contracts the writer already meets.
-//
-// graph.UnresolvedEdge documents a closed reason set and says a reference that
-// never had a target carries no key and no properties. graph.Instance's
-// provenance path is discarded when it will not parse. The writer honours both;
-// until these tests the reader accepted documents that broke either, and the
-// next Marshal silently discarded what it had loaded.
-
-// TestWireV3_UnresolvedReasonBindsItsPayload pins the reason set and the rule
-// that "absent" and "empty" carry no target key and no properties.
 func TestWireV3_UnresolvedReasonBindsItsPayload(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)
 
-	// A Person with no EMPLOYER edge records one "absent" unresolved edge.
 	data, err := snapshot.Marshal(ctx, buildSnapshot(t, s,
 		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"})))
 	if err != nil {
@@ -508,9 +444,7 @@ func TestWireV3_UnresolvedReasonBindsItsPayload(t *testing.T) {
 	}
 }
 
-// rootDuplicateDoc marshals a snapshot holding a root primary-key collision,
-// so the duplicate record states no relation and carries no parent
-// coordinates.
+// rootDuplicateDoc marshals a snapshot holding a root primary-key collision.
 func rootDuplicateDoc(t *testing.T) ([]byte, schema.Schema) {
 	t.Helper()
 	ctx := context.Background()
@@ -528,8 +462,7 @@ func rootDuplicateDoc(t *testing.T) ([]byte, schema.Schema) {
 	return data, s
 }
 
-// TestWireV3_StrayParentCoordinateIsReported drives each disjunct of the guard
-// on its own: a test that splices the fields at once leaves each one unpinned.
+// Splicing the fields at once would leave each disjunct of the guard unpinned.
 func TestWireV3_StrayParentCoordinateIsReported(t *testing.T) {
 	ctx := context.Background()
 	data, s := rootDuplicateDoc(t)
@@ -561,8 +494,7 @@ func TestWireV3_StrayParentCoordinateIsReported(t *testing.T) {
 	}
 }
 
-// A parent coordinate that is null or empty states no parent: the record is a
-// root's, it loads, and the next Marshal drops the member.
+// The record is a root's, it loads, and the next Marshal drops the member.
 func TestWireV3_AnEmptyParentCoordinateStatesNone(t *testing.T) {
 	ctx := t.Context()
 	data, s := rootDuplicateDoc(t)
@@ -584,10 +516,7 @@ func TestWireV3_AnEmptyParentCoordinateStatesNone(t *testing.T) {
 	}
 }
 
-// TestWireV3_NegativeRowIndexIsMalformed pins the lower half of requireRow's
-// bounds check. The upper half is driven by an out-of-range row; nothing drove
-// a negative one, so the `*row < 0` clause carried no assertion and a reader
-// that bound it to row 0 would have read every reference as the first type.
+// A reader that bound a negative row to row 0 would read every reference as the first type.
 func TestWireV3_NegativeRowIndexIsMalformed(t *testing.T) {
 	ctx := context.Background()
 	s := testSchemaWithComposition(t)
@@ -627,11 +556,8 @@ func TestWireV3_NegativeRowIndexIsMalformed(t *testing.T) {
 	}
 }
 
-// TestWireV3_InstancelessTypeEmitsAnEmptyGroup pins the byte shape the
-// enumeration's fixpoint claim rests on: a type the document denotes but holds
-// no instances of survives as a group with an empty item list. The byte
-// fixpoint cannot detect the loss, because dropping the group cancels across
-// both generations of the round trip.
+// The byte fixpoint cannot detect the loss, because dropping the group cancels across both generations of the
+// round trip.
 func TestWireV3_InstancelessTypeEmitsAnEmptyGroup(t *testing.T) {
 	ctx := context.Background()
 	s := testSchema(t)

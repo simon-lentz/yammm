@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// members lists each type and the members the tree kept for it.
 func members(file *File) []string {
 	var out []string
 	for _, typ := range file.Types {
@@ -25,10 +24,8 @@ func members(file *File) []string {
 	return out
 }
 
-// Recovery resumes only where a construct alone can begin, so one break draws
-// one issue, and a construct that failed is not kept with the part of it that
-// parsed. A "(" or "[" that closes is skipped whole, with every token inside it
-// that could begin a member or a declaration.
+// A construct that failed is not kept with the part of it that parsed, and a "(" or "[" that closes is
+// skipped whole, with every token inside it that could begin a member or a declaration.
 func TestRecovery_OneBreakDrawsOneIssue(t *testing.T) {
 	t.Parallel()
 	const head = "schema \"s\"\n\ntype T {\n    id String primary\n"
@@ -134,15 +131,14 @@ func TestRecovery_OneBreakDrawsOneIssue(t *testing.T) {
 			[]string{"E_SYNTAX@5:20"},
 			[]string{"type T", "id", "x", "type U", "id"},
 		},
-		// Recovery stops at the declaration inside the edge body's "{", so the
-		// body's missing "}" is that break's too.
+		// Recovery stops at the declaration inside the edge body's "{", so the body's missing "}" is that
+		// break's too.
 		"an edge body left open, then a declaration": {
 			head + "    --> R (one) T { w Integer[1 2]\n\ntype U {\n    id String primary\n}\n",
 			[]string{"E_SYNTAX@5:30"},
 			[]string{"type T", "id", "type U", "id"},
 		},
-		// A "(" or "[" that never closes runs to the next brace, so the text
-		// after it, a line of its own included, is its break.
+		// A "(" or "[" that never closes runs to the next brace, so the text after it is its break.
 		"an annotation's argument list left open, a line, then a declaration": {
 			head + "    @@index(id\n    \"junk\"\n\ntype U {\n    id String primary\n}\n",
 			[]string{"E_SYNTAX@5:12"},
@@ -178,11 +174,8 @@ func TestRecovery_OneBreakDrawsOneIssue(t *testing.T) {
 	}
 }
 
-// A type body that ends without its "}" draws one E_SYNTAX, at the end of input
-// or at the declaration that closes it, and may have lost a member. The
-// declaration is kept.
-// deepParens is an expression nested one level past the limit; deepParensAt
-// is where the parser reports it, in a member on line 5 after `    ! "m" `.
+// deepParens is an expression nested one level past the limit, and deepParensAt is where the parser reports
+// it, in a member on line 5 after `    ! "m" `.
 var (
 	deepParens   = strings.Repeat("(", MaxNesting+1) + "x" + strings.Repeat(")", MaxNesting+1)
 	deepParensAt = "E_SYNTAX@5:" + strconv.Itoa(11+MaxNesting)

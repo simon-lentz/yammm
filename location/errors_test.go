@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// TestSentinels_ReturnedByTheirConstructors holds each constructor to the
-// sentinel errors.go documents for it, where no other test pins the pair, and
-// to no other sentinel.
+// The table holds the pairs no other test pins.
 func TestSentinels_ReturnedByTheirConstructors(t *testing.T) {
 	t.Parallel()
 

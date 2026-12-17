@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An Enum's value count and a Vector's dimension are the arguments a caller can
-// hold out of range, through a zero value; the DSL refuses the same counts with
-// E_INVALID_CONSTRAINT. Each case is stated both ways.
+// A caller can hold an Enum's value count or a Vector's dimension out of range through a zero value.
 func TestCheckConstraint_RefusesACountTheDSLRefuses(t *testing.T) {
 	cases := []struct {
 		name string
@@ -44,7 +42,6 @@ func TestCheckConstraint_RefusesACountTheDSLRefuses(t *testing.T) {
 	}
 }
 
-// A Pattern with no pattern is one the DSL cannot write.
 func TestCheckConstraint_RefusesAPatternWithNone(t *testing.T) {
 	err := schema.CheckConstraint(schema.TestParsedPatternConstraint(nil))
 	if err == nil || !strings.Contains(err.Error(), "needs a pattern") {
@@ -52,8 +49,6 @@ func TestCheckConstraint_RefusesAPatternWithNone(t *testing.T) {
 	}
 }
 
-// Every List the DSL writes names its element, so a List with none, from a
-// constructor handed nil or the zero ListConstraint, is refused at any depth.
 func TestCheckConstraint_RefusesAListWithNoElement(t *testing.T) {
 	for name, c := range map[string]schema.Constraint{
 		"NewListConstraint(nil)":        schema.TestNewListConstraint(nil),
@@ -72,8 +67,7 @@ func TestCheckConstraint_RefusesAListWithNoElement(t *testing.T) {
 	}
 }
 
-// Every constraint method has a value receiver, so a pointer to a constraint
-// satisfies the interface and names no constraint the DSL states.
+// Every constraint method has a value receiver, so a pointer to a constraint satisfies the interface.
 func TestCheckConstraint_RefusesAConstraintThePackageDoesNotConstruct(t *testing.T) {
 	list := schema.TestNewListConstraint(schema.TestNewStringConstraint())
 	str := schema.TestNewStringConstraint()
@@ -91,8 +85,6 @@ func TestCheckConstraint_RefusesAConstraintThePackageDoesNotConstruct(t *testing
 	}
 }
 
-// A datatype's fault is refused at the declaration, so a property that names
-// the datatype draws no second reading of it.
 func TestLoad_RefusesAFaultBehindAnAlias(t *testing.T) {
 	for name, property := range map[string]string{
 		"alias to inverted bounds": "Code",
@@ -110,8 +102,7 @@ func TestLoad_RefusesAFaultBehindAnAlias(t *testing.T) {
 	}
 }
 
-// The DSL declares a datatype over a built-in type or a List; "type B = A" is a
-// syntax error, so no reader meets a datatype that is only another's name.
+// "type B = A" is a syntax error, so no reader meets a datatype that is only another's name.
 func TestLoad_RefusesADataTypeDeclaredAsAnotherAlone(t *testing.T) {
 	src := "schema \"fleet\"\n\ntype A = Integer\ntype B = A\n\ntype Car {\n\tvin String primary\n}\n"
 	if _, err := schema.LoadString(context.Background(), src, "fleet.yammm"); err == nil {
@@ -119,8 +110,6 @@ func TestLoad_RefusesADataTypeDeclaredAsAnotherAlone(t *testing.T) {
 	}
 }
 
-// Every declared name the grammar reserves is refused, and the two spellings it
-// accepts in the same positions load.
 func TestLoad_RefusesAReservedDeclaredName(t *testing.T) {
 	type row struct{ name, dsl string }
 	rows := []row{
@@ -147,7 +136,6 @@ func TestLoad_RefusesAReservedDeclaredName(t *testing.T) {
 	})
 }
 
-// Bounds that meet are legal in the DSL.
 func TestLoad_AcceptsBoundsThatMeet(t *testing.T) {
 	for name, dsl := range map[string]string{
 		"integer":          "Integer[5, 5]",
@@ -176,8 +164,6 @@ func hasCode(r diag.Result, code diag.Code) bool {
 	return false
 }
 
-// A datatype reference resolves by its name on a property and inside a
-// datatype's List, and an undeclared name is refused.
 func TestLoad_ResolvesADataTypeAliasByItsName(t *testing.T) {
 	t.Run("an undeclared name in a DataType is refused", func(t *testing.T) {
 		src := "schema \"fleet\"\n\ntype Wides = List<Nope>\n\ntype Car {\n\tvin String primary\n\tvs Wides\n}\n"
@@ -211,7 +197,6 @@ func TestLoad_ResolvesADataTypeAliasByItsName(t *testing.T) {
 	})
 }
 
-// A List keeps its own length bounds around an alias element.
 func TestLoad_KeepsAListsLengthBoundsAroundAnAlias(t *testing.T) {
 	for name, c := range map[string]struct {
 		dsl          string
@@ -244,9 +229,6 @@ func TestLoad_KeepsAListsLengthBoundsAroundAnAlias(t *testing.T) {
 	}
 }
 
-// CheckConstraint refuses what the DSL refuses in a constraint, and a DataType
-// reference that resolves to no constraint, which a raw constraint never
-// meets completion to resolve.
 func TestCheckConstraint_RefusesWhatNoSchemaHolds(t *testing.T) {
 	str := schema.TestNewStringConstraint()
 	for name, tc := range map[string]struct {
@@ -272,8 +254,6 @@ func TestCheckConstraint_RefusesWhatNoSchemaHolds(t *testing.T) {
 	}
 }
 
-// Every constraint a loaded schema holds, on a datatype or a property, is one
-// CheckConstraint accepts, and so is a hand-built one a schema could hold.
 func TestCheckConstraint_AcceptsWhatASchemaHolds(t *testing.T) {
 	src := `schema "fleet"
 
@@ -315,8 +295,7 @@ type Car {
 	}
 }
 
-// A source Perl syntax refuses is kept as its caller built it, so a raw reader
-// that skips the judge still holds a working regexp; the judge refuses it.
+// A raw reader that skips the judge still holds a working regexp.
 func TestNewPatternConstraint_KeepsASourcePerlSyntaxRefuses(t *testing.T) {
 	posix := regexp.MustCompilePOSIX("a**")
 	c := schema.TestParsedPatternConstraint(posix)

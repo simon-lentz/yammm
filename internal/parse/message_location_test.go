@@ -9,14 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// Every syntax diagnostic names where the parser was when it failed. The
-// phrases are a closed user-facing vocabulary spread across two parsers — the
-// declaration grammar composes four of them through syntaxErr, the Pratt
-// parser writes the rest — and nothing but this test holds them to one shape.
-//
-// The shape is "in <article> <construct>". An earlier end-of-input message
-// read "in type body" beside its own sibling's "in a type body", which is the
-// kind of drift a closed vocabulary exists to prevent.
+// Every syntax diagnostic names where the parser was when it failed, as "in <article> <construct>". Two
+// parsers write the phrases, and only this test holds them to one shape.
 
 var locationPhrase = regexp.MustCompile(`\bin (a|an|the) [a-z ]+$`)
 

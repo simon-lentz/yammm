@@ -45,9 +45,6 @@ part type Cell {
 	return s
 }
 
-// Every rendering of a type identity in this package is the entry-relative
-// form graph and snapshot render — schema.TagForm — never the declaring
-// schema's alias.
 func TestComposedChild_TypeNameIsTheEntryRelativeForm(t *testing.T) {
 	s := loadClosure(t)
 	inst, err := instance.NewValidator(s).ValidateOne(t.Context(), "common.Region", instance.RawInstance{Properties: map[string]any{

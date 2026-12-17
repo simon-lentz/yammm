@@ -11,11 +11,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// update-metadata refuses a FIFO before it reads it, so the bytes a writer
-// waits to send stay for the next reader.
+// The bytes a writer waits to send stay for the next reader.
 func TestSnapshotUpdateMetadata_RefusesAFIFOBeforeReadingIt(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile(filepath.Join("testdata", "valid_snapshot.ys"))
@@ -26,8 +25,7 @@ func TestSnapshotUpdateMetadata_RefusesAFIFOBeforeReadingIt(t *testing.T) {
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// opened closes once a reader attaches: a command that read the FIFO
-	// attached one before its read reached the writer's end of file.
+	// opened closes once a reader attaches.
 	opened := make(chan struct{})
 	sent := make(chan error, 1)
 	go func() {
@@ -66,8 +64,7 @@ func TestSnapshotUpdateMetadata_RefusesAFIFOBeforeReadingIt(t *testing.T) {
 	}
 }
 
-// A FIFO named for a scan is still no entry a scan admits, so a snapshot
-// written through it warns.
+// A scan admits no FIFO, whatever its name.
 func TestSnapshotSave_WarnsOnAFIFOWhoseNameEndsInTheExtension(t *testing.T) {
 	t.Parallel()
 	fifo := filepath.Join(t.TempDir(), "pipe.ys")

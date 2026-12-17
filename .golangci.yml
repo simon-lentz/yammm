@@ -1,27 +1,18 @@
 # yaml-language-server: $schema=https://golangci-lint.run/jsonschema/golangci.jsonschema.json
 version: "2"
 run:
-  # Analyze tests as well.
   tests: true
-  # Build-tag-gated packages are compiled by nothing else in the gate: `go test
-  # ./...` skips them, so a type error or a dead assertion in one is invisible
-  # until someone runs it by hand. Naming the tags here is what puts them under
-  # the linter and its type checker.
+  # Nothing else in the gate compiles these packages.
   build-tags:
     - neo4j_integration
     - mermaid
-  # Don't let tools mutate go.mod/go.sum.
   modules-download-mode: readonly
-  # golangci-lint refuses to start while another golangci-lint runs anywhere on
-  # the machine. scripts/lint.sh runs it twice, an editor's integration runs it
-  # at will, and the script's own tests run it side by side; its cache makes
-  # concurrent runs safe.
+  # golangci-lint refuses to start beside another run anywhere on the machine, and its cache makes that safe.
   allow-parallel-runners: true
 issues:
-  # Don't cap number of issues reported.
   max-issues-per-linter: 0
   max-same-issues: 0
-  # CI should stay read-only -> run `make lint-fix` locally for auto-fixes.
+  # `make lint-fix` applies the fixes.
   fix: false
 linters:
   default: standard
@@ -54,11 +45,9 @@ linters:
     - gocritic
     - nolintlint # enforce good //nolint usage
     - revive # configurable style linter
-    # - gochecknoinits # ban init() functions
-    # - gochecknoglobals # ban globals
     - exhaustive # enum-style switch exhaustiveness (scoped to //exhaustive:enforce)
-    - depguard # import denylists: the testify freeze for new test code, and library-imports-no-neo4j
-    - testifylint # testify API misuse guards for the grandfathered call sites
+    - depguard # import denylist: library-imports-no-neo4j
+    - testifylint # testify API misuse guards
     - usetesting # t.TempDir()/t.Context()/t.Chdir() over os equivalents in tests
   disable:
     - lll # long lines
@@ -71,24 +60,19 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
-      # depguard matches its own `files` globs against the absolute path, so a
-      # tree negation there turns the rule off for a checkout under any
-      # directory named neo4j or cmd. An exclusion path is relative to this
-      # file's directory, the module root.
-      - path: "^(neo4j|cmd)/"
+      # depguard's own `files` globs match the absolute path, so a checkout under a directory named neo4j or cli would
+      # turn the rule off. An exclusion path is relative to this file.
+      - path: "^(neo4j|internal/cli)/"
         linters:
           - depguard
         text: "library-imports-no-neo4j"
-      # VS Code extension embeds npm packages that may contain Go files.
-      - path: "node_modules/"
-        text: ".*"
       - path: "yammm/.*"
         linters:
           - wrapcheck
       - path: "expr/.*"
         linters:
           - wrapcheck
-      - path: "cmd/yammm/.*"
+      - path: "^(cmd/yammm|internal/cli|internal/jsondata)/.*"
         linters:
           - errcheck
           - wrapcheck
@@ -100,11 +84,10 @@ linters:
           - wrapcheck
           - gochecknoinits
           - gochecknoglobals
-      # LSP workspace scheduler: background context stored for lifecycle, not request-scoped.
-      - path: "^internal/lsp/internal/workspace/.*"
+      # The workspace scheduler stores its lifecycle context.
+      - path: "^internal/lsp/workspace/.*"
         linters:
           - revive
-      # Diagnostic codes use E_* naming convention by design (stable identifiers).
       - path: "diag/code\\.go"
         linters:
           - revive
@@ -115,122 +98,32 @@ linters:
         text: "var-naming: don't use ALL_CAPS"
         linters:
           - revive
-      # The package name parse is the standard library's text/template/parse.
-      # The package is internal, so no caller imports both.
+      # The standard library has text/template/parse, and no caller imports both.
       - path: "^internal/parse/.*"
         text: "avoid package names that conflict"
         linters:
           - revive
-      # The package name format is the standard library's go/format. The
-      # package is internal, so no caller imports both.
+      # The standard library has go/format, and no caller imports both.
       - path: "^internal/format/.*"
         text: "avoid package names that conflict"
         linters:
           - revive
-      # The package name path is the standard library's path. A caller that
-      # needs both imports one of them under another name.
+      # A caller that needs the standard library's path too renames one import.
       - path: "^instance/path/.*"
         text: "avoid package names that conflict"
         linters:
           - revive
-      # gosec G115 (integer overflow) fires on the uintptr->int file-descriptor
-      # conversion that x/term.IsTerminal requires; fd values are 0/1/2 so it
-      # cannot overflow. Scoped to this file so G115 stays active on the
-      # integer-coercion paths that genuinely benefit from it.
-      - path: "cmd/yammm/internal/cli/output\\.go"
+      # x/term.IsTerminal takes the uintptr file descriptor as an int, and a descriptor here is 0, 1 or 2.
+      - path: "^internal/cli/output\\.go"
         text: "G115"
         linters:
           - gosec
-      # gosec G101 (hardcoded credentials) substring-matches identifier names
-      # such as "token"/"secret"; test fixtures legitimately use them (e.g. the
-      # tokenText field holding a lexer token's source span). Scope the
-      # suppression to test files so G101 still guards shipped code.
+      # G101 matches names such as "token", which test fixtures use. G115 and G122 judge numbers and paths that a test
+      # itself chose.
       - path: '(.+)_test\.go'
-        text: "G101"
+        text: "G101|G115|G122"
         linters:
           - gosec
-      # --- testify freeze ratchet ---
-      # depguard denies new github.com/stretchr/testify imports repo-wide.
-      # The entries below grandfather the test files that already imported
-      # testify when the freeze landed. The list only shrinks: when a file
-      # drops its testify import, delete it from its directory's entry (and
-      # delete the whole entry when its alternation empties). Never add a
-      # file here.
-      - path: "^neo4j/(diff|introspect)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/(check|neo4j_diff|snapshot_info|snapshot_save|snapshot_update_metadata|snapshot_verify|validate)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/internal/jsondata/(adapter)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm-lsp/(main)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^cmd/yammm/internal/cli/(data|output)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^diag/(code_emission)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/format/(format)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^graph/(import|result)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^instance/(errors|options|raw|schema_builder|valid|validate_composition|validate_edge|validator)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^instance/internal/eval/(builtins|evaluator|scope)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/(completion|definition|format|helpers|hover|server|symbols|sync_handlers)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/analysis/(analyzer)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/completion/(complete|context)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/definition/(resolve)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/docstate/(brace|normalize)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/hover/(hover|render)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/lsputil/(posconv|uri)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/markdown/(markdown)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/protocol/(protocol)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/symbols/(document|symbols)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/lsp/internal/workspace/(deps|mapper|workspace)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^schema/(alias|builder|complete|constraint|cross_cycle|datatype|hash|import|invariant|load|parse|parser_coverage|property|registry|relation|schema|sources|type|typeid|typeref|validate_invariants)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^internal/expr/(expr)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^schema/internal/exprcomp/(exprcomp)_test\\.go$"
-        linters:
-          - depguard
-      - path: "^snapshot/(goldenbytes|scan|snapshot|update|version|wire)_test\\.go$"
-        linters:
-          - depguard
   settings:
     depguard:
       rules:
@@ -239,34 +132,18 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/simon-lentz/yammm/neo4j
-              desc: "library packages never depend on the Neo4j write path (doc.go, Package Structure)"
+              desc: "only the CLI uses the Neo4j write path"
             - pkg: github.com/neo4j/neo4j-go-driver
-              desc: "only the neo4j package and the CLI hold the Neo4j driver (doc.go, Package Structure)"
-        testify-freeze:
-          deny:
-            - pkg: github.com/stretchr/testify
-              desc: "testify is frozen for new code — use the stdlib plus internal/yammmtest (cmp + goldens); grandfathered files are enumerated in linters.exclusions.rules and that list only shrinks"
+              desc: "only the neo4j package and the CLI hold the Neo4j driver"
     testifylint:
       disable:
-        # The DSL contract pins exact float results (parsed literals,
-        # JSON-number normalization, single-op arithmetic on exactly
-        # representable values); InDelta-style rewrites would weaken those
-        # spec assertions.
+        # Tests pin exact float results, which InDelta would weaken.
         - float-compare
     exhaustive:
-      # Only switches annotated with //exhaustive:enforce are checked, so
-      # enabling this linter does not churn the many intentional partial
-      # switches across the codebase. A default case does NOT satisfy
-      # exhaustiveness (default-signifies-exhaustive stays at its false
-      # default), so a schema.ConstraintKind added after an annotated switch
-      # fails CI rather than slipping through as a silent driver rejection.
-      explicit-exhaustive-switch: true
+      # Only a switch marked //exhaustive:enforce is checked, and a default case does not satisfy it.
+      explicit-exhaustive: true
     gosec:
-      # Disable the experimental taint-analysis rules. They model web-application
-      # threats (XSS, path traversal from attacker-controlled input) that do not
-      # apply here: this is a CLI + library whose output goes to stdout/terminal
-      # and whose file paths are the invoking user's own arguments, not untrusted
-      # network input.
+      # Taint rules for web applications: here every path is the invoking user's own argument.
       excludes:
         - G703 # path traversal via taint analysis
         - G705 # XSS via taint analysis
@@ -283,14 +160,12 @@ linters:
     errchkjson:
       check-error-free-encoding: true
     wrapcheck:
-      # A *diag.ResultError is the module's failure value: a caller reads it with
-      # errors.AsType and errors.Is, and its Error text is the failures' own
-      # rendering, so a call returns it as built, as go/scanner returns
-      # ErrorList.Err().
+      # A *diag.ResultError is the module's failure value, and its text is the rendered failures, so a call returns it
+      # unwrapped.
       extra-ignore-sigs:
         - "diag.Collector).Err() error"
-        - "cypher.Config).CheckLabels("
-        - "mapping.Labels).Check("
+        - "cypher.Config).CheckIdentifiers("
+        - "mapping.Labels).CheckIdentifiers("
     paralleltest:
       ignore-missing: true
       ignore-missing-subtests: true

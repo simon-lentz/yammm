@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestAnnotation_Validation_Errors is the table of per-rule rejection cases.
-// Each schema is otherwise valid, so wantCounts pins the exact annotation
-// diagnostic with no incidental extras.
+// Each schema is otherwise valid, so wantCounts pins the annotation diagnostic with no incidental extras.
 func TestAnnotation_Validation_Errors(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -132,8 +130,7 @@ type T {
 			want: map[diag.Code]int{diag.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
-			// The sharpest text-only boundary: UUID is range-indexable but is an
-			// opaque identifier, not tokenized text.
+			// UUID is range-indexable but is an opaque identifier, not tokenized text.
 			name: "@fulltext on UUID",
 			source: `schema "main"
 type T {
@@ -318,8 +315,6 @@ type Document {
 }`)
 }
 
-// Every text kind is fulltext-eligible, through an alias too, and @fulltext
-// composes with @index on the same property (distinct annotation names).
 func TestAnnotation_Fulltext_ValidKindsLoadClean(t *testing.T) {
 	t.Parallel()
 	loadOK(t, `schema "main"
@@ -334,10 +329,7 @@ type Document {
 }`)
 }
 
-// Primary keys are fulltext-eligible for both placements, sole or composite:
-// the uniqueness constraint's backing index is a range index and cannot serve
-// fulltext queries, so no redundancy rule applies — the deliberate contrast
-// with @index over a sole key.
+// The uniqueness constraint's backing index is a range index and cannot serve fulltext queries.
 func TestAnnotation_Fulltext_PrimaryKeyAllowed(t *testing.T) {
 	t.Parallel()
 	loadOK(t, `schema "main"
@@ -364,8 +356,7 @@ type Derived extends Base {
 }`)
 }
 
-// An unresolved supertype defers the unknown-reference report: the property may
-// live on an ancestor the failed reference hides.
+// The property may live on an ancestor the failed reference hides.
 func TestAnnotation_Fulltext_DeferredSupertype_UnknownRefSilent(t *testing.T) {
 	t.Parallel()
 	_, err := schema.LoadString(t.Context(), `schema "main"
@@ -380,7 +371,6 @@ type Entity extends ext.Base {
 	}
 }
 
-// @@fulltext arguments are stamped as property references on success.
 func TestAnnotation_Fulltext_StampsArgKinds(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, `schema "main"
@@ -401,8 +391,6 @@ type T {
 	}
 }
 
-// @fulltext's arity error names the @@fulltext multi-property form, matching
-// the @index arity hint's shape.
 func TestAnnotation_Fulltext_ArityHintsTypeLevel(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -423,8 +411,7 @@ type T {
 
 func TestAnnotation_Validation_CompositePKMemberIndexAllowed(t *testing.T) {
 	t.Parallel()
-	// A member of a composite primary key is legitimately indexable — the
-	// composite backing index does not serve single-property lookups on it.
+	// The composite backing index does not serve single-property lookups on a member.
 	loadOK(t, `schema "main"
 type T {
 	a String primary @index
@@ -434,7 +421,6 @@ type T {
 
 func TestAnnotation_Validation_InheritedPropertyRefResolves(t *testing.T) {
 	t.Parallel()
-	// @@index may name an inherited property; validation runs post-linearization.
 	loadOK(t, `schema "main"
 abstract type Base {
 	id String primary
@@ -448,10 +434,7 @@ type Derived extends Base {
 
 func TestAnnotation_Validation_PartTypeAnnotations(t *testing.T) {
 	t.Parallel()
-	// A part type's index annotations validate exactly like a concrete
-	// type's; @writeOnce is rejected on ANY part property, because a part is
-	// replaced whole on every parent write and create-once semantics cannot
-	// hold there.
+	// A part is replaced whole on every parent write, so create-once semantics cannot hold there.
 	loadOK(t, `schema "main"
 part type Wheel {
 	serial String primary
@@ -466,7 +449,7 @@ part type Wheel {
 }`)
 	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION_TARGET: 1})
 
-	// On a part's declared primary the part rejection wins; still one issue.
+	// On a part's declared primary the part rejection wins.
 	res = loadStringErr(t, `schema "main"
 part type Wheel {
 	serial String primary @writeOnce
@@ -485,7 +468,6 @@ type T {
 	@@index(id, state)
 }`)
 	ty := schemaType(t, s, "T")
-	// @vector keyword arg
 	v, ok := typeProperty(t, ty, "embedding").Annotation("vector")
 	if !ok {
 		t.Fatal("embedding should carry @vector")
@@ -495,7 +477,6 @@ type T {
 	} else if args[0].Kind() != schema.ArgKeyword {
 		t.Errorf("@vector arg kind: got %v, want ArgKeyword", args[0].Kind())
 	}
-	// @@index property-ref args
 	all := slices.Collect(ty.AllAnnotations())
 	if len(all) == 0 {
 		t.Fatal("T should carry the @@index annotation")
@@ -510,8 +491,7 @@ type T {
 
 func TestAnnotation_Validation_IndexArityHintsComposite(t *testing.T) {
 	t.Parallel()
-	// @index takes no arguments; the arity error names the @@index composite form
-	// so a "single @ meant as type-level" mistake gets an actionable hint.
+	// The hint is for a single @ meant as type-level.
 	res := loadStringErr(t, `schema "main"
 type T {
 	id String primary
@@ -528,9 +508,6 @@ type T {
 	t.Fatalf("expected an E_INVALID_ANNOTATION issue, got: %v", res)
 }
 
-// A Vector whose dimension the parser refused keeps its kind, so every
-// annotation-target rule judges it as it judges a Vector of a legal dimension,
-// beside the constraint error that refused the dimension.
 func TestAnnotation_Validation_ARefusedVectorDimensionIsJudgedAsAVector(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -564,10 +541,6 @@ func TestAnnotation_Validation_ARefusedVectorDimensionIsJudgedAsAVector(t *testi
 	}
 }
 
-// The three @vector argument diagnostics are distinct: a quoted keyword suggests
-// un-quoting, a quoted non-keyword says "not a literal" without misleading
-// advice, and a bare unknown keyword names the valid set. This pins that they
-// actually differ rather than collapsing to one generic arity message.
 func TestAnnotation_Vector_ArgumentDiagnostics(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -600,24 +573,16 @@ type T {
 	}
 }
 
-// annotationDisplay echoes a duplicated type-level annotation in its SOURCE
-// spelling: a string literal is re-quoted, a bare literal is not, and a
-// zero-argument annotation shows no parentheses (which the grammar would reject).
 func TestAnnotation_DuplicateDisplay_FaithfulSpelling(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, body, wantSubstr string
 	}{
-		// @@index arguments are property refs (identifiers), echoed bare.
 		{"identifier args", "id String primary\n\ta String\n\t@@index(a)\n\t@@index(a)", "@@index(a)"},
-		// A string-literal arg (invalid, but duplicated) must be RE-QUOTED in the
-		// echo — its stored text is unquoted.
+		// A string-literal argument's stored text is unquoted, so the echo re-quotes it.
 		{"string literal arg", "id String primary\n\t@@index(\"a\")\n\t@@index(\"a\")", `@@index("a")`},
-		// A bare literal (number) must be shown as its own spelling, NOT re-quoted.
 		{"bare literal arg", "id String primary\n\t@@index(3)\n\t@@index(3)", "@@index(3)"},
-		// The lexer accepts either delimiter, so a single-quoted argument must be
-		// echoed with the quotes the source actually used, not normalised to
-		// double quotes by re-quoting through strconv.
+		// The echo holds the quotes the source used, not the double quotes strconv would write.
 		{"single-quoted arg", "id String primary\n\t@@index('a')\n\t@@index('a')", "@@index('a')"},
 	}
 	for _, tc := range tests {
@@ -641,12 +606,9 @@ func TestAnnotation_DuplicateDisplay_FaithfulSpelling(t *testing.T) {
 	}
 }
 
-// A duplicated zero-argument annotation renders without parentheses.
 func TestAnnotation_DuplicateDisplay_ZeroArgNoParens(t *testing.T) {
 	t.Parallel()
-	// @@writeOnce is misplaced (a property-level name at type level) AND
-	// duplicated; the duplicate message must read "@@writeOnce", never
-	// "@@writeOnce()".
+	// @@writeOnce is both misplaced and duplicated.
 	res := loadStringErr(t, `schema "main"
 type T {
 	id String primary
@@ -660,11 +622,8 @@ type T {
 	}
 }
 
-// A yammm string literal can carry an escape the lexer accepts but Go's unquoter
-// rejects (\u with no hex digits). Such an argument must not be labelled
-// tokenString — its text is not actually unquoted — or two distinct source
-// literals collide in identity() (a false duplicate that also swallows the
-// second's own error) and displayText re-quotes the already-quoted raw.
+// The lexer accepts an escape that Go's unquoter rejects, such as \u with no hex digits. An argument labelled
+// as unquoted when it is not would make two distinct literals collide as a false duplicate.
 func TestAnnotation_UnunquotableStringArgs_NotConflated(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -673,7 +632,6 @@ type T {
 	@@index("\u")
 	@@index("\"\\u\"")
 }`)
-	// Two DISTINCT literal-arg errors, and no spurious "declares ... more than once".
 	if n := codeCounts(res)[diag.E_INVALID_ANNOTATION]; n != 2 {
 		t.Errorf("two distinct bad string args should each err; got %d: %v", n, res)
 	}
@@ -684,11 +642,8 @@ type T {
 	}
 }
 
-// A property annotation that begins a line binds to the property ABOVE
-// it, because the grammar's property-trailing annotation* ignores line breaks.
-// A reader coming from a prefix-decorator language means the property BELOW,
-// and nothing else in the load tells the two readings apart — the schema was
-// accepted and the wrong property carried the marker into the emitted DDL.
+// The grammar binds an annotation that begins a line to the property above it. A reader used to prefix
+// decorators means the property below, and nothing else in the load tells the two apart.
 func TestAnnotation_DetachedFromProperty_IsRejected(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"
@@ -703,8 +658,6 @@ type Doc {
 	for i := range res.Issues() {
 		msg = i.Message()
 	}
-	// The message must name the property it actually attached to, so the user
-	// can see which reading the loader took.
 	for _, want := range []string{
 		"@index", "stands on a line below", `"state"`, "@@index",
 		"write it after that property on the line where the property ends",
@@ -715,9 +668,7 @@ type Doc {
 	}
 }
 
-// A detached annotation is advised to take its type-level form only when the
-// loader accepts one: it refuses @@vector and @@writeOnce. A name the property
-// placement does not accept draws the refusal it draws after the property.
+// The loader refuses @@vector and @@writeOnce.
 func TestAnnotation_DetachedFromProperty_AdvisesOnlyAnAcceptedForm(t *testing.T) {
 	t.Parallel()
 	const detached = `stands on a line below property "a" declared on line 4, but attaches to it; ` +
@@ -743,8 +694,6 @@ func TestAnnotation_DetachedFromProperty_AdvisesOnlyAnAcceptedForm(t *testing.T)
 	}
 }
 
-// Each annotation on a line that begins with one is refused: none follows the
-// property's last token, whatever the line's first name is.
 func TestAnnotation_DetachedFromProperty_RefusesTheWholeLine(t *testing.T) {
 	t.Parallel()
 	const detached = `stands on a line below property "a" declared on line 4, but attaches to it; ` +
@@ -773,8 +722,6 @@ func TestAnnotation_DetachedFromProperty_RefusesTheWholeLine(t *testing.T) {
 	}
 }
 
-// An annotation after one whose arguments span lines does not begin a line, so
-// it stays attached where it is written.
 func TestAnnotation_AfterArgumentsThatSpanLinesIsAttached(t *testing.T) {
 	t.Parallel()
 	src := "schema \"main\"\ntype Doc {\n\tid String primary\n\tv Vector[3] @vector(\n\t\tcosine) @writeOnce\n}"
@@ -783,7 +730,6 @@ func TestAnnotation_AfterArgumentsThatSpanLinesIsAttached(t *testing.T) {
 	}
 }
 
-// A Vector of 4096 dimensions takes @vector, and one over it loads unannotated.
 func TestAnnotation_Vector_TakesUpTo4096Dimensions(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{
@@ -796,8 +742,6 @@ func TestAnnotation_Vector_TakesUpTo4096Dimensions(t *testing.T) {
 	}
 }
 
-// A @vector over more than 4096 dimensions is refused at its property, written
-// or through a datatype.
 func TestAnnotation_Vector_OverTheBoundIsRefusedAtItsProperty(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
@@ -814,7 +758,6 @@ func TestAnnotation_Vector_OverTheBoundIsRefusedAtItsProperty(t *testing.T) {
 	}
 }
 
-// The same-line forms stay valid — the rule must not cost the ordinary syntax.
 func TestAnnotation_SameLine_StaysValid(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{

@@ -12,12 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
-
-// The tampering tests need byte surgery on the .ys payload, which the
-// testscript scripts cannot express — they stay in-process alongside their
-// exact exit-code claims.
 
 func TestSnapshotVerify_CorruptedFile(t *testing.T) {
 	t.Parallel()
@@ -28,7 +24,6 @@ func TestSnapshotVerify_CorruptedFile(t *testing.T) {
 	data, err := os.ReadFile(ysPath)
 	require.NoError(t, err)
 
-	// Replace a character in the payload to break the integrity hash.
 	tampered := bytes.Replace(data, []byte(`"Alice"`), []byte(`"AlicX"`), 1)
 	require.NoError(t, os.WriteFile(ysPath, tampered, 0o600))
 
@@ -48,8 +43,7 @@ func TestSnapshotVerify_SkipIntegrityCheck(t *testing.T) {
 	tampered := bytes.Replace(data, []byte(`"Alice"`), []byte(`"AlicX"`), 1)
 	require.NoError(t, os.WriteFile(ysPath, tampered, 0o600))
 
-	// With --skip-integrity-check, structural validation still runs but
-	// the integrity hash mismatch is not an error.
+	// The structural checks still run.
 	code := executeCmd(t, "snapshot", "verify", "--skip-integrity-check", "testdata/valid.yammm", ysPath)
 	assert.Equal(t, cli.ExitOK, code)
 }
@@ -89,10 +83,8 @@ func TestSnapshotVerify_MalformedFile(t *testing.T) {
 	assert.Equal(t, cli.ExitValidation, code)
 }
 
-// revalidationFixture saves n instances that meet the schema's invariant, then
-// rewrites every saved age so each instance breaks it. The edited snapshot's
-// integrity hash no longer verifies, so a read of it needs
-// --skip-integrity-check.
+// revalidationFixture saves n instances that meet the schema's invariant, then rewrites every saved age so
+// each breaks it. The integrity hash no longer verifies, so a read needs --skip-integrity-check.
 func revalidationFixture(t *testing.T, n int) (schemaPath, ysPath string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -129,9 +121,6 @@ type P {
 	return schemaPath, ysPath
 }
 
-// TestSnapshotVerify_RevalidatePrintsEachFindingAsAWarning pins that
-// --revalidate reports what the validator finds in the stored instances as
-// warnings on stderr, one per instance, and that warnings alone exit 0.
 func TestSnapshotVerify_RevalidatePrintsEachFindingAsAWarning(t *testing.T) {
 	t.Parallel()
 
@@ -145,15 +134,13 @@ func TestSnapshotVerify_RevalidatePrintsEachFindingAsAWarning(t *testing.T) {
 	}
 }
 
-// TestSnapshotVerify_RevalidateKeepsAHundredWarnings pins the one-call issue
-// limit on a snapshot read: of 150 revalidation warnings, verify prints 100
-// and a note that counts the 50 it dropped.
-func TestSnapshotVerify_RevalidateKeepsAHundredWarnings(t *testing.T) {
+// The CLI adds no cap of its own to the warnings a read reports.
+func TestSnapshotVerify_RevalidatePrintsEveryWarning(t *testing.T) {
 	t.Parallel()
 
 	schemaPath, ysPath := revalidationFixture(t, 150)
 	code, _, stderr := executeCmdOutput(t, "snapshot", "verify", "--revalidate", "--skip-integrity-check", schemaPath, ysPath)
 	assert.Equal(t, cli.ExitOK, code)
-	assert.Equal(t, 100, strings.Count(stderr, "warning[E_INVARIANT_FAIL]"), "printed warnings")
-	assert.Contains(t, stderr, "note: 50 more issue(s) dropped at an issue limit", "stderr carries no note counting the 50 dropped warnings")
+	assert.Equal(t, 150, strings.Count(stderr, "warning[E_INVARIANT_FAIL]"), "printed warnings")
+	assert.NotContains(t, stderr, "dropped", "stderr notes dropped warnings")
 }

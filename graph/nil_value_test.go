@@ -7,9 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/snapparts"
 )
 
-// A null a rebuilt record holds at a List stays null at every List the graph
-// canonicalizes, as at one it does not: it holds no value, and becomes no empty
-// list.
+// The null becomes no empty list.
 func TestRebuild_ANullListStaysNullWhereTheGraphCanonicalizes(t *testing.T) {
 	t.Parallel()
 	s := loadAs(t, `schema "p"

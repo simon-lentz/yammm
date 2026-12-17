@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,14 +19,14 @@ import (
 	"github.com/creachadair/jrpc2"
 )
 
-// heldChannel answers each Recv from answer, with the number of the call, and
-// records each Send. With hold set, each Send waits for one value from hold.
+// heldChannel answers each Recv from answer, with the number of the call, and records each Send. With hold
+// set, each Send waits for one value from hold.
 type heldChannel struct {
 	recvs  atomic.Int32
 	answer func(call int32) ([]byte, error)
 	hold   chan struct{}
 	fail   bool
-	enter  func() // called as each Send starts, when set
+	enter  func() // when set, called as each Send starts
 
 	mu   sync.Mutex
 	sent [][]byte
@@ -70,13 +71,12 @@ func requestBody(id int32, method string) []byte {
 	return fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%d,"method":%q}`, id, method)
 }
 
-// While the gate's writer is held, the read stops once maxReplies refusals wait
-// for it, and each write the writer finishes lets one more read go on.
+// Each write the writer finishes lets one more read go on.
 func TestStoppableChannel_TheReadWaitsPastMaxReplies(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// Past the reads the test counts the input waits, then ends, so a read
-		// with no bound fails on the count and the session still ends.
+		// The input ends after the counted reads, so a read with no bound fails on the count and the session
+		// still ends.
 		block := make(chan struct{})
 		ch := &heldChannel{hold: make(chan struct{})}
 		ch.answer = func(call int32) ([]byte, error) {
@@ -109,8 +109,7 @@ func TestStoppableChannel_TheReadWaitsPastMaxReplies(t *testing.T) {
 	})
 }
 
-// A request the read takes after stop draws no reply, while the session still
-// owes an answer.
+// The session still owes an answer when stop runs.
 func TestStoppableChannel_ARequestReadAfterStopDrawsNoReply(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -147,7 +146,6 @@ func TestStoppableChannel_ARequestReadAfterStopDrawsNoReply(t *testing.T) {
 	})
 }
 
-// stop drops what jrpc2 has not taken.
 func TestStoppableChannel_StopDropsWhatJrpc2HasNotTaken(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -173,8 +171,7 @@ func TestStoppableChannel_StopDropsWhatJrpc2HasNotTaken(t *testing.T) {
 	})
 }
 
-// The session is done only once every refusal it queued is written, and a
-// write the writer is inside holds it too.
+// A write the writer is inside holds the session too.
 func TestStoppableChannel_TheSessionIsDoneOnceItsRefusalsAreWritten(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int32{1, 2} {
@@ -231,9 +228,8 @@ func TestStoppableChannel_TheSessionIsDoneOnceItsRefusalsAreWritten(t *testing.T
 	})
 }
 
-// The session ends as soon as nothing is owed, never at drainWait: an
-// answered request, a failed refusal write, an answer that comes late, or a
-// notification jrpc2 takes after the input's end.
+// The cases are an answered request, a failed refusal write, a late answer and a notification jrpc2 takes
+// after the input's end.
 func TestStoppableChannel_TheDrainEndsWhenNothingIsOwed(t *testing.T) {
 	t.Parallel()
 	answer := []byte(`{"jsonrpc":"2.0","id":1,"result":null}`)
@@ -306,8 +302,6 @@ func TestStoppableChannel_TheDrainEndsWhenNothingIsOwed(t *testing.T) {
 	}
 }
 
-// Once a refusal's write failed, a refusal queued after it is dropped, so the
-// session ends when the input does and not at drainWait.
 func TestStoppableChannel_ARefusalAfterAFailedWriteHoldsNoDrain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -338,6 +332,35 @@ func TestStoppableChannel_ARefusalAfterAFailedWriteHoldsNoDrain(t *testing.T) {
 	})
 }
 
+// A failed write is the client's disconnect whoever wrote: the gate, jrpc2's answer or its push.
+func TestStoppableChannel_AFailedWriteEndsTheSession(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(*stoppableChannel){
+		"refusal":      func(c *stoppableChannel) { c.reply("1", jrpc2.InvalidRequest, "refused") },
+		"answer":       func(c *stoppableChannel) { _ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":null}`)) },
+		"notification": func(c *stoppableChannel) { _ = c.Send([]byte(`{"jsonrpc":"2.0","method":"x"}`)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				open := make(chan struct{})
+				defer close(open)
+				c := newStoppableChannel(&heldChannel{
+					answer: func(int32) ([]byte, error) { <-open; return nil, io.EOF },
+					fail:   true,
+				}, slog.New(slog.DiscardHandler))
+				write(c)
+				if _, err := c.Recv(); !errors.Is(err, io.EOF) {
+					t.Errorf("Recv = %v after a failed write, want io.EOF", err)
+				}
+				if err := c.inputErr(); err != nil {
+					t.Errorf("the session ended with %v, want a clean end", err)
+				}
+			})
+		})
+	}
+}
+
 func initializeThenEOF(call int32) ([]byte, error) {
 	if call == 1 {
 		return requestBody(1, "initialize"), nil
@@ -345,10 +368,7 @@ func initializeThenEOF(call int32) ([]byte, error) {
 	return nil, io.EOF
 }
 
-// The gate forwards to jrpc2, and answers itself, by the session's rules: a
-// notification is dropped before initialize and after shutdown, a message with
-// a null ID is a notification, a message in another charset draws an error only
-// when it has an ID jrpc2 reads, and a batch draws one error and moves no state.
+// The rules are those of the package doc's Lifecycle section.
 func TestStoppableChannel_WhatTheGateForwardsAndAnswers(t *testing.T) {
 	t.Parallel()
 	type input struct {
@@ -443,9 +463,7 @@ func TestStoppableChannel_WhatTheGateForwardsAndAnswers(t *testing.T) {
 	}
 }
 
-// Only the first answer under initialize's ID moves the gate out of
-// initializing: an error a later request under that ID draws leaves the session
-// initialized.
+// Only the first answer under initialize's ID ends initializing.
 func TestStoppableChannel_ALaterErrorUnderInitializesIDLeavesTheSessionInitialized(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -483,11 +501,8 @@ func TestStoppableChannel_ALaterErrorUnderInitializesIDLeavesTheSessionInitializ
 	})
 }
 
-// The gate's own refusal holds its ID until it is written, as jrpc2's answer
-// does: initialize under the ID of a refused request still unwritten draws
-// InvalidRequest, moves no state, and its answer follows the refusal's. The
-// writer is held in the write of a first refusal under ID 5, so the refusal
-// under ID 1 waits behind it, unwritten.
+// The writer is held in the write of a first refusal under ID 5, so the refusal under ID 1 waits behind it,
+// unwritten.
 func TestStoppableChannel_ARefusalHoldsItsIDUntilItIsWritten(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -543,9 +558,7 @@ func TestStoppableChannel_ARefusalHoldsItsIDUntilItIsWritten(t *testing.T) {
 	})
 }
 
-// A refusal under an ID a forwarded message holds frees nothing when it is
-// written: the ID stays in use until jrpc2 answers that message, so a third
-// message under it draws InvalidRequest and moves no state.
+// The ID stays in use until jrpc2 answers the message that holds it.
 func TestStoppableChannel_ARefusalUnderAHeldIDFreesNothing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -599,9 +612,8 @@ func TestStoppableChannel_ARefusalUnderAHeldIDFreesNothing(t *testing.T) {
 	})
 }
 
-// Once the gate's refusal under an ID is being written the ID is free, and an
-// answer jrpc2 writes under it waits for that write, so the answers under one ID
-// are written in the messages' order.
+// The ID is free once the gate's refusal is being written, and an answer jrpc2 writes under it waits for that
+// write.
 func TestStoppableChannel_AnswersUnderOneIDAreWrittenInOrder(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -653,8 +665,6 @@ func TestStoppableChannel_AnswersUnderOneIDAreWrittenInOrder(t *testing.T) {
 	})
 }
 
-// While initialize's answer is being written the gate reads nothing, so no
-// answer to a later message can be written before it.
 func TestStoppableChannel_NothingIsReadWhileInitializesAnswerIsWritten(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -701,8 +711,8 @@ func TestStoppableChannel_NothingIsReadWhileInitializesAnswerIsWritten(t *testin
 	})
 }
 
-// Each refusal names its own reason: an initialize after shutdown is refused
-// because the server has shut down, not because initialize came twice.
+// An initialize after shutdown is refused because the server has shut down, not because initialize came
+// twice.
 func TestStoppableChannel_ARefusalNamesItsReason(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -756,9 +766,7 @@ func TestStoppableChannel_ARefusalNamesItsReason(t *testing.T) {
 	})
 }
 
-// The gate reads nothing while initialize is unanswered, so the message after it
-// finds initialize's ID free, even an initialize retried under it after a
-// failure. A request under an ID still open is refused and moves no state.
+// The gate reads nothing while initialize is unanswered, so the next message finds its ID free.
 func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -841,10 +849,8 @@ func TestStoppableChannel_ARequestUnderAnOpenIDMovesNoState(t *testing.T) {
 	})
 }
 
-// A message jrpc2 refuses under an open ID is refused by the gate: jrpc2 never
-// writes a second answer under that ID, so the ID stays open and the drain still
-// waits for the request that holds it. Under a free ID it goes to jrpc2 and holds
-// the ID until its answer, and the drain waits for that answer too.
+// jrpc2 never writes a second answer under an open ID, so the gate refuses the message and the drain still
+// waits. Under a free ID the message goes to jrpc2 and holds the ID until its answer.
 func TestStoppableChannel_ARefusedMessageUnderAnOpenIDNeverFreesIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -918,10 +924,7 @@ func TestStoppableChannel_ARefusedMessageUnderAnOpenIDNeverFreesIt(t *testing.T)
 	})
 }
 
-// While initialize is unanswered the gate reads nothing more, and its answer
-// ends initializing: to initialized when it is a result and to uninitialized
-// when it is an error. The message after initialize is then judged against that
-// outcome, and outside initializing an answer under its ID moves nothing.
+// The message after initialize is judged against its outcome, and a later answer under its ID moves nothing.
 func TestStoppableChannel_InitializesAnswerEndsInitializing(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -986,4 +989,127 @@ func TestStoppableChannel_InitializesAnswerEndsInitializing(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A $/cancelRequest cancels an open request's handler while it runs, refuses its start when it has not, and
+// names a request by its ID however the client spaced it.
+func TestStoppableChannel_CancelRequestCancelsAnOpenRequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		c.mu.Lock()
+		c.state = initialized
+		c.mu.Unlock()
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":"a-7","method":"textDocument/hover"}`,
+			`{"jsonrpc":"2.0","id":12,"method":"textDocument/hover"}`,
+		} {
+			c.admit([]byte(msg))
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		if !c.startHandler(`"a-7"`, cancel) {
+			t.Fatal("a request no cancel named was refused its start")
+		}
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id": "a-7"}}`))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":12}}`))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":13}}`))
+		if ctx.Err() == nil {
+			t.Error("the running handler's context was not cancelled")
+		}
+		if !c.endHandler(`"a-7"`) {
+			t.Error("the running request does not read as cancelled")
+		}
+		if c.startHandler("12", func() {}) {
+			t.Error("the queued request was started after its cancel")
+		}
+		c.mu.Lock()
+		_, unopened := c.cancelled["13"]
+		c.mu.Unlock()
+		if unopened {
+			t.Error("a cancel of no open request was recorded")
+		}
+		if err := c.Send([]byte(`{"jsonrpc":"2.0","id":12,"error":{"code":-32800,"message":"request cancelled"}}`)); err != nil {
+			t.Fatal(err)
+		}
+		c.mu.Lock()
+		_, kept := c.cancelled["12"]
+		c.mu.Unlock()
+		if kept {
+			t.Error("the cancel outlived its request's answer")
+		}
+		c.stop()
+	})
+}
+
+// jrpc2 answers a cancelled request with its own code, and the protocol's is RequestCancelled.
+func TestStoppableChannel_ACancelledRequestIsAnsweredRequestCancelled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":3,"error":{"code":-32097,"message":"request cancelled"}}`,
+			`{"jsonrpc":"2.0","id":4,"error":{"code":-32603,"message":"internal error"}}`,
+		} {
+			if err := c.Send([]byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var codes []jrpc2.Code
+		for _, b := range ch.sent {
+			var resp struct {
+				Error struct{ Code jrpc2.Code } `json:"error"`
+			}
+			if err := json.Unmarshal(b, &resp); err != nil {
+				t.Fatal(err)
+			}
+			codes = append(codes, resp.Error.Code)
+		}
+		if !slices.Equal(codes, []jrpc2.Code{requestCancelledCode, jrpc2.InternalError}) {
+			t.Errorf("sent codes %v, want RequestCancelled then InternalError", codes)
+		}
+		c.stop()
+	})
+}
+
+// A cancel of an ID the gate itself answers is forgotten with the answer, so the ID used again runs.
+func TestStoppableChannel_ACancelOfARefusalEndsWithItsAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		defer close(block)
+		ch := &heldChannel{answer: func(int32) ([]byte, error) {
+			<-block
+			return nil, io.EOF
+		}}
+		c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+		c.mu.Lock()
+		c.state = initialized
+		c.mu.Unlock()
+		c.writer <- struct{}{}
+		c.admit(requestBody(7, "initialize"))
+		c.admit([]byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":7}}`))
+		<-c.writer
+		synctest.Wait()
+
+		if ch.sends() != 1 {
+			t.Fatalf("the refusal was not written: %d sends", ch.sends())
+		}
+		if !c.startHandler("7", func() {}) {
+			t.Error("ID 7 used again was refused its start by the answered request's cancel")
+		}
+		c.stop()
+	})
 }

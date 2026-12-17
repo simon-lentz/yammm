@@ -7,17 +7,11 @@ import (
 	"testing"
 )
 
-// The rule table holds no keywords, so every reserved-word decision lives in a
-// negative lookahead group written out inside a struct tag. Struct tags are
-// compile-time strings and cannot be composed from the maps, so the same list
-// is repeated by hand across the grammar. These tests are what make the
-// repetition structural instead of remembered.
+// Struct tags are compile-time strings, so the grammar repeats each reserved-word list by hand. These tests
+// hold the copies to the maps.
 
-// grammarRoots are the types the parser set is built from. Walking the field
-// graph from here reaches every node the grammar can use, so a node added
-// without being wired to a parser is correctly out of scope. The optional
-// groups need no root of their own: the field that holds one is a pointer the
-// walk follows.
+// grammarRoots are the types the parser set is built from. Walking the field graph from here reaches every
+// node the grammar can use.
 func grammarRoots() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeFor[schemaHeadNode](),
@@ -28,16 +22,13 @@ func grammarRoots() []reflect.Type {
 	}
 }
 
-// nonLiteralLookaheads are the lookahead groups that name token classes rather
-// than spellings. They carry no reserved-word list to keep in step.
+// nonLiteralLookaheads are the lookahead groups that name token classes rather than spellings.
 var nonLiteralLookaheads = []string{"UC_WORD | LC_WORD '.'"}
 
-// tokenClasses is the canonical-set name the nonLiteralLookaheads groups carry.
 const tokenClasses = "token classes"
 
-// lookaheadSites is the grammar's whole lookahead layout: every field holding
-// a group, and the canonical set each group spells out, in tag order. A group
-// that changes set, disappears, or appears somewhere new all fail here.
+// lookaheadSites is every field holding a lookahead group, and the canonical set each group spells out, in
+// tag order.
 var lookaheadSites = map[string][]string{
 	"anyNameNode.LC":       {"reserved lowercase"},
 	"anyNameNode.UC":       {"datatype names"},
@@ -58,10 +49,6 @@ var lookaheadSites = map[string][]string{
 	"aliasC.Name":          {"datatype names"},
 }
 
-// TestTags_LookaheadGroupsAreAtTheirCanonicalSites is the guard. Struct tags
-// are compile-time strings, so the same reserved-word list is written out by
-// hand across the grammar; this holds every copy to its map and every site to
-// its set.
 func TestTags_LookaheadGroupsAreAtTheirCanonicalSites(t *testing.T) {
 	canonical := map[string][]string{
 		"reserved lowercase": sortedKeys(reservedLC),
@@ -94,8 +81,8 @@ func TestTags_LookaheadGroupsAreAtTheirCanonicalSites(t *testing.T) {
 	}
 }
 
-// classifyLookahead names the canonical set a group spells out, reporting the
-// group and returning "" when it matches none.
+// classifyLookahead names the canonical set a group spells out, reporting the group and returning "" when it
+// matches none.
 func classifyLookahead(t *testing.T, g lookaheadGroup, canonical map[string][]string) string {
 	t.Helper()
 	if slices.Contains(nonLiteralLookaheads, strings.TrimSpace(g.text)) {
@@ -117,9 +104,8 @@ func classifyLookahead(t *testing.T, g lookaheadGroup, canonical map[string][]st
 	return ""
 }
 
-// TestTags_CanonicalSetsHaveTheExpectedSizes pins the three sets against the
-// language's own counts, so a spelling cannot be added to a map and to every
-// tag copy at once without a deliberate change here.
+// The sizes are the language's own counts, so adding a spelling to a map and every tag copy needs a
+// deliberate change here.
 func TestTags_CanonicalSetsHaveTheExpectedSizes(t *testing.T) {
 	if len(reservedLC) != 17 {
 		t.Errorf("reservedLC has %d spellings, want 17", len(reservedLC))
@@ -170,7 +156,7 @@ func collectLookaheadGroups(t *testing.T) []lookaheadGroup {
 	return out
 }
 
-// lookaheadsIn returns the body of every "(?! ... )" group in a tag.
+// lookaheadsIn returns the body of every negative lookahead group in a tag.
 func lookaheadsIn(tag string) []string {
 	var out []string
 	for rest := tag; ; {
@@ -188,8 +174,8 @@ func lookaheadsIn(tag string) []string {
 	}
 }
 
-// quotedLiterals returns the single-quoted spellings in a lookahead body,
-// sorted so two copies written in different orders still compare equal.
+// quotedLiterals returns the single-quoted spellings in a lookahead body, sorted so two copies in different
+// orders compare equal.
 func quotedLiterals(group string) []string {
 	var out []string
 	for rest := group; ; {

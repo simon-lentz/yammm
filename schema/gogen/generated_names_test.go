@@ -19,7 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// generateSources loads sources with entry "main.yammm" and generates them.
 func generateSources(t *testing.T, sources map[string]string) (schema.Schema, []byte) {
 	t.Helper()
 	files := make(map[string][]byte, len(sources))
@@ -37,9 +36,8 @@ func generateSources(t *testing.T, sources map[string]string) (schema.Schema, []
 	return s, got
 }
 
-// topLevelDecls maps every type and const the generated file declares to its
-// printed declaration, a struct's fields sorted, since they follow declaration
-// order.
+// topLevelDecls maps every type and const the generated file declares to its printed declaration, a struct's
+// fields sorted, since they follow declaration order.
 func topLevelDecls(t *testing.T, src []byte) map[string]string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -75,10 +73,9 @@ func topLevelDecls(t *testing.T, src []byte) map[string]string {
 	return decls
 }
 
-// declSignatures maps every generated type and value constant to what it
-// denotes, independent of any generated name: a struct by its sorted json
-// keys, an enum type by its sorted values, a value constant by its enum's
-// signature and its value, any other type "type".
+// declSignatures maps every generated type and value constant to what it denotes, whatever its name: a
+// struct's sorted json keys, an enum's sorted values, or a constant's enum and value. Any other type is
+// "type".
 func declSignatures(t *testing.T, src []byte) map[string]string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -155,10 +152,8 @@ func declSignatures(t *testing.T, src []byte) map[string]string {
 	return sigs
 }
 
-// collisionSources gives every name family two claimants of one bare
-// spelling, from a type and a data type to an inline enum and a type. Every struct
-// whose fields carry json tags holds a key no other struct holds, so its json
-// keys identify it.
+// collisionSources gives every name family two claimants of one bare spelling. Every struct whose fields
+// carry json tags holds a key no other struct holds, so its json keys identify it.
 func collisionSources() map[string]string {
 	return map[string]string{
 		"main.yammm": `schema "geo"
@@ -223,10 +218,6 @@ type Region {
 	}
 }
 
-// TestMarshal_AContestedNameTakesEveryClaimantsExactSpelling pins the rule for
-// every name family: an entity keeps its bare spelling only as its sole
-// claimant, and otherwise takes its exact spelling, which no bare spelling and
-// no other entity holds.
 func TestMarshal_AContestedNameTakesEveryClaimantsExactSpelling(t *testing.T) {
 	t.Parallel()
 
@@ -241,10 +232,8 @@ func TestMarshal_AContestedNameTakesEveryClaimantsExactSpelling(t *testing.T) {
 		"Enum_geo__Region__kind", "Type_geo__RegionKind",
 		"Element_geo__Tags", "Type_geo__TagsElement",
 		"Const_Element_geo__Tags__a_2D_b", "Const_Element_geo__Tags__a_5F_b",
-		// Sole claimants keep their bare spellings.
 		"Tags", "Stamp", "EDGE_Stamp_to_Region", "TagsElementC", "RegionKindBig",
 		"EDGE_URL_link_RegionKindX",
-		// The reserved aggregate keeps its name.
 		"Graph",
 	} {
 		if _, ok := decls[want]; !ok {
@@ -262,9 +251,7 @@ func TestMarshal_AContestedNameTakesEveryClaimantsExactSpelling(t *testing.T) {
 	}
 }
 
-// TestMarshal_NamesDependOnTheClaimsNotTheirOrder pins that reordering the
-// declarations, which keeps the schema's hash, gives every entity the same
-// name and every name the same declaration.
+// Reordering the declarations keeps the schema's hash.
 func TestMarshal_NamesDependOnTheClaimsNotTheirOrder(t *testing.T) {
 	t.Parallel()
 
@@ -277,7 +264,6 @@ func TestMarshal_NamesDependOnTheClaimsNotTheirOrder(t *testing.T) {
 		"main.yammm":  strings.Join(append(slices.Clone(head), body...), "\n\n") + "\n",
 		"other.yammm": base["other.yammm"],
 	}
-	// The two data types swap as well.
 	reordered["main.yammm"] = strings.Replace(reordered["main.yammm"],
 		"type Uri = String\ntype Tags = List<Enum[\"a-b\", \"a_b\", \"c\"]>",
 		"type Tags = List<Enum[\"a-b\", \"a_b\", \"c\"]>\ntype Uri = String", 1)
@@ -302,10 +288,7 @@ func TestMarshal_NamesDependOnTheClaimsNotTheirOrder(t *testing.T) {
 	}
 }
 
-// TestMarshal_ADeclarationAddedNeverRebindsAName pins that for a schema S and
-// one that adds declarations to it, every name both files declare denotes the
-// same entity in both: an addition can move an entity to its exact spelling,
-// never hand its name to another.
+// An addition can move an entity to its exact spelling and can never hand its name to another.
 func TestMarshal_ADeclarationAddedNeverRebindsAName(t *testing.T) {
 	t.Parallel()
 
@@ -333,7 +316,7 @@ func TestMarshal_ADeclarationAddedNeverRebindsAName(t *testing.T) {
 			_, before := generateSources(t, map[string]string{"main.yammm": head + tc.before})
 			_, after := generateSources(t, map[string]string{"main.yammm": head + tc.before + "\n" + tc.added})
 			sb, sa := declSignatures(t, before), declSignatures(t, after)
-			delete(sb, "Graph") // the aggregate, whose fields every added type moves
+			delete(sb, "Graph") // every added type moves its fields
 			for n, sig := range sb {
 				if other, ok := sa[n]; ok && other != sig {
 					t.Errorf("%s denotes %q, and %q once the declaration is added", n, sig, other)
@@ -343,9 +326,6 @@ func TestMarshal_ADeclarationAddedNeverRebindsAName(t *testing.T) {
 	}
 }
 
-// TestMarshal_ContestedFieldsTakeExactSpellings pins the rule inside a struct:
-// two fields whose bare Go spellings meet both take "Field_" and their wire
-// key, whichever is declared first, and an edge key field is no exception.
 func TestMarshal_ContestedFieldsTakeExactSpellings(t *testing.T) {
 	t.Parallel()
 
@@ -374,9 +354,7 @@ type Doc {
 	}, []string{"Foo12", "TargetID2"})
 }
 
-// TestMarshal_ADerivedPackageNameIsNeverPredeclared pins that a package name
-// derived from the schema name never shadows a predeclared identifier, which
-// an importing file could then no longer use unaliased.
+// An importing file could no longer use the predeclared identifier.
 func TestMarshal_ADerivedPackageNameIsNeverPredeclared(t *testing.T) {
 	t.Parallel()
 
@@ -388,9 +366,6 @@ func TestMarshal_ADerivedPackageNameIsNeverPredeclared(t *testing.T) {
 	}
 }
 
-// TestMarshal_AnEmptyPackageNameIsRefused pins that WithPackageName("") is an
-// explicit name that is not an identifier, refused as any other is, and that
-// CheckPackageName refuses it as Marshal does.
 func TestMarshal_AnEmptyPackageNameIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -406,8 +381,8 @@ func TestMarshal_AnEmptyPackageNameIsRefused(t *testing.T) {
 	}
 }
 
-// goStructs maps every struct whose first field carries a json tag to its
-// fields, each wire key to such a struct its type names, or "" for any other.
+// goStructs maps every struct whose first field carries a json tag to its fields: each wire key to the such
+// struct its type names, or "".
 func goStructs(t *testing.T, src []byte) map[string]map[string]string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, 0)
@@ -452,16 +427,15 @@ func goStructs(t *testing.T, src []byte) map[string]map[string]string {
 	return out
 }
 
-// wireEntity is what one JSON object of an instance document is: an instance
-// of typ, or, when edge is set, an edge of that association to typ.
+// wireEntity is what one JSON object of an instance document is: an instance of typ, or, when edge is set, an
+// edge of that association to typ.
 type wireEntity struct {
 	typ  schema.Type
 	edge *schema.Relation
 }
 
-// wireKeys returns the keys a JSON object of e holds, read from the schema by
-// the accessors the validator reads by, and the entity each object-valued key
-// holds.
+// wireKeys returns the keys a JSON object of e holds, read by the accessors the validator reads by, and the
+// entity each object-valued key holds.
 func wireKeys(t *testing.T, s schema.Schema, e wireEntity) ([]string, map[string]wireEntity) {
 	t.Helper()
 	var keys []string
@@ -498,9 +472,6 @@ func wireKeys(t *testing.T, s schema.Schema, e wireEntity) ([]string, map[string
 	return keys, children
 }
 
-// TestMarshal_EveryStructHoldsTheWireKeysOfTheEntityItBinds walks the generated
-// structs from Graph: every struct a field's type names holds the wire keys of
-// the entity that field holds, read from the schema, at every depth.
 func TestMarshal_EveryStructHoldsTheWireKeysOfTheEntityItBinds(t *testing.T) {
 	t.Parallel()
 

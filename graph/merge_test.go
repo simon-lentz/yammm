@@ -22,9 +22,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// mergeSchema has one type listed under several parents: an Issue names its
-// issuers through an optional (many) association with an edge property and an
-// optional (one), and its pages through a required (many) and a required (one).
+// An Issue names its issuers through an optional (many) association with an edge property and an optional
+// (one), and its pages through a required (many) and a required (one).
 func mergeSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "merge"
@@ -60,15 +59,13 @@ part type Note {
 	return s
 }
 
-// target is one association target of an issue fixture: its key and edge
-// properties.
+// target is the key and edge properties of one association target.
 type target struct {
 	key   string
 	props map[string]any
 }
 
-// issue builds an Issue with the given title and association targets, each
-// relation present only when edges names it.
+// issue builds an Issue. Each relation is present only when edges names it.
 func issue(t *testing.T, s schema.Schema, id, title string, edges map[string][]target) instance.ValidInstance {
 	t.Helper()
 	typ, ok := s.Type("Issue")
@@ -97,8 +94,7 @@ func issue(t *testing.T, s schema.Schema, id, title string, edges map[string][]t
 	return instancetest.Valid(t, s, "Issue", data)
 }
 
-// edgesOf renders every edge of snap as `relation->key{name: "value"}`,
-// sorted.
+// edgesOf renders every edge of snap as `relation->key{name: "value"}`, sorted.
 func edgesOf(snap graph.Snapshot) []string {
 	var out []string
 	for e := range snap.Edges() {
@@ -113,8 +109,7 @@ func edgesOf(snap graph.Snapshot) []string {
 	return out
 }
 
-// unresolvedOf renders every unresolved record of snap as
-// "relation:reason:key", sorted.
+// unresolvedOf renders every unresolved record of snap as "relation:reason:key", sorted.
 func unresolvedOf(snap graph.Snapshot) []string {
 	var out []string
 	for u := range snap.Unresolved() {
@@ -124,7 +119,6 @@ func unresolvedOf(snap graph.Snapshot) []string {
 	return out
 }
 
-// mustAdd adds each instance through Add and fails on any error.
 func mustAdd(t *testing.T, g *graph.Graph, insts ...instance.ValidInstance) {
 	t.Helper()
 	for _, inst := range insts {
@@ -134,7 +128,6 @@ func mustAdd(t *testing.T, g *graph.Graph, insts ...instance.ValidInstance) {
 	}
 }
 
-// mustMerge merges inst and fails unless it merged cleanly.
 func mustMerge(t *testing.T, g *graph.Graph, inst instance.ValidInstance) {
 	t.Helper()
 	merged, err := g.AddOrMerge(t.Context(), inst)
@@ -154,13 +147,12 @@ func roots(t *testing.T, s schema.Schema) []instance.ValidInstance {
 	}
 }
 
-// required gives an issue the required associations HOME and LISTED_ON at
-// page p1, so Check has nothing to report unless a test removes one.
+// required gives an issue its required associations, so Check has nothing to report unless a test removes
+// one.
 func required() map[string][]target {
 	return map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {{key: "p1"}}}
 }
 
-// with returns base with rel's targets set.
 func with(base map[string][]target, rel string, targets ...target) map[string][]target {
 	out := make(map[string][]target, len(base)+1)
 	maps.Copy(out, base)
@@ -168,7 +160,6 @@ func with(base map[string][]target, rel string, targets ...target) map[string][]
 	return out
 }
 
-// A key the graph does not hold is added, as Add adds it.
 func TestMerge_AddsAnInstanceTheGraphDoesNotHold(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -183,9 +174,7 @@ func TestMerge_AddsAnInstanceTheGraphDoesNotHold(t *testing.T) {
 	}
 }
 
-// A second listing installs its edges on the held issue, carrying their edge
-// properties; the held properties stand, and nothing is recorded as a
-// duplicate or an error.
+// The held properties stand, and no duplicate is recorded.
 func TestMerge_InstallsTheDuplicatesEdgesOnTheHeldInstance(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -213,8 +202,7 @@ func TestMerge_InstallsTheDuplicatesEdgesOnTheHeldInstance(t *testing.T) {
 	}
 }
 
-// A target the held instance already names, by an edge or an unresolved
-// record, adds nothing; the held edge's properties stand.
+// The target is named by an edge or an unresolved record, and the held edge's properties stand.
 func TestMerge_ATargetAlreadyNamedAddsNothing(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -235,8 +223,7 @@ func TestMerge_ATargetAlreadyNamedAddsNothing(t *testing.T) {
 	}
 }
 
-// A merge that would give a (one) association a second target is refused
-// whole, before anything installs; the same target is not a second one.
+// Nothing installs. The same target is not a second one.
 func TestMerge_RefusesASecondTargetOnAOneAssociation(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -256,8 +243,6 @@ func TestMerge_RefusesASecondTargetOnAOneAssociation(t *testing.T) {
 	}
 }
 
-// A forward reference merges as an unresolved record on the held instance,
-// which a later Add of the target resolves.
 func TestMerge_CarriesAForwardReference(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -275,9 +260,7 @@ func TestMerge_CarriesAForwardReference(t *testing.T) {
 	}
 }
 
-// A required association's "absent" record is retired when the merge installs
-// a record under it, so the record stands alone as the Records fact states,
-// the Associations claim holds, and the snapshot reader accepts the result.
+// The record then stands alone, the Associations claim holds, and the snapshot reader accepts the result.
 func TestMerge_RetiresARequiredAssociationsAbsentRecord(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -287,7 +270,7 @@ func TestMerge_RetiresARequiredAssociationsAbsentRecord(t *testing.T) {
 	if got := unresolvedOf(g.Snapshot()); !slices.Equal(got, []string{"LISTED_ON:absent:"}) {
 		t.Fatalf("unresolved %q, want LISTED_ON absent", got)
 	}
-	// The incoming instance lacks HOME: its absent record adds nothing.
+	// The incoming instance's own "absent" record adds nothing.
 	mustMerge(t, g, issue(t, s, "i1", "t", map[string][]target{"LISTED_ON": {{key: "p2"}}}))
 
 	snap := g.Snapshot()
@@ -309,8 +292,6 @@ func TestMerge_RetiresARequiredAssociationsAbsentRecord(t *testing.T) {
 	}
 }
 
-// An incoming instance carrying composed children is refused as Add refuses a
-// duplicate.
 func TestMerge_RefusesADuplicateCarryingComposedChildren(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -327,8 +308,7 @@ func TestMerge_RefusesADuplicateCarryingComposedChildren(t *testing.T) {
 	}
 }
 
-// A root seeded from a snapshot merges as one added in this graph: the source
-// index reads the imported records.
+// The source index reads the imported records.
 func TestMerge_MergesIntoASeededInstance(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -346,9 +326,7 @@ func TestMerge_MergesIntoASeededInstance(t *testing.T) {
 	}
 }
 
-// Concurrent callers merging listings of one key into one graph keep every
-// listing's edge, record no duplicate, and hold one instance at the key. Run it
-// under -race: the graph's own lock is all that guards the merge.
+// Run it under -race: the graph's own lock is all that guards the merge.
 func TestAddOrMerge_ConcurrentListingsKeepEveryEdge(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -390,8 +368,7 @@ func TestAddOrMerge_ConcurrentListingsKeepEveryEdge(t *testing.T) {
 	}
 }
 
-// validated returns a validator for s's instances that fails the test on any
-// error, so a graph built from it attests Values.
+// validated returns a validator for s's instances that fails the test on any error.
 func validated(t *testing.T, s schema.Schema) func(typ string, props map[string]any) instance.ValidInstance {
 	t.Helper()
 	v := instance.NewValidator(s)
@@ -405,9 +382,7 @@ func validated(t *testing.T, s schema.Schema) func(typ string, props map[string]
 	}
 }
 
-// Records installed after the first merge, by a merge, an Add or a resolution,
-// are held as a later merge finds them: a target already named adds nothing,
-// and a held (one) target refuses a second.
+// The records come from a merge, an Add and a resolution.
 func TestMerge_FindsRecordsInstalledAfterTheFirstMerge(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -430,11 +405,10 @@ func TestMerge_FindsRecordsInstalledAfterTheFirstMerge(t *testing.T) {
 	// An "absent" record an Add installed after the first merge retires.
 	mustAdd(t, g, issue(t, s, "i3", "t", map[string][]target{"HOME": {{key: "p1"}}}))
 	mustMerge(t, g, issue(t, s, "i3", "t", map[string][]target{"LISTED_ON": {{key: "p1"}}}))
-	// The merged forward reference resolves; merging its target again adds nothing.
+	// The merged forward reference resolves, and merging its target again adds nothing.
 	mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{"late"}, map[string]any{"name": "L"}))
 	mustMerge(t, g, issue(t, s, "i0", "t", with(required(), "ISSUED_BY", target{"late", nil})))
-	// Records a merge installed: repeating them adds nothing, and a merged
-	// (one) target refuses a second.
+	// Records a merge installed: repeating them adds nothing, and a merged (one) target refuses a second.
 	mustMerge(t, g, issue(t, s, "i0", "t", with(with(required(), "ISSUED_BY", target{"a", nil}), "LEAD", target{"a", nil})))
 	mustMerge(t, g, issue(t, s, "i0", "t", with(required(), "ISSUED_BY", target{"a", nil})))
 	if merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i0", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
@@ -461,8 +435,7 @@ func TestMerge_FindsRecordsInstalledAfterTheFirstMerge(t *testing.T) {
 	}
 }
 
-// A (one) association counts a held forward reference as its target, counts
-// no "absent" record, and takes a first target into an empty slot.
+// A held forward reference counts as a target, and an "absent" record does not.
 func TestMerge_CountsAOneAssociationsHeldTarget(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -498,9 +471,7 @@ func TestMerge_CountsAOneAssociationsHeldTarget(t *testing.T) {
 	}
 }
 
-// An empty array merged onto an instance that holds a target names no target,
-// so it files no "empty" record beside the edge, and a merge that adds targets
-// retires the "empty" record an Add filed.
+// It files no "empty" record beside an edge, and a merge that adds targets retires the one an Add filed.
 func TestMerge_AnEmptyArrayNamesNoTarget(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -521,8 +492,6 @@ func TestMerge_AnEmptyArrayNamesNoTarget(t *testing.T) {
 	}
 }
 
-// Retiring one of several "absent" or "empty" records filed under one target
-// type keeps the others, and the snapshot still reads back.
 func TestMerge_RetiresOneRecordOfSeveralSharingATargetType(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -554,8 +523,6 @@ func TestMerge_RetiresOneRecordOfSeveralSharingATargetType(t *testing.T) {
 	}
 }
 
-// A merged forward reference keeps its edge properties, its JSON field and
-// whether its association is required, as an Add's does.
 func TestMerge_AForwardReferenceKeepsItsRecord(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -592,8 +559,6 @@ func TestMerge_AForwardReferenceKeepsItsRecord(t *testing.T) {
 	}
 }
 
-// A merge's payload comes from a validator, so a merge leaves the Values claim
-// standing.
 func TestMerge_KeepsTheValuesAttestation(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -616,8 +581,6 @@ func TestMerge_KeepsTheValuesAttestation(t *testing.T) {
 	}
 }
 
-// Add never merges: a held key is a duplicate, with E_DUPLICATE_PK and a
-// Duplicate record, where AddOrMerge would merge.
 func TestAdd_RefusesAHeldKeyWhereAddOrMergeMerges(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -636,8 +599,6 @@ func TestAdd_RefusesAHeldKeyWhereAddOrMergeMerges(t *testing.T) {
 	}
 }
 
-// Every AddOrMerge that returned no error is in the graph's snapshot, however
-// the calls interleave.
 func TestAddOrMerge_EveryAcceptedCallIsInTheSnapshot(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -675,11 +636,8 @@ func TestAddOrMerge_EveryAcceptedCallIsInTheSnapshot(t *testing.T) {
 	}
 }
 
-// A snapshot taken while another goroutine sends listings of one key through
-// AddOrMerge holds the first listings whole, every one that returned before it
-// was asked for among them. Written to the wire and loaded, a mid-run snapshot
-// seeds a graph that holds the snapshot's edges, takes every listing again and
-// ends with each edge once.
+// A snapshot holds whole listings, at least those that returned before it was asked for. One taken mid-run
+// seeds a graph that takes every listing again and ends with each edge once.
 func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -687,8 +645,7 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 	g := graph.New(s)
 	const listings, every = 40, 10
 	mustAdd(t, g, roots(t, s)...)
-	// A listing names two issuers, so a merge that is not atomic can show half
-	// of one.
+	// A listing names two issuers, so a merge that is not atomic can show half of one.
 	sides := []string{"a", "b"}
 	batch := make([]instance.ValidInstance, listings)
 	for i := range listings {
@@ -700,8 +657,7 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 		}
 		batch[i] = issue(t, s, "shared", "t", with(required(), "ISSUED_BY", targets...))
 	}
-	// edgesAt renders the shared issue's edges once it holds the first k
-	// listings, as edgesOf renders them: none before the first listing.
+	// edgesAt renders the shared issue's edges once it holds the first k listings.
 	edgesAt := func(k int) []string {
 		if k == 0 {
 			return nil
@@ -716,9 +672,8 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 		return out
 	}
 
-	// check holds one snapshot to the rule, where at least lo listings had
-	// returned before it was asked for. midRun keeps the first snapshot seen at
-	// each count of listings between none and all.
+	// At least lo listings had returned before the snapshot was asked for. midRun keeps the first snapshot
+	// seen at each partial count.
 	midRun := make(map[int]graph.Snapshot)
 	var fault string
 	var taken, checked int
@@ -749,8 +704,7 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 				return
 			}
 			returned.Add(1)
-			// Each tick follows one snapshot. The snapshot before the second
-			// tick ran whole during this wait, so it holds exactly n listings.
+			// The snapshot before the second tick ran whole during this wait, so it holds exactly n listings.
 			if n := i + 1; n%every == 0 && n < listings {
 				<-tick
 				<-tick
@@ -758,8 +712,7 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 		}
 	})
 	wg.Go(func() {
-		// Snapshots are checked in batches: no check runs between the snapshots
-		// of one batch, and at most one batch waits unchecked.
+		// No check runs between the snapshots of one batch, and at most one batch waits unchecked.
 		type sample struct {
 			snap graph.Snapshot
 			lo   int
@@ -837,9 +790,7 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 	}
 }
 
-// Add and AddOrMerge each name themselves in the panics a caller cannot
-// recover from and in a cancellation, and a cancelled call installs nothing.
-// TestNilContext_Panics holds the nil-context panics.
+// A cancelled call installs nothing. [TestNilContext_Panics] holds the nil-context panics.
 func TestAdd_PanicsAndCancellationsNameTheMethod(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)
@@ -896,9 +847,7 @@ func TestAdd_PanicsAndCancellationsNameTheMethod(t *testing.T) {
 	}
 }
 
-// A merge that would give several (one) associations a second target is
-// refused with one E_GRAPH_CARDINALITY for each, and each names the held root
-// and its association.
+// Each E_GRAPH_CARDINALITY names the held root and its association.
 func TestMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 	t.Parallel()
 	s := mergeSchema(t)

@@ -11,9 +11,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// The loader's Enum holds the values the parser kept, and is
-// built without a second judgement: beside reading the values it allocates
-// only the constraint it returns.
+// The loader builds the Enum without a second judgement: beside reading the values it allocates only the
+// constraint it returns.
 func TestSchemaParser_TakesTheParsersEnumValues(t *testing.T) {
 	src := "schema \"s\"\n\ntype Kind = Enum[\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\"]\n"
 	id := sourcetest.ID("test://s.yammm")

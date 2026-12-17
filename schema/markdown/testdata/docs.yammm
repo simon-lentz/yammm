@@ -1,4 +1,9 @@
-/* Geo reference vocabulary for county-level records. */
+/* Geo reference vocabulary for county-level records.
+
+# Sources
+
+Counts come from the census at https://www.census.gov, and a county
+belongs to one [State]. */
 schema "geo"
 
 /* FipsCode is a five-character FIPS identifier. */
@@ -13,13 +18,27 @@ part type District {
 	id UUID primary
 }
 
-/* County is a US county node. */
+/* County is a US county node.
+
+A county is keyed by its code:
+
+	fips: "06037"
+
+Its districts:
+  - are parts of the county
+  - hold no state of their own */
 type County {
 	fips FipsCode primary
-	/* population is the resident count at the last census. */
+	/* population is the resident count at the last census.
+
+	It costs $0 to read, and holds no `code` | pipe. */
 	population Integer required
-	/* IN_STATE records the county's state. */
+	/* IN_STATE records the county's [State]. */
 	--> IN_STATE (one) State
-	/* HAS_DISTRICT holds electoral districts. */
+	/* HAS_DISTRICT holds electoral districts.
+
+	# Districts
+
+	See [District]. */
 	*-> HAS_DISTRICT (many) District
 }

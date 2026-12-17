@@ -32,8 +32,7 @@ type Owner {
 }
 `
 
-// Each relation fault stands at the key it is about and states what it found:
-// the relation's own key, one child of it, or one field of an edge object.
+// A fault stands at the relation's own key, one child of it, or one field of an edge object.
 func TestValidateOne_PlacesARelationFaultAtItsOwnKey(t *testing.T) {
 	t.Parallel()
 	s := mustLoad(t, issuePlaceSchema)
@@ -93,7 +92,6 @@ func TestValidateOne_PlacesARelationFaultAtItsOwnKey(t *testing.T) {
 	}
 }
 
-// An unknown field's issue names the type as the caller named it.
 func TestValidateOne_NamesAnImportedTypeAsItsCallerDoes(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

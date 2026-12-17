@@ -6,14 +6,13 @@ import (
 	"testing"
 )
 
-// A separator the schema name keeps the rule under is used as configured.
 // "_" would be refused for schema "index_test", which holds it.
 func TestIndexes_AConfiguredSeparatorIsUsed(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
 	got, err := Config{LabelSeparator: "Z"}.Indexes(s)
 	if err != nil {
-		t.Fatalf("separator Z keeps the label rule for schema index_test: %v", err)
+		t.Fatalf("separator Z keeps the identifier rule for schema index_test: %v", err)
 	}
 	if len(got) == 0 {
 		t.Fatal("expected indexes to be emitted")
@@ -25,11 +24,7 @@ func TestIndexes_AConfiguredSeparatorIsUsed(t *testing.T) {
 	}
 }
 
-// Property-level @index and @vector iterate the MERGED property set, so an
-// annotation declared on an abstract ancestor emits for each concrete subtype's
-// own label. This is the only fixture in the package that annotates an inherited
-// property; every other one annotates a property the annotated type owns, and so
-// says nothing about whether a consumer annotating a mixin gets DDL at all.
+// An annotation on an abstract ancestor's property emits for each concrete subtype's own label.
 func TestIndexes_InheritedPropertyAnnotations(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes_inherited.yammm")
@@ -54,7 +49,6 @@ func TestIndexes_InheritedPropertyAnnotations(t *testing.T) {
 		t.Errorf("inherited property annotations emitted %v; want %v", names, want)
 	}
 
-	// The abstract declarer itself emits nothing — it has no label.
 	for _, idx := range indexes {
 		if strings.Contains(idx.Label, "Auditable") {
 			t.Errorf("abstract declarer emitted an index: %s", idx.Statement)
@@ -62,13 +56,11 @@ func TestIndexes_InheritedPropertyAnnotations(t *testing.T) {
 	}
 }
 
-// ownsLabel reports whether o owns label as a node label.
 func ownsLabel(o *Ownership, label string) bool {
 	_, ok := o.Lookup("NODE", []string{label})
 	return ok
 }
 
-// entityOf is the SHOW CONSTRAINTS entity type of k.
 func entityOf(k ConstraintKind) string {
 	if k == ConstraintRelationshipNotNull || k == ConstraintRelationshipType {
 		return "RELATIONSHIP"
@@ -76,11 +68,8 @@ func entityOf(k ConstraintKind) string {
 	return "NODE"
 }
 
-// Config.Ownership is what every diff scopes itself by, and the neo4j diff
-// tests hand-build their sets. If it stopped agreeing with the labels and types
-// the emitters produce, every diff would own nothing, report every declared
-// object as a Create and every remote object as neither matched nor dropped,
-// and the suite would stay green.
+// The neo4j diff tests build their ownership by hand, so nothing there fails when Ownership and the emitters
+// disagree.
 func TestOwnership_MatchesEmittedLabelsAndTypes(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range []string{"indexes.yammm", "relationships.yammm"} {
@@ -121,9 +110,8 @@ func TestOwnership_MatchesEmittedLabelsAndTypes(t *testing.T) {
 	}
 }
 
-// A relationship type is owned when a non-abstract type of the closure writes
-// it, an inherited relation and a composition with no property included, and a
-// label and a relationship type of one spelling are never mixed.
+// A relationship type is owned when a non-abstract type of the closure writes it, an inherited relation and a
+// composition with no property included.
 func TestOwnership_HoldsRelationshipTypesApartFromLabels(t *testing.T) {
 	t.Parallel()
 	s := loadSource(t, `schema "R"
@@ -176,9 +164,8 @@ part type Piece { name String primary }
 	}
 }
 
-// The set deliberately includes labels the emitters refuse under a separator
-// that breaks the label rule: a database may still hold objects on that label
-// from an earlier configuration, and they are the schema's to report.
+// A database may still hold objects on such a label from an earlier configuration, and they are the schema's
+// to report.
 func TestOwnership_IncludesLabelsTheEmittersSkip(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "indexes.yammm")
@@ -192,8 +179,6 @@ func TestOwnership_IncludesLabelsTheEmittersSkip(t *testing.T) {
 	}
 }
 
-// A nil *Ownership owns nothing: a documented zero value, pinned so it cannot
-// become incidental.
 func TestOwnership_NilOwnsNothing(t *testing.T) {
 	t.Parallel()
 	var owned *Ownership
@@ -205,7 +190,6 @@ func TestOwnership_NilOwnsNothing(t *testing.T) {
 	}
 }
 
-// Lookup answers with the first name it owns, in the object's own order.
 func TestOwnership_LookupAnswersTheFirstOwnedLabel(t *testing.T) {
 	t.Parallel()
 

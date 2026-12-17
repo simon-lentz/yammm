@@ -17,8 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// compositionSlotSchema gives every part type the same key, so a child filed under the
-// wrong slot differs from a right one in its identity alone.
+// compositionSlotSchema gives every part type one key, so a child under the wrong slot differs in its
+// identity alone.
 const compositionSlotSchema = `schema "slots"
 
 part type Badge {
@@ -46,17 +46,16 @@ type Employee {
 }
 `
 
-// slotCase files one child of type child under relation rel, at depth 1 (under
-// Employee e1) or depth 2 (under e2's Badge b2).
+// slotCase files one child of type child under relation rel, at depth 1 (under Employee e1) or depth 2 (under
+// e2's Badge b2).
 type slotCase struct {
 	depth      int
 	rel, child string
 	legal      bool
 }
 
-// slotCases is every relation name the parent's position can meet — each
-// composition, an association and an undeclared name — crossed with every part
-// type. Only a composition holding its declared target is legal.
+// slotCases crosses every relation name of the parent's type, and an undeclared one, with every part type.
+// Only a composition holding its declared target is legal.
 func slotCases() []slotCase {
 	parts := []string{"Badge", "Note", "Stamp"}
 	legal := map[string]string{"BADGES": "Badge", "NOTE": "Note", "STAMPS": "Stamp"}
@@ -96,8 +95,7 @@ func partsChild(t *testing.T, s schema.Schema, typeName, code string) snapparts.
 	}
 }
 
-// slotParts files the case's child in parts: e1 holds it at depth 1, e2's b2
-// at depth 2, and e2 also holds a Note so every part type is in play.
+// slotParts files the case's child in parts. e2 also holds a Note, so every part type is in play.
 func slotParts(t *testing.T, s schema.Schema, c slotCase) snapparts.Parts {
 	t.Helper()
 	emp := mustTypeID(t, s, "Employee")
@@ -123,8 +121,8 @@ func slotParts(t *testing.T, s schema.Schema, c slotCase) snapparts.Parts {
 	return snapparts.Parts{Types: []schema.TypeID{emp}, Instances: []snapparts.Instance{e1, e2}}
 }
 
-// slotWireDoc marshals the legal document every wire case edits: e1 holds
-// Badge x1 under BADGES, and e2 holds Badge b2 with Stamp x1 under STAMPS.
+// slotWireDoc marshals the document every wire case edits: e1 holds Badge x1, and e2 holds Badge b2 with
+// Stamp x1.
 func slotWireDoc(t *testing.T, s schema.Schema) ([]byte, map[string]int) {
 	t.Helper()
 	legal := slotParts(t, s, slotCase{depth: 1, rel: "BADGES", child: "Badge"})
@@ -149,8 +147,6 @@ func slotWireDoc(t *testing.T, s schema.Schema) ([]byte, map[string]int) {
 	return data, rows
 }
 
-// slotWire edits the legal document so the case's child sits where the case
-// puts it, as a foreign writer's document would.
 func slotWire(t *testing.T, data []byte, rows map[string]int, c slotCase) []byte {
 	t.Helper()
 	anchor := fmt.Sprintf(`"composed":{"BADGES":[{"key":["x1"],"type":%d,`, rows["Badge"])
@@ -165,10 +161,6 @@ func slotWire(t *testing.T, data []byte, rows map[string]int, c slotCase) []byte
 	return []byte(strings.Replace(string(data), anchor, repl, 1))
 }
 
-// TestCompositionSlot_LoadHoldsTheRuleOverTheClass holds the slot rule over the
-// whole class: snapshot.Load accepts a composed child exactly when its slot is a
-// composition of the parent's type and the child is that composition's declared
-// target.
 func TestCompositionSlot_LoadHoldsTheRuleOverTheClass(t *testing.T) {
 	t.Parallel()
 	s := loadSlotSchema(t)
@@ -188,9 +180,6 @@ func TestCompositionSlot_LoadHoldsTheRuleOverTheClass(t *testing.T) {
 	}
 }
 
-// TestLoad_RefusesTwoSiblingsAtOneKey pins the slot rule Graph.Add applies to a
-// (many) composition at the reader: a document whose two badges spell one key,
-// at a root's slot and at a badge's own, is refused by Load and by Verify.
 func TestLoad_RefusesTwoSiblingsAtOneKey(t *testing.T) {
 	t.Parallel()
 	s := loadSlotSchema(t)
@@ -229,8 +218,7 @@ func TestLoad_RefusesTwoSiblingsAtOneKey(t *testing.T) {
 	}
 }
 
-// A child filed under an association's name, of the association's own target type,
-// passes every type check, so the relation's kind alone refuses it.
+// The child is of the association's own target type, so the relation's kind alone refuses it.
 func TestRead_RefusesAChildUnderAnAssociationName(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

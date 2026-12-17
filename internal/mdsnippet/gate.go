@@ -8,29 +8,15 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TB is the slice of [testing.TB] these gates use, which *testing.T satisfies.
-//
-// It is an interface of this package's own rather than testing.TB itself
-// because testing.TB is deliberately unimplementable outside the standard
-// library, and a gate whose failure path is unreachable from a test is a gate
-// that can silently stop failing. This one is stubbed in this package's test to
-// prove each Assert actually reports when its condition is violated.
+// TB is the slice of [testing.TB] these gates use. testing.TB cannot be implemented outside the standard
+// library, so no test could reach a gate's failure path through it.
 type TB interface {
 	Helper()
 	Errorf(format string, args ...any)
 }
 
-// Each Assert function reports and continues (Errorf), per the repo's test
-// helper conventions, and returns how many blocks it actually checked. The
-// count is returned rather than asserted internally because a corpus may
-// legitimately contain none of a given genre; where a corpus is REQUIRED to
-// exercise a gate, the caller asserts the count, keeping that expectation
-// visible in the test body.
-
-// AssertParses checks that every block claiming to be real yammm code parses
-// and that [ParseErrors] finds nothing in it.
-// [TagInvalid] blocks are excluded: failing to parse is one of the ways they
-// are allowed to be wrong.
+// AssertParses checks that [ParseErrors] finds nothing in any block but a [TagInvalid] one, and returns how
+// many it checked.
 func AssertParses(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -47,8 +33,8 @@ func AssertParses(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-// AssertLoads checks that every [TagSchema] block loads and draws no issue
-// at any severity: a warning in a complete model is a defect of the example.
+// AssertLoads checks that every [TagSchema] block loads and draws no issue at any severity, and returns how
+// many it checked.
 func AssertLoads(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -64,14 +50,8 @@ func AssertLoads(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-// AssertInvalid checks that every [TagInvalid] block names in its own comment
-// the code that refuses it, and that loading it fails with that code and no
-// other.
-//
-// An example marked WRONG that a loosened loader has made valid still reads
-// as a warning, so the document goes on teaching a lesson that stopped being
-// true. One that fails for a reason of its own, such as a type it never
-// declares, teaches nothing the gate can see, so the code is exact.
+// AssertInvalid checks that every [TagInvalid] block names in its own comment the code that refuses it, and
+// that loading it fails with that code and no other. It returns how many it checked.
 func AssertInvalid(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -102,13 +82,8 @@ func AssertInvalid(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-// AssertDocumentedDiagnostics checks that a block naming a diagnostic code in
-// its own comment produces it. [AssertInvalid] judges a [TagInvalid] block's
-// code exactly, so this skips one.
-//
-// This is the direction that rots silently: prose saying "this is reported as
-// E_INVALID_ANNOTATION" stays readable and convincing long after the loader
-// stopped reporting it, or started reporting something else.
+// AssertDocumentedDiagnostics checks that a block naming a diagnostic code in its own comment produces it,
+// and returns how many it checked. It skips a [TagInvalid] block, which [AssertInvalid] judges.
 func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 	t.Helper()
 	for _, b := range blocks {
@@ -129,8 +104,6 @@ func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-// distinctCodes returns the codes of issues, each once, in first-seen order.
-// A code is read as a string: [diag.NewCode] panics on a registered name.
 func distinctCodes(issues []diag.Issue) []string {
 	var codes []string
 	for _, iss := range issues {
@@ -141,7 +114,6 @@ func distinctCodes(issues []diag.Issue) []string {
 	return codes
 }
 
-// describe renders issues one per line for a failure message.
 func describe(issues []diag.Issue) string {
 	lines := make([]string, 0, len(issues))
 	for _, iss := range issues {

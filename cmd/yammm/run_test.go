@@ -4,25 +4,19 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// runCLI drives run() — the real entry point — and captures the process
-// streams, so a test sees exactly what the shipped binary writes.
-//
-// executeCmdOutput cannot: it calls Execute on a command whose writers it
-// injected, so it observes neither what run() prints nor the exit code run()
-// derives. Every message the CLI emits on a failure path arrives here.
-//
-// It swaps process-global state and therefore must not run in parallel.
+// runCLI drives run and captures the process streams, so a test sees the exit code and output of the shipped
+// binary. It swaps process-global state and must not run in parallel.
 func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	// t.Setenv panics in a parallel test, so a parallel caller fails at once
-	// rather than as a race only -race and some shuffle orders see.
+	// t.Setenv panics in a parallel test, so a parallel caller fails at once.
 	t.Setenv("YAMMM_RUNCLI_SERIAL", "1")
 
 	outR, outW, err := os.Pipe()
@@ -40,8 +34,7 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 
 	var wg sync.WaitGroup
 	var outBuf, errBuf strings.Builder
-	// One goroutine per pipe: a single reader draining them in sequence
-	// deadlocks as soon as the command fills the other pipe's buffer.
+	// A single reader draining the pipes in sequence deadlocks as soon as the command fills the other one.
 	for _, x := range []struct {
 		r *os.File
 		b *strings.Builder
@@ -66,10 +59,7 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	return code, outBuf.String(), errBuf.String()
 }
 
-// TestRun_MissingPathExitsRuntimeEverywhere pins one exit code for a
-// nonexistent path across the eight commands that take one.
-// An unreadable file is an I/O failure whichever command opened it, so every
-// row is ExitRuntime and every row says why on stderr.
+// An unreadable file is an I/O failure whichever command opened it.
 func TestRun_MissingPathExitsRuntimeEverywhere(t *testing.T) {
 	dir := t.TempDir()
 	missingSchema := filepath.Join(dir, "nonexistent.yammm")
@@ -102,11 +92,23 @@ func TestRun_MissingPathExitsRuntimeEverywhere(t *testing.T) {
 	}
 }
 
-// TestRun_MissingSchemaExitsRuntime is the other half of the table above: a
-// schema that cannot be read reaches these commands through reportSchemaLoad,
-// which renders the load's diagnostics and turns them into an exit code. That
-// path is separate from the one a missing DATA file takes, and a mutation of
-// its code went unnoticed until this table existed.
+func TestRun_VerifyJudgesItsOperandsInOrder(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"", "", "--module-root", ""}, `resolve schema file ""`},
+		{[]string{"a.yammm", "", "--module-root", ""}, `resolve snapshot file ""`},
+		{[]string{"a.yammm", "a.ys", "--module-root", ""}, `resolve module root ""`},
+	} {
+		code, _, stderr := runCLI(t, append([]string{"snapshot", "verify"}, c.args...)...)
+		if code != cli.ExitUsage || !strings.Contains(stderr, c.want) {
+			t.Errorf("verify %q: exit %d, want %d and %s:\n%s", c.args, code, cli.ExitUsage, c.want, stderr)
+		}
+	}
+}
+
+// A missing schema reaches these commands through cli.LoadSchema, a path apart from a missing data file's.
 func TestRun_MissingSchemaExitsRuntime(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nonexistent.yammm")
 	data := "testdata/data.json"
@@ -135,9 +137,8 @@ func TestRun_MissingSchemaExitsRuntime(t *testing.T) {
 	}
 }
 
-// TestRun_EveryFailurePrints pins that six cobra-level and bare-error failures
-// print a message. SilenceErrors discards what a command does not print itself,
-// so run() must not return a code without a message.
+// SilenceErrors discards what a command does not print itself, so run must not return a code without a
+// message.
 func TestRun_EveryFailurePrints(t *testing.T) {
 	tests := []struct {
 		name string
@@ -165,10 +166,8 @@ func TestRun_EveryFailurePrints(t *testing.T) {
 	}
 }
 
-// TestRun_ABadJSONValueExitsUsage pins that a --json value that is not a
-// boolean is a usage error naming the flag and the value, on every command:
-// help and completion, which withDiagnostics does not wrap, and neo4j diff
-// before its --uri guard. pflag refuses it as it parses the flags.
+// cli.WithDiagnostics does not wrap help and completion, and neo4j diff must refuse the value before its --uri
+// guard.
 func TestRun_ABadJSONValueExitsUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"validate", "--json=bogus", "testdata/valid.yammm"},
@@ -192,9 +191,7 @@ func TestRun_ABadJSONValueExitsUsage(t *testing.T) {
 	}
 }
 
-// TestRun_ParentCommandsRequireASubcommand pins that `yammm neo4j` and
-// `yammm snapshot` fail without a subcommand. With no RunE, cobra prints help
-// and exits 0, so a script that drops a subcommand reports success.
+// With no RunE, cobra prints help and exits 0, so a script that drops a subcommand reports success.
 func TestRun_ParentCommandsRequireASubcommand(t *testing.T) {
 	for _, parent := range []string{"neo4j", "snapshot"} {
 		t.Run(parent, func(t *testing.T) {
@@ -209,8 +206,133 @@ func TestRun_ParentCommandsRequireASubcommand(t *testing.T) {
 	}
 }
 
-// TestRun_ParentCommandsStillHelp keeps --help preempting the usage error the
-// test above requires.
+// Without a RunE cobra prints the program's help and exits 0.
+func TestRun_TheProgramRequiresASubcommand(t *testing.T) {
+	code, stdout, stderr := runCLI(t)
+	if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "requires a subcommand") {
+		t.Errorf("exit code = %d, stdout %q, want %d and the refusal; stderr:\n%s", code, stdout, cli.ExitUsage, stderr)
+	}
+	code, stdout, stderr = runCLI(t, "--json")
+	if code != cli.ExitUsage || stdout != "" {
+		t.Errorf("--json: exit code = %d, stdout %q, want %d", code, stdout, cli.ExitUsage)
+	}
+	if doc := decodeDocument(t, stderr); len(doc.Issues) != 1 || doc.Issues[0].Code != "E_COMMAND_FAILED" {
+		t.Errorf("--json: the document must hold the one refusal: %+v", doc.Issues)
+	}
+}
+
+// runStreams drives run with stdout and stderr as the process streams and returns the exit code. It must not
+// run in parallel, as runCLI.
+func runStreams(t *testing.T, stdout, stderr *os.File, args ...string) int {
+	t.Helper()
+	t.Setenv("YAMMM_RUNCLI_SERIAL", "1")
+	origArgs, origOut, origErr := os.Args, os.Stdout, os.Stderr
+	defer func() { os.Args, os.Stdout, os.Stderr = origArgs, origOut, origErr }()
+	os.Args = append([]string{"yammm"}, args...)
+	os.Stdout, os.Stderr = stdout, stderr
+	return run()
+}
+
+// unwritableFile returns a file open for reading alone, so every write to it fails.
+func unwritableFile(t *testing.T) *os.File {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "unwritable")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+// runCLIUnwritableStdout drives run with a standard output that refuses every write, and returns the exit
+// code and stderr.
+func runCLIUnwritableStdout(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	stderr, read := fileStream(t)
+	code := runStreams(t, unwritableFile(t), stderr, args...)
+	return code, read()
+}
+
+// A relative operand is named as typed, as every other operand is.
+func TestRun_ARelativeSchemaOperandIsNamedAsTyped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"validate", "d/"}, `schema path "d/"`},
+		{[]string{"check", "d/", "x.json"}, `schema path "d/"`},
+		{[]string{"--json", "validate", "d/"}, `schema path \"d/\"`},
+	} {
+		code, _, stderr := runCLI(t, tc.args...)
+		if code != cli.ExitRuntime || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%q: exit code = %d, want %d and %s; stderr:\n%s", tc.args, code, cli.ExitRuntime, tc.want, stderr)
+		}
+	}
+}
+
+// The document's failed write exits 3, as a failed write of standard output does, and outranks the exit the
+// diagnostics earn.
+func TestRun_AFailedWriteOfTheDocumentExitsRuntime(t *testing.T) {
+	for _, schema := range []string{"testdata/valid.yammm", "testdata/invalid.yammm"} {
+		stdout, _ := fileStream(t)
+		if code := runStreams(t, stdout, unwritableFile(t), "--json", "validate", schema); code != cli.ExitRuntime {
+			t.Errorf("%s: exit code = %d, want %d", schema, code, cli.ExitRuntime)
+		}
+	}
+}
+
+// A payload, help, the version and a completion script that cannot be written fail the run, as a failed
+// write of a file does.
+func TestRun_AFailedWriteOfStandardOutputExitsRuntime(t *testing.T) {
+	unformatted := filepath.Join(t.TempDir(), "u.yammm")
+	if err := os.WriteFile(unformatted, []byte("schema  \"u\"\ntype T {\n      id UUID primary\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"fmt", "testdata/valid.yammm"},
+		{"fmt", "-l", unformatted},
+		{"snapshot", "info", "testdata/valid_snapshot.ys"},
+		{"snapshot", "info", "--header-only", "testdata/valid_snapshot.ys"},
+		{"gen", "--to", "md", "testdata/valid.yammm"},
+		{"--help"},
+		{"help"},
+		{"help", "fmt"},
+		{"fmt", "--help"},
+		{"--version"},
+		{"completion", "bash"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			code, stderr := runCLIUnwritableStdout(t, args...)
+			if code != cli.ExitRuntime || strings.Count(stderr, "write standard output") != 1 {
+				t.Errorf("exit code = %d, want %d and the failure named once; stderr:\n%s", code, cli.ExitRuntime, stderr)
+			}
+			code, stderr = runCLIUnwritableStdout(t, append([]string{"--json"}, args...)...)
+			if code != cli.ExitRuntime {
+				t.Errorf("--json: exit code = %d, want %d", code, cli.ExitRuntime)
+			}
+			doc := decodeDocument(t, stderr)
+			if !slices.ContainsFunc(doc.Issues, func(iss documentIssue) bool {
+				return iss.Code == "E_COMMAND_FAILED" && strings.Contains(iss.Message, "write standard output")
+			}) {
+				t.Errorf("--json: the document does not state the failed write: %+v", doc.Issues)
+			}
+		})
+	}
+}
+
+// --help preempts the missing-subcommand error.
 func TestRun_ParentCommandsStillHelp(t *testing.T) {
 	for _, parent := range []string{"neo4j", "snapshot"} {
 		t.Run(parent, func(t *testing.T) {
@@ -225,9 +347,7 @@ func TestRun_ParentCommandsStillHelp(t *testing.T) {
 	}
 }
 
-// TestRun_FmtReportsEveryPath pins that fmt reports every offending path in one
-// invocation — that is what a pre-commit hook over a file list needs — and that
-// its exit code does not let one path's failure mask another's.
+// One path's failure must not mask another's in the exit code.
 func TestRun_FmtReportsEveryPath(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "gone.yammm")
@@ -240,9 +360,7 @@ func TestRun_FmtReportsEveryPath(t *testing.T) {
 	if err := os.WriteFile(readOnly, []byte(unformatted), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	// WriteFile keeps an existing file's mode, so the mode is set after the
-	// content: passing a read-only mode to the write above would leave the
-	// file writable.
+	// WriteFile keeps an existing file's mode.
 	if err := os.Chmod(readOnly, 0o400); err != nil {
 		t.Fatalf("chmod fixture: %v", err)
 	}
@@ -260,9 +378,7 @@ func TestRun_FmtReportsEveryPath(t *testing.T) {
 	}
 }
 
-// TestRun_Neo4jHasNoIntrospectCommand pins that `neo4j introspect` is an
-// unknown command: a script that still calls it fails as a usage error naming
-// the word, before any connection is opened, whatever flags follow it.
+// A script that still calls it must fail before any connection opens, whatever flags follow.
 func TestRun_Neo4jHasNoIntrospectCommand(t *testing.T) {
 	for name, args := range map[string][]string{
 		"with --uri":         {"--uri", "bolt://127.0.0.1:1"},
@@ -285,10 +401,7 @@ func TestRun_Neo4jHasNoIntrospectCommand(t *testing.T) {
 	}
 }
 
-// TestRun_AGroupRefusesAnUnknownSubcommandBeforeHelp pins that every command
-// holding subcommands refuses a word that names none of them, though cobra
-// answers --help before it judges a command's words; the group's own help
-// still exits 0.
+// cobra answers --help before it judges a command's words. The group's own help still exits 0.
 func TestRun_AGroupRefusesAnUnknownSubcommandBeforeHelp(t *testing.T) {
 	for _, group := range []string{"neo4j", "snapshot", "completion"} {
 		t.Run(group, func(t *testing.T) {
@@ -309,9 +422,8 @@ func TestRun_AGroupRefusesAnUnknownSubcommandBeforeHelp(t *testing.T) {
 	}
 }
 
-// A help flag before a subcommand's name asks for that subcommand's help, and a
-// word after it that names no subcommand is still refused. --version before a
-// command's name is judged on that command, as after it.
+// A word after the help flag that names no subcommand is still refused. --version before a command's name is
+// judged on that command.
 func TestRun_AHelpFlagBeforeASubcommandHelpsIt(t *testing.T) {
 	for _, tt := range []struct {
 		args  []string
@@ -349,8 +461,6 @@ func TestRun_AHelpFlagBeforeASubcommandHelpsIt(t *testing.T) {
 	}
 }
 
-// A --json after a help flag still asks for one document, so a refused
-// word under --help is inside it.
 func TestRun_AHelpRefusalAfterAHelpFlagIsOneJSONDocument(t *testing.T) {
 	for _, args := range [][]string{
 		{"neo4j", "bogus", "--help", "--json"},
@@ -369,9 +479,7 @@ func TestRun_AHelpRefusalAfterAHelpFlagIsOneJSONDocument(t *testing.T) {
 	}
 }
 
-// TestRun_UpdateMetadataRefusesContradictoryKeys pins that --set and --unset
-// naming one key are refused. Accepted, they delete the key, exit 0 and report
-// "(0 keys)".
+// Accepted, they would delete the key, exit 0 and report "(0 keys)".
 func TestRun_UpdateMetadataRefusesContradictoryKeys(t *testing.T) {
 	snap := filepath.Join(t.TempDir(), "valid_snapshot.ys")
 	copyFile(t, "testdata/valid_snapshot.ys", snap)
@@ -385,8 +493,7 @@ func TestRun_UpdateMetadataRefusesContradictoryKeys(t *testing.T) {
 	}
 }
 
-// TestRun_VersionHasNoShortForm pins that --version prints the version and -v
-// is refused, so -v stays free for a verbose flag.
+// -v stays free for a verbose flag.
 func TestRun_VersionHasNoShortForm(t *testing.T) {
 	if code, stdout, stderr := runCLI(t, "--version"); code != cli.ExitOK || !strings.Contains(stdout, "yammm version") {
 		t.Errorf("--version: exit code = %d, stdout %q, want %d and the version; stderr:\n%s", code, stdout, cli.ExitOK, stderr)

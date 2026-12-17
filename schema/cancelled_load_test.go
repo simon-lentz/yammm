@@ -10,8 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Every load entry point, cancelled at any check it makes, returns an error
-// that reads as the context's.
 func TestLoad_ACancelledLoadReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{

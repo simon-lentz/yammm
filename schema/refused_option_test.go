@@ -11,9 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_RefusesAnOptionItDoesNotTake holds each load to the options it
-// takes: any other is refused before anything is read, whatever its value, by
-// an error that names the option and the load and carries no diagnostic code.
+// The refusal comes before anything is read, whatever the option's value, and carries no diagnostic code.
 func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 	t.Parallel()
 

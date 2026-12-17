@@ -21,7 +21,6 @@ func TestRelation_SetTargetID(t *testing.T) {
 		"rel",
 		schema.TestNewTypeRef("", "Target", location.Span{}),
 		schema.TypeID{},
-		// Initially zero
 		location.Span{},
 		"",
 		false,
@@ -76,8 +75,6 @@ func TestRelation_Equal_WithTargetID(t *testing.T) {
 }
 
 func TestRelation_Equal_ZeroTargetIDs(t *testing.T) {
-	// Two relations with zero targetIDs are never equal, however alike their
-	// other fields are
 	r1 := schema.TestNewRelation(
 		schema.RelationAssociation,
 		"REL",
@@ -105,8 +102,7 @@ func TestRelation_Equal_ZeroTargetIDs(t *testing.T) {
 		nil,
 	)
 
-	// An unresolved relation is equal to nothing: the load that left it
-	// unresolved already carries that diagnostic.
+	// The load that left a relation unresolved already carries that diagnostic.
 	assert.False(t, schema.TestRelationEqual(r1, r2), "relations with zero targetIDs are never equal")
 }
 
@@ -125,15 +121,12 @@ func TestRelation_Seal_PreventsSetTargetID(t *testing.T) {
 		nil,
 	)
 
-	// SetTargetID should work before sealing
 	targetID := schema.NewTypeID(sourcetest.ID("test://schema"), "Target")
 	schema.TestSetRelationTargetID(r, targetID)
 	assert.Equal(t, targetID, r.TargetID())
 
-	// Seal the relation
 	schema.TestSealRelation(r)
 
-	// SetTargetID should panic after sealing
 	defer func() {
 		if rec := recover(); rec == nil {
 			t.Errorf("expected panic on SetTargetID after Seal, but no panic occurred")
@@ -163,7 +156,6 @@ func TestRelation_SetTargetID_WorksBeforeSeal(t *testing.T) {
 	schema.TestSetRelationTargetID(r, targetID)
 	assert.Equal(t, targetID, r.TargetID())
 
-	// Can set multiple times before sealing
 	newTargetID := schema.NewTypeID(sourcetest.ID("test://other"), "Other")
 	schema.TestSetRelationTargetID(r, newTargetID)
 	assert.Equal(t, newTargetID, r.TargetID())
@@ -190,9 +182,7 @@ func TestNewRelation(t *testing.T) {
 		span,
 		"Employment relationship",
 		true,
-		// optional
 		false,
-		// reverse many
 		schema.NewTypeID(location.SourceID{}, "Employee"),
 		props,
 	)
@@ -837,10 +827,8 @@ func TestRelation_IsSealed(t *testing.T) {
 		nil,
 	)
 
-	// New relation should not be sealed
 	assert.False(t, schema.TestIsSealedRelation(r), "new relation should not be sealed")
 
-	// After sealing, IsSealed should return true
 	schema.TestSealRelation(r)
 	assert.True(t, schema.TestIsSealedRelation(r), "sealed relation should report IsSealed() == true")
 }

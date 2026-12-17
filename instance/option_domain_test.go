@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// Validate and ValidateOne refuse a negative limit with an error that names the
-// call and the value and carries no diagnostic code, before they read the
-// context, the type name or a row. The last limit given is the one judged.
+// The refusal carries no diagnostic code and comes before the context, the type name or a row is read. The
+// last limit given is the one judged.
 func TestValidator_RefusesANegativeIssueLimit(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())

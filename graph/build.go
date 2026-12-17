@@ -6,10 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// stagedEdge is one association record resolved against the schema but not yet
-// against the graph, which only the commit phase may read. reason is
-// [ReasonTargetMissing] for a target-bearing reference, or [ReasonAbsent] or
-// [ReasonEmpty] for the two shapes that name no target.
+// stagedEdge is one association record resolved against the schema and not yet against the graph. Its reason
+// is [ReasonTargetMissing] for each record that names a target.
 type stagedEdge struct {
 	relation   string
 	jsonField  string
@@ -20,12 +18,8 @@ type stagedEdge struct {
 	reason     UnresolvedReason
 }
 
-// build returns the Instance tree of inst, a record [Graph.add] holds to be of
-// a type this graph's load declares. Its validator walked that same type, so
-// every member, multiplicity and key it holds is one the type states, and every
-// value is in the form the type stores. stage receives the root's association
-// records: a load refuses a part type that carries an association, so a child
-// stages none.
+// build returns the Instance tree of inst and stages the root's association records. The validator has judged
+// every member, multiplicity, key and value, and a load refuses a part type that carries an association.
 func (g *Graph) build(typ schema.Type, inst instance.ValidInstance, stage *[]stagedEdge) Instance {
 	id := typ.ID()
 	graphInst := newInstance(g.tagForm(id), id, inst.PrimaryKey(), inst.Properties(), inst.Provenance(), true)
@@ -43,9 +37,8 @@ func (g *Graph) build(typ schema.Type, inst instance.ValidInstance, stage *[]sta
 	return graphInst
 }
 
-// stageRelation records what the commit phase resolves for one association of a
-// root: each target it names, or the "empty" or "absent" record a required
-// association draws where it names none.
+// stageRelation stages each target rel names, or the "empty" or "absent" record of a required association
+// that names none.
 func stageRelation(rel schema.Relation, inst instance.ValidInstance, stage *[]stagedEdge) {
 	isRequired := !rel.IsOptional()
 	edgeData, present := inst.Edge(rel.Name())

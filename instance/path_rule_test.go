@@ -73,8 +73,7 @@ type Doc {
 }
 `
 
-// A composed child's diagnostic path is anchored on the input key the caller
-// wrote, and the relation's schema spelling rides in the details.
+// The path holds the input key the caller wrote, and the details hold the relation's declared name.
 func TestComposedChildDiagnosticPath_NamesTheInputKey(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -87,8 +86,7 @@ func TestComposedChildDiagnosticPath_NamesTheInputKey(t *testing.T) {
 	}
 }
 
-// A composed child's stored provenance is the parent's, extended by the input
-// key and position; a parent with no provenance yields children with none.
+// The path is the parent's, extended by the input key and position.
 func TestComposedChildProvenance_FollowsTheParent(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	props := func() map[string]any {
@@ -131,7 +129,6 @@ func TestComposedChildProvenance_FollowsTheParent(t *testing.T) {
 	}
 }
 
-// An absent required composition is reported at the object that lacks it.
 func TestAbsentComposition_PathIsTheParentObject(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -142,8 +139,7 @@ func TestAbsentComposition_PathIsTheParentObject(t *testing.T) {
 	}
 }
 
-// Every Fatal the validator raises on its own path carries the provenance it
-// was handed, so a cancelled batch still names the row it stopped on.
+// A cancelled batch names the row it stopped on.
 func TestFatal_CarriesProvenance(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	ctx, cancel := context.WithCancel(t.Context())
@@ -158,8 +154,6 @@ func TestFatal_CarriesProvenance(t *testing.T) {
 	}
 }
 
-// The provenance a caller supplies reaches every diagnostic about the
-// instance: the object-level ones at the object, the span where one exists.
 func TestProvenance_ReachesEveryDiagnostic(t *testing.T) {
 	src := sourcetest.ID("data.json")
 	span := location.Span{Source: src, Start: location.Position{Line: 7, Column: 3, Offset: 40}, End: location.Position{Line: 7, Column: 9, Offset: 46}}
@@ -177,8 +171,6 @@ func TestProvenance_ReachesEveryDiagnostic(t *testing.T) {
 			t.Errorf("path=%q source=%q span=%v", is.Path(), is.SourceName(), is.Span())
 		}
 	})
-	// A nil primary-key property is a missing required property: a primary
-	// key is required by definition, so no separate code exists for it.
 	t.Run("nil_primary_key_is_missing_required", func(t *testing.T) {
 		_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 			return v.ValidateOne(t.Context(), "Doc", instance.RawInstance{Properties: map[string]any{
@@ -201,8 +193,7 @@ func TestProvenance_ReachesEveryDiagnostic(t *testing.T) {
 	})
 }
 
-// A leading dot is not an empty import alias: ".Person" is a name the schema
-// does not have, reported as such.
+// ".Person" is a name the schema does not have.
 func TestValidateOne_LeadingDotIsNotAnAlias(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, docSrc))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {

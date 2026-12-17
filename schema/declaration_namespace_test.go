@@ -8,16 +8,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// duplicate is one E_DUPLICATE_TYPE issue: where it stands, its message, and
-// where its related span places the first declaration, each as line:column.
+// duplicate is one E_DUPLICATE_TYPE issue: where it stands, its message, and where its related span places
+// the first declaration, each place as line:column.
 type duplicate struct {
 	at      string
 	message string
 	first   string
 }
 
-// duplicatesOf returns res's E_DUPLICATE_TYPE issues and fails for an issue of
-// another code.
 func duplicatesOf(t *testing.T, res diag.Result) []duplicate {
 	t.Helper()
 	var got []duplicate
@@ -124,8 +122,7 @@ type T {
 	}
 }
 
-// The second datatype is not the one a reference reads: an Integer at the key
-// would be refused.
+// The second datatype is not the one a reference reads: an Integer at the key would be refused.
 func TestLoad_ADuplicateOfOneKindNamesItsFirstDeclaration(t *testing.T) {
 	t.Parallel()
 
@@ -163,8 +160,6 @@ type T {
 	}
 }
 
-// A reference that reads a refused declaration reports nothing more: the
-// duplicate is the one break.
 func TestLoad_AReferenceToARefusedDeclarationDrawsOnlyTheDuplicate(t *testing.T) {
 	t.Parallel()
 
@@ -221,9 +216,6 @@ type A = List<String>
 	}
 }
 
-// A name that no declaration of the wanted kind holds is unknown where that
-// kind is read: a name of the other kind alone, a name declared twice as the
-// other kind, and a qualified name, which a local declaration never answers.
 func TestLoad_ANameOfTheOtherKindIsUnknown(t *testing.T) {
 	t.Parallel()
 
@@ -286,8 +278,6 @@ func TestLoad_ANameOfTheOtherKindIsUnknown(t *testing.T) {
 	}
 }
 
-// An imported name is another schema's: a qualified reference names it, so it
-// never meets a local declaration.
 func TestLoad_AnImportedNameIsOutsideTheLocalNamespace(t *testing.T) {
 	t.Parallel()
 
@@ -360,9 +350,8 @@ func TestLoad_AnImportAliasCollisionNamesTheLocalKind(t *testing.T) {
 	}
 }
 
-// A model built by hand gives every declaration the zero span. The first
-// declaration of a name is then the one visited first: a type before a
-// datatype, and otherwise the model's order.
+// A model built by hand gives every declaration the zero span. The first declaration is then the one visited
+// first: a type before a datatype, and otherwise the model's order.
 func TestComplete_DeclarationsAtOneSpanKeepTheFirstVisited(t *testing.T) {
 	t.Parallel()
 

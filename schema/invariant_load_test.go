@@ -18,9 +18,7 @@ func hasIssue(res diag.Result, code diag.Code, fragment string) bool {
 	return false
 }
 
-// An invariant's message is its identity and the text a failure reports, so
-// an empty one is refused at load — by the one rule, whichever way the schema
-// was built.
+// An invariant's message is its identity and the text a failure reports.
 func TestLoad_RefusesAnEmptyInvariantMessage(t *testing.T) {
 	t.Parallel()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -31,8 +29,6 @@ func TestLoad_RefusesAnEmptyInvariantMessage(t *testing.T) {
 	}
 }
 
-// Two edge properties on one relation whose names differ only by case are a
-// schema error, as two node properties are.
 func TestLoad_RefusesEdgePropertyCollisions(t *testing.T) {
 	t.Parallel()
 	base := "schema \"s\"\ntype Company {\n    id String primary\n}\ntype Person {\n    id String primary\n    --> WORKS_AT Company {\n%s    }\n}\n"
@@ -54,7 +50,6 @@ func TestLoad_RefusesEdgePropertyCollisions(t *testing.T) {
 			}
 		})
 	}
-	// Two properties that differ in more than case are fine.
 	_, err := schema.LoadString(t.Context(), strings.Replace(base, "%s", "        startDate Timestamp\n        title String\n", 1), "s.yammm")
 	if err != nil {
 		t.Errorf("distinct edge properties refused: %v", err)

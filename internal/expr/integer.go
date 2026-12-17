@@ -5,11 +5,8 @@ import (
 	"math"
 )
 
-// AddInt64 is a + b, or an error when int64 does not hold it.
-//
-// The integer operators are exact within int64. The evaluator applies these
-// functions to values and the static checker folds constants by them, so the
-// two agree on which operands err.
+// AddInt64 is a + b, or an error when int64 does not hold it. The evaluator and the static checker's constant
+// folding both apply these functions, so the two agree on which operands err.
 func AddInt64(a, b int64) (int64, error) {
 	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
 		return 0, errors.New("integer overflow in +")

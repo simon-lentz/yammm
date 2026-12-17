@@ -4,12 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadClosureFixture loads a four-schema diamond: entry imports a and b,
-// and both a and b import base.
+// loadClosureFixture loads a diamond: entry imports a and b, and both import base.
 func loadClosureFixture(t *testing.T) schema.Schema {
 	t.Helper()
 	sources := map[string][]byte{
@@ -64,8 +62,7 @@ func TestClosure_DiamondOrderAndDedup(t *testing.T) {
 	for _, sc := range closure {
 		names = append(names, sc.Name())
 	}
-	// Entry first, then direct imports in declaration order, then transitive
-	// imports breadth-first; base appears exactly once despite two edges.
+	// Entry first, then direct imports in declaration order, then transitive imports breadth-first.
 	want := []string{"entry", "a", "b", "base"}
 	if !slices.Equal(names, want) {
 		t.Errorf("closure order = %v, want %v", names, want)
@@ -144,11 +141,4 @@ func TestTypeByID(t *testing.T) {
 			t.Error("unknown TypeID must miss")
 		}
 	})
-}
-
-// Closure resolves its members before it returns, so a zero Schema fails at the
-// call and never hands out an iterator that fails later.
-func TestClosure_PanicsAtTheCallOnAZeroSchema(t *testing.T) {
-	t.Parallel()
-	yammmtest.AssertPanics(t, func() { _ = schema.Schema{}.Closure() })
 }

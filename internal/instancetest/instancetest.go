@@ -7,10 +7,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Valid validates props as one typeName instance over s and fails tb when the
-// validator refuses them. A fixture that states an edge or a composition writes
-// it as a validator's input: a relation's field name holding a target object, a
-// child object, or an array of them.
+// Valid validates props as one typeName instance over s, and fails tb when the validator refuses them. An
+// edge or a composition is written under the relation's field name: a target object, a child object, or an
+// array of them.
 func Valid(tb testing.TB, s schema.Schema, typeName string, props map[string]any) instance.ValidInstance {
 	tb.Helper()
 	return ValidRaw(tb, s, typeName, instance.RawInstance{Properties: props})
@@ -27,8 +26,7 @@ func ValidRaw(tb testing.TB, s schema.Schema, typeName string, raw instance.RawI
 	return valid
 }
 
-// TypeID returns the identity of a type named typeName in a schema loaded under
-// sourceName, which gives a test an identity its own schema does not declare.
+// TypeID returns the identity of a type named typeName in a schema loaded under sourceName.
 func TypeID(tb testing.TB, sourceName, typeName string) schema.TypeID {
 	tb.Helper()
 	s, err := schema.LoadString(tb.Context(), "schema \"identity\"\n\ntype "+typeName+" {\n\tid String primary\n}\n", sourceName)

@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestParse_ARunOfRefusedTextIsOneIssue pins that adjacent faults of one kind
-// are one diagnostic over the whole run, however long, and that a change of
-// kind starts another.
+// A change of kind starts another run.
 func TestParse_ARunOfRefusedTextIsOneIssue(t *testing.T) {
 	t.Parallel()
 	const head = "schema \"s\"\n// "
@@ -55,9 +53,8 @@ func TestParse_ARunOfRefusedTextIsOneIssue(t *testing.T) {
 	}
 }
 
-// linePosition returns the line and column of offset in src by one scan from
-// the start: a line ends at "\n", at "\r\n" and at a bare "\r", and a column
-// counts characters, a byte that is not valid UTF-8 as one.
+// linePosition returns the line and column of offset in src by one scan from the start. A line ends at "\n",
+// "\r\n" and a bare "\r", and a byte that is not valid UTF-8 counts as one character.
 func linePosition(src string, offset int) (line, column int) {
 	line, column = 1, 1
 	for i := 0; i < offset; {
@@ -74,11 +71,8 @@ func linePosition(src string, offset int) (line, column int) {
 	return line, column
 }
 
-// TestParse_EveryPositionAgreesWithAScanFromTheStart holds the line and column
-// of every diagnostic's two ends, and of every type's, property's, property
-// name's, constraint's and enum literal's span, to linePosition, over sources whose lines are long, hold characters of
-// every width and bytes that are no character, and end in each of the three
-// ways. The spans are asked for forwards and backwards along one line.
+// The sources' lines are long, hold characters of every width and bytes that are no character, and end in
+// each of the three ways. The spans are asked for forwards and backwards along one line.
 func TestParse_EveryPositionAgreesWithAScanFromTheStart(t *testing.T) {
 	t.Parallel()
 	var long strings.Builder
@@ -131,12 +125,7 @@ func TestParse_EveryPositionAgreesWithAScanFromTheStart(t *testing.T) {
 	}
 }
 
-// TestParse_PositionsCostALinesLengthOnce pins that deriving every position
-// of a parse counts runes over a number of bytes in proportion to the source,
-// for each source below, among them a line of refused runs in a comment, a line
-// of properties and a line of enum values, each at one length and at eight
-// times that length. Counting
-// from the line's start at every position counts the line's length squared.
+// Counting runes from the line's start at every position counts the square of the line's length.
 func TestParse_PositionsCostALinesLengthOnce(t *testing.T) {
 	t.Parallel()
 	sources := map[string]func(n int) string{
@@ -166,10 +155,8 @@ func TestParse_PositionsCostALinesLengthOnce(t *testing.T) {
 			return checkSource("e Enum[" + strings.Join(values, ", ") + "]")
 		},
 	}
-	// Each position counts the runes from the mark below it, for its offset
-	// and its line's start, so a byte is counted more than once; the bound is
-	// a small multiple. The sources below count between one and twelve bytes
-	// a byte.
+	// Each position counts the runes from the mark below it, so a byte counts more than once: between one and
+	// twelve times for the sources below.
 	const perByte = 16
 	for name, source := range sources {
 		for _, n := range []int{1000, 8000} {
@@ -192,12 +179,8 @@ func TestParse_PositionsCostALinesLengthOnce(t *testing.T) {
 	}
 }
 
-// TestParse_NestedPositionsCostTheSourceOnce pins that the positions of
-// constructs nested on one line cost in proportion to the source in the order
-// the parser asks for them: a nested List's start is asked for after the
-// enclosing List's end, so each pair of positions crosses the rest of the nest. Each source is
-// parsed at one depth and at eight times it, and the runes counted may grow
-// at most twice as fast as the source.
+// A nested List's start is asked for after the enclosing List's end, so each pair of positions crosses the
+// rest of the nest. The runes counted may grow at most twice as fast as the source.
 func TestParse_NestedPositionsCostTheSourceOnce(t *testing.T) {
 	t.Parallel()
 	sources := map[string]func(n int) string{
@@ -208,8 +191,7 @@ func TestParse_NestedPositionsCostTheSourceOnce(t *testing.T) {
 			return checkSource("n Integer\n\t! \"nested\" " + strings.Repeat("(", n) + "n" + strings.Repeat(")", n) + " > 0")
 		},
 	}
-	// The deeper source stays inside MaxNesting, the parentheses with the
-	// comparison over them.
+	// The deeper source stays inside MaxNesting, the parentheses with the comparison over them.
 	const depth, factor = 120, 8
 	for name, source := range sources {
 		t.Run(name, func(t *testing.T) {
@@ -233,10 +215,8 @@ func TestParse_NestedPositionsCostTheSourceOnce(t *testing.T) {
 	}
 }
 
-// TestParse_AnnotationsCostTheirLineOnce pins that telling whether an
-// annotation begins a line reads the blanks before it alone: a body written on
-// one line behind a long indentation costs in proportion to the source as its
-// annotations grow, as the indentation grows with them.
+// Telling whether an annotation begins a line must read only the blanks before it, so the sources stand on
+// one line behind a long indentation.
 func TestParse_AnnotationsCostTheirLineOnce(t *testing.T) {
 	t.Parallel()
 	source := func(n int) string {

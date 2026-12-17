@@ -1,0 +1,55 @@
+{
+  "name": "\"split\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "imports": [
+    {
+      "path": "\"./a\"",
+      "alias": "a",
+      "span": {
+        "s": 15,
+        "e": 32
+      }
+    },
+    {
+      "path": "\"./b\"",
+      "alias": "b",
+      "span": {
+        "s": 33,
+        "e": 50
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 75,
+        "e": 76
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 83,
+              "e": 89
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 80,
+            "e": 97
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 99
+      }
+    }
+  ]
+}

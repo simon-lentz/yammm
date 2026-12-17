@@ -2,6 +2,10 @@
 
 Geo reference vocabulary for county-level records.
 
+## Sources
+
+Counts come from the census at [https://www.census.gov](<https://www.census.gov>), and a county belongs to one [State](#state).
+
 ## Class Diagram
 
 ```mermaid
@@ -44,22 +48,35 @@ State is a US state.
 
 County is a US county node.
 
+A county is keyed by its code:
+
+	fips: "06037"
+
+Its districts:
+
+  - are parts of the county
+  - hold no state of their own
+
 | Property | Type | Modifiers | Description |
 | --- | --- | --- | --- |
 | `fips` | `FipsCode` | primary |  |
-| `population` | `Integer` | required | population is the resident count at the last census. |
+| `population` | `Integer` | required | population is the resident count at the last census.<br><br>It costs <span>$</span>0 to read, and holds no \`code\` \| pipe. |
 
 **Associations**
 
 -   `--> IN_STATE (one)` [State](#state)
 
-    IN_STATE records the county's state.
+    IN\_STATE records the county's [State](#state).
 
 **Compositions**
 
 -   `*-> HAS_DISTRICT (many)` [District](#district)
 
-    HAS_DISTRICT holds electoral districts.
+    HAS\_DISTRICT holds electoral districts.
+
+    #### Districts
+
+    See [District](#district).
 
 ## Data Types
 

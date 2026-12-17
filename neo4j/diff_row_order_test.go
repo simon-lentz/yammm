@@ -8,7 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// permutations returns every ordering of rows.
 func permutations[T any](rows []T) [][]T {
 	if len(rows) <= 1 {
 		return [][]T{slices.Clone(rows)}
@@ -23,10 +22,8 @@ func permutations[T any](rows []T) [][]T {
 	return out
 }
 
-// TestConstraintDiff_RowOrderDoesNotChangeThePlan diffs every ordering of the
-// remote rows: two UNIQUE constraints over the declared key under names the
-// declaration does not carry, in both server spellings, beside rows that block
-// another declaration.
+// Two UNIQUE constraints hold the declared key under other names, in both server spellings, beside rows that
+// block another declaration.
 func TestConstraintDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{
@@ -56,9 +53,6 @@ func TestConstraintDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 	}
 }
 
-// TestConstraintDiff_TheDeclaredOrderWinsAReorderedTwin pairs the remote
-// constraint whose properties are in the declared order, whichever row comes
-// first, and leaves the reordered one a Drop.
 func TestConstraintDiff_TheDeclaredOrderWinsAReorderedTwin(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Constraint{{Name: "app__T_a_b_unique", Kind: cypher.ConstraintUnique, LabelOrType: "app__T", Properties: []string{"a", "b"}}}
@@ -72,9 +66,7 @@ func TestConstraintDiff_TheDeclaredOrderWinsAReorderedTwin(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_RowOrderDoesNotChangeThePlan diffs every ordering of the
-// remote rows: two indexes of one definition under names the declaration does
-// not carry, beside rows that block another declaration.
+// Two indexes hold one definition under other names, beside rows that block another declaration.
 func TestIndexDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{
@@ -99,8 +91,7 @@ func TestIndexDiff_RowOrderDoesNotChangeThePlan(t *testing.T) {
 	}
 }
 
-// TestDiff_RowOrderDoesNotChangeTheJointPlan diffs every ordering of both
-// sides' rows where each side's drops reach the other side's declarations.
+// Each side's drops reach the other side's declarations.
 func TestDiff_RowOrderDoesNotChangeTheJointPlan(t *testing.T) {
 	t.Parallel()
 	desiredConstraints := []cypher.Constraint{
@@ -133,7 +124,6 @@ func TestDiff_RowOrderDoesNotChangeTheJointPlan(t *testing.T) {
 	}
 }
 
-// TestDiff_LeavesTheCallersRowsInTheirOrder sorts its own copies of the rows.
 func TestDiff_LeavesTheCallersRowsInTheirOrder(t *testing.T) {
 	t.Parallel()
 	constraints := []RemoteConstraint{
@@ -150,8 +140,6 @@ func TestDiff_LeavesTheCallersRowsInTheirOrder(t *testing.T) {
 	}
 }
 
-// TestDiff_TheBackingIndexThatServesIsTheSameInEitherOrder gives one definition
-// two backing indexes, each named for the constraint it backs.
 func TestDiff_TheBackingIndexThatServesIsTheSameInEitherOrder(t *testing.T) {
 	t.Parallel()
 	first := RemoteIndex{Name: "c1", Type: "RANGE", EntityType: "NODE", State: "ONLINE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"q"}, OwningConstraint: "c1"}

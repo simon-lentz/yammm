@@ -5,12 +5,8 @@ import (
 	"testing"
 )
 
-// GitHub reads a pair of dollars outside code as math, and a backslash does not
-// stop it there: its documentation ("Writing mathematical expressions") gives
-// span tags round a dollar as the one escape outside a math expression. The
-// inputs are the three invariant messages GitHub's rendering of a committed
-// file read as math, with the two it read as text beside them. No dollar the
-// generator writes outside code may stand bare.
+// GitHub reads a pair of dollars outside code as math, and a backslash does not stop it. Its documentation
+// gives span tags round a dollar as the one escape outside a math expression.
 func TestMarshal_WritesNoBareDollarOutsideCode(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, `schema "a"
@@ -47,6 +43,4 @@ type T {
 	}
 }
 
-// documentedDollar is the span GitHub's documentation writes round a dollar outside
-// a math expression.
 const documentedDollar = "<span>$</span>"

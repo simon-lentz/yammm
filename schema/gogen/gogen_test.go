@@ -19,9 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// checkGolden compares got against testdata/<name>.go.golden via the shared
-// yammmtest flow (one repo-wide -update flag; the .go.golden suffix marks the
-// content as generated Go source).
 func checkGolden(t *testing.T, name string, got []byte) {
 	t.Helper()
 	yammmtest.Golden(t, name+".go", got)
@@ -29,8 +26,6 @@ func checkGolden(t *testing.T, name string, got []byte) {
 
 func TestMarshal_EmbedsTheSourceStore(t *testing.T) {
 	s := loadSchema(t, "scalars")
-	// Marshal returns only what finish returns, and finish re-loads the store
-	// (TestFinish_RefusesAnEmbeddedStoreThatDoesNotReload); these pin the shape.
 	got, err := gogen.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +38,6 @@ func TestMarshal_EmbedsTheSourceStore(t *testing.T) {
 	}
 }
 
-// TestMarshal_Imports exercises a real imported (multi-source) schema end-to-end:
-// closure flatten, cross-schema reference + naming, the faithful cross-schema
-// Where-block PK, and the module-root-relative multi-source embedded store. A
-// successful Marshal also proves the multi-source round-trip self-check passed.
 func TestMarshal_Imports(t *testing.T) {
 	s := loadSchema(t, "imports/main")
 	if len(slices.Collect(s.Imports())) == 0 {
@@ -60,7 +51,7 @@ func TestMarshal_Imports(t *testing.T) {
 		"type Region struct",
 		"type County struct",
 		"type EDGE_County_in_region_Region struct",
-		"Code RegionCode", // faithful cross-schema Where-block PK (not Code string)
+		"Code RegionCode", // not Code string
 		"var serializedSources = map[string]string{",
 		`"common.yammm":`,
 		`"main.yammm":`,
@@ -70,20 +61,14 @@ func TestMarshal_Imports(t *testing.T) {
 			t.Errorf("output missing %q", want)
 		}
 	}
-	// No absolute generation-machine path may leak into the embedded keys/entry —
-	// the keys must be module-root-relative so the .go output is reproducible.
 	absDir, _ := filepath.Abs(filepath.Join("testdata", "imports"))
 	if bytes.Contains(got, []byte(absDir)) {
 		t.Errorf("absolute path %q leaked into output (keys must be module-root-relative)", absDir)
 	}
 }
 
-// TestMarshal_CompositePKWhereBlock pins gogen's composite-primary-key edge handling:
-// an association targeting a type with multiple `primary` fields (Region: country +
-// code) renders an EDGE_ Where block with one field per key component, so the generated
-// edge can address its target by the full composite key. Where blocks are emitted after
-// the node structs, so slicing from the EDGE_ struct excludes Region's own country/code
-// fields — the assertion can only be satisfied by the Where block itself.
+// EDGE_ structs come after the node structs, so a slice from the EDGE_ struct excludes Region's own country
+// and code fields.
 func TestMarshal_CompositePKTargetFields(t *testing.T) {
 	s := loadSchema(t, "composite_pk")
 	got, err := gogen.Marshal(s)
@@ -106,11 +91,8 @@ func TestMarshal_CompositePKTargetFields(t *testing.T) {
 	}
 }
 
-// TestMarshal_CrossSchemaInheritance is the regression for declaring-schema
-// resolution of inherited members: City extends an IMPORTED abstract type, so its
-// inherited DataType property (region -> RegionCode, not string) and inherited
-// composition (HAS_MARKER -> []*Marker, not a generation error) must resolve against
-// the parent's schema (common), not the inheritor's.
+// City extends an imported abstract type, so its inherited property and composition must resolve in the
+// parent's schema and not in City's.
 func TestMarshal_CrossSchemaInheritance(t *testing.T) {
 	s := loadSchema(t, "imports/inherit_main")
 	got, err := gogen.Marshal(s)
@@ -130,18 +112,12 @@ func TestMarshal_CrossSchemaInheritance(t *testing.T) {
 			t.Errorf("output missing %q", want)
 		}
 	}
-	// The bug this guards against would degrade region to string; assert the named
-	// type survived (the byte-exact golden pins the exact layout).
 	if bytes.Contains(got, []byte("Region    string")) {
 		t.Error("inherited DataType property degraded to string (cross-schema resolution failed)")
 	}
 }
 
-// TestMarshal_CrossSchemaCollision pins a cross-schema name collision: two schemas in
-// the closure both declare a type Region, so neither can take the bare Go name "Region"
-// and each takes its exact spelling (Type_geo__Region / Type_common__Region), which the
-// Graph aggregate names. The EDGE_ struct's bare spelling is built from the target's
-// name, and nothing else claims it.
+// The EDGE_ struct's bare spelling is built from the target's name, and nothing else claims it.
 func TestMarshal_CrossSchemaCollision(t *testing.T) {
 	s := loadSchema(t, "imports/collision_main")
 	got, err := gogen.Marshal(s)
@@ -158,16 +134,12 @@ func TestMarshal_CrossSchemaCollision(t *testing.T) {
 			t.Errorf("output missing %q", want)
 		}
 	}
-	// Neither Region may keep the bare, ambiguous Go name.
 	if bytes.Contains(got, []byte("type Region struct")) {
 		t.Error("a colliding Region kept the bare Go name; expected its exact spelling")
 	}
 }
 
-// TestMarshal_DiamondImport pins the closure dedup-by-SourceID: the entry imports left
-// and right, both of which import the same base schema. The shared base type must be
-// emitted EXACTLY ONCE (a double-walk would duplicate the declaration and fail the
-// writer's go/types pass), and the embedded store must carry all four sources.
+// The entry imports left and right, and both import one base schema.
 func TestMarshal_DiamondImport(t *testing.T) {
 	s := loadSchema(t, "imports/diamond_main")
 	got, err := gogen.Marshal(s)
@@ -189,10 +161,8 @@ func TestMarshal_DiamondImport(t *testing.T) {
 	}
 }
 
-// TestMarshal_EdgeWhereKeyCollision pins that an edge property named "where" keeps
-// its wire key. Two struct fields sharing a JSON key make encoding/json drop both,
-// and go/types does not catch duplicate struct tags. The _target_ fields flatten
-// beside the properties, and the underscore rule keeps the namespaces apart.
+// Two struct fields sharing a JSON key make encoding/json drop both, and go/types does not catch duplicate
+// struct tags.
 func TestMarshal_EdgeWhereKeyCollision(t *testing.T) {
 	s := loadSchema(t, "edge_where_collision")
 	got, err := gogen.Marshal(s)
@@ -210,10 +180,7 @@ func TestMarshal_EdgeWhereKeyCollision(t *testing.T) {
 	}
 }
 
-// TestMarshal_Initialisms exercises the WithInitialisms injection end-to-end: jwt is NOT
-// in gogen's default golint set, so by default jwt_token -> JwtToken; injecting "JWT"
-// upper-cases it wholesale to JWTToken. This is the consumer-vocabulary path that keeps
-// domain acronyms at the call site, never in yammm.
+// jwt is not in the default golint set.
 func TestMarshal_Initialisms(t *testing.T) {
 	s := loadSchema(t, "initialisms")
 
@@ -232,15 +199,10 @@ func TestMarshal_Initialisms(t *testing.T) {
 	if !bytes.Contains(got, []byte("JWTToken string")) {
 		t.Errorf("WithInitialisms(JWT): expected JWTToken, got:\n%s", got)
 	}
-	// The golden is the WithInitialisms output, so it locks the injected-acronym shape.
 	checkGolden(t, "initialisms", got)
 }
 
-// TestMarshal_TypeChecks is defense beyond the writer's internal go/types pass: it
-// type-checks the comprehensive output against the REAL time package via
-// importer.Default() (the test always runs with a Go toolchain present), complementing
-// Marshal's hermetic timeImporter stub by confirming the output type-checks against the
-// actual time, not only the stub's opaque Time.
+// [gogen.Marshal] type-checks against its own stub of time; this checks against the real package.
 func TestMarshal_TypeChecks(t *testing.T) {
 	for _, name := range []string{"full", "temporal", "temporal_edge", "temporal_list"} {
 		t.Run(name, func(t *testing.T) {
@@ -262,10 +224,6 @@ func TestMarshal_TypeChecks(t *testing.T) {
 	}
 }
 
-// TestMarshal_TemporalTypes pins the shape a Date and a Timestamp take in every
-// position: a Date is a generated struct embedding time.Time with a JSON codec
-// that speaks YYYY-MM-DD, and a Timestamp is time.Time, whose own codec speaks
-// the stored text.
 func TestMarshal_TemporalTypes(t *testing.T) {
 	got, err := gogen.Marshal(loadSchema(t, "temporal"))
 	if err != nil {
@@ -310,9 +268,6 @@ func TestMarshal_TemporalTypes(t *testing.T) {
 	}
 }
 
-// TestMarshal_TemporalEdge pins the two positions emitField does not reach
-// through an owning type: a Date primary key in a Where block, and a
-// Timestamp on an edge property.
 func TestMarshal_TemporalEdge(t *testing.T) {
 	got, err := gogen.Marshal(loadSchema(t, "temporal_edge"))
 	if err != nil {
@@ -328,11 +283,6 @@ func TestMarshal_TemporalEdge(t *testing.T) {
 	}
 }
 
-// TestMarshal_TemporalInsideList pins that a temporal position reached only
-// inside a List generates what it names — the Date type or the time import —
-// under a List DataType and a nested List property, and that a List of a
-// temporal DataType names that DataType at every depth, so no Date type is
-// generated for it.
 func TestMarshal_TemporalInsideList(t *testing.T) {
 	t.Parallel()
 
@@ -416,9 +366,7 @@ func TestMarshal_TemporalInsideList(t *testing.T) {
 	}
 }
 
-// TestMarshal_TemporalOnlyInAnImport pins that registration walks the whole
-// closure: the entry declares no temporal position, and the one import declares
-// a List DataType over Date and a nested List property over Timestamp.
+// The entry declares no temporal position, and its import declares two.
 func TestMarshal_TemporalOnlyInAnImport(t *testing.T) {
 	t.Parallel()
 
@@ -437,12 +385,6 @@ func TestMarshal_TemporalOnlyInAnImport(t *testing.T) {
 	}
 }
 
-// TestMarshal_GraphKeysAreAddressableTags pins the Graph aggregate's json keys
-// as the type tags an instance document is keyed by: bare for the entry schema's types and
-// alias-qualified for a direct import. A type the entry schema reaches only
-// through another import has no such name and no Graph field, though its
-// struct is still emitted; and an entry type that shares its name with one
-// keeps its bare key rather than its exact Go spelling.
 func TestMarshal_GraphKeysAreAddressableTags(t *testing.T) {
 	cases := map[string]struct{ keys, absent, structs []string }{
 		"imports/main": {
@@ -494,9 +436,6 @@ func TestMarshal_GraphKeysAreAddressableTags(t *testing.T) {
 	}
 }
 
-// TestMarshal_UniformSerializedSources pins the shape a consumer that handles
-// more than one generated package depends on: one re-load surface, emitted
-// identically whatever the source count, over one unexported store.
 func TestMarshal_UniformSerializedSources(t *testing.T) {
 	t.Parallel()
 
@@ -523,11 +462,9 @@ func TestMarshal_UniformSerializedSources(t *testing.T) {
 					t.Errorf("output missing %q", w)
 				}
 			}
-			// The schema source is embedded once, in one store.
 			if n := bytes.Count(got, []byte("var serializedSources =")); n != 1 {
 				t.Errorf("the source store is declared %d times, want 1", n)
 			}
-			// The retired two-shape emission leaves nothing behind.
 			for _, gone := range []string{"SerializedModel", "SerializedModelEntry"} {
 				if bytes.Contains(got, []byte(gone)) {
 					t.Errorf("retired identifier %s still emitted", gone)
@@ -537,9 +474,6 @@ func TestMarshal_UniformSerializedSources(t *testing.T) {
 	}
 }
 
-// TestMarshal_RelativeImport pins that a relative import generates, keyed
-// beside its entry. Where a key follows the import text rather than the file's
-// identity is pinned by TestMarshal_SymlinkedImportDirKeysByImportText.
 func TestMarshal_RelativeImport(t *testing.T) {
 	t.Parallel()
 
@@ -563,9 +497,7 @@ func TestMarshal_RelativeImport(t *testing.T) {
 	}
 }
 
-// TestMarshal_SerializedEntryReserved pins the reservedNames addition: a schema
-// entity named SerializedEntry takes its exact spelling rather than the emitted
-// const's Go name, which would type-check-fail the whole file.
+// The emitted const of that name would otherwise clash and fail the whole file's type check.
 func TestMarshal_SerializedEntryReserved(t *testing.T) {
 	t.Parallel()
 
@@ -595,11 +527,8 @@ func TestMarshal_Golden(t *testing.T) {
 	}
 }
 
-// TestMarshal_ModuleRoot pins the module-root-aware embedded-source keys for a
-// registry-style layout: the module root is an ANCESTOR of the entry's directory
-// (root/a/b/entry.yammm importing root/lib/dep.yammm by module-style path), so
-// entry-directory-relative keys would be "../"-shaped and would not match the
-// import statement on re-load. Keys must be root-relative and "../"-free.
+// The module root is an ancestor of the entry's directory, so keys relative to that directory would hold
+// "../" and miss the import on re-load.
 func TestMarshal_ModuleRoot(t *testing.T) {
 	s := loadModrootSchema(t)
 	got, err := gogen.Marshal(s)
@@ -627,12 +556,6 @@ func TestMarshal_ModuleRoot(t *testing.T) {
 	checkGolden(t, "modroot/entry", got)
 }
 
-// TestMarshal_ModuleRoot_CwdIndependent pins the fix for the silent disk
-// fallback: Marshal's round-trip self-check must succeed (and produce
-// identical bytes) regardless of the process working directory. Before the
-// module-root-aware keys, the multi-source round-trip only resolved with cwd
-// at the consumer's module root — from anywhere else it failed with
-// E_IMPORT_RESOLVE.
 func TestMarshal_ModuleRoot_CwdIndependent(t *testing.T) {
 	s := loadModrootSchema(t) // resolve fixture paths before changing cwd
 	want, err := gogen.Marshal(s)
@@ -649,8 +572,7 @@ func TestMarshal_ModuleRoot_CwdIndependent(t *testing.T) {
 	}
 }
 
-// loadModrootSchema loads the modroot fixture entry with the fixture tree's
-// top directory as the module root (module root != entry directory).
+// loadModrootSchema loads the modroot fixture with the fixture tree's top directory as the module root.
 func loadModrootSchema(t *testing.T, opts ...schema.Option) schema.Schema {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("testdata", "modroot"))
@@ -665,7 +587,6 @@ func loadModrootSchema(t *testing.T, opts ...schema.Option) schema.Schema {
 	return s
 }
 
-// loadSchema loads a testdata schema, failing on any diagnostic error.
 func loadSchema(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	path, err := filepath.Abs(filepath.Join("testdata", name+".yammm"))

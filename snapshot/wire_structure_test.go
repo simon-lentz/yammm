@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
@@ -20,12 +22,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Probes of the wire's structural contract. Each probe builds a document —
-// through the graph API, through [snappartstest.Document], or by splicing the
-// bytes of a marshalled document — drives it through Marshal, Load and
-// Verify, and asserts the outcome as a stable signature string. Every
-// signature states intended behaviour: a diagnostic pins a guard, a clean
-// signature pins an acceptance the identity criterion requires.
+// Each probe drives a document through Marshal, Load and Verify and asserts the outcome as a signature. A
+// diagnostic pins a guard, and a clean signature pins an acceptance.
 
 // sigOf renders a result as sorted severity:code atoms with multiplicities.
 func sigOf(res diag.Result) string {
@@ -45,8 +43,6 @@ func sigOf(res diag.Result) string {
 	return strings.Join(atoms, " ")
 }
 
-// expectOutcome compares a probe's rendered outcome against its expected
-// signature.
 func expectOutcome(t *testing.T, want, got string) {
 	t.Helper()
 	if got != want {
@@ -54,8 +50,8 @@ func expectOutcome(t *testing.T, want, got string) {
 	}
 }
 
-// spliceOnce replaces the sole occurrence of anchor, failing when the anchor
-// is absent or ambiguous — a probe that edits the wrong bytes proves nothing.
+// spliceOnce fails when the anchor is absent or ambiguous, since a probe that edits the wrong bytes proves
+// nothing.
 func spliceOnce(t *testing.T, data []byte, anchor, replacement string) []byte {
 	t.Helper()
 	switch n := bytes.Count(data, []byte(anchor)); n {
@@ -67,7 +63,6 @@ func spliceOnce(t *testing.T, data []byte, anchor, replacement string) []byte {
 	}
 }
 
-// loadAndVerify renders both read surfaces over one document.
 func loadAndVerify(ctx context.Context, t *testing.T, data []byte, s schema.Schema) (loadSig, verifySig string, loaded graph.Snapshot) {
 	t.Helper()
 	snap, loadRes := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
@@ -79,7 +74,6 @@ func loadAndVerify(ctx context.Context, t *testing.T, data []byte, s schema.Sche
 	return sigOf(loadRes), sigOf(verifyRes), snap
 }
 
-// marshalParts loads the document stating parts and marshals what Load returns.
 func marshalParts(ctx context.Context, t *testing.T, s schema.Schema, parts snapparts.Parts) []byte {
 	t.Helper()
 	built := snappartstest.Loaded(t, s, parts)
@@ -90,8 +84,8 @@ func marshalParts(ctx context.Context, t *testing.T, s schema.Schema, parts snap
 	return data
 }
 
-// ident renders an identity for a signature as name@source-basename, so the
-// table's entries do not depend on where the repository is checked out.
+// ident renders an identity as name@source-basename, so it does not depend on where the repository is checked
+// out.
 func ident(id schema.TypeID) string {
 	if id.IsZero() {
 		return "<zero>"
@@ -99,9 +93,6 @@ func ident(id schema.TypeID) string {
 	return id.Name() + "@" + filepath.Base(id.SchemaPath().String())
 }
 
-// TestWireProbe_DuplicateTypeDiffersFromConflict edits a duplicate record's
-// own type row: the rejected instance's identity and the conflict block are
-// separate fields, so the edit moves one without corrupting the other.
 func TestWireProbe_DuplicateTypeDiffersFromConflict(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -117,9 +108,6 @@ func TestWireProbe_DuplicateTypeDiffersFromConflict(t *testing.T) {
 		"load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateRelationWithoutParent adds a relation to a duplicate
-// record, with no parent beside it. A duplicate records a rejected root, which
-// has neither.
 func TestWireProbe_DuplicateRelationWithoutParent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -131,7 +119,6 @@ func TestWireProbe_DuplicateRelationWithoutParent(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// nestedDoc marshals the depth-two composition Root r1 → MID m1 → LEAF l1.
 func nestedDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	rootID := mustTypeID(t, s, "Root")
@@ -162,9 +149,7 @@ func nestedDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	return marshalParts(ctx, t, s, parts)
 }
 
-// TestWireProbe_TypesTableWiderThanInstances marshals a snapshot whose Types
-// holds a type with no instances, then re-marshals what Load returns. The
-// table is the document's denotation, so the row must survive the trip.
+// The table is the document's denotation, so the row must survive the trip.
 func TestWireProbe_TypesTableWiderThanInstances(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -202,9 +187,8 @@ func TestWireProbe_TypesTableWiderThanInstances(t *testing.T) {
 	}
 }
 
-// TestWireProbe_TableRowStaleSchemaName rewrites a table row's schema name to
-// one the closure does not hold. The row's bare type name is also declared by
-// the entry schema, so what the reader binds says which rule it followed.
+// The entry schema also declares the row's bare type name, so what the reader binds says which rule it
+// followed.
 func TestWireProbe_TableRowStaleSchemaName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -243,8 +227,6 @@ func TestWireProbe_TableRowStaleSchemaName(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_UNKNOWN_TYPE] verify[error:E_SNAPSHOT_UNKNOWN_TYPE]", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// TestWireProbe_RootTypeIndexContradictsSection gives a root instance an
-// explicit type index disagreeing with the section row it sits in.
 func TestWireProbe_RootTypeIndexContradictsSection(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -282,10 +264,7 @@ func TestWireProbe_RootTypeIndexContradictsSection(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_TYPE_MISMATCH] verify[error:E_SNAPSHOT_TYPE_MISMATCH]", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// TestWireProbe_RootOutsideTheTypesTableKeepsItsIdentity states a document whose
-// denoted type is Anchor while the one root is a Site, and asks which identity
-// survives the round trip. The document files a root under its own identity, so
-// there is no group key to disagree with it.
+// The denoted type is Anchor and the one root is a Site.
 func TestWireProbe_RootOutsideTheTypesTableKeepsItsIdentity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -317,7 +296,6 @@ func TestWireProbe_RootOutsideTheTypesTableKeepsItsIdentity(t *testing.T) {
 	expectOutcome(t, "load[ok] verify[ok]; identity preserved as Site@entry.yammm", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// edgeDoc marshals two Basins joined by a NEAR edge.
 func edgeDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	basinID := mustTypeIDIn(t, s, "base", "Basin")
@@ -344,7 +322,6 @@ func edgeDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	})
 }
 
-// unresolvedDoc marshals one Basin carrying an unresolved NEAR edge.
 func unresolvedDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	basinID := mustTypeIDIn(t, s, "base", "Basin")
@@ -368,7 +345,6 @@ func unresolvedDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	})
 }
 
-// rootDupDoc marshals an Anchor beside a duplicate record naming it.
 func rootDupDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	anchorID := mustTypeIDIn(t, s, "", "Anchor")
@@ -386,9 +362,6 @@ func rootDupDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	})
 }
 
-// TestWireProbe_RootDuplicateWithParentCoordinates gives a duplicate parent
-// coordinates. A duplicate records a rejected root, which has none, so the
-// record is malformed rather than a record with two fields to ignore.
 func TestWireProbe_RootDuplicateWithParentCoordinates(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -402,10 +375,7 @@ func TestWireProbe_RootDuplicateWithParentCoordinates(t *testing.T) {
 		"load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateKeyDisagreesWithItsInstance states one key on the
-// duplicate record and another on the instance it carries. Marshal rewrites
-// the record's key from that instance, so the stated address would vanish on
-// the next write.
+// Marshal rewrites the record's key from its instance, so the stated address would vanish on the next write.
 func TestWireProbe_DuplicateKeyDisagreesWithItsInstance(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -415,14 +385,13 @@ func TestWireProbe_DuplicateKeyDisagreesWithItsInstance(t *testing.T) {
 	edited := spliceOnce(t, data, `"instance":{"key":["a9"]`, `"instance":{"key":["a8"]`)
 
 	loadSig, verifySig, _ := loadAndVerify(ctx, t, edited, s)
-	// The instance's key against its property is the one break: a refused key is
-	// compared with nothing and resolves no conflict.
+	// A refused key is compared with nothing and resolves no conflict.
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]",
 		"load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// rootDupTwoRowDoc is rootDupDoc plus a second type, so the table carries a
-// row a duplicate's instance can contradict without leaving the table.
+// rootDupTwoRowDoc is rootDupDoc plus a second type, so a duplicate's instance can contradict its record
+// within the table.
 func rootDupTwoRowDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	anchorID := mustTypeIDIn(t, s, "", "Anchor")
@@ -447,11 +416,7 @@ func rootDupTwoRowDoc(ctx context.Context, t *testing.T, s schema.Schema) []byte
 	})
 }
 
-// TestWireProbe_DuplicateInstanceTypeDisagreesWithItsRecord declares a type
-// row on a duplicate's instance that contradicts the record's own row. Marshal
-// writes no type there, so only a hand-built document reaches the guard. Both
-// rows are valid table rows, so the guard is tested on a disagreement rather
-// than on a reference that leaves the table.
+// Marshal writes no type there, so only a hand-built document reaches the guard.
 func TestWireProbe_DuplicateInstanceTypeDisagreesWithItsRecord(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -470,33 +435,25 @@ func TestWireProbe_DuplicateInstanceTypeDisagreesWithItsRecord(t *testing.T) {
 		"load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateInstanceProvenancePathAsWritten gives a duplicate's
-// instance a provenance path the path methods would never write. A path is
-// held as text, so it reads clean at a duplicate as at a root instance.
 func TestWireProbe_DuplicateInstanceProvenancePathAsWritten(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := loadIdentitySchema(t)
 
 	data := rootDupDoc(ctx, t, s)
-	// The root instance and the duplicate's copy both carry a null provenance;
-	// the second occurrence is the duplicate's.
+	// The root instance and the duplicate's copy both carry a null provenance; the second occurrence is the
+	// duplicate's.
 	if n := bytes.Count(data, []byte(`"provenance":null`)); n != 2 {
 		t.Fatalf("fixture shape changed; %d null provenances, want 2:\n%s", n, data)
 	}
-	at := bytes.LastIndex(data, []byte(`"provenance":null`))
-	edited := append([]byte{}, data[:at]...)
-	edited = append(edited, []byte(`"provenance":{"source_name":"probe","path":"not a path ["}`)...)
-	edited = append(edited, data[at+len(`"provenance":null`):]...)
+	before, after, _ := bytes.CutLast(data, []byte(`"provenance":null`))
+	edited := slices.Concat(before, []byte(`"provenance":{"source_name":"probe","path":"not a path ["}`), after)
 
 	loadSig, verifySig, _ := loadAndVerify(ctx, t, edited, s)
 	expectOutcome(t, "load[ok] verify[ok]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateIdentityRefusedWithoutASchema pins the table check on
-// the schema-less readers. UpdateMetadata recomputes the integrity hash over
-// bytes it copies, so accepting a table no read path accepts would return a
-// malformed document that passes verification.
+// UpdateMetadata signs bytes it copies, so it would return a malformed document that passes verification.
 func TestWireProbe_DuplicateIdentityRefusedWithoutASchema(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -508,14 +465,12 @@ func TestWireProbe_DuplicateIdentityRefusedWithoutASchema(t *testing.T) {
 	second := fmt.Sprintf(`{"schema":%q,"name":%q}`, table[1].Schema, table[1].Name)
 	edited := spliceOnce(t, data, second, first)
 
-	// The schema-full surfaces refuse it, which is what makes silence on the
-	// schema-less ones a defect rather than a policy difference.
 	loadSig, verifySig, _ := loadAndVerify(ctx, t, edited, s)
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]",
 		"load["+loadSig+"] verify["+verifySig+"]")
 
 	if _, res := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, edited, map[string]string{"k": "v"})
+		return snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	}); !hasCode(res, diag.E_SNAPSHOT_MALFORMED) {
 		t.Errorf("UpdateMetadata rewrote a document whose types table repeats an identity: %v", res)
 	}
@@ -531,8 +486,7 @@ func TestWireProbe_DuplicateIdentityRefusedWithoutASchema(t *testing.T) {
 	}
 }
 
-// TestWireProbe_AbsentEdgeTargetType deletes an edge's target row. A
-// missing cross-reference is malformed and never binds to row 0.
+// A missing cross-reference never binds to row 0.
 func TestWireProbe_AbsentEdgeTargetType(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -544,7 +498,6 @@ func TestWireProbe_AbsentEdgeTargetType(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_AbsentDuplicateType deletes a duplicate record's type row.
 func TestWireProbe_AbsentDuplicateType(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -560,8 +513,6 @@ func TestWireProbe_AbsentDuplicateType(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// TestWireProbe_AbsentUnresolvedSourceType deletes an unresolved record's
-// source row.
 func TestWireProbe_AbsentUnresolvedSourceType(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -577,8 +528,6 @@ func TestWireProbe_AbsentUnresolvedSourceType(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// TestWireProbe_AbsentUnresolvedTargetType deletes an unresolved record's
-// target row.
 func TestWireProbe_AbsentUnresolvedTargetType(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -596,10 +545,7 @@ func TestWireProbe_AbsentUnresolvedTargetType(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]"+fact)
 }
 
-// TestWireProbe_ComposedChildRowOutsideItsRelationTargetIsRefused rebinds a
-// composed child's row to a type its relation does not target. graph.Add
-// matches a child to the target by identity, so no graph holds the shape, and a
-// writer would render the child under the composition's field as the target.
+// A writer would render the child under the composition's field as the target.
 func TestWireProbe_ComposedChildRowOutsideItsRelationTargetIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -614,8 +560,6 @@ func TestWireProbe_ComposedChildRowOutsideItsRelationTargetIsRefused(t *testing.
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED error:E_SNAPSHOT_TYPE_MISMATCH] verify[error:E_SNAPSHOT_MALFORMED error:E_SNAPSHOT_TYPE_MISMATCH]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateIdentityRows appends a second table row carrying an
-// identity the table already holds.
 func TestWireProbe_DuplicateIdentityRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -647,8 +591,6 @@ func TestWireProbe_DuplicateIdentityRows(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_EdgeTargetRowOutOfRange points an edge at a table row that
-// does not exist, on both read surfaces.
 func TestWireProbe_EdgeTargetRowOutOfRange(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -660,9 +602,6 @@ func TestWireProbe_EdgeTargetRowOutOfRange(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_UnresolvedSourceRowOutOfRange points an unresolved record's
-// source at a row that does not exist, and reports whether Load's nil-on-error
-// contract held.
 func TestWireProbe_UnresolvedSourceRowOutOfRange(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -680,8 +619,6 @@ func TestWireProbe_UnresolvedSourceRowOutOfRange(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED]; snapshot=nil", "load["+sigOf(loadRes)+"]"+fact)
 }
 
-// TestWireProbe_ComposedChildWithoutTypeDiagnosticCount counts what one
-// missing child index draws from each surface.
 func TestWireProbe_ComposedChildWithoutTypeDiagnosticCount(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -696,8 +633,6 @@ func TestWireProbe_ComposedChildWithoutTypeDiagnosticCount(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateConflictRowOutOfRange points a duplicate's conflict
-// block at a row that does not exist.
 func TestWireProbe_DuplicateConflictRowOutOfRange(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -709,8 +644,6 @@ func TestWireProbe_DuplicateConflictRowOutOfRange(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateWithEdgesAndComposed gives a duplicate record's
-// instance both an edges map and a composed map.
 func TestWireProbe_DuplicateWithEdgesAndComposed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -723,7 +656,6 @@ func TestWireProbe_DuplicateWithEdgesAndComposed(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_COMPOSED_ON_DUPLICATE error:E_SNAPSHOT_EDGES_ON_DUPLICATE] verify[error:E_SNAPSHOT_COMPOSED_ON_DUPLICATE error:E_SNAPSHOT_EDGES_ON_DUPLICATE]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_ComposedChildWithEdges gives a composed child an edges map.
 func TestWireProbe_ComposedChildWithEdges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -738,8 +670,6 @@ func TestWireProbe_ComposedChildWithEdges(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_INVALID_COMPOSED] verify[error:E_SNAPSHOT_INVALID_COMPOSED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DanglingEdgeTargetKey points an edge at a key no instance
-// holds.
 func TestWireProbe_DanglingEdgeTargetKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -751,9 +681,6 @@ func TestWireProbe_DanglingEdgeTargetKey(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_DANGLING_REFERENCE] verify[error:E_SNAPSHOT_DANGLING_REFERENCE]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_ProvenancePathAsWritten replaces an instance's null
-// provenance with one whose path the path methods would never write, which
-// reads clean.
 func TestWireProbe_ProvenancePathAsWritten(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -776,10 +703,7 @@ func TestWireProbe_ProvenancePathAsWritten(t *testing.T) {
 	expectOutcome(t, "load[ok] verify[ok]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_NonCanonicalProvenancePathSurvives replaces an instance's null
-// provenance with a path that parses but is not spelled the way Builder spells
-// it. A load then a marshal must give the path back byte for byte, with no
-// warning: the spelling is valid, and rewriting it would change the document.
+// The spelling is valid, so rewriting it would change the document.
 func TestWireProbe_NonCanonicalProvenancePathSurvives(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -797,8 +721,8 @@ func TestWireProbe_NonCanonicalProvenancePathSurvives(t *testing.T) {
 		},
 	})
 
-	// Each is the JSON text of a path: a quoted key Builder writes in dot
-	// notation, and an index with leading zeros.
+	// Each is the JSON text of a path: a quoted key Builder writes in dot notation, and an index with leading
+	// zeros.
 	for _, stated := range []string{`$[\"zq\"]`, `$.a[007]`} {
 		t.Run(stated, func(t *testing.T) {
 			t.Parallel()
@@ -822,9 +746,6 @@ func TestWireProbe_NonCanonicalProvenancePathSurvives(t *testing.T) {
 	}
 }
 
-// TestWireProbe_DuplicateSecondGeneration re-marshals a loaded document carrying
-// a duplicate of a composing root: the conflict must survive into the second
-// generation, not only the first.
 func TestWireProbe_DuplicateSecondGeneration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -875,8 +796,7 @@ func TestWireProbe_DuplicateSecondGeneration(t *testing.T) {
 	expectOutcome(t, want, fact)
 }
 
-// TestWireProbe_ComposedNestingBeyondLimit splices a composed chain deeper
-// than the decoder's recursion bound.
+// The chain is deeper than the decoder's recursion bound.
 func TestWireProbe_ComposedNestingBeyondLimit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -896,8 +816,6 @@ func TestWireProbe_ComposedNestingBeyondLimit(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_DEPTH_EXCEEDED] verify[error:E_SNAPSHOT_DEPTH_EXCEEDED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_DuplicateConflictKeyHoldsNoRoot points a duplicate's conflict
-// block at a key no root holds.
 func TestWireProbe_DuplicateConflictKeyHoldsNoRoot(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -912,8 +830,6 @@ func TestWireProbe_DuplicateConflictKeyHoldsNoRoot(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_DANGLING_REFERENCE] verify[error:E_SNAPSHOT_DANGLING_REFERENCE]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_AbsentDuplicateConflict deletes a duplicate record's conflict
-// block, which every record must carry.
 func TestWireProbe_AbsentDuplicateConflict(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -928,9 +844,6 @@ func TestWireProbe_AbsentDuplicateConflict(t *testing.T) {
 	expectOutcome(t, "load[error:E_SNAPSHOT_MALFORMED] verify[error:E_SNAPSHOT_MALFORMED]", "load["+loadSig+"] verify["+verifySig+"]")
 }
 
-// TestWireProbe_UnresolvedSourceKeyNotPresent points an unresolved record's
-// source at a key no instance holds, which draws a document-shaped Error and no
-// Fatal internal-bug code.
 func TestWireProbe_UnresolvedSourceKeyNotPresent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

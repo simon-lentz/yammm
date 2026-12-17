@@ -19,8 +19,7 @@ func answer(t *testing.T, ctx context.Context, stmt string) error {
 	return err
 }
 
-// wantAnswer fails unless the server accepted stmt (code empty) or refused it
-// with an error naming code.
+// wantAnswer fails unless the server accepted stmt (code empty) or refused it with an error naming code.
 func wantAnswer(t *testing.T, ctx context.Context, stmt, code string) {
 	t.Helper()
 	err := answer(t, ctx, stmt)
@@ -32,8 +31,7 @@ func wantAnswer(t *testing.T, ctx context.Context, stmt, code string) {
 	}
 }
 
-// A primary key flipped between UNIQUE and NODE KEY, by an option or an older
-// database, converges in one apply in the consumer's order.
+// An option or an older database flips a primary key between UNIQUE and NODE KEY.
 func TestKeyKindFlip_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -62,8 +60,7 @@ func TestKeyKindFlip_ConvergesInOneApply(t *testing.T) {
 	}
 }
 
-// A UNIQUE that name pairing gives to another declaration still blocks the NODE
-// KEY over its key: two drifts name it, and it is dropped once.
+// A UNIQUE that name pairing gives to another declaration still blocks the NODE KEY over its key.
 func TestKeyKindHolderPairedByName_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -85,8 +82,7 @@ func TestKeyKindHolderPairedByName_ConvergesInOneApply(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, to, s))
 }
 
-// A TYPE drift whose Desired takes the name a key-kind drift drops converges:
-// every drop runs before any create, so the UNIQUE no longer holds the name.
+// Every drop runs before any create, so the dropped UNIQUE no longer holds the name.
 func TestDriftThatTakesAnotherDriftsName_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -106,9 +102,7 @@ func TestDriftThatTakesAnotherDriftsName_ConvergesInOneApply(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, to, s))
 }
 
-// constraintDefinitionKey keeps a composite's property order because the server
-// refuses a UNIQUE and a NODE KEY constraint over one label only in the same
-// property order.
+// The server refuses a UNIQUE and a NODE KEY over one label only in the same property order.
 func TestKeyConstraintBesideTheOtherKind_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -142,10 +136,8 @@ func TestKeyConstraintBesideTheOtherKind_ServerResponse(t *testing.T) {
 	}
 }
 
-// An index declared over a primary key meets the key's constraint on the
-// server. Applied after the constraint, its CREATE INDEX ... IF NOT EXISTS
-// creates nothing and the backing index serves it; applied first, it makes the
-// server refuse the constraint. The package docs state the order from these rows.
+// An index over a primary key creates nothing after the key's constraint, and makes the server refuse the
+// constraint before it. The package docs state the apply order from these rows.
 func TestIndexOverAKeyConstraint_ApplyOrder(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -183,10 +175,8 @@ func TestIndexOverAKeyConstraint_ApplyOrder(t *testing.T) {
 	}
 }
 
-// A NODE KEY requires every node to hold each key property, so the server refuses
-// it over a node that lacks one. The diff's drift Reason and the package docs
-// state this: a consumer that drops the other key kind first is left with no
-// uniqueness constraint when the create is refused.
+// The server refuses a NODE KEY over a node that lacks a key property. A consumer that dropped the other key
+// kind first is then left with no uniqueness constraint.
 func TestNodeKeyOverANodeWithoutTheKey_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

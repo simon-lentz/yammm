@@ -82,8 +82,8 @@ func TestTypeID_FailsTheTestOnANameTheLoadRefuses(t *testing.T) {
 	}
 }
 
-// The name closes the fixture's type and opens another, so the load accepts it
-// and declares no type of that name.
+// The name closes the fixture's type and opens another, so the load accepts it and declares no type of that
+// name.
 func TestTypeID_FailsTheTestOnANameTheSchemaDoesNotDeclare(t *testing.T) {
 	const name = "T {\n\tid String primary\n}\n\ntype U"
 	got := fatalOf(t, func(tb *recordingTB) { instancetest.TypeID(tb, "a.yammm", name) })
@@ -105,7 +105,6 @@ func fatalOf(t *testing.T, run func(*recordingTB)) *recordingTB {
 	return tb
 }
 
-// recordingTB records Fatalf and ends the goroutine, as testing.T does.
 type recordingTB struct {
 	testing.TB
 

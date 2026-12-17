@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// applyPlan runs a plan in the order its contract states: every object a drift
-// on either side names and every Drop, each dropped once, then every constraint
-// and then every index created.
+// applyPlan runs a plan in the order neo4j's Applying a Plan section states.
 func applyPlan(t *testing.T, ctx context.Context, plan n4j.Plan) {
 	t.Helper()
 	dropped := make(map[string]struct{})
@@ -66,15 +64,11 @@ func applyPlan(t *testing.T, ctx context.Context, plan n4j.Plan) {
 	awaitIndexes(t, ctx)
 }
 
-// liveDiff plans every constraint and index the schema declares against the
-// database's.
 func liveDiff(t *testing.T, ctx context.Context, a cypher.Config, s schema.Schema) n4j.Plan {
 	t.Helper()
 	return planAgainst(t, a, s, readConstraints(t, ctx), readIndexes(t, ctx))
 }
 
-// planAgainst plans s under c against the given database rows, failing the
-// test when c refuses s.
 func planAgainst(t *testing.T, c cypher.Config, s schema.Schema, constraints []n4j.RemoteConstraint, indexes []n4j.RemoteIndex) n4j.Plan {
 	t.Helper()
 	plan, res := n4j.Diff(c, s, constraints, indexes)
@@ -84,8 +78,6 @@ func planAgainst(t *testing.T, c cypher.Config, s schema.Schema, constraints []n
 	return plan
 }
 
-// readConstraints returns the database's constraints as SHOW CONSTRAINTS
-// reports them.
 func readConstraints(t *testing.T, ctx context.Context) []n4j.RemoteConstraint {
 	t.Helper()
 	constraints, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
@@ -95,7 +87,6 @@ func readConstraints(t *testing.T, ctx context.Context) []n4j.RemoteConstraint {
 	return constraints
 }
 
-// readIndexes returns the database's indexes as SHOW INDEXES reports them.
 func readIndexes(t *testing.T, ctx context.Context) []n4j.RemoteIndex {
 	t.Helper()
 	indexes, err := n4j.ParseIndexes(query(t, ctx, n4j.ShowIndexes))
@@ -105,7 +96,6 @@ func readIndexes(t *testing.T, ctx context.Context) []n4j.RemoteIndex {
 	return indexes
 }
 
-// requireCleanPlan fails unless the plan holds nothing to do on either side.
 func requireCleanPlan(t *testing.T, plan n4j.Plan) {
 	t.Helper()
 	c, i := plan.Constraints, plan.Indexes
@@ -138,8 +128,7 @@ func named[T any](t *testing.T, desired []T, is func(T) bool) T {
 	return desired[i]
 }
 
-// propertiesOf returns the properties SHOW reports for the object called name,
-// and whether one exists.
+// propertiesOf returns the properties SHOW reports for the object called name, and whether one exists.
 func propertiesOf(t *testing.T, ctx context.Context, show, name string) ([]string, bool) {
 	t.Helper()
 	for _, rec := range query(t, ctx, show+" YIELD name, properties") {
@@ -156,9 +145,8 @@ func propertiesOf(t *testing.T, ctx context.Context, show, name string) ([]strin
 	return nil, false
 }
 
-// A key-backed constraint whose name an index holds, and whose definition a
-// RANGE index serves, takes effect only once both are gone: each alone keeps
-// the create from taking effect, so a drift must name both.
+// An index holds the constraint's name and a RANGE index serves its definition. Each alone keeps the create
+// from taking effect, so a drift must name both.
 func TestConstraintCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -180,8 +168,6 @@ func TestConstraintCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T) 
 	}
 }
 
-// A drift naming an index holding its name and a RANGE index serving its
-// definition converges in one apply.
 func TestConstraintDriftWithTwoBlockers_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -207,8 +193,7 @@ func TestConstraintDriftWithTwoBlockers_ConvergesInOneApply(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
-// vectorIndexStatement returns the library's statement for the one vector index
-// a schema declares, and that index's name.
+// vectorIndexStatement returns the statement and the name of the one vector index s declares.
 func vectorIndexStatement(t *testing.T, a cypher.Config, s schema.Schema) (stmt, name string) {
 	t.Helper()
 	desired, res := a.Indexes(s)
@@ -224,8 +209,7 @@ const (
 	vectorSchema3 = "schema \"blk\"\n\ntype Doc {\n\tid String primary\n\tv Vector[3] @vector(cosine)\n}\n"
 )
 
-// A vector index whose name another index holds, and whose definition a vector
-// index of another dimension holds, takes effect only once both are gone.
+// Another index holds the vector index's name, and a vector index of another dimension its definition.
 func TestVectorIndexCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -250,8 +234,6 @@ func TestVectorIndexCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T)
 	}
 }
 
-// A vector drift whose realisation sits under another name, and whose name an
-// unrelated index holds, converges in one apply: the drift names both.
 func TestVectorDriftWithANameHolder_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -280,9 +262,7 @@ func TestVectorDriftWithANameHolder_ConvergesInOneApply(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
-// A VECTOR index created without vector.dimensions is accepted and reported
-// with no dimension, so the declaration it realises is Unverified, never a
-// Match or a drift on a dimension nobody read.
+// The server accepts a VECTOR index created without vector.dimensions and reports no dimension for it.
 func TestVectorIndexWithoutADimension_IsUnverified(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -313,9 +293,7 @@ func TestVectorIndexWithoutADimension_IsUnverified(t *testing.T) {
 	}
 }
 
-// A TYPE drift whose name another object holds converges in one apply: the
-// holder is an orphan NOT NULL, or a UNIQUE that realises the primary key, whose
-// declaration is then created again under its own name.
+// The holder is an orphan NOT NULL, or the UNIQUE that realises the primary key, which is then created again.
 func TestTypeDriftWhoseNameIsHeld_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -341,8 +319,7 @@ func TestTypeDriftWhoseNameIsHeld_ConvergesInOneApply(t *testing.T) {
 
 const crossSideSchema = "schema \"cx\"\n\ntype Doc {\n\tid String primary\n\ttitle String required @index\n\tbody String @index\n\tz Integer\n}\n"
 
-// crossSideNames holds the names crossSideSchema declares. Names do not depend
-// on the server, so an Enterprise Config reads them on either edition.
+// crossSideNames holds the names crossSideSchema declares.
 type crossSideNames struct {
 	label, idUnique, titleNotNull, zType, titleIdx, bodyIdx string
 }
@@ -384,9 +361,8 @@ func constraintDriftOn(drift []n4j.ConstraintDrift, name string) bool {
 	return slices.ContainsFunc(drift, func(d n4j.ConstraintDrift) bool { return d.Desired.Name == name })
 }
 
-// A drop that one side of the plan needs can remove an object the other side
-// matched. Each case builds such a state, and one apply of the joint plan in
-// its contract order must leave nothing to do.
+// A drop one side of the plan needs can remove an object the other side matched, and each case builds such a
+// state.
 func TestCrossSidePlan_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -398,8 +374,7 @@ func TestCrossSidePlan_ConvergesInOneApply(t *testing.T) {
 		name       string
 		enterprise bool
 		state      string
-		// shape reports whether the first plan holds the cross-side move the
-		// case exists for.
+		// shape reports whether the first plan holds the cross-side move the case exists for.
 		shape func(n4j.Plan) bool
 	}{
 		{
@@ -460,8 +435,7 @@ func TestCrossSidePlan_ConvergesInOneApply(t *testing.T) {
 	}
 }
 
-// nodeLookupIndex returns the name of the database's node LOOKUP index, or ""
-// when it has none.
+// nodeLookupIndex returns the name of the database's node LOOKUP index, or "" when it has none.
 func nodeLookupIndex(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	for _, rec := range query(t, ctx, "SHOW INDEXES YIELD name, type, entityType WHERE type = 'LOOKUP' AND entityType = 'NODE'") {
@@ -472,10 +446,8 @@ func nodeLookupIndex(t *testing.T, ctx context.Context) string {
 	return ""
 }
 
-// A LOOKUP index can hold any name, and its name blocks a create like any
-// other index's: the server refuses a constraint over it and takes no effect
-// from an index over it. A database holds one node LOOKUP index, so each case
-// renames it and the cleanup restores the original.
+// A LOOKUP index's name blocks a create as any other index's does. A database holds one node LOOKUP index, so
+// each case renames it and the cleanup restores the original.
 func TestLookupIndexHoldingADeclaredName_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

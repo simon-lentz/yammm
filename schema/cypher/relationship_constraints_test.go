@@ -12,8 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// relationshipStatements returns the statements of the relationship kinds c
-// emits for the fixture relationships.yammm, beside every issue the call drew.
+// relationshipStatements returns the relationship statements c emits for relationships.yammm, beside every
+// issue the call drew.
 func relationshipStatements(t *testing.T, c Config) ([]string, diag.Result) {
 	t.Helper()
 	constraints, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
@@ -38,7 +38,6 @@ func relationshipStatements(t *testing.T, c Config) ([]string, diag.Result) {
 	return stmts, result
 }
 
-// detailOf returns the value issue holds under key, or "" when it holds none.
 func detailOf(issue diag.Issue, key string) string {
 	for _, d := range issue.Details() {
 		if d.Key == key {
@@ -48,9 +47,7 @@ func detailOf(issue diag.Issue, key string) string {
 	return ""
 }
 
-// A relationship type's constraints come from every relation that writes it: a
-// NOT NULL only where every one requires the property, a type constraint for
-// each property the setting selects, each name quoted.
+// A NOT NULL follows only where every relation that writes the type requires the property.
 func TestConstraints_RelationshipConstraintsReadEveryDeclaration(t *testing.T) {
 	t.Parallel()
 	since := "CREATE CONSTRAINT `EMPLOYS_since_rel_not_null` IF NOT EXISTS FOR ()-[r:`EMPLOYS`]-() REQUIRE r.`since` IS NOT NULL"
@@ -78,9 +75,7 @@ func TestConstraints_RelationshipConstraintsReadEveryDeclaration(t *testing.T) {
 	}
 }
 
-// One declaration requires title and the other holds it optional, so the
-// edges of the second can be written without it: the NOT NULL is omitted and named
-// once, at the declaration that does not require it.
+// One declaration requires title and the other holds it optional, so an edge of the second can lack it.
 func TestConstraints_ARequirednessDisagreementIsNamed(t *testing.T) {
 	t.Parallel()
 	_, result := relationshipStatements(t, Config{})
@@ -112,8 +107,6 @@ func TestConstraints_ARequirednessDisagreementIsNamed(t *testing.T) {
 	}
 }
 
-// A relation that does not declare the property at all writes its edges
-// without it, as an optional declaration does.
 func TestConstraints_ARelationWithoutThePropertyOmitsTheNotNull(t *testing.T) {
 	t.Parallel()
 	s := loadSource(t, `schema "s"
@@ -155,9 +148,6 @@ type B {
 	}
 }
 
-// Two declarations of one edge property that map to two Neo4j types take one
-// type constraint over both, under every setting that emits it; no setting
-// refuses the schema.
 func TestConstraints_AnEdgePropertyOfTwoTypesTakesTheirUnion(t *testing.T) {
 	t.Parallel()
 	s := loadSource(t, `schema "s"
@@ -207,8 +197,7 @@ type B {
 	}
 }
 
-// A union's members follow the order the server reads them back in, whatever
-// order the relations declare them in, and each Neo4j type appears once.
+// The server reads a union back in its own order, whatever order the relations declare it in.
 func TestConstraints_AUnionFollowsTheServersOrder(t *testing.T) {
 	t.Parallel()
 	var src strings.Builder
@@ -231,7 +220,7 @@ func TestConstraints_AUnionFollowsTheServersOrder(t *testing.T) {
 	}
 }
 
-// An Enum and a String agree: both are STRING in the database.
+// Both are STRING in the database.
 func TestConstraints_AnEnumAndAStringAgree(t *testing.T) {
 	t.Parallel()
 	got, _ := relationshipStatements(t, Config{})
@@ -240,7 +229,6 @@ func TestConstraints_AnEnumAndAStringAgree(t *testing.T) {
 	}
 }
 
-// Community omits the relationship kinds and counts them in its one warning.
 func TestConstraints_CommunityCountsTheRelationshipKinds(t *testing.T) {
 	t.Parallel()
 	_, result := relationshipStatements(t, Config{Edition: Community})
@@ -252,8 +240,6 @@ func TestConstraints_CommunityCountsTheRelationshipKinds(t *testing.T) {
 	}
 }
 
-// Each relationship kind's String is its SHOW CONSTRAINTS type, so a kind maps
-// to one remote type, as the node kinds do.
 func TestConstraintKind_RelationshipKindsNameTheirRemoteType(t *testing.T) {
 	t.Parallel()
 	for k, want := range map[ConstraintKind]string{
@@ -266,12 +252,11 @@ func TestConstraintKind_RelationshipKindsNameTheirRemoteType(t *testing.T) {
 	}
 }
 
-// lineCol renders a span's start as line:column.
 func lineCol(span location.Span) string {
 	return fmt.Sprintf("%d:%d", span.Start.Line, span.Start.Column)
 }
 
-// threeWriters declares since on KNOWS in A, B and D, each as decl gives it.
+// threeWriters declares since on KNOWS in A, B and D, each as its argument gives it.
 func threeWriters(a, b, d string) string {
 	return `schema "s"
 
@@ -294,10 +279,8 @@ type D {
 `
 }
 
-// The omission warning sits at the declaration that holds the property
-// optional, and its related span at the first declaration that requires it.
-// RequiredProperties reads the type-wide requiredness, so no type constraint
-// follows a NOT NULL the type does not hold.
+// RequiredProperties reads requiredness over the whole relationship type, so no type constraint follows a NOT
+// NULL the type does not hold.
 func TestConstraints_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
 	t.Parallel()
 	s := loadSource(t, threeWriters("Date required", "Date", "Date required"))
@@ -330,9 +313,6 @@ func TestConstraints_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
 	}
 }
 
-// A union does not change requiredness: the property optional on B keeps the
-// NOT NULL off and draws the omission warning, and the type constraint admits
-// every declaration's type, B's included.
 func TestConstraints_AUnionKeepsTheOmissionWarning(t *testing.T) {
 	t.Parallel()
 	s := loadSource(t, threeWriters("Date required", "String", "Integer required"))
@@ -357,8 +337,6 @@ func TestConstraints_AUnionKeepsTheOmissionWarning(t *testing.T) {
 	}
 }
 
-// A relation inherited from an imported type is named on the type that declares
-// it, as the reading schema spells that type.
 func TestConstraints_TheOmissionWarningNamesAnImportedOwnerAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

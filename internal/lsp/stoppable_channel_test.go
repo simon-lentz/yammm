@@ -2,10 +2,15 @@ package lsp
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -13,14 +18,14 @@ import (
 
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/channel"
+	"github.com/creachadair/jrpc2/handler"
 )
 
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
 
-// The framing reuses its buffer, and the read runs ahead of the caller, so the first
-// frame must hold its bytes once the second is read.
+// The framing reuses its buffer, and the read runs ahead of the caller.
 func TestStoppableChannel_AFrameOutlivesTheNextRead(t *testing.T) {
 	t.Parallel()
 	input := "Content-Length: 5\r\n\r\nfirst" + "Content-Length: 6\r\n\r\nsecond"
@@ -75,7 +80,6 @@ func (c *scriptedChannel) Recv() ([]byte, error) {
 
 func (*scriptedChannel) Send([]byte) error { return nil }
 
-// A read past an error would sit on an unread frame for the life of the process.
 func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -93,7 +97,7 @@ func TestStoppableChannel_TheReadEndsAtTheChannelsError(t *testing.T) {
 	})
 }
 
-// A frame the read takes after stop reaches no Recv, and the read takes no other.
+// The read takes no other frame either.
 func TestStoppableChannel_StopDropsAFrameReadAfterIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -117,8 +121,7 @@ func TestStoppableChannel_StopDropsAFrameReadAfterIt(t *testing.T) {
 	})
 }
 
-// A client that writes and never reads must not make the server hold its input
-// without bound: the read stops once readAhead bytes wait for jrpc2.
+// A client that writes and never reads must not make the server hold its input without bound.
 func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -128,8 +131,8 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 		for held := len(initialize); held < readAhead; held += len(note) {
 			want++
 		}
-		// Past the reads the test counts the input waits, then ends, so a read
-		// with no bound fails on the count and the session still ends.
+		// The input ends after the counted reads, so a read with no bound fails on the count and the session
+		// still ends.
 		block := make(chan struct{})
 		defer close(block)
 		wrapped := &scriptedChannel{answer: func(call int32) ([]byte, error) {
@@ -144,7 +147,6 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 		}}
 		c := newStoppableChannel(wrapped, slog.New(slog.DiscardHandler))
 		synctest.Wait()
-		// initialize is answered with a result, as the server's is, and the read goes on.
 		_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		synctest.Wait()
 
@@ -167,8 +169,7 @@ func TestStoppableChannel_TheReadWaitsPastItsReadAhead(t *testing.T) {
 	})
 }
 
-// callOf parses bits as the gate does and reports whether jrpc2 runs a handler
-// for them.
+// callOf parses bits as the gate does and reports whether jrpc2 runs a handler for them.
 func callOf(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	m, ok := parseOne(bits)
 	if !ok || !isCall(m) {
@@ -177,7 +178,6 @@ func callOf(bits []byte) (*jrpc2.ParsedRequest, bool) {
 	return m, true
 }
 
-// The gate takes a message as a call only when jrpc2 runs a handler for it.
 func TestIsCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -221,8 +221,161 @@ func TestIsCall_TakesWhatJrpc2Dispatches(t *testing.T) {
 	}
 }
 
-// initialize's handler served with no session, as a test harness serves the mux,
-// returns its error and touches no gate.
+// The rows follow jrpc2 v1.3.6's jmessage.parseJSON and isRequestOrNotification.
+func TestIsResponse_ReadsAMessageAsJrpc2Does(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		body string
+		want bool
+	}{
+		{`{"jsonrpc":"2.0","id":1,"result":null}`, true},
+		{`{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"m"}}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":5}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":{"code":"c","message":"m"}}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":"e"}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":[]}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":{}}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","result":null}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":7}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":""}`, true},
+		{`{"jsonrpc":"2.0","id":1}`, true},
+		{`{"jsonrpc":"2.0","id":1,"method":"x","error":null}`, false},
+		{`{"jsonrpc":"2.0","id":1,"method":"x"}`, false},
+		{`not json`, false},
+	} {
+		if got := isResponse([]byte(row.body)); got != row.want {
+			t.Errorf("isResponse(%s) = %t, want %t", row.body, got, row.want)
+		}
+	}
+}
+
+// gateRun feeds the gate initialize, then answer once the server sent its call under ID 1, then a request
+// under ID 1. It answers each request the gate forwards as jrpc2 would, and returns what the gate forwarded
+// and the error responses it wrote, as "id code".
+func gateRun(t *testing.T, answer []byte, answerErr error) (forwarded [][]byte, replies []string) {
+	t.Helper()
+	callSent := make(chan struct{})
+	ch := &heldChannel{}
+	ch.answer = func(call int32) ([]byte, error) {
+		switch call {
+		case 1:
+			return requestBody(1, "initialize"), nil
+		case 2:
+			<-callSent
+			return answer, answerErr
+		case 3:
+			return requestBody(1, "textDocument/hover"), nil
+		}
+		return nil, io.EOF
+	}
+	c := newStoppableChannel(ch, slog.New(slog.DiscardHandler))
+	for {
+		bits, err := c.Recv()
+		if err != nil {
+			break
+		}
+		forwarded = append(forwarded, bits)
+		m, ok := callOf(bits)
+		if !ok || m.ID == "" {
+			continue
+		}
+		_ = c.Send(fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%s,"result":null}`, m.ID))
+		if m.Method == "initialize" {
+			_ = c.Send([]byte(`{"jsonrpc":"2.0","id":1,"method":"client/registerCapability","params":{}}`))
+			close(callSent)
+		}
+	}
+	synctest.Wait()
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	for _, bits := range ch.sent {
+		var r struct {
+			ID    json.RawMessage `json:"id"`
+			Error *jrpc2.Error    `json:"error"`
+		}
+		if json.Unmarshal(bits, &r) == nil && r.Error != nil {
+			replies = append(replies, fmt.Sprint(string(r.ID), " ", r.Error.Code))
+		}
+	}
+	return forwarded, replies
+}
+
+// jrpc2 hands such an answer to the server's call and writes nothing, so the gate holds no ID for it.
+func TestStoppableChannel_AnAnswerWithAMalformedErrorEndsTheServersCall(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"x","error":5}`,
+		`{"jsonrpc":"2.0","id":1,"method":"x","error":{"code":"c","message":"m"}}`,
+	} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				forwarded, replies := gateRun(t, []byte(answer), nil)
+				want := [][]byte{requestBody(1, "initialize"), []byte(answer), requestBody(1, "textDocument/hover")}
+				if !slices.EqualFunc(forwarded, want, bytes.Equal) {
+					t.Errorf("jrpc2 received %q, want %q", forwarded, want)
+				}
+				if len(replies) != 0 {
+					t.Errorf("the gate answered %v, want nothing", replies)
+				}
+			})
+		})
+	}
+}
+
+// The answer to the server's call in another charset fails the call, and is not answered.
+func TestStoppableChannel_ACallsAnswerInAnotherCharsetFailsTheCall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		charset := &charsetError{header: "application/vscode-jsonrpc; charset=utf-16"}
+		forwarded, replies := gateRun(t, []byte(`{"jsonrpc":"2.0","id":1,"result":null}`), charset)
+		if len(replies) != 0 {
+			t.Errorf("the gate answered %v, want nothing", replies)
+		}
+		if len(forwarded) != 3 {
+			t.Fatalf("jrpc2 received %q, want initialize, the call's failure and the request under its ID", forwarded)
+		}
+		var failure struct {
+			ID    json.RawMessage `json:"id"`
+			Error *jrpc2.Error    `json:"error"`
+		}
+		if err := json.Unmarshal(forwarded[1], &failure); err != nil || string(failure.ID) != "1" ||
+			failure.Error == nil || failure.Error.Code != jrpc2.InvalidRequest || failure.Error.Message != charset.Error() {
+			t.Errorf("jrpc2 received %s for the call's answer, want InvalidRequest under ID 1 with the refusal", forwarded[1])
+		}
+	})
+}
+
+// jrpc2 gives the failure to the call that waits for it.
+func TestStoppableChannel_ACallsAnswerInAnotherCharsetReachesJrpc2sCallback(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		callSent, finish := make(chan struct{}), make(chan struct{})
+		ch := &heldChannel{enter: sync.OnceFunc(func() { close(callSent) })}
+		ch.answer = func(call int32) ([]byte, error) {
+			if call == 1 {
+				<-callSent
+				return []byte(`{"jsonrpc":"2.0","id":1,"result":null}`), &charsetError{header: "application/vscode-jsonrpc; charset=utf-16"}
+			}
+			<-finish
+			return nil, io.EOF
+		}
+		srv := jrpc2.NewServer(handler.Map{}, &jrpc2.ServerOptions{AllowPush: true}).Start(newStoppableChannel(ch, slog.New(slog.DiscardHandler)))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		_, err := srv.Callback(ctx, "client/registerCapability", nil)
+		close(finish)
+		_ = srv.Wait()
+		if code := jrpc2.ErrorCode(err); code != jrpc2.InvalidRequest {
+			t.Errorf("the call ended with %v, want InvalidRequest", err)
+		}
+		if n := ch.sends(); n != 1 {
+			t.Errorf("the server wrote %d messages, want its call alone", n)
+		}
+	})
+}
+
+// A test harness serves the mux with no session.
 func TestServer_AFailedInitializeOutsideASessionReturnsItsError(t *testing.T) {
 	t.Parallel()
 	s := NewServer(slog.New(slog.DiscardHandler), Config{})

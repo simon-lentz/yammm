@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// TestFinish_RefusesAnEmbeddedStoreThatDoesNotReload drives the round-trip
-// check over the store the generator emitted, with one imported source's key
-// withdrawn, so the entry's import misses it on re-load.
+// One imported source's key is withdrawn, so the entry's import misses it on re-load.
 func TestFinish_RefusesAnEmbeddedStoreThatDoesNotReload(t *testing.T) {
 	t.Parallel()
 
@@ -33,9 +31,8 @@ func TestFinish_RefusesAnEmbeddedStoreThatDoesNotReload(t *testing.T) {
 	}
 }
 
-// TestFinish_RefusesAStoreThatReloadsToAnotherSchema drives the hash half of
-// the check: the entry's embedded text gains a type, so the store re-loads
-// cleanly and hashes unlike the SchemaHash the file emits.
+// The entry's embedded text gains a type, so the store re-loads cleanly and hashes unlike the emitted
+// SchemaHash.
 func TestFinish_RefusesAStoreThatReloadsToAnotherSchema(t *testing.T) {
 	t.Parallel()
 

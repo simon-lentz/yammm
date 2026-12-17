@@ -13,11 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_AnImportIsReadAsTheEntryIsRead holds an import's failed read to the
-// class an entry's takes. A path that names nothing is the schema's to
-// correct, an Error E_IMPORT_RESOLVE; a file the filesystem cannot read is the
-// filesystem's, a Fatal E_LOAD_IO_FAILURE at the declaration, as the entry's
-// failed read is.
+// A path that names nothing is the schema's to correct, an Error E_IMPORT_RESOLVE. A file the filesystem
+// cannot read is the filesystem's, a Fatal E_LOAD_IO_FAILURE at the declaration.
 func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
@@ -72,10 +69,8 @@ func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 	}
 }
 
-// TestLoad_AnImportSpelledOtherThanTheDiskIsRefused holds an import to the
-// spelling the disk holds. On a case-insensitive filesystem "./Common" finds
-// common.yammm, and a load that took it would key one file under two names;
-// it is refused at its declaration, naming the disk's spelling.
+// On a case-insensitive filesystem "./Common" finds common.yammm, and a load that took it would key one file
+// under two names.
 func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 	t.Parallel()
 	probe := t.TempDir()
@@ -111,12 +106,8 @@ func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 	}
 }
 
-// TestLoad_AnImportIsJudgedOnTheElementsItSpells holds the spelling rule to the
-// import's own text, with or without a module root: an importer reached through
-// another spelling of its directory imports as the disk spells the import; a
-// load with no root that binds an in-memory source through a file on disk is
-// refused; an element that differs in case and normalization at once is named
-// by the disk's spelling.
+// The rule holds the import's own text, with or without a module root. An importer reached through another
+// spelling of its directory still imports as the disk spells the import.
 func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 	t.Parallel()
 	probe := t.TempDir()
@@ -158,11 +149,8 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			}
 		}
 	})
-	// A name that folds alike is printed escaped, so the Kelvin sign does not
-	// read as K. x/text folds a Cherokee letter to the other case, where
-	// CaseFolding.txt folds both to the capital.
-	// A decoy is a name beside the file that does not match the typed spelling
-	// caselessly, and sorts before the file.
+	// A name that folds alike is printed escaped. A decoy is a name beside the file that does not match the
+	// typed spelling caselessly, and sorts before the file.
 	for _, row := range []struct{ name, disk, typed, decoy string }{
 		{"full case folding, SS", "\u00df", "SS", ""},
 		{"full case folding, ff", "\ufb00", "ff", ""},

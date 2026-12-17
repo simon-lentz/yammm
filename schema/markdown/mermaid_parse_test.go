@@ -16,27 +16,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/text"
 )
 
-// mermaidDir holds the lock-filed npm package that pins the Mermaid releases
-// this test parses with, the node script that drives them, and the schema
-// fixtures under fixtures/.
+// mermaidDir holds the lock-filed npm package that pins the Mermaid releases, the node script that drives
+// them, and the schema fixtures.
 var mermaidDir = filepath.Join("testdata", "mermaid")
 
-// goldenOptions are the options each golden was generated with, keyed by its
-// path under testdata without ".md.golden". The test regenerates each golden
-// and requires the bytes to match, so a wrong entry here fails loudly.
+// goldenOptions are the options each golden was generated with, keyed by its path under testdata without
+// ".md.golden". The test requires each regenerated golden to match, so a wrong entry fails.
 var goldenOptions = map[string][]Option{
 	"no_diagram": {WithClassDiagram(false)},
 	"no_members": {WithClassMembers(false)},
 }
 
-// diagramCase is one document whose class diagrams Mermaid parses.
 type diagramCase struct {
 	name       string
 	doc        []byte
@@ -48,8 +42,7 @@ type diagramCase struct {
 	first      int // index of fences[0] in the batch sent to node
 }
 
-// diagramMeaning is what the emitter means a class diagram to say, derived
-// from the schema alone.
+// diagramMeaning is what the emitter means a class diagram to say, derived from the schema alone.
 type diagramMeaning struct {
 	direction string
 	classes   []mermaidClass
@@ -68,7 +61,6 @@ type mermaidRelation struct {
 	Label string `json:"label"`
 }
 
-// mermaidReading is what one Mermaid release parsed from one diagram text.
 type mermaidReading struct {
 	Error     string `json:"error"`
 	Type      string `json:"type"`
@@ -92,16 +84,8 @@ type mermaidOutput struct {
 	} `json:"versions"`
 }
 
-// TestMarshal_MermaidReadsWhatTheEmitterMeant parses every class diagram of
-// every golden, and of every schema under testdata/mermaid/fixtures, with each
-// Mermaid release the npm package in testdata/mermaid pins. For each release it
-// requires the direction, the classes with their labels and the relations with
-// their kinds and labels, as Mermaid's parser holds them, to equal what the
-// schema says the diagram holds. The SVG Mermaid 11 renders a label's Markdown
-// into is not read.
-// Mermaid is the oracle here: a case whose schema Marshal refuses fails, and
-// Mermaid's reading of the diagram the generator emitted is compared all the
-// same.
+// Mermaid is the oracle: its parser's direction, classes and relations must equal what the schema says. The
+// SVG Mermaid 11 renders a label's Markdown into is not read.
 func TestMarshal_MermaidReadsWhatTheEmitterMeant(t *testing.T) {
 	requireMermaidPackage(t)
 
@@ -141,9 +125,7 @@ func TestMarshal_MermaidReadsWhatTheEmitterMeant(t *testing.T) {
 	}
 }
 
-// requireMermaidPackage fails the test when the npm package is not installed.
-// The build tag is an explicit request for this test, so a missing tool is a
-// failure, never a skip.
+// The build tag is an explicit request for this test, so a missing package is a failure and not a skip.
 func requireMermaidPackage(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("node"); err != nil {
@@ -156,10 +138,8 @@ func requireMermaidPackage(t *testing.T) {
 	}
 }
 
-// goldenCases returns one case per .md.golden under testdata, outside the
-// mermaid directory. The document is a fresh Marshal of the golden's schema
-// with its options; a golden that differs from it fails its case, so a passing
-// case has parsed the golden's bytes.
+// goldenCases returns one case per .md.golden under testdata, outside the mermaid directory. The document is
+// a fresh Marshal, and a golden that differs from it fails its case.
 func goldenCases(t *testing.T) []*diagramCase {
 	t.Helper()
 	var names []string
@@ -200,9 +180,8 @@ func goldenCases(t *testing.T) []*diagramCase {
 	return cases
 }
 
-// fixtureCases returns one case per schema under testdata/mermaid/fixtures: each
-// .yammm file directly in it, and each main.yammm one directory below it, with
-// the schemas it imports beside it or under it.
+// fixtureCases returns one case per schema under testdata/mermaid/fixtures: each .yammm file directly in it,
+// and each main.yammm one directory below it.
 func fixtureCases(t *testing.T) []*diagramCase {
 	t.Helper()
 	root := filepath.Join(mermaidDir, "fixtures")
@@ -234,9 +213,8 @@ func fixtureCases(t *testing.T) []*diagramCase {
 	return cases
 }
 
-// newDiagramCase generates the document for s. When Marshal refuses, the case
-// keeps the error and the document the generator emitted before its
-// self-check, so Mermaid's reading of the refused diagram is still measured.
+// newDiagramCase generates the document for s. When Marshal refuses, the case keeps the error and the
+// unchecked emission, so Mermaid's reading of it is still compared.
 func newDiagramCase(name string, s schema.Schema, opts []Option) *diagramCase {
 	cfg := config{classDiagram: true, classMembers: true}
 	for _, o := range opts {
@@ -257,14 +235,7 @@ func newDiagramCase(name string, s schema.Schema, opts []Option) *diagramCase {
 	return c
 }
 
-// meaningOf derives, from the schema alone, what the class diagram says: one
-// class per type in the import closure, labelled with the name the document
-// gives the type; one inheritance relation from each resolved parent to its
-// child; and one association or composition per relation a type declares,
-// labelled NAME (multiplicity). Class ids follow the documented rule: the
-// display name with every character outside ASCII letters, digits and
-// underscores made an underscore, every "direction" written "direc_tion", and
-// a later clash suffixed _2, _3, ….
+// meaningOf derives, from the schema alone and by the package doc's rules, what the class diagram says.
 func meaningOf(s schema.Schema) diagramMeaning {
 	m := diagramMeaning{direction: "TB"}
 	ids := map[schema.TypeID]string{}
@@ -315,8 +286,6 @@ func meaningOf(s schema.Schema) diagramMeaning {
 	return m
 }
 
-// displayOf is the name the document gives t: the entry schema's tag for a
-// type it can address, else "Name (schema)".
 func displayOf(entry, sch schema.Schema, t schema.Type) string {
 	if tag, ok := schema.AddressableTag(entry, t.ID()); ok {
 		return tag
@@ -324,8 +293,6 @@ func displayOf(entry, sch schema.Schema, t schema.Type) string {
 	return t.Name() + " (" + sch.Name() + ")"
 }
 
-// dslMultiplicity is the DSL's canonical short multiplicity of a relation's
-// forward direction.
 func dslMultiplicity(rel schema.Relation) string {
 	switch {
 	case rel.IsOptional() && rel.IsMany():
@@ -339,30 +306,19 @@ func dslMultiplicity(rel schema.Relation) string {
 	}
 }
 
-// mermaidFences returns the body of every fenced code block GitHub's Markdown
-// reads as a mermaid block, nested blocks included, in document order.
+// mermaidFences returns the body of every fenced code block GitHub's Markdown reads as a mermaid block,
+// nested blocks included, in document order.
 func mermaidFences(doc []byte) []string {
-	md := goldmark.New(goldmark.WithExtensions(extension.GFM))
-	root := md.Parser().Parse(text.NewReader(doc))
 	var fences []string
-	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		f, ok := n.(*ast.FencedCodeBlock)
-		if !entering || !ok || string(f.Language(doc)) != "mermaid" {
-			return ast.WalkContinue, nil
+	for _, b := range gfm.Parse(doc).FencedBlocks() {
+		if b.Language() == "mermaid" {
+			fences = append(fences, b.Text())
 		}
-		var b strings.Builder
-		for i := range f.Lines().Len() {
-			line := f.Lines().At(i)
-			b.Write(line.Value(doc))
-		}
-		fences = append(fences, b.String())
-		return ast.WalkSkipChildren, nil
-	})
+	}
 	return fences
 }
 
-// runMermaid parses every diagram text with each pinned Mermaid release in one
-// node process.
+// runMermaid parses every diagram text with each pinned Mermaid release in one node process.
 func runMermaid(t *testing.T, diagrams []string) mermaidOutput {
 	t.Helper()
 	in, err := json.Marshal(map[string][]string{"diagrams": diagrams})
@@ -393,7 +349,6 @@ func runMermaid(t *testing.T, diagrams []string) mermaidOutput {
 	return out
 }
 
-// assertReading compares one Mermaid reading with the meaning.
 func assertReading(t *testing.T, got mermaidReading, meant diagramMeaning, fence string) {
 	t.Helper()
 	if got.Error != "" {
@@ -428,8 +383,7 @@ func compareRelation(a, b mermaidRelation) int {
 	return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Label, b.Label))
 }
 
-// reportDiff compares two multisets and names each element one holds more
-// often than the other.
+// reportDiff compares two multisets and names each element one holds more often than the other.
 func reportDiff[T any](t *testing.T, what string, meant, got []T, compare func(a, b T) int) {
 	t.Helper()
 	meant, got = slices.Clone(meant), slices.Clone(got)
@@ -451,7 +405,6 @@ func reportDiff[T any](t *testing.T, what string, meant, got []T, compare func(a
 	}
 }
 
-// describeReading summarizes a reading for the verbose log.
 func describeReading(r mermaidReading) string {
 	if r.Error != "" {
 		return "parse error: " + r.Error
@@ -468,10 +421,8 @@ func describeReading(r mermaidReading) string {
 	return b.String()
 }
 
-// TestMermaidHarness_EachDiagramStartsAtTB pins that the harness reads every
-// diagram at TB unless it states a direction, as a fresh page does, even after
-// a diagram that set another direction and was then refused: Mermaid 10.1.0
-// keeps the direction in module state that its clear() leaves alone.
+// Mermaid 10.1.0 keeps the direction in module state that its clear() leaves alone, so a refused diagram's
+// direction could reach the next one.
 func TestMermaidHarness_EachDiagramStartsAtTB(t *testing.T) {
 	requireMermaidPackage(t)
 	out := runMermaid(t, []string{

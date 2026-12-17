@@ -27,8 +27,8 @@ type builtIssue struct {
 // located matches the call site and the type's name that lead each message.
 var located = regexp.MustCompile(`^.*_test\.go:\d+: (\w+): ((?s).*)$`)
 
-// buildIssues returns the issues Build's error holds, each without the call site
-// and the type name Person, which must lead its message.
+// buildIssues returns the issues of Build's error without the call site and type name, which must lead each
+// message.
 func buildIssues(t *testing.T, b *instance.SchemaBuilder) []builtIssue {
 	t.Helper()
 	_, err := b.Build()
@@ -47,7 +47,6 @@ func buildIssues(t *testing.T, b *instance.SchemaBuilder) []builtIssue {
 	return out
 }
 
-// rawIssues returns the issues the validator draws on raw.
 func rawIssues(t *testing.T, s schema.Schema, typeName string, raw map[string]any) []builtIssue {
 	t.Helper()
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -60,8 +59,7 @@ func rawIssues(t *testing.T, s schema.Schema, typeName string, raw map[string]an
 	return out
 }
 
-// Build reports each fault as the validator reports it in raw data that holds
-// the same fault: code, severity, path, details and text.
+// The code, severity, path, details and text are the validator's on raw data that holds the same fault.
 func TestSchemaBuilder_Build_ReportsAFaultAsTheValidatorDoes(t *testing.T) {
 	t.Parallel()
 	target := func(id string) map[string]any { return map[string]any{"_target_id": id} }
@@ -153,8 +151,7 @@ func TestSchemaBuilder_Build_ReportsAFaultAsTheValidatorDoes(t *testing.T) {
 	}
 }
 
-// A fault of the call itself draws one issue, in the builder's own words where
-// no raw data holds the fault.
+// The words are the builder's own where no raw data can hold the fault.
 func TestSchemaBuilder_Build_RefusesACallTheTypeDoesNotTake(t *testing.T) {
 	t.Parallel()
 	details := func(expected, got, relation, field string) []diag.Detail {
@@ -272,8 +269,6 @@ func TestSchemaBuilder_Build_RefusesACallTheTypeDoesNotTake(t *testing.T) {
 	}
 }
 
-// Build reports every fault of every call: one that refuses its target beside
-// one that does not, and each of several in one call, the same on every run.
 func TestSchemaBuilder_Build_ReportsEveryFault(t *testing.T) {
 	t.Parallel()
 	want := []string{
@@ -302,8 +297,7 @@ func TestSchemaBuilder_Build_ReportsEveryFault(t *testing.T) {
 	}
 }
 
-// Each edge's fault stands at its call's place among the calls for that
-// association: a target refused before it keeps its index.
+// A target refused before an edge keeps its index.
 func TestSchemaBuilder_Build_IndexesAnEdgeByItsCall(t *testing.T) {
 	t.Parallel()
 	b := builderFor(t, personSchema, "Person")
@@ -323,8 +317,7 @@ func TestSchemaBuilder_Build_IndexesAnEdgeByItsCall(t *testing.T) {
 	}
 }
 
-// The undeclared properties of one call are recorded in name order, so a caller
-// that merges Build's issues under a limit keeps the same one on every run.
+// A caller that merges Build's issues under a limit keeps the same one on every run.
 func TestSchemaBuilder_Build_RecordsUndeclaredEdgePropertiesInNameOrder(t *testing.T) {
 	t.Parallel()
 	for range 20 {
@@ -341,7 +334,6 @@ func TestSchemaBuilder_Build_RecordsUndeclaredEdgePropertiesInNameOrder(t *testi
 	}
 }
 
-// A message cuts the type name that leads it and the name the call gave.
 func TestSchemaBuilder_Build_CutsALongName(t *testing.T) {
 	t.Parallel()
 	name := "T" + strings.Repeat("x", 5000)
@@ -365,7 +357,6 @@ func TestSchemaBuilder_Build_CutsALongName(t *testing.T) {
 	}
 }
 
-// BuilderFor refuses a type name as ValidateOne refuses it, whole.
 func TestBuilderFor_RefusesATypeAsTheValidatorDoes(t *testing.T) {
 	t.Parallel()
 	s := personSchema(t)

@@ -11,9 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// A literal no finite float64 holds is no number of either numeric kind, and
-// an Integer names it as a Float does: the Float's own message is the wanted
-// text, with the kind's name in place of "float".
+// The Float's own message is the wanted text, with the kind's name in place of "float".
 func TestCheck_ALiteralNoFloat64HoldsReadsAlikeAtAnIntegerAndAFloat(t *testing.T) {
 	t.Parallel()
 	for _, lit := range []string{
@@ -38,7 +36,6 @@ func TestCheck_ALiteralNoFloat64HoldsReadsAlikeAtAnIntegerAndAFloat(t *testing.T
 	}
 }
 
-// The coercion refuses the same literal in the Float coercion's words.
 func TestCoerce_ALiteralNoFloat64HoldsReadsAlikeAtAnIntegerAndAFloat(t *testing.T) {
 	t.Parallel()
 	for _, lit := range []string{"1e400", "-1.5e999", strings.Repeat("9", 40) + ".5e400"} {
@@ -53,9 +50,6 @@ func TestCoerce_ALiteralNoFloat64HoldsReadsAlikeAtAnIntegerAndAFloat(t *testing.
 	}
 }
 
-// Every other number an Integer refuses keeps its own words: an integer
-// literal past int64 is an integer, a float a float64 holds is a float, and
-// text that is no JSON number literal is named as such, quoted.
 func TestCheck_AnIntegerRefusalNamesWhatTheLiteralIs(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ lit, want string }{

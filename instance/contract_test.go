@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// contractFixture loads a testdata/contract schema+data pair. The data file
-// holds {"TypeName": [instances...]}; every instance validates as that type.
+// contractFixture loads a schema and its data file, which holds {"TypeName": [instances...]}.
 func contractFixture(t *testing.T, schemaFile, dataFile string) (schema.Schema, map[string][]map[string]any) {
 	t.Helper()
 	src, err := os.ReadFile(filepath.Join("testdata", "contract", schemaFile))
@@ -32,9 +31,7 @@ func contractFixture(t *testing.T, schemaFile, dataFile string) (schema.Schema, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Numbers stay json.Number, as the yammm command reads a data file: a
-	// float64 decode would turn every integer into a float, which no Integer
-	// accepts.
+	// The yammm command decodes a data file this way, and an Integer refuses a float64.
 	var data map[string][]map[string]any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -44,10 +41,8 @@ func contractFixture(t *testing.T, schemaFile, dataFile string) (schema.Schema, 
 	return s, data
 }
 
-// TestContract_PassCorpus pins the invariant expression language's behavioral
-// contract: every invariant in the corpus states one documented behavior and
-// must hold. The invariant-count floor makes an emptied fixture fail loudly
-// instead of passing vacuously.
+// Every invariant in the corpus states one documented behaviour and must hold. The floor on their count makes
+// an emptied fixture fail.
 func TestContract_PassCorpus(t *testing.T) {
 	t.Parallel()
 	s, data := contractFixture(t, "contract_pass.yammm", "data_pass.json")
@@ -75,15 +70,13 @@ func TestContract_PassCorpus(t *testing.T) {
 		}
 	}
 
-	// The floor above guards the schema fixture; this guards the data one,
-	// whose emptying would leave every assertion above unreached.
+	// An emptied data file would leave every assertion above unreached.
 	if validated == 0 {
 		t.Fatal("data_pass.json drove no instance — every assertion above was skipped")
 	}
 	for typ := range s.Types() {
 		typeName := typ.Name()
-		// Abstract and part types have no ValidateOne entry point, so requiring
-		// an instance for them would fail on a fixture that is entirely correct.
+		// An abstract or part type has no ValidateOne entry point.
 		if typ.IsAbstract() || typ.IsPart() {
 			continue
 		}
@@ -93,14 +86,8 @@ func TestContract_PassCorpus(t *testing.T) {
 	}
 }
 
-// TestContract_ErrCorpus pins the error side of the contract: each probe draws
-// exactly its predicted diagnostic, as an exact multiset over (code, message).
-// A defect the static checker refuses at load — an undefined named variable, a
-// member read through an association, a list builtin on a scalar, a bracket
-// with other than one index — cannot appear here; those rows live in
-// invariant_contract_test.go, which judges each by both layers.
-// This arm doubles as the instrument-can-fail proof for the pass corpus — if
-// invariant evaluation stopped running, the expected diagnostics vanish.
+// Each probe draws exactly its predicted diagnostics. What the static checker refuses at load cannot appear
+// here, and its rows are in invariant_contract_test.go.
 func TestContract_ErrCorpus(t *testing.T) {
 	t.Parallel()
 	s, data := contractFixture(t, "contract_err.yammm", "data_err.json")

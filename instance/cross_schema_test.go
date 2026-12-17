@@ -10,12 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Relations are resolved by the absolute target identity completion records
-// (Relation.TargetID), not by re-resolving declaring-schema-relative names
-// against the entry schema. The fixtures below pin each cross-schema shape:
-// imported-type declarations, name shadowing, and cross-schema inheritance.
-
-// loadCrossSchema loads an in-memory multi-source schema rooted at entry.yammm.
+// loadCrossSchema loads a multi-source schema rooted at entry.yammm.
 func loadCrossSchema(t *testing.T, sources map[string]string) schema.Schema {
 	t.Helper()
 	m := make(map[string][]byte, len(sources))
@@ -29,8 +24,7 @@ func loadCrossSchema(t *testing.T, sources map[string]string) schema.Schema {
 	return s
 }
 
-// An association declared on an imported type resolves its target through the
-// declaring schema's own import alias, which the entry schema does not know.
+// The entry schema does not know the import alias the declaring schema uses.
 func TestValidate_ImportedTypeQualifiedEdgeTarget(t *testing.T) {
 	s := loadCrossSchema(t, map[string]string{
 		"entry.yammm": `schema "geo"
@@ -77,9 +71,8 @@ type Basin {
 	}
 }
 
-// shadowedRegionSchema declares Region in both the entry and the imported
-// schema with different primary keys; common.City's unqualified target must
-// resolve to common's Region (PK "id"), never the entry's (PK "code").
+// shadowedRegionSchema declares Region in the entry and the imported schema under different primary keys.
+// common.City's unqualified target is common's Region, keyed "id".
 func shadowedRegionSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	return loadCrossSchema(t, map[string]string{
@@ -143,8 +136,6 @@ func TestValidate_ShadowedEdgeTarget(t *testing.T) {
 	})
 }
 
-// A composition declared on an imported type validates its children without
-// round-tripping the declaring type's bare name through the entry schema.
 func TestValidate_ImportedTypeComposition(t *testing.T) {
 	s := loadCrossSchema(t, map[string]string{
 		"entry.yammm": `schema "app"
@@ -190,8 +181,8 @@ part type Piece {
 	}
 }
 
-// crossInheritanceSchema gives the entry type a cross-schema abstract parent
-// whose association and composition targets are declaring-schema-local names.
+// crossInheritanceSchema gives the entry type an imported abstract parent, whose relation targets are names
+// of its own schema.
 func crossInheritanceSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	return loadCrossSchema(t, map[string]string{
@@ -251,8 +242,7 @@ func TestValidate_CrossSchemaInheritedRelations(t *testing.T) {
 	}
 }
 
-// The duplicate-child-PK check must run against the declaring schema's target
-// type even when the entry schema shadows its bare name with a PK-less part.
+// The entry schema shadows the target's bare name with a part that has no primary key.
 func TestValidate_ShadowedCompositionDuplicatePK(t *testing.T) {
 	s := loadCrossSchema(t, map[string]string{
 		"entry.yammm": `schema "app"
@@ -301,7 +291,6 @@ part type Item {
 	}
 }
 
-// SchemaBuilder shares the relation-target resolution path.
 func TestSchemaBuilder_CrossSchemaTargets(t *testing.T) {
 	t.Run("EdgeTo on an inherited cross-schema association", func(t *testing.T) {
 		s := crossInheritanceSchema(t)
@@ -337,11 +326,6 @@ func TestSchemaBuilder_CrossSchemaTargets(t *testing.T) {
 	})
 }
 
-// TestValidate_DanglingQualifiedTargetRejectedAtBuild pins that the dangling
-// cross-schema relation target the instance layer once had to handle at
-// validation time is now rejected at load: the unresolved reference draws
-// E_UNKNOWN_TYPE and nils the schema, so no validator can see a
-// zero-TargetID relation through a public entry point.
 func TestValidate_DanglingQualifiedTargetRejectedAtBuild(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), `schema "app"
 

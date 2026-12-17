@@ -2,18 +2,18 @@ package snapshot_test
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// ReadHeader reads at most MaxHeaderSize bytes: a document whose types table
-// ends at that byte is read, and one a byte longer is refused.
+// The document whose types table ends at the limit is read, and one a byte longer is refused.
 func TestReadHeader_ReadsUpToMaxHeaderSizeAndNoFurther(t *testing.T) {
 	t.Parallel()
 	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
@@ -40,27 +40,28 @@ func TestReadHeader_ReadsUpToMaxHeaderSizeAndNoFurther(t *testing.T) {
 	}
 }
 
-// snapread.HeaderOf reads with no cap, so a document that ends early is
-// refused for ending, never for a cap.
-func TestHeaderOf_RefusesATruncatedDocumentForEndingEarly(t *testing.T) {
+// A read stops at the cap whether or not the input goes on, and only an input that goes on is over it.
+func TestReadHeader_ATruncationAtMaxHeaderSizeReadsAsOne(t *testing.T) {
 	t.Parallel()
-	data := makeSnapshotBytes(t.Context(), t)
-	_, err := snapread.HeaderOf(t.Context(), data[:40])
-	if msg := fmt.Sprint(err); err == nil || !strings.Contains(msg, "unexpected EOF") || strings.Contains(msg, "MaxHeaderSize") {
-		t.Errorf("HeaderOf of a truncated document: %s, want an early end and no cap", msg)
+	raceskip.Skip(t)
+	ctx := t.Context()
+	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"big": strings.Repeat("x", snapshot.MaxHeaderSize)}))
+	for length, want := range map[int]string{
+		snapshot.MaxHeaderSize - 1: "unexpected EOF",
+		snapshot.MaxHeaderSize:     "unexpected EOF",
+		snapshot.MaxHeaderSize + 1: "header exceeded MaxHeaderSize",
+	} {
+		_, err := snapshot.ReadHeader(ctx, bytes.NewReader(data[:length]))
+		if !errors.Is(err, diag.E_SNAPSHOT_MALFORMED) || !strings.Contains(err.Error(), want) {
+			t.Errorf("a document cut to %d bytes: %v, want %q", length, err, want)
+		}
 	}
 }
 
-// snapread's two reads return a nil header, and UnmarshalWithHeader the zero
-// Snapshot, beside an error, so a caller that reads the value on error reads
-// nothing.
-func TestSnapread_ReturnsNoValueBesideAnError(t *testing.T) {
+func TestUnmarshalWithHeader_ReturnsNoValueBesideAnError(t *testing.T) {
 	t.Parallel()
 	s := testSchema(t)
 	data := makeSnapshotBytes(t.Context(), t)[:40]
-	if h, err := snapread.HeaderOf(t.Context(), data); err == nil || h != nil {
-		t.Errorf("HeaderOf of a truncated document = (%#v, %v), want (nil, an error)", h, err)
-	}
 	snap, h, err := snapread.UnmarshalWithHeader(t.Context(), data, s)
 	if err == nil || h != nil || !snap.IsZero() {
 		t.Errorf("UnmarshalWithHeader of a truncated document = (zero %t, %#v, %v), want (the zero Snapshot, nil, an error)", snap.IsZero(), h, err)

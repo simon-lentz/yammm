@@ -15,18 +15,27 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// commandFuncs parses the package's production files and calls visit with
-// each function declaration and the file set that positions it. A file that
-// imports the cli package under another name is refused, so every check that
-// reads a cli selector sees each one.
-func commandFuncs(t *testing.T, visit func(fset *token.FileSet, fn *ast.FuncDecl)) {
+// commandFuncs calls visit with each function of the commands' production files and its package's name. It
+// refuses a file that imports the cli package under another name.
+func commandFuncs(t *testing.T, visit func(fset *token.FileSet, pkg string, fn *ast.FuncDecl)) {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
+	var files []string
+	for _, pattern := range []string{
+		"*.go", "../../internal/cli/*/*.go",
+		// The steps the commands share. The rest of the package is what those steps are built from.
+		"../../internal/cli/command.go", "../../internal/cli/cypher.go", "../../internal/cli/pipeline.go", "../../internal/cli/schema_source.go",
+	} {
+		matched, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matched) == 0 {
+			t.Fatalf("no file matches %s", pattern)
+		}
+		files = append(files, matched...)
 	}
 	fset := token.NewFileSet()
 	for _, name := range files {
@@ -42,13 +51,13 @@ func commandFuncs(t *testing.T, visit func(fset *token.FileSet, fn *ast.FuncDecl
 			t.Fatal(err)
 		}
 		for _, imp := range f.Imports {
-			if imp.Path.Value == `"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"` && imp.Name != nil {
+			if imp.Path.Value == `"github.com/simon-lentz/yammm/internal/cli"` && imp.Name != nil {
 				t.Errorf("%s imports the cli package as %s; import it as cli", fset.Position(imp.Pos()), imp.Name.Name)
 			}
 		}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				visit(fset, fn)
+				visit(fset, f.Name.Name, fn)
 			}
 		}
 	}
@@ -64,22 +73,22 @@ func isSelector(n ast.Node, pkg, name string) bool {
 	return ok && x.Name == pkg
 }
 
-// TestExitCodes_NamedOnlyWhereNoResultDecides pins that a diag.Result becomes
-// an exit code through cli.ExitForResult and nowhere else: a hard-coded
-// ExitValidation after a failed result exits 1 on an I/O code the exit contract
-// answers with 3, and a hard-coded ExitRuntime exits 3 on a refusal of the
-// input. cli.Exit takes no other code. The sites below answer an outcome that
-// is not a result: neo4j diff finding drift or a comparison that could not run.
+// A hard-coded code is wrong for a failed result: [cli.ExitForResult] answers an I/O code with 3 and a
+// refusal with 1. The sites below answer an outcome that is not a result.
 func TestExitCodes_NamedOnlyWhereNoResultDecides(t *testing.T) {
 	allowed := map[string]map[string]int{
-		"ExitValidation": {"neo4jDiffExit": 1},
-		"ExitRuntime":    {"neo4jDiffExit": 1},
+		"ExitValidation": {"diffExit": 1},
+		"ExitRuntime":    {"diffExit": 1},
 	}
 	got := map[string]map[string]int{"ExitValidation": {}, "ExitRuntime": {}}
-	commandFuncs(t, func(fset *token.FileSet, fn *ast.FuncDecl) {
+	commandFuncs(t, func(fset *token.FileSet, pkg string, fn *ast.FuncDecl) {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			// Inside cli the names carry no qualifier, and none of these sites is there.
+			if id, ok := n.(*ast.Ident); ok && pkg == "cli" && (id.Name == "Exit" || allowed[id.Name] != nil) {
+				t.Errorf("%s: %s names %s; a shared step returns its failure and the command picks the exit", fset.Position(n.Pos()), fn.Name.Name, id.Name)
+			}
 			if call, ok := n.(*ast.CallExpr); ok && isSelector(call.Fun, "cli", "Exit") && !namedExitCode(call.Args) {
-				t.Errorf("%s: %s passes cli.Exit a code that is not cli.ExitForResult's, neo4jDiffExit's or a named one",
+				t.Errorf("%s: %s passes cli.Exit a code that is not cli.ExitForResult's, diffExit's or a named one",
 					fset.Position(call.Pos()), fn.Name.Name)
 			}
 			for code := range allowed {
@@ -104,9 +113,7 @@ func TestExitCodes_NamedOnlyWhereNoResultDecides(t *testing.T) {
 	}
 }
 
-// namedExitCode reports whether args is one code [cli.Exit] accepts as these
-// tests count codes: cli.ExitForResult's, neo4jDiffExit's, or ExitValidation or
-// ExitRuntime, which the allowance counts.
+// namedExitCode reports whether args is one code these tests let [cli.Exit] take.
 func namedExitCode(args []ast.Expr) bool {
 	if len(args) != 1 {
 		return false
@@ -114,19 +121,16 @@ func namedExitCode(args []ast.Expr) bool {
 	switch arg := args[0].(type) {
 	case *ast.CallExpr:
 		id, ok := arg.Fun.(*ast.Ident)
-		return isSelector(arg.Fun, "cli", "ExitForResult") || ok && id.Name == "neo4jDiffExit"
+		return isSelector(arg.Fun, "cli", "ExitForResult") || ok && id.Name == "diffExit"
 	case *ast.SelectorExpr:
 		return isSelector(arg, "cli", "ExitValidation") || isSelector(arg, "cli", "ExitRuntime")
 	}
 	return false
 }
 
-// TestExitCodes_EveryReturnedErrorIsClassified pins that a command classifies
-// each failure where it returns it. An error that carries no exit code exits
-// 3, a failure the command did not classify, so a usage refusal returned as a
-// bare fmt.Errorf or errors.New would exit 3 where the exit table says 2.
+// An error that carries no exit code exits 3, so a usage refusal returned bare would miss exit 2.
 func TestExitCodes_EveryReturnedErrorIsClassified(t *testing.T) {
-	commandFuncs(t, func(fset *token.FileSet, fn *ast.FuncDecl) {
+	commandFuncs(t, func(fset *token.FileSet, _ string, fn *ast.FuncDecl) {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			ret, ok := n.(*ast.ReturnStmt)
 			if !ok {
@@ -147,11 +151,7 @@ func TestExitCodes_EveryReturnedErrorIsClassified(t *testing.T) {
 	})
 }
 
-// TestExitCodes_CobraRefusalsAreUsage pins that a refusal cobra makes before
-// any command runs exits 2 on every command in newRootCmd's tree: an unknown
-// flag, an unknown subcommand, and an operand count the command's validator
-// refuses. A failure a command returns unclassified exits 3, so these reach 2
-// only through executeC.
+// A failure a command returns unclassified exits 3, so cobra's own refusals reach 2 only through executeC.
 func TestExitCodes_CobraRefusalsAreUsage(t *testing.T) {
 	t.Parallel()
 	var walk func(c *cobra.Command)
@@ -183,17 +183,14 @@ func TestExitCodes_CobraRefusalsAreUsage(t *testing.T) {
 	}
 }
 
-// TestExitCodes_AnUnclassifiedCommandFailureIsRuntime pins that a failure a
-// command returns without a code exits 3 in text and under --json:
-// withDiagnostics classifies it before executeC would read it as cobra's own
-// refusal.
+// cli.WithDiagnostics must classify the failure before executeC reads it as cobra's own refusal.
 func TestExitCodes_AnUnclassifiedCommandFailureIsRuntime(t *testing.T) {
 	t.Parallel()
 	for _, flags := range [][]string{nil, {"--json"}} {
 		root := newRootCmd("test")
 		root.AddCommand(&cobra.Command{
 			Use: "fail",
-			RunE: withDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+			RunE: cli.WithDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
 				return errors.New("disk full")
 			}),
 		})
@@ -208,11 +205,6 @@ func TestExitCodes_AnUnclassifiedCommandFailureIsRuntime(t *testing.T) {
 	}
 }
 
-// TestExitCodes_HelpAndCompletionRefuseWhatTheyCannotAnswer pins that help
-// given a topic no command answers, and completion given no shell or one it
-// does not know, exit 2, print nothing to stdout and name what they refused,
-// and that help, help for a command and for a shell, and completion bash
-// print their own text and exit 0.
 func TestExitCodes_HelpAndCompletionRefuseWhatTheyCannotAnswer(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -256,13 +248,10 @@ func TestExitCodes_HelpAndCompletionRefuseWhatTheyCannotAnswer(t *testing.T) {
 	}
 }
 
-// refusingWriter refuses every write.
 type refusingWriter struct{}
 
 func (refusingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
-// A completion script that cannot be written is a failure outside the
-// invocation, as any command's output failure is: it exits 3, not 2.
 func TestExitCodes_ACompletionScriptThatCannotBeWrittenExitsRuntime(t *testing.T) {
 	t.Parallel()
 	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {

@@ -14,9 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestCaptureSources_KeepsAFailedLoadsSources holds the option to what a caller
-// uses it for: a load that fails returns no schema, and the sources it captured
-// still serve the failure's excerpt.
 func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 	t.Parallel()
 
@@ -49,10 +46,6 @@ func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 	}
 }
 
-// TestCaptureSources_AnUnreadableEntryLeavesThisLoadsEmptyRegistry holds a
-// load that fails before it reads its entry to the option's contract: dst
-// holds that load's empty registry, never the registry of an earlier load
-// through the same dst.
 func TestCaptureSources_AnUnreadableEntryLeavesThisLoadsEmptyRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -97,8 +90,6 @@ func TestCaptureSources_AnUnreadableEntryLeavesThisLoadsEmptyRegistry(t *testing
 	}
 }
 
-// TestCaptureSources_AnEmptySourcesMapLeavesThisLoadsEmptyRegistry holds
-// LoadSourcesWithEntry's refusal of an empty map to the same contract.
 func TestCaptureSources_AnEmptySourcesMapLeavesThisLoadsEmptyRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -120,8 +111,6 @@ func TestCaptureSources_AnEmptySourcesMapLeavesThisLoadsEmptyRegistry(t *testing
 	}
 }
 
-// TestCaptureSources_LoadStringCapturesTheString holds LoadString to the
-// option: the capture holds the string's source whether or not it parsed.
 func TestCaptureSources_LoadStringCapturesTheString(t *testing.T) {
 	t.Parallel()
 
@@ -156,9 +145,8 @@ func TestCaptureSources_LoadStringCapturesTheString(t *testing.T) {
 	}
 }
 
-// captureOneSource loads a well-formed entry from dir through CaptureSources(dst) and
-// holds the capture to that entry, so a later load through dst starts from
-// a registry that holds one source.
+// captureOneSource leaves a registry of one source in dst, so a later load through dst does not start from an
+// empty one.
 func captureOneSource(t *testing.T, dir string, dst *schema.Sources) {
 	t.Helper()
 	p := filepath.Join(dir, "ok.yammm")
@@ -177,7 +165,6 @@ func captureOneSource(t *testing.T, dir string, dst *schema.Sources) {
 	}
 }
 
-// TestCaptureSources_NilCapturesNothing pins the documented no-op.
 func TestCaptureSources_NilCapturesNothing(t *testing.T) {
 	t.Parallel()
 

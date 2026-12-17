@@ -6,15 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// A data path that opens and then fails on read is an I/O failure whichever
-// command reads it, and exits as one. A directory is the portable way to get a
-// path that opens and cannot be read.
-//
-// Driven through runCLI, the real entry point, because the exit code is what
-// run() derives; it swaps process streams, so nothing here runs in parallel.
+// A directory is the portable path that opens and cannot be read. runCLI swaps the process streams, so
+// nothing here runs in parallel.
 func TestDataCommands_AReadFailureExitsRuntime(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "schema.yammm")

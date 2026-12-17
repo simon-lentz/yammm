@@ -9,10 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// ListElems is the one reader of a list shape: a []any, a typed slice and
-// an immutable.Slice read as their elements; anything else, an array too,
-// is not a list. A nil is not a list either — the nil-is-empty rule belongs
-// to the builtins that hold it, not to the reader.
 func TestListElems(t *testing.T) {
 	t.Parallel()
 	wrapped := immutable.Wrap([]any{int64(1), "a", []any{int64(2)}}).Any()
@@ -28,9 +24,7 @@ func TestListElems(t *testing.T) {
 	}{
 		{"[]any", []any{int64(1), "a"}, []any{int64(1), "a"}, true},
 		{"typed slice", []string{"a", "b"}, []any{"a", "b"}, true},
-		// A fixed-size array is how a scalar carrier is spelled in this
-		// module (uuid.UUID is [16]byte), never how a list arrives: JSON gives
-		// []any, the wire an immutable.Slice, a caller a []T.
+		// uuid.UUID is [16]byte, so an array is how a scalar is spelled.
 		{"array", [3]int64{1, 2, 3}, nil, false},
 		{"immutable.Slice", wrapped, []any{int64(1), "a", immutable.Wrap([]any{int64(2)}).Any()}, true},
 		{"empty", []any{}, []any{}, true},

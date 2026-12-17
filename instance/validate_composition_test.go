@@ -15,14 +15,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// composedOf returns the children vi composes under relation, in input order.
 func composedOf(vi instance.ValidInstance, relation string) []instance.ValidInstance {
 	return slices.Collect(vi.Composed(relation))
 }
 
-// compositionSchema builds the canonical composition schema — part type
-// Address(id) plus Person(id) with a many-valued "addresses" composition —
-// parameterized on whether the composition is optional.
+// compositionSchema has a Person with a many-valued "addresses" composition of the part type Address.
 func compositionSchema(t *testing.T, optional bool) schema.Schema {
 	t.Helper()
 	multiplicity := "one:many"
@@ -122,7 +119,6 @@ func TestValidateCompositions_Optional_Nil(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// "addresses" is not present - optional composition
 		},
 	}
 
@@ -142,7 +138,7 @@ func TestValidateCompositions_Optional_Empty(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":        "1",
-			"addresses": []any{}, // Empty array - valid for optional
+			"addresses": []any{},
 		},
 	}
 
@@ -162,7 +158,6 @@ func TestValidateCompositions_Required_Missing(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// "addresses" missing - required composition
 		},
 	}
 
@@ -183,7 +178,7 @@ func TestValidateCompositions_Required_Empty(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":        "1",
-			"addresses": []any{}, // Empty - not valid for required
+			"addresses": []any{},
 		},
 	}
 
@@ -206,7 +201,7 @@ func TestValidateCompositions_DuplicatePK(t *testing.T) {
 			"id": "1",
 			"addresses": []any{
 				map[string]any{"id": "100"},
-				map[string]any{"id": "100"}, // Duplicate PK
+				map[string]any{"id": "100"},
 			},
 		},
 	}
@@ -240,7 +235,7 @@ type Person {
 		Properties: map[string]any{
 			"id": "1",
 			"addresses": []any{
-				map[string]any{"id": "100"}, // Missing required "street"
+				map[string]any{"id": "100"},
 			},
 		},
 	}
@@ -263,7 +258,7 @@ func TestValidateCompositions_InvalidChildShape(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"addresses": []any{
-				"not an object", // Invalid - should be object
+				"not an object",
 			},
 		},
 	}
@@ -285,7 +280,7 @@ func TestValidateCompositions_NotArray(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":        "1",
-			"addresses": map[string]any{"id": "100"}, // Object instead of array
+			"addresses": map[string]any{"id": "100"},
 		},
 	}
 
@@ -299,7 +294,6 @@ func TestValidateCompositions_NotArray(t *testing.T) {
 }
 
 func TestValidateCompositions_ReasonDetail_Absent(t *testing.T) {
-	// Verify E_UNRESOLVED_REQUIRED_COMPOSITION includes reason="absent" for missing field.
 	s := compositionSchema(t, false)
 
 	validator := instance.NewValidator(s)
@@ -307,7 +301,6 @@ func TestValidateCompositions_ReasonDetail_Absent(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// "addresses" absent
 		},
 	}
 
@@ -322,7 +315,6 @@ func TestValidateCompositions_ReasonDetail_Absent(t *testing.T) {
 }
 
 func TestValidateCompositions_ReasonDetail_Empty(t *testing.T) {
-	// Verify E_UNRESOLVED_REQUIRED_COMPOSITION includes reason="empty" for empty array.
 	s := compositionSchema(t, false)
 
 	validator := instance.NewValidator(s)
@@ -330,7 +322,7 @@ func TestValidateCompositions_ReasonDetail_Empty(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":        "1",
-			"addresses": []any{}, // Empty array
+			"addresses": []any{},
 		},
 	}
 
@@ -344,8 +336,7 @@ func TestValidateCompositions_ReasonDetail_Empty(t *testing.T) {
 	yammmtest.GoldenJSON(t, "composition_diag_reason_empty", issueProjection(result))
 }
 
-// A repeated key among composed children is anchored at the repeat, the token
-// the caller's document holds, under a simple key and a composite one.
+// The anchor is the repeat, at a one-component key and a composite one.
 func TestValidateCompositions_ARepeatedKeyIsAnchoredAtTheRepeat(t *testing.T) {
 	composite := mustLoad(t, `schema "test"
 
@@ -381,10 +372,7 @@ type School {
 	}
 }
 
-// TestValidateCompositions_OneCardinality pins this package's own enforcement
-// of (one) composition cardinality. A composition always arrives as an array,
-// so nothing about the shape settles multiplicity the way a (one) association's
-// object form does, and the check has to be explicit.
+// A composition always arrives as an array, so its shape does not settle its multiplicity.
 func TestValidateCompositions_OneCardinality(t *testing.T) {
 	s := mustLoad(t, `schema "test"
 
@@ -405,15 +393,12 @@ type Person {
 	}
 	addr := func(id string) any { return map[string]any{"id": id, "street": "Main St"} }
 
-	// One child is the whole of what a (one) slot may hold.
 	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return validator.ValidateOne(t.Context(), "Person", person(addr("100")))
 	})
 	require.NoError(t, diagtest.Err(result), result.String())
 	require.False(t, valid.IsZero())
 
-	// Two is refused here, not deferred to the graph, under the code graph
-	// assembly reports the same fact with.
 	_, result = diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return validator.ValidateOne(t.Context(), "Person", person(addr("100"), addr("200")))
 	})
@@ -421,15 +406,13 @@ type Person {
 	assert.True(t, result.HasCode(diag.E_DUPLICATE_COMPOSED_PK),
 		"want E_DUPLICATE_COMPOSED_PK, got %s", result.String())
 
-	// An empty array on an optional (one) slot stays legal — the cardinality
-	// check must not swallow the empty case the arm above it handles.
+	// The cardinality check must not take the empty case.
 	_, result = diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return validator.ValidateOne(t.Context(), "Person", person([]any{}...))
 	})
 	require.NoError(t, diagtest.Err(result), result.String())
 
-	// A nil slice is no empty array: it holds no value, so it is the absent
-	// slot an explicit null is, as encoding/json writes it.
+	// A nil slice holds no value, so it is the absent slot and not an empty array.
 	_, nullResult := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return validator.ValidateOne(t.Context(), "Person", instance.RawInstance{Properties: map[string]any{"id": "1", "home": nil}})
 	})

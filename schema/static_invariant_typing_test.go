@@ -9,17 +9,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestStaticInvariant_GuardVerdictDoesNotDependOnOrder pins that a nil guard
-// reaches the same verdict however its alternatives are written. The fold that
-// compared each alternative against a widening accumulator let a subkind-less
-// alternative mask a disjoint one behind it, so the same two alternatives were
-// refused in one order and accepted in the other. Restoring the fold turns the
-// first row of each pair red.
+// A fold that compared each alternative against a widening accumulator would let a subkind-less alternative
+// mask a disjoint one behind it.
 func TestStaticInvariant_GuardVerdictDoesNotDependOnOrder(t *testing.T) {
 	t.Parallel()
 
-	// The masking alternative — a conditional whose branches disagree, so it
-	// types as a scalar of unknown subkind — stands first in one row, last in the other.
+	// The conditional's branches disagree, so it types as a scalar of unknown subkind. It stands first in one
+	// row and last in the other.
 	pairs := [][2]string{
 		{
 			`(note -> Coalesce((f1 ? { note : MAIN_LINE.qty }), 1)) -> Upper == "A"`,
@@ -46,10 +42,8 @@ func TestStaticInvariant_GuardVerdictDoesNotDependOnOrder(t *testing.T) {
 	}
 }
 
-// TestStaticInvariant_GuardStillAdmitsAgreeingAlternatives is the control for
-// the test above: widening alternatives are admitted, and only a genuinely
-// disjoint pair is refused. Without it a guard that refused everything would
-// pass the order-independence pin.
+// The control: a guard that refused everything would pass
+// [TestStaticInvariant_GuardVerdictDoesNotDependOnOrder].
 func TestStaticInvariant_GuardStillAdmitsAgreeingAlternatives(t *testing.T) {
 	t.Parallel()
 
@@ -68,10 +62,8 @@ func TestStaticInvariant_GuardStillAdmitsAgreeingAlternatives(t *testing.T) {
 	}
 }
 
-// Min with an argument is typed by the order internal/value.Order implements,
-// which ranks a number below a string and nil below both: the result is the
-// lower of the two, or nil when either is absent. Max yields the lower when the
-// higher is absent, so its result is of either kind and no stage refuses it.
+// internal/value.Order ranks a number below a string and nil below both. Max yields the lower when the higher
+// is absent, so its result is of either kind and no stage refuses it.
 func TestStaticInvariant_MinMaxTypedByTheTotalOrder(t *testing.T) {
 	t.Parallel()
 
@@ -105,8 +97,6 @@ func TestStaticInvariant_MinMaxTypedByTheTotalOrder(t *testing.T) {
 	}
 }
 
-// A concatenation of two association keys is a list like any other: a member
-// read from it names the list, and one read from its element the association.
 func TestStaticInvariant_AConcatenationOfKeysIsReadAsAList(t *testing.T) {
 	t.Parallel()
 	const head = `schema "s"
@@ -138,12 +128,8 @@ type Order {
 	}
 }
 
-// TestStaticInvariant_UnionMemberOfDisjointKindsIsRefused pins that a member
-// declared at disjoint kinds by the types a value may be is refused at load.
-// The member read merged the alternatives' types and threw away the one bit the
-// join computes to answer this, so the member typed as a scalar of unknown
-// subkind and every downstream builtin admitted it. Restoring mergeType turns
-// this red.
+// A merge that loses the disjointness types the member as a scalar of unknown subkind, which every downstream
+// builtin admits.
 func TestStaticInvariant_UnionMemberOfDisjointKindsIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -165,8 +151,8 @@ func TestStaticInvariant_UnionMemberOfDisjointKindsIsRefused(t *testing.T) {
 		})
 	}
 
-	// The controls: a member both alternatives declare at ONE kind still reads,
-	// and a single-type receiver has no pair to disagree.
+	// The controls: a member both alternatives declare at one kind still reads, and a single-type receiver
+	// has no pair to disagree.
 	for _, inv := range []string{
 		`(STAG -> Default(NTAG)).label != ""`,
 		`STAG.tag -> Upper != ""`,
@@ -181,11 +167,7 @@ func TestStaticInvariant_UnionMemberOfDisjointKindsIsRefused(t *testing.T) {
 	}
 }
 
-// TestStaticInvariant_NilLiteralRefusedAtATypedArgument pins that the nil
-// literal is refused where the catalogue states a kind, and admitted where it
-// states none. A schema taking the nil literal at a typed position loaded clean
-// and failed on every instance forever. Returning kindNil to checkArgs' open
-// disjunction turns the refuse rows red.
+// The nil literal at a typed position fails on every instance, so the load refuses it.
 func TestStaticInvariant_NilLiteralRefusedAtATypedArgument(t *testing.T) {
 	t.Parallel()
 
@@ -207,8 +189,7 @@ func TestStaticInvariant_NilLiteralRefusedAtATypedArgument(t *testing.T) {
 		})
 	}
 
-	// The controls: ArgAny admits nil, and a value the checker cannot type
-	// still passes at a typed position.
+	// The controls: ArgAny admits nil, and a value the checker cannot type still passes at a typed position.
 	for _, inv := range []string{
 		`name -> Coalesce(nil) != ""`,
 		`name -> Default(nil) != ""`,

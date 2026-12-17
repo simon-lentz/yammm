@@ -27,66 +27,54 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// maxComposedDepth is the validator's bound: what the validator accepts, the
-// wire carries, and nothing deeper is ever written or read.
+// maxComposedDepth is the validator's bound, so the reader accepts what the validator accepts.
 const maxComposedDepth = instance.MaxComposedDepth
 
-// streamDecoder is the shared infrastructure of the package's readers.
-// Byte-based callers set data; reader-based callers set
-// reader and can only invoke decodeHeader, because decodeSections and
-// verifyIntegrity require the full byte slice.
+// streamDecoder is the state the package's readers share. A decoder over a reader can only run decodeHeader,
+// since every other pass needs the whole document.
 type streamDecoder struct {
-	data      []byte           // raw input bytes; nil for reader-based callers
-	reader    io.Reader        // one-shot reader; non-nil only when data == nil
-	header    headerWire       // decoded header
-	typeTable []typeTableEntry // decoded types table
-	tableIDs  []schema.TypeID  // identity per table row, zero where unresolved
+	data      []byte    // nil for a decoder over a reader
+	reader    io.Reader // set only when data is nil, and consumed once
+	header    headerWire
+	typeTable []typeTableEntry
+	tableIDs  []schema.TypeID // identity per table row, zero where unresolved
 	// rootlessRows holds each row [streamDecoder.checkRootTypeEligible] refused.
 	rootlessRows map[int]bool
-	collector    *diag.Collector // accumulates diagnostics
+	collector    *diag.Collector
 
-	// keyPositions is the canonicalizing primary-key positions per table row,
-	// built once on first use, so a key's spelling check costs no TypeByID and
-	// no PrimaryKeys walk per key.
+	// keyPositions is the canonicalizing key positions per table row, built on first use
+	// ([streamDecoder.rowKeyPositions]).
 	keyPositions [][]wireKeyPosition
 
-	// closureNames is the import closure's schema names, built once on first
-	// use by closureHolds.
+	// closureNames is built on first use ([streamDecoder.closureHolds]).
 	closureNames map[string]struct{}
 
-	// loadCfg holds the call's options (e.g., skip integrity check).
 	loadCfg config
 
-	// schema is the provided schema, zero for a reader that validates against none.
+	// schema is zero for a reader that validates against none.
 	schema schema.Schema
 
-	// revalidator is non-nil only when WithRevalidation was passed and a
-	// schema is present; [streamDecoder.revalidate] then runs each root the
-	// structural checks left whole back through it.
+	// revalidator is nil unless [WithRevalidation] was passed.
 	revalidator *instance.Validator
 
-	// revalidationTargets holds, per type revalidated so far, the validator
-	// and name [streamDecoder.revalidatorFor] chose for it.
+	// revalidationTargets memoizes [streamDecoder.revalidatorFor].
 	revalidationTargets map[schema.TypeID]*revalidationTarget
 
-	// cancelReported is set once a revalidated root has reported the context's
-	// cancellation, so revalidate's own poll does not report it a second time.
+	// cancelReported is set once a revalidated root has reported the cancellation, so revalidate reports it
+	// once.
 	cancelReported bool
 
-	// headerOffset and bodyOffset are the byte offsets of the header value's
-	// opening brace and of the byte after its closing brace: the span
-	// UpdateMetadata replaces. Each is -1 until decodeHeader captures it.
+	// headerOffset and bodyOffset bound the header's value: its opening brace, and the byte after its closing
+	// one. Each is -1 until decodeHeader sets it.
 	headerOffset, bodyOffset int64
 
-	// createdAt is the header's created_at, zero when the header states none.
+	// createdAt is zero when the header states none.
 	createdAt time.Time
 
-	// typesEnd is the byte offset just past the types table, zero until
-	// decodeHeader decodes it.
+	// typesEnd is the offset just past the types table, zero until decodeHeader decodes it.
 	typesEnd int64
 }
 
-// newStreamDecoder creates a new streamDecoder from raw .ys bytes.
 func newStreamDecoder(data []byte, s schema.Schema, cfg config) *streamDecoder {
 	return &streamDecoder{
 		data:         data,
@@ -99,20 +87,17 @@ func newStreamDecoder(data []byte, s schema.Schema, cfg config) *streamDecoder {
 	}
 }
 
-// newDecodeCollector returns the collector a read reports to: it holds the
-// failures, at most cfg.issueLimit of them, and sends each issue below failure
-// severity to cfg.warnings as it arrives.
+// newDecodeCollector returns the collector a read reports to. It sends each issue below failure severity to
+// cfg.warnings as it arrives.
 func newDecodeCollector(cfg config) *diag.Collector {
 	c := diag.NewCollector(cfg.issueLimit)
 	c.RouteWarnings(cfg.warnings)
 	return c
 }
 
-// newRevalidator builds the validator the revalidation walk runs, or nil
-// when nobody asked. Only [Unmarshal] and [Verify] take the option, and each panics
-// on a zero schema, so a schema is present to validate against. It caps no row:
-// the read's collector applies the read's limit, and a row's own findings name
-// every repeated listing the row raised.
+// newRevalidator returns the validator the revalidation walk runs, or nil when the call asked for none. It
+// caps no issue, since the read's collector applies the read's limit and a root's findings name every
+// repeated listing.
 func newRevalidator(s schema.Schema, cfg config) *instance.Validator {
 	if !cfg.revalidate {
 		return nil
@@ -120,17 +105,13 @@ func newRevalidator(s schema.Schema, cfg config) *instance.Validator {
 	return instance.NewValidator(s, instance.WithIssueLimit(diag.NoLimit))
 }
 
-// revalidationTarget is a validator and the name it resolves one type by.
 type revalidationTarget struct {
 	v    *instance.Validator
 	name string
 }
 
-// revalidatorFor returns the validator that revalidates a root of t and
-// the name that validator resolves t by. A type the entry schema can name is
-// revalidated under that name. Any other is revalidated under its declared
-// name by a validator over its declaring schema: the entry schema resolves no
-// name to it, and its declared name can denote another entry type or none.
+// revalidatorFor returns the validator that judges a root of t and the name it resolves t by. The entry
+// schema can have no name for t, and then a validator over t's declaring schema judges it.
 func (sd *streamDecoder) revalidatorFor(t schema.Type) *revalidationTarget {
 	id := t.ID()
 	if target, ok := sd.revalidationTargets[id]; ok {
@@ -155,9 +136,7 @@ func (sd *streamDecoder) revalidatorFor(t schema.Type) *revalidationTarget {
 	return target
 }
 
-// newStreamDecoderFromReader creates a streamDecoder backed by an io.Reader,
-// which decodeHeader consumes once; decodeSections and verifyIntegrity need
-// the full byte slice and must not be called on it.
+// newStreamDecoderFromReader returns a decoder that can only run decodeHeader, once.
 func newStreamDecoderFromReader(r io.Reader, s schema.Schema, cfg config) *streamDecoder {
 	return &streamDecoder{
 		reader:       r,
@@ -169,10 +148,8 @@ func newStreamDecoderFromReader(r io.Reader, s schema.Schema, cfg config) *strea
 	}
 }
 
-// decodeHeader reads and validates the header and types table: JSON codec
-// failures return an error, validation issues go to the collector. A
-// byte-based decoder re-scans from a fresh reader per call and stays
-// idempotent; a reader-based decoder is consumed once.
+// decodeHeader reads and validates the header and the types table. A JSON fault is returned, and any other is
+// collected.
 func (sd *streamDecoder) decodeHeader() error {
 	var input io.Reader
 	if sd.reader != nil {
@@ -183,7 +160,6 @@ func (sd *streamDecoder) decodeHeader() error {
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
 
-	// Expect top-level object.
 	tok, err := dec.Token()
 	if err != nil {
 		return fmt.Errorf("expected JSON object: %w", err)
@@ -192,17 +168,13 @@ func (sd *streamDecoder) decodeHeader() error {
 		return fmt.Errorf("expected JSON object, got %s", diag.CutValue(fmt.Sprint(tok)))
 	}
 
-	// First key must be "yammm_snapshot".
 	tok, err = dec.Token()
 	if err != nil {
 		return fmt.Errorf("expected first key: %w", err)
 	}
 	firstKey, ok := tok.(string)
 	if !ok || firstKey != "yammm_snapshot" {
-		// Returned, not collected: every caller wraps a returned error into one
-		// collected E_SNAPSHOT_MALFORMED, so collecting here too reported one
-		// malformation twice — and this was the only arm in decodeHeader that
-		// did both.
+		// Returned and not collected: each caller collects the returned error once.
 		return fmt.Errorf("yammm_snapshot must be the first key in the top-level object; got %s", diag.QuoteValue(firstKey))
 	}
 
@@ -216,23 +188,19 @@ func (sd *streamDecoder) decodeHeader() error {
 		sd.headerOffset = valueStart(sd.data, keyEnd)
 	}
 
-	// Validate version.
 	if iss, ok := acceptVersion(sd.header.Version, minReadableVersion, currentVersion); !ok {
 		sd.collector.Collect(iss)
 		return nil
 	}
 
-	// Judged after the version: a version this reader does not know is refused
-	// for its version alone, whatever its other members state.
-	// A value fault, so it is collected and the header's other faults are
-	// reported beside it.
+	// Judged after the version, since an unknown version is refused for its version alone. Collected, so the
+	// header's other faults are reported beside it.
 	createdAt, err := parseCreatedAt(sd.header.CreatedAt)
 	if err != nil {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
 	}
 	sd.createdAt = createdAt
 
-	// Validate features — must not be null (required field).
 	if sd.header.Features == nil {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			"features field is required (use empty array [] for V1)").Build())
@@ -245,12 +213,8 @@ func (sd *streamDecoder) decodeHeader() error {
 			Build())
 	}
 
-	// Validate schema hash algorithm. A body-reading surface refuses the
-	// document: where a body would be trusted, an uncheckable schema
-	// identity is a refusal. A header-only read draws nothing, so dispatch
-	// still receives a Header whose SchemaHashAlgorithm states the algorithm
-	// and whose SchemaHashMatches reports false — the stale-schema
-	// classification consumers route on.
+	// A read that trusts the body refuses an algorithm it cannot check. A header-only read draws nothing, and
+	// [Header.SchemaHashMatches] then reports false.
 	if sd.header.SchemaHashAlgorithm != schema.StructuralHashVersion && !sd.loadCfg.headerOnly {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
 			fmt.Sprintf("unrecognized schema hash algorithm version %d; the document cannot be checked against a schema", sd.header.SchemaHashAlgorithm)).
@@ -258,7 +222,6 @@ func (sd *streamDecoder) decodeHeader() error {
 			Build())
 	}
 
-	// Verify schema hash (only if schema is provided and algorithm is recognized).
 	if !sd.schema.IsZero() && sd.header.SchemaHashAlgorithm == schema.StructuralHashVersion {
 		expectedHash := schema.StructuralHash(sd.schema)
 		if expectedHash != sd.header.SchemaHash {
@@ -271,7 +234,6 @@ func (sd *streamDecoder) decodeHeader() error {
 		}
 	}
 
-	// Decode remaining keys to find "types".
 	for dec.More() {
 		tok, err = dec.Token()
 		if err != nil {
@@ -289,7 +251,6 @@ func (sd *streamDecoder) decodeHeader() error {
 			sd.resolveTypeTable()
 			return nil
 		}
-		// Skip non-types keys.
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
 			return fmt.Errorf("failed to skip key %s: %w", diag.QuoteValue(key), err)
@@ -299,9 +260,7 @@ func (sd *streamDecoder) decodeHeader() error {
 	return errors.New("types key not found in document")
 }
 
-// parseCreatedAt reads a header's created_at: absent or null states none, and
-// anything else must be a string holding an RFC 3339 time, as encoding/json
-// reads a [time.Time].
+// parseCreatedAt reads a header's created_at. An absent or null one states none.
 func parseCreatedAt(raw json.RawMessage) (time.Time, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return time.Time{}, nil
@@ -317,19 +276,14 @@ func parseCreatedAt(raw json.RawMessage) (time.Time, error) {
 	return t, nil
 }
 
-// rfc3339DateTime is RFC 3339's date-time production (section 5.6), whose "T"
-// and "Z" may be lower case. Its groups are the year, month, day, hour,
-// minute, second, offset hour and offset minute.
+// rfc3339DateTime is RFC 3339's date-time production (section 5.6). Its groups are the year, month, day,
+// hour, minute, second, offset hour and offset minute.
 var rfc3339DateTime = regexp.MustCompile(
 	`^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$`)
 
-// createdAtTime returns the time text states, or an error that completes the
-// sentence "created_at <text> ...". text must match [rfc3339DateTime]:
-// time.Parse alone accepts a one-digit hour, a comma before the fraction and
-// an offset of 24 hours, which the production does not. Two times the
-// production allows are refused: a leap second, which a time.Time cannot
-// hold, and the zero instant, which a [Header] reads as no created_at. A zero
-// offset, +00:00 or -00:00, reads as UTC, as Z does.
+// createdAtTime returns the time text states, or an error that completes "created_at <text> ...". The pattern
+// is needed because time.Parse accepts a one-digit hour, a comma before the fraction and an offset of 24
+// hours.
 func createdAtTime(text string) (time.Time, error) {
 	m := rfc3339DateTime.FindStringSubmatch(text)
 	if m == nil {
@@ -364,9 +318,7 @@ func createdAtTime(text string) (time.Time, error) {
 	return t, nil
 }
 
-// valueStart returns the offset of the value that follows an object key whose
-// closing quote ends at keyEnd in data: past the whitespace and the colon
-// between them.
+// valueStart returns the offset of the value after an object key whose closing quote ends at keyEnd.
 func valueStart(data []byte, keyEnd int64) int64 {
 	i := keyEnd
 	for i < int64(len(data)) && (isJSONSpace(data[i]) || data[i] == ':') {
@@ -375,20 +327,12 @@ func valueStart(data []byte, keyEnd int64) int64 {
 	return i
 }
 
-// isJSONSpace reports whether b is one of the four whitespace bytes RFC 8259
-// allows between tokens.
 func isJSONSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-// decodeSections decodes the instances and diagnostics sections by
-// re-scanning the raw data. Its callers run [checkDocument] before the header,
-// so it decodes a body whose four keys are present, ordered, unique and
-// non-null, in which no object repeats a member name or spells a declared one in
-// another case, and in which every string is valid text: encoding/json keeps the
-// last of two members of one name, merges two objects under one struct field,
-// matches a struct field's name in any case, and writes U+FFFD over text that is
-// not valid, so each would decode as data Marshal never wrote.
+// decodeSections decodes the instances and diagnostics sections. Its callers run [checkDocument] first, since
+// encoding/json would read a repeated, recased or invalid member as data Marshal never wrote.
 func (sd *streamDecoder) decodeSections() ([]instanceGroupWire, diagWire, error) {
 	dec := json.NewDecoder(bytes.NewReader(sd.data))
 	dec.UseNumber()
@@ -430,19 +374,16 @@ func (sd *streamDecoder) decodeSections() ([]instanceGroupWire, diagWire, error)
 	return groups, diags, nil
 }
 
-// slotCoord addresses one root instance's association, or with the relation
-// left empty the root itself.
+// slotCoord addresses one root's association, or the root itself when relation is empty.
 type slotCoord struct {
 	row      int
 	key      string
 	relation string
 }
 
-// edgeRef is an edge no check of its own refused, for the reference check. slot,
-// index and own place it among its source's records: index is its place in the
-// source's edge list under slot's relation. one and many report that its
-// association is a (one) or a (many) association of a known type; a schema-less
-// read knows neither.
+// edgeRef is an edge no check of its own refused, held for the reference check. index is its place in the
+// source's list, own the source's ordinal ([oneCoord]), and one and many are both false on a schema-less
+// read.
 type edgeRef struct {
 	targetRow int
 	targetKey string
@@ -453,75 +394,47 @@ type edgeRef struct {
 	many      bool
 }
 
-// docIndex carries the structural facts one walk of the instances section
-// produces: root existence and edge references. ones counts
-// the records under each (one) association, edges and unresolved records
-// together, and is allocated at the first such record.
-//
-// A unit a check refused feeds none of them: an edge or an unresolved record
-// feeds no reference and no (one) count, and a record in refusedRecords is read
-// by no later check. One break then draws one issue. The reference check refuses edges too, so an edge
-// waits in refs until [streamDecoder.validateEdgeRefs] feeds it. The record facts
-// refuse records too, so an unresolved record waits in pending until
-// [docIndex.countPending] counts it.
+// docIndex holds the structural facts one walk of the instances section produces. A unit a check refused
+// feeds no later check, so one break draws one issue.
 type docIndex struct {
-	// exists holds each address a root stands at, true where a sound root holds
-	// it: one of a type that can hold a root, whose stored key checkStoredKey
-	// accepts.
+	// exists holds each address a root stands at. It is true where a sound root does: one of a type that can
+	// hold a root, with a stored key [streamDecoder.checkStoredKey] accepts.
 	exists map[int]map[string]bool
 	refs   []edgeRef
-	// ones counts the records under each (one) association of each sound root,
-	// and order holds each such association in the order met.
+	// ones counts the edges and unresolved records under each (one) association of each sound root, and order
+	// holds the associations in the order met.
 	ones  map[oneCoord]int
 	order []oneCoord
-	// pending holds each unresolved record checkRecord accepted under a (one)
-	// association of a root that holds its address.
+	// pending holds each accepted unresolved record under a (one) association, until countPending counts it.
 	pending []pendingOne
-	// revalidate holds each root the walk accepted whole, in document order,
-	// for [streamDecoder.revalidate]. Only a revalidating read fills it.
+	// revalidate holds each root the walk accepted whole, in document order, when the read revalidates.
 	revalidate []rootAt
-	// soundRoots counts the sound roots at each address, relation left empty.
+	// soundRoots counts the sound roots at each address.
 	soundRoots map[slotCoord]int
-	// edges counts the edges of each root, per relation name, keyed as a slot, an
-	// edge the reader refused among them: the document holds it there.
-	// soundEdges counts the edges no check refused. checkRecordFacts reads
-	// both: a refused edge is held, and no record beside another.
-	edges      map[slotCoord]int
-	soundEdges map[slotCoord]int
-	// refusedRecords holds the index of each unresolved record a check refused.
+	// edges counts every edge of each root per association, a refused one too, and soundEdges the edges no
+	// check refused. A refused edge is held, and is no record beside another.
+	edges          map[slotCoord]int
+	soundEdges     map[slotCoord]int
 	refusedRecords map[int]bool
-	// refusedRoots holds each address, relation left empty, whose holder a
-	// check refused an association of: a required one it holds nothing under,
-	// a (one) one that holds more than one record, or a (many) one under which
-	// two of its edges name one target.
-	// danglingOnes counts the edges under a (one) association that name no root.
+	// refusedRoots holds each root a later check refused an association of. danglingOnes counts the edges
+	// under a (one) association that name no root.
 	refusedRoots map[slotCoord]bool
 	danglingOnes map[oneCoord]int
-	// shared holds each address two roots stand at, their keys sound or not,
-	// relation left empty. An unresolved record there names the address, not a
-	// root: it counts toward no (one) association and stands beside no other
-	// record.
+	// shared holds each address two roots stand at. An unresolved record there names the address and not a
+	// root, so it counts toward no (one) association.
 	shared map[slotCoord]bool
-	// stated holds each address a refused unit states, relation left empty:
-	// the address a root's key properties name where checkStoredKey refused
-	// its stored key, and both addresses of each root in a group entry the
-	// walk refused for repeating a row, its stored key's and its key
-	// properties'. A reference there that no root resolves draws no issue: the
-	// refusal is the break's one issue. A schema-less read names no key
-	// property, so it states stored keys alone.
+	// stated holds each address a refused unit states: by its stored key, or by its key properties. A
+	// reference there that no root resolves draws no issue, since the refusal is the break's one issue.
 	stated map[slotCoord]bool
-	// unrowed holds each root of a group entry whose types row the walk
-	// refused. Its row is unknown, so both its addresses are stated at every
-	// row; unrowedAt holds each row's addresses, built on first use.
+	// unrowed holds each root of a group whose types row was refused, so it states its addresses at every
+	// row. unrowedAt memoizes them per row.
 	unrowed   []instWire
 	unrowedAt map[int]map[string]bool
-	// named holds, under each slot of a (many) association, the target key of
-	// each edge and target_missing record there that no check refused.
+	// named holds the target keys met under each (many) association, refused units apart.
 	named map[slotCoord]map[string]bool
 }
 
-// names records target under slot and reports whether a record before it
-// named it.
+// names records target under slot and reports whether an earlier record named it.
 func (idx *docIndex) names(slot slotCoord, target string) bool {
 	if idx.named[slot][target] {
 		return true
@@ -536,8 +449,7 @@ func (idx *docIndex) names(slot slotCoord, target string) bool {
 	return false
 }
 
-// rootExists reports whether a root stands at the address, its key sound or
-// not: a reference to it resolves.
+// rootExists reports whether a root stands at the address, its key sound or not.
 func (idx *docIndex) rootExists(row int, key string) bool {
 	_, ok := idx.exists[row][key]
 	return ok
@@ -567,8 +479,8 @@ func (idx *docIndex) state(row int, key string) {
 	idx.stated[slotCoord{row: row, key: key}] = true
 }
 
-// refusedAddress reports whether a refused unit states the root address, so a
-// reference there that resolves to no root is judged no further.
+// refusedAddress reports whether a refused unit states the address, so a reference there that resolves to no
+// root is judged no further.
 func (sd *streamDecoder) refusedAddress(idx *docIndex, row int, key string) bool {
 	if idx.stated[slotCoord{row: row, key: key}] {
 		return true
@@ -600,15 +512,13 @@ func (idx *docIndex) refuseRecord(ui int) {
 	idx.refusedRecords[ui] = true
 }
 
-// oneCoord addresses a (one) association of one root: the root's slot, and
-// its ordinal among the sound roots at its address. The root
-// that holds the address is ordinal 0, the one its records count toward.
+// oneCoord addresses a (one) association of one root. root is the root's ordinal among the sound roots at its
+// address, and 0 is the one that holds it.
 type oneCoord struct {
 	slot slotCoord
 	root int
 }
 
-// countOne counts one record under a (one) association of a root.
 func (idx *docIndex) countOne(at oneCoord) {
 	if idx.ones == nil {
 		idx.ones = make(map[oneCoord]int)
@@ -619,19 +529,16 @@ func (idx *docIndex) countOne(at oneCoord) {
 	idx.ones[at]++
 }
 
-// rootAt is the root item of the types-table row row.
 type rootAt struct {
 	row  int
 	item *instWire
 }
 
-// pendingOne is unresolved record ui under the (one) association at.
 type pendingOne struct {
 	ui int
 	at oneCoord
 }
 
-// countPending counts each pending record no check refused.
 func (idx *docIndex) countPending() {
 	for _, p := range idx.pending {
 		if !idx.refusedRecords[p.ui] {
@@ -640,17 +547,15 @@ func (idx *docIndex) countPending() {
 	}
 }
 
-// mark is the collector's Error and Fatal count at a point of the walk.
+// mark is the collector's failure count at a point of the walk.
 type mark int
 
 func (sd *streamDecoder) mark() mark { return mark(sd.collector.ErrorCount()) }
 
-// refusedSince reports whether a check has refused anything since m: whether
-// the collector has gained an Error or a Fatal issue.
 func (sd *streamDecoder) refusedSince(m mark) bool { return sd.collector.ErrorCount() > int(m) }
 
-// sortedNames appends m's keys to buf in order and returns it. A caller sizes
-// buf on its stack, so a root with few relations allocates nothing for them.
+// sortedNames appends m's keys to buf in order. A caller sizes buf on its stack, so a root with few relations
+// allocates nothing.
 func sortedNames[V any](m map[string]V, buf []string) []string {
 	for k := range m {
 		buf = append(buf, k)
@@ -659,8 +564,8 @@ func sortedNames[V any](m map[string]V, buf []string) []string {
 	return buf
 }
 
-// walkInstances runs the one structural pass over the instances section, and
-// queues each root it accepted whole for revalidation.
+// walkInstances runs the structural pass over the instances section, and queues each root it accepts whole
+// for revalidation.
 func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGroupWire) (*docIndex, error) {
 	idx := &docIndex{
 		exists: make(map[int]map[string]bool, len(groups)),
@@ -697,9 +602,7 @@ func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGro
 		for ii := range g.Items {
 			start := sd.mark()
 			sd.walkInstance(row, g.Items[ii], 0, eligible, idx)
-			// Revalidation judges the values of a root the structural pass
-			// accepted whole. A refused one already refuses the document, and the
-			// validator would report its break again under another code.
+			// The validator would report a refused root's break again under another code.
 			if sd.revalidator != nil && eligible && !sd.refusedSince(start) {
 				idx.revalidate = append(idx.revalidate, rootAt{row: row, item: &g.Items[ii]})
 			}
@@ -708,21 +611,16 @@ func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGro
 	return idx, nil
 }
 
-// checkRootTypeEligible refuses a type that cannot hold a root instance, by the
-// graph package doc's "Root type eligibility" section, at the first group, or
-// duplicate record stating no parent, that names it, and reports whether the type
-// can hold one. An empty group is held to it too: no constructor denotes a type
-// graph.Graph.Add refuses. No load option excuses a member, and a schema-less
-// read checks none.
+// checkRootTypeEligible refuses a type that cannot hold a root, once, at the first position that names it,
+// and reports whether it can. An empty group is held to it too.
 func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 	if sd.schema.IsZero() || row >= len(sd.tableIDs) {
 		return true
 	}
 	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
 	if !ok {
-		return true // resolveTypeTable already reported the row
+		return true // resolveTypeTable reported the row
 	}
-	// One schema change fixes every position that names the type, so it is one break.
 	if sd.rootlessRows[row] {
 		return false
 	}
@@ -732,11 +630,11 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 		}
 		sd.rootlessRows[row] = true
 	}
-	// The graph package's order, so a type breaking two rules draws the rule it names.
+	// In the order of the graph package's "Root type eligibility" rules.
 	var rule string
 	switch {
 	case !t.HasPrimaryKey():
-		rule = "declares no primary key"
+		rule = "has no primary key"
 	case t.IsPart():
 		rule = "is a part type, which is reachable only as a composed child"
 	case t.IsAbstract():
@@ -752,10 +650,9 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 	return false
 }
 
-// walkInstance validates one instance at its table row and registers its
-// structural facts, and reports whether its stored key is one a later check
-// may compare. Every loop that can collect runs in a fixed order, so a capped
-// collector keeps the same issues on every read.
+// walkInstance validates one instance and indexes it, and reports whether a later check may compare its
+// stored key. Each loop that can collect runs in a fixed order, so a capped collector keeps the same issues
+// on every read.
 func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligible bool, idx *docIndex) bool {
 	if depth > maxComposedDepth {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DEPTH_EXCEEDED,
@@ -785,20 +682,14 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 	}
 	sd.checkDeclaredProperties(row, inst.Key, inst.Properties)
 
-	// Every address in the index is the key as written: checkStoredKey refuses
-	// a component its kind stores as other text, so one value has one address.
 	keyStr := formatWireKey(inst.Key)
 	if !keyed && depth == 0 {
 		if stated, ok := sd.statedKey(row, inst); ok && stated != keyStr {
 			idx.state(row, stated)
 		}
 	}
-	// Every root stands at its stored address, so a reference to it resolves and
-	// is judged no further. Only a root of a type that can hold one, whose key
-	// checkStoredKey accepts, holds the address, whichever comes first: a refused
-	// one is no duplicate and owns no count there. own is the root's ordinal among
-	// the sound roots at the address, -1 for no such root: each one's own (one)
-	// edges are a count, as the document nests them in it.
+	// Every root stands at its address, and only a sound one holds it, whichever comes first. own is -1 for a
+	// root that is not sound.
 	sound := keyed && eligible
 	own := -1
 	if depth == 0 {
@@ -824,12 +715,6 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 		case !holder:
 			idx.exists[row][keyStr] = true
 		default:
-			// Two roots at one address is not data the wire can carry: the format
-			// has a diagnostics section for a rejected duplicate, and the graph
-			// layer puts it there. Admitting the pair produced a snapshot whose
-			// own accessors disagreed — the rebuild appends every instance to the
-			// type's slice while its index keeps only the last, so InstancesOf
-			// reported two and every edge on that key bound to one.
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
 				fmt.Sprintf("duplicate primary key %s for type %s", diag.CutValue(keyStr), sd.refQuoted(row))).
 				WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -850,8 +735,6 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 		slotRefused := sd.refusedSince(start)
 		keyOK := make([]bool, len(children))
 		for i, child := range children {
-			// The writer emits a row at every non-root position, so an absent
-			// one is malformed rather than a value to recover from context.
 			childRow, ok := sd.requireRow(child.Type, func() string {
 				return fmt.Sprintf("composed child under %s.%s", sd.refText(row), diag.CutValue(relName))
 			})
@@ -870,11 +753,8 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 	return keyed
 }
 
-// walkEdges holds each edge of the root at row to the facts it shows by itself
-// and feeds the index. Every edge counts as held at the root's address. An edge a
-// check refused names no reference, and every other waits in refs for
-// [streamDecoder.validateEdgeRefs]; own is the root's ordinal among the sound
-// roots at its address.
+// walkEdges checks each edge of a root by itself and queues the accepted ones in refs. own is the root's
+// ordinal ([oneCoord]).
 func (sd *streamDecoder) walkEdges(row int, inst instWire, keyStr string, own int, idx *docIndex) {
 	var relations [4]string
 	for _, relName := range sortedNames(inst.Edges, relations[:0]) {
@@ -910,10 +790,8 @@ func (sd *streamDecoder) walkEdges(row int, inst instWire, keyStr string, own in
 	}
 }
 
-// checkEdgeListName holds the name of a root's empty or null edge list to the
-// rule checkAssociation holds each edge to: an association the root's type
-// declares. No edge in the list reaches that check, and Marshal writes no
-// empty list, so the name is the list's one fact.
+// checkEdgeListName refuses an empty edge list under a name the root's type does not declare as an
+// association. No edge in it reaches [streamDecoder.checkAssociation].
 func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) {
 	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return
@@ -933,15 +811,8 @@ func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) 
 		Build())
 }
 
-// checkComposedSlot holds one slot to the rules a validator holds a parent's
-// children to, and returns the composition's declared target for the
-// per-child check. A slot under a name the parent's type does not declare as a
-// composition is refused: no declared target exists to read a child back as. A
-// (one) slot holding several children is refused: the (one) composed key
-// segment carries no discriminating element, so the neo4j write path would
-// mint one byte-identical _composed_key for both. A schema-less read, or a parent row
-// that resolves to no type, makes no claim, as every other schema-derived check
-// here.
+// checkComposedSlot refuses a slot the parent's type does not declare as a composition, and a (one) slot that
+// holds several children. It returns the declared target, or false when there is none to judge a child by.
 func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants int) (schema.TypeID, bool) {
 	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return schema.TypeID{}, false
@@ -971,11 +842,8 @@ func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants i
 	return rel.TargetID(), true
 }
 
-// checkSiblingKeys refuses two children of one slot at one key, as a
-// validator refuses them. The caller passes no slot checkComposedSlot refused,
-// so a slot holding two children is a (many) one. A keyless part has no key to
-// repeat, a child of another type is checkComposedChildType's to report, and a
-// child whose key keyOK does not vouch for is checkStoredKey's.
+// checkSiblingKeys refuses two children of one (many) slot at one key. It skips a child another check
+// reports: one of another type, or one keyOK does not vouch for.
 func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, target schema.TypeID, children []instWire, keyOK []bool) {
 	if len(children) < 2 {
 		return
@@ -1005,11 +873,8 @@ func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, t
 	}
 }
 
-// checkComposedChildType refuses a composed child whose type row names a type
-// other than its composition's declared target. The graph matches the target by
-// identity and nothing wider, and a writer renders the child under the
-// composition's field, so such a child reads back as the target: a silent
-// retype. A row that did not resolve is resolveTypeTable's to report.
+// checkComposedChildType refuses a child whose type is not the composition's declared target, since a writer
+// would retype it silently.
 func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, childRow int, key []any, want schema.TypeID) {
 	if childRow >= len(sd.tableIDs) {
 		return
@@ -1028,16 +893,9 @@ func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, 
 		Build())
 }
 
-// checkStoredKey refuses an instance whose stored key is not the key its own
-// properties state, by the graph package doc's Keys fact: the key is non-empty, has one component per declared primary key, and each
-// component agrees with its property, which is present and not null, and is
-// the text its kind stores. Agreement is judged in the form the kind stores,
-// so a property may spell its value another way. Without
-// it an edge to the instance is written as a foreign key that reads back
-// addressing another instance, or none. A component graph.ParseKey cannot read
-// back is refused on every read; beyond that, a schema-less read, a row that resolves
-// to no type, and a keyless type make no claim. It reports whether it refused
-// nothing.
+// checkStoredKey refuses an instance whose stored key is not the one its properties state, by the graph
+// package doc's Keys fact, and reports whether it accepted it. A schema-less read checks only that each
+// component reads back.
 func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	if i := unreadableWireComponent(inst.Key); i >= 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -1098,9 +956,8 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	return false
 }
 
-// checkKeylessPartKey refuses a key stored on a composed child whose type
-// declares no primary key: [graph.Graph.Add] stores none there. A root of such a
-// type is the root rule's one break.
+// checkKeylessPartKey refuses a key on a composed child whose type declares none. checkRootTypeEligible
+// refuses a root of such a type.
 func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 	if len(inst.Key) == 0 || sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return
@@ -1116,8 +973,8 @@ func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 		Build())
 }
 
-// statedKey returns the canonical address inst's key properties name, or false
-// where its type declares no key or a key property is absent or unreadable.
+// statedKey returns the address inst's key properties name, or false where the type declares no key or a key
+// property is absent or unreadable.
 func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return "", false
@@ -1132,8 +989,6 @@ func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 		if prop == nil {
 			return "", false
 		}
-		// As materialization reads it: a property's spelling of a number is no
-		// address, and the value rule's reading is.
 		key = append(key, readScalar(prop))
 	}
 	if unreadableWireComponent(key) >= 0 {
@@ -1142,26 +997,21 @@ func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 	return sd.canonicalWireKey(row, key), true
 }
 
-// unreadableWireComponent returns the index of the first component of a
-// decoded key that graph.ParseKey cannot read back as written — a JSON array
-// or object, an integer literal no int64 holds, a literal no finite float64
-// holds, or a number that
-// renders back otherwise — or -1.
+// unreadableWireComponent returns the index of the first key component that [graph.ParseKey] does not read
+// back as written, or -1.
 func unreadableWireComponent(key []any) int {
 	for i, v := range key {
 		switch v := v.(type) {
 		case []any, map[string]any:
 			return i
 		case json.Number:
-			// A literal must read back as written: one ParseKey refuses, as an
-			// integer past int64, addresses nothing, and one that renders
-			// otherwise, as 1.0 does, puts the instance at another address than
-			// the one the document states.
+			// An integer past int64 addresses nothing, and 1.0 renders as another address than the one the
+			// document states.
 			if !readsBack("[" + v.String() + "]") {
 				return i
 			}
 		case float64:
-			// A normalized number, as a negative zero, which renders otherwise.
+			// A negative zero renders otherwise.
 			written, err := json.Marshal([]any{v})
 			if err != nil || !readsBack(string(written)) {
 				return i
@@ -1171,8 +1021,7 @@ func unreadableWireComponent(key []any) int {
 	return -1
 }
 
-// literalWireKey renders key with each number as the document spells it: a
-// component [unreadableWireComponent] refused can render as a key that reads back.
+// literalWireKey renders key with each number as the document spells it.
 func literalWireKey(key []any) string {
 	if key == nil {
 		return "[]"
@@ -1181,13 +1030,8 @@ func literalWireKey(key []any) string {
 	return string(literal)
 }
 
-// checkReferenceKey refuses a key a record states to name a root of the type at
-// row when a component does not read back as written, or is a string its kind
-// stores as other text: [1.0] names no root, though it renders as the key [1].
-// A component that is not a string names no root, which the reference check
-// reports, unlike a root's own stored key, which is refused for it. what names
-// the record and its key. A row of -1 names no type, and judges reading back
-// alone. It reports whether the key stands.
+// checkReferenceKey refuses a key a record states for a root of the type at row when a component does not
+// read back or is respelled, and reports whether it stands. A row of -1 names no type.
 func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool {
 	if i := unreadableWireComponent(key); i >= 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -1216,10 +1060,8 @@ func rowOr(row int, ok bool) int {
 	return -1
 }
 
-// respelled returns the text c stores for a string component, and reports
-// whether that text is other than the component's. A component c cannot
-// render is no spelling of a value its kind holds, and [value.Canonical]
-// returns it unchanged, so it is not respelled: revalidation judges its value.
+// respelled returns the text c stores for a string component and whether the component is spelled otherwise.
+// One c cannot render is not respelled, and revalidation judges its value.
 func respelled(component any, c schema.Constraint) (string, bool) {
 	written, ok := component.(string)
 	if !ok {
@@ -1230,16 +1072,13 @@ func respelled(component any, c schema.Constraint) (string, bool) {
 	return text, isText && text != written
 }
 
-// respelledReason states why a key whose component at pos is respelled is
-// refused, text the form its kind stores.
 func respelledReason(pos wireKeyPosition, text string) string {
 	return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
 		pos.index, schema.ResolveAlias(pos.constraint).Kind(), pos.name, diag.QuoteValue(text))
 }
 
-// respelledAt returns the first key position of the type at row whose
-// component in key is respelled, with the text its kind stores, and reports
-// whether there is one.
+// respelledAt returns the first key position of the type at row whose component in key is respelled, and its
+// stored text.
 func (sd *streamDecoder) respelledAt(row int, key []any) (wireKeyPosition, string, bool) {
 	for _, pos := range sd.rowKeyPositions(row) {
 		if pos.index >= len(key) {
@@ -1252,14 +1091,10 @@ func (sd *streamDecoder) respelledAt(row int, key []any) (wireKeyPosition, strin
 	return wireKeyPosition{}, "", false
 }
 
-// untextReason states why stored key component i, under the key property name,
-// is refused, and reports false for a component that is a JSON string. Every
-// primary-key kind stores text (SPEC's Primary Key Types), so the validator
-// builds no root whose key holds another JSON form.
+// untextReason states why key component i is refused when it is not a JSON string. Every primary-key kind
+// stores text.
 func untextReason(i int, component any, name string) (string, bool) {
-	// A key decodes its numbers as json.Number, a null component fails its
-	// property's agreement first, and unreadableWireComponent refuses a list or
-	// a map first, so any other form is a number.
+	// A null, a list and a map are refused before this, so any other form is a number.
 	form := "number"
 	switch component.(type) {
 	case string:
@@ -1275,7 +1110,6 @@ func readsBack(written string) bool {
 	return err == nil && graph.FormatKey(back...) == written
 }
 
-// keyArity returns the number of primary-key components t declares.
 func keyArity(t schema.Type) int {
 	n := 0
 	for range t.PrimaryKeys() {
@@ -1284,8 +1118,6 @@ func keyArity(t schema.Type) int {
 	return n
 }
 
-// canonicalizingConstraint returns the constraint deciding key component i's
-// canonical form, or nil when its kind has none.
 func canonicalizingConstraint(positions []wireKeyPosition, i int) schema.Constraint {
 	for _, pos := range positions {
 		if pos.index == i {
@@ -1295,11 +1127,9 @@ func canonicalizingConstraint(positions []wireKeyPosition, i int) schema.Constra
 	return nil
 }
 
-// wireComponentAgrees reports whether a stored key component and its property
-// hold one value, as graph's keyComponentAgrees decides it: both sides read by
-// the value rule and put in the form c stores where c renders them, then of one
-// kind and alike in their canonical key rendering. An integer and a float never
-// agree, though 1 and 1.0 render alike.
+// wireComponentAgrees reports whether a stored key component and its property hold one value in the form c
+// stores, as graph's keyComponentAgrees decides it. An integer and a float never agree, though 1 and 1.0
+// render alike.
 func wireComponentAgrees(component, property any, c schema.Constraint) bool {
 	x, y := readScalar(component), readScalar(property)
 	if xs, ok := x.(string); ok {
@@ -1315,7 +1145,6 @@ func wireComponentAgrees(component, property any, c schema.Constraint) bool {
 			y = cy
 		}
 	}
-	// A string, int64 or bool pair is decided exactly, with no rendering.
 	switch xv := x.(type) {
 	case string:
 		if yv, ok := y.(string); ok {
@@ -1335,9 +1164,8 @@ func wireComponentAgrees(component, property any, c schema.Constraint) bool {
 	return kx == ky && immutable.WrapKey([]any{x}).String() == immutable.WrapKey([]any{y}).String()
 }
 
-// readScalar reads a number by the value rule and returns any other value as the
-// document holds it. It never rewrites a list or a map, which revalidation reads
-// afterwards as the document wrote it.
+// readScalar reads a number by the value rule and returns any other value as held. It rewrites no list or
+// map, since revalidation reads them as written.
 func readScalar(v any) any {
 	if _, ok := v.(json.Number); ok {
 		return value.Read(v)
@@ -1345,23 +1173,14 @@ func readScalar(v any) any {
 	return v
 }
 
-// revalidate reports WithRevalidation's findings after every structural check,
-// so a capped collector keeps each structural issue over a finding no more
-// severe than it: each unresolved record no check refused under a required
-// association, then what [streamDecoder.revalidateRoot] finds in each root the
-// walk accepted whole.
-// It runs no root a later check refused a unit of: an association in
-// [docIndex.refusedRoots], a record at its address, or a record whose source
-// row resolves to none and could stand there. Nor does it run a root at an
-// address another root it walked stands at: a record there names the address and not a
-// root, so which records are the root's is not known. An edge that names no root
-// stops a root only as [streamDecoder.checkOnes] marks it.
+// revalidate reports [WithRevalidation]'s findings, last, so a capped collector keeps each structural issue.
+// It skips a root whose records are not all known: one with a refused association, record or possible record,
+// or at a shared address.
 func (sd *streamDecoder) revalidate(ctx context.Context, unresolved []unresolvedWire, idx *docIndex) error {
 	if !sd.loadCfg.revalidate {
 		return nil
 	}
 	for ui, u := range unresolved {
-		// A record whose source row resolves to none is a refused one.
 		if row, _ := sd.rowAt(u.SourceType); !idx.refusedRecords[ui] {
 			sd.warnUnresolvedRequired(row, u)
 		}
@@ -1403,8 +1222,8 @@ func (sd *streamDecoder) revalidate(ctx context.Context, unresolved []unresolved
 	return nil
 }
 
-// refusedUnitAt reports whether a refused unit stands at the root address or
-// states it, so its refusal stands for a reference there.
+// refusedUnitAt reports whether a refused unit stands at the address or states it, so its refusal stands for
+// a reference there.
 func (sd *streamDecoder) refusedUnitAt(idx *docIndex, row int, key string) bool {
 	if holder, present := idx.exists[row][key]; present {
 		return !holder
@@ -1412,8 +1231,8 @@ func (sd *streamDecoder) refusedUnitAt(idx *docIndex, row int, key string) bool 
 	return sd.refusedAddress(idx, row, key)
 }
 
-// resolvedKey returns a copy of key with each component wrapped as written in
-// a [value.Resolved], so the validator takes the key unjudged.
+// resolvedKey wraps each component of a copy of key in a [value.Resolved], so the validator takes the key
+// unjudged.
 func resolvedKey(key []any) []any {
 	out := make([]any, len(key))
 	for i, c := range key {
@@ -1422,23 +1241,8 @@ func resolvedKey(key []any) []any {
 	return out
 }
 
-// revalidateRoot reconstructs one root's raw form — properties, edges as
-// _target_-keyed objects, composed children as nested arrays — and runs it
-// through the real validator, reporting each finding at the option's
-// severity. The reconstruction inverts what the writer did to the
-// validator's output, so clean data reports nothing. The caller passes only a
-// root the structural checks left whole, and lost, the indexes of the
-// target_missing records at its address. Those are edges to the validator,
-// which judged them before graph.Add found no target, so each one joins the
-// root's edges. An edge's target key is judged at the address it names, by the
-// root there, by the refusal of a unit there, or by the edge's reference issue,
-// so the validator takes it as a [value.Resolved]; so does a record's where a
-// refused unit stands at its target, and any other record's is judged. A root
-// that reaches here repeats a target only where that target's own issue stands
-// for the repeat, and the validator stops at a repeat before the root's later
-// checks, so the root is judged again without the listings the validator
-// refused as repeats. Each of those validated clean, so nothing it would report
-// is lost.
+// revalidateRoot rebuilds one root's raw form and runs the validator over it. lost indexes the root's
+// target_missing records, which join its edges, since the validator judged them as edges.
 func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row int, inst instWire,
 	unresolved []unresolvedWire, lost []int,
 ) {
@@ -1453,7 +1257,6 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 		return
 	}
 	keyStr := formatWireKey(inst.Key)
-	// A copy: the document's own edges are materialized after this pass.
 	edges := make(map[string][]edgeWire, len(inst.Edges)+len(lost))
 	for relName, list := range inst.Edges {
 		resolved := make([]edgeWire, len(list))
@@ -1473,13 +1276,13 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 	}
 	inst.Edges = edges
 	target := sd.revalidatorFor(t)
-	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst)}))
+	prov := storedProvenance(inst)
+	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	if res.CodeCounts(diag.Error)[diag.E_DUPLICATE_EDGE] > 0 {
-		inst.Edges = withoutListings(t, inst.Edges, repeatedListings(res))
-		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst)}))
+		inst.Edges = withoutListings(t, inst.Edges, diagbuild.Base(prov), repeatedListings(res))
+		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	}
-	// MergeRetag keeps the validator's order, so a capped collector evicts by
-	// when a finding was raised, not by how its message sorts.
+	// MergeRetag keeps the validator's order, so a capped collector evicts by when a finding was raised.
 	sev := sd.loadCfg.revalidateSeverity
 	root := diagbuild.Root{Name: sd.refText(row), Type: schema.TagForm(sd.schema, t.ID()), Judged: target.name, Key: keyStr}
 	sd.collector.MergeRetag(res,
@@ -1500,10 +1303,8 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 		})
 }
 
-// rowFindings returns what the validator found in one root: the failures err
-// holds, none for a nil err. The validator draws no issue below failure
-// severity, and its every error is a *[diag.ResultError]; any other is a defect
-// of this package and reads as a Fatal E_INTERNAL.
+// rowFindings returns the failures err holds. Every error of the validator is a *[diag.ResultError], so any
+// other is this package's defect, a Fatal E_INTERNAL.
 func rowFindings(_ instance.ValidInstance, err error) diag.Result {
 	if err == nil {
 		return diag.Result{}
@@ -1516,8 +1317,7 @@ func rowFindings(_ instance.ValidInstance, err error) diag.Result {
 	return c.Result()
 }
 
-// repeatedListings returns the path of each listing res refuses as a repeat of
-// a target an earlier listing names.
+// repeatedListings returns the path of each listing res refuses as a repeat.
 func repeatedListings(res diag.Result) map[string]bool {
 	var out map[string]bool
 	for issue := range res.Issues() {
@@ -1531,14 +1331,13 @@ func repeatedListings(res diag.Result) map[string]bool {
 	return out
 }
 
-// withoutListings returns a copy of edges without the listings at the paths in
-// drop, each path as the validator writes it for the listing rebuildRawProperties
-// builds from the edge at that place.
-func withoutListings(t schema.Type, edges map[string][]edgeWire, drop map[string]bool) map[string][]edgeWire {
+// withoutListings returns a copy of edges without the listings at the paths in drop, each written as the
+// validator writes it for an instance at base.
+func withoutListings(t schema.Type, edges map[string][]edgeWire, base path.Path, drop map[string]bool) map[string][]edgeWire {
 	out := make(map[string][]edgeWire, len(edges))
 	for relation, list := range edges {
 		rel, _ := t.Relation(relation)
-		field := path.Root.Key(rel.FieldName())
+		field := base.Key(rel.FieldName())
 		kept := make([]edgeWire, 0, len(list))
 		for i, e := range list {
 			if !drop[field.Index(i).String()] {
@@ -1550,26 +1349,17 @@ func withoutListings(t schema.Type, edges map[string][]edgeWire, drop map[string
 	return out
 }
 
-// reportsTheRun reports whether code states something about the revalidation run
-// rather than the data. Such an issue keeps its severity, so a Fatal E_INTERNAL
-// never reads as the caller's chosen Warning on data left unchecked.
+// reportsTheRun reports whether code states something about the run and not the data. Such an issue keeps its
+// severity.
 func reportsTheRun(code diag.Code) bool {
 	return code == diag.E_CONTEXT_CANCELLED || code == diag.E_INTERNAL
 }
 
-// rebuildRawProperties inverts the wire encoding back to the validator's
-// input shape for one instance: edges become _target_<pk>-keyed objects with
-// edge properties beside ((one) an object, (many) an array), composed
-// children become nested arrays of the same form, keyed by the relation's
-// JSON field name. It reads a tree the structural checks left whole,
-// whose edges revalidateRoot has joined the root's target_missing records to,
-// so every relation is one t declares, at its declared target and arity, and a
-// (one) association holds at most one record.
+// rebuildRawProperties inverts the wire encoding to the validator's input shape: edges become
+// _target_<pk>-keyed objects and composed children nested arrays. The structural checks left the tree whole,
+// so every lookup in it resolves.
 func (sd *streamDecoder) rebuildRawProperties(t schema.Type, inst instWire) map[string]any {
-	// The validator judges the document's own text: a number stays the
-	// decoder's json.Number, which the checkers read exactly, so a number is
-	// judged as written, never as the value materialization (instanceParts)
-	// reads at its position.
+	// A number stays a json.Number, so the validator judges it as written.
 	props := make(map[string]any, len(inst.Properties)+len(inst.Edges)+len(inst.Composed))
 	maps.Copy(props, inst.Properties)
 
@@ -1610,13 +1400,8 @@ func (sd *streamDecoder) rebuildRawProperties(t schema.Type, inst instWire) map[
 	return props
 }
 
-// wireTypeMatches reports whether a nullable wire row denotes want. The graph
-// layer resolves an edge target and a composed child by the relation's
-// declared target ALONE — every staged edge carries rel.TargetID(), and a slot
-// check refuses a child of any other identity — so the wire's own row is either the same identity or a contradiction.
-// There is no subtype widening to allow for.
-//
-// An unresolvable row matches: requireRow reports it where it stands.
+// wireTypeMatches reports whether a row denotes want, by identity: the graph layer knows no subtype here. An
+// unresolvable row matches, since it is reported where it stands.
 func (sd *streamDecoder) wireTypeMatches(row *int, want schema.TypeID) bool {
 	r, ok := sd.rowAt(row)
 	if !ok || r >= len(sd.tableIDs) {
@@ -1624,12 +1409,11 @@ func (sd *streamDecoder) wireTypeMatches(row *int, want schema.TypeID) bool {
 	}
 	got := sd.tableIDs[r]
 	if got.IsZero() {
-		return true // the row did not resolve; resolveTypeTable owns that
+		return true
 	}
 	return got == want
 }
 
-// wireTypeRef renders what a nullable wire row denotes, for a diagnostic.
 func (sd *streamDecoder) wireTypeRef(row *int) string {
 	r, ok := sd.rowAt(row)
 	if !ok {
@@ -1638,7 +1422,7 @@ func (sd *streamDecoder) wireTypeRef(row *int) string {
 	return sd.refAt(r)
 }
 
-// wireTypeText is wireTypeRef for a message, a row rendered as refText renders it.
+// wireTypeText is wireTypeRef rendered as [streamDecoder.refText] renders a row.
 func (sd *streamDecoder) wireTypeText(row *int) string {
 	r, ok := sd.rowAt(row)
 	if !ok {
@@ -1647,15 +1431,8 @@ func (sd *streamDecoder) wireTypeText(row *int) string {
 	return sd.refText(r)
 }
 
-// identRef renders a schema identity in the document's own form, so an
-// expected-versus-got pair reads in one vocabulary.
-//
-// The table is consulted first because a row already holds the rendering. An
-// identity the document does not denote is rendered from the closure instead —
-// NOT through schema.TagForm, which produces an entry-relative name and would
-// put the two halves of one diagnostic in two vocabularies. That case is
-// not rare: it is what happens when the relation's declared target is the type
-// the document failed to name.
+// identRef renders a schema identity as the document does. An identity the table does not hold is rendered
+// from the closure, since [schema.TagForm] gives an entry-relative name.
 func (sd *streamDecoder) identRef(id schema.TypeID) string {
 	for i, tid := range sd.tableIDs {
 		if tid == id {
@@ -1670,12 +1447,8 @@ func (sd *streamDecoder) identRef(id schema.TypeID) string {
 	return TypeRef{Schema: id.SchemaPath().String(), Name: id.Name()}.String()
 }
 
-// checkDeclaredProperties refuses a stored property name the row's type does not
-// declare, own or inherited. The validator stores values under declared names
-// alone, so such a document describes a
-// graph no caller could have built, and every writer downstream would have to
-// drop the name or write it as the field it spells. Structural, like the other
-// refusals no option excuses; a schema-less read makes no claim.
+// checkDeclaredProperties refuses a stored property name the row's type does not declare, since every writer
+// would drop the name or write it as another field.
 func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[string]any) {
 	if sd.schema.IsZero() || len(props) == 0 || row < 0 || row >= len(sd.tableIDs) {
 		return
@@ -1694,10 +1467,8 @@ func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[s
 	}
 }
 
-// checkDeclaredEdgeProperties is checkDeclaredProperties for the properties of
-// an edge or unresolved record under relation. A relation the row's type does
-// not declare as an association has no declared edge properties to judge
-// against; checkAssociation refuses that relation.
+// checkDeclaredEdgeProperties is checkDeclaredProperties for an edge's or an unresolved record's properties.
+// [streamDecoder.checkAssociation] refuses a relation that is no association.
 func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relation string, props map[string]any) {
 	if sd.schema.IsZero() || len(props) == 0 || row < 0 || row >= len(sd.tableIDs) {
 		return
@@ -1721,8 +1492,6 @@ func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relatio
 	}
 }
 
-// undeclaredWireNames returns the keys of props that declared rejects, in
-// sorted order. The clean case allocates nothing.
 func undeclaredWireNames(props map[string]any, declared func(string) bool) []string {
 	var out []string
 	for name := range props {
@@ -1734,12 +1503,8 @@ func undeclaredWireNames(props map[string]any, declared func(string) bool) []str
 	return out
 }
 
-// validateDiagnostics validates duplicate and unresolved records against the
-// walked index. Every conflict resolves at its stated address through the
-// instance index. A record a check refused is held to no fact that reads what
-// the check refused: a duplicate that states a parent, or whose stored key is
-// refused, has no conflict resolved, and an unresolved record a check refused
-// feeds no (one) count and is no record beside an absent or empty one.
+// validateDiagnostics validates the duplicate and unresolved records against the walked index. A fact that
+// reads what a check refused is not judged.
 func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 	for di, dup := range diags.Duplicates {
 		if dup.statesNothing() {
@@ -1749,17 +1514,12 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 		}
 		row, rowOK := sd.requireRow(dup.Type, func() string { return fmt.Sprintf("duplicate record %d", di) })
 		keyStr := formatWireKey(dup.Key)
-		// requireRow's own godoc promises that a nil or out-of-range reference
-		// "never binds to row 0", and the diagnostics below broke that promise
-		// by rendering the sentinel: a record naming no type reported the type
-		// in row 0, pointing debugging at something unrelated.
 		dupRef, dupText := "(no types-table row)", "(no types-table row)"
 		if rowOK {
 			dupRef, dupText = sd.refAt(row), sd.refText(row)
 		}
 
-		// A duplicate records a rejected root, and no root has a parent. The one
-		// refusal stands for the record's position, so no root rule judges it.
+		// The one refusal stands for the record's position, so no root rule judges it.
 		statesParent := dup.ParentType != nil || len(dup.ParentKey) > 0 || dup.Relation != ""
 		if statesParent {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -1772,12 +1532,11 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 					sd.refText(row), diag.CutValue(keyStr), *dup.Instance.Type, sd.refText(*dup.Instance.Type), row, sd.refText(row))).Build())
 		}
 
-		// Marshal rewrites the record's key from the instance it carries, so a
-		// disagreement is an address the next write would silently discard.
+		// Marshal writes the record's key from its instance, so a disagreement is an address the next write
+		// would drop.
 		stated, carried := keyStr, formatWireKey(dup.Instance.Key)
 
-		// keyed reports that the instance's stored key is one a conflict can be
-		// compared with; a key checkStoredKey refused has no conflict to resolve.
+		// keyed reports that a conflict can be compared with the instance's stored key.
 		eligible, keyed := true, true
 		if rowOK {
 			sd.checkDeclaredProperties(row, dup.Instance.Key, dup.Instance.Properties)
@@ -1786,7 +1545,6 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 				eligible = sd.checkRootTypeEligible(row, fmt.Sprintf("duplicate record %d", di))
 			}
 		}
-		// A refused stored key is that one break, so it is compared with nothing.
 		if keyed {
 			keyed = sd.checkReferenceKey(fmt.Sprintf("duplicate record %d states key", di), rowOr(row, rowOK), dup.Key)
 		}
@@ -1815,7 +1573,6 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 			sd.collector.Collect(b.Build())
 		}
 
-		// A conflict the record does not state is one break.
 		var conflictRow int
 		var conflictKey string
 		conflictOK := dup.Conflict != nil
@@ -1831,18 +1588,14 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 				fmt.Sprintf("duplicate record %d (%s[%s]) carries no conflict block", di, dupText, diag.CutValue(keyStr))).Build())
 		}
 
-		// The conflict key is a key position of its own, judged whatever the
-		// record's other breaks are.
+		// Judged whatever the record's other breaks are.
 		if conflictOK {
 			conflictOK = sd.checkReferenceKey(fmt.Sprintf("duplicate record %d states conflict key", di), conflictRow, dup.Conflict.Key)
 		}
-		// No root is of a type that cannot hold one, and a refused key is no
-		// address, so either record has no conflict to resolve.
 		if statesParent || !eligible || !keyed || !conflictOK {
 			continue
 		}
-		// A conflict a refused unit states is judged no further for its
-		// existence alone: its type and key are still the record's own.
+		// A refused unit excuses the conflict's existence alone.
 		if !idx.rootExists(conflictRow, conflictKey) && !sd.refusedAddress(idx, conflictRow, conflictKey) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DANGLING_REFERENCE,
 				fmt.Sprintf("duplicate conflict %s[%s] names no root instance",
@@ -1852,9 +1605,7 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 				Build())
 			continue
 		}
-		// graph.Add records a duplicate against the root at its own type and key,
-		// and the rebuild derives it so. A conflict standing at the key
-		// the record itself states adds no break to that key's.
+		// graph.Add records a duplicate against the root at its own type and key.
 		if rowOK && (conflictRow != row || conflictKey != carried && conflictKey != stated) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("duplicate record %d states conflict %s[%s]; a duplicate's conflict is the root at its own type and key, %s[%s]",
@@ -1874,17 +1625,14 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 		case refused:
 			idx.refuseRecord(ui)
 		case !rel.IsZero() && !rel.IsMany() && idx.held(slot.row, slot.key):
-			// A record of a root whose key a check refused, or of an address two
-			// roots share, counts toward no (one) association.
+			// A record at an address no sound root holds alone counts toward no (one) association.
 			idx.pending = append(idx.pending, pendingOne{ui: ui, at: oneCoord{slot: slot}})
 		}
 	}
 }
 
-// checkRecord holds unresolved record ui to every fact the record shows by
-// itself and reports whether it refused it, with the association the record is
-// under and its place there. It writes to idx only the memo
-// [streamDecoder.refusedAddress] keeps.
+// checkRecord holds unresolved record ui to every fact it shows by itself, and reports its place, its
+// association and whether it was refused.
 func (sd *streamDecoder) checkRecord(ui int, u unresolvedWire, idx *docIndex) (slotCoord, schema.Relation, bool) {
 	start := sd.mark()
 	documented := sd.checkUnresolvedReason(ui, u)
@@ -1901,9 +1649,8 @@ func (sd *streamDecoder) checkRecord(ui int, u unresolvedWire, idx *docIndex) (s
 		slot = slotCoord{row: sourceRow, key: sourceKey, relation: u.Relation}
 		rel = sd.checkAssociation(fmt.Sprintf("unresolved record %d", ui), sourceRow, u.SourceKey,
 			u.Relation, u.TargetType, u.TargetKey, u.Reason, documented)
-		// A record a check refused names no reference to resolve, as a refused
-		// edge names none. A source a refused unit states draws no issue for
-		// its existence, and the record's own facts are still judged.
+		// A refused record names no reference to resolve, and a refused unit excuses the source's existence
+		// alone.
 		if !sd.refusedSince(start) && !idx.rootExists(sourceRow, sourceKey) &&
 			!sd.refusedAddress(idx, sourceRow, sourceKey) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DANGLING_REFERENCE,
@@ -1917,23 +1664,13 @@ func (sd *streamDecoder) checkRecord(ui int, u unresolvedWire, idx *docIndex) (s
 	return slot, rel, sd.refusedSince(start)
 }
 
-// checkRecordFacts holds the unresolved records to the facts graph.Add derives
-// them by: every root holds an edge or a record under each required association
-// of its type; an absent or empty record stands alone, once, and only under a
-// required association; an empty record stands only under a (many) association;
-// and a target_missing record names a target no root holds, and under a (many)
-// association no target a record before it there names, save a target a refused
-// unit stands at or states, whose refusal is the break. Every record counts as
-// held where it stands, a refused one too, and no refused record is judged
-// again. Each fact refuses the records it reports, so no (one) count holds them;
-// the records beside them stay in it. A schema-less read makes no claim: which
-// root a record's target is, and whether its key is sound, are the schema's.
+// checkRecordFacts holds the unresolved records to the rules [graph.Graph.Add] derives them by. Each rule
+// refuses the records it reports, so no later rule or (one) count reads them.
 func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 	if sd.schema.IsZero() {
 		return
 	}
-	// rel is zero where checkRecord refused the record for naming no association:
-	// the record is held there and judged by no fact.
+	// rel is zero for a record checkRecord refused for naming no association.
 	type record struct {
 		slot slotCoord
 		rel  schema.Relation
@@ -1950,8 +1687,7 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 			records[ui].rel = rel
 		}
 	}
-	// The facts that judge one record run first, so a record they refuse is
-	// neither in the (one) count nor another record beside an absent one.
+	// The rules that judge one record run first, so the rules over a slot read no record they refuse.
 	for ui, u := range diags.Unresolved {
 		rec := records[ui]
 		if idx.refusedRecords[ui] {
@@ -1971,9 +1707,8 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 						ui, u.Relation, sd.refText(rec.slot.row), diag.CutValue(rec.slot.key))).Build())
 			}
 		case "target_missing":
-			// checkRecord accepted the record, so its target row is the association's
-			// declared target. A root whose key a check refused is one graph.Add holds
-			// not, so a record naming it is no second break.
+			// A root whose key was refused is one graph.Add holds not, so a record that names it is no second
+			// break.
 			targetRow, _ := sd.rowAt(u.TargetType)
 			key := formatWireKey(u.TargetKey)
 			switch {
@@ -1996,9 +1731,8 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 			}
 		}
 	}
-	// held and missing count every record where it stands, for the required
-	// association fact; beside counts the records no check refused, for the
-	// fact that an absent or empty record stands alone.
+	// held and missing count every record where it stands, for the required rule. beside counts the records
+	// no check refused, for the rule that an absent or empty one stands alone.
 	held := make(map[slotCoord]int, len(idx.edges)+len(diags.Unresolved))
 	for slot, n := range idx.edges {
 		held[slot] += n
@@ -2031,8 +1765,6 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 		if beside[rec.slot] < 2 || !idx.held(rec.slot.row, rec.slot.key) {
 			continue
 		}
-		// Every absent and empty record of the slot is the one break, reported
-		// once.
 		idx.refuseRecord(ui)
 		if !reported[rec.slot] {
 			reported[rec.slot] = true
@@ -2041,9 +1773,8 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 					u.Relation, sd.refText(rec.slot.row), diag.CutValue(rec.slot.key), u.Reason)).Build())
 		}
 	}
-	// A record whose source row resolves to none could name any root at its
-	// key, so no root there draws the required association's fact for it: the
-	// row's refusal is the break's one issue.
+	// A record whose source row resolves to none can name any root at its key, so no such root draws the
+	// required rule.
 	var unrowed []unresolvedWire
 	for ui, u := range diags.Unresolved {
 		if !records[ui].ok {
@@ -2069,8 +1800,6 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 			continue
 		}
 		for _, key := range slices.Sorted(maps.Keys(idx.exists[row])) {
-			// A root whose key a check refused is judged by no record fact. An
-			// address two roots share holds no record for either when it holds none.
 			if !idx.exists[row][key] {
 				continue
 			}
@@ -2087,17 +1816,15 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 	}
 }
 
-// recordNames answers for records whose source rows resolve to none. Each row and
-// relation reads the records once, however many roots ask.
+// recordNames answers for records whose source rows resolve to none, and reads them once per row and
+// relation.
 type recordNames struct {
 	sd      *streamDecoder
 	records []unresolvedWire
 	keys    map[slotCoord]map[string]bool
 }
 
-// may reports whether one of the records could stand at slot: its source key is
-// slot's address, under slot's relation, or under any where slot leaves it
-// empty.
+// may reports whether one of the records could stand at slot, under any relation when slot leaves it empty.
 func (n *recordNames) may(slot slotCoord) bool {
 	at := slotCoord{row: slot.row, relation: slot.relation}
 	keys, read := n.keys[at]
@@ -2116,15 +1843,10 @@ func (n *recordNames) may(slot slotCoord) bool {
 	return keys[slot.key]
 }
 
-// unresolvedReasons is the closed set graph.UnresolvedEdge documents. The
-// two reasons naming a reference that never had a target carry no target key
-// and no properties, so a record stating one and carrying either describes a
-// state the graph model cannot hold.
 var unresolvedReasons = map[string]bool{"target_missing": true, "absent": true, "empty": true}
 
-// checkUnresolvedReason holds a record to the reasons graph.UnresolvedEdge
-// documents, and a reason naming no target to carry no target key or edge
-// properties; Verify and Stat then report what Unmarshal refuses. It reports whether the reason is a documented one.
+// checkUnresolvedReason refuses an undocumented reason, and a target key or an edge property under a reason
+// that names no target. It reports whether the reason is documented.
 func (sd *streamDecoder) checkUnresolvedReason(ui int, u unresolvedWire) bool {
 	if u.Reason == "" {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -2153,8 +1875,7 @@ func (sd *streamDecoder) checkUnresolvedReason(ui int, u unresolvedWire) bool {
 	return true
 }
 
-// holdsAValue reports whether a member of m holds a value. A member stored null
-// is the member left out, as [readEdgeProperties] reads it.
+// holdsAValue reports whether a member of m holds a value. A null is the member left out.
 func holdsAValue(m map[string]any) bool {
 	for _, v := range m {
 		if v != nil {
@@ -2164,10 +1885,8 @@ func holdsAValue(m map[string]any) bool {
 	return false
 }
 
-// warnUnresolvedRequired reports an unresolved record under a required
-// association at the revalidation severity. Whether it is required is read
-// from the schema, never from the record's own field. Without the option the
-// record is well-formed data (Snapshot.Unresolved), so no reader pays for it.
+// warnUnresolvedRequired reports an unresolved record under a required association at the revalidation
+// severity. The schema decides whether it is required, never the record's own field.
 func (sd *streamDecoder) warnUnresolvedRequired(sourceRow int, u unresolvedWire) {
 	rel, ok := sd.associationAt(sourceRow, u.Relation)
 	if !ok || rel.IsOptional() {
@@ -2180,9 +1899,8 @@ func (sd *streamDecoder) warnUnresolvedRequired(sourceRow int, u unresolvedWire)
 		Build())
 }
 
-// associationAt returns relation as an association of the type at row, or
-// false for a row that resolves to no type or a relation that is not an
-// association of it. It reads the schema: both callers run only on a read with one.
+// associationAt returns relation as an association of the type at row. Its callers run only on a read with a
+// schema.
 func (sd *streamDecoder) associationAt(row int, relation string) (schema.Relation, bool) {
 	if row < 0 || row >= len(sd.tableIDs) {
 		return schema.Relation{}, false
@@ -2198,19 +1916,14 @@ func (sd *streamDecoder) associationAt(row int, relation string) (schema.Relatio
 	return rel, true
 }
 
-// checkAssociation holds one record, a root's edge (reason "") or an
-// unresolved record, to what graph.Add stages: an association of the source's
-// type, at its declared target, with a target key of the target's arity whose
-// components graph.ParseKey reads back, each the text its kind stores. The first fact the record breaks is
-// the one reported, in graph's order. A record whose reason names no target,
-// or is not a documented one, owes no target key: checkUnresolvedReason judges
-// what it carries. It returns the association, or the zero Relation where the source's type
-// declares none or cannot be read.
+// checkAssociation holds an edge or an unresolved record to what [graph.Graph.Add] stages, and reports the
+// first fact it breaks, in graph's order. It returns the association, or the zero Relation where there is
+// none to read.
 func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey []any, relation string,
 	targetRow *int, targetKey []any, reason string, documented bool,
 ) schema.Relation {
 	namesTarget := documented && reason != "absent" && reason != "empty"
-	// The document's name is cut until the schema declares the association.
+	// Cut until the schema declares the association, since the name is the document's text.
 	relationText := diag.QuoteValue(relation)
 	scalarKey := func() bool {
 		if i := unreadableWireComponent(targetKey); namesTarget && i >= 0 {
@@ -2271,8 +1984,6 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if !scalarKey() {
 		return rel
 	}
-	// The row is the declared target's, or one that resolved to no type and is
-	// refused where it stands.
 	if row, ok := sd.rowAt(targetRow); ok {
 		if pos, text, ok := sd.respelledAt(row, targetKey); ok {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -2286,10 +1997,8 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	return rel
 }
 
-// checkOnes refuses each (one) association holding more than one record,
-// edges and unresolved records together: graph.Add stages at most one. An edge
-// that names no root is no count, but beside another record it leaves two the
-// validator cannot read as one, so its root is not revalidated.
+// checkOnes refuses each (one) association that holds more than one record. An edge that names no root is no
+// count, but beside another record it stops the root's revalidation.
 func (sd *streamDecoder) checkOnes(idx *docIndex) {
 	for at, n := range idx.danglingOnes {
 		if n+idx.ones[at] > 1 {
@@ -2310,13 +2019,8 @@ func (sd *streamDecoder) checkOnes(idx *docIndex) {
 	}
 }
 
-// validateEdgeRefs holds each edge's target to a root. An edge to a root, or to
-// an address a refused unit states, which is that unit's break, feeds the record facts and
-// its sound source's (one) counts, save one naming a target an edge before it
-// names under a (many) association, where a sound root holds each end's address
-// alone: graph.Add records one edge per source, association and target. Any other
-// edge is refused: it stays held where it stands, and is no record beside
-// another and no count.
+// validateEdgeRefs refuses an edge that names no root, and the second of two that name one target under a
+// (many) association. A target a refused unit states is that unit's break.
 func (sd *streamDecoder) validateEdgeRefs(idx *docIndex) {
 	for _, ref := range idx.refs {
 		if idx.rootExists(ref.targetRow, ref.targetKey) || sd.refusedAddress(idx, ref.targetRow, ref.targetKey) {
@@ -2363,10 +2067,6 @@ func (sd *streamDecoder) validateEdgeRefs(idx *docIndex) {
 	}
 }
 
-// runPipeline decodes and validates the document body, gating the collector
-// after the last collection point: no loop that can collect runs after the
-// error check that decides whether a snapshot returns. Returns the decoded
-// body only when the document is clean.
 func (sd *streamDecoder) runPipeline(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {
 	groups, diags, err := sd.decodeSections()
 	if err != nil {
@@ -2382,12 +2082,8 @@ func (sd *streamDecoder) runPipeline(ctx context.Context) ([]instanceGroupWire, 
 	return groups, diags, true
 }
 
-// validateBody runs every structural check the format defines over a decoded
-// body, the integrity hash last, then the revalidation the options ask for,
-// and returns [streamDecoder.verifyIntegrity]'s status. Unmarshal, Verify and Stat
-// share it: the rules are one definition and only the gating policy differs,
-// so a surface that summarises a document cannot report it clean while a
-// surface that loads one refuses it.
+// validateBody runs every structural check over a decoded body, then the integrity hash, then the
+// revalidation. Unmarshal, Verify and Stat share it, so none reports clean what another refuses.
 func (sd *streamDecoder) validateBody(ctx context.Context, groups []instanceGroupWire, diags diagWire) (IntegrityStatus, error) {
 	idx, err := sd.walkInstances(ctx, groups)
 	if err != nil {
@@ -2402,9 +2098,7 @@ func (sd *streamDecoder) validateBody(ctx context.Context, groups []instanceGrou
 	return integrity, sd.revalidate(ctx, diags.Unresolved, idx)
 }
 
-// loadDocument materializes a validated document. It runs after the
-// pipeline's gate, so every reference is already validated and nothing here
-// collects a diagnostic.
+// loadDocument materializes a document that passed every check, so it collects nothing.
 func (sd *streamDecoder) loadDocument(groups []instanceGroupWire, diags diagWire) snapparts.Parts {
 	types := make([]schema.TypeID, 0, len(groups))
 	total := 0
@@ -2455,11 +2149,7 @@ func (sd *streamDecoder) loadDocument(groups []instanceGroupWire, diags diagWire
 		unresParts = append(unresParts, up)
 	}
 
-	// The header's claim rides the parts verbatim, and is nil when the
-	// document carries none, as one written from a snapshot with no claim does.
-	// Collapsing that to a zero value made the next Marshal write
-	// {"values":false,"associations":false}, turning silence into a claim the
-	// document never made.
+	// Nil when the document states no claim, so the next Marshal writes none.
 	var att *snapparts.Attestation
 	if a := sd.header.Attestation; a != nil {
 		att = &snapparts.Attestation{Values: a.Values, Associations: a.Associations}
@@ -2475,9 +2165,6 @@ func (sd *streamDecoder) loadDocument(groups []instanceGroupWire, diags diagWire
 	}
 }
 
-// instanceParts converts a validated wire instance to its parts. The wire
-// carries no instance name, and neither do the parts: the rebuild renders it
-// from the identity.
 func (sd *streamDecoder) instanceParts(row int, inst instWire) snapparts.Instance {
 	id := sd.tableIDs[row]
 	t, _ := sd.schema.TypeByID(id)
@@ -2498,17 +2185,21 @@ func (sd *streamDecoder) instanceParts(row int, inst instWire) snapparts.Instanc
 		}
 	}
 
-	if inst.Provenance != nil {
-		ip.Provenance = instance.NewProvenance(inst.Provenance.SourceName, path.Path(inst.Provenance.Path), location.Span{})
-	}
-
+	ip.Provenance = storedProvenance(inst)
 	return ip
 }
 
-// countInstances token-counts the instances section for Stat, keyed by each
-// group row's identity so two same-named types never merge. It reports
-// nothing: validateBody has already classified the document, and a counting
-// pass that reported would double every diagnostic it raised.
+// storedProvenance returns the provenance inst stores, the zero one when it stores none. A document records
+// no span.
+func storedProvenance(inst instWire) instance.Provenance {
+	if inst.Provenance == nil {
+		return instance.Provenance{}
+	}
+	return instance.NewProvenance(inst.Provenance.SourceName, path.Path(inst.Provenance.Path), location.Span{})
+}
+
+// countInstances keys each count by the row's identity, so two same-named types stay apart. It reports
+// nothing, since validateBody has judged the document.
 func (sd *streamDecoder) countInstances(groups []instanceGroupWire) (map[TypeRef]int, int) {
 	counts := make(map[TypeRef]int, len(groups))
 	totalEdges := 0
@@ -2529,17 +2220,13 @@ func (sd *streamDecoder) countInstances(groups []instanceGroupWire) (map[TypeRef
 	return counts, totalEdges
 }
 
-// verifyIntegrity verifies the integrity hash unless the caller skips the
-// check, and returns zero when it does. A header that holds no hash is a
-// mismatch: every writer stores the hash it computed, so a document without one
-// is a document no writer signed.
+// verifyIntegrity returns zero when the caller skips the check. A header that holds no hash is a mismatch.
 func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 	if sd.loadCfg.skipIntegrityCheck {
 		return 0
 	}
 
-	// decodeHeader read the header first and as an object, so no spans means an
-	// absent integrity_hash, which has no canonical form to hash.
+	// The header decoded as an object, so a miss means it has no integrity_hash.
 	prefix, suffix, ok := integrityHashSpans(sd.data)
 	if !ok || sd.header.IntegrityHash == "" {
 		issue := diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INTEGRITY_MISMATCH,
@@ -2571,11 +2258,8 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 // emptyJSONString is the integrity_hash value the canonical form carries.
 var emptyJSONString = []byte(`""`)
 
-// integrityHashSpans returns the bytes on either side of the value of the
-// header's own integrity_hash member. The canonical form is prefix + `""` +
-// suffix, which the caller hashes segment by segment rather than materializing.
-// It reads the header's members by name: a schema name, a metadata key or a
-// source name can hold the same bytes.
+// integrityHashSpans returns the bytes on either side of the header's integrity_hash value. It reads the
+// members by name, since a schema name or a metadata key can hold the same bytes.
 func integrityHashSpans(data []byte) (prefix, suffix []byte, ok bool) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	// The document's brace, the header's name and the header's brace.
@@ -2601,8 +2285,6 @@ func integrityHashSpans(data []byte) (prefix, suffix []byte, ok bool) {
 	return nil, nil, false
 }
 
-// sha256Sum hashes the concatenation of segments and formats the digest as
-// "sha256:<hex>". It is the one definition of that form.
 func sha256Sum(segments ...[]byte) string {
 	h := sha256.New()
 	for _, seg := range segments {
@@ -2611,8 +2293,7 @@ func sha256Sum(segments ...[]byte) string {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 }
 
-// formatWireKey formats a wire key ([]any) as a canonical string.
-// This matches immutable.Key.String() output.
+// formatWireKey renders a wire key as [immutable.Key.String] does.
 func formatWireKey(key []any) string {
 	if key == nil {
 		return "[]"
@@ -2621,13 +2302,8 @@ func formatWireKey(key []any) string {
 	return k.String()
 }
 
-// canonicalWireKey renders key property values as the address they name: each
-// component under a Timestamp, Date or UUID primary-key constraint of the row's
-// type is rewritten to the text its kind stores, as the validator stores a key
-// from its properties. A component the constraint cannot render, a row that
-// resolves to no type, or a schema-less read leave the key as written. Every
-// stored and referring key is compared as written instead: checkStoredKey,
-// checkReferenceKey and checkAssociation refuse one its kind stores otherwise.
+// canonicalWireKey renders key property values as the address they name, each in the text its kind stores. A
+// component the constraint cannot render stays as written.
 func (sd *streamDecoder) canonicalWireKey(row int, key []any) string {
 	if key == nil {
 		return "[]"
@@ -2644,18 +2320,15 @@ func (sd *streamDecoder) canonicalWireKey(row int, key []any) string {
 	return immutable.WrapKey(components).String()
 }
 
-// wireKeyPosition names one primary-key component whose kind canonicalizes: its
-// index in the key, the constraint deciding its canonical form, and its key
-// property's name. It mirrors graph's keyPosition.
+// wireKeyPosition is one key component whose kind has a canonical form.
 type wireKeyPosition struct {
 	index      int
 	constraint schema.Constraint
 	name       string
 }
 
-// rowKeyPositions returns the canonicalizing key positions of a table row,
-// building the whole table on first use. A schema-less read and a row that
-// resolves to no type have none, which leaves every key as written.
+// rowKeyPositions returns the canonicalizing key positions of a table row, building the whole table on first
+// use.
 func (sd *streamDecoder) rowKeyPositions(row int) []wireKeyPosition {
 	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return nil
@@ -2679,9 +2352,8 @@ func (sd *streamDecoder) rowKeyPositions(row int) []wireKeyPosition {
 	return sd.keyPositions[row]
 }
 
-// readWireKey reads a copy of each component of a wire key by the value rule. The
-// copy keeps the document's own numbers for a refusal that reads them after an
-// address has read the key.
+// readWireKey reads a copy of key by the value rule, so a later refusal can still quote the document's own
+// numbers.
 func readWireKey(s []any) []any {
 	if s == nil {
 		return nil
@@ -2712,11 +2384,8 @@ func copyWireValue(v any) any {
 	}
 }
 
-// readProperties reads each property of a materialized instance at the
-// constraint t declares for it, so a number at a Float is a float64 whatever its
-// spelling. A property stored as null is the member left out, as the validator
-// reads a nil value, so the next Marshal writes no member for it. The caller
-// owns m: a list or a map in it is rewritten in place.
+// readProperties reads each property at the constraint t declares for it, and leaves out a null one. It
+// rewrites a list or a map in m in place.
 func readProperties(m map[string]any, t schema.Type) map[string]any {
 	if m == nil {
 		return nil
@@ -2732,8 +2401,7 @@ func readProperties(m map[string]any, t schema.Type) map[string]any {
 	return result
 }
 
-// readEdgeProperties is readProperties for an edge's or a record's properties,
-// whose constraints rel declares.
+// readEdgeProperties is readProperties for an edge's or a record's properties.
 func readEdgeProperties(m map[string]any, rel schema.Relation) map[string]any {
 	if m == nil {
 		return nil
@@ -2749,7 +2417,6 @@ func readEdgeProperties(m map[string]any, rel schema.Relation) map[string]any {
 	return result
 }
 
-// relation returns the relation a materialized row's type declares under name.
 func (sd *streamDecoder) relation(row int, name string) schema.Relation {
 	t, _ := sd.schema.TypeByID(sd.tableIDs[row])
 	rel, _ := t.Relation(name)

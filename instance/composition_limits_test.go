@@ -25,8 +25,7 @@ type Root {
 }
 `
 
-// nestedRoot returns a Root whose deepest composed child sits at the given
-// depth, the root itself being depth 0.
+// nestedRoot returns a Root whose deepest composed child sits at depth.
 func nestedRoot(depth int) map[string]any {
 	var cur map[string]any
 	for d := depth; d >= 1; d-- {
@@ -43,8 +42,7 @@ func nestedRoot(depth int) map[string]any {
 	return root
 }
 
-// A validated instance is always one the snapshot writer will accept: the
-// composed-nesting bound is enforced here, on the same number.
+// The snapshot writer accepts every validated instance, because both enforce one bound.
 func TestValidateOne_RefusesCompositionPastMaxDepth(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, selfNesting))
 
@@ -76,8 +74,6 @@ func TestValidateOne_RefusesCompositionPastMaxDepth(t *testing.T) {
 	}
 }
 
-// Two children on a (one) slot is the same fact graph reports under
-// E_DUPLICATE_COMPOSED_PK; the instance layer names it the same way.
 func TestValidateOne_OneCompositionOverflowIsDuplicateComposedPK(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, `schema "p"
 

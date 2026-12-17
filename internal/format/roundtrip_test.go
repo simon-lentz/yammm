@@ -9,15 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestSource_CorpusRoundTrip pins what formatting does to a schema that
-// loads clean: the output must load, mean the same thing, and be a fixed point.
-// Every fixture here is a schema the formatter once corrupted, kept as a
-// regression pin.
-//
-// A golden is the wrong instrument for these — it records whatever the
-// formatter emits, so it passes on corrupt output and locks the corruption in.
-// The oracle is the structural hash, which catches a value the formatter
-// changed without breaking the parse.
+// TestSource_CorpusRoundTrip holds the output to the source's structural hash, since a golden records
+// whatever the formatter emits and would pass on corrupt output.
 func TestSource_CorpusRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -40,9 +33,8 @@ func TestSource_CorpusRoundTrip(t *testing.T) {
 	}
 }
 
-// roundTripOutcome formats src and returns the first round-trip property it
-// fails, or empty: the output loads, keeps the structural hash, and is a fixed
-// point.
+// roundTripOutcome formats src and returns the first property it fails, or empty: the output loads, keeps the
+// structural hash, and is a fixed point.
 func roundTripOutcome(t *testing.T, src string) string {
 	t.Helper()
 	before, _ := loadHash(t, src)
@@ -67,8 +59,6 @@ func roundTripOutcome(t *testing.T, src string) string {
 	return ""
 }
 
-// loadHash loads src and returns its structural hash, reporting whether the
-// load produced no error.
 func loadHash(t *testing.T, src string) (string, bool) {
 	t.Helper()
 	s, err := schema.LoadString(context.Background(), src, "roundtrip.yammm")
@@ -78,8 +68,6 @@ func loadHash(t *testing.T, src string) (string, bool) {
 	return schema.StructuralHash(s), true
 }
 
-// discoverRoundTrip returns every fixture under the round-trip directory. It
-// fails on an empty result, which would pass over nothing.
 func discoverRoundTrip(t *testing.T) []string {
 	t.Helper()
 	var found []string

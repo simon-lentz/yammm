@@ -9,9 +9,7 @@ import (
 	"testing"
 )
 
-// On Linux a removed working directory with PWD unset has no name, so a dir
-// that climbs out of it cannot be made absolute: the scan fails with the
-// cause, under the dir as passed, and lists nothing.
+// On Linux a removed working directory with PWD unset has no name.
 func TestScanDir_AClimbFromARemovedWorkingDirectoryFailsWithItsCause(t *testing.T) {
 	wd := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(wd, 0o700); err != nil {

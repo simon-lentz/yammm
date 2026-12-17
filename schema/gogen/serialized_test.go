@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadFixture loads a testdata schema from disk the way Marshal's callers do.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -26,10 +25,7 @@ func loadFixture(t *testing.T, name string) schema.Schema {
 	return s
 }
 
-// TestSerializedEntry_SingleSourceMatchesSourceKey pins the half of the re-load
-// pair that is computed rather than mechanical. The map conversion cannot be
-// wrong, so this key is the only place the derivation can be — and a wrong entry
-// key is a hermetic-load miss at the consumer, not a generation failure.
+// A wrong entry key is a load miss at the consumer and not a generation failure.
 func TestSerializedEntry_SingleSourceMatchesSourceKey(t *testing.T) {
 	t.Parallel()
 

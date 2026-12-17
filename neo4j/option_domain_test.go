@@ -9,8 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// A value outside its domain is a plain error, after any option the call does not
-// take, and the last value of a repeated option is the one judged.
 func TestCalls_RefuseAValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

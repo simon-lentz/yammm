@@ -16,36 +16,29 @@ func TestClassify_BaseKinds(t *testing.T) {
 		wantNorm  any
 		checkNorm bool
 	}{
-		// nil
 		{"nil", nil, value.UnspecifiedKind, nil, true},
 
-		// Booleans
 		{"bool true", true, value.BoolKind, true, true},
 		{"bool false", false, value.BoolKind, false, true},
 
-		// Strings
 		{"string", "hello", value.StringKind, "hello", true},
 		{"string empty", "", value.StringKind, "", true},
 
-		// Signed integers
 		{"int", int(42), value.IntKind, int(42), true},
 		{"int8", int8(42), value.IntKind, int8(42), true},
 		{"int16", int16(42), value.IntKind, int16(42), true},
 		{"int32", int32(42), value.IntKind, int32(42), true},
 		{"int64", int64(42), value.IntKind, int64(42), true},
 
-		// Unsigned integers
 		{"uint", uint(42), value.IntKind, uint(42), true},
 		{"uint8", uint8(42), value.IntKind, uint8(42), true},
 		{"uint16", uint16(42), value.IntKind, uint16(42), true},
 		{"uint32", uint32(42), value.IntKind, uint32(42), true},
 		{"uint64", uint64(42), value.IntKind, uint64(42), true},
 
-		// Floats
 		{"float32", float32(3.14), value.FloatKind, float32(3.14), true},
 		{"float64", float64(3.14), value.FloatKind, float64(3.14), true},
 
-		// Unsupported types
 		{"struct", struct{}{}, value.UnspecifiedKind, struct{}{}, true},
 		{"map", map[string]int{}, value.UnspecifiedKind, map[string]int{}, true},
 	}
@@ -70,7 +63,6 @@ func TestClassify_JSONNumber(t *testing.T) {
 		wantKind value.Kind
 		wantNorm any
 	}{
-		// Integer json.Numbers (no decimal) -> IntKind
 		{"integer", json.Number("42"), value.IntKind, int64(42)},
 		{"integer negative", json.Number("-10"), value.IntKind, int64(-10)},
 		{"integer zero", json.Number("0"), value.IntKind, int64(0)},
@@ -78,13 +70,11 @@ func TestClassify_JSONNumber(t *testing.T) {
 		{"integer above int64", json.Number("9223372036854775808"), value.IntKind, json.Number("9223372036854775808")},
 		{"integer below int64", json.Number("-9223372036854775809"), value.IntKind, json.Number("-9223372036854775809")},
 
-		// Float json.Numbers (has decimal) -> FloatKind
 		{"float", json.Number("3.14"), value.FloatKind, float64(3.14)},
-		{"float whole number", json.Number("3.0"), value.FloatKind, float64(3.0)}, // Has decimal -> Float
+		{"float whole number", json.Number("3.0"), value.FloatKind, float64(3.0)},
 		{"float negative", json.Number("-2.5"), value.FloatKind, float64(-2.5)},
 		{"float scientific", json.Number("1.5e10"), value.FloatKind, float64(1.5e10)},
 
-		// Invalid json.Numbers -> UnspecifiedKind
 		{"invalid", json.Number("invalid"), value.UnspecifiedKind, json.Number("invalid")},
 		{"empty", json.Number(""), value.UnspecifiedKind, json.Number("")},
 	}
@@ -113,7 +103,7 @@ func TestClassify_Unspecified(t *testing.T) {
 		{"numeric interface slice", []any{1.5, 2}},
 		{"json.Number slice", []json.Number{json.Number("1")}},
 		{"string slice", []any{"x", "y"}},
-		{"int slice (typed)", []int{1, 2}}, // typed int slice, not []any
+		{"int slice (typed)", []int{1, 2}},
 		{"uint slice (typed)", []uint{1, 2, 3}},
 		{"nil int slice", []int(nil)},
 		{"empty int slice", []int{}},
@@ -148,7 +138,7 @@ func TestKind_String(t *testing.T) {
 		{value.IntKind, "IntKind"},
 		{value.FloatKind, "FloatKind"},
 		{value.BoolKind, "BoolKind"},
-		{value.Kind(99), "UnknownKind"}, // Unknown kind
+		{value.Kind(99), "UnknownKind"},
 	}
 
 	for _, tt := range tests {
@@ -161,38 +151,27 @@ func TestKind_String(t *testing.T) {
 }
 
 func TestClassify_FloatPrecision(t *testing.T) {
-	// Test float precision edge cases (> 2^53)
-	// Per architecture doc: "Precision warning for Float: When a large integer (> 2^53)
-	// is used as a Float, precision may be lost during the Float64() conversion."
-
 	t.Run("large integer as IntKind preserves precision", func(t *testing.T) {
-		// 9007199254740993 = 2^53 + 1 (just above MAX_SAFE_INTEGER)
 		input := json.Number("9007199254740993")
 		kind, norm := value.Classify(input)
 		if kind != value.IntKind {
 			t.Errorf("expected IntKind, got %v", kind)
 		}
-		// Should preserve exact value as int64
 		if norm != int64(9007199254740993) {
 			t.Errorf("expected exact int64, got %v", norm)
 		}
 	})
 
 	t.Run("large integer as float loses precision", func(t *testing.T) {
-		// When same value is treated as float, precision is lost
-		// This documents the expected behavior per spec
 		largeInt := int64(9007199254740993)
 		asFloat := float64(largeInt)
-		// Due to float64 precision limits, this will not equal the original
 		if int64(asFloat) == largeInt {
 			t.Skip("platform preserves precision - cannot test precision loss")
 		}
-		// This test documents that precision loss occurs
 		t.Logf("large int %d as float64 becomes %f (precision lost)", largeInt, asFloat)
 	})
 }
 
-// A pointer has no kind, nil or not, and Classify returns it as given.
 func TestClassify_APointerHasNoKind(t *testing.T) {
 	t.Parallel()
 	var nilInt *int

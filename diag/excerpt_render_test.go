@@ -11,9 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// excerptBlock renders one issue spanning span over content, with excerpts on,
-// and returns what follows the issue's first line: the excerpt, when one
-// renders.
+// excerptBlock renders one issue spanning span over content and returns its excerpt, empty when none renders.
 func excerptBlock(content string, span location.Span) string {
 	provider := newMockSourceProvider()
 	provider.Add(span.Source, content)
@@ -25,19 +23,13 @@ func excerptBlock(content string, span location.Span) string {
 	return ""
 }
 
-// wantExcerpt is the excerpt owed for line num. All three rows share the
-// number row's gutter, so the marks sit under the text they mark.
+// wantExcerpt is the excerpt owed for line num.
 func wantExcerpt(num, text, marks string) string {
 	gutter := strings.Repeat(" ", len(num))
 	return "\n" + gutter + " |\n" + num + " | " + text + "\n" + gutter + " | " + marks
 }
 
-// TestExcerpt_MarksSitUnderTheText holds the excerpt to the text it marks: the
-// mark row copies each tab, gives an East Asian wide or fullwidth rune two
-// columns, a combining or enclosing mark, a format character other than the
-// soft hyphen and a conjoining Hangul jamo none, and one to the glyph shown for
-// a control character or invalid UTF-8. Every line a span can start on renders,
-// marked no further than its end; a span starting past it renders no excerpt.
+// The mark row gives each rune the columns the terminal draws it in, and copies each tab.
 func TestExcerpt_MarksSitUnderTheText(t *testing.T) {
 	t.Parallel()
 
@@ -104,10 +96,7 @@ func TestExcerpt_MarksSitUnderTheText(t *testing.T) {
 	}
 }
 
-// TestExcerpt_LongLineShowsTheSpan holds a line over 120 runes to a window
-// that holds the span's start: each caret sits under a rune it marks, never
-// inside an ellipsis, the window shows at most 120 runes of the line, and each
-// end the window cuts is marked with "...".
+// A line over 120 runes is cut to a window that holds the span's start, with "..." at each cut end.
 func TestExcerpt_LongLineShowsTheSpan(t *testing.T) {
 	t.Parallel()
 
@@ -138,8 +127,7 @@ func TestExcerpt_LongLineShowsTheSpan(t *testing.T) {
 	}
 }
 
-// windowMarksTheSpan reports whether block is a line-1 excerpt of line with
-// one caret under each "X" the window shows, and no caret elsewhere.
+// windowMarksTheSpan reports whether block has one caret under each "X" the window shows, and no other.
 func windowMarksTheSpan(line, block string) (bool, string) {
 	rows := strings.Split(block, "\n")
 	if len(rows) != 4 {

@@ -7,8 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// lineTokens groups the significant tokens of out by line, from a lex of out
-// alone, so the checks below share nothing with the phases they check.
+// lineTokens groups the significant tokens of out by line.
 func lineTokens(out string) ([]string, [][]parse.Token) {
 	lines := strings.Split(out, "\n")
 	starts := make([]int, len(lines))
@@ -31,19 +30,22 @@ func lineTokens(out string) ([]string, [][]parse.Token) {
 	return lines, byLine
 }
 
-// declared is where a parse of the output places what the layout rules read:
-// the name of each property and edge property, and the message of each
-// invariant written on one line, by source offset.
+// declared places, by source offset, the name of each property and edge property and the message of each
+// invariant written on one line. headerEnd and importsEnd are the 1-based lines on which the schema header
+// and the last import end, or 0.
 type declared struct {
 	properties map[int]bool
 	oneLine    map[int]bool
+	headerEnd  int
+	importsEnd int
 }
 
-// declarationsOf reads out's tree for the rules below, so an expression line
-// that spells a property or an invariant is not one.
 func declarationsOf(out string) declared {
 	file, _, _ := parse.LexAndParse(out, location.SourceID{})
-	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}}
+	d := declared{properties: map[int]bool{}, oneLine: map[int]bool{}, headerEnd: file.Span.End.Line}
+	for _, imp := range file.Imports {
+		d.importsEnd = max(d.importsEnd, imp.Span.End.Line)
+	}
 	for _, t := range file.Types {
 		for _, p := range t.Properties {
 			d.properties[p.NameSpan.Start.Offset] = true
@@ -62,30 +64,19 @@ func declarationsOf(out string) declared {
 	return d
 }
 
-// layoutViolations checks three documented layout rules from a lex and a parse
-// of the output alone, sharing no code with the phases that produce them: a
-// blank line after schema and the last import, one type column per property
-// group, and a long invariant on one line wrapped at a top-level logical
-// operator.
+// layoutViolations checks three layout rules from a lex and a parse of the output, sharing no code with the
+// phases: a blank line after schema and the last import, one type column per property group, and a long
+// invariant wrapped.
 func layoutViolations(out string) []string {
 	lines, toks := lineTokens(out)
 	decl := declarationsOf(out)
 	var v []string
 
-	lastImport := -1
-	for i, ts := range toks {
-		if len(ts) >= 2 && ts[0].Kind == "LC_WORD" && ts[1].Kind == kindSTRING {
-			switch ts[0].Value {
-			case "schema":
-				if i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
-					v = append(v, "no blank line after schema")
-				}
-			case "import":
-				lastImport = i
-			}
-		}
+	// A 1-based end line is the 0-based index of the line after it.
+	if h := decl.headerEnd; h > 0 && h < len(lines) && strings.TrimSpace(lines[h]) != "" {
+		v = append(v, "no blank line after schema")
 	}
-	if lastImport >= 0 && lastImport+1 < len(lines) && strings.TrimSpace(lines[lastImport+1]) != "" {
+	if h := decl.importsEnd; h > 0 && h < len(lines) && strings.TrimSpace(lines[h]) != "" {
 		v = append(v, "no blank line after the last import")
 	}
 

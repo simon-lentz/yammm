@@ -9,7 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// attrsOf returns v's group attributes by name.
 func attrsOf(t *testing.T, v slog.Value) map[string]slog.Value {
 	t.Helper()
 	if v.Kind() != slog.KindGroup {
@@ -22,9 +21,7 @@ func attrsOf(t *testing.T, v slog.Value) map[string]slog.Value {
 	return out
 }
 
-// TestIssueLogValue_CarriesTheSourceName holds both log shapes to naming the
-// document an issue came from. A path without its source names a position in a
-// file the reader cannot identify.
+// A path without its source names a position in a file the reader cannot identify.
 func TestIssueLogValue_CarriesTheSourceName(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +63,6 @@ func TestIssueLogValue_CarriesTheSourceName(t *testing.T) {
 	})
 }
 
-// attrKeys returns the keys of m, for a failure message.
 func attrKeys(m map[string]slog.Value) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -75,9 +71,7 @@ func attrKeys(m map[string]slog.Value) []string {
 	return out
 }
 
-// TestResultErrorLogValue_CarriesTruncation holds the log shape to saying
-// when the issues it carries are not all of them. A consumer reading the slice
-// alone cannot tell a complete result from a truncated one.
+// A consumer that reads the issues alone cannot tell a complete result from a truncated one.
 func TestResultErrorLogValue_CarriesTruncation(t *testing.T) {
 	t.Parallel()
 

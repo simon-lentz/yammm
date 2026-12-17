@@ -14,8 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// execWithParams runs a parameterised statement, which the write tests need and
-// the DDL helpers do not.
 func execWithParams(t *testing.T, ctx context.Context, cypher string, params map[string]any) {
 	t.Helper()
 	if _, err := neo4jdriver.ExecuteQuery(ctx, driver(t), cypher, params,
@@ -34,11 +32,7 @@ func countNodes(t *testing.T, ctx context.Context, label string) int64 {
 	return n
 }
 
-// The batch template must MERGE on the row's key entry. This is the whole point
-// of namespacing merge keys as key_<name>: the template and the row assembler
-// have to agree, and if they do not the MERGE matches nothing and every
-// re-ingestion inserts a duplicate instead of updating in place. Only a real
-// MERGE can tell those apart — a string comparison against the template cannot.
+// If the template and the row's key entries disagreed, every re-ingestion would insert a duplicate.
 func TestBatchMerge_KeyNamespaceMatchesTemplate(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -54,7 +48,6 @@ func TestBatchMerge_KeyNamespaceMatchesTemplate(t *testing.T) {
 
 	row := func(title string) map[string]any {
 		return map[string]any{
-			// The documented row shape: merge keys under the key_ prefix.
 			"key_thing_id": "t1",
 			"props":        map[string]any{"thing_id": "t1", "title": title},
 		}
@@ -65,7 +58,6 @@ func TestBatchMerge_KeyNamespaceMatchesTemplate(t *testing.T) {
 		t.Fatalf("after the first batch there are %d nodes, want 1", n)
 	}
 
-	// A second batch with the same key must UPDATE, not insert.
 	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("second")}})
 	if n := countNodes(t, ctx, label); n != 1 {
 		t.Errorf("after re-merging the same key there are %d nodes, want 1 — the MERGE did not match", n)
@@ -76,9 +68,6 @@ func TestBatchMerge_KeyNamespaceMatchesTemplate(t *testing.T) {
 	}
 }
 
-// The immutable split must actually preserve values on MATCH. The library's own
-// tests assert the emitted Cypher's shape; only the server can confirm the shape
-// has the effect the whole @writeOnce feature is for.
 func TestBatchMerge_WriteOncePreservedOnMatch(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -92,8 +81,7 @@ func TestBatchMerge_WriteOncePreservedOnMatch(t *testing.T) {
 	const label = "wr__Audited"
 	stmt := n4j.BuildBatchNodeMergeQuery(label, []string{"aid"}, n4j.ImmutableKeys)
 
-	// first_seen is the immutable key: present in props (used ON CREATE) and
-	// absent from update_props (used ON MATCH).
+	// first_seen is write-once: in props, for ON CREATE, and absent from update_props, for ON MATCH.
 	row := func(firstSeen, title string) map[string]any {
 		return map[string]any{
 			"key_aid":      "a1",
@@ -117,12 +105,8 @@ func TestBatchMerge_WriteOncePreservedOnMatch(t *testing.T) {
 	}
 }
 
-// A primary key literally named update_props is a legal DSL property name, and
-// the key_ namespace is what stops it colliding with the row's own update_props
-// map. Sharing one namespace, the property map would take the key's place and
-// every MERGE in the batch would match on a map instead of a key — which the
-// server rejects outright, so this is the case that proves the namespace is
-// load-bearing rather than tidy.
+// update_props is a legal property name. Without the key_ prefix the row's property map would take the key's
+// place, and the server rejects a MERGE on a map.
 func TestBatchMerge_KeyNamedUpdateProps(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -152,10 +136,8 @@ func TestBatchMerge_KeyNamedUpdateProps(t *testing.T) {
 	}
 }
 
-// A parent write must replace its composed subtree on a real server: the
-// quantified-path delete and the phased creates are Cypher only a server can
-// vouch for. Two levels deep, so both the root-keyed and the composed-key
-// parent matches execute.
+// Two levels deep, so both the root-keyed and the composed-key parent matches execute. The replace counts its
+// one matched root, whether the root holds no part yet or five.
 func TestNodeQueries_ComposedSubtreeReplace(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -210,7 +192,17 @@ part type Note {
 			t.Fatalf("NodeQueries: %v", err)
 		}
 		for _, q := range queries {
-			execWithParams(t, ctx, q.Statement, q.Params)
+			if q.Kind != n4j.CompositionReplace {
+				execWithParams(t, ctx, q.Statement, q.Params)
+				continue
+			}
+			result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
+			if err != nil {
+				t.Fatalf("executing %q: %v", q.Statement, err)
+			}
+			if m, _ := result.Records[0].AsMap()[n4j.MatchedRowsColumn].(int64); m != 1 {
+				t.Errorf("the replace's %s = %d, want 1", n4j.MatchedRowsColumn, m)
+			}
 		}
 	}
 	counts := func() (orders, sections, notes, secRels, noteRels int64) {
@@ -244,8 +236,7 @@ part type Note {
 		t.Fatalf("after the first write: orders=%d sections=%d notes=%d SECTIONS=%d NOTES=%d; want 1/2/3/2/3", o, sc, n, sr, nr)
 	}
 
-	// Re-write with one child and one grandchild removed: the subtree is
-	// REPLACED, so the dropped section and its notes are gone, not stale.
+	// One child and one grandchild fewer, which must be gone and not stale.
 	writeOrder([]any{
 		map[string]any{
 			"section_id": "s1",

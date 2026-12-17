@@ -36,10 +36,7 @@ func TestDeclarableIndexType(t *testing.T) {
 	}
 }
 
-// Every kind the generator can produce has to be declarable by the kind-only
-// form, or a consumer adopting it would classify a kind cypher emits as
-// undeclarable. The sweep finds a kind by its String, so a kind added anywhere
-// in the enum is checked.
+// The sweep finds a kind by its String, so a kind added anywhere in the enum is checked.
 func TestDeclarableIndexType_AgreesWithEveryIndexKind(t *testing.T) {
 	t.Parallel()
 	const sweep = 64
@@ -60,8 +57,6 @@ func TestDeclarableIndexType_AgreesWithEveryIndexKind(t *testing.T) {
 	}
 }
 
-// Each of the four rules refuted independently, so no single one can be dropped
-// without a test noticing.
 func TestRemoteIndexDeclarable(t *testing.T) {
 	t.Parallel()
 	declarable := RemoteIndex{

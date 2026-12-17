@@ -16,8 +16,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// sourceTextAnswer is one row of testdata/source_text_v0210.tsv: a source and
-// what format.TokenStream of the v0.21.0 release answered for it.
+// sourceTextAnswer is one row of testdata/source_text_v0210.tsv: a source and what the v0.21.0 release's
+// formatter answered for it.
 type sourceTextAnswer struct {
 	name, input, output string
 	formats             bool
@@ -51,9 +51,8 @@ func readSourceTextAnswers(t *testing.T) []sourceTextAnswer {
 	return rows
 }
 
-// formattedAtV0210Only names the rows the v0.21.0 release formatted and the
-// grammar no longer matches: each writes a format after Timestamp, which is no
-// production.
+// formattedAtV0210Only names the rows the v0.21.0 release formatted and the grammar no longer matches: each
+// writes a format after Timestamp.
 var formattedAtV0210Only = []string{
 	"byte order mark in timestamp format",
 	"escape not UTF-8 in timestamp",
@@ -63,13 +62,8 @@ var formattedAtV0210Only = []string{
 	"two invalid in timestamp format",
 }
 
-// TestSource_FormatsWhatTheGrammarMatches pins the formatter's answer for
-// a source holding text the source rules refuse, an escape whose value is not
-// UTF-8, an escape the language does not have, or a token the grammar does not
-// match, at each site the table writes one. Each answer is the v0.21.0 release's,
-// save the rows formattedAtV0210Only names:
-// the formatter refuses a source the grammar does not match and formats every
-// other, whether or not the source loads.
+// The formatter refuses a source the grammar does not match and formats every other, whether or not it loads.
+// Each answer is the v0.21.0 release's, save the rows formattedAtV0210Only names.
 func TestSource_FormatsWhatTheGrammarMatches(t *testing.T) {
 	t.Parallel()
 	rows := readSourceTextAnswers(t)
@@ -102,10 +96,8 @@ func TestSource_FormatsWhatTheGrammarMatches(t *testing.T) {
 	}
 }
 
-// TestSource_AFormattedSourceTextFaultStillFailsToLoad pins that the
-// formatter's answer says nothing about the load: every row holding a byte
-// that is not UTF-8, a NUL, or a byte order mark past the start is refused by
-// schema.LoadString with E_SYNTAX, formatted or not.
+// A row holding a byte that is not UTF-8, a NUL, or a byte order mark past the start is refused by a load
+// with E_SYNTAX, formatted or not.
 func TestSource_AFormattedSourceTextFaultStillFailsToLoad(t *testing.T) {
 	t.Parallel()
 	judged := 0

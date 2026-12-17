@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -16,90 +17,76 @@ import (
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
-const serverName = "yammm-lsp"
+const serverName = "yammm"
 
-// Config holds the server configuration.
 type Config struct {
-	// ModuleRoot overrides the computed module root for import resolution.
-	// What it overrides, in order: the directory of the nearest ancestor
-	// holding a yammm.mod marker, then the file's own directory.
+	// ModuleRoot is the module root imports resolve against. When it is empty, the root is the directory of
+	// the nearest ancestor holding a yammm.mod marker, then the file's own directory.
 	ModuleRoot string
 
-	// Version is the server version reported during LSP initialization.
-	// Injected from -ldflags at build time. Falls back to "dev" when empty.
+	// Version is the server version reported to the client. Empty means "dev".
 	Version string
 
-	// DebounceDelay is the delay between a document change and the analysis
-	// it triggers. Zero or negative means the workspace default
-	// (150ms). Tests use a small value to make temporal behavior
-	// deterministic.
+	// DebounceDelay is the delay between a document change and its analysis. Zero or negative means 150ms.
 	DebounceDelay time.Duration
 }
 
-// ApplyDefaults sets Version to "dev" when it is empty, and makes a relative
-// ModuleRoot absolute against the working directory at start, as the CLI does.
-// It judges nothing else of the root: each analysis judges it as the loader
-// does, so a root the loader refuses is a diagnostic on each document and
+// ApplyDefaults sets an empty Version to "dev" and makes a relative ModuleRoot absolute against the working
+// directory. Each analysis judges the root, so a root the loader refuses is a diagnostic on each document and
 // never a failed start.
 func (c *Config) ApplyDefaults() {
 	if c.Version == "" {
 		c.Version = "dev"
 	}
 	if c.ModuleRoot != "" {
-		// A working directory that cannot be read leaves the root as typed,
-		// and each analysis reports what the loader makes of it.
+		// Without a working directory the root stays as typed, and each analysis reports what the loader
+		// makes of it.
 		if abs, err := filepath.Abs(c.ModuleRoot); err == nil {
 			c.ModuleRoot = abs
 		}
 	}
 }
 
-// Resolver is consumed by feature handlers (hover, completion, definition, symbols, formatting).
-// It provides read-only access to workspace state for resolving analysis units.
+// Resolver is the read-only view of the workspace that the feature handlers take.
 type Resolver interface {
-	ResolveUnit(uri string, line, char int, snapshotRequired bool) *workspace.Unit
-	ResolveAllUnits(uri string) []workspace.Unit
+	ResolveUnit(ctx context.Context, uri string, line, char int) *workspace.Unit
+	ResolveAllUnits(ctx context.Context, uri string) []workspace.Unit
 	GetDocumentSnapshot(uri string) *docstate.Snapshot
 }
 
-// DocumentManager is consumed by sync/workspace handlers (didOpen, didChange, didClose, etc.).
-// It provides mutating access to workspace state for document lifecycle management.
+// DocumentManager is the view of the workspace that the document and file-watch handlers take.
 type DocumentManager interface {
 	OpenDocument(uri string, version int, text string)
+	OpenMarkdownDocument(uri string, version int, text string)
 	ChangeDocument(uri string, version int, text string)
 	CloseDocument(uri string)
 	FileChanged(uri string, changeType protocol.UInteger)
 }
 
-// Server is the YAMMM language server. It handles both standalone .yammm
-// files and YAMMM code blocks embedded in Markdown documents (.md, .markdown).
+// Server is the YAMMM language server.
 type Server struct {
 	logger    *slog.Logger
 	config    Config
 	mux       handler.Map
 	workspace *workspace.Workspace
 
-	// inputMu guards input and closed, since RunStdio and Close run on different
-	// goroutines.
+	// RunStdio and Close run on different goroutines, so inputMu guards input and closed.
 	inputMu sync.Mutex
 	input   *stoppableChannel
 	closed  bool
 
-	// traceValue stores the current trace level (replaces protocol.SetTraceValue global).
-	// Accessed atomically because jrpc2 may dispatch setTrace and shutdown on different goroutines.
-	traceValue atomic.Value // stores protocol.TraceValue (string)
+	// registerFormatting is set by initialize and read by initialized, which run on different goroutines.
+	registerFormatting atomic.Bool
 
-	// closeOnce ensures Close is idempotent
 	closeOnce sync.Once
 }
 
-// NewServer creates a new YAMMM language server.
-// If logger is nil, slog.Default() is used.
+// NewServer creates a language server. A nil logger means [slog.Default].
 func NewServer(logger *slog.Logger, cfg Config) *Server {
 	if logger == nil {
 		logger = slog.Default()
@@ -114,30 +101,24 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 	}
 
 	s.mux = handler.Map{
-		// Lifecycle — stay as methods (mutate Server state)
-		"initialize":      handler.New(s.initialize),
-		"initialized":     handler.New(s.initialized),
-		"shutdown":        handler.New(s.shutdown),
-		"$/setTrace":      handler.New(s.setTrace),
-		"$/cancelRequest": handler.New(s.cancelRequest),
+		"initialize":  handler.New(s.initialize),
+		"initialized": handler.New(s.initialized),
+		"shutdown":    handler.New(s.shutdown),
+		"$/setTrace":  handler.New(s.setTrace),
 
-		// Features — accept Resolver (read-only workspace access)
 		"textDocument/completion":     handleCompletion(s.workspace, s.logger),
-		"textDocument/hover":          handleHover(s.workspace, s.logger),
+		"textDocument/hover":          handleHover(s.workspace),
 		"textDocument/definition":     handleDefinition(s.workspace, s.logger),
 		"textDocument/documentSymbol": handleDocumentSymbol(s.workspace, s.logger),
 		"textDocument/formatting":     handleFormatting(s.workspace, s.logger),
 
-		// Document sync — accept DocumentManager (mutating workspace access)
 		"textDocument/didOpen":   handleDidOpen(s.workspace, s.logger),
 		"textDocument/didChange": handleDidChange(s.workspace, s.logger),
 		"textDocument/didClose":  handleDidClose(s.workspace, s.logger),
 
-		// Workspace
 		"workspace/didChangeWatchedFiles": handleDidChangeWatchedFiles(s.workspace, s.logger),
 	}
 
-	// Apply middleware to all handlers for latency-based log escalation.
 	for method, h := range s.mux {
 		s.mux[method] = s.withMiddleware(method, h)
 	}
@@ -145,17 +126,16 @@ func NewServer(logger *slog.Logger, cfg Config) *Server {
 	return s
 }
 
-// RunStdio runs the server on stdin and stdout until the input ends: at the
-// client's exit, at the end of stdin, at a framing fault or at [Server.Close].
-// It then waits at most five seconds for the answers it owes, and returns nil,
-// [ErrExitWithoutShutdown], or the framing fault. A call after Close reads nothing.
+// RunStdio runs the server on stdin and stdout until the session ends, by the package doc's Lifecycle. It then waits at most five seconds for the answers it owes,
+// and returns nil, [ErrExitWithoutShutdown], or the fault that ended the session: the framing's, or a handler's
+// panic. A call after Close reads nothing.
 func (s *Server) RunStdio() error {
 	return s.run(os.Stdin, os.Stdout)
 }
 
 func (s *Server) run(r io.Reader, w io.WriteCloser) error {
 	srv := jrpc2.NewServer(everyMethod(s.mux), &jrpc2.ServerOptions{
-		AllowPush:      true, // required for server-to-client notifications
+		AllowPush:      true, // for server-to-client notifications
 		DisableBuiltin: true, // so every method, rpc.* included, reaches everyMethod
 	})
 	s.workspace.SetNotifier(func(method string, params any) {
@@ -183,15 +163,15 @@ func (s *Server) run(r io.Reader, w io.WriteCloser) error {
 	case err := <-waited:
 		return sessionResult(input, err)
 	case <-input.expired:
-		// jrpc2 holds its lock while a write to a client that stopped reading
-		// blocks, so its own end may never come.
+		// jrpc2 holds its lock while a write to a client that stopped reading blocks, so its own end may
+		// never come.
 		s.logger.Warn("the client did not take the server's output within the bound")
 		return sessionResult(input, nil)
 	}
 }
 
-// sessionResult prefers the input's own fault to jrpc2's view of it: once the bound
-// passed, jrpc2 may not yet have read the fault.
+// sessionResult prefers the input's own fault to jrpc2's view of it: once the bound passed, jrpc2 may not yet
+// have read the fault.
 func sessionResult(input *stoppableChannel, err error) error {
 	if end := input.inputErr(); end != nil {
 		return end
@@ -205,17 +185,10 @@ func sessionResult(input *stoppableChannel, err error) error {
 	return nil
 }
 
-// Close performs an ordered shutdown:
-//  1. workspace.Shutdown():
-//     a. set stopping flag — refuse new analysis goroutines
-//     b. bgCancel() — cancel in-flight analysis contexts
-//     c. stop pending debounce timers
-//     d. wg.Wait() with 3s timeout — wait for tracked goroutines
-//  2. end the input: nothing more reaches a handler, and [Server.RunStdio]
-//     returns once the requests already taken are answered, or after its bound
-//
-// Close is idempotent and returns nil unconditionally. It takes no lock a write
-// holds, so a client that stopped reading holds it no longer than the wait above.
+// Close cancels every analysis, waits at most three seconds for the scheduled and the requested analyses that
+// run, and ends the input, so [Server.RunStdio] returns once the requests already taken are answered or its
+// bound passes. A read of the input in progress goes on until the input delivers or ends, and what it takes is
+// dropped. Close always returns nil, and a second call does nothing.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		s.logger.Info("initiating shutdown")
@@ -231,26 +204,48 @@ func (s *Server) Close() error {
 	return nil
 }
 
-// slowRequestThreshold is the latency above which requests are logged at warn level.
 const slowRequestThreshold = 500 * time.Millisecond
 
-// withMiddleware wraps a jrpc2.Handler with timing and latency-based log escalation.
-// Requests that error or exceed slowRequestThreshold are logged at warn level;
-// all others are logged at debug level.
+// errHandlerPanicked ends a session in which a handler panicked: the panic may have left the workspace's state
+// or locks broken.
+var errHandlerPanicked = errors.New("a request handler panicked")
+
+// withMiddleware runs h under a context the session gate cancels, answers a request cancelled before or while
+// it ran with RequestCancelled, and logs each call. A panic is answered InternalError and ends the session.
 func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
-	return func(ctx context.Context, req *jrpc2.Request) (any, error) {
+	return func(ctx context.Context, req *jrpc2.Request) (result any, err error) {
 		start := time.Now()
-		result, err := h(ctx, req)
+		gate := s.gate()
+		defer func() {
+			if p := recover(); p != nil {
+				s.logger.Error("request handler panicked", slog.String("method", method),
+					slog.Any("panic", p), slog.String("stack", string(debug.Stack())))
+				result, err = nil, &jrpc2.Error{Code: jrpc2.InternalError, Message: jrpc2.InternalError.String()}
+				if gate != nil {
+					gate.fail(errHandlerPanicked)
+				}
+			}
+		}()
+		if id := req.ID(); id != "" && gate != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			if !gate.startHandler(id, cancel) {
+				return nil, errRequestCancelled()
+			}
+			defer func() {
+				if gate.endHandler(id) {
+					result, err = nil, errRequestCancelled()
+				}
+			}()
+		}
+		result, err = h(ctx, req)
 		elapsed := time.Since(start)
 
 		level := slog.LevelDebug
-		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				level = slog.LevelDebug // cancellation is normal (editor closed, new edit)
-			} else {
-				level = slog.LevelWarn
-			}
-		} else if elapsed > slowRequestThreshold {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			level = slog.LevelWarn
+		} else if err == nil && elapsed > slowRequestThreshold {
 			level = slog.LevelWarn
 		}
 		s.logger.Log(
@@ -263,10 +258,19 @@ func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
 	}
 }
 
-// everyMethod assigns each method its handler in the map, and any other method
-// a handler that answers MethodNotFound as jrpc2 does. jrpc2 frees a request's ID
-// only once a handler ran, so with every method assigned it frees each ID it
-// answers, and the session gate's open set holds every ID jrpc2 holds.
+func errRequestCancelled() error {
+	return &jrpc2.Error{Code: requestCancelledCode, Message: "request cancelled"}
+}
+
+// gate returns the session gate of the session that runs, or nil.
+func (s *Server) gate() *stoppableChannel {
+	s.inputMu.Lock()
+	defer s.inputMu.Unlock()
+	return s.input
+}
+
+// everyMethod gives a method outside the map a handler that answers MethodNotFound, as jrpc2 does. jrpc2
+// frees a request's ID only once a handler ran, so the session gate's open set holds every ID jrpc2 holds.
 type everyMethod handler.Map
 
 func (m everyMethod) Assign(ctx context.Context, method string) jrpc2.Handler {
@@ -277,10 +281,9 @@ func (m everyMethod) Assign(ctx context.Context, method string) jrpc2.Handler {
 }
 
 func noSuchMethod(_ context.Context, req *jrpc2.Request) (any, error) {
-	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method())
+	return nil, (&jrpc2.Error{Code: jrpc2.MethodNotFound, Message: jrpc2.MethodNotFound.String()}).WithData(req.Method()) //nolint:wrapcheck // jrpc2 sends this error's own code and data
 }
 
-// initialize handles the initialize request.
 func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams) (any, error) {
 	s.logger.Info(
 		"initialize request received",
@@ -288,10 +291,11 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 		slog.String("root_uri", rootURI(params)),
 	)
 
-	// Log client capabilities summary
 	s.logClientCapabilities(params.Capabilities)
 
-	// Build capabilities manually (replaces CreateServerCapabilities)
+	dynamic := formattingIsDynamic(params.Capabilities)
+	s.registerFormatting.Store(dynamic)
+
 	syncKind := protocol.TextDocumentSyncKindFull
 	capabilities := protocol.ServerCapabilities{
 		TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -301,10 +305,12 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 		CompletionProvider: &protocol.CompletionOptions{
 			TriggerCharacters: []string{".", " "},
 		},
-		HoverProvider:              true,
-		DefinitionProvider:         true,
-		DocumentSymbolProvider:     true,
-		DocumentFormattingProvider: true,
+		HoverProvider:          true,
+		DefinitionProvider:     true,
+		DocumentSymbolProvider: true,
+	}
+	if !dynamic {
+		capabilities.DocumentFormattingProvider = true
 	}
 
 	version := s.config.Version
@@ -317,35 +323,48 @@ func (s *Server) initialize(_ context.Context, params *protocol.InitializeParams
 	}, nil
 }
 
-// initialized handles the initialized notification.
-func (s *Server) initialized(_ context.Context, _ *protocol.InitializedParams) error {
+func (s *Server) initialized(ctx context.Context, _ *protocol.InitializedParams) error {
 	s.logger.Info("server initialized")
+	if s.registerFormatting.Load() {
+		// jrpc2 dispatches no later message while a notification's handler runs, and the client answers when
+		// it will. The call ends with its answer or with the session.
+		go s.registerYammmFormatting(ctx)
+	}
 	return nil
 }
 
-// shutdown handles the shutdown request.
+// registerYammmFormatting registers formatting for yammm documents alone. A static capability covers every
+// document the client sends, Markdown included.
+func (s *Server) registerYammmFormatting(ctx context.Context) {
+	params := protocol.RegistrationParams{Registrations: []protocol.Registration{{
+		ID:     "textDocument/formatting",
+		Method: "textDocument/formatting",
+		RegisterOptions: protocol.TextDocumentRegistrationOptions{
+			DocumentSelector: []protocol.DocumentFilter{{Language: "yammm", Scheme: "file"}},
+		},
+	}}}
+	if _, err := jrpc2.ServerFromContext(ctx).Callback(ctx, "client/registerCapability", params); err != nil {
+		s.logger.Warn("formatting was not registered", slog.Any("error", err))
+	}
+}
+
+// formattingIsDynamic reports whether the client registers formatting dynamically.
+func formattingIsDynamic(caps protocol.ClientCapabilities) bool {
+	f := caps.TextDocument
+	return f != nil && f.Formatting != nil && f.Formatting.DynamicRegistration != nil && *f.Formatting.DynamicRegistration
+}
+
 func (s *Server) shutdown(_ context.Context) (any, error) {
 	s.logger.Info("shutdown request received")
-	s.traceValue.Store(protocol.TraceValueOff)
 	return nil, nil //nolint:nilnil // LSP shutdown response is always null
 }
 
-// setTrace handles the $/setTrace notification.
+// setTrace takes the client's $/setTrace, which it sends at every configuration change. The server writes no
+// trace.
 func (s *Server) setTrace(_ context.Context, params *protocol.SetTraceParams) error {
 	s.logger.Debug("setTrace", slog.String("value", params.Value))
-	s.traceValue.Store(params.Value)
 	return nil
 }
-
-// cancelRequest handles the $/cancelRequest notification.
-// NOTE: jrpc2 handles request cancellation natively. This handler exists only
-// for logging; we do not need to perform any cancellation ourselves.
-func (s *Server) cancelRequest(_ context.Context, params *protocol.CancelParams) error {
-	s.logger.Debug("cancelRequest", slog.Any("id", params.ID))
-	return nil
-}
-
-// Helper functions
 
 func clientName(params *protocol.InitializeParams) string {
 	if params.ClientInfo != nil {

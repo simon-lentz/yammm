@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Graph.Add derives an association's records from the data: an edge per resolved
-// target, target_missing per target no root holds, and an absent or empty record
-// alone, only under a required association.
+// Graph.Add makes an edge per resolved target, a target_missing record per target no root holds, and an
+// absent or empty record alone, only under a required association.
 const recordFactsSchema = `schema "facts"
 
 type Company {
@@ -67,7 +66,6 @@ func record(parts snapparts.Parts, relation, reason, target string) snapparts.Un
 	return u
 }
 
-// A rebuild holds each record Add makes as the parts state it.
 func TestRebuild_HoldsEachRecordAddMakes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

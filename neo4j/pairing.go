@@ -1,26 +1,22 @@
 package neo4j
 
-// scoped carries a remote object together with the schema-owned label or
-// relationship type that admitted it, so identity, drift messages, and the drop
-// list all read the name ownership was decided by. at is the object's position in the sorted
-// remote rows.
+// scoped carries a remote object with the schema-owned label or relationship type that admitted it. at is the
+// object's position in the sorted remote rows.
 type scoped[A any] struct {
 	obj   A
 	label string
 	at    int
 }
 
-// pair is one desired object matched to the remote object realising it.
-// byName records that the two were matched by name alone, which is the only way
-// a pair's identities can differ.
+// pair is one desired object and the remote object realising it. byName marks a match by name alone, the only
+// kind whose identities can differ.
 type pair[D, A any] struct {
 	Desired D
 	Actual  A
 	byName  bool
 }
 
-// identityFuncs supplies pairObjects' projections. Nil exact projections skip
-// the exact phase.
+// identityFuncs supplies [pairObjects]' projections. Nil exact projections skip the exact phase.
 type identityFuncs[D, A any] struct {
 	desiredName  func(D) string
 	actualName   func(A) string
@@ -30,10 +26,8 @@ type identityFuncs[D, A any] struct {
 	actualExact  func(A) string
 }
 
-// pairObjects matches each desired object with at most one remote object in
-// four phases, strongest evidence first: name and identity, the exact
-// definition, identity alone, name alone. Within a phase the first remaining
-// candidate in actual's order wins, so [Diff] sorts actual first.
+// pairObjects matches each desired object with at most one remote object, strongest evidence first. Within a
+// phase the first unclaimed candidate in actual's order wins, so [Diff] sorts actual.
 func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pairs []pair[D, A], unmatched []D, orphans []A) {
 	claimed := make([]bool, len(actual))
 	matchedTo := make([]int, len(desired))
@@ -42,8 +36,6 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 		matchedTo[i] = -1
 	}
 
-	// index groups the unclaimed remote objects under a projection, in actual's
-	// order within each group.
 	index := func(key func(A) string) map[string][]int {
 		m := make(map[string][]int, len(actual))
 		for i, a := range actual {
@@ -53,15 +45,8 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 		}
 		return m
 	}
-	// claim gives each still-unmatched desired object the first candidate under
-	// its key that is unclaimed and acceptable.
-	//
-	// The scan restarts at the front of the bucket for every desired object.
-	// Carrying a per-key cursor instead would skip past a candidate an earlier
-	// desired object REJECTED — in the name-and-identity phase, rejection is the
-	// common case — so a later desired object could be denied the very candidate
-	// that is its exact name-and-identity realisation. `claimed` already stops a
-	// candidate being taken twice, which is all the cursor was needed for.
+	// claim rescans a bucket from its front each time: a candidate one desired object rejected can be the
+	// realisation of a later one.
 	claim := func(candidates map[string][]int, key func(D) string, accept func(di, ai int) bool, viaName bool) {
 		for di := range desired {
 			if matchedTo[di] >= 0 {
@@ -113,10 +98,8 @@ const (
 	planDrift
 )
 
-// plan is one declaration's classification while [Diff] settles it.
-// realisation is the remote row pairing gave it, nil when there is none; at is
-// that row's position and realised its drop target. served marks an index
-// realised by a constraint's backing index rather than by its own.
+// plan is one declaration's classification while [Diff] settles it. at is its realisation's row, realised
+// that row's drop target, and served marks a realisation that is a constraint's backing index.
 type plan[D, A any] struct {
 	desired          D
 	realisation      *A
@@ -129,8 +112,7 @@ type plan[D, A any] struct {
 	blockers         []blocker
 }
 
-// blocker is one remote object a create needs dropped, the clause that says
-// why, and its drop target. Exactly one of constraint and index is set.
+// blocker is one remote object a create needs dropped. Exactly one of constraint and index is set.
 type blocker struct {
 	constraint *RemoteConstraint
 	index      *RemoteIndex
@@ -146,9 +128,8 @@ func (b blocker) addTo(bs *Blockers) {
 	bs.Indexes = append(bs.Indexes, *b.index)
 }
 
-// constraintTarget and indexTarget give a remote row its drop target, the
-// object one DROP removes, by its kind and its name, which [Diff] holds unique
-// within a kind. A backing index's target is its constraint's.
+// constraintTarget and indexTarget give a remote row its drop target, the object one DROP removes. A backing
+// index's target is its constraint's.
 func constraintTarget(rc RemoteConstraint) string {
 	return "c" + rc.Name
 }
@@ -160,10 +141,8 @@ func indexTarget(ri RemoteIndex) string {
 	return "i" + ri.Name
 }
 
-// settlement is the fixed point of one plan over both sides. A drop target names
-// what one DROP removes: a constraint and its backing index share one. waiting
-// holds the plans each target realises, and blocking the targets of every
-// drift's blockers.
+// settlement is the fixed point of one plan over both sides. waiting holds the plans each drop target
+// realises, and blocking the targets of every drift's blockers.
 type settlement struct {
 	blocking map[string]struct{}
 	waiting  map[string][]func()
@@ -174,17 +153,14 @@ func newSettlement() *settlement {
 	return &settlement{blocking: make(map[string]struct{}), waiting: make(map[string][]func())}
 }
 
-// settleRules is how one side's plans settle: find reports a declaration's blockers,
-// moved the clause for a realisation another drift drops, and own carries a
-// realisation as a blocker.
+// settleRules is how one side's plans settle. moved gives the clause for a realisation another drift drops.
 type settleRules[D, A any] struct {
 	find  func(D) []blocker
 	moved func(A) string
 	own   func(*A) blocker
 }
 
-// enqueue adds plans to s. A Match or Unverified plan waits until its
-// realisation's target is removed; every other plan settles when s runs.
+// enqueue adds plans to s. A Match or Unverified plan waits until its realisation's target is removed.
 func enqueue[D, A any](s *settlement, plans []plan[D, A], rules settleRules[D, A]) {
 	for i := range plans {
 		p := &plans[i]
@@ -197,10 +173,8 @@ func enqueue[D, A any](s *settlement, plans []plan[D, A], rules settleRules[D, A
 	}
 }
 
-// settlePlan gives p every blocker find reports, each target once, and moves it
-// to Drift when there is one. A Match or Unverified plan reaching here lost its
-// realisation: its own row moves it to Drift, that row first under the clause
-// moved gives; a backing index it was served by leaves it a Create.
+// settlePlan gives p its blockers, each target once, and moves it to Drift when there is one. A Match or
+// Unverified plan reaching here lost its realisation.
 func settlePlan[D, A any](s *settlement, p *plan[D, A], rules settleRules[D, A]) {
 	if p.state == planMatch || p.state == planUnverified {
 		if p.served {
@@ -232,13 +206,12 @@ func settlePlan[D, A any](s *settlement, p *plan[D, A], rules settleRules[D, A])
 	}
 }
 
-// remove wakes the plans that target realised, once: the plan drops target.
+// remove wakes the plans that target realised, once.
 func (s *settlement) remove(target string) {
 	s.queue = append(s.queue, s.waiting[target]...)
 	delete(s.waiting, target)
 }
 
-// run settles every queued plan; each plan settles once.
 func (s *settlement) run() {
 	for len(s.queue) > 0 {
 		next := s.queue[0]

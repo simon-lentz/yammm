@@ -13,7 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// sourcesOf turns a map of source texts into LoadSourcesWithEntry's input.
 func sourcesOf(texts map[string]string) map[string][]byte {
 	out := make(map[string][]byte, len(texts))
 	for k, v := range texts {
@@ -22,8 +21,6 @@ func sourcesOf(texts map[string]string) map[string][]byte {
 	return out
 }
 
-// assertOneSchemaNameClash fails unless res holds exactly one issue, an Error
-// E_DUPLICATE_SCHEMA naming name in its detail.
 func assertOneSchemaNameClash(t *testing.T, res diag.Result, name string) {
 	t.Helper()
 	issues := slices.Collect(res.Issues())
@@ -41,11 +38,7 @@ const (
 	xSrc = "schema \"x\"\n\nimport \"./geo_a.yammm\" as g\n\ntype Xt {\n\tx_id String primary\n\t--> TO (one) g.Region\n}\n"
 )
 
-// TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice pins that a load whose
-// import closure holds two schemas of one name is refused, since a $defs key, a
-// generated Go name and the structural hash each name a closure member by its
-// schema name: the entry against an import, the entry against a transitive
-// import, and two imports. A closure reaching one geo by two paths loads.
+// A $defs key, a generated Go name and the structural hash each name a closure member by its schema name.
 func TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice(t *testing.T) {
 	t.Parallel()
 
@@ -64,8 +57,8 @@ func TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice(t *testing.T) {
 		if !s.IsZero() {
 			t.Fatalf("a closure holding geo_a.yammm and geo_b.yammm, both schema geo, loaded: %v", slices.Collect(s.Closure()))
 		}
-		// The second declaration is the refused one, and its importer reports the
-		// failed import as it does for any other.
+		// The second declaration is the refused one, and its importer reports the failed import as it does
+		// for any other.
 		var got []string
 		for issue := range res.Issues() {
 			got = append(got, fmt.Sprintf("%s %s:%d", issue.Code(), filepath.Base(issue.Span().Source.String()), issue.Span().Start.Line))
@@ -105,10 +98,6 @@ func TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice(t *testing.T) {
 	}
 }
 
-// TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws holds that a schema
-// is judged for the name it shares with a sibling before it completes: one
-// failed by a syntax error or a failed import reports that failure and the
-// name.
 func TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws(t *testing.T) {
 	t.Parallel()
 	rows := []struct {

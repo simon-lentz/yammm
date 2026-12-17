@@ -10,8 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Stat's counts are the duplicates and the unresolved records Unmarshal reads,
-// each from its own section, and its header states the schema's name.
 func TestStat_CountsEachSectionAndStatesTheSchemaName(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)
@@ -59,8 +57,6 @@ func TestStat_CountsEachSectionAndStatesTheSchemaName(t *testing.T) {
 	}
 }
 
-// The zero IntegrityStatus names no status, so its text is neither "ok" nor
-// "mismatch".
 func TestIntegrityStatus_TheZeroNamesNoStatus(t *testing.T) {
 	t.Parallel()
 	var zero snapshot.IntegrityStatus
@@ -72,7 +68,6 @@ func TestIntegrityStatus_TheZeroNamesNoStatus(t *testing.T) {
 	}
 }
 
-// Stat stores at most 100 issues, the cap its doc states, and counts the rest.
 func TestStat_StoresAtMostOneHundredIssues(t *testing.T) {
 	t.Parallel()
 	s := loadReaderSchema(t)

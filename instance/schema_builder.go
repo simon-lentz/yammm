@@ -12,16 +12,13 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// SchemaBuilder builds a [RawInstance] of one schema type and reports shape
-// faults at Build, each led by the file:line of the call that made it. It
-// judges property, relation and edge-property names, target-key arity and (one)
-// cardinality, and leaves values and compositions to [Validator.ValidateOne].
-//
-// A SchemaBuilder is not safe for concurrent use, and is not reusable after
-// Build returns an error.
+// SchemaBuilder builds a [RawInstance] of one schema type and reports shape faults at Build, each led by the
+// file:line of the call that made it. It judges property, relation and edge-property names, target-key arity
+// and (one) cardinality, and leaves values and compositions to [Validator.ValidateOne]. A SchemaBuilder is
+// not safe for concurrent use, and is not reusable after Build returns an error.
 type SchemaBuilder struct {
 	schema     schema.Schema
-	typeName   string // user-provided (may be qualified)
+	typeName   string
 	typ        schema.Type
 	properties map[string]any
 	edges      map[string]*edgeState
@@ -34,9 +31,8 @@ type edgeState struct {
 	targets []map[string]any
 }
 
-// BuilderFor returns a builder for typeName, which may carry an import alias
-// ("cross.Person"). It refuses an unknown or abstract type as
-// [Validator.ValidateOne] does, and panics on a zero s.
+// BuilderFor returns a builder for typeName, which may carry an import alias ("cross.Person"). It refuses an
+// unknown or abstract type as [Validator.ValidateOne] does, and panics on a zero s.
 func BuilderFor(s schema.Schema, typeName string) (*SchemaBuilder, error) {
 	if s.IsZero() {
 		panic("instance.BuilderFor: zero Schema")
@@ -57,8 +53,7 @@ func BuilderFor(s schema.Schema, typeName string) (*SchemaBuilder, error) {
 	}, nil
 }
 
-// Property sets a property, named as the schema declares it. A name that is not
-// a property is reported by Build.
+// Property sets a property by its declared name. Build reports a name that is not a property.
 func (b *SchemaBuilder) Property(name string, value any) *SchemaBuilder {
 	callerPC := capturePC()
 	prop, ok := b.typ.Property(name)
@@ -74,34 +69,25 @@ func (b *SchemaBuilder) Property(name string, value any) *SchemaBuilder {
 	return b
 }
 
-// EdgeTo adds one edge to the association name, given by its declared or its
-// field name. targetKey holds the target's primary key, one argument for each
-// component:
-//
-//	b.EdgeTo("IN_REGION", regionCode)
-//	b.EdgeTo("part_of", publisherID, bookID)
-//
-// Call it once for each target of a (many) association. Build reports an edge
-// on a composition, and a second target of a (one) association.
+// EdgeTo adds one edge to the association name, its declared or its field name. targetKey holds the target's
+// primary key, one argument for each component. Build reports an edge on a composition, and a second target
+// of a (one) association.
 func (b *SchemaBuilder) EdgeTo(name string, targetKey ...any) *SchemaBuilder {
 	callerPC := capturePC()
 	b.addEdge(name, nil, targetKey, callerPC)
 	return b
 }
 
-// EdgeWith adds one edge target to the named association, with the edge's
-// properties. Each key of props must name an edge property the association
-// declares, by its declared spelling, as [SchemaBuilder.Property] matches a
-// property; values pass through to [Validator.ValidateOne], which judges them
-// and reports a required edge property left out. The builder copies props.
+// EdgeWith is [SchemaBuilder.EdgeTo] with the edge's properties, each under its declared name. Build reports
+// a name the association does not declare, and [Validator.ValidateOne] judges the values and a required edge
+// property left out. The builder copies props.
 func (b *SchemaBuilder) EdgeWith(name string, props map[string]any, targetKey ...any) *SchemaBuilder {
 	callerPC := capturePC()
 	b.addEdge(name, props, targetKey, callerPC)
 	return b
 }
 
-// addEdge is EdgeTo's and EdgeWith's implementation. A (many) edge is placed at
-// its call's index, refused calls counted.
+// addEdge places a (many) edge at its call's index, refused calls counted.
 func (b *SchemaBuilder) addEdge(name string, props map[string]any, targetKey []any, callerPC uintptr) {
 	rel, ok := b.resolveRelation(name)
 	if !ok {
@@ -129,8 +115,7 @@ func (b *SchemaBuilder) addEdge(name string, props map[string]any, targetKey []a
 		}
 		return relPath()
 	}
-	// An undeclared edge property does not refuse the target: its key is still
-	// judged, and counts toward a (one) relation.
+	// The target's key is still judged, and the target still counts toward a (one) relation.
 	var undeclared []string
 	for key := range props {
 		if _, ok := rel.Property(key); !ok {
@@ -164,8 +149,7 @@ func (b *SchemaBuilder) addEdge(name string, props map[string]any, targetKey []a
 	}
 	maps.Copy(obj, props)
 	st.targets = append(st.targets, obj)
-	// Every excess target on a (one) relation is the call the caller has to
-	// delete, so each is recorded at its own call.
+	// Each excess target is a call the caller has to delete, so each is recorded at its own.
 	if !rel.IsMany() && len(st.targets) > 1 {
 		b.record(callerPC, shapeMismatch(rel,
 			fmt.Sprintf("edge %s: expected object, got array: this call adds target %d", rel.Name(), len(st.targets)),
@@ -173,7 +157,6 @@ func (b *SchemaBuilder) addEdge(name string, props map[string]any, targetKey []a
 	}
 }
 
-// edgeStateFor returns the state for rel, creating it on first call.
 func (b *SchemaBuilder) edgeStateFor(rel schema.Relation) *edgeState {
 	st, ok := b.edges[rel.Name()]
 	if !ok {
@@ -183,11 +166,8 @@ func (b *SchemaBuilder) edgeStateFor(rel schema.Relation) *edgeState {
 	return st
 }
 
-// Build returns the RawInstance, whose property map and edge objects are
-// copies. When any call made a fault it returns a *[diag.ResultError] holding
-// one issue for each, under the validator's codes. A clean build passes
-// ValidateOne's checks of names and association cardinality; values and
-// required compositions are judged there.
+// Build returns the RawInstance, whose property map and edge objects are copies. When any call made a fault
+// it returns a *[diag.ResultError] holding one issue for each, under the validator's codes.
 func (b *SchemaBuilder) Build() (RawInstance, error) {
 	if len(b.faults) > 0 {
 		c := diag.NewCollector(diag.NoLimit)
@@ -200,9 +180,6 @@ func (b *SchemaBuilder) Build() (RawInstance, error) {
 	out := make(map[string]any, len(b.properties)+len(b.edges))
 	maps.Copy(out, b.properties)
 
-	// Edges — iteration order on maps is nondeterministic; outputs go into
-	// the RawInstance map under rel.FieldName() so no ordering-dependent
-	// contract is exposed here, and every error was recorded at its call.
 	for _, st := range b.edges {
 		if st.rel.IsMany() {
 			arr := make([]any, len(st.targets))
@@ -218,22 +195,18 @@ func (b *SchemaBuilder) Build() (RawInstance, error) {
 	return RawInstance{Properties: out}, nil
 }
 
-// record keeps issue for Build to return, with the call that drew it.
+// record keeps issue for Build, with the call that drew it.
 func (b *SchemaBuilder) record(callerPC uintptr, issue diag.Issue) {
 	b.faults = append(b.faults, buildFault{issue: issue, callerPC: callerPC})
 }
 
-// otherKind is the E_UNKNOWN_FIELD for a name the type declares, given to the
-// method that sets the other kind of member.
+// otherKind is the E_UNKNOWN_FIELD for a name the type declares as the other kind of member.
 func (b *SchemaBuilder) otherKind(name, why string) diag.Issue {
 	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, diag.QuoteValue(name)+" "+why).
 		WithDetails(typeField(b.typeName, name)...)
 	return diagbuild.PlaceAt(issue, Provenance{}, path.Root.Key(name)).Build()
 }
 
-// resolveRelation looks up a relation by name, accepting either the DSL form
-// (e.g. "IN_DISTRICT") or the FieldName form (e.g. "in_district"), the two
-// spellings every name-taking surface of this package accepts.
 func (b *SchemaBuilder) resolveRelation(name string) (schema.Relation, bool) {
 	return relationByEitherName(b.typ, name)
 }

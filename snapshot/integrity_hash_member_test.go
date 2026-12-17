@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -13,9 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// The hash reads the header's own member, so a schema name or a metadata key that
-// spells "integrity_hash" neither breaks a written document nor shields one that
-// was edited after it was written.
+// A schema name and a metadata key here spell "integrity_hash".
 func TestIntegrityHash_ReadsTheHeadersOwnMember(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -65,7 +65,7 @@ type T {
 				t.Errorf("Verify of an edited document: %s, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
 			}
 			updated, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, data, map[string]string{"integrity_hash": "y"})
+				return snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
 			})
 			if diagtest.Err(res) != nil {
 				t.Fatalf("UpdateMetadata: %s", res)

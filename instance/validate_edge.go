@@ -19,12 +19,10 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// fkPrefix is the prefix for foreign key fields in edge objects.
-// FK fields are named _target_<pk_name> where pk_name is the target type's PK field.
+// fkPrefix leads the field that holds one component of a target's key: _target_<primary key property>.
 const fkPrefix = "_target_"
 
-// validateEdges validates all association relations for an instance.
-// Returns a map of relation name -> ValidEdgeData.
+// validateEdges returns each association's data by the association's declared name.
 func (v *Validator) validateEdges(
 	ctx context.Context,
 	typ schema.Type,
@@ -40,8 +38,7 @@ func (v *Validator) validateEdges(
 			return edges
 		}
 
-		// Absent is valid for an association: presence and requiredness are
-		// graph.Check's question, reported there as E_UNRESOLVED_REQUIRED.
+		// An absent association is graph.Check's to judge.
 		raw := props[rel.FieldName()]
 		if value.Absent(raw) {
 			continue
@@ -51,16 +48,14 @@ func (v *Validator) validateEdges(
 		if edges == nil {
 			edges = make(map[string]ValidEdgeData)
 		}
-		// Zero data comes with an error or a cancellation, and on each the caller
-		// discards the map.
+		// Zero data comes with an error or a cancellation, and on each the caller discards the map.
 		edges[rel.Name()] = edgeData
 	}
 
 	return edges
 }
 
-// validateEdgeData validates a present association value at relPath, the
-// input key's location.
+// validateEdgeData validates a present association value at relPath.
 func (v *Validator) validateEdgeData(
 	ctx context.Context,
 	rel schema.Relation,
@@ -77,11 +72,10 @@ func (v *Validator) validateEdgeData(
 			return ValidEdgeData{}
 		}
 
-		// An empty array is valid at the instance layer for every association;
-		// a required association's empty array is graph.Check's E_UNRESOLVED_REQUIRED.
+		// An empty array is valid here, and graph.Check judges it under a required association.
 		targets := make([]ValidEdgeTarget, 0, len(arr))
-		// Two listings of one target can carry different edge properties, so a
-		// repeat is refused rather than one kept: a graph holds one edge per target.
+		// Two listings of one target can carry different edge properties, so a repeat is refused rather than
+		// one kept.
 		var listedAt map[string]int
 		for i, elem := range arr {
 			if err := ctx.Err(); err != nil {
@@ -123,9 +117,7 @@ func (v *Validator) validateEdgeData(
 	return ValidEdgeData{&validEdgeDataState{targets: []ValidEdgeTarget{*target}}}
 }
 
-// shapeMismatch builds an E_EDGE_SHAPE_MISMATCH carrying the expected and got
-// shapes as details on every arm, so a structured consumer reads them the
-// same way whichever arm fired.
+// shapeMismatch is the E_EDGE_SHAPE_MISMATCH for a value of shape got where expected is wanted.
 func shapeMismatch(rel schema.Relation, message, expected, got string, prov Provenance, at path.Path) diag.Issue {
 	issue := diag.NewIssue(diag.Error, diag.E_EDGE_SHAPE_MISMATCH, message).
 		WithDetails(expectedGot(expected, got)...).
@@ -133,16 +125,16 @@ func shapeMismatch(rel schema.Relation, message, expected, got string, prov Prov
 	return diagbuild.PlaceAt(issue, prov, at).Build()
 }
 
-// unknownEdgeField is the E_UNKNOWN_EDGE_FIELD for a key of the edge object at
-// targetPath that names no member of rel.
+// unknownEdgeField is the E_UNKNOWN_EDGE_FIELD for a key of the edge object at targetPath that names no
+// member of rel.
 func unknownEdgeField(rel schema.Relation, name string, prov Provenance, targetPath path.Path) diag.Issue {
 	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_EDGE_FIELD, "unknown field in edge object: "+diag.QuoteValue(name)).
 		WithDetails(relationField(rel.Name(), name)...)
 	return diagbuild.PlaceAt(issue, prov, targetPath.Key(name)).Build()
 }
 
-// missingTargetFields is the issue for an edge object at targetPath that holds
-// present of the target-key fields expected, and not every one.
+// missingTargetFields is the issue for an edge object at targetPath that holds only present of the target-key
+// fields expected.
 func missingTargetFields(rel schema.Relation, expected, present []string, prov Provenance, targetPath path.Path) diag.Issue {
 	all := strings.Join(expected, ", ")
 	if len(present) == 0 {
@@ -158,8 +150,7 @@ func missingTargetFields(rel schema.Relation, expected, present []string, prov P
 	return diagbuild.PlaceAt(issue, prov, targetPath).Build()
 }
 
-// targetKeyFields returns the fields an edge object holds a target's key in,
-// one for each of the target's primary keys pks.
+// targetKeyFields returns the edge-object field of each of the target's primary keys pks.
 func targetKeyFields(pks []schema.Property) []string {
 	fields := make([]string, len(pks))
 	for i, pk := range pks {
@@ -168,11 +159,8 @@ func targetKeyFields(pks []schema.Property) []string {
 	return fields
 }
 
-// checkIssue classifies a check error the way every check site must: a
-// recovered panic is Fatal E_INTERNAL with its stack, a constraint failure is
-// E_CONSTRAINT_FAIL, anything else E_TYPE_MISMATCH. Two edge sites once
-// classified only the CheckError and reported a recovered panic as an
-// ordinary type mismatch.
+// checkIssue classifies an error of [checkValueRecovering]: a recovered panic is a Fatal E_INTERNAL with its
+// stack, and any other is E_CONSTRAINT_FAIL or E_TYPE_MISMATCH.
 func checkIssue(err error, message string) *diag.IssueBuilder {
 	if internalErr, ok := errors.AsType[*internalError](err); ok {
 		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
@@ -185,9 +173,8 @@ func checkIssue(err error, message string) *diag.IssueBuilder {
 	return diag.NewIssue(diag.Error, code, message+": "+err.Error())
 }
 
-// coercionIssue builds the diagnostic a failed coercion owes, classifying it the
-// way the node-property path does: a recovered panic is Fatal E_INTERNAL
-// carrying its stack, anything else an ordinary E_TYPE_MISMATCH.
+// coercionIssue classifies an error of [coerceValueRecovering]: a recovered panic is a Fatal E_INTERNAL with
+// its stack, and any other is E_TYPE_MISMATCH.
 func coercionIssue(err error, message string) *diag.IssueBuilder {
 	if internalErr, ok := errors.AsType[*internalError](err); ok {
 		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
@@ -196,9 +183,8 @@ func coercionIssue(err error, message string) *diag.IssueBuilder {
 	return diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, message+": coercion error: "+err.Error())
 }
 
-// validateEdgeTarget validates a single edge target object at targetPath; a
-// target that fails is nil. A foreign-key field holding a [value.Resolved]
-// gives the key its component unjudged.
+// validateEdgeTarget validates one edge object at targetPath, and returns nil when it fails. A target-key
+// field holding a [value.Resolved] gives the key its component unjudged.
 func (v *Validator) validateEdgeTarget(
 	rel schema.Relation,
 	elem any,
@@ -206,8 +192,7 @@ func (v *Validator) validateEdgeTarget(
 	prov Provenance,
 	targetPath path.Path,
 ) *ValidEdgeTarget {
-	// A per-target collector keeps one target's issues from coupling to
-	// another's; unlimited, because the parent applies the cap on merge.
+	// The parent applies the issue limit on merge.
 	targetCollector := diag.NewCollector(diag.NoLimit)
 	defer func() { collector.Merge(targetCollector.Result()) }()
 
@@ -218,16 +203,12 @@ func (v *Validator) validateEdgeTarget(
 		return nil
 	}
 
-	// Get target type to extract PK fields, resolved by the relation's
-	// completion-recorded absolute identity so relations declared on imported
-	// types or inherited cross-schema resolve against the true target.
 	targetType, _ := resolveRelationTarget(v.schema, rel)
 
 	pkFields := slices.Collect(targetType.PrimaryKeys())
 	allExpectedFKFields := targetKeyFields(pkFields)
 
-	// Unknown keys first, as the node path reports them: a typo'd key is
-	// unknown whether or not the key it was meant to be is present.
+	// An unknown key is reported whether or not the key it was meant to be is present.
 	for _, fieldName := range slices.Sorted(maps.Keys(obj)) {
 		if slices.Contains(allExpectedFKFields, fieldName) {
 			continue
@@ -239,25 +220,23 @@ func (v *Validator) validateEdgeTarget(
 	}
 
 	pkComponents := make([]any, 0, len(pkFields))
-	presentFKFields := make([]string, 0, len(pkFields)) // Track key existence
+	presentFKFields := make([]string, 0, len(pkFields))
 
 	for i, pk := range pkFields {
 		fkFieldName := allExpectedFKFields[i]
 		val, hasFKField := obj[fkFieldName]
 
-		// Check key existence (not value)
 		if !hasFKField {
 			continue
 		}
 
-		// Key exists - track as present regardless of value
+		// A field whose value is refused is present, so it is not also reported missing.
 		presentFKFields = append(presentFKFields, fkFieldName)
 		fkPath := targetPath.Key(fkFieldName)
 		if r, ok := val.(value.Resolved); ok {
 			pkComponents = append(pkComponents, r.Value)
 			continue
 		}
-		// Present but null is invalid, whatever the constraint.
 		if value.Absent(val) {
 			expectedType := strings.ToLower(schema.ResolveAlias(pk.Constraint()).Kind().String())
 			issue := diag.NewIssue(
@@ -271,7 +250,7 @@ func (v *Validator) validateEdgeTarget(
 			continue
 		}
 
-		// A Fatal ends the target, as it ends the instance at the node site.
+		// A Fatal ends the target, as it ends the instance for a property.
 		if err := checkValueRecovering(val, pk.Constraint()); err != nil {
 			issue := checkIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
 				WithDetails(relationField(rel.Name(), fkFieldName)...)
@@ -299,7 +278,6 @@ func (v *Validator) validateEdgeTarget(
 		pkComponents = append(pkComponents, coercedVal)
 	}
 
-	// Classification based on presence count, not validity
 	expectedCount := len(allExpectedFKFields)
 	presentCount := len(presentFKFields)
 
@@ -308,15 +286,10 @@ func (v *Validator) validateEdgeTarget(
 		return nil
 	}
 
-	// present == expected: all FK fields present
 	if len(pkComponents) < expectedCount {
-		// Some fields had validation errors - already emitted
 		return nil
 	}
 
-	// Edge properties. An explicit null is the absent case, exactly as it is
-	// for a node property: the required check below reports it, and an
-	// optional one is dropped.
 	edgeProps := make(map[string]any)
 	present := make(map[string]bool)
 	for prop := range rel.Properties() {
@@ -356,9 +329,7 @@ func (v *Validator) validateEdgeTarget(
 		edgeProps[prop.Name()] = coercedVal
 	}
 
-	// A required edge property is missing when no key supplied a value for
-	// it; a supplied value that failed its check was reported above and is
-	// not also missing.
+	// A value that failed its check is present, so it is not also missing.
 	for prop := range rel.Properties() {
 		if prop.IsRequired() && !present[prop.Name()] {
 			issue := diag.NewIssue(
@@ -372,7 +343,7 @@ func (v *Validator) validateEdgeTarget(
 		}
 	}
 
-	// Check per-target collector (not shared collector) to decide success.
+	// The shared collector holds other targets' errors too.
 	if targetCollector.HasErrors() {
 		return nil
 	}
@@ -386,10 +357,7 @@ func (v *Validator) validateEdgeTarget(
 	return &ValidEdgeTarget{targetKey: targetKey, properties: edgeProperties}
 }
 
-// kindOf returns a human-readable shape name for a value: the JSON shape for
-// the shapes JSON produces and for the containers [toMapOfAny] and
-// [toSliceOfAny] read, the reflect kind's shape for a typed container a Go
-// caller sent, and the type's name for any other struct.
+// kindOf names v's shape in a message: the JSON shape, and the Go type's name for a value that has none.
 func kindOf(v any) string {
 	if value.Absent(v) {
 		return "null"
@@ -413,7 +381,7 @@ func kindOf(v any) string {
 	}
 	switch reflect.TypeOf(v).Kind() {
 	case reflect.Map:
-		// A map keyed by no string is no object: toMapOfAny refuses it.
+		// toMapOfAny refuses a map keyed by no string.
 		if reflect.TypeOf(v).Key().Kind() == reflect.String {
 			return "object"
 		}
@@ -431,17 +399,13 @@ func kindOf(v any) string {
 	return reflect.TypeOf(v).String()
 }
 
-// toSliceOfAny reads val as an array as every list position reads one
-// ([value.ListElems]): a []any, an [immutable.Slice] or a typed slice. A value
-// that holds none is no array: it is the null [kindOf] names.
+// toSliceOfAny reads a []any, an [immutable.Slice] or a typed slice, under [value.ListElems]'s rules.
 func toSliceOfAny(val any) ([]any, bool) {
 	return value.ListElems(val)
 }
 
-// toMapOfAny converts val to map[string]any if it's a string-keyed map: a
-// map[string]any, an [immutable.Properties] with each entry
-// unwrapped, or a typed map. A value that
-// holds none, a nil map included, is no object: it is the null [kindOf] names.
+// toMapOfAny reads a map[string]any, an [immutable.Properties] or a typed map with string keys. A nil map is
+// no object.
 func toMapOfAny(val any) (map[string]any, bool) {
 	if value.Absent(val) {
 		return nil, false
@@ -466,9 +430,7 @@ func toMapOfAny(val any) (map[string]any, bool) {
 	return result, true
 }
 
-// unwrapEntries copies an immutable map's entries, each unwrapped as
-// [immutable.Value.Any] holds it: one level, as [value.ListElems] reads a
-// list, so a field no reader reads is never walked.
+// unwrapEntries unwraps each entry one level, so a field no reader reads is never walked.
 func unwrapEntries(n int, entries iter.Seq2[string, immutable.Value]) map[string]any {
 	out := make(map[string]any, n)
 	for k, v := range entries {

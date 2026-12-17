@@ -8,11 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestUpdateMetadata_NamesThePathOnce holds update-metadata's failures to the
-// CLI's message rule: the role, then the path named once.
 func TestUpdateMetadata_NamesThePathOnce(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "absent.ys")
 	code, _, stderr := runCLI(t, "snapshot", "update-metadata", "--set", "k=v", missing)
@@ -24,8 +22,6 @@ func TestUpdateMetadata_NamesThePathOnce(t *testing.T) {
 	}
 }
 
-// TestUpdateMetadata_AFailedWriteNamesThePathOnce is the write's half of
-// [TestUpdateMetadata_NamesThePathOnce].
 func TestUpdateMetadata_AFailedWriteNamesThePathOnce(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a directory whose write bit holds")
@@ -49,9 +45,7 @@ func TestUpdateMetadata_AFailedWriteNamesThePathOnce(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfoDir_QuotesADirectoryThatIsNotUTF8 holds a --dir that does
-// not open to the operand rule: named quoted, as typed, since a JSON document
-// writes an invalid byte as U+FFFD and the operator could not read it back.
+// A JSON document writes an invalid byte as U+FFFD, and the operator could not read the path back.
 func TestSnapshotInfoDir_QuotesADirectoryThatIsNotUTF8(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "absent\xff")
 	code, _, stderr := runCLI(t, "snapshot", "info", "--json", "--dir", dir)

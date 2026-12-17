@@ -10,10 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/annotation"
 )
 
-// TestAnnotationValidators_CoverTheCatalogue holds the validators' keys equal
-// to the catalogue's: a catalogued annotation with no validator would be
-// offered by the editor and refused by the loader, and a validator with no
-// entry would be accepted and never offered.
+// The editor would offer a catalogued annotation with no validator, and the loader would refuse it.
 func TestAnnotationValidators_CoverTheCatalogue(t *testing.T) {
 	t.Parallel()
 

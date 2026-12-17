@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A package outside this one reads testdata/reserved_words.txt for the whole
-// vocabulary, which [IsReserved] answers only a name at a time.
+// A package outside this one reads testdata/reserved_words.txt for the whole vocabulary, which [IsReserved]
+// answers only a name at a time.
 func TestReservedWords_NamesFileListsTheVocabulary(t *testing.T) {
 	data, err := os.ReadFile("testdata/reserved_words.txt")
 	if err != nil {

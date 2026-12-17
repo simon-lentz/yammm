@@ -5,11 +5,8 @@ import (
 	"testing"
 )
 
-// TestPropertyTable_MergedAnnotationProperty pins the "from <Owner>" provenance
-// of a property whose annotations were merged across ancestors. Such a row is a
-// synthesized copy that appears in no type's own property slice, so a
-// pointer-keyed owner lookup misses it, and the row would read "from " with no
-// owner where the document's display name "base.A" is meant.
+// A merged row is a synthesized copy that appears in no type's own property slice, so a lookup by its pointer
+// would write "from " with no owner.
 func TestPropertyTable_MergedAnnotationProperty(t *testing.T) {
 	t.Parallel()
 	s := loadSources(t, map[string][]byte{

@@ -13,8 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The entry schema declares no type of its own, so every instance below is an
-// imported one and its rendered name is alias-qualified.
+// importedEdgeEntry declares no type of its own, so every instance is an imported one with an alias-qualified
+// name.
 const importedEdgeEntry = `schema "geo"
 
 import "base.yammm" as base
@@ -28,10 +28,7 @@ type Basin {
 }
 `
 
-// TestEdgeQueries_ImportedSourceTypeWritesUnderClosureShape pins that an
-// edge whose source type the entry schema imports resolves its shape through
-// the closure walk, by identity: the statement merges on the imported type's
-// own label even though the rendered name is in no schema's local table.
+// The source type's shape must be found by identity, since its rendered name is in no schema's local table.
 func TestEdgeQueries_ImportedSourceTypeWritesUnderClosureShape(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -70,8 +67,6 @@ func TestEdgeQueries_ImportedSourceTypeWritesUnderClosureShape(t *testing.T) {
 		}},
 	})
 
-	// The fixture is only meaningful while the rendered name is unresolvable
-	// through the schema's local table — that is what splits the two lookups.
 	if _, ok := s.Type("base.Basin"); ok {
 		t.Fatal("fixture is vacuous: the rendered name resolves, so the lookups agree")
 	}
@@ -100,9 +95,8 @@ func TestEdgeQueries_ImportedSourceTypeWritesUnderClosureShape(t *testing.T) {
 	}
 }
 
-// A transitively imported type renders to a bare name, because the entry
-// schema holds no alias for the schema that declares it. When the entry schema
-// declares its own type of that name, the two render identically.
+// collidingShapeEntry declares a Hub beside one it imports transitively. The entry schema holds no alias for
+// the deep one's schema, so the two names render identically.
 const collidingShapeEntry = `schema "entry"
 
 import "mid.yammm" as mid
@@ -125,17 +119,7 @@ type Hub {
 }
 `
 
-// TestShapeFor_TransitivelyImportedTypeKeepsItsOwnLabel pins the reason a shape
-// is keyed by identity. The deep Hub has the name of the entry
-// schema's own Hub — a different label, different merge keys, different
-// required fields — and it gets its own closure-provided shape rather than being
-// merged into the entry Hub's.
-//
-// [TestNodeQueries_TransitivelyImportedRootWritesUnderItsOwnLabel] writes
-// the pair.
-//
-// Mutation: keying graphShape.types by the type's name instead of by TypeID
-// collapses the pair and turns this red.
+// The deep Hub has the name of the entry schema's own Hub, and another label and other merge keys.
 func TestShapeFor_TransitivelyImportedTypeKeepsItsOwnLabel(t *testing.T) {
 	t.Parallel()
 
@@ -189,9 +173,6 @@ func TestShapeFor_TransitivelyImportedTypeKeepsItsOwnLabel(t *testing.T) {
 	}
 }
 
-// TestNodeQueries_TransitivelyImportedRootWritesUnderItsOwnLabel writes a
-// root of the deep Hub beside one of the entry schema's Hub. Both are named Hub;
-// each merges under its own label on its own key.
 func TestNodeQueries_TransitivelyImportedRootWritesUnderItsOwnLabel(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

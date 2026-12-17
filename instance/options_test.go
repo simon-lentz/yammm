@@ -11,7 +11,6 @@ import (
 )
 
 func TestOptionsWithProvenance(t *testing.T) {
-	// Test that provenance functions are covered in various scenarios
 	s := mustLoad(t, `schema "test"
 
 type Person {
@@ -27,21 +26,18 @@ type Person {
 		raw := instance.RawInstance{
 			Properties: map[string]any{
 				"id": "1",
-				// Missing required "name"
 			},
 			Provenance: prov,
 		}
 
 		_, err := validator.ValidateOne(t.Context(), "Person", raw)
 		require.Error(t, err)
-		// The error should include path info from provenance
 	})
 
 	t.Run("without_provenance_still_works", func(t *testing.T) {
 		raw := instance.RawInstance{
 			Properties: map[string]any{
 				"id": "1",
-				// Missing required "name"
 			},
 			Provenance: instance.Provenance{},
 		}

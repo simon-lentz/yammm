@@ -1,0 +1,79 @@
+[
+  {
+    "name": "parts",
+    "detail": "import \"./parts\" as parts",
+    "kind": 4,
+    "range": {
+      "start": {
+        "line": 0,
+        "character": 0
+      },
+      "end": {
+        "line": 0,
+        "character": 25
+      }
+    },
+    "selectionRange": {
+      "start": {
+        "line": 0,
+        "character": 20
+      },
+      "end": {
+        "line": 0,
+        "character": 25
+      }
+    }
+  },
+  {
+    "name": "Car",
+    "detail": "type Car",
+    "kind": 5,
+    "range": {
+      "start": {
+        "line": 2,
+        "character": 0
+      },
+      "end": {
+        "line": 4,
+        "character": 1
+      }
+    },
+    "selectionRange": {
+      "start": {
+        "line": 2,
+        "character": 5
+      },
+      "end": {
+        "line": 2,
+        "character": 8
+      }
+    },
+    "children": [
+      {
+        "name": "id",
+        "detail": "id String primary",
+        "kind": 8,
+        "range": {
+          "start": {
+            "line": 3,
+            "character": 1
+          },
+          "end": {
+            "line": 3,
+            "character": 18
+          }
+        },
+        "selectionRange": {
+          "start": {
+            "line": 3,
+            "character": 1
+          },
+          "end": {
+            "line": 3,
+            "character": 3
+          }
+        }
+      }
+    ]
+  }
+]

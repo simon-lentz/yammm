@@ -36,11 +36,8 @@ type Item {
 }
 `
 
-// TestSnapshot_ClosureOrdersBySchemaNameThenTypeName pins every order a
-// snapshot states over the types of a closure. The keys and relation names
-// run against the type order, so an order that drops or reverses a type arm
-// reads otherwise; the entry's path sorts after the library's, so a path order
-// reads otherwise too.
+// The keys, the relation names and the source paths all run against the type order, so another order reads
+// otherwise.
 func TestSnapshot_ClosureOrdersBySchemaNameThenTypeName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

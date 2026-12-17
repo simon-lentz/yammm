@@ -1,6 +1,7 @@
 package mapping
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,6 @@ func loadInline(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// An empty Separator stands for the default, and a configured one replaces it.
 func TestLabels_Label(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, "schema \"book_catalog\"\n\ntype Publisher {\n\tid String primary\n}\n")
@@ -41,8 +41,8 @@ func TestLabels_Label(t *testing.T) {
 	}
 }
 
-// labelBreak is the label rule over raw parts, as Check applies it: the
-// setting, then the schema name. The type name takes no part in it.
+// labelBreak applies the identifier rule to raw parts, as CheckIdentifiers does: the setting, then the schema
+// name.
 func labelBreak(prefix, separator, schemaName string) string {
 	l := Labels{Prefix: prefix, Separator: separator}
 	sep := l.separator()
@@ -52,9 +52,6 @@ func labelBreak(prefix, separator, schemaName string) string {
 	return schemaNameProblem(schemaName, sep)
 }
 
-// Each row is one part of the label rule. The decoding part looks at the schema
-// name and the separator alone, since a label decodes at the separator's first
-// occurrence after the prefix.
 func TestLabels_Rule(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -83,11 +80,9 @@ func TestLabels_Rule(t *testing.T) {
 	}
 }
 
-// Check reports each break once at its grain: a label setting once for the
-// call, and a schema name once per schema whatever its type count. A schema with
-// no labelled type composes no label, so its name is not judged. A label that
-// spells a Cypher keyword keeps the rule.
-func TestLabels_Check(t *testing.T) {
+// CheckIdentifiers reports a label setting once for the call and a schema name once per schema. It does not
+// judge the name of a schema with no labelled type.
+func TestLabels_CheckIdentifiers(t *testing.T) {
 	t.Parallel()
 	twoTypes := "type A {\n\tid String primary\n}\n\ntype B {\n\tid String primary\n}\n"
 	tests := []struct {
@@ -108,7 +103,7 @@ func TestLabels_Check(t *testing.T) {
 		{"a schema break is reported once", Labels{Separator: "T"}, "schema \"STAR\"\n\ntype S {\n\tid String primary\n}\n", 1, `schema "STAR" composes no node label`},
 	}
 	for _, tt := range tests {
-		res := diagtest.Failures(t, tt.l.Check(loadInline(t, tt.src)))
+		res := diagtest.Failures(t, tt.l.CheckIdentifiers(loadInline(t, tt.src)))
 		issues := 0
 		for issue := range res.Issues() {
 			issues++
@@ -125,8 +120,6 @@ func TestLabels_Check(t *testing.T) {
 	}
 }
 
-// An imported schema's labels are judged with the entry's: each schema of the
-// closure whose name breaks the rule draws its own issue.
 func TestLabels_CheckJudgesTheClosure(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{
@@ -137,12 +130,54 @@ func TestLabels_CheckJudgesTheClosure(t *testing.T) {
 	if err := loadErr; err != nil {
 		t.Fatalf("fixture does not load: %v", err)
 	}
-	res := diagtest.Failures(t, Labels{}.Check(s))
+	res := diagtest.Failures(t, Labels{}.CheckIdentifiers(s))
 	var got []string
 	for issue := range res.Issues() {
 		got = append(got, issue.Message())
 	}
 	if len(got) != 2 || !strings.Contains(res.String(), `schema "geo_"`) || !strings.Contains(res.String(), `schema "main_"`) {
-		t.Fatalf("Check over schema main_ importing schema geo_ = %q, want one refusal for each", got)
+		t.Fatalf("CheckIdentifiers over schema main_ importing schema geo_ = %q, want one refusal for each", got)
+	}
+}
+
+// Each kind of stored name is judged at the bound and one past it, and a key two types declare is reported
+// once.
+func TestLabels_CheckIdentifiersBoundsEveryStoredName(t *testing.T) {
+	t.Parallel()
+	long := func(n int) string { return "x" + strings.Repeat("a", n-1) }
+	rel := func(n int) string { return strings.Repeat("R", n) }
+	label := MaxIdentifier - len("s__")
+	for _, c := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"every name at the bound", "schema \"s\"\n\ntype T" + long(label-1) + " {\n\t" + long(MaxIdentifier) + " String primary\n\t--> " + rel(MaxIdentifier) + " (one) T" + long(label-1) + "\n}\n", nil},
+		{"a label past it", "schema \"s\"\n\ntype T" + long(label) + " {\n\tid String primary\n}\n", []string{"label"}},
+		{"a relationship type past it", "schema \"s\"\n\ntype T {\n\tid String primary\n\t--> " + rel(MaxIdentifier+1) + " (one) T\n}\n", []string{"relationship type"}},
+		{"a property key past it, on two types", "schema \"s\"\n\ntype T {\n\t" + long(MaxIdentifier+1) + " String primary\n}\n\ntype U {\n\t" + long(MaxIdentifier+1) + " String primary\n}\n", []string{"property key"}},
+		{"an edge property key past it", "schema \"s\"\n\ntype T {\n\tid String primary\n\t--> R (one) T {\n\t\t" + long(MaxIdentifier+1) + " String\n\t}\n}\n", []string{"property key"}},
+	} {
+		s := loadInline(t, c.src)
+		err := Labels{}.CheckIdentifiers(s)
+		if c.want == nil {
+			if err != nil {
+				t.Errorf("%s: CheckIdentifiers = %v, want nil", c.name, err)
+			}
+			continue
+		}
+		var got []string
+		for issue := range diagtest.Failures(t, err).Issues() {
+			if issue.Code() != InvalidIdentifier || !strings.Contains(issue.Message(), "Neo4j stores at most 16383 characters") || issue.Span().IsZero() {
+				t.Errorf("%s: issue %s %q at %v", c.name, issue.Code(), issue.Message(), issue.Span())
+			}
+			for _, what := range []string{"label", "relationship type", "property key"} {
+				if strings.HasPrefix(issue.Message(), "the "+what+" ") {
+					got = append(got, what)
+				}
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: refused %q, want %q", c.name, got, c.want)
+		}
 	}
 }

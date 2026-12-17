@@ -5,20 +5,15 @@ import (
 	"strings"
 )
 
-// IsIntegerLiteral reports whether n is spelled as an integer: it carries no
-// float indicator ('.', 'e' or 'E'). It judges the spelling alone, not the
-// syntax or the range. It is the lexical rule every reader of a data document
-// applies: an Integer value is an integer literal, and a decimal or exponent
-// literal is a float even when its value is whole.
+// IsIntegerLiteral reports whether n is spelled as an integer: it holds no '.', 'e' or 'E'. It judges neither
+// the syntax nor the range.
 func IsIntegerLiteral(n json.Number) bool {
 	return !strings.ContainsAny(string(n), ".eE")
 }
 
-// IsNumberLiteral reports whether n is a JSON number literal (RFC 8259,
-// section 6), -? (0 | [1-9][0-9]*) (.[0-9]+)? ([eE][+-]?[0-9]+)?, with nothing
-// around it: the text encoding/json decodes as a number and writes as one. A
-// json.Number holding any other text, which only a Go caller builds, is no
-// number to any reader or writer of the module.
+// IsNumberLiteral reports whether n is a JSON number literal (RFC 8259, section 6) with nothing around it:
+// -? (0 | [1-9][0-9]*) (.[0-9]+)? ([eE][+-]?[0-9]+)?. encoding/json, and so graph.FormatKey and
+// immutable.WrapKey, writes the empty text as 0.
 func IsNumberLiteral(n json.Number) bool {
 	s := string(n)
 	i := 0

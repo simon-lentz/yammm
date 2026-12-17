@@ -11,8 +11,8 @@ import (
 
 func TestRouteWarnings_DeliversInArrivalOrderAndHoldsFailuresAlone(t *testing.T) {
 	t.Parallel()
-	// The merged result's warnings arrive w5 then w6 and sort w6 first: the
-	// route receives them as they arrived.
+	// The merged result's warnings arrive w5 then w6 and sort w6 first. The route receives them as they
+	// arrived.
 	merged := diag.NewCollector(diag.NoLimit)
 	merged.Collect(issueAt(diag.Warning, testCodeWarning, 20, "w5"))
 	merged.Collect(issueAt(diag.Error, diag.E_SYNTAX, 21, "e3"))
@@ -21,8 +21,7 @@ func TestRouteWarnings_DeliversInArrivalOrderAndHoldsFailuresAlone(t *testing.T)
 	c := diag.NewCollector(diag.NoLimit)
 	var got []string
 	c.RouteWarnings(func(issue diag.Issue) {
-		// The route runs outside the collector's lock: a read here would
-		// otherwise deadlock.
+		// A read here would deadlock if the route ran under the collector's lock.
 		_ = c.Result()
 		got = append(got, issue.Message())
 	})
@@ -84,8 +83,7 @@ func TestRouteWarnings_ARoutedCollectorKeepsItsCapForFailures(t *testing.T) {
 	}
 }
 
-// truncatedBelowFailure returns a Result that saw two warnings and an error
-// and holds one warning beside the error.
+// truncatedBelowFailure returns a Result that saw two warnings and holds one of them beside an error.
 func truncatedBelowFailure() diag.Result {
 	c := diag.NewCollector(2)
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "kept").Build())
@@ -111,8 +109,7 @@ func TestRouteWarnings_MergePanicsOnADroppedWarning(t *testing.T) {
 	}{
 		{"Merge", func(c *diag.Collector) { c.Merge(res) }},
 		{"MergeFunc", func(c *diag.Collector) { c.MergeFunc(res, func(i diag.Issue) diag.Issue { return i }) }},
-		// The failures retag to warnings, so a dropped failure is a dropped
-		// warning once merged.
+		// The failures retag to warnings, so a dropped failure is a dropped warning once merged.
 		{"MergeRetag", func(c *diag.Collector) {
 			failures := diag.NewCollector(1)
 			failures.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "a").Build())
@@ -134,7 +131,7 @@ func TestRouteWarnings_MergePanicsOnADroppedWarning(t *testing.T) {
 		})
 	}
 
-	// An unrouted collector merges the same result as before.
+	// An unrouted collector merges the same result.
 	c := diag.NewCollector(diag.NoLimit)
 	c.Merge(res)
 	if c.Result().DroppedCount() != 1 {
@@ -159,9 +156,6 @@ func TestRouteWarnings_MergeKeepsAFailureDropCount(t *testing.T) {
 	}
 }
 
-// TestRouteWarnings_CollectAllStoresAFailureBeforeTheWarningAfterIt pins that
-// under a route CollectAll stores each failure before it delivers the warning
-// that follows it, so the route reads the collector as the issues arrived.
 func TestRouteWarnings_CollectAllStoresAFailureBeforeTheWarningAfterIt(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
@@ -177,9 +171,6 @@ func TestRouteWarnings_CollectAllStoresAFailureBeforeTheWarningAfterIt(t *testin
 	}
 }
 
-// TestRouteWarnings_MergePanicsOnADroppedInfoOrHint pins that a routed merge
-// of a result that dropped an Info or a Hint panics, as one that dropped a
-// Warning does: the route cannot be handed an issue the result dropped.
 func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 	t.Parallel()
 	for _, sev := range []diag.Severity{diag.Info, diag.Hint} {
@@ -199,9 +190,6 @@ func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 	}
 }
 
-// TestRouteWarnings_MergeCountsNoWarningCode pins that a routed collector
-// counts the merged failures' codes alone: the routed warning's code is in no
-// count of its result.
 func TestRouteWarnings_MergeCountsNoWarningCode(t *testing.T) {
 	t.Parallel()
 	src := diag.NewCollector(diag.NoLimit)

@@ -44,11 +44,8 @@ part type ` + declaredPartName + ` {
 }
 `
 
-// A message names a type the schema declares by its whole identity or tag,
-// however long its schema path and name run, and a schema path or name the
-// import closure holds whole: only what the data or the caller writes is cut,
-// and a cut identity can read as the type it is compared with. An identity no
-// schema resolves is cut by its parts, so its type name survives the cut.
+// A cut identity can read as the type it is compared with, so only what the data or the caller writes is cut.
+// An identity no schema resolves is cut by its parts, so its type name survives.
 func TestMessages_NameADeclaredIdentityWhole(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

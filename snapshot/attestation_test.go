@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
@@ -21,8 +23,7 @@ type Thing {
 }
 `
 
-// attWireFixture marshals one validator-built Thing and returns the schema
-// and document bytes; the document attests {true, true}.
+// attWireFixture marshals one validator-built Thing, so the document attests {true, true}.
 func attWireFixture(t *testing.T) (schema.Schema, []byte) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), attWireSchema, "attwire.yammm")
@@ -63,7 +64,6 @@ func TestAttestation_ValidatorBuiltRoundTripsTrue(t *testing.T) {
 		t.Fatalf("loaded snapshot attests %+v, want both true", att)
 	}
 
-	// The claim rides the header; the loaded instances stay unproven.
 	thing, _ := s.Type("Thing")
 	insts := slices.Collect(snap.InstancesOf(thing.ID()))
 	if len(insts) != 1 || insts[0].Validated() {
@@ -120,7 +120,7 @@ func TestUpdateMetadata_PreservesTheAttestation(t *testing.T) {
 	t.Parallel()
 	_, data := attWireFixture(t)
 
-	out, err := snapshot.UpdateMetadata(t.Context(), data, map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
@@ -133,15 +133,13 @@ func TestUpdateMetadata_DoesNotFabricateAnAttestation(t *testing.T) {
 	t.Parallel()
 	_, data := attWireFixture(t)
 
-	// A document that states no claim: the same bytes with the attestation
-	// removed, signed again.
 	stripped := bytes.Replace(data, []byte(attTrueSegment), nil, 1)
 	if bytes.Equal(stripped, data) {
 		t.Fatal("fixture did not carry the attestation segment")
 	}
 	stripped = rehashDocument(t, stripped)
 
-	out, err := snapshot.UpdateMetadata(t.Context(), stripped, map[string]string{"k": "v"})
+	out, err := snapshot.UpdateMetadata(t.Context(), stripped, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}
@@ -150,15 +148,7 @@ func TestUpdateMetadata_DoesNotFabricateAnAttestation(t *testing.T) {
 	}
 }
 
-// TestLoad_AbsentAttestationSurvivesTheRoundTrip pins that silence stays
-// silence. A document can carry no attestation, and no claim is a
-// weaker statement than a claim that both dimensions are false — so a load
-// must report absence and the next Marshal must write none.
-//
-// The test above already held UpdateMetadata to this rule; the load path was
-// pinned to the opposite, and collapsing absence to a zero value there is what
-// made a re-marshal fabricate {"values":false,"associations":false} on a
-// document that claimed nothing.
+// No claim is a weaker statement than a claim that both dimensions are false.
 func TestLoad_AbsentAttestationSurvivesTheRoundTrip(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)

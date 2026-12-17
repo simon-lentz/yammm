@@ -13,9 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// checkFloat accepts every unsigned value coerceFloat converts: a uint64
-// above math.MaxInt64 is a finite float, not a type mismatch, and the largest
-// uintptr is accepted whatever its width.
 func TestCheckFloat_AcceptsUnsignedAboveInt64(t *testing.T) {
 	t.Parallel()
 	c := schematest.Constraint(t, "Float")
@@ -39,8 +36,6 @@ func TestCheckFloat_AcceptsUnsignedAboveInt64(t *testing.T) {
 	}
 }
 
-// A float at an Integer is a type mismatch whatever it holds: whole, outside
-// the int64 range or not finite. The message names the float.
 func TestCheckInteger_AFloatIsATypeMismatch(t *testing.T) {
 	t.Parallel()
 	for _, f := range []float64{1e19, 3, math.Inf(1)} {
@@ -55,9 +50,7 @@ func TestCheckInteger_AFloatIsATypeMismatch(t *testing.T) {
 	}
 }
 
-// An integer literal no int64 holds is a type mismatch at an Integer, with
-// the check and the coercion agreeing. Its nearest float64 is not a stand-in:
-// for -9223372036854775809 that float is exactly -2^63, a different integer.
+// Its nearest float64 is no stand-in: for -9223372036854775809 that float is exactly -2^63.
 func TestIntegerLiteralOutsideInt64_IsATypeMismatchAtAnInteger(t *testing.T) {
 	t.Parallel()
 	for _, n := range []json.Number{"9223372036854775808", "-9223372036854775809", "-9223372036854776832"} {
@@ -78,9 +71,6 @@ func TestIntegerLiteralOutsideInt64_IsATypeMismatchAtAnInteger(t *testing.T) {
 	}
 }
 
-// An integer literal no float64 holds is refused at a Vector element by the
-// check, as the coercion refuses it, and the message says why. One a float64
-// holds is read as its nearest float64.
 func TestIntegerLiteralNoFloatHolds_IsRefusedAtAVectorElement(t *testing.T) {
 	t.Parallel()
 	huge := json.Number("1" + strings.Repeat("0", 400))
@@ -106,10 +96,8 @@ func TestIntegerLiteralNoFloatHolds_IsRefusedAtAVectorElement(t *testing.T) {
 	}
 }
 
-// Only an integer literal outside int64 is named as out of range. A json.Number
-// that is no number literal is named as one, and a decimal or exponent
-// literal is a float however long its digit run, although strconv reports
-// ErrRange for the run before it reads the '.' or 'e'.
+// strconv reports ErrRange for a long digit run before it reads the '.' or 'e' that makes the literal a
+// float.
 func TestCoerceInteger_OnlyAnIntegerLiteralIsCalledOutOfRange(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -131,8 +119,7 @@ func TestCoerceInteger_OnlyAnIntegerLiteralIsCalledOutOfRange(t *testing.T) {
 	}
 }
 
-// An integer literal's message quotes a bounded prefix of it, so a literal of a
-// megabyte does not write a megabyte into every diagnostic.
+// A literal of a megabyte must not write a megabyte into every diagnostic.
 func TestIntegerLiteralOutsideInt64_MessageIsBounded(t *testing.T) {
 	t.Parallel()
 	n := json.Number("9" + strings.Repeat("0", 100000))
@@ -146,8 +133,6 @@ func TestIntegerLiteralOutsideInt64_MessageIsBounded(t *testing.T) {
 	}
 }
 
-// At a Float the same literal is its nearest float64, as the check and the
-// coercion both read it.
 func TestIntegerLiteralOutsideInt64_IsItsNearestFloatAtAFloat(t *testing.T) {
 	t.Parallel()
 	n := json.Number("99999999999999999999")
@@ -163,9 +148,7 @@ func TestIntegerLiteralOutsideInt64_IsItsNearestFloatAtAFloat(t *testing.T) {
 	}
 }
 
-// The check and the coercion agree on a number literal: an integer literal at
-// an Integer is the int64 it spells, the literal -0 at a Float keeps its sign,
-// and a fraction at an Integer is named a float by both.
+// The check and the coercion agree on a number literal, and -0 at a Float keeps its sign.
 func TestNumberLiteral_CheckAndCoerceAgree(t *testing.T) {
 	t.Parallel()
 	five := json.Number("5")
@@ -188,8 +171,6 @@ func TestNumberLiteral_CheckAndCoerceAgree(t *testing.T) {
 	}
 }
 
-// A NaN or an infinity a caller spells as a json.Number is refused by the
-// coercion as the check refuses it, at a Float and at a Vector element.
 func TestNonFiniteNumberLiteral_IsRefusedByCheckAndCoerce(t *testing.T) {
 	t.Parallel()
 	for _, n := range []json.Number{"NaN", "Inf", "-Infinity"} {
@@ -208,11 +189,7 @@ func TestNonFiniteNumberLiteral_IsRefusedByCheckAndCoerce(t *testing.T) {
 	}
 }
 
-// Each message names the fact in the form it is written: an uppercase exponent
-// after a long digit run is a float, an exponent form takes no ".0", a float32
-// keeps its 32-bit digits, a literal of exactly the bound is quoted whole, an
-// unsigned value above MaxInt64 names the bound, named or not, and a wide
-// literal is named out of range by the coercion as by the check.
+// Among the rows, a literal of exactly the bound is quoted whole, and a float32 keeps its 32-bit digits.
 func TestIntegerMessages_NameTheFactAsWritten(t *testing.T) {
 	t.Parallel()
 	ic := schematest.Constraint(t, "Integer")

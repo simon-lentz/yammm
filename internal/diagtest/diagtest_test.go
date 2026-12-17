@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// TestFailures_ReportsAnErrorWithNoDiagnostics pins that a failure holding no
-// *diag.ResultError fails the test, naming the error, and adds no issue.
 func TestFailures_ReportsAnErrorWithNoDiagnostics(t *testing.T) {
 	t.Parallel()
 	tb := &recordingTB{TB: t}

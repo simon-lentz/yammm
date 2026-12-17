@@ -9,8 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An annotation whose argument list does not parse draws the list's E_SYNTAX
-// alone: no second issue claims the annotation was written with no argument.
 func TestLoad_AnAnnotationWhoseArgumentsDoNotParseDrawsOneIssue(t *testing.T) {
 	t.Parallel()
 	for _, member := range []string{
@@ -34,8 +32,6 @@ func TestLoad_AnAnnotationWhoseArgumentsDoNotParseDrawsOneIssue(t *testing.T) {
 	}
 }
 
-// A block comment between an annotation's name and its argument list is the
-// one E_SYNTAX, at the comment; the list still parses and is the annotation's.
 func TestLoad_ABlockCommentBeforeAnnotationArgumentsIsTheOneIssue(t *testing.T) {
 	t.Parallel()
 	for member, at := range map[string]int{

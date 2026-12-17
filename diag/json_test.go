@@ -12,8 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// marshalIssueWire renders one issue's wire object — the per-issue shape
-// [Renderer.FormatResultJSON] emits inside its envelope.
+// marshalIssueWire renders one issue's wire object.
 func marshalIssueWire(issue Issue) json.RawMessage {
 	data, err := json.Marshal(toIssueWire(issue))
 	if err != nil {
@@ -32,7 +31,6 @@ func TestFormatIssueJSON_Basic(t *testing.T) {
 		t.Fatalf("invalid JSON: %v", err)
 	}
 
-	// Required fields
 	if parsed["severity"] != "error" {
 		t.Errorf("severity = %v; want 'error'", parsed["severity"])
 	}
@@ -43,7 +41,6 @@ func TestFormatIssueJSON_Basic(t *testing.T) {
 		t.Errorf("message = %v; want 'syntax error'", parsed["message"])
 	}
 
-	// Optional fields should be omitted
 	if _, exists := parsed["span"]; exists {
 		t.Error("span should be omitted when not set")
 	}
@@ -99,9 +96,7 @@ func TestFormatIssueJSON_WithSpan(t *testing.T) {
 
 	data := marshalIssueWire(issue)
 
-	// The golden pins the complete JSON wire format — the span object with
-	// line/column/offset for both endpoints is the behavior under test, and
-	// the message field is part of this format's contract.
+	// The golden pins the JSON wire format whole.
 	var parsed map[string]any
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
@@ -109,10 +104,6 @@ func TestFormatIssueJSON_WithSpan(t *testing.T) {
 	yammmtest.GoldenJSON(t, "format_issue_json_with_span", parsed)
 }
 
-// TestFormatIssueJSON_WritesTheOffsetOfAValidPosition holds the position
-// member to go/token's model: a position with a line is valid and writes its
-// offset, 0 included, and a position with no line writes line and column 0
-// and no offset, whatever its Offset field holds.
 func TestFormatIssueJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
 	source := sourcetest.ID("test://file.yammm")
 
@@ -265,7 +256,6 @@ func TestFormatIssueJSON_WithDetails(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithPath(t *testing.T) {
-	// WithPath(sourceName, path) - sourceName is the file, path is the JSON path
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithPath("data.json", "$.items[0]").
 		Build()
@@ -277,11 +267,9 @@ func TestFormatIssueJSON_WithPath(t *testing.T) {
 		t.Fatalf("invalid JSON: %v", err)
 	}
 
-	// sourceName is the file name (first parameter)
 	if parsed["sourceName"] != "data.json" {
 		t.Errorf("sourceName = %v; want 'data.json'", parsed["sourceName"])
 	}
-	// path is the JSON path (second parameter)
 	if parsed["path"] != "$.items[0]" {
 		t.Errorf("path = %v; want '$.items[0]'", parsed["path"])
 	}
@@ -304,7 +292,6 @@ func TestFormatResultJSON_Empty(t *testing.T) {
 		t.Errorf("len(issues) = %d; want 0", len(issues))
 	}
 
-	// Limit fields should be omitted for empty result
 	if _, exists := parsed["limitReached"]; exists {
 		t.Error("limitReached should be omitted for empty result")
 	}
@@ -334,9 +321,6 @@ func TestFormatResultJSON_WithIssues(t *testing.T) {
 		t.Fatalf("len(issues) = %d; want 2", len(issues))
 	}
 
-	// Result sorts issues by source, position, then code.
-	// Both issues have no span so they sort by code: E_INVALID_NAME < E_SYNTAX
-	// Verify both messages are present (order depends on sorting)
 	messages := make(map[string]bool)
 	for _, issue := range issues {
 		m := issue.(map[string]any)["message"].(string)
@@ -400,13 +384,11 @@ func TestFormatIssueJSON_CompleteIssue(t *testing.T) {
 
 	data := marshalIssueWire(issue)
 
-	// Verify it's valid JSON
 	var parsed map[string]any
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
 
-	// Verify all fields are present
 	expected := []string{"span", "severity", "code", "message", "hint", "related", "details"}
 	for _, field := range expected {
 		if _, exists := parsed[field]; !exists {
@@ -419,7 +401,6 @@ func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithRelated(RelatedInfo{
 			Message: "note without location",
-			// Span is zero
 		}).
 		Build()
 
@@ -441,7 +422,6 @@ func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
 	}
 }
 
-// TestJSON_RoundTrip verifies that the JSON structure is stable.
 func TestJSON_RoundTrip(t *testing.T) {
 	source := sourcetest.ID("test://roundtrip.yammm")
 	original := NewIssue(Error, E_SYNTAX, "test message").
@@ -454,7 +434,6 @@ func TestJSON_RoundTrip(t *testing.T) {
 
 	data := marshalIssueWire(original)
 
-	// Re-marshal should produce identical output
 	var parsed issueWire
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		t.Fatalf("unmarshal failed: %v", err)
@@ -475,12 +454,10 @@ func TestJSON_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestJSON_EmptyArrayNotNull verifies issues array is [] not null.
 func TestJSON_EmptyArrayNotNull(t *testing.T) {
 	r := NewRenderer()
 	data := r.FormatResultJSON(Result{})
 
-	// Should contain [] not null
 	expected := `"issues":[]`
 	if !strings.Contains(string(data), expected) {
 		t.Errorf("empty result should have issues:[], got: %s", data)

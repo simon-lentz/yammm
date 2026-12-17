@@ -11,11 +11,8 @@ import (
 	"testing"
 )
 
-// TestStage_ReplacesAFileReachedThroughALongLink holds a staged write to the
-// name the target was reached by: darwin counts a link's body and the rest of
-// the path against MAXPATHLEN, so a link of 1,014 bytes leaves room for
-// "/x.dat" and none for a longer staging name spelled through the link, which
-// a lookup through the directory's handle never spells.
+// darwin counts a link's body and the rest of the path against MAXPATHLEN, so a link of 1,014 bytes leaves
+// room for "/x.dat" and none for a longer staging name.
 func TestStage_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -51,9 +48,7 @@ func TestStage_ReplacesAFileReachedThroughALongLink(t *testing.T) {
 	}
 }
 
-// TestStage_ReplacesAFileInADirectoryThatCannotBeListed holds staging to the
-// permission a rename needs: write and search on the directory, never read, as
-// os.CreateTemp and os.Rename need.
+// A rename needs write and search on the directory, never read.
 func TestStage_ReplacesAFileInADirectoryThatCannotBeListed(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -86,9 +81,7 @@ func TestStage_ReplacesAFileInADirectoryThatCannotBeListed(t *testing.T) {
 	}
 }
 
-// TestStage_CreatesTheFileAtItsMode holds the staging file to the mode it is
-// given, under the umask, from its creation: a caller writes every byte before
-// any chmod, so a wider mode would publish them.
+// A caller writes every byte before any chmod, so a wider mode would publish them.
 func TestStage_CreatesTheFileAtItsMode(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -111,9 +104,7 @@ func TestStage_CreatesTheFileAtItsMode(t *testing.T) {
 	}
 }
 
-// TestStageDirPath_KeepsTheTextTheKernelWalks holds a staging name to its
-// directory's text as given: a cleaned join cancels "l/.." on the text, where
-// the kernel takes the parent of the directory l reaches.
+// A cleaned join cancels "l/.." on the text, where the kernel takes the parent of the directory l reaches.
 func TestStageDirPath_KeepsTheTextTheKernelWalks(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -128,10 +119,6 @@ func TestStageDirPath_KeepsTheTextTheKernelWalks(t *testing.T) {
 	}
 }
 
-// TestStage_NeverOpensAFileAnotherWriterHolds holds a staging name to one no
-// file holds: a taken name is passed over for the next, and a name function
-// that gives only taken names is refused. The file that holds it is never
-// written or removed.
 func TestStage_NeverOpensAFileAnotherWriterHolds(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -159,9 +146,7 @@ func TestStage_NeverOpensAFileAnotherWriterHolds(t *testing.T) {
 	}
 }
 
-// TestStage_DiscardAfterACommitReleasesNothingAgain holds Discard after a
-// Commit that landed to doing nothing: a descriptor opened after the Commit,
-// which may reuse the directory's number, stays open.
+// A descriptor opened after the Commit may reuse the directory's number.
 func TestStage_DiscardAfterACommitReleasesNothingAgain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -189,9 +174,7 @@ func TestStage_DiscardAfterACommitReleasesNothingAgain(t *testing.T) {
 	}
 }
 
-// TestStage_ARefusedStageHoldsNoDescriptor holds a Stage whose create is refused
-// to releasing the directory it opened. It runs alone, while every parallel
-// test waits, so no other test's descriptor enters the count.
+// Not parallel, so no other test's descriptor enters the count.
 func TestStage_ARefusedStageHoldsNoDescriptor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows lists no open descriptors")
@@ -212,9 +195,8 @@ func TestStage_ARefusedStageHoldsNoDescriptor(t *testing.T) {
 	}
 }
 
-// openDescriptors counts this process's open descriptors. It reads names
-// alone: os.ReadDir stats each entry, and a descriptor another goroutine closes
-// between the listing and the stat fails it with EBADF.
+// openDescriptors counts this process's open descriptors by name alone: os.ReadDir stats each entry, and one
+// closed after the listing fails it with EBADF.
 func openDescriptors(t *testing.T) int {
 	t.Helper()
 	d, err := os.Open("/dev/fd")
@@ -229,10 +211,7 @@ func openDescriptors(t *testing.T) int {
 	return len(names)
 }
 
-// TestStage_ATargetInDirectoryFormIsRefused holds Stage to rename(2)'s refusal
-// of a file over a directory: a target that ends in a separator or a "."
-// element is refused with EISDIR before any file is made, never staged under
-// the element's own name.
+// A target in directory form must not be staged under the element's own name.
 func TestStage_ATargetInDirectoryFormIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

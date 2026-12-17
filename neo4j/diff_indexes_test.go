@@ -8,7 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// vectorOptions builds a driver-shaped options map for a VECTOR index.
 func vectorOptions(dim int, sim string) map[string]any {
 	return map[string]any{
 		"indexConfig": map[string]any{
@@ -18,14 +17,7 @@ func vectorOptions(dim int, sim string) map[string]any {
 	}
 }
 
-// wantCounts asserts the classification sizes, INCLUDING Unverified, so every
-// caller states the expected Unverified count rather than leaving the bucket
-// unread.
-//
-// A change that wrongly appends to Unverified — dropping a continue, or adding a
-// second unverifiability probe alongside the drift check — is invisible to a
-// helper that reads only four buckets, and the CLI then downgrades confirmed
-// drift to an "unverified" exit code while a deploy gate stops failing on it.
+// wantCounts takes the Unverified count too, so a plan wrongly filed there does not go unread.
 func wantCounts(t *testing.T, r IndexDiff, match, drift, create, drop, unverified int) {
 	t.Helper()
 	assertCounts(t, "index",
@@ -33,9 +25,6 @@ func wantCounts(t *testing.T, r IndexDiff, match, drift, create, drop, unverifie
 		match, drift, create, drop, unverified)
 }
 
-// assertCounts is the one five-bucket comparison both diffs use. A sixth
-// classification added later has to be threaded through one helper, not two, so
-// neither side can silently stop checking it.
 func assertCounts(t *testing.T, noun string, gotMatch, gotDrift, gotCreate, gotDrop, gotUnverified,
 	match, drift, create, drop, unverified int,
 ) {
@@ -102,9 +91,6 @@ func TestIndexDiff_DropOrphaned(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_OrderSensitive pins the deliberate divergence from the
-// constraint diff: a composite index whose remote property order differs is a
-// distinct index — Create + Drop, not Match.
 func TestIndexDiff_OrderSensitive(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -155,10 +141,7 @@ func TestIndexDiff_VectorSimilarityDrift(t *testing.T) {
 	}
 }
 
-// TestIndexDiff_VectorSimilarityCaseInsensitive pins that the similarity
-// comparison is case-insensitive: Neo4j reports the similarity function
-// uppercased ("COSINE"), while the schema side is lowercase ("cosine"), so a
-// case-sensitive compare would misclassify every in-sync vector index as drift.
+// Neo4j reports the similarity function in upper case, and the schema side is lower case.
 func TestIndexDiff_VectorSimilarityCaseInsensitive(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -185,12 +168,9 @@ func TestIndexDiff_FiltersNonOwned(t *testing.T) {
 		{Name: "other", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"other_schema__Foo"}, Properties: []string{"x"}},
 	}
 
-	// The other-schema index is neither matched nor reported as a drop.
 	wantCounts(t, diff(a, nil, desired, nil, actual, testOwned()).Indexes, 1, 0, 0, 0, 0)
 }
 
-// TestIndexDiff_EmptyDesired_AllDrop pins the always-on drift behavior: a
-// schema-owned remote index with no declaration is reported as a drop.
 func TestIndexDiff_EmptyDesired_AllDrop(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -209,13 +189,8 @@ func TestIndexDiff_Empty(t *testing.T) {
 	wantCounts(t, diff(a, nil, nil, nil, nil, testOwned()).Indexes, 0, 0, 0, 0, 0)
 }
 
-// SHOW INDEXES reports every index, including kinds the DSL cannot express
-// (TEXT, POINT, LOOKUP, and 4.x BTREE), multi-label
-// FULLTEXT indexes (a declaration always targets one label), and relationship
-// indexes schema/cypher never emits. Classifying one as an undeclared drop
-// reports drift no schema edit can resolve. Single-label FULLTEXT is
-// deliberately absent here: it IS declarable — see
-// [TestIndexDiff_UndeclaredFulltextDrops].
+// No schema edit could resolve a drop of these kinds. A single-label FULLTEXT is absent, since it is
+// declarable.
 func TestIndexDiff_IgnoresUndeclarableKinds(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -232,9 +207,6 @@ func TestIndexDiff_IgnoresUndeclarableKinds(t *testing.T) {
 	wantCounts(t, diff(a, nil, nil, nil, actual, testOwned()).Indexes, 0, 0, 0, 0, 0)
 }
 
-// A remote RANGE index on a schema-owned label with no declaration IS drift the
-// schema can resolve, so it stays a drop — the undeclarable-kind exemption must
-// not swallow the case the feature exists for.
 func TestIndexDiff_UndeclaredRangeStillDrops(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -246,10 +218,7 @@ func TestIndexDiff_UndeclaredRangeStillDrops(t *testing.T) {
 	wantCounts(t, diff(a, nil, nil, nil, actual, testOwned()).Indexes, 0, 0, 0, 1, 0)
 }
 
-// A schema-owned remote index that duplicates a matched one is the redundant,
-// undeclared definition the diff exists to surface: one realises the
-// declaration and the other is a drop. Both must be reported, so pairing has to
-// be one-to-one rather than a lookup by identity.
+// Pairing is one-to-one, so the second of two identical indexes is a drop.
 func TestIndexDiff_DuplicateOfMatchedIndexStillDrops(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -269,10 +238,7 @@ func TestIndexDiff_DuplicateOfMatchedIndexStillDrops(t *testing.T) {
 	}
 }
 
-// An index whose vector configuration the server does not report is classified
-// as unverified, not as a match: remoteIndexKey matches on label/properties/type
-// only, so a wrongly-dimensioned remote index would otherwise be reported as in
-// sync.
+// The identity key holds no vector setting, so a wrong dimension would otherwise read as in sync.
 func TestIndexDiff_VectorMissingConfig_Unverified(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -291,9 +257,6 @@ func TestIndexDiff_VectorMissingConfig_Unverified(t *testing.T) {
 	}
 }
 
-// When only one vector setting is unreadable, the reason must name which — a
-// single fixed "no vector configuration" message sent an operator looking for a
-// server that reports no options at all, when one setting had in fact been read.
 func TestIndexDiff_VectorPartialConfig_ReasonNamesTheGap(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -325,10 +288,6 @@ func TestIndexDiff_VectorPartialConfig_ReasonNamesTheGap(t *testing.T) {
 	}
 }
 
-// A setting the database DID disclose and that disagrees is definite and
-// actionable, so it outranks a second setting being unreadable: each setting is
-// compared independently, and a demonstrably wrong dimension is drift whether or
-// not the similarity function beside it could be read.
 func TestIndexDiff_ReadableDriftOutranksUnreadable(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{
@@ -337,7 +296,6 @@ func TestIndexDiff_ReadableDriftOutranksUnreadable(t *testing.T) {
 	}}, nil, []RemoteIndex{{
 		Name: "i1", Type: "VECTOR", EntityType: "NODE",
 		LabelsOrTypes: []string{"test__Entity"}, Properties: []string{"embedding"},
-		// Dimension readable and wrong; similarity absent.
 		Options: map[string]any{"indexConfig": map[string]any{"vector.dimensions": int64(512)}},
 	}}, ownedSet("test__Entity")).Indexes
 
@@ -347,10 +305,7 @@ func TestIndexDiff_ReadableDriftOutranksUnreadable(t *testing.T) {
 	}
 }
 
-// An index the server reports as FAILED matches its declaration in every other
-// column while serving no queries, so a definition-only comparison calls it in
-// sync. POPULATING is transient and resolves on its own, so it is unverified
-// rather than a change to apply.
+// A FAILED index matches its declaration in every other column. POPULATING resolves on its own.
 func TestIndexDiff_IndexState(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{Name: "i", Kind: cypher.IndexRange, Label: "test__Entity", Properties: []string{"state"}}}
@@ -360,7 +315,7 @@ func TestIndexDiff_IndexState(t *testing.T) {
 		match, drift, unverified int
 	}{
 		{"ONLINE", 1, 0, 0},
-		{"", 1, 0, 0}, // server did not report it: tolerate, do not invent drift
+		{"", 1, 0, 0}, // the server did not report it
 		{"FAILED", 0, 1, 0},
 		{"POPULATING", 0, 0, 1},
 	} {
@@ -380,10 +335,6 @@ func TestIndexDiff_IndexState(t *testing.T) {
 	}
 }
 
-// A constraint's backing index is created and dropped with its constraint, so
-// the diff must not report one as an undeclared orphan — even when the caller
-// introspected with `SHOW INDEXES YIELD *` instead of ShowIndexes,
-// which filters them server-side.
 func TestIndexDiff_IgnoresConstraintBackedIndexes(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, nil, nil, []RemoteIndex{{
@@ -396,24 +347,17 @@ func TestIndexDiff_IgnoresConstraintBackedIndexes(t *testing.T) {
 	}
 }
 
-// The declarability gate admits a remote Type case-insensitively, so the
-// identity key must canonicalise it too. When the two disagree, an index that
-// exactly realises a declaration cannot pair: it becomes an orphan to drop while
-// the declaration becomes a create, so the plan tells the operator to drop the
-// very index satisfying the schema.
+// The declarability rule folds case, so the identity key must fold it too.
 func TestIndexDiff_LowercaseRemoteTypeStillPairs(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_x_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"x"}}}, nil, []RemoteIndex{{
-		// A consumer that lower-cases the SHOW INDEXES type column.
 		Name: "app__T_x_idx", Type: "range", EntityType: "NODE",
 		LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}, State: "ONLINE",
 	}}, appOwned()).Indexes
 	wantCounts(t, got, 1, 0, 0, 0, 0)
 }
 
-// Pairing by identity alone must survive the same case difference: with the
-// names disagreeing, only the identity key can match the pair, so a
-// case-sensitive key reports Create + Drop for one already-correct index.
+// The names disagree, so only the identity key can match the pair.
 func TestIndexDiff_LowercaseRemoteTypePairsByIdentity(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "schema_name", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"x"}}}, nil, []RemoteIndex{{
@@ -423,11 +367,7 @@ func TestIndexDiff_LowercaseRemoteTypePairsByIdentity(t *testing.T) {
 	wantCounts(t, got, 1, 0, 0, 0, 0)
 }
 
-// Index names are global, but definitions are not: node and relationship indexes
-// occupy separate namespaces. A relationship index whose type is spelled like an
-// owned node label must not absorb a node index's definition, or the CREATE is
-// never emitted and the operator is told to drop an unrelated relationship
-// index.
+// Node and relationship indexes hold separate definition namespaces.
 func TestIndexDiff_RelationshipIndexDoesNotBlockNodeCreate(t *testing.T) {
 	t.Parallel()
 	got := diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_since_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"since"}}}, nil, []RemoteIndex{{
@@ -439,9 +379,7 @@ func TestIndexDiff_RelationshipIndexDoesNotBlockNodeCreate(t *testing.T) {
 		t.Error("a relationship index was claimed as a droppable schema object")
 	}
 
-	// The same record as a NODE index is owned, declarable, and realises the
-	// declaration — so the outcome above turns on the entity type alone and not
-	// on the record being unrecognisable for some other reason.
+	// Control: the same record as a NODE index realises the declaration.
 	asNode := diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_since_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"since"}}}, nil, []RemoteIndex{{
 		Name: "rel_idx", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"app__T"}, Properties: []string{"since"}, State: "ONLINE",
@@ -449,12 +387,8 @@ func TestIndexDiff_RelationshipIndexDoesNotBlockNodeCreate(t *testing.T) {
 	wantCounts(t, asNode, 1, 0, 0, 0, 0)
 }
 
-// A valid schema declares an index over a sole primary key when the index's
-// emitters disagree, and the server serves that definition from the
-// constraint's backing index rather than creating a second one. The declaration is therefore satisfied, not blocked:
-// reporting drift would be permanent, since dropping the backing index means
-// dropping the primary key, and any deploy gate keyed on a clean diff could
-// never pass on a valid, fully-applied schema.
+// The server serves an index declared over a sole primary key from the constraint's backing index. Drift here
+// would be permanent, since dropping that index means dropping the key.
 func TestIndexDiff_ConstraintBackedDefinitionSatisfiesDeclaration(t *testing.T) {
 	t.Parallel()
 	backing := RemoteIndex{
@@ -468,20 +402,13 @@ func TestIndexDiff_ConstraintBackedDefinitionSatisfiesDeclaration(t *testing.T) 
 		t.Errorf("Match Actual = %q; want the backing index that serves the definition", got.Match[0].Actual.Name)
 	}
 
-	// A backing index over a DIFFERENT property serves nothing the schema
-	// declared, so the declaration is still a Create — the branch above turns on
-	// the definitions agreeing, not on the index merely backing a constraint.
+	// Control: a backing index over another property serves nothing the schema declares.
 	elsewhere := backing
 	elsewhere.Properties = []string{"other_id"}
 	got = diff(cypher.Config{}, nil, []cypher.Index{{Name: "app__T_doc_id_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"doc_id"}}}, nil, []RemoteIndex{elsewhere}, appOwned()).Indexes
 	wantCounts(t, got, 0, 0, 1, 0, 0)
 }
 
-// A definition served by a constraint's backing index satisfies the declaration
-// — but only while that index actually serves queries. The state check every
-// paired index goes through applies here too: skipping it reports a POPULATING
-// or FAILED backing index as in sync and a deploy gate exits 0 while nothing
-// serves the declared lookup.
 func TestIndexDiff_ConstraintBackedDefinitionHonoursState(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -497,17 +424,12 @@ func TestIndexDiff_ConstraintBackedDefinitionHonoursState(t *testing.T) {
 		}}
 	}
 
-	// Control: ONLINE is the satisfied case, so the assertions below turn on the
-	// state and not on the branch being unreachable.
 	wantCounts(t, diff(a, nil, desired, nil, backing("ONLINE"), ownedSet("app__Doc")).Indexes, 1, 0, 0, 0, 0)
 	wantCounts(t, diff(a, nil, desired, nil, backing("POPULATING"), ownedSet("app__Doc")).Indexes, 0, 0, 0, 0, 1)
 	wantCounts(t, diff(a, nil, desired, nil, backing("FAILED"), ownedSet("app__Doc")).Indexes, 0, 1, 0, 0, 0)
 }
 
-// A NOT NULL or TYPE constraint has no backing index, so it appears in no SHOW
-// INDEXES row — but its name still occupies the one namespace indexes share with
-// constraints. Read from the constraint rows alone, it must turn a Create the
-// server refuses into drift naming the holder.
+// Such a constraint has no backing index, so no SHOW INDEXES row shows that its name is taken.
 func TestIndexDiff_ConstraintNameBlocksCreate(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -525,20 +447,15 @@ func TestIndexDiff_ConstraintNameBlocksCreate(t *testing.T) {
 		t.Errorf("Reason = %q; want it to name the constraint holding the name", got.Drift[0].Reason)
 	}
 
-	// Control: not passing the constraint is the degraded contract — the same
-	// declaration is a Create, because nothing told the diff the name was taken.
+	// Control: nothing holds the name.
 	wantCounts(t, diff(a, nil, desired, nil, nil, ownedSet("app__T")).Indexes, 0, 0, 1, 0, 0)
 
-	// Control: a constraint whose name collides with nothing leaves the create
-	// alone, so the branch turns on the name and not on any constraint existing.
+	// Control: the constraint holds another name.
 	free := blocker
 	free.Name = "app__T_y_not_null"
 	wantCounts(t, diff(a, nil, desired, []RemoteConstraint{free}, nil, ownedSet("app__T")).Indexes, 0, 0, 1, 0, 0)
 }
 
-// A blocker pairing already handed to another declaration still blocks — the
-// server no-ops the CREATE either way — so the declaration it realises is
-// created again under its own name, and each drift says which.
 func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -546,8 +463,7 @@ func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 		{Name: "app__T_code_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"code"}},
 		{Name: "app__T_sku_idx", Kind: cypher.IndexRange, Label: "app__T", Properties: []string{"sku"}},
 	}
-	// An operator's index carrying the name generated for the `code` declaration
-	// while actually serving the `sku` one.
+	// The index carries the `code` declaration's name and serves the `sku` one.
 	actual := []RemoteIndex{{
 		Name: "app__T_code_idx", Type: "RANGE", EntityType: "NODE",
 		LabelsOrTypes: []string{"app__T"}, Properties: []string{"sku"},
@@ -556,7 +472,7 @@ func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 	got := diff(a, nil, desired, nil, actual, ownedSet("app__T")).Indexes
 	wantCounts(t, got, 0, 2, 0, 0, 0)
 	if len(got.Drift) == 2 {
-		if !strings.Contains(got.Drift[0].Reason, "realises another declaration in this schema; drop it, and that declaration is created again under its own name") {
+		if !strings.Contains(got.Drift[0].Reason, "realises another declaration in this schema, so drop it, and that declaration is created again under its own name") {
 			t.Errorf("Reason = %q; want it to say the holder realises another declaration, created again in this apply", got.Drift[0].Reason)
 		}
 		if !strings.Contains(got.Drift[1].Reason, "realises this declaration") {
@@ -564,8 +480,7 @@ func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 		}
 	}
 
-	// Control: a blocker that realises nothing this schema declares gets the
-	// plain message, so the branch turns on pairing and not on the name alone.
+	// Control: a blocker that realises no declaration gets the plain message.
 	foreign := []RemoteIndex{{
 		Name: "app__T_code_idx", Type: "TEXT", EntityType: "NODE",
 		LabelsOrTypes: []string{"other__Thing"}, Properties: []string{"z"},
@@ -579,9 +494,6 @@ func TestIndexDiff_BlockerThatRealisesAnotherDeclarationSaysSo(t *testing.T) {
 	}
 }
 
-// A FULLTEXT node index really does report several labels, so a message telling
-// an operator which object to drop must name all of them — naming the first
-// sends them looking under a label the object does not exclusively belong to.
 func TestIndexDiff_BlockerMessageNamesEveryLabel(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -601,14 +513,11 @@ func TestIndexDiff_BlockerMessageNamesEveryLabel(t *testing.T) {
 	}
 }
 
-// Objects the diff could not compare must be counted, or an empty Drop reads as
-// "the database is accounted for".
 func TestIndexDiff_ExcludedCountsWhatWasNotCompared(t *testing.T) {
 	t.Parallel()
 	actual := []RemoteIndex{
 		{Name: "mine", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"x"}},
-		// A shape the DSL cannot declare: a multi-label FULLTEXT on an owned
-		// label. (A single-label FULLTEXT would be a Drop, not excluded.)
+		// A multi-label FULLTEXT, which the DSL cannot declare.
 		{Name: "ft", Type: "FULLTEXT", EntityType: "NODE", LabelsOrTypes: []string{"app__T", "other__Thing"}, Properties: []string{"body"}},
 		// A label no current type declares.
 		{Name: "stale", Type: "RANGE", EntityType: "NODE", LabelsOrTypes: []string{"app__Publisher"}, Properties: []string{"id"}},
@@ -620,10 +529,6 @@ func TestIndexDiff_ExcludedCountsWhatWasNotCompared(t *testing.T) {
 	}
 }
 
-// The fulltext acceptance criterion for a schema-first consumer migrating a
-// hand-named registry: a remote FULLTEXT row whose (label, kind, properties)
-// equal a declaration's pairs by identity in phase two regardless of its name —
-// Match under the legacy name, no rename, no DDL.
 func TestIndexDiff_FulltextIdentityPairingUnderForeignName(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -641,9 +546,6 @@ func TestIndexDiff_FulltextIdentityPairingUnderForeignName(t *testing.T) {
 	}
 }
 
-// The declarability flip: an owned, undeclared, single-label FULLTEXT row is a
-// Drop — the drift authority the fulltext annotations exist to provide. Before
-// FULLTEXT became declarable such a row was merely Excluded.
 func TestIndexDiff_UndeclaredFulltextDrops(t *testing.T) {
 	t.Parallel()
 	actual := []RemoteIndex{{
@@ -653,8 +555,6 @@ func TestIndexDiff_UndeclaredFulltextDrops(t *testing.T) {
 	wantCounts(t, diff(cypher.Config{}, nil, nil, nil, actual, testOwned()).Indexes, 0, 0, 0, 1, 0)
 }
 
-// A fulltext name held under a different definition is drift, exactly as for
-// range: the CREATE carries IF NOT EXISTS and would silently no-op.
 func TestIndexDiff_FulltextNameOnlyPairingIsDrift(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -672,10 +572,7 @@ func TestIndexDiff_FulltextNameOnlyPairingIsDrift(t *testing.T) {
 	}
 }
 
-// A multi-label FULLTEXT row is a different object from any single-label
-// declaration: it stays out of identity pairing and out of the definition
-// map — the server creates the declaration beside it, so the declaration is a
-// genuine Create — and it is counted in Excluded, not dropped.
+// The server creates a single-label declaration beside a multi-label index over the same properties.
 func TestIndexDiff_MultiLabelFulltextExcludedAndDoesNotBlockDefinition(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -693,9 +590,6 @@ func TestIndexDiff_MultiLabelFulltextExcludedAndDoesNotBlockDefinition(t *testin
 	}
 }
 
-// A multi-label FULLTEXT row's NAME still blocks every CREATE — blockers are
-// collected before the declarability filter — and the blocker message names
-// every label the object carries.
 func TestIndexDiff_MultiLabelFulltextNameStillBlocks(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -715,8 +609,6 @@ func TestIndexDiff_MultiLabelFulltextNameStillBlocks(t *testing.T) {
 	}
 }
 
-// Index state applies to fulltext exactly as to range: FAILED is actionable
-// drift, POPULATING is unverified.
 func TestIndexDiff_FulltextStateProblems(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -733,10 +625,7 @@ func TestIndexDiff_FulltextStateProblems(t *testing.T) {
 	wantCounts(t, diff(cypher.Config{}, nil, desired, nil, remote("POPULATING"), ownedSet("app__Doc")).Indexes, 0, 0, 0, 0, 1)
 }
 
-// Analyzer configuration is a documented known limit, not compared: the schema
-// cannot declare one, so a remote fulltext row with a custom analyzer but
-// matching (label, properties) reads as Match — the vector config probes are
-// kind-gated and must not fire on a FULLTEXT pair.
+// The schema cannot declare an analyzer, so a custom one is not drift.
 func TestIndexDiff_FulltextAnalyzerNotCompared(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -754,12 +643,6 @@ func TestIndexDiff_FulltextAnalyzerNotCompared(t *testing.T) {
 	wantCounts(t, diff(cypher.Config{}, nil, desired, nil, actual, ownedSet("app__Doc")).Indexes, 1, 0, 0, 0, 0)
 }
 
-// Every remote row lands in exactly one bucket. A backing index that serves a
-// declaration is a Match, and counting it as Excluded as well reported the same
-// row twice.
-//
-// Mutation: incrementing Excluded for a non-declarable owned row in the
-// ownership loop, as the code did before, turns this red.
 func TestIndexDiff_BackingIndexIsMatchedOrExcluded_NotBoth(t *testing.T) {
 	t.Parallel()
 	desired := []cypher.Index{{
@@ -788,8 +671,6 @@ func TestIndexDiff_BackingIndexIsMatchedOrExcluded_NotBoth(t *testing.T) {
 	}
 }
 
-// A backing index that serves NO declaration stays excluded: it is a row the
-// diff can neither match nor drop.
 func TestIndexDiff_UnusedBackingIndexStaysExcluded(t *testing.T) {
 	t.Parallel()
 	backing := []RemoteIndex{{
@@ -804,9 +685,7 @@ func TestIndexDiff_UnusedBackingIndexStaysExcluded(t *testing.T) {
 	}
 }
 
-// firstLabel's empty arm is reachable through the public API: ParseIndexes
-// produces a label-less RemoteIndex when a server row omits labelsOrTypes, and a
-// caller may hand-build one.
+// ParseIndexes gives a label-less row when a server record omits labelsOrTypes.
 func TestFirstLabel_EmptyLabels(t *testing.T) {
 	t.Parallel()
 	if got := firstLabel(nil); got != "" {

@@ -20,8 +20,6 @@ func TestLookupBuiltin_ReadsTheExactName(t *testing.T) {
 	}
 }
 
-// testdata/builtin_names.txt lists the catalogue for the tests of other packages
-// that walk it, and holds exactly its names.
 func TestBuiltins_NamesFileListsTheCatalogue(t *testing.T) {
 	data, err := os.ReadFile("testdata/builtin_names.txt")
 	if err != nil {
@@ -36,11 +34,6 @@ func TestBuiltins_NamesFileListsTheCatalogue(t *testing.T) {
 	}
 }
 
-// The catalogue's fields describe one fact each way: a builtin that binds a
-// parameter accepts a body and allows at least one parameter; one that binds
-// none allows no parameter, and accepts a body only when it evaluates that
-// body in the caller's scope, as Lest does; a builtin that binds an element
-// of its receiver, or yields one, takes a list receiver.
 func TestBuiltins_FieldsAgree(t *testing.T) {
 	specs := expr.Builtins()
 	if len(specs) < 40 {
@@ -64,9 +57,6 @@ func TestBuiltins_FieldsAgree(t *testing.T) {
 		if elementOfReceiver && !takesList {
 			t.Errorf("%s: binds or yields an element of its receiver but does not take a list", s.Name)
 		}
-		// Args states one kind per position: none for a builtin that takes no
-		// argument, exactly MaxArgs for a bounded one, at least one — the
-		// repeating entry — for an unbounded one.
 		switch {
 		case s.MaxArgs == 0 && len(s.Args) != 0:
 			t.Errorf("%s: takes no argument but states %d argument kinds", s.Name, len(s.Args))
@@ -93,9 +83,7 @@ func TestBuiltins_FieldsAgree(t *testing.T) {
 	}
 }
 
-// A builtin states a body kind only when it takes a body. The predicates read
-// each evaluation of theirs as a boolean, and Min and Max with an argument
-// take a scalar, since the order would rank a list above every scalar.
+// Min and Max with an argument take a scalar, since the order would rank a list above every scalar.
 func TestBuiltins_BodyAndScalarKinds(t *testing.T) {
 	predicates := []string{"Filter", "Count", "All", "Any", "AllOrNone"}
 	for _, s := range expr.Builtins() {

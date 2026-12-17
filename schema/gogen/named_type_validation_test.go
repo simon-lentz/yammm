@@ -9,28 +9,14 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// The generator emits `type <Name> <base>` for every DataType and every inline
-// enum, so a caller who decodes into a generated struct holds named types
-// wherever the schema named one. Feeding those values back to the validator is
-// the direction nothing exercised: TestRoundTrip_Temporal runs the generated
-// direction outward only — plain values in, decode into the generated Graph —
-// and every gogen fixture with a named type stops at byte-comparing the golden.
-//
-// The consequence was a closed loop that did not close. The library's own
-// generator produced types its own validator refused with E_TYPE_MISMATCH,
-// where the plain base value passed.
-//
-// These local declarations mirror named.go.golden rather than importing it:
-// only the temporal fixture is compiled into this module.
-// TestNamedTypes_MirrorTheGeneratedCarriers below keeps the mirror honest.
+// These declarations mirror named.go.golden, since only the temporal fixture is compiled into this module.
+// [TestNamedTypes_MirrorTheGeneratedCarriers] keeps the mirror honest.
 type (
-	fipsCode     string // DataType over a bounded String — the non-enum carrier
+	fipsCode     string // DataType over a bounded String
 	tier         string // DataType over an Enum
 	countyStatus string // inline enum on the property
 )
 
-// A value of every carrier shape the generator emits validates against the
-// schema it was generated from.
 func TestNamedTypes_GeneratedCarriersValidate(t *testing.T) {
 	s := loadSchema(t, "named")
 	v := instance.NewValidator(s)
@@ -75,14 +61,8 @@ func TestNamedTypes_GeneratedCarriersValidate(t *testing.T) {
 	}
 }
 
-// A named carrier is STORED as its base type. Accepting the carrier without
-// canonicalising it would move the asymmetry one layer down: the instance would
-// persist a Go type the wire, both writers and the snapshot rebuild never see,
-// and key identity is a function of the stored representation.
-//
-// Mutation: reverting value.Coerce's string arm to `return val, nil` turns this
-// red while TestNamedTypes_GeneratedCarriersValidate stays green — which is
-// exactly the half-fixed state worth guarding against.
+// A carrier stored uncanonicalised would persist a Go type that the writers and the snapshot rebuild never
+// see, and key identity follows the stored value.
 func TestNamedTypes_AreStoredAsTheirBaseType(t *testing.T) {
 	s := loadSchema(t, "named")
 	inst, err := instance.NewValidator(s).ValidateOne(t.Context(), "County",
@@ -108,8 +88,6 @@ func TestNamedTypes_AreStoredAsTheirBaseType(t *testing.T) {
 	}
 }
 
-// A named carrier is still checked against its constraint. Accepting the type
-// must not mean accepting any value of it.
 func TestNamedTypes_StillCheckedAgainstTheirConstraint(t *testing.T) {
 	s := loadSchema(t, "named")
 	v := instance.NewValidator(s)
@@ -133,9 +111,6 @@ func TestNamedTypes_StillCheckedAgainstTheirConstraint(t *testing.T) {
 	}
 }
 
-// The local declarations above stand in for the generated ones, so this asserts
-// the generator still emits the shape they mirror. A change to the emitted base
-// type breaks the mirror silently otherwise.
 func TestNamedTypes_MirrorTheGeneratedCarriers(t *testing.T) {
 	golden, err := os.ReadFile(filepath.Clean(filepath.Join("testdata", "named.go.golden")))
 	if err != nil {

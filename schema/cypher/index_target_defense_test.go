@@ -12,9 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// defenseModel is a schema every public entry point accepts. Its annotations
-// are borrowed below and paired with properties they do not name, a pairing no
-// schema an entry point returns holds, so only these tests reach the re-checks.
+// defenseModel is a schema whose annotations the tests pair with properties they do not name, a pairing no
+// loaded schema holds.
 func defenseModel(t *testing.T) (schema.Schema, schema.Type) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "defense"
@@ -60,10 +59,7 @@ func propertyOn(t *testing.T, typ schema.Type, name string) schema.Property {
 	return p
 }
 
-// The three index-target re-checks are unreachable through any public entry
-// point — [schema] proves that by exhaustion — so they are driven directly.
-// Without this, deleting any of them leaves the suite green while the generator
-// silently emits DDL the DSL's own rule forbids.
+// No loaded schema reaches the three index-target re-checks, so they are driven directly.
 func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.T) {
 	t.Parallel()
 	s, typ := defenseModel(t)
@@ -98,8 +94,7 @@ func TestIndexTargetDefense_RejectsTargetsTheLoaderWouldHaveRejected(t *testing.
 	t.Run("vector target rejects a non-Vector property", func(t *testing.T) {
 		t.Parallel()
 		collector := diag.NewCollector(0)
-		// A valid dimension, so only the not-a-Vector guard can fire: a zero
-		// one is caught by the guard after it and the branch stays unpinned.
+		// The dimension is valid, so only the guard against a property that is no Vector can fire.
 		ok := validVectorTarget(s, typ, propertyOn(t, typ, "title"), vectorAnn,
 			vectorOf(t, 3), false, collector, reportedTargets{})
 		if ok {
@@ -159,8 +154,8 @@ func TestTargetScope_AnUnknownPropertyNamesTheAnnotatedType(t *testing.T) {
 	}
 }
 
-// importedModel loads Book, which inherits every property from the imported
-// lib.Base, and returns the schema, Book and lib.Base.
+// importedModel returns the schema, its type Book, and lib.Base, the imported type Book inherits every
+// property from.
 func importedModel(t *testing.T) (schema.Schema, schema.Type, schema.Type) {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -190,8 +185,6 @@ abstract type Base {
 	return s, book, base
 }
 
-// A type is reported as the reading schema spells it: an imported annotated
-// type, and the imported type that declares an inherited property.
 func TestTargetScope_NamesATypeAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
 	s, book, base := importedModel(t)
@@ -203,8 +196,6 @@ func TestTargetScope_NamesATypeAsTheSchemaReadsIt(t *testing.T) {
 	}
 }
 
-// Each re-check names an inherited property's declaring type as the reading
-// schema spells it.
 func TestIndexTargetDefense_NamesTheDeclaringTypeAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
 	s, book, _ := importedModel(t)
@@ -243,7 +234,6 @@ func TestIndexTargetDefense_NamesTheDeclaringTypeAsTheSchemaReadsIt(t *testing.T
 	}
 }
 
-// vectorOf returns the constraint the DSL declares as Vector[d].
 func vectorOf(tb testing.TB, d int) schema.VectorConstraint {
 	tb.Helper()
 	c, ok := schematest.Constraint(tb, fmt.Sprintf("Vector[%d]", d)).(schema.VectorConstraint)

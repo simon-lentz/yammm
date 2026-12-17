@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -30,9 +32,6 @@ func headerSpan(t *testing.T, data []byte) (before, after []byte) {
 	return data[:end-int64(len(header))], data[end:]
 }
 
-// UpdateMetadata updates every document the readers accept, whatever
-// whitespace stands around the header: the bytes before and after the header
-// value are kept as they were, and the header is written again.
 func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -60,7 +59,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 				t.Fatalf("the readers refuse the fixture: %s", err)
 			}
 
-			out, err := snapshot.UpdateMetadata(ctx, doc, map[string]string{"stage": "done"})
+			out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
 			if err != nil {
 				t.Fatalf("UpdateMetadata: %s", err)
 			}
@@ -83,11 +82,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 	}
 }
 
-// UpdateMetadata reads the document whole and through no capped reader, so a
-// header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and
-// keeps its created_at.
-// The update writes the header in the indent Marshal wrote, whatever stands
-// before the opening brace and whatever whitespace the indent holds: an
+// A header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and keeps its created_at. An
 // indent may hold a line feed of its own.
 func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 	t.Parallel()
@@ -104,7 +99,7 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 			t.Fatalf("indent %q: Marshal: %s", indent, err)
 		}
 		for _, lead := range []string{"", " ", "\n"} {
-			got, err := snapshot.UpdateMetadata(ctx, rehashDocument(t, append([]byte(lead), data...)), nil)
+			got, err := snapshot.UpdateMetadata(ctx, rehashDocument(t, append([]byte(lead), data...)), yammmtest.ReplaceMetadata(nil))
 			if err != nil {
 				t.Fatalf("indent %q, lead %q: UpdateMetadata: %s", indent, lead, err)
 			}
@@ -126,7 +121,7 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 
 func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
 	t.Parallel()
-	// The 16 MiB header is scanned on one goroutine, and the detector multiplies each byte.
+	// The race detector multiplies the cost of scanning the 16 MiB header.
 	raceskip.Skip(t)
 	ctx := t.Context()
 	stamped := time.Date(2026, 8, 17, 14, 0, 0, 123456789, time.FixedZone("", 2*60*60))
@@ -141,7 +136,7 @@ func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
 		t.Fatal("ReadHeader accepted a header past MaxHeaderSize; the fixture tests nothing")
 	}
 
-	out, err := snapshot.UpdateMetadata(ctx, spaced, map[string]string{"big": big, "stage": "done"})
+	out, err := snapshot.UpdateMetadata(ctx, spaced, yammmtest.ReplaceMetadata(map[string]string{"big": big, "stage": "done"}))
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %s", err)
 	}

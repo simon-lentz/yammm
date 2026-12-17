@@ -14,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// parseSchema is a helper to parse a schema and return the model and diagnostics.
 func parseSchema(t *testing.T, schemaSource string) (*schema.TestModel, diag.Result) {
 	t.Helper()
 	reg := source.NewRegistry()
@@ -28,8 +27,8 @@ func parseSchema(t *testing.T, schemaSource string) (*schema.TestModel, diag.Res
 	return model, collector.Result()
 }
 
-// parseCase is one parser-coverage scenario: source text, the expected
-// outcome, and an optional model check run only on wantOK cases.
+// parseCase is one scenario: source text, the expected outcome, and an optional model check that runs only on
+// wantOK cases.
 type parseCase struct {
 	name         string
 	source       string
@@ -38,7 +37,6 @@ type parseCase struct {
 	checkFn      func(t *testing.T, model *schema.TestModel)
 }
 
-// runParseCases runs the canonical parser-coverage loop over cases.
 func runParseCases(t *testing.T, tests []parseCase) {
 	t.Helper()
 	for _, tt := range tests {
@@ -60,9 +58,7 @@ func runParseCases(t *testing.T, tests []parseCase) {
 	}
 }
 
-// firstPropIsFloat asserts the model holds exactly one type whose sole
-// property carries the Float constraint kind — the shared check for the
-// float-bounds parse variants.
+// firstPropIsFloat asserts that the model holds exactly one type and that its sole property is a Float.
 func firstPropIsFloat(t *testing.T, model *schema.TestModel) {
 	t.Helper()
 	require.Len(t, model.Types, 1)
@@ -192,7 +188,6 @@ type Thing {
 			wantOK: true,
 			checkFn: func(t *testing.T, _ *schema.TestModel) {
 				t.Helper()
-				// Warning is checked via wantWarnings in the test loop
 			},
 			wantWarnings: true,
 		},
@@ -228,13 +223,11 @@ type Thing {
 	require.Len(t, model.Types, 1)
 	require.Len(t, model.Types[0].Properties, 2)
 
-	// Check first boolean property
 	active := model.Types[0].Properties[0]
 	assert.Equal(t, "active", active.Name)
 	assert.Equal(t, schema.KindBoolean, active.Constraint.Kind())
 	assert.True(t, active.Optional)
 
-	// Check second boolean property
 	enabled := model.Types[0].Properties[1]
 	assert.Equal(t, "enabled", enabled.Name)
 	assert.Equal(t, schema.KindBoolean, enabled.Constraint.Kind())
@@ -502,7 +495,6 @@ type Person {
 }`
 
 	model, result := parseSchema(t, schemaSource)
-	// This may have warnings about duplicate type name but should parse
 	require.NotNil(t, model)
 	_ = result // May have errors due to duplicate type
 }
@@ -570,7 +562,6 @@ type B {
 				require.NotNil(t, model)
 				require.GreaterOrEqual(t, len(model.Types), 2)
 
-				// Find the type with the relation (type B)
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					if len(typ.Relations) > 0 {
@@ -733,7 +724,7 @@ type Thing {
 type Thing {
 	value Enum[""]
 }`,
-			wantOK: false, // Empty enum value not allowed
+			wantOK: false,
 		},
 		{
 			name: "enum with duplicate values",
@@ -741,7 +732,7 @@ type Thing {
 type Thing {
 	value Enum["a", "a"]
 }`,
-			wantOK: false, // Duplicate values not allowed
+			wantOK: false,
 		},
 	}
 
@@ -797,7 +788,6 @@ type Parent {
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the composition relation
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					for _, r := range typ.Relations {
@@ -920,7 +910,6 @@ type C extends A, B {}`
 	require.NotNil(t, model)
 	require.Len(t, model.Types, 3)
 
-	// Find type C
 	var typeC *schema.TestTypeDecl
 	for _, typ := range model.Types {
 		if typ.Name == "C" {
@@ -1045,7 +1034,6 @@ type Source {
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the association relation with properties
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					for _, r := range typ.Relations {
@@ -1241,7 +1229,6 @@ type Child extends A, B, {}`,
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the type that extends
 				var childType *schema.TestTypeDecl
 				for _, typ := range model.Types {
 					if len(typ.Inherits) > 0 {
@@ -1422,7 +1409,6 @@ type Source {
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the relation and check the target type ref
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					for _, r := range typ.Relations {
@@ -1680,7 +1666,6 @@ type Source {
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the relation
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					for _, r := range typ.Relations {
@@ -1740,7 +1725,6 @@ type Source {
 				require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 				require.NotNil(t, model)
 
-				// Find the relation
 				var rel *schema.TestRelationDecl
 				for _, typ := range model.Types {
 					for _, r := range typ.Relations {
@@ -1751,7 +1735,6 @@ type Source {
 				require.NotNil(t, rel, "should have a relation")
 				require.NotNil(t, rel.Target, "should have a target")
 
-				// Check the AST type ref fields directly
 				assert.Equal(t, tt.wantQualif, rel.Target.Qualifier)
 				assert.Equal(t, tt.wantName, rel.Target.Name)
 			} else {
@@ -2036,7 +2019,6 @@ type Foo {
 	require.Len(t, model.Types, 1)
 	require.Len(t, model.Types[0].Properties, 3)
 
-	// Check that each property has documentation
 	for _, prop := range model.Types[0].Properties {
 		assert.NotEmpty(t, prop.Documentation, "property %s should have documentation", prop.Name)
 	}
@@ -2061,7 +2043,6 @@ type Parent {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find Source type and check relation documentation
 	for _, typ := range model.Types {
 		for _, rel := range typ.Relations {
 			assert.NotEmpty(t, rel.Documentation, "relation %s should have documentation", rel.Name)
@@ -2115,7 +2096,6 @@ type lowercase {}`,
 			if tt.wantOK {
 				assert.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 			} else {
-				// We expect either parsing to fail or diagnostics
 				_ = result
 			}
 		})
@@ -2280,7 +2260,6 @@ type Source {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find the Source type and verify edge properties
 	for _, typ := range model.Types {
 		if typ.Name == "Source" {
 			require.Len(t, typ.Relations, 1)
@@ -2296,7 +2275,6 @@ type Source {
 func TestParse_ComprehensiveSyntaxCoverage(t *testing.T) {
 	t.Parallel()
 
-	// This comprehensive schema tests many paths at once
 	source := `schema "comprehensive"
 
 import "external.yammm" as ext
@@ -2357,7 +2335,7 @@ type Organization extends Entity {
 	require.NotNil(t, model)
 	assert.Equal(t, "comprehensive", model.Name)
 	assert.Len(t, model.Imports, 1)
-	assert.Len(t, model.DataTypes, 3) // Email, Age, Status
+	assert.Len(t, model.DataTypes, 3)
 	assert.GreaterOrEqual(t, len(model.Types), 4)
 }
 
@@ -2376,7 +2354,6 @@ type Entity {
 	require.Len(t, model.Types, 1)
 	require.Len(t, model.Types[0].Properties, 2)
 
-	// Check primary key
 	assert.True(t, model.Types[0].Properties[0].IsPrimaryKey)
 	assert.False(t, model.Types[0].Properties[1].IsPrimaryKey)
 }
@@ -2440,7 +2417,6 @@ type Foo {
 func TestParse_NilTypeRefHandling(t *testing.T) {
 	t.Parallel()
 
-	// Test TypeRef.String() and Qualifier
 	ref := schema.TestASTTypeRef{Name: "Test"}
 	assert.Equal(t, "Test", ref.String())
 	assert.Empty(t, ref.Qualifier)
@@ -2453,7 +2429,6 @@ func TestParse_NilTypeRefHandling(t *testing.T) {
 func TestRelationKind_AllValues(t *testing.T) {
 	t.Parallel()
 
-	// Test all RelationKind values
 	assert.Equal(t, "association", schema.RelationAssociation.String())
 	assert.Equal(t, "composition", schema.RelationComposition.String())
 
@@ -2552,7 +2527,6 @@ type Parent {
 			require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 			require.NotNil(t, model)
 
-			// Find the composition relation
 			var rel *schema.TestRelationDecl
 			for _, typ := range model.Types {
 				for _, r := range typ.Relations {
@@ -2602,7 +2576,6 @@ type Machine {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find the Machine type
 	for _, typ := range model.Types {
 		if typ.Name == "Machine" {
 			require.Len(t, typ.Relations, 2)
@@ -2626,7 +2599,6 @@ type B {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find the association relation with properties
 	for _, typ := range model.Types {
 		if typ.Name == "B" {
 			require.Len(t, typ.Relations, 1)
@@ -2649,7 +2621,6 @@ type Machine {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find the composition relation - default is optional/one
 	for _, typ := range model.Types {
 		if typ.Name == "Machine" {
 			require.Len(t, typ.Relations, 1)
@@ -2673,7 +2644,6 @@ type Machine {
 	require.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 	require.NotNil(t, model)
 
-	// Find the composition relation
 	for _, typ := range model.Types {
 		if typ.Name == "Machine" {
 			require.Len(t, typ.Relations, 1)
@@ -2720,10 +2690,6 @@ type Thing {
 	require.Len(t, model.Types[0].Invariants, 1)
 	require.NotNil(t, model.Types[0].Invariants[0].Expr)
 }
-
-// These tests verify that the parser handles malformed input gracefully without
-// panicking. Per v2 error handling contracts, content errors (malformed user input)
-// must be reported via diag.Collector, not panics.
 
 func TestParse_NilSafety_MalformedInput(t *testing.T) {
 	t.Parallel()
@@ -2833,27 +2799,23 @@ type Parent {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// The main assertion: no panic should occur
 			var model *schema.TestModel
 			var result diag.Result
 			assert.NotPanics(t, func() {
 				model, result = parseSchema(t, tt.source)
 			}, "parser should not panic on malformed input: %s", tt.description)
 
-			// Verify errors were reported via diagnostic system
 			if tt.wantOK {
 				assert.NoError(t, diagtest.Err(result), "expected no errors, got: %v", result)
 			} else {
 				assert.Error(t, diagtest.Err(result), "expected errors to be reported via diagnostics")
-				// Note: We verify that model is still usable (may be nil or partially populated)
+				// The model may be nil or partially populated.
 				_ = model
 			}
 		})
 	}
 }
 
-// TestParse_NilSafety_ErrorCodeVerification verifies that nil-safety errors
-// are reported with the appropriate E_SYNTAX error code.
 func TestParse_NilSafety_ErrorCodeVerification(t *testing.T) {
 	t.Parallel()
 
@@ -2893,7 +2855,6 @@ type Foo {
 
 			require.Error(t, diagtest.Err(result), "expected errors")
 
-			// Check that at least one issue has the expected code
 			foundCode := false
 			for issue := range result.Issues() {
 				if issue.Code() == tt.wantCode {
@@ -2909,7 +2870,6 @@ type Foo {
 func TestParse_InvariantInvalidMessage(t *testing.T) {
 	t.Parallel()
 
-	// Test invariant with invalid escape sequence in message
 	source := `schema "test"
 type Thing {
 	id UUID primary
@@ -2924,7 +2884,6 @@ type Thing {
 func TestParse_EnumInvalidValue(t *testing.T) {
 	t.Parallel()
 
-	// Test enum with invalid escape sequence in value
 	source := `schema "test"
 type Thing {
 	id UUID primary
@@ -2938,7 +2897,6 @@ type Thing {
 func TestParse_PatternInvalidString(t *testing.T) {
 	t.Parallel()
 
-	// Test pattern with invalid escape sequence
 	source := `schema "test"
 type Thing {
 	id UUID primary
@@ -2952,19 +2910,17 @@ type Thing {
 func TestParse_SchemaNameInvalidEscape(t *testing.T) {
 	t.Parallel()
 
-	// Test schema name with invalid escape sequence
 	source := `schema "\xinvalid"
 type Foo { id UUID primary }`
 
 	_, result := parseSchema(t, source)
-	// May produce syntax error or continue with best effort
+	// May produce a syntax error or continue with best effort.
 	_ = result
 }
 
 func TestParse_ImportPathInvalidEscape(t *testing.T) {
 	t.Parallel()
 
-	// Test import with invalid escape sequence in path
 	source := `schema "test"
 import "\xinvalid" as bad`
 
@@ -2975,7 +2931,6 @@ import "\xinvalid" as bad`
 func TestParse_MissingCompositionRelName(t *testing.T) {
 	t.Parallel()
 
-	// Test composition with missing relation name
 	source := `schema "test"
 part type Child {}
 type Parent {
@@ -2989,7 +2944,6 @@ type Parent {
 func TestParse_MissingCompositionTarget(t *testing.T) {
 	t.Parallel()
 
-	// Test composition with missing target type
 	source := `schema "test"
 type Parent {
 	*-> ORPHAN
@@ -3025,7 +2979,6 @@ type Source {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, result := parseSchema(t, tt.source)
-			// Invalid multiplicity should produce an error
 			assert.Error(t, diagtest.Err(result), "expected error for invalid multiplicity")
 		})
 	}
@@ -3034,7 +2987,7 @@ type Source {
 func TestParse_VectorDimensionNonNumeric(t *testing.T) {
 	t.Parallel()
 
-	// Test vector with non-numeric dimension, which recovery must survive.
+	// Recovery must survive a non-numeric dimension.
 	source := `schema "test"
 type Embedding {
 	id UUID primary
@@ -3048,12 +3001,11 @@ type Embedding {
 func TestParse_ImportEmptyPath(t *testing.T) {
 	t.Parallel()
 
-	// Empty import path produces empty string but may not error during parse
+	// An empty path is checked during load, not parse.
 	source := `schema "test"
 import "" as empty`
 
 	_, result := parseSchema(t, source)
-	// Empty paths are checked during load, not parse
 	_ = result
 }
 
@@ -3128,21 +3080,18 @@ type Foo { id UUID primary }`,
 func TestParse_ExtendsEmptyType(t *testing.T) {
 	t.Parallel()
 
-	// When extends list is empty (just keyword but no types)
 	source := `schema "test"
 type Base {}
 type Child extends {}`
 
 	_, result := parseSchema(t, source)
-	// Should either work with empty inherits or produce an error
+	// Should either work with empty inherits or produce an error.
 	_ = result
 }
 
 func TestParse_AssociationUsingMissingTarget(t *testing.T) {
 	t.Parallel()
 
-	// Association with using clause but missing relation name
-	// This exercises the using clause path in the parser
 	source := `schema "test"
 type Edge { weight Float }
 type Target { id UUID primary }
@@ -3151,6 +3100,5 @@ type Source {
 }`
 
 	_, result := parseSchema(t, source)
-	// This is valid syntax - exercises the using clause path
 	_ = result
 }

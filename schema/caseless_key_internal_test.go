@@ -6,8 +6,7 @@ import (
 	"golang.org/x/text/cases"
 )
 
-// caselessKey matches two names exactly when Unicode's canonical caseless
-// match (D145) does, for names that mix letters and combining marks too.
+// The canonical caseless match is Unicode's D145.
 func TestCaselessKey_MatchesAsTheCanonicalCaselessMatchDoes(t *testing.T) {
 	t.Parallel()
 	fold := cases.Fold()

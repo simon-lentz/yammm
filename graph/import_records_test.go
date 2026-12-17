@@ -29,9 +29,7 @@ type Employee {
 }
 `
 
-// importRecordsSnapshot holds every kind of record Add makes: edges with and
-// without properties, a forward reference resolved later, target_missing and
-// absent records, and a duplicate.
+// importRecordsSnapshot holds every kind of record Add makes.
 func importRecordsSnapshot(t *testing.T) graph.Snapshot {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), importRecordsSchema, "records.yammm")
@@ -67,7 +65,6 @@ func importRecordsSnapshot(t *testing.T) graph.Snapshot {
 	return g.Snapshot()
 }
 
-// An import installs the records as they stand and yields the same snapshot.
 func TestNewFromSnapshot_InstallsTheRecordsAsTheyStand(t *testing.T) {
 	t.Parallel()
 	built := importRecordsSnapshot(t)

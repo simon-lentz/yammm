@@ -14,9 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A negative zero at a Float or as a Vector element is written with its sign, so
-// Load reads back the value it held, whether the validator read the literal -0 or
-// a document spelled -0.0.
+// The validator reads the literal -0, and a document spells -0.0.
 func TestMarshal_ANegativeZeroKeepsItsSignAtAFloat(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"nz\"\n\ntype Holder {\n\tid String primary\n\tf Float\n\tv Vector[2]\n}\n", "nz.yammm")

@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// repositoryVars returns the variables `git rev-parse --local-env-vars` names:
-// each sets the repository, index or configuration git uses, whatever the
-// working directory. A commit with -a runs the pre-commit hook with
-// GIT_INDEX_FILE naming the commit's temporary index.
+// repositoryVars returns the variables that set git's repository, index or configuration whatever the working
+// directory. A commit with -a gives its hook GIT_INDEX_FILE.
 func repositoryVars(t *testing.T) []string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--local-env-vars")
@@ -25,12 +23,8 @@ func repositoryVars(t *testing.T) []string {
 	return strings.Fields(string(out))
 }
 
-// isolateFromEnclosingRepository unsets every repository variable for the rest
-// of the test and restores it at cleanup, so a test that builds its own
-// repository, and the gate it runs over that repository, read that repository
-// alone. A test that reads the enclosing repository keeps the variables: under
-// a hook the index they name is the tree being committed.
-// t.Setenv refuses a parallel test, whose environment another test shares.
+// isolateFromEnclosingRepository unsets every repository variable for the rest of the test, so the test's own
+// repository is the one git reads. t.Setenv refuses a parallel test.
 func isolateFromEnclosingRepository(t *testing.T) {
 	t.Helper()
 	for _, name := range repositoryVars(t) {
@@ -46,10 +40,8 @@ func isolateFromEnclosingRepository(t *testing.T) {
 	}
 }
 
-// A hook in a linked worktree runs with GIT_DIR naming the worktree's git
-// directory, absolute, and git then reads that repository from any directory.
-// A child run of this test binary repeats every other test with the variable
-// naming this checkout's git directory.
+// A hook in a linked worktree runs with an absolute GIT_DIR, and git then reads that repository from any
+// directory.
 func TestPackage_PassesUnderAnAbsoluteGitDir(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--absolute-git-dir")
@@ -65,9 +57,6 @@ func TestPackage_PassesUnderAnAbsoluteGitDir(t *testing.T) {
 	}
 }
 
-// TestFixtureRepositories_IgnoreTheEnclosingRepositorysIndex runs the tests
-// that build their own repository in a child of this test binary, with
-// GIT_INDEX_FILE naming another repository's index, as a hook would.
 func TestFixtureRepositories_IgnoreTheEnclosingRepositorysIndex(t *testing.T) {
 	t.Parallel()
 	vars := repositoryVars(t)
@@ -99,7 +88,6 @@ func TestFixtureRepositories_IgnoreTheEnclosingRepositorysIndex(t *testing.T) {
 		"TestAssertCitedCodesExist_ReportsAFileItCannotRead",
 		"TestAssertCitedCodesExist_ReadsATrackedTreeBelowTheRepositoryTop",
 		"TestAssertNoDanglingLinks_ReadsTheTrackedTreeOnly",
-		"TestAssertDependencyLines_ReadsTheTrackedFilesOnly",
 	}
 	//nolint:gosec // runs this test binary again
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^("+strings.Join(targets, "|")+")$", "-test.count=1", "-test.v")

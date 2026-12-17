@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFraming_RecvReadsTheHeaderByTheProtocolsRules(t *testing.T) {
@@ -68,10 +71,8 @@ func TestFraming_RecvReadsTheHeaderByTheProtocolsRules(t *testing.T) {
 	}
 }
 
-// A length the peer states and does not send costs at most bodyStep, and a body,
-// whole or cut short, costs a small multiple of what arrived. The slack is the reader's
-// own buffer. The test is not parallel, so the process's allocation count is
-// this read's.
+// The slack is the reader's own buffer. The test is not parallel, so the process's allocation count is this
+// read's.
 func TestFraming_AStatedLengthAllocatesOnlyWhatArrives(t *testing.T) {
 	const slack = 64 << 10
 	input := "Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n{}"
@@ -86,9 +87,8 @@ func TestFraming_AStatedLengthAllocatesOnlyWhatArrives(t *testing.T) {
 		t.Errorf("a stated length of %d allocated %d bytes, want at most %d", math.MaxInt32, got, bodyStep+slack)
 	}
 
-	// One byte past bodyStep makes the buffer double once: what the read
-	// allocates in all is about three times what arrived. The bound leaves room
-	// for the race detector's own allocations.
+	// One byte past bodyStep makes the buffer double once, so the read allocates about three times what
+	// arrived. The bound leaves room for the race detector.
 	sent := bodyStep + 1
 	cut := strings.NewReader("Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n" + strings.Repeat("x", sent))
 	runtime.ReadMemStats(&before)
@@ -146,4 +146,31 @@ func TestFraming_SendWritesOneMessage(t *testing.T) {
 	if want := "Content-Type: " + contentType + "\r\nContent-Length: 2\r\n\r\n{}"; out.String() != want {
 		t.Errorf("Send wrote %q, want %q", out.String(), want)
 	}
+}
+
+// readsDirect records how large a buffer each read was handed, which bufio passes straight through for a read
+// larger than its own.
+type readsDirect struct {
+	r         io.Reader
+	delivered int
+	most      float64
+}
+
+func (d *readsDirect) Read(p []byte) (int, error) {
+	if d.delivered >= bodyStep {
+		d.most = max(d.most, float64(d.delivered+len(p))/float64(d.delivered))
+	}
+	n, err := d.r.Read(p)
+	d.delivered += n
+	return n, err
+}
+
+func TestFraming_TheBodyBufferHoldsAtMostTwiceWhatArrived(t *testing.T) {
+	t.Parallel()
+	sent := 5*bodyStep + 1
+	header := "Content-Length: " + strconv.Itoa(math.MaxInt32) + "\r\n\r\n"
+	in := &readsDirect{r: strings.NewReader(header + strings.Repeat("x", sent))}
+	_, err := newFraming(in, nopWriteCloser{io.Discard}).Recv()
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.LessOrEqual(t, in.most, 2.0, "the buffer held this many times the bytes that arrived")
 }

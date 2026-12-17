@@ -10,8 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// Every shape mismatch carries the expected and got shapes as details, so a
-// structured consumer never has to parse the message.
+// A consumer reads the shapes from the details and parses no message.
 func TestEdgeShapeMismatch_AlwaysCarriesExpectedAndGot(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personCompany))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -30,7 +29,6 @@ func TestEdgeShapeMismatch_AlwaysCarriesExpectedAndGot(t *testing.T) {
 	yammmtest.Diff(t, []string{"string"}, detailValues(is, diag.DetailKeyGot))
 }
 
-// A typed container is named by its kind, which is what a Go caller sent.
 func TestEdgeShapeMismatch_NamesTypedContainers(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personCompany))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
@@ -39,8 +37,7 @@ func TestEdgeShapeMismatch_NamesTypedContainers(t *testing.T) {
 	yammmtest.Diff(t, []string{"array"}, detailValues(mustIssue(t, res, diag.E_EDGE_SHAPE_MISMATCH), diag.DetailKeyGot))
 }
 
-// A json.Number, the form a JSON document's numbers take, is named a number,
-// not by its underlying Go kind, which is string.
+// The Go kind of a json.Number is string.
 func TestEdgeShapeMismatch_NamesAJSONNumberANumber(t *testing.T) {
 	v := instance.NewValidator(loadSrc(t, personCompany))
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {

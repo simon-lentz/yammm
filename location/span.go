@@ -5,36 +5,23 @@ import (
 	"fmt"
 )
 
-// Span represents a half-open range [Start, End) in a source file.
-//
-// Span is a value type with exported fields, written as a literal; nothing
-// checks that Start is not after End. The zero value represents "no location";
-// use IsZero to check.
+// Span is the half-open range [Start, End) of a source. Nothing checks that Start is not after End. The zero
+// value is no location.
 type Span struct {
-	// Source is the identity key for this span.
 	Source SourceID
 
-	// Start is the inclusive start position of the span.
 	Start Position
 
-	// End is the exclusive end position of the span.
-	// For single-point spans, End equals Start.
+	// End is exclusive, and equals Start in a point span.
 	End Position
 }
 
-// IsZero reports whether the span is the zero value.
 func (s Span) IsZero() bool {
 	return s == Span{}
 }
 
-// String returns a human-readable representation of the span.
-//
-// Returns:
-//   - "<no location>" for zero spans
-//   - "source:line:column" for point spans
-//   - "source:startLine:startCol-endLine:endCol" for range spans
-//
-// An unknown position renders as "<unknown>", as [Position.String] writes it.
+// String returns "source:line:column" for a point span, "source:line:column-line:column" for any other, and
+// "<no location>" for the zero Span. An unknown position is written "<unknown>".
 func (s Span) String() string {
 	if s.IsZero() {
 		return "<no location>"
@@ -47,10 +34,8 @@ func (s Span) String() string {
 	return fmt.Sprintf("%s:%s-%s", src, s.Start.String(), s.End.String())
 }
 
-// Contains reports whether position p is within this span, by byte offset.
-// The span is half-open: Start is inclusive, End is exclusive, so a point span
-// contains no position. A span or a position that is not valid contains, and
-// is contained by, nothing.
+// Contains reports whether p lies in the span, by byte offset, so a point span contains no position. A span
+// or a position that is not valid contains, and is contained by, nothing.
 func (s Span) Contains(p Position) bool {
 	if !s.Start.IsValid() || !s.End.IsValid() || !p.IsValid() {
 		return false
@@ -58,16 +43,8 @@ func (s Span) Contains(p Position) bool {
 	return p.Offset >= s.Start.Offset && p.Offset < s.End.Offset
 }
 
-// Compare compares s with t for ordering, as [time.Time.Compare] does: -1 if
-// s sorts before t, +1 if after, and 0 exactly when s == t, so a sort by it
-// ties nothing distinct. Two sources are equal when their texts are: a
-// synthetic name never takes the form of a file-backed identity.
-//
-// Comparison order:
-//  1. Source (string comparison via [SourceID.String])
-//  2. Start position (line, then column)
-//  3. End position (line, then column)
-//  4. Start, then End, byte offset
+// Compare orders spans by source text, then start, then end, each by line and column, then by the byte
+// offsets. It returns -1, 0 or +1, and 0 only when s == t.
 func (s Span) Compare(t Span) int {
 	return cmp.Or(
 		cmp.Compare(s.Source.String(), t.Source.String()),
@@ -78,7 +55,6 @@ func (s Span) Compare(t Span) int {
 	)
 }
 
-// comparePositions compares two positions by line, then column.
 func comparePositions(a, b Position) int {
 	if c := cmp.Compare(a.Line, b.Line); c != 0 {
 		return c

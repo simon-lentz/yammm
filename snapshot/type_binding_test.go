@@ -24,10 +24,7 @@ type County {
 }
 `
 
-// loadUnderModuleRoot loads the one-source fixture with an explicit module root,
-// so two loads of identical text produce identical StructuralHashes and
-// different type identities — the shape a consumer hits when a snapshot outlives
-// the layout it was written under.
+// Two loads of identical text under two module roots have one StructuralHash and different type identities.
 func loadUnderModuleRoot(t *testing.T, moduleRoot string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(),
@@ -38,8 +35,7 @@ func loadUnderModuleRoot(t *testing.T, moduleRoot string) schema.Schema {
 	return s
 }
 
-// loadUnderSyntheticRoot loads the same fixture hermetically under a synthetic
-// root, which is what makes its identities independent of the process.
+// The identities do not depend on the process.
 func loadUnderSyntheticRoot(t *testing.T, root string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(),
@@ -51,7 +47,6 @@ func loadUnderSyntheticRoot(t *testing.T, root string) schema.Schema {
 	return s
 }
 
-// marshalCounty writes a one-instance snapshot over s.
 func marshalCounty(t *testing.T, s schema.Schema) []byte {
 	t.Helper()
 	county, ok := s.Type("County")
@@ -76,7 +71,6 @@ func marshalCounty(t *testing.T, s schema.Schema) []byte {
 	return data
 }
 
-// headerOf reads back only the header, the way a dispatch caller classifies.
 func headerOf(t *testing.T, data []byte) *snapshot.Header {
 	t.Helper()
 	header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(data))
@@ -86,10 +80,6 @@ func headerOf(t *testing.T, data []byte) *snapshot.Header {
 	return header
 }
 
-// mustBind asserts that s binds every row of data: the header classifies the
-// document as current and the full load succeeds. Together they are the
-// whole of what a dispatch caller checks — the hash covers every declared
-// schema and type name, so a matching hash already implies every row binds.
 func mustBind(t *testing.T, data []byte, s schema.Schema, what string) {
 	t.Helper()
 	if !headerOf(t, data).SchemaHashMatches(s) {
@@ -104,16 +94,8 @@ func mustBind(t *testing.T, data []byte, s schema.Schema, what string) {
 	}
 }
 
-// TestTypeTable_PathMoveDoesNotUnbindRows pins the property the types table is
-// keyed by schema name for: one schema text loaded from two directories
-// produces documents that read against each other.
-//
-// The two loads share a StructuralHash — it excludes source paths by design —
-// and the rows agree with it. While the table carried source paths the two
-// contradicted each other: the hash reported a match and every row was
-// unbindable, so a caller that checked the hash classified the snapshot as
-// resumable and then failed at Load with one E_SNAPSHOT_UNKNOWN_TYPE per row,
-// with nothing to do but regenerate the document.
+// StructuralHash excludes source paths, so a table keyed by path would leave every row unbindable under a
+// matching hash.
 func TestTypeTable_PathMoveDoesNotUnbindRows(t *testing.T) {
 	t.Parallel()
 
@@ -122,20 +104,8 @@ func TestTypeTable_PathMoveDoesNotUnbindRows(t *testing.T) {
 	mustBind(t, marshalCounty(t, written), read, "a schema loaded from another directory")
 }
 
-// TestSyntheticRoot_SnapshotReadsBackFromAnotherWorkingDirectory is I-1's
-// end-to-end claim, asserted where the two packages meet: a snapshot written
-// under a synthetic root binds every row when it is read from a different
-// working directory.
-//
-// Since the types table states the declaring schema's NAME, a load under a
-// working-directory-derived module root binds every row too. That is the point
-// of the re-key and it is asserted here rather than left implicit: a caller no
-// longer needs a synthetic root to make a .ys portable between machines. The
-// synthetic root still fixes the identities a load produces; it is no longer
-// what carries them across the wire.
 func TestSyntheticRoot_SnapshotReadsBackFromAnotherWorkingDirectory(t *testing.T) {
-	// t.Chdir forbids t.Parallel; the process-wide working directory is the
-	// variable under test.
+	// t.Chdir forbids t.Parallel.
 	written := loadUnderSyntheticRoot(t, "embedded://app")
 	data := marshalCounty(t, written)
 
@@ -143,9 +113,7 @@ func TestSyntheticRoot_SnapshotReadsBackFromAnotherWorkingDirectory(t *testing.T
 
 	mustBind(t, data, loadUnderSyntheticRoot(t, "embedded://app"), "the synthetic root from another working directory")
 
-	// A "." module root canonicalizes against the working directory, giving
-	// every type a different source path from the written document's — and the
-	// rows still bind, because the wire names the schema rather than its path.
+	// A "." module root resolves against the working directory, so every type has another source path here.
 	mustBind(t, data, loadUnderModuleRoot(t, "."), "a cwd-derived load")
 }
 
@@ -167,10 +135,8 @@ type Item {
 }
 `
 
-// loadLayout loads layoutEntry from entryPath and layoutLib from lib/item.yammm
-// under one module root. Moving the entry file moves its source path past the
-// library's while both texts and both schema names stay the same. Both schemas
-// declare Item, so only the schema name tells their identities apart.
+// Moving the entry file moves its source path past the library's while both texts and schema names stay. Both
+// schemas declare Item, so only the schema name tells their identities apart.
 func loadLayout(t *testing.T, entryPath string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -183,7 +149,6 @@ func loadLayout(t *testing.T, entryPath string) schema.Schema {
 	return s
 }
 
-// entryAfterLibrary reports whether s's entry source sorts after its library's.
 // Keys resolve on the host, so the library's path is read from the closure.
 func entryAfterLibrary(t *testing.T, s schema.Schema) bool {
 	t.Helper()
@@ -196,9 +161,7 @@ func entryAfterLibrary(t *testing.T, s schema.Schema) bool {
 	return false
 }
 
-// layoutGraph builds a snapshot in which each schema's type sources one edge,
-// one unresolved record and one rejected duplicate, so every order that
-// compares types meets both schemas.
+// layoutGraph has each schema's type source one edge, one unresolved record and one duplicate.
 func layoutGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 	t.Helper()
 	g := graph.New(s)
@@ -223,8 +186,6 @@ func layoutGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 	return g.Snapshot()
 }
 
-// typeNames returns the name of each of snap.Types as the entry schema renders
-// it, in its order.
 func typeNames(snap graph.Snapshot) []string {
 	var names []string
 	for _, id := range snap.Types() {
@@ -233,8 +194,6 @@ func typeNames(snap graph.Snapshot) []string {
 	return names
 }
 
-// edgeSources returns the source type of each of snap.Edges as the entry
-// schema renders it, in its order.
 func edgeSources(snap graph.Snapshot) []string {
 	var names []string
 	for e := range snap.Edges() {
@@ -243,9 +202,7 @@ func edgeSources(snap graph.Snapshot) []string {
 	return names
 }
 
-// TestMarshal_ClosureLayoutDoesNotMoveBytes pins that a document's bytes follow
-// the schema names, not the source paths: one closure loaded with its entry
-// file at two places writes one document.
+// A document's bytes follow the schema names, not the source paths.
 func TestMarshal_ClosureLayoutDoesNotMoveBytes(t *testing.T) {
 	t.Parallel()
 

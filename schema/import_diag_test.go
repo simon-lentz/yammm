@@ -13,8 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// resolutionIssue returns the first issue in the import-resolution family
-// carrying the given code, and its details as a map.
 func resolutionIssue(t *testing.T, res diag.Result, code diag.Code) (diag.Issue, map[string]string) {
 	t.Helper()
 	for issue := range res.Issues() {
@@ -31,11 +29,8 @@ func resolutionIssue(t *testing.T, res diag.Result, code diag.Code) (diag.Issue,
 	return diag.Issue{}, nil
 }
 
-// assertProvenance checks that an issue in the resolution family carries both
-// detail keys and states the provenance in its message. Both are required:
-// the structured keys serve --json and library callers, and the message
-// serves the text renderer and the plugin hook, neither of which prints
-// details.
+// assertProvenance checks the detail keys, which serve --json and library callers, and the message, which
+// serves the text renderer and the plugin hook: neither prints details.
 func assertProvenance(t *testing.T, issue diag.Issue, details map[string]string, wantRoot, wantOrigin, wantMessagePart string) {
 	t.Helper()
 	root, ok := details[diag.DetailKeyModuleRoot]
@@ -57,8 +52,8 @@ func assertProvenance(t *testing.T, issue diag.Issue, details map[string]string,
 	}
 }
 
-// writeBrokenImportTree builds a tree whose entry imports a module-style path
-// that does not exist, so every root arrangement reaches the same failure.
+// The entry imports a module-style path that does not exist, so every root arrangement reaches the same
+// failure.
 func writeBrokenImportTree(t *testing.T) (root, entry string) {
 	t.Helper()
 	root = t.TempDir()
@@ -87,8 +82,7 @@ func TestImportResolveProvenance_Default(t *testing.T) {
 	assertProvenance(t, issue, details,
 		rootIdentity(t, filepath.Dir(entry)), diag.ModuleRootDefault, "defaulted to the entry schema's directory")
 
-	// The remedy clause is the sentence that would have saved the consumer's
-	// CLI failure: it names the marker, not just the root.
+	// The remedy names the marker, not just the root.
 	if !strings.Contains(issue.Message(), moduleroot.Marker) {
 		t.Errorf("the default clause must name %s as the remedy; message: %q", moduleroot.Marker, issue.Message())
 	}
@@ -140,10 +134,7 @@ func TestImportResolveProvenance_Synthetic(t *testing.T) {
 	assertProvenance(t, issue, details, "embedded://app", diag.ModuleRootSynthetic, "synthetic root")
 }
 
-// TestImportResolveProvenance_None reaches the loader's no-root site: an
-// in-memory load with an empty root and no synthetic root has no directory to
-// default to, so the origin is "none" and the root is empty. A load that has
-// no directory must not claim one.
+// An in-memory load with an empty root and no synthetic root has no directory to default to.
 func TestImportResolveProvenance_None(t *testing.T) {
 	t.Parallel()
 
@@ -178,8 +169,6 @@ func TestPathEscapeProvenance(t *testing.T) {
 	issue, details := resolutionIssue(t, res, diag.E_PATH_ESCAPE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
 
-	// One code, one shape: the escape site has the declaration in hand and
-	// must carry the same details every sibling in the family carries.
 	if details[diag.DetailKeyAlias] != "d" {
 		t.Errorf("alias detail = %q, want %q", details[diag.DetailKeyAlias], "d")
 	}

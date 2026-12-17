@@ -23,9 +23,7 @@ func TestResult_TruncationNote(t *testing.T) {
 	}
 }
 
-// TestResult_TruncationNote_SameAfterAMerge holds the note to the dropped
-// count alone: a Result reports no cap, so the collector it is merged into
-// cannot change what the note says.
+// A Result reports no cap, so the collector it is merged into cannot change what the note says.
 func TestResult_TruncationNote_SameAfterAMerge(t *testing.T) {
 	src := NewCollector(1)
 	src.Collect(NewIssue(Warning, E_SYNTAX, "fills the limit").Build())
@@ -51,8 +49,7 @@ func sawFailure(r Result) bool {
 	return counts.Fatal+counts.Errors > 0
 }
 
-// collected returns the Result of a Collector with no limit that collected
-// issues.
+// collected returns the Result of a Collector with no limit that collected issues.
 func collected(issues ...Issue) Result {
 	c := NewCollector(NoLimit)
 	for _, issue := range issues {
@@ -61,8 +58,7 @@ func collected(issues ...Issue) Result {
 	return c.Result()
 }
 
-// collectedPastLimit returns the Result of a Collector with the given limit
-// that collected n errors.
+// collectedPastLimit returns the Result of a Collector with the given limit that collected n errors.
 func collectedPastLimit(limit, n int) Result {
 	c := NewCollector(limit)
 	for i := range n {
@@ -112,15 +108,6 @@ func TestResult_HasCode(t *testing.T) {
 }
 
 func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
-	// HasCode is an enumeration query (like Issues/Len): it reflects the issues
-	// the result can enumerate, so a code present only among issues dropped past
-	// the limit reads false. The seen-based counts stay truthful — a dropped
-	// Error still counts in SeverityCounts and CodeCounts — so the two families are
-	// deliberately distinct, not in conflict.
-	//
-	// Both issues are Errors so the second is genuinely dropped: an incoming
-	// issue only displaces a stored one when it is MORE severe (see
-	// Collector.storeLocked), and equal severity does not displace.
 	c := NewCollector(1)
 	c.Collect(NewIssue(Error, E_SYNTAX, "fills the limit").Build())
 	c.Collect(NewIssue(Error, E_INTERNAL, "dropped past the limit").Build())
@@ -129,25 +116,18 @@ func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
 	if !r.LimitReached() || r.DroppedCount() != 1 {
 		t.Fatalf("setup: LimitReached=%v DroppedCount=%d; want true/1", r.LimitReached(), r.DroppedCount())
 	}
-	// The dropped Error's code is not enumerable, so HasCode reports false...
 	if r.HasCode(E_INTERNAL) {
 		t.Error("HasCode(E_INTERNAL) = true; want false (the issue was dropped past the limit)")
 	}
-	// ...while the seen-based counts still count it.
 	if got := r.SeverityCounts().Errors; got != 2 {
 		t.Errorf("SeverityCounts().Errors = %d; want 2 — the dropped Error is still an Error the collector saw", got)
 	}
-	// The retained issue's code is enumerable.
 	if !r.HasCode(E_SYNTAX) {
 		t.Error("HasCode(E_SYNTAX) = false; want true (the retained issue)")
 	}
 }
 
-// A flood of warnings must not starve the errors that explain a failure: once
-// the budget is full, an incoming Error displaces a stored Warning. Schema
-// completion collects W_ANNOTATION_SHADOWED during linearization — ahead of
-// every error-producing phase — so severity-blind truncation left a failing load
-// reporting only warnings, with nothing naming what broke it.
+// A flood of warnings must not displace the errors that explain a failure.
 func TestCollector_LimitRetainsMostSevere(t *testing.T) {
 	c := NewCollector(3)
 	for range 5 {
@@ -162,8 +142,7 @@ func TestCollector_LimitRetainsMostSevere(t *testing.T) {
 	if got := r.Len(); got != 3 {
 		t.Errorf("Len() = %d; want 3 — the cap still bounds storage", got)
 	}
-	// 6 issues seen, 3 retained: the 3 not retained are dropped, whether the
-	// incoming one was rejected or a stored one was evicted for it.
+	// Six issues seen and three stored, whether an issue was rejected or evicted.
 	if got := r.DroppedCount(); got != 3 {
 		t.Errorf("DroppedCount() = %d; want 3 (seen minus retained)", got)
 	}
@@ -172,8 +151,7 @@ func TestCollector_LimitRetainsMostSevere(t *testing.T) {
 	}
 }
 
-// Eviction keeps the earliest-arrived issues of a given severity, so a caller
-// that reads a truncated result sees the first errors reported, not the last.
+// Eviction keeps the earliest to arrive of one severity.
 func TestCollector_LimitEvictsLatestOfLeastSevere(t *testing.T) {
 	c := NewCollector(2)
 	c.Collect(NewIssue(Warning, E_SYNTAX, "first warning").Build())
@@ -192,8 +170,7 @@ func TestCollector_LimitEvictsLatestOfLeastSevere(t *testing.T) {
 	}
 }
 
-// Merge routes through the same storage path, so merging an error-bearing result
-// into a warning-saturated collector retains the errors.
+// Merge stores as Collect does.
 func TestCollector_MergeRetainsMostSevere(t *testing.T) {
 	full := NewCollector(2)
 	full.Collect(NewIssue(Warning, E_SYNTAX, "w1").Build())
@@ -271,8 +248,7 @@ func TestResult_LimitTracking(t *testing.T) {
 }
 
 func TestResult_Issues_Iterator(t *testing.T) {
-	// Collected second, third, first: Issues yields the Result's sorted order,
-	// here by code, and neither the collection order nor its reverse.
+	// Collected second, third, first. Issues yields the sorted order, here by code.
 	r := collected(
 		NewIssue(Warning, E_INVALID_NAME, "second").Build(),
 		NewIssue(Error, E_SYNTAX, "third").Build(),
@@ -371,9 +347,7 @@ func TestResult_String_OK(t *testing.T) {
 	}
 }
 
-// TestResult_String_WarningsOnlyRendersThem pins that an OK result carrying
-// warnings renders them: a caller on a HasWarnings branch that reaches for
-// String must not log a bare "OK".
+// A caller on a HasWarnings branch that reaches for String must not log a bare "OK".
 func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
 	c := NewCollector(NoLimit)
 	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "shadowed").Build())
@@ -391,8 +365,6 @@ func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
 	}
 }
 
-// TestResult_String_ErrorsAndWarningsRenderBoth pins the other branch: the
-// non-OK rendering lists every issue, not only the failures.
 func TestResult_String_ErrorsAndWarningsRenderBoth(t *testing.T) {
 	c := NewCollector(NoLimit)
 	c.Collect(NewIssue(Error, E_SYNTAX, "syntax error").Build())
@@ -407,16 +379,12 @@ func TestResult_String_ErrorsAndWarningsRenderBoth(t *testing.T) {
 	}
 }
 
-// TestResult_String_WarningsOnlyKeepsTheLimitNote pins that the truncation
-// suffix survives on the OK branch too.
 func TestResult_String_WarningsOnlyKeepsTheLimitNote(t *testing.T) {
 	c := NewCollector(1)
 	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "kept").Build())
 	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "dropped").Build())
 	s := c.Result().String()
 
-	// The limit note on the OK branch, the stored warning, the dropped one
-	// absent, and nothing after the last issue.
 	if want := "OK, 2 warning(s) [limit reached, 1 dropped]\n  W_ANNOTATION_SHADOWED: kept"; s != want {
 		t.Errorf("String() = %q; want %q", s, want)
 	}
@@ -452,10 +420,6 @@ func TestResult_String_WithLimitReached(t *testing.T) {
 }
 
 func TestResult_Immutability(t *testing.T) {
-	// Only a Collector builds a non-zero Result, so the zero Result and a
-	// collector's are the only ones.
-
-	// Verify collected slices are independent (each slices.Collect allocates).
 	issues := []Issue{
 		NewIssue(Error, E_SYNTAX, "test").Build(),
 	}
@@ -468,17 +432,13 @@ func TestResult_Immutability(t *testing.T) {
 		t.Fatal("Issues() yielded nothing")
 	}
 
-	// The slices should be independent
 	if &slice1[0] == &slice2[0] {
 		t.Error("slices.Collect returned same backing array")
 	}
 }
 
-// The retained set must follow arrival order across MORE than one eviction.
-// After the first eviction the victim slot is overwritten in place, so slice
-// position no longer says which issue arrived first; a victim chosen by slot
-// position then evicts the wrong one. Two warnings, two errors and a fatal
-// through a two-slot collector must keep the FIRST error, not the second.
+// An eviction reuses its slot in place, so a victim chosen by slot position is the wrong one from the second
+// eviction on.
 func TestCollector_LimitEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	c := NewCollector(2)
 	c.Collect(NewIssue(Warning, E_SYNTAX, "W1").Build())
@@ -494,8 +454,6 @@ func TestCollector_LimitEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	}
 }
 
-// The same rule must hold when the evicting issues arrive through Merge, which
-// shares the storage path.
 func TestCollector_MergeEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	c := NewCollector(2)
 	c.Collect(NewIssue(Warning, E_SYNTAX, "W1").Build())
@@ -517,8 +475,7 @@ func TestCollector_MergeEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	}
 }
 
-// retainedMessages returns the stored issues' messages sorted, so a test can
-// assert the retained SET without depending on Result's severity ordering.
+// retainedMessages returns the stored issues' messages, sorted.
 func retainedMessages(c *Collector) []string {
 	var got []string
 	for iss := range c.Result().Issues() {

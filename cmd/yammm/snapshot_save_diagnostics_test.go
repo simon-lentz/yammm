@@ -9,13 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestSnapshotSave_ExtensionWarningDescribesAWrittenFile: the warning's
-// registered meaning is that a snapshot WAS written to a path an
-// extension-discovering reader will not find, so it names that file and is
-// raised only once the write has succeeded.
+// The warning states that a snapshot was written, so it must follow a successful write.
 func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +63,8 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 			// A thread's table holds the process's own descriptors.
 			targets["thread.ys"] = fmt.Sprintf("/proc/thread-self/fd/%d", stream.Fd())
 		}
-		// A target whose text joined to its link's directory passes the host's
-		// path limit reaches the descriptor as the write does, through fdl.
+		// The target's text joined to its link's directory passes the host's path limit, and the write still
+		// reaches the descriptor.
 		if limit := map[string]int{"darwin": 1024, "linux": 4096}[runtime.GOOS]; limit > 0 {
 			if err := os.Symlink("/dev/fd", filepath.Join(dir, "fdl")); err != nil {
 				t.Fatal(err)
@@ -85,6 +82,23 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 			if code != cli.ExitOK || !strings.Contains(stderr, name+": warning[W_SNAPSHOT_PATH_EXTENSION]") {
 				t.Errorf("a .ys link to %s: exit %d, stderr:\n%s\nwant exit 0 and the extension warning: a scan in another process cannot reach the stream", target, code, stderr)
 			}
+		}
+	})
+
+	t.Run("a descriptor that holds a .ys file raises no warning", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no descriptor paths")
+		}
+		held, err := os.Create(filepath.Join(t.TempDir(), "held.ys"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		out := fmt.Sprintf("/dev/fd/%d", held.Fd())
+		code, _, stderr := executeCmdOutput(t, "snapshot", "save", "-o", out, "testdata/valid.yammm", "testdata/data.json")
+		if code != cli.ExitOK || strings.Contains(stderr, "W_SNAPSHOT_PATH_EXTENSION") {
+			t.Errorf("-o %s: exit %d, stderr:\n%s\nwant exit 0 and no warning: a scan finds the file", out, code, stderr)
 		}
 	})
 
@@ -159,13 +173,11 @@ func TestSnapshotSave_ExtensionWarningDescribesAWrittenFile(t *testing.T) {
 	})
 }
 
-// TestSnapshotSaveHelp_StatesWhatIntoCarries: the Long text says when a
-// created_at is written, and --into carrying the merged file's own is one of
-// the two ways.
+// The Long text says when a created_at is written, and --into carries the merged file's own.
 func TestSnapshotSaveHelp_StatesWhatIntoCarries(t *testing.T) {
 	t.Parallel()
 
-	long := newSnapshotSaveCmd().Long
+	long := helpText(t, "snapshot", "save")
 	var failure string
 	if !strings.Contains(long, "--into") || !strings.Contains(long, "created_at") {
 		failure = "the Long text does not say that --into carries created_at forward:\n" + long

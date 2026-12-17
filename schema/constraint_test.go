@@ -50,9 +50,6 @@ func TestConstraint_Kind(t *testing.T) {
 	assert.Equal(t, schema.KindVector, schema.TestNewVectorConstraint(128).Kind())
 }
 
-// TestConstraint_Equal drives Equal through one table covering every
-// concrete constraint type: same-value equality, per-field inequality,
-// cross-kind inequality, and the set-based semantics for enums.
 func TestConstraint_Equal(t *testing.T) {
 	tests := []struct {
 		name string
@@ -97,10 +94,8 @@ func TestEnumConstraint_DefensiveCopy(t *testing.T) {
 
 	values := c.Values()
 
-	// Modify returned values
 	values[1] = "modified"
 
-	// Constraint should still be unaffected
 	values2 := c.Values()
 	assert.Equal(t, "b", values2[1], "Values() should return defensive copy")
 }
@@ -109,20 +104,16 @@ func TestAliasConstraint_ResolvesForEquality(t *testing.T) {
 	underlying := schema.TestStringLenBetween(1, 100)
 	alias := schema.TestNewAliasConstraint("Name", underlying)
 
-	// Alias should equal its resolved constraint
 	assert.True(t, schema.TestConstraintEqual(alias, underlying))
 
-	// And vice versa
 	assert.True(t, schema.TestConstraintEqual(underlying, alias))
 
-	// Two aliases with same resolved constraint should be equal
 	alias2 := schema.TestNewAliasConstraint("DifferentName", underlying)
 	assert.True(t, schema.TestConstraintEqual(alias, alias2))
 }
 
 func TestAliasConstraint_UnresolvedEquality(t *testing.T) {
 	t.Run("unresolved aliases with same datatype name are equal", func(t *testing.T) {
-		// Create unresolved aliases (nil underlying)
 		alias1 := schema.TestNewAliasConstraint("Name", nil)
 		alias2 := schema.TestNewAliasConstraint("Name", nil)
 		assert.True(t, schema.TestConstraintEqual(alias1, alias2), "unresolved aliases with same datatype name should be equal")
@@ -148,13 +139,10 @@ func TestAliasConstraint_UnresolvedEquality(t *testing.T) {
 
 func TestAliasConstraint_Kind(t *testing.T) {
 	t.Run("alias always returns KindAlias", func(t *testing.T) {
-		// AliasConstraint.Kind() returns what this constraint IS (an alias)
-		// not what it resolves to
 		underlying := schema.TestNewStringConstraint()
 		alias := schema.TestNewAliasConstraint("Name", underlying)
 		assert.Equal(t, schema.KindAlias, alias.Kind())
 
-		// To get the resolved kind, use Resolved().Kind()
 		assert.Equal(t, schema.KindString, alias.Resolved().Kind())
 	})
 
@@ -277,8 +265,6 @@ func TestPatternConstraint_String_None(t *testing.T) {
 	assert.Equal(t, `Pattern[]`, schema.TestParsedPatternConstraint(nil).String())
 }
 
-// The empty pattern is a pattern, which matches every value: it is held and
-// written, unlike a constraint that holds none.
 func TestPatternConstraint_TheEmptyPatternIsHeld(t *testing.T) {
 	c := schema.TestParsedPatternConstraint(regexp.MustCompile(""))
 	assert.Equal(t, `Pattern[""]`, c.String())
@@ -327,7 +313,6 @@ func TestFloatConstraint_StringStability(t *testing.T) {
 }
 
 func TestConstraint_IsResolved_NonAliasConstraints(t *testing.T) {
-	// All non-alias constraints are always resolved (they have no references)
 	tests := []struct {
 		name       string
 		constraint schema.Constraint
@@ -368,7 +353,6 @@ func TestAliasConstraint_IsResolved_UnresolvedAlias(t *testing.T) {
 }
 
 func TestAliasConstraint_IsResolved_NestedAlias(t *testing.T) {
-	// An alias that resolves to another alias (should be resolved if inner alias is resolved)
 	innerAlias := schema.TestNewAliasConstraint("Inner", schema.TestNewIntegerConstraint())
 	outerAlias := schema.TestNewAliasConstraint("Outer", innerAlias)
 
@@ -376,7 +360,6 @@ func TestAliasConstraint_IsResolved_NestedAlias(t *testing.T) {
 }
 
 func TestAliasConstraint_IsResolved_NestedUnresolved(t *testing.T) {
-	// Alias chain where the terminal alias is unresolved
 	unresolvedInner := schema.TestNewAliasConstraint("Inner", nil)
 	outerAlias := schema.TestNewAliasConstraint("Outer", unresolvedInner)
 
@@ -384,7 +367,6 @@ func TestAliasConstraint_IsResolved_NestedUnresolved(t *testing.T) {
 }
 
 func TestAliasConstraint_IsResolved_DeepChain(t *testing.T) {
-	// Deep alias chain: A -> B -> C -> Integer
 	terminal := schema.TestNewIntegerConstraint()
 	aliasC := schema.TestNewAliasConstraint("C", terminal)
 	aliasB := schema.TestNewAliasConstraint("B", aliasC)
@@ -396,7 +378,6 @@ func TestAliasConstraint_IsResolved_DeepChain(t *testing.T) {
 }
 
 func TestConstraintKind_String_Unknown(t *testing.T) {
-	// Unknown constraint kind should include numeric value
 	unknown := schema.ConstraintKind(99)
 
 	result := unknown.String()
@@ -405,20 +386,14 @@ func TestConstraintKind_String_Unknown(t *testing.T) {
 	assert.Equal(t, "ConstraintKind(0)", schema.ConstraintKind(0).String(), "the zero kind names no kind")
 }
 
-// These tests verify that alias chain resolution is safe with non-hashable constraint types
-// (EnumConstraint, PatternConstraint) and handles cycles gracefully.
-
 func TestAliasConstraint_Equal_WithEnumConstraint(t *testing.T) {
-	// EnumConstraint contains a slice, which is non-hashable.
-	// This test verifies that comparing aliases resolved to EnumConstraint
-	// does not panic due to hashability issues.
+	// EnumConstraint contains a slice, so an Equal that hashed the resolved constraint would panic.
 	enum1 := schema.TestParsedEnumConstraint([]string{"a", "b", "c"})
 	enum2 := schema.TestParsedEnumConstraint([]string{"a", "b", "c"})
 
 	alias1 := schema.TestNewAliasConstraint("Status", enum1)
 	alias2 := schema.TestNewAliasConstraint("OtherStatus", enum2)
 
-	// These comparisons should not panic
 	assert.True(t, schema.TestConstraintEqual(alias1, alias2))
 	assert.True(t, schema.TestConstraintEqual(alias2, alias1))
 	assert.True(t, schema.TestConstraintEqual(alias1, enum1))
@@ -426,9 +401,7 @@ func TestAliasConstraint_Equal_WithEnumConstraint(t *testing.T) {
 }
 
 func TestAliasConstraint_Equal_WithPatternConstraint(t *testing.T) {
-	// PatternConstraint contains a slice, which is non-hashable.
-	// This test verifies that comparing aliases resolved to PatternConstraint
-	// does not panic due to hashability issues.
+	// PatternConstraint contains a slice, so an Equal that hashed the resolved constraint would panic.
 	p := regexp.MustCompile("^test")
 	pattern1 := schema.TestParsedPatternConstraint(p)
 	pattern2 := schema.TestParsedPatternConstraint(p)
@@ -436,7 +409,6 @@ func TestAliasConstraint_Equal_WithPatternConstraint(t *testing.T) {
 	alias1 := schema.TestNewAliasConstraint("Code", pattern1)
 	alias2 := schema.TestNewAliasConstraint("OtherCode", pattern2)
 
-	// These comparisons should not panic
 	assert.True(t, schema.TestConstraintEqual(alias1, alias2))
 	assert.True(t, schema.TestConstraintEqual(alias2, alias1))
 	assert.True(t, schema.TestConstraintEqual(alias1, pattern1))
@@ -444,14 +416,11 @@ func TestAliasConstraint_Equal_WithPatternConstraint(t *testing.T) {
 }
 
 func TestAliasConstraint_Equal_DeepChainWithEnum(t *testing.T) {
-	// Test deep alias chain with EnumConstraint at the terminal
-	// A -> B -> C -> EnumConstraint
 	enum := schema.TestParsedEnumConstraint([]string{"x", "y", "z"})
 	aliasC := schema.TestNewAliasConstraint("C", enum)
 	aliasB := schema.TestNewAliasConstraint("B", aliasC)
 	aliasA := schema.TestNewAliasConstraint("A", aliasB)
 
-	// All comparisons should work without panic
 	assert.True(t, schema.TestConstraintEqual(aliasA, enum))
 	assert.True(t, schema.TestConstraintEqual(aliasB, enum))
 	assert.True(t, schema.TestConstraintEqual(aliasC, enum))
@@ -460,15 +429,12 @@ func TestAliasConstraint_Equal_DeepChainWithEnum(t *testing.T) {
 }
 
 func TestAliasConstraint_Equal_DeepChainWithPattern(t *testing.T) {
-	// Test deep alias chain with PatternConstraint at the terminal
-	// A -> B -> C -> PatternConstraint
 	p := regexp.MustCompile("^[a-z]+$")
 	pattern := schema.TestParsedPatternConstraint(p)
 	aliasC := schema.TestNewAliasConstraint("C", pattern)
 	aliasB := schema.TestNewAliasConstraint("B", aliasC)
 	aliasA := schema.TestNewAliasConstraint("A", aliasB)
 
-	// All comparisons should work without panic
 	assert.True(t, schema.TestConstraintEqual(aliasA, pattern))
 	assert.True(t, schema.TestConstraintEqual(aliasB, pattern))
 	assert.True(t, schema.TestConstraintEqual(aliasC, pattern))
@@ -476,44 +442,33 @@ func TestAliasConstraint_Equal_DeepChainWithPattern(t *testing.T) {
 	assert.True(t, schema.TestConstraintEqual(aliasA, aliasC))
 }
 
-// These tests verify that Equal and IsResolved terminate correctly
-// when alias chains contain unresolved terminals (which triggers the
-// AliasConstraint type check in the cycle-safety guards).
-
 func TestAliasConstraint_Equal_UnresolvedChain(t *testing.T) {
-	// Chain with unresolved terminal: outer -> inner (unresolved)
-	// Equal should return false without hanging.
 	unresolvedInner := schema.TestNewAliasConstraint("Inner", nil)
 	outerAlias := schema.TestNewAliasConstraint("Outer", unresolvedInner)
 
 	terminal := schema.TestNewStringConstraint()
 
-	// These should terminate and return false (cycle-safety guard triggered)
 	assert.False(t, schema.TestConstraintEqual(outerAlias, terminal))
 	assert.False(t, schema.TestConstraintEqual(outerAlias, unresolvedInner))
 }
 
 func TestAliasConstraint_Equal_DeepUnresolvedChain(t *testing.T) {
-	// Deep chain with unresolved terminal: A -> B -> C (unresolved)
 	unresolvedC := schema.TestNewAliasConstraint("C", nil)
 	aliasB := schema.TestNewAliasConstraint("B", unresolvedC)
 	aliasA := schema.TestNewAliasConstraint("A", aliasB)
 
 	terminal := schema.TestNewIntegerConstraint()
 
-	// All should terminate and return false
 	assert.False(t, schema.TestConstraintEqual(aliasA, terminal))
 	assert.False(t, schema.TestConstraintEqual(aliasB, terminal))
 	assert.False(t, schema.TestConstraintEqual(aliasA, aliasB))
 }
 
 func TestAliasConstraint_IsResolved_DeepUnresolvedChain(t *testing.T) {
-	// Deep chain with unresolved terminal: A -> B -> C (unresolved)
 	unresolvedC := schema.TestNewAliasConstraint("C", nil)
 	aliasB := schema.TestNewAliasConstraint("B", unresolvedC)
 	aliasA := schema.TestNewAliasConstraint("A", aliasB)
 
-	// All should terminate and return false
 	assert.False(t, schema.TestConstraintIsResolved(aliasA))
 	assert.False(t, schema.TestConstraintIsResolved(aliasB))
 	assert.False(t, schema.TestConstraintIsResolved(unresolvedC))
@@ -902,8 +857,6 @@ func TestNonNarrowableConstraints_NarrowsTo(t *testing.T) {
 	}
 }
 
-// A kind that takes no parameter is equal to, and narrows to, itself and a
-// datatype over itself, and no other kind.
 func TestParameterlessConstraints_EqualAndNarrowThroughADatatype(t *testing.T) {
 	t.Parallel()
 	kinds := []schema.Constraint{
@@ -977,7 +930,6 @@ func TestAliasConstraint_NarrowsTo(t *testing.T) {
 
 	t.Run("deep alias chain narrows correctly", func(t *testing.T) {
 		t.Parallel()
-		// A -> B -> Integer[0,150]
 		terminal := schema.TestIntegerBetween(0, 150)
 		aliasB := schema.TestNewAliasConstraint("B", terminal)
 		aliasA := schema.TestNewAliasConstraint("A", aliasB)
@@ -1257,14 +1209,8 @@ func TestListConstraint_Accessors(t *testing.T) {
 	})
 }
 
-// Equal is an equivalence relation, so it must be reflexive for every alias
-// shape — including a chain that cannot be resolved to a terminal constraint.
-// Callers rely on it: inheritance merging treats a property that is not equal
-// to itself as conflicting with itself, and reports one declaration as both
-// sides of its own conflict.
-//
-// Stdlib-only by design; this file's testify imports are grandfathered and new
-// assertions must not add to them.
+// Inheritance merging treats a property that is not equal to itself as conflicting with itself, and would
+// report one declaration as both sides of its own conflict.
 func TestAliasConstraint_Equal_ReflexiveWhenUndecidable(t *testing.T) {
 	unresolved := schema.TestNewAliasConstraint("ext.Amount", nil)
 	nested := schema.TestNewAliasConstraint("Money", unresolved)
@@ -1277,8 +1223,7 @@ func TestAliasConstraint_Equal_ReflexiveWhenUndecidable(t *testing.T) {
 		}
 	}
 
-	// Distinct datatypes stay unequal: nothing here can show two unresolvable
-	// aliases mean the same thing, so undecidable must not collapse to "equal".
+	// Nothing here can show that two unresolvable aliases mean the same thing.
 	if schema.TestConstraintEqual(nested, schema.TestNewAliasConstraint("Cash", unresolved)) {
 		t.Error("aliases naming different datatypes must not compare equal merely because both are unresolvable")
 	}

@@ -1,177 +1,130 @@
 # Common Mistakes and Fixes
 
-Wrong/right reference for frequent schema authoring errors. Each entry shows the broken pattern, why it fails, and the corrected form.
+The wrong form, its diagnostic code, and the right form. `../examples/schema-improvements.md` covers schemas that load but are weak.
 
----
+## 1. `primary required`
 
-## 1. `primary required` Together
-
-`primary` already implies required. The grammar treats them as mutually exclusive -- combining them is a **parse error**.
+`primary` implies `required`.
 
 ```yammm-invalid
-// WRONG -- parse error: E_SYNTAX
-id UUID primary required
+id UUID primary required  // WRONG: E_SYNTAX
 ```
 
 ```yammm-snippet
-// RIGHT
 id UUID primary
 ```
 
----
-
-## 2. Missing `part` Keyword for Composition Targets
-
-Types referenced by `*->` must be declared as `part type`. Using a plain `type` produces a semantic error.
+## 2. Colons in Fields
 
 ```yammm-invalid
-// WRONG -- Address is not a part type: E_INVALID_COMPOSITION_TARGET
-type Address {
-    id UUID primary
-    street String required
-}
-
-type Person {
-    id UUID primary
-    *-> HOME_ADDRESS (one) Address
-}
+name: String required  // WRONG: E_SYNTAX
 ```
 
 ```yammm-snippet
-// RIGHT
-part type Address {
-    street String[1, 200] required
-    city String[1, 100] required
-}
-
-type Person {
-    id UUID primary
-    *-> HOME_ADDRESS (one) Address
-}
+name String required
 ```
 
----
-
-## 3. Missing Nil Guard in Invariants
-
-Optional fields can be nil, and nil orders below every other value. So `end_date > start_date` is false wherever `end_date` is absent, and the invariant trips (`E_INVARIANT_FAIL`) on every such instance.
-
-```yammm-snippet
-// WRONG -- loads clean; trips at validation time on every nil end_date
-! "date_order" end_date > start_date
-```
-
-```yammm-snippet
-// RIGHT -- guard with nil check
-! "date_order" end_date == nil || end_date > start_date
-```
-
----
-
-## 4. Unqualified Imported Types
-
-Imported types must be prefixed with their alias. Bare names resolve only within the current schema.
+## 3. One Bound in Brackets
 
 ```yammm-invalid
-// WRONG -- User is not in scope without prefix: E_UNKNOWN_TYPE
-import "./users" as users
---> CREATED_BY (one) User
+name String[255]  // WRONG: E_SYNTAX
 ```
 
 ```yammm-snippet
-// RIGHT
-import "./users" as users
---> CREATED_BY (one) users.User
+name String[1, 255]
+count Integer[0, _]
 ```
 
----
-
-## 5. Disallowed Primary Key Type
-
-Only `String`, `UUID`, `Date`, and `Timestamp` are valid primary key types. `Integer`, `Float`, `Boolean`, `Enum`, `Pattern`, `Vector`, and `List` are rejected.
+## 4. Brackets for Multiplicity
 
 ```yammm-invalid
-// WRONG -- Integer cannot be a primary key: E_INVALID_PRIMARY_KEY_TYPE
+--> MANAGES [many] Department  // WRONG: E_SYNTAX
+```
+
+```yammm-snippet
+--> MANAGES (many) Department
+```
+
+## 5. One-Value Enum
+
+```yammm-invalid
+status Enum["active"]  // WRONG: E_INVALID_CONSTRAINT
+```
+
+```yammm-snippet
+status Enum["active", "inactive"]
+```
+
+## 6. Missing Schema Declaration
+
+A file that does not start with `schema "name"` is `E_SYNTAX`.
+
+## 7. No Primary Key
+
+Every concrete type declares or inherits a `primary` field.
+
+```yammm-invalid
+// WRONG: E_NO_PRIMARY_KEY
+type Document {
+    content String required
+}
+```
+
+```yammm-snippet
+type Document {
+    id UUID primary
+    content String required
+}
+```
+
+## 8. Wrong Primary Key Type
+
+Only `String`, `UUID`, `Date` and `Timestamp` can be keys. Store a numeric identifier as a `String`.
+
+```yammm-invalid
+// WRONG: E_INVALID_PRIMARY_KEY_TYPE
 type Record {
     id Integer primary
 }
 ```
 
 ```yammm-snippet
-// RIGHT
 type Record {
-    id UUID primary
+    id String primary
 }
 ```
 
----
+## 9. Composition of a Plain Type
 
-## 6. Bare `String` Without Bounds
-
-Plain `String` accepts any length. Fields with a known domain should use bounds for data integrity.
-
-```yammm-snippet
-// WRONG -- no length constraint
-type User {
+```yammm-invalid
+// WRONG: E_INVALID_COMPOSITION_TARGET
+type Address {
     id UUID primary
-    name String required
-    email String required
+}
+
+type Person {
+    id UUID primary
+    *-> HOME (one) Address
 }
 ```
 
 ```yammm-snippet
-// RIGHT -- bounded to domain limits
-type User {
+part type Address {
+    street String[1, 200] required
+}
+
+type Person {
     id UUID primary
-    name String[1, 100] required
-    email String[1, 320] required
+    *-> HOME (one) Address
 }
 ```
 
----
-
-## 7. Single-Option Enum
-
-Enums require at least two options. A single-option Enum is refused with `E_INVALID_CONSTRAINT`.
+## 10. Association to a Part Type
 
 ```yammm-invalid
-// WRONG -- only one option: E_INVALID_CONSTRAINT
-status Enum["active"]
-```
-
-```yammm-snippet
-// RIGHT -- at least two
-status Enum["active", "inactive"]
-```
-
----
-
-## 8. Missing Second Bound in Brackets
-
-When brackets are present, both bounds are required. Use `_` for unbounded sides.
-
-```yammm-invalid
-// WRONG -- single bound: E_SYNTAX
-name String[255]
-count Integer[0]
-```
-
-```yammm-snippet
-// RIGHT -- both bounds present
-name String[1, 255]
-count Integer[0, _]
-```
-
----
-
-## 9. Association Targeting a Part Type
-
-Associations (`-->`) connect independently existing types. Part types can only be referenced via compositions (`*->`).
-
-```yammm-invalid
-// WRONG -- association to a part type: E_INVALID_ASSOCIATION_TARGET
+// WRONG: E_INVALID_ASSOCIATION_TARGET
 part type LineItem {
-    sku String[1, 40] primary
+    sku String primary
 }
 
 type Order {
@@ -181,273 +134,163 @@ type Order {
 ```
 
 ```yammm-snippet
-// RIGHT -- composition
 part type LineItem {
-    sku String[1, 40] primary
+    sku String primary
 }
 
 type Order {
     id UUID primary
-    *-> ITEMS (one:many) LineItem
+    *-> ITEMS (many) LineItem
 }
 ```
 
----
+## 11. Association from a Part Type
 
-## 10. Unkeyed Part Type in a `(many)` Composition
-
-Part types are **exempt** from the primary-key requirement — they are identified
-through their parent composition, so they may omit one. They are not *barred*
-from declaring one, and in a `(many)` composition declaring one is usually the
-better choice.
-
-A composed child's identity is `[ParentKey, "COMPOSITION", ChildKeyOrIndex]`.
-Without a primary key the child slot is its **0-based position in the array**, so
-reordering the children — or inserting one — changes the identity of every child
-after that point. With a primary key the child slot is that key, and identity
-survives reordering.
-
-```yammm-snippet
-// RISKY -- identity is positional; reordering renumbers every later child
-part type LineItem {
-    sku String[1, 40] required
-    qty Integer[1, _] required
-}
-```
-
-```yammm-snippet
-// BETTER -- stable identity independent of array order
-part type LineItem {
-    sku String[1, 40] primary
-    qty Integer[1, _] required
-}
-```
-
-A `(one)` composition has a single child and no index, so a key adds nothing
-there; omitting it is fine.
-
----
-
-## 11. Part Type Declaring an Association
-
-Part types cannot have independent relationships. Only the parent type holds associations.
+Put the association on the parent, or make the part a concrete type.
 
 ```yammm-invalid
-// WRONG -- a part type holds no association: E_INVALID_ASSOCIATION_TARGET
+// WRONG: E_INVALID_ASSOCIATION_TARGET
+type Product {
+    id UUID primary
+}
+
 part type LineItem {
-    quantity Integer[1, _] required
+    --> PRODUCT (one) Product
+}
+```
+
+```yammm-snippet
+type Product {
+    id UUID primary
+}
+
+type LineItem {
+    id UUID primary
+    --> ORDER (one) Order
     --> PRODUCT (one) Product
 }
 
-type Product {
-    id UUID primary
-}
-```
-
-```yammm-snippet
-// RIGHT -- move association to the parent
-part type LineItem {
-    sku String[1, 50] required
-    quantity Integer[1, _] required
-}
-
 type Order {
     id UUID primary
-    *-> ITEMS (one:many) LineItem
 }
 ```
 
----
-
-## 12. Concrete Type Without a Primary Key (Declared or Inherited)
-
-Every concrete type must declare or inherit at least one `primary` field (`E_NO_PRIMARY_KEY`). Abstract types MAY declare a primary field — concrete subtypes inherit it — but are not required to; when no ancestor declares one, the concrete type must.
+## 12. List or Vector on an Edge
 
 ```yammm-invalid
-// WRONG -- Document neither declares nor inherits a primary key: E_NO_PRIMARY_KEY
-abstract type Auditable {
-    created_at Timestamp required
-}
-
-type Document extends Auditable {
-    content String required
-}
-```
-
-```yammm-snippet
-// RIGHT -- declare on the concrete type...
-type Document extends Auditable {
-    id UUID primary
-    content String required
-}
-
-// ...or declare on an abstract ancestor (inherited by all subtypes)
-abstract type Identified {
-    id UUID primary
-}
-```
-
----
-
-## 13. Colons in Field Declarations
-
-Yammm uses space separation, not colons. This is a common mistake when coming from JSON Schema or TypeScript.
-
-```yammm-invalid
-// WRONG -- not JSON syntax: E_SYNTAX
-name: String required
-age: Integer
-```
-
-```yammm-snippet
-// RIGHT -- space-separated
-name String required
-age Integer
-```
-
----
-
-## 14. Unknown or Misapplied Built-in Functions
-
-The schema load checks every call in an invariant, save where a break the load
-reports first keeps the invariant from being read, such as a redeclared type or a
-repeated invariant message. A name no built-in holds draws
-`E_INVALID_INVARIANT` ("unknown function"). A receiver of a kind the built-in
-refuses on every input draws the same code: `Contains` takes a list, so a `String`
-receiver is refused. A built-in name is matched exactly, so `name -> len` is
-refused as `name -> Length` is. The tables in `expressions.md` spell each name.
-
-```yammm-invalid
-// WRONG -- no built-in is named Length, and Contains takes a list: E_INVALID_INVARIANT
-name String required
-! "check_len" name -> Length > 0
-! "mentions_test" name -> Contains("test")
-```
-
-```yammm-snippet
-// RIGHT -- a built-in's name, on a receiver it takes
-! "check_len" name -> Len > 0
-! "mentions_test" name =~ /test/
-! "tagged_test" tags -> Contains("test")
-```
-
----
-
-## 15. Vector or List in Edge Properties
-
-Relationship property blocks cannot use `Vector` or `List` types.
-
-```yammm-invalid
-// WRONG -- List not allowed in edge properties: E_INVALID_EDGE_PROPERTY_TYPE
+// WRONG: E_INVALID_EDGE_PROPERTY_TYPE
 type User {
     id UUID primary
-    --> RATED (many) Product {
-        score Float[0.0, 5.0] required
+    --> KNOWS (many) User {
         tags List<String>
     }
 }
-
-type Product {
-    id UUID primary
-}
 ```
 
 ```yammm-snippet
-// RIGHT -- remove disallowed types from edge
---> RATED (many) Product {
-    score Float[0.0, 5.0] required
-    tag String[1, 50]
-}
-```
-
----
-
-## 16. Widening Constraint in Child Type
-
-A child type can narrow inherited constraints but never widen them.
-
-```yammm-invalid
-// WRONG -- widens parent bounds: E_PROPERTY_CONFLICT
-abstract type Base {
-    age Integer[18, 65]
-}
-
-type Permissive extends Base {
-    id UUID primary
-    age Integer[0, 150]
-}
-```
-
-```yammm-snippet
-// RIGHT -- narrows parent bounds
-abstract type Base {
-    age Integer[0, 150]
-}
-
-type Restricted extends Base {
-    age Integer[18, 65]
-}
-```
-
----
-
-## 17. Brackets Instead of Parentheses for Multiplicity
-
-Multiplicity uses parentheses. Square brackets are for type bounds.
-
-```yammm-invalid
-// WRONG -- brackets: E_SYNTAX
---> MANAGES [many] Department
---> BELONGS_TO [one] Team
-```
-
-```yammm-snippet
-// RIGHT -- parentheses
---> MANAGES (many) Department
---> BELONGS_TO (one) Team
-```
-
----
-
-## 18. Missing Schema Declaration
-
-Every `.yammm` file must start with a `schema` declaration.
-
-```yammm-snippet
-// WRONG -- no schema declaration
 type User {
     id UUID primary
-    name String[1, 100] required
+    --> KNOWS (many) User {
+        tag String[1, 50]
+    }
 }
+```
+
+## 13. Unqualified Imported Type
+
+```yammm-invalid
+// WRONG: E_UNKNOWN_TYPE
+import "./users" as users
+--> CREATED_BY (one) User
+```
+
+```yammm-snippet
+import "./users" as users
+--> CREATED_BY (one) users.User
+```
+
+## 14. Widening an Inherited Property
+
+```yammm-invalid
+// WRONG: E_PROPERTY_CONFLICT
+abstract type Base {
+    age Integer[18, 65]
+}
+
+type Person extends Base {
+    id UUID primary
+    age Integer[0, 150]
+}
+```
+
+```yammm-snippet
+abstract type Base {
+    age Integer[0, 150]
+}
+
+type Person extends Base {
+    id UUID primary
+    age Integer[18, 65]
+}
+```
+
+## 15. Single `@` for a Composite Index
+
+```yammm-invalid
+// WRONG: E_INVALID_ANNOTATION
+type Document {
+    id UUID primary
+    state String @index(state, published_on)
+}
+```
+
+```yammm-snippet
+type Document {
+    id UUID primary
+    state String
+    published_on Date
+
+    @@index(state, published_on)
+}
+```
+
+## 16. Unguarded Optional Field
+
+This schema loads. At validation, an absent `end_date` draws `E_INVARIANT_FAIL`, and an absent `reference` draws `E_EVAL_ERROR`.
+
+```yammm-snippet
+// WRONG
+! "date_order" end_date > start_date
+! "ref_format" reference =~ /^REF-/
 ```
 
 ```yammm-snippet
 // RIGHT
-schema "users"
-
-type User {
-    id UUID primary
-    name String[1, 100] required
-}
+! "date_order" end_date == nil || end_date > start_date
+! "ref_format" reference == nil || reference =~ /^REF-/
 ```
 
----
+## 17. Unknown Function, or the Wrong Receiver
 
-## 19. Reusing an Invariant Message
-
-An invariant's string is its **message** and doubles as its **name**, which is
-its identity on the type.
-
-Within a type, a message is declared once. A second invariant with the same
-message draws `E_DUPLICATE_INVARIANT`, and the schema does not load.
-
-Across inheritance, invariants merge by name: a subtype declaring a parent's
-message **overrides** the parent's invariant rather than adding to it. That is
-the intended way to refine an inherited rule — and a silent surprise if the
-collision was accidental.
+Function names match exactly, and `Contains` takes a list.
 
 ```yammm-invalid
-// WRONG -- one message twice on a type: E_DUPLICATE_INVARIANT
+// WRONG: E_INVALID_INVARIANT
+name String required
+! "not_empty" name -> Length > 0
+! "mentions_test" name -> Contains("test")
+```
+
+```yammm-snippet
+name String required
+! "not_empty" name -> Len > 0
+! "mentions_test" name =~ /test/
+```
+
+## 18. One Message Twice
+
+```yammm-invalid
+// WRONG: E_DUPLICATE_INVARIANT
 name String required
 email String required
 ! "check" name -> Len > 0
@@ -455,82 +298,22 @@ email String required
 ```
 
 ```yammm-snippet
-// RIGHT -- each failure names the rule that tripped
+name String required
+email String required
 ! "name_not_empty" name -> Len > 0
 ! "email_not_empty" email -> Len > 0
 ```
 
----
-
-## 20. Unbounded List Without Length Constraint
-
-`List<T>` with no bounds and no `Len` invariant accepts arbitrarily large payloads.
-
-```yammm-snippet
-// RISKY -- unbounded
-tags List<String>
-```
-
-```yammm-snippet
-// BETTER -- bounded, or add an invariant
-tags List<String[1, 50]>[0, 20]
-
-// OR
-tags List<String[1, 50]>
-! "tag_limit" tags -> Len <= 100
-```
-
----
-
-## 21. Single `@` for a Composite Index
-
-`@index` is a property-level annotation that takes no arguments. A composite (multi-property) index is a type-level `@@index(...)` member. Writing `@index(a, b)` on a property is an error (`E_INVALID_ANNOTATION`).
+## 19. A Member Name in Another Case
 
 ```yammm-invalid
-// WRONG -- @index takes no arguments: E_INVALID_ANNOTATION
-type Document {
-    content_hash String primary
-    state        String @index(state, published_on)
-}
+name String
+! "has_name" Name != nil  // WRONG: E_UNKNOWN_PROPERTY
 ```
 
 ```yammm-snippet
-// RIGHT -- a single-property index trails the property; a composite is a @@ member
-type Document {
-    content_hash String primary
-    state        String @index
-    published_on Date
-
-    @@index(state, published_on)
-}
+name String
+! "has_name" name != nil
 ```
 
----
-
-## 22. A Member Name in Another Case
-
-A member is named by one exact spelling at each door, in instance data and in an invariant. With `name` declared, the data key `"Name"` is an unknown field (`E_UNKNOWN_FIELD`) and `name` stays absent; the relation `WORKS_AT` arrives as `works_at` and under no other key. In an invariant, `Name` reads no member and is refused at load.
-
-```yammm-invalid
-schema "people"
-
-type Person {
-    id String primary
-    name String
-
-    // WRONG -- the property is "name": E_UNKNOWN_PROPERTY
-    ! "has_name" Name != nil
-}
-```
-
-```yammm-schema
-schema "people"
-
-type Person {
-    id String primary
-    name String
-
-    // RIGHT -- read the property by its declared name
-    ! "has_name" name != nil
-}
-```
+In data, the key `"Name"` is `E_UNKNOWN_FIELD`. The relation `WORKS_AT` takes the key `works_at` alone.

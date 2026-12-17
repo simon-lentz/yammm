@@ -4,11 +4,8 @@ import (
 	"testing"
 )
 
-// A stage the check knows is always nil is judged as the nil literal is: Min
-// with a nil side, Then over nil, First, Last and an index over a list the
-// check knows is empty. Map and Flatten over nil or the empty list are the
-// empty list. An always-nil value is no error by itself; the position after
-// it judges it.
+// Min with a nil side, Then over nil, and First, Last and an index over a list known to be empty are always
+// nil. That is no error by itself: the position after it judges it.
 func TestStaticInvariant_AnAlwaysNilStageIsJudgedAsNil(t *testing.T) {
 	t.Parallel()
 	const (
@@ -30,8 +27,7 @@ func TestStaticInvariant_AnAlwaysNilStageIsJudgedAsNil(t *testing.T) {
 		`([] -> Flatten -> Max) == nil`:         {"E_INVALID_INVARIANT Max takes a list that holds an element, and its receiver is not one"},
 		`(nil -> Map { $0 })[0] -> Abs > 0`:     {abs},
 	})
-	// The always-nil value loads where nil does, and Max is the join, since it
-	// yields the present side.
+	// Max is the join, since it yields the present side.
 	wantLoads(t,
 		`(name -> Min(nil)) == nil`,
 		`(nil -> Then { name }) == nil`,
@@ -47,9 +43,7 @@ func TestStaticInvariant_AnAlwaysNilStageIsJudgedAsNil(t *testing.T) {
 	)
 }
 
-// A lambda written on a builtin that takes none draws its own issue, and its
-// body is still read as an unknown function's is: its parameters, or $0, of
-// no known kind.
+// The body is read as an unknown function's is: its parameters, or $0, have no known kind.
 func TestStaticInvariant_ALambdaOnABuiltinThatTakesNoneIsRead(t *testing.T) {
 	t.Parallel()
 	const lenLambda = "E_INVALID_INVARIANT Len does not accept a lambda"
@@ -60,14 +54,11 @@ func TestStaticInvariant_ALambdaOnABuiltinThatTakesNoneIsRead(t *testing.T) {
 		`(tags -> Len |$x| { $x -> Upper }) > 0`:        {lenLambda},
 		`(tags -> Len { $0 -> Upper }) > 0`:             {lenLambda},
 		// the body's $0 is its own, of no known kind, not the outer string
-		`tags -> All { ($0 -> Len { $0 -> Abs }) > 0 }`: {lenLambda},
-		// the body reads the enclosing lambda's variables
+		`tags -> All { ($0 -> Len { $0 -> Abs }) > 0 }`:               {lenLambda},
 		`LINES -> All |$l| { (tags -> Len { $l.qty -> Upper }) > 0 }`: {lenLambda, "E_INVALID_INVARIANT Upper takes a string, and its receiver is not one"},
 	})
 }
 
-// A position that takes a pattern literal draws one issue for what stands
-// there instead, however many pattern literals it holds.
 func TestStaticInvariant_APatternPositionDrawsOneIssue(t *testing.T) {
 	t.Parallel()
 	const (
@@ -84,9 +75,8 @@ func TestStaticInvariant_APatternPositionDrawsOneIssue(t *testing.T) {
 		`(f1 ? { /a/ : /b/ }) == nil`:                {stray},
 		`name =~ /a/ && /b/ == nil`:                  {stray},
 		`name =~ (f1 ? { /a/ : /b/ }) && /c/ == nil`: {matchRight, stray},
-		// a literal with no value is the one break at a pattern position too
-		"name =~ \"a\xff\"":                     {"E_SYNTAX invalid UTF-8 encoding"},
-		"(name -> Match(\"a\xff\") -> Len) > 0": {"E_SYNTAX invalid UTF-8 encoding"},
-		`name !~ /(/`:                           {"E_INVALID_INVARIANT invalid regexp literal: error parsing regexp: missing closing ): `(`"},
+		"name =~ \"a\xff\"":                          {"E_SYNTAX invalid UTF-8 encoding"},
+		"(name -> Match(\"a\xff\") -> Len) > 0":      {"E_SYNTAX invalid UTF-8 encoding"},
+		`name !~ /(/`:                                {"E_INVALID_INVARIANT invalid regexp literal: error parsing regexp: missing closing ): `(`"},
 	})
 }

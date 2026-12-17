@@ -174,7 +174,6 @@ func TestIssueBuilder_FluentChaining(t *testing.T) {
 		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
 		Build()
 
-	// Verify all fields are set
 	if !issue.HasSpan() {
 		t.Error("issue should have span")
 	}
@@ -202,10 +201,8 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 		}).
 		WithDetails(Detail{Key: DetailKeyType, Value: "original"})
 
-	// Build first issue
 	issue1 := builder.Build()
 
-	// Modify builder and build second issue
 	builder.WithRelated(RelatedInfo{
 		Span:    location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}},
 		Message: "added",
@@ -214,7 +211,6 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 
 	issue2 := builder.Build()
 
-	// issue1 should not be affected by subsequent builder modifications
 	if len(issue1.Related()) != 1 {
 		t.Errorf("issue1 Related() len = %d; want 1 (builder modifications affected built issue)",
 			len(issue1.Related()))
@@ -224,7 +220,6 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 			len(issue1.Details()))
 	}
 
-	// issue2 should have both
 	if len(issue2.Related()) != 2 {
 		t.Errorf("issue2 Related() len = %d; want 2", len(issue2.Related()))
 	}
@@ -236,7 +231,6 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
 	source := sourcetest.ID("test://schema.yammm")
 
-	// Create builder with slices
 	builder := NewIssue(Error, E_DUPLICATE_TYPE, "test").
 		WithRelated(RelatedInfo{
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
@@ -246,15 +240,12 @@ func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
 
 	issue := builder.Build()
 
-	// Get slices from built issue
 	related := issue.Related()
 	details := issue.Details()
 
-	// Modify returned slices
 	related[0].Message = "modified"
 	details[0].Value = "modified"
 
-	// Original issue should be unchanged
 	if issue.Related()[0].Message == "modified" {
 		t.Error("modifying Related() return value affected issue")
 	}
@@ -290,8 +281,6 @@ func TestNewIssue_AllSeverities(t *testing.T) {
 	}
 }
 
-// TestNewIssue_PanicsOnInvalidInput pins the constructor's guarantee that
-// IssueBuilder produces only valid issues: each invalid input class panics.
 func TestNewIssue_PanicsOnInvalidInput(t *testing.T) {
 	tests := []struct {
 		name string
@@ -310,7 +299,6 @@ func TestNewIssue_PanicsOnInvalidInput(t *testing.T) {
 	}
 }
 
-// TestFromIssue_ValidatesInput verifies that FromIssue panics on invalid issues.
 func TestFromIssue_ValidatesInput(t *testing.T) {
 	t.Run("panics on zero issue", func(t *testing.T) {
 		defer func() {
@@ -327,7 +315,6 @@ func TestFromIssue_ValidatesInput(t *testing.T) {
 				t.Error("FromIssue with invalid issue should panic")
 			}
 		}()
-		// Create an invalid issue by directly constructing it (bypassing builder)
 		invalid := Issue{
 			severity: Error,
 			message:  "test",

@@ -9,15 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestMetadataFlags_TextIsJudgedBeforeAnyRead pins that a metadata key or
-// value that is not valid UTF-8, given to -m, --set or --unset, and an empty
-// -m or --set pair, is a usage error judged before the command reads a file:
-// the exit is 2 whether the schema or the snapshot exists, and nothing is
-// written.
+// The exit is 2 whether or not the schema or the snapshot exists.
 func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 	dir := t.TempDir()
 	fixture := createYSFixtureWithMetadata(t, dir)
@@ -43,6 +41,8 @@ func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 		{"update-metadata, a second --unset", []string{"snapshot", "update-metadata", "--unset", "ok", "--unset", "k\xff", fixture}, `invalid --unset "k\xff"`},
 		{"save, an empty -m", []string{"snapshot", "save", "-m", "", "-o", out, "testdata/valid.yammm", "testdata/data.json"}, `invalid metadata "": expected key=value format`},
 		{"update-metadata, an empty --set", []string{"snapshot", "update-metadata", "--set", "", fixture}, `invalid metadata "": expected key=value format`},
+		{"save, a repeated key", []string{"snapshot", "save", "-m", "k=1", "-m", "k=2", "-o", out, "testdata/valid.yammm", "testdata/data.json"}, `metadata key "k" is given more than once`},
+		{"update-metadata, a repeated --set", []string{"snapshot", "update-metadata", "--set", "k=1", "--set", "k=1", fixture}, `metadata key "k" is given more than once`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,8 +69,7 @@ func TestMetadataFlags_TextIsJudgedBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// TestMetadataFlags_StoreTheValueAsTyped pins that a metadata value reaches the
-// header byte for byte: a CR LF inside it stays a CR LF.
+// A CR LF inside the value stays a CR LF.
 func TestMetadataFlags_StoreTheValueAsTyped(t *testing.T) {
 	const value = "a\r\nb"
 	dir := t.TempDir()
@@ -87,15 +86,13 @@ func TestMetadataFlags_StoreTheValueAsTyped(t *testing.T) {
 	assertMetadataValue(t, fixture, "update-metadata --set", value)
 }
 
-// TestMetadataFlags_UnsetRemovesTheEmptyKey pins that --unset "" names the
-// empty key, which the library writes and reads, and removes it.
 func TestMetadataFlags_UnsetRemovesTheEmptyKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty_key.ys")
 	data, err := os.ReadFile(createYSFixtureWithMetadata(t, filepath.Dir(path)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := snapshot.UpdateMetadata(t.Context(), data, map[string]string{"": "x", "keep": "1"})
+	updated, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"": "x", "keep": "1"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,8 +116,7 @@ func TestMetadataFlags_UnsetRemovesTheEmptyKey(t *testing.T) {
 	}
 }
 
-// assertMetadataValue checks that the header of the .ys file at path holds want
-// under the key k.
+// assertMetadataValue checks that the header of the .ys file at path holds want under the key k.
 func assertMetadataValue(t *testing.T, path, flag, want string) {
 	t.Helper()
 	data, err := os.ReadFile(path)

@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A load allocates in proportion to the depth of an inheritance chain:
-// completing a type reads each ancestor's members without allocating for the
-// ancestor itself, so doubling the depth about doubles the allocations.
+// Completing a type reads each ancestor's members without allocating for the ancestor itself.
 func TestLoad_AllocationsGrowLinearlyWithInheritanceDepth(t *testing.T) {
 	raceskip.Skip(t)
 	chain := func(n int) string {

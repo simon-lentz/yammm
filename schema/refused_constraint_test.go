@@ -25,9 +25,8 @@ const (
 		"abstract type M5 {\n    --> LINK (one) B { w String[99999999999999999999, 99999999999999999999] }\n}\n" +
 		"abstract type M6 {\n    --> LINK (one) B { w String[1, 2] }\n}\n" +
 		"abstract type M7 {\n    --> LINK (one) B { w String[3, 4] }\n}\n"
-	// edgeChain declares three definitions that each lost an argument: N1 could
-	// equal N2 and N2 could equal N3, but N1 and N3 differ in v, which neither
-	// refused. None could equal M1 of edgeBridge.
+	// N1 could equal N2 and N2 could equal N3, but N1 and N3 differ in v, which neither refused. None could
+	// equal M1 of edgeBridge.
 	edgeChain = "abstract type N1 {\n    --> LINK (one) B { w String[99999999999999999999, 2]  v Integer[0, 3]  z Integer[0, 1] }\n}\n" +
 		"abstract type N2 {\n    --> LINK (one) B { w String[99999999999999999999, 2]  v Integer[" + tooBig + ", " + tooBig + "]  z Integer[0, 1] }\n}\n" +
 		"abstract type N3 {\n    --> LINK (one) B { w String[1, 2]  v Integer[0, 5]  z Integer[" + tooBig + ", 1] }\n}\n"
@@ -36,11 +35,8 @@ const (
 	edgeOtherKind = "abstract type Q {\n    --> LINK (one) B { w Integer[" + tooBig + ", 1]  v Integer[0, 3]  z Integer[0, 1] }\n}\n"
 )
 
-// A constraint whose argument the parser refused keeps its kind. Against a
-// definition of the same kind its inheritance verdict is withheld when the
-// argument its author wrote could make the two agree, and judged by the
-// arguments it kept otherwise; against any other definition, and under every
-// rule that reads the kind, it is judged.
+// The verdict against a definition of the same kind is withheld when the argument its author wrote could make
+// the two agree. Every other verdict is judged by the kind and the arguments it kept.
 func TestLoad_ARefusedArgumentWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -483,9 +479,7 @@ func TestLoad_ARefusedArgumentWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 	}
 }
 
-// A relation collision beside a definition whose edge argument the parser
-// refused is judged against the first definition that refused nothing. Its
-// report names that definition, which is the kept one only when it came first.
+// The reference is the first definition that refused nothing, which is the kept one only when it came first.
 func TestLoad_ACollisionBesideARefusedEdgeNamesItsReference(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
@@ -527,8 +521,7 @@ func TestLoad_ACollisionBesideARefusedEdgeNamesItsReference(t *testing.T) {
 	}
 }
 
-// A rival that lost an edge argument joins every group of rivals it could
-// equal, so each collision names it, in any order of the extends clause.
+// Each collision names the rival, in any order of the extends clause.
 func TestLoad_ARefusedRivalJoinsEachGroupItCouldEqual(t *testing.T) {
 	t.Parallel()
 	for _, extends := range []string{"M1, M5, M6, M7", "M1, M6, M7, M5", "M1, M7, M5, M6"} {
@@ -556,9 +549,8 @@ func TestLoad_ARefusedRivalJoinsEachGroupItCouldEqual(t *testing.T) {
 	}
 }
 
-// When every definition of a relation lost an edge argument and each could equal
-// the first declared, the collision names the first declared pair that could
-// not be equal, in any order of the extends clause.
+// Every definition lost an edge argument, and each could equal the first declared. The pair is the first
+// declared that could not be equal.
 func TestLoad_ACollisionAmongRefusedDefinitionsNamesTheFirstDeclaredPair(t *testing.T) {
 	t.Parallel()
 	const mixins = "abstract type F1 {\n    --> LINK (one) B { w String[99999999999999999999, 99999999999999999999]  v Integer[" + tooBig + ", 3]  z Integer[0, 1] }\n}\n" +

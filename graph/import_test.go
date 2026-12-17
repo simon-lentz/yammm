@@ -15,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// importTestSchema creates a schema with Person (→EMPLOYER→ Company) and Company.
 func importTestSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "import_test"
@@ -37,7 +36,6 @@ type Company {
 	return s
 }
 
-// importTestSchemaRequired creates a schema with required EMPLOYER relation.
 func importTestSchemaRequired(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "import_test_req"
@@ -79,7 +77,6 @@ func TestNewFromSnapshot_EmptySnapshot(t *testing.T) {
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 
-	// Add a new instance to the imported graph.
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
 	err := g.Add(ctx, company)
 	require.NoError(t, err)
@@ -101,7 +98,6 @@ func TestNewFromSnapshot_InstancesIndexed(t *testing.T) {
 	assert.Len(t, slices.Collect(reSnap.InstancesOf(mustTypeID(t, s, "Company"))), 1)
 	assert.Len(t, slices.Collect(reSnap.InstancesOf(mustTypeID(t, s, "Person"))), 1)
 
-	// InstanceByKey works.
 	inst, ok := reSnap.InstanceByKey(mustTypeID(t, s, "Company"), `["c1"]`)
 	require.True(t, ok)
 	assert.Equal(t, "Company", inst.TypeName())
@@ -114,20 +110,17 @@ func TestNewFromSnapshot_EdgesPreserved(t *testing.T) {
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
 	snap := buildSnapshot(t, s, company, person)
 
-	// Verify original has edges.
 	require.Len(t, slices.Collect(snap.Edges()), 1)
 
 	g := graph.NewFromSnapshot(snap)
 	reSnap := g.Snapshot()
 
-	// Edges survive round-trip.
 	require.Len(t, slices.Collect(reSnap.Edges()), 1)
 	edge := slices.Collect(reSnap.Edges())[0]
 	assert.Equal(t, "EMPLOYER", edge.Relation())
 	assert.Equal(t, "Person", edge.Source().TypeName())
 	assert.Equal(t, "Company", edge.Target().TypeName())
 
-	// EdgesFrom works for imported instances.
 	personInst, ok := reSnap.InstanceByKey(mustTypeID(t, s, "Person"), `["p1"]`)
 	require.True(t, ok)
 	edges := slices.Collect(reSnap.EdgesFrom(personInst))
@@ -138,13 +131,11 @@ func TestNewFromSnapshot_UnresolvedTargetMissing(t *testing.T) {
 	t.Parallel()
 	s := importTestSchema(t)
 
-	// Person references Company["c1"] which doesn't exist → unresolved.
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
 	snap := buildSnapshot(t, s, person)
 	require.Len(t, slices.Collect(snap.Unresolved()), 1)
 	assert.Equal(t, graph.ReasonTargetMissing, slices.Collect(snap.Unresolved())[0].Reason())
 
-	// Import, then add the missing Company.
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
@@ -153,7 +144,6 @@ func TestNewFromSnapshot_UnresolvedTargetMissing(t *testing.T) {
 
 	reSnap := g.Snapshot()
 
-	// The edge should now be resolved.
 	assert.Len(t, slices.Collect(reSnap.Edges()), 1)
 	assert.Empty(t, slices.Collect(reSnap.Unresolved()))
 }
@@ -162,12 +152,10 @@ func TestNewFromSnapshot_UnresolvedAbsentEmpty(t *testing.T) {
 	t.Parallel()
 	s := importTestSchemaRequired(t)
 
-	// Person without EMPLOYER field → "absent" unresolved.
 	person := mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"})
 	snap := buildSnapshot(t, s, person)
 	require.GreaterOrEqual(t, len(slices.Collect(snap.Unresolved())), 1)
 
-	// Find the absent/empty unresolved edge.
 	var absentFound bool
 	for u := range snap.Unresolved() {
 		if u.Reason() == graph.ReasonAbsent || u.Reason() == graph.ReasonEmpty {
@@ -176,7 +164,6 @@ func TestNewFromSnapshot_UnresolvedAbsentEmpty(t *testing.T) {
 	}
 	require.True(t, absentFound, "expected absent or empty unresolved edge")
 
-	// Import and re-snapshot — structural unresolved should persist.
 	g := graph.NewFromSnapshot(snap)
 	reSnap := g.Snapshot()
 
@@ -193,7 +180,6 @@ func TestNewFromSnapshot_DuplicatesPreserved(t *testing.T) {
 	t.Parallel()
 	s := importTestSchema(t)
 
-	// Add two companies with same PK → one is a duplicate.
 	c1a := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
 	c1b := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Beta"})
 	snap := buildSnapshot(t, s, c1a, c1b)
@@ -210,14 +196,12 @@ func TestNewFromSnapshot_AddAfterImport_NewType(t *testing.T) {
 	t.Parallel()
 	s := importTestSchema(t)
 
-	// Original snapshot has only Person.
 	person := mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"})
 	snap := buildSnapshot(t, s, person)
 
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 
-	// Add a Company — a type not in the original snapshot.
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
 	err := g.Add(ctx, company)
 	require.NoError(t, err)
@@ -237,10 +221,9 @@ func TestNewFromSnapshot_AddAfterImport_DuplicatePK(t *testing.T) {
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 
-	// Add another Company with same PK → should be flagged as duplicate.
 	dup := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Beta"})
 	err := g.Add(ctx, dup)
-	require.Error(t, err) // E_DUPLICATE_PK is an error
+	require.Error(t, err)
 
 	reSnap := g.Snapshot()
 	assert.Len(t, slices.Collect(reSnap.InstancesOf(mustTypeID(t, s, "Company"))), 1)
@@ -257,7 +240,6 @@ func TestNewFromSnapshot_AddAfterImport_EdgeResolution(t *testing.T) {
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 
-	// Add Person with edge to imported Company.
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
 	err := g.Add(ctx, person)
 	require.NoError(t, err)
@@ -271,13 +253,11 @@ func TestNewFromSnapshot_CrossResolution(t *testing.T) {
 	t.Parallel()
 	s := importTestSchema(t)
 
-	// Build snapshot with Person→Company unresolved (Company doesn't exist).
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
 	snap := buildSnapshot(t, s, person)
 	require.Len(t, slices.Collect(snap.Unresolved()), 1)
 	require.Empty(t, slices.Collect(snap.Edges()))
 
-	// Import, then add the Company that resolves the pending edge.
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
@@ -300,11 +280,9 @@ func TestNewFromSnapshot_RoundTripFidelity(t *testing.T) {
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
 	original := buildSnapshot(t, s, company, person)
 
-	// Import and re-snapshot.
 	g := graph.NewFromSnapshot(original)
 	reconstructed := g.Snapshot()
 
-	// Structural comparison.
 	snapshottest.DiffSnapshots(t, original, reconstructed)
 }
 
@@ -318,13 +296,11 @@ func TestNewFromSnapshot_Independence(t *testing.T) {
 	g := graph.NewFromSnapshot(snap)
 	ctx := context.Background()
 
-	// Add a new instance to the graph.
 	person := mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"})
 	if err := g.Add(ctx, person); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Original snapshot should be unaffected.
 	assert.Empty(t, slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person"))), "original snapshot should not be modified")
 	assert.Len(t, slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Company"))), 1)
 }

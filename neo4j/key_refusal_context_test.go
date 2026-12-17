@@ -13,9 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// keyRefusalSnapshot reads a document no validator judged: a Slot whose two
-// Date key components are not dates, and a Holder whose one association names
-// it.
+// keyRefusalSnapshot reads a document no validator judged: a Slot whose two Date key components are not
+// dates, and a Holder whose one association names it.
 func keyRefusalSnapshot(t *testing.T) graph.Snapshot {
 	t.Helper()
 	s := loadInline(t, `schema "keys"
@@ -52,9 +51,8 @@ func refusals(err error) []error {
 	return []error{err}
 }
 
-// Two refused key components of one root draw two refusals, and each names
-// the context the call reports it in, the root's type at NodeQueries and the
-// edge's endpoint at EdgeQueries, so no line of the joined error loses it.
+// No line of the joined error loses its context: the root's type at NodeQueries, the edge's endpoint at
+// EdgeQueries.
 func TestWriteQueries_EachRefusedKeyCarriesItsContext(t *testing.T) {
 	t.Parallel()
 	snap := keyRefusalSnapshot(t)
@@ -90,8 +88,6 @@ func TestWriteQueries_EachRefusedKeyCarriesItsContext(t *testing.T) {
 	}
 }
 
-// A refused source key names the edge's source endpoint, as a refused target
-// key names its target.
 func TestEdgeQueries_ARefusedSourceKeyNamesTheSource(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, `schema "keys"
@@ -127,9 +123,7 @@ type Holder {
 	}
 }
 
-// TestEdgeQueries_AnImportedEndpointIsNamedAsTheEntrySchemaNamesIt pins that a
-// refused endpoint key names the endpoint's type by the alias the entry schema
-// imports it under, as a refused node key does, and never by its source path.
+// The type is named by the alias the entry schema imports it under, never by its source path.
 func TestEdgeQueries_AnImportedEndpointIsNamedAsTheEntrySchemaNamesIt(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

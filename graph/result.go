@@ -9,70 +9,21 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Attestation is the writing library's claim about a snapshot's contents.
-//
-// Values reports that the snapshot holds at least one instance and that
-// every root and composed child entered through the validator — an empty
-// built snapshot attests false, so a vacuous truth cannot be re-marshalled as
-// its attestation. Rejected duplicates' payloads are outside the claim. A root
-// [Graph.AddOrMerge] grew entered through the validator, but only [Graph.Check]
-// in the graph, and a reader's revalidation after it, judge the records its
-// listings hold together, so the claim covers it whether or not Check ran.
-// Associations reports that no unresolved record is Required.
-//
-// On a built snapshot both dimensions are computed. On a loaded snapshot
-// they carry the header's claim verbatim. Nothing protects the claim: anyone
-// can recompute the integrity hash, so it stops no deliberate change. The
-// snapshot package's re-validation load option is the reader's remedy when a
-// claim is not enough.
-//
-// A snapshot may carry NO claim, which [Snapshot.Attestation] reports as nil.
-// A v4 document that omits the attestation carries none, and silence
-// is not the same statement as a claim that both dimensions are false — the
-// absence is represented as absence so it cannot be read as the stronger
-// negative one.
+// Attestation is the writing library's claim about a snapshot. [Graph.Snapshot] computes it, and a loaded
+// snapshot carries its header's verbatim. Nothing protects it, since anyone can recompute a document's
+// integrity hash.
 type Attestation struct {
-	Values       bool
+	// Values reports that the snapshot holds a root and that a validator judged every root and composed
+	// child. A refused duplicate is outside it, and a root a merge grew counts whether or not [Graph.Check]
+	// ran.
+	Values bool
+
+	// Associations reports that no unresolved record is of a required association.
 	Associations bool
 }
 
-// Snapshot is a snapshot of the graph at a point in time.
-//
-// Snapshot has no method that changes it, and it is safe for concurrent read
-// access from multiple goroutines. Its accessors return handles to the
-// snapshot's own records, and no caller holds a record's address, so no
-// assignment through a handle changes the snapshot; see the package doc's
-// "Thread Safety".
-//
-// Types are identified by [schema.TypeID], never by name; see the package doc
-// for why, and [schema.TagForm] for rendering one as a name.
-//
-// Every collection accessor produces deterministically sorted output
-// ([Snapshot.EdgesFrom] in [Snapshot.Edges]' order), Add() call order and
-// concurrency move only records that tie in every arm, and every ordering below
-// compares types by schema name, then type name:
-//   - [Snapshot.Types]: by schema name, then type name
-//   - [Snapshot.InstancesOf]: lexicographic by primary key string
-//   - [Snapshot.Edges]: (sourceType, sourceKey, relation, targetType,
-//     targetKey)
-//   - [Snapshot.Duplicates]: (type, primaryKey, instance properties,
-//     instance provenance)
-//   - [Snapshot.Unresolved]: (sourceType, sourceKey, relation, targetType,
-//     targetKey)
-//
-// No two edges and no two unresolved records tie: a graph holds one of each per
-// source, association and target. Each sort compares every arm its tuple names.
-// A properties arm ties two sets only when a snapshot writes them the same: a
-// number by the exact value of the text a snapshot writes for it, then by that
-// text, so 1 before 1.0 and -0.0 before 0; a nil list or map, and a zero
-// Properties, as null.
-// A provenance arm compares the source name, the path a document writes, and the
-// span.
-//
-// No instance map is exposed, so there is no iteration order to be surprised
-// by: [Snapshot.Instances] yields every root instance in the order above,
-// and [Snapshot.Types] with [Snapshot.InstancesOf] walks the same order a
-// type at a time.
+// Snapshot is an immutable copy of a graph, safe for concurrent use. Each collection accessor yields the
+// order the package doc's "Ordering Guarantees" states.
 type Snapshot struct{ *snapshotState }
 
 // IsZero reports whether the handle names no record.
@@ -80,50 +31,30 @@ func (r Snapshot) IsZero() bool { return r.snapshotState == nil }
 
 // snapshotState is the record a [Snapshot] names.
 type snapshotState struct {
-	// schema is the schema used for validation.
 	schema schema.Schema
 
-	// canon rewrites a received address into the spelling instanceIndex holds,
-	// as the constructor that built the index rewrote every key it installed.
+	// canon rewrites an address a caller looks up into the spelling instanceIndex holds.
 	canon *canonicalizer
 
-	// types contains every type identity in sorted order.
 	types []schema.TypeID
 
-	// instances maps type identity to sorted instances.
 	instances map[schema.TypeID][]Instance
 
-	// instanceIndex provides O(1) lookup by (type, key).
 	instanceIndex map[schema.TypeID]map[string]Instance
 
-	// edges contains all resolved edges in sorted order.
 	edges []Edge
 
-	// edgeIndex maps each instance to its outgoing edges for O(1) lookup.
-	// Built eagerly in newSnapshot from the sorted edges slice.
-	// Uses record identity: only instances from this snapshot are found.
+	// Maps each instance to its outgoing edges, by record identity.
 	edgeIndex map[Instance][]Edge
 
-	// duplicates contains duplicate records in sorted order.
 	duplicates []Duplicate
 
-	// unresolved contains unresolved edge records in sorted order.
 	unresolved []UnresolvedEdge
 
-	// attestation is the validity claim this snapshot carries.
 	attestation *Attestation
 }
 
-// Schema returns the schema used for validation.
-//
-// This provides access to type definitions and relation metadata,
-// which is needed for schema-aware serialization (e.g., determining
-// whether a relation is one-to-one or one-to-many).
-//
-// For snapshots loaded from persisted .ys files, this returns the schema
-// provided to snapshot.Unmarshal, not the schema used at original construction
-// time. The loaded schema is verified for structural compatibility via
-// schema.StructuralHash.
+// Schema returns the schema the snapshot is bound to: the graph's, or the one snapshot.Unmarshal was given.
 func (r Snapshot) Schema() schema.Schema {
 	if r.IsZero() {
 		return schema.Schema{}
@@ -131,12 +62,8 @@ func (r Snapshot) Schema() schema.Schema {
 	return r.schema
 }
 
-// Types returns every type the snapshot denotes, ordered by schema name, then
-// type name: each root's type, and each type a document holds an instances
-// group for with no item. A types table row with no such group denotes no type.
-// Every one can hold a root under the package doc's "Root type eligibility";
-// a composed child's type is a part type and is never denoted, so walk
-// [Instance.ComposedRelations] for a subtree. The slice is a copy, and a [schema.TypeID] is a value.
+// Types returns every type with a root, and each type a document holds an empty instances group for. The
+// slice is a copy.
 func (r Snapshot) Types() []schema.TypeID {
 	if r.IsZero() || len(r.types) == 0 {
 		return nil
@@ -146,12 +73,10 @@ func (r Snapshot) Types() []schema.TypeID {
 	return result
 }
 
-// InstancesOf returns instances of the given type in sorted order.
-//
-// Instances are sorted by primary key using [FormatKey] string comparison.
-// It yields nothing if the type has no instances in the graph.
+// InstancesOf returns an iterator over the roots of the given type, in key order.
 func (r Snapshot) InstancesOf(id schema.TypeID) iter.Seq[Instance] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
+	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables
+	// off the heap.
 	var instances []Instance
 	if !r.IsZero() {
 		instances = r.instances[id]
@@ -159,12 +84,8 @@ func (r Snapshot) InstancesOf(id schema.TypeID) iter.Seq[Instance] {
 	return slices.Values(instances)
 }
 
-// Instances returns an iterator over every root instance in the graph, in
-// deterministic order: types in [Snapshot.Types] order, instances within each
-// type by primary key. The order is stable across calls.
-//
-// Composed children are not yielded. For the subtree beneath a root, walk
-// [Instance.ComposedRelations] and [Instance.Composed].
+// Instances returns an iterator over every root, in [Snapshot.Types] order and then key order.
+// [Instance.Composed] reaches the children beneath a root.
 func (r Snapshot) Instances() iter.Seq[Instance] {
 	return func(yield func(Instance) bool) {
 		if r.IsZero() {
@@ -180,14 +101,9 @@ func (r Snapshot) Instances() iter.Seq[Instance] {
 	}
 }
 
-// InstanceByKey looks up a single instance by type identity and primary key.
-//
-// The key is a [FormatKey]-form address. The address is tried as spelled, then
-// canonicalized under the type's key constraints and tried again, so one instant at
-// two offsets is two addresses. The exact spelling is the common case, so a
-// Timestamp, Date or UUID key is parsed only on a miss. [Instance.PrimaryKey]'s String is the
-// address the instance carries; a string [ParseKey] refuses addresses nothing.
-// Returns the zero Instance and false on a miss.
+// InstanceByKey returns the root of the given type at a [FormatKey] address, and false when there is none. It
+// tries the address as spelled, then with each Timestamp, Date and UUID component in the text its kind
+// stores. So one instant at two offsets is two addresses.
 func (r Snapshot) InstanceByKey(id schema.TypeID, key string) (Instance, bool) {
 	if r.IsZero() || r.instanceIndex == nil {
 		return Instance{}, false
@@ -203,12 +119,8 @@ func (r Snapshot) InstanceByKey(id schema.TypeID, key string) (Instance, bool) {
 	return inst, ok
 }
 
-// Edges returns all resolved relationship edges in sorted order.
-//
-// Edges are sorted by the tuple (sourceType, sourceKey, relation, targetType,
-// targetKey), comparing types by schema name, then type name.
+// Edges returns an iterator over the resolved associations, in sorted order.
 func (r Snapshot) Edges() iter.Seq[Edge] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
 	var edges []Edge
 	if !r.IsZero() {
 		edges = r.edges
@@ -216,19 +128,9 @@ func (r Snapshot) Edges() iter.Seq[Edge] {
 	return slices.Values(edges)
 }
 
-// EdgesFrom returns the outgoing edges for the given instance, sorted by
-// (relation, targetType, targetKey).
-//
-// This is the preferred way to access per-instance edges. Unlike iterating
-// Edges() and filtering by source, EdgesFrom uses a precomputed index for
-// O(1) lookup per instance.
-//
-// The instance must belong to this snapshot. Instances from other snapshots
-// or from a mutable Graph always yield nothing (the index uses record identity).
-//
-// It yields nothing if the instance has no outgoing edges.
+// EdgesFrom returns an iterator over inst's outgoing edges, in sorted order, from an index. It yields nothing
+// for an instance of another snapshot or of a graph.
 func (r Snapshot) EdgesFrom(inst Instance) iter.Seq[Edge] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
 	var edges []Edge
 	if !r.IsZero() {
 		edges = r.edgeIndex[inst]
@@ -236,14 +138,8 @@ func (r Snapshot) EdgesFrom(inst Instance) iter.Seq[Edge] {
 	return slices.Values(edges)
 }
 
-// Attestation returns the validity claim this snapshot carries, or nil when
-// it carries none. See [Attestation] for what each dimension means, what it
-// does not prove, and why absence is distinct from a false claim.
-//
-// The result is a COPY. Snapshot is safe for concurrent reads, and its two
-// fields are exported, so returning the stored pointer would let one caller
-// rewrite another's claim by a field assignment, as [Snapshot.Types] copies
-// the identities it returns.
+// Attestation returns a copy of the snapshot's claim. It is nil when a loaded document makes none, which is
+// not a claim that both fields are false.
 func (r Snapshot) Attestation() *Attestation {
 	if r.IsZero() || r.attestation == nil {
 		return nil
@@ -252,13 +148,8 @@ func (r Snapshot) Attestation() *Attestation {
 	return &att
 }
 
-// Duplicates returns the [Duplicate] records of rejected instances in sorted order.
-//
-// Duplicates are sorted by the tuple (type, primaryKey, rejected instance's
-// properties, rejected instance's provenance).
-// It yields nothing if no duplicates were detected.
+// Duplicates returns an iterator over the records of refused roots, in sorted order.
 func (r Snapshot) Duplicates() iter.Seq[Duplicate] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
 	var duplicates []Duplicate
 	if !r.IsZero() {
 		duplicates = r.duplicates
@@ -266,15 +157,8 @@ func (r Snapshot) Duplicates() iter.Seq[Duplicate] {
 	return slices.Values(duplicates)
 }
 
-// Unresolved returns unresolved edge records in sorted order.
-//
-// Unresolved edges are associations the graph could not resolve: a target it
-// holds no root for, or a required one the data left absent or empty. They are sorted by the tuple (sourceType, sourceKey, relation,
-// targetType, targetKey).
-//
-// It yields nothing if all edges are resolved.
+// Unresolved returns an iterator over the records of unresolved associations, in sorted order.
 func (r Snapshot) Unresolved() iter.Seq[UnresolvedEdge] {
-	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables off the heap.
 	var unresolved []UnresolvedEdge
 	if !r.IsZero() {
 		unresolved = r.unresolved
@@ -282,17 +166,8 @@ func (r Snapshot) Unresolved() iter.Seq[UnresolvedEdge] {
 	return slices.Values(unresolved)
 }
 
-// newSnapshot creates a Snapshot, establishing the ordering its accessors
-// document rather than trusting a caller to have done it. Both constructors —
-// [Graph.Snapshot] and [rebuildSnapshot] — reach the same shape here, so a
-// third one cannot get it wrong.
-//
-// It takes ownership of every slice it is handed: types, each per-type instance
-// slice, edges, duplicates and unresolved are sorted in place, and types is
-// re-sliced to drop repeats. Pass slices nothing else holds.
-//
-// Composed children are deliberately untouched: their order is the caller's,
-// and a keyless child's position IS its identity.
+// newSnapshot sorts each slice it is handed in place, so it must own them. It leaves composed children in the
+// caller's order, since a keyless child's position is its identity.
 func newSnapshot(
 	s schema.Schema,
 	canon *canonicalizer,
@@ -305,8 +180,7 @@ func newSnapshot(
 	attestation *Attestation,
 ) Snapshot {
 	order := typeorder.New(s)
-	// A repeated identity would make every instance of that type appear twice
-	// in Instances and twice in the persisted document.
+	// A repeated identity would yield every instance of its type twice.
 	slices.SortFunc(types, order.Compare)
 	types = slices.CompactFunc(types, func(a, b schema.TypeID) bool { return a == b })
 

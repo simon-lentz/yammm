@@ -46,7 +46,6 @@ func requireReadersRefuse(t *testing.T, doc []byte, s schema.Schema, code diag.C
 	}
 }
 
-// The undeclared-name rule holds below the first level of a composition tree.
 func TestRead_RefusesAnUndeclaredPropertyAtAGrandchild(t *testing.T) {
 	t.Parallel()
 	s := loadFactSchema(t, `schema "facts"
@@ -84,8 +83,7 @@ type Holder {
 	requireReadersRefuse(t, doc, s, diag.E_SNAPSHOT_MALFORMED)
 }
 
-// A bool key component is held to its key property by value, as any other is,
-// and one that agrees is still refused: its key property stores text.
+// The component agrees with its property, and is refused because the property stores text.
 func TestRead_RefusesABoolKey(t *testing.T) {
 	t.Parallel()
 	s := loadFactSchema(t, `schema "facts"
@@ -110,8 +108,6 @@ type Item {
 	}
 }
 
-// A duplicate record of a type the entry schema cannot name reads back as a
-// root of it does.
 func TestRead_KeepsADuplicateOfATypeTheEntrySchemaCannotName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

@@ -14,11 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Test Schema Builders
-//
-// These helpers create schemas for specific test scenarios.
-
-// testSchemaWithAssociation creates a schema with Person -> Company association.
 func testSchemaWithAssociation(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -41,8 +36,7 @@ type Person {
 	return s
 }
 
-// testSchemaWithEdgeProperties is testSchemaWithAssociation with EMPLOYER
-// declaring the edge properties role and since.
+// testSchemaWithEdgeProperties is testSchemaWithAssociation with EMPLOYER declaring role and since.
 func testSchemaWithEdgeProperties(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), `schema "association"
@@ -67,7 +61,6 @@ type Person {
 	return s
 }
 
-// testSchemaWithOptionalAssociation creates a schema with Person -> Company optional association.
 func testSchemaWithOptionalAssociation(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -90,7 +83,6 @@ type Person {
 	return s
 }
 
-// testSchemaWithManyAssociation creates a schema with Person -> Company many association.
 func testSchemaWithManyAssociation(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -113,7 +105,6 @@ type Person {
 	return s
 }
 
-// testSchemaWithChainedAssociations creates A -> B -> C chain.
 func testSchemaWithChainedAssociations(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -142,7 +133,6 @@ type TypeA {
 	return s
 }
 
-// testSchemaWithComposition creates a schema with Parent -> Child composition.
 func testSchemaWithComposition(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -165,7 +155,6 @@ type Parent {
 	return s
 }
 
-// testSchemaWithOneComposition creates a schema with Parent -> Child (one) composition.
 func testSchemaWithOneComposition(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -188,7 +177,6 @@ type Parent {
 	return s
 }
 
-// testSchemaWithPKLessChild creates a schema with PKless child composition.
 func testSchemaWithPKLessChild(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -210,7 +198,6 @@ type Container {
 	return s
 }
 
-// testSchemaWithNestedComposition creates a schema with nested compositions.
 func testSchemaWithNestedComposition(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -239,7 +226,6 @@ type Parent {
 	return s
 }
 
-// testSchemaWithMultipleCompositions creates a schema with multiple composition relations.
 func testSchemaWithMultipleCompositions(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -267,7 +253,6 @@ type Document {
 	return s
 }
 
-// testSchemaWithCompositeKey creates a schema with composite primary key.
 func testSchemaWithCompositeKey(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -285,7 +270,6 @@ type Record {
 	return s
 }
 
-// testSchemaWithMutualAssociations creates TypeA <-> TypeB mutual associations (A→B→A cycle).
 func testSchemaWithMutualAssociations(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -309,7 +293,6 @@ type TypeB {
 	return s
 }
 
-// testSchemaWithCircularChain creates A → B → C → A circular chain.
 func testSchemaWithCircularChain(t *testing.T) schema.Schema {
 	t.Helper()
 
@@ -339,14 +322,7 @@ type TypeC {
 	return s
 }
 
-// Instance Creation Helpers
-//
-// Thin wrappers over [instancetest.Valid] adding the validator's input for a
-// key, an edge and a child, which the graph suites repeat.
-
-// tagID resolves a tag form — bare or alias-qualified — to the identity it
-// renders, so a test written in names reads the same now that Snapshot's
-// accessors take identities.
+// tagID resolves a tag form, bare or alias-qualified, to the identity it renders.
 func tagID(t *testing.T, s schema.Schema, tag string) schema.TypeID {
 	t.Helper()
 	alias, name, qualified := strings.Cut(tag, ".")
@@ -364,7 +340,6 @@ func tagID(t *testing.T, s schema.Schema, tag string) schema.TypeID {
 	return typ.ID()
 }
 
-// mustTypeID resolves a schema type's ID, failing the test if absent.
 func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -374,16 +349,13 @@ func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 	return typ.ID()
 }
 
-// mustValidInstance validates props, holding the key pk states, as one typeName
-// instance over s.
+// mustValidInstance validates props, holding the key pk states, as one typeName instance over s.
 func mustValidInstance(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) instance.ValidInstance {
 	t.Helper()
 	return instancetest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
 }
 
-// keyedProps returns props holding each primary-key property the key states,
-// where props does not state it. A key property the fixture states is kept as
-// written.
+// keyedProps returns props with each primary-key property the key states, where props does not state it.
 func keyedProps(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) map[string]any {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -402,8 +374,7 @@ func keyedProps(t *testing.T, s schema.Schema, typeName string, pk []any, props 
 	return out
 }
 
-// targetObject is one association target as the validator reads it: the
-// target's key under its _target_ fields, beside the edge properties.
+// targetObject is one association target as the validator reads it.
 func targetObject(t *testing.T, s schema.Schema, rel schema.Relation, key []any, edgeProps map[string]any) map[string]any {
 	t.Helper()
 	target, ok := s.TypeByID(rel.TargetID())
@@ -423,8 +394,8 @@ func targetObject(t *testing.T, s schema.Schema, rel schema.Relation, key []any,
 	return obj
 }
 
-// withTargets returns data holding typeName's association relation with one
-// target per key: an object for a (one) association, an array for a many one.
+// withTargets returns data holding typeName's association relation with one target per key: an object for a
+// (one) association, an array for a many one.
 func withTargets(t *testing.T, s schema.Schema, typeName string, data map[string]any, relation string, edgeProps map[string]any, keys ...[]any) map[string]any {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -454,8 +425,7 @@ func withTargets(t *testing.T, s schema.Schema, typeName string, data map[string
 	return out
 }
 
-// mustValidInstanceWithEdge validates an instance holding one target per key
-// under relationName.
+// mustValidInstanceWithEdge validates an instance holding one target per key under relationName.
 func mustValidInstanceWithEdge(
 	t *testing.T,
 	s schema.Schema,
@@ -470,8 +440,8 @@ func mustValidInstanceWithEdge(
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, nil, targetKeys...))
 }
 
-// mustValidInstanceWithEdgeProps validates an instance holding one target with
-// edge properties under relationName.
+// mustValidInstanceWithEdgeProps validates an instance holding one target with edge properties under
+// relationName.
 func mustValidInstanceWithEdgeProps(
 	t *testing.T,
 	s schema.Schema,
@@ -487,8 +457,7 @@ func mustValidInstanceWithEdgeProps(
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, edgeProps, targetKey))
 }
 
-// mustValidInstanceWithEmptyEdge validates an instance holding an empty array
-// under a many association.
+// mustValidInstanceWithEmptyEdge validates an instance holding an empty array under a many association.
 func mustValidInstanceWithEmptyEdge(
 	t *testing.T,
 	s schema.Schema,
@@ -502,7 +471,6 @@ func mustValidInstanceWithEmptyEdge(
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, nil))
 }
 
-// partData is one part instance as the validator reads it inside its parent.
 func partData(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) map[string]any {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -515,15 +483,14 @@ func partData(t *testing.T, s schema.Schema, typeName string, pk []any, props ma
 	return keyedProps(t, s, typeName, pk, props)
 }
 
-// parentWith validates an instance holding children, each a [partData] or a raw
-// child object, under the composition relation.
+// parentWith validates an instance holding children, each a [partData] or a raw child object, under the
+// composition relation.
 func parentWith(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any, relation string, children ...map[string]any) instance.ValidInstance {
 	t.Helper()
 	return instancetest.Valid(t, s, typeName, composedData(t, s, typeName, keyedProps(t, s, typeName, pk, props), relation, children...))
 }
 
-// composedData returns data holding children under typeName's composition
-// relation, in the array a composition always arrives as.
+// composedData returns data holding children under typeName's composition relation.
 func composedData(t *testing.T, s schema.Schema, typeName string, data map[string]any, relation string, children ...map[string]any) map[string]any {
 	t.Helper()
 	typ, ok := s.Type(typeName)
@@ -543,8 +510,8 @@ func composedData(t *testing.T, s schema.Schema, typeName string, data map[strin
 	return out
 }
 
-// loadSchemaAt loads source under sourceName. Each call is its own load, so two
-// calls give two schemas a graph tells apart, whatever their text.
+// loadSchemaAt loads source under sourceName. Two calls give two schemas a graph tells apart, whatever their
+// text.
 func loadSchemaAt(t *testing.T, source, sourceName string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), source, sourceName)
@@ -554,10 +521,8 @@ func loadSchemaAt(t *testing.T, source, sourceName string) schema.Schema {
 	return s
 }
 
-// Multi-Schema Helpers
-
-// loadClosure loads the entry source under a synthetic root and returns each
-// member of its import closure by declared schema name.
+// loadClosure loads the entry source under a synthetic root and returns each schema of its import closure by
+// name.
 func loadClosure(t *testing.T, entry string, sources map[string]string) map[string]schema.Schema {
 	t.Helper()
 	files := make(map[string][]byte, len(sources))
@@ -575,8 +540,6 @@ func loadClosure(t *testing.T, entry string, sources map[string]string) map[stri
 	return members
 }
 
-// testMultiSchemaSetup creates two schemas with imports for cross-schema testing.
-// Returns (main schema, imported schema).
 func testMultiSchemaSetup(t *testing.T) (schema.Schema, schema.Schema) {
 	t.Helper()
 	members := loadClosure(t, "main.yammm", map[string]string{
@@ -601,8 +564,6 @@ type User {
 	return members["main"], members["common"]
 }
 
-// testTripleSchemaSetup creates three schemas for transitive import testing.
-// Schema A imports B, B imports C. A cannot directly access C types.
 func testTripleSchemaSetup(t *testing.T) (schemaA, schemaB, schemaC schema.Schema) {
 	t.Helper()
 	members := loadClosure(t, "a.yammm", map[string]string{
@@ -637,9 +598,6 @@ type TopType {
 	return members["schema_a"], members["schema_b"], members["schema_c"]
 }
 
-// Assertion Helpers
-
-// assertInstanceCount verifies the number of instances of a type in the result.
 func assertInstanceCount(t *testing.T, result graph.Snapshot, typeID schema.TypeID, expected int) bool {
 	t.Helper()
 
@@ -651,7 +609,6 @@ func assertInstanceCount(t *testing.T, result graph.Snapshot, typeID schema.Type
 	return true
 }
 
-// assertEdgeCount verifies the number of edges in the result.
 func assertEdgeCount(t *testing.T, result graph.Snapshot, expected int) {
 	t.Helper()
 
@@ -661,7 +618,6 @@ func assertEdgeCount(t *testing.T, result graph.Snapshot, expected int) {
 	}
 }
 
-// assertUnresolvedCount verifies the number of unresolved edges in the result.
 func assertUnresolvedCount(t *testing.T, result graph.Snapshot, expected int) {
 	t.Helper()
 
@@ -671,7 +627,6 @@ func assertUnresolvedCount(t *testing.T, result graph.Snapshot, expected int) {
 	}
 }
 
-// assertComposedCount verifies the number of composed children for a relation.
 func assertComposedCount(t *testing.T, inst graph.Instance, relationName string, expected int) {
 	t.Helper()
 
@@ -681,7 +636,6 @@ func assertComposedCount(t *testing.T, inst graph.Instance, relationName string,
 	}
 }
 
-// assertHasCode fails t unless result carries at least one issue with code.
 func assertHasCode(t *testing.T, result diag.Result, code diag.Code) {
 	t.Helper()
 	if !result.HasCode(code) {
@@ -689,7 +643,6 @@ func assertHasCode(t *testing.T, result diag.Result, code diag.Code) {
 	}
 }
 
-// countCode returns the number of issues in result carrying code.
 func countCode(result diag.Result, code diag.Code) int {
 	count := 0
 	for issue := range result.Issues() {
@@ -700,8 +653,7 @@ func countCode(result diag.Result, code diag.Code) int {
 	return count
 }
 
-// rebuild constructs a snapshot from parts, as the snapshot package does from a
-// document it read.
+// rebuild constructs a snapshot from parts, as the snapshot package does from a document it read.
 func rebuild(s schema.Schema, parts snapparts.Parts) graph.Snapshot {
 	return snapparts.Rebuild[graph.Snapshot](s, parts)
 }

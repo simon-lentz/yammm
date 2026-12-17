@@ -14,19 +14,14 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// TestParse_ConcurrentCallsShareTheParsersSafely exercises the shared parser
-// values that replace per-parse construction. It means nothing without -race,
-// which is why the package gate runs with it.
+// The test means nothing without -race.
 func TestParse_ConcurrentCallsShareTheParsersSafely(t *testing.T) {
 	sources := []string{
 		smokeSource,
 		"schema \"a\"\ntype A {\n\tid String primary\n}\n",
 		"schema \"b\"\ntype B {\n\tid String primary\n\t! \"m\" id != nil\n}\n",
 		"schema \"c\"\ntype C {\n\tbroken @\n}\n",
-		// Pipeline arguments and lambda parameters render through
-		// fingerprint.expr's two special cases. Without them the generic
-		// branch prints an Expression pointer, so the same source renders
-		// differently on every parse and this test is what notices.
+		// Pipeline arguments and lambda parameters render through fingerprint.expr's two special cases.
 		"schema \"d\"\ntype D {\n\tt List<String> primary\n\t! \"m\" t -> Contains(\"x\")\n}\n",
 		"schema \"e\"\ntype E {\n\tt List<Integer> primary\n\t! \"m\" t -> Count |$x| { $x > 0 }\n}\n",
 		"not a schema at all",
@@ -50,8 +45,6 @@ func TestParse_ConcurrentCallsShareTheParsersSafely(t *testing.T) {
 	})
 }
 
-// TestLex_ConcurrentCallsShareTheDefinitionSafely covers the other entry point
-// onto the same shared state.
 func TestLex_ConcurrentCallsShareTheDefinitionSafely(t *testing.T) {
 	want := len(Lex(smokeSource))
 	var mu sync.Mutex
@@ -65,11 +58,8 @@ func TestLex_ConcurrentCallsShareTheDefinitionSafely(t *testing.T) {
 	})
 }
 
-// TestRender_Discriminates keeps the fingerprint above from going vacuous.
-// Each pair differs in exactly one thing a shared derivation could corrupt,
-// and agrees on everything else, so a fingerprint blind to that thing renders
-// the pair alike. The issue-bearing pairs are what cover render's diagnostic
-// half, which no clean-parsing pair reaches.
+// TestRender_Discriminates keeps the fingerprint above from going vacuous: each pair differs in exactly one
+// thing, so a fingerprint blind to it renders the pair alike.
 func TestRender_Discriminates(t *testing.T) {
 	tests := []struct {
 		what, a, b string
@@ -105,8 +95,7 @@ func TestRender_Discriminates(t *testing.T) {
 			"schema \"a\"\ntype A {\n\tid String primary @vector(32)\n}\n",
 		},
 		{
-			// Both sides must parse clean. Inverted bounds differ in their
-			// diagnostic too, so the issue loop alone told the old pair apart.
+			// Both sides must parse clean, or the issue loop alone tells the pair apart.
 			"constraint value",
 			"schema \"a\"\ntype A {\n\tn Integer[1, 9]\n}\n",
 			"schema \"a\"\ntype A {\n\tn Integer[1, 8]\n}\n",
@@ -172,15 +161,12 @@ func TestRender_Discriminates(t *testing.T) {
 			"schema \"a\"\ntype A {\n\tn Integer primary\n\t! \"gamma\" n > 0\n}\n",
 		},
 		{
-			// Reaches fingerprint.expr's ArgsLiteral branch, which no other
-			// pair enters.
 			"pipeline call arguments",
 			"schema \"a\"\ntype A {\n\tt List<String> primary\n\t! \"m\" t -> Contains(\"x\")\n}\n",
 			"schema \"a\"\ntype A {\n\tt List<String> primary\n\t! \"m\" t -> Contains(\"y\")\n}\n",
 		},
 		{
-			// Identical bodies: the parameter list is the only difference, so
-			// the pair cannot pass on a body difference instead.
+			// The parameter list is the only difference, so the pair cannot pass on its bodies.
 			"lambda parameters",
 			"schema \"a\"\ntype A {\n\tt List<Integer> primary\n\t! \"m\" t -> Count |$x| { 1 > 0 }\n}\n",
 			"schema \"a\"\ntype A {\n\tt List<Integer> primary\n\t! \"m\" t -> Count |$y| { 1 > 0 }\n}\n",
@@ -197,10 +183,8 @@ func TestRender_Discriminates(t *testing.T) {
 	}
 }
 
-// TestRender_CarriesEveryDiagnostic covers render's issue loop directly. No
-// discrimination pair reaches it: two sources whose diagnostics differ differ
-// in their trees as well, so the node half alone tells them apart and the loop
-// can be deleted with every pair above still green.
+// No discrimination pair reaches render's issue loop alone: two sources whose diagnostics differ differ in
+// their trees as well.
 func TestRender_CarriesEveryDiagnostic(t *testing.T) {
 	src := "schema \"a\"\ntype A {\n\tn Integer[9, 2]\n\tv Vector[0]\n}\n"
 
@@ -221,10 +205,8 @@ func TestRender_CarriesEveryDiagnostic(t *testing.T) {
 	}
 }
 
-// TestRender_CarriesEveryNodeField covers the fields no discrimination pair can
-// isolate. Changing a source to flip one of them also moves the spans around
-// it, so the pair differs either way and proves nothing about the field. This
-// asserts the rendered value appears instead.
+// No discrimination pair can isolate these fields: changing a source to flip one also moves the spans around
+// it.
 func TestRender_CarriesEveryNodeField(t *testing.T) {
 	src := "schema \"a\"\n" +
 		"import \"x.yammm\" as alpha\n" +
@@ -263,10 +245,8 @@ func TestRender_CarriesEveryNodeField(t *testing.T) {
 	}
 }
 
-// render reduces a parse to a comparable summary, so a concurrency defect
-// shows up as a difference rather than as a data race alone. It covers every
-// subtree the concurrency corpus parses: a field left out here is a field a
-// shared derivation may corrupt with the suite green.
+// render reduces a parse to a comparable summary. A field left out here is one a concurrency defect may
+// corrupt with the suite green.
 func render(f *File, issues []diag.Issue) string {
 	var out strings.Builder
 	fp := fingerprint{out: &out}
@@ -384,7 +364,12 @@ func (fp fingerprint) constraint(c *Constraint) {
 	fmt.Fprintf(fp.out, "%v/%v/%v/%v/%v/%v/%v",
 		deref(c.IntMin), deref(c.IntMax), deref(c.FloatMin), deref(c.FloatMax),
 		deref(c.LenMin), deref(c.LenMax), deref(c.VectorDims))
-	fmt.Fprintf(fp.out, "%v/%v", c.EnumValues(), c.PatternRegexp())
+	fmt.Fprintf(fp.out, "%v/", c.EnumValues())
+	// fmt recovers a nil dereference to print a nil regexp, and on Windows that can end the process
+	// (golang/go#81238).
+	if re := c.PatternRegexp(); re != nil {
+		fp.out.WriteString(re.String())
+	}
 	if c.Alias != nil {
 		fmt.Fprintf(fp.out, "a%s.%s", c.Alias.Qualifier, c.Alias.Name)
 	}
@@ -392,10 +377,8 @@ func (fp fingerprint) constraint(c *Constraint) {
 	fp.out.WriteByte('}')
 }
 
-// expr renders an expression tree. An argument list is handled before the
-// literal branch because its value is a slice of Expression pointers, whose
-// addresses differ between parses and would make every fingerprint unique.
-// Lambda parameters need no such case: their value is a []string.
+// expr renders an expression tree. An argument list is handled before the literal branch because its value is
+// a slice of Expression pointers, whose addresses differ between parses.
 func (fp fingerprint) expr(e expr.Expression) {
 	if e == nil {
 		fp.out.WriteString("<nil>")

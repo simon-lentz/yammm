@@ -12,25 +12,18 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// An excerpt shows at most excerptCols runes of its source line. A longer line
-// is cut to a window that holds the span's start, and each cut end is marked
-// with excerptEllipsis.
+// An excerpt shows at most excerptCols runes of its source line, and excerptEllipsis marks each end it cuts.
 const (
 	excerptCols     = 120
 	excerptEllipsis = "..."
 )
 
-// SourceProvider provides source content for excerpt rendering.
-//
-// Implementations should return the content of the source file containing
-// the span, if available. Return (nil, false) if the content is not available.
+// SourceProvider supplies the source text an excerpt shows.
 type SourceProvider interface {
-	// Content returns the source content for the given span.
-	// Returns (nil, false) if the content is not available.
+	// Content returns the text of the source that holds span, or (nil, false) when it has none.
 	Content(span location.Span) ([]byte, bool)
 }
 
-// rendererConfig holds renderer configuration.
 type rendererConfig struct {
 	provider         SourceProvider
 	excerpts         bool
@@ -39,67 +32,53 @@ type rendererConfig struct {
 	distinguishFatal bool
 }
 
-// Option configures Renderer behavior.
+// Option configures a [Renderer].
 type Option func(*rendererConfig)
 
-// WithSourceProvider sets the source content provider for excerpt rendering.
-//
-// If provider is nil, the Renderer omits source excerpts from output without
-// error. This is safe and produces valid (albeit less informative) diagnostics.
+// WithSourceProvider sets where excerpts come from. A nil provider shows none.
 func WithSourceProvider(p SourceProvider) Option {
 	return func(c *rendererConfig) {
 		c.provider = p
 	}
 }
 
-// WithExcerpts enables or disables source excerpts in output.
-//
-// Excerpts require a SourceProvider. If no provider is set, excerpts are
-// silently omitted even if enabled.
+// WithExcerpts shows or hides source excerpts, which also need [WithSourceProvider].
 func WithExcerpts(on bool) Option {
 	return func(c *rendererConfig) {
 		c.excerpts = on
 	}
 }
 
-// WithModuleRoot sets the root that text locations are written relative to.
-// root is a host path; the renderer turns it into an identity once, as
-// [location.SourceIDFromPath] does, and writes a file-backed source under it
-// relative to it ([location.SourceID.Rel]). A source outside the root keeps its
-// identity, and JSON output keeps each source's identity.
+// WithModuleRoot sets the root that text locations are written relative to, a host path. A source outside the
+// root keeps its identity, and JSON output keeps each source's identity.
 func WithModuleRoot(root string) Option {
 	return func(c *rendererConfig) {
 		c.moduleRoot = root
 	}
 }
 
-// WithColors enables or disables ANSI color output.
+// WithColors enables or disables ANSI colors in text output.
 func WithColors(on bool) Option {
 	return func(c *rendererConfig) {
 		c.colorize = on
 	}
 }
 
-// WithDistinguishFatal controls whether Fatal is rendered as "fatal" or "error".
-//
-// In text output, Fatal severity is typically rendered as "error" for
-// user-facing output. Set this to true to preserve the Fatal/Error distinction.
-// JSON output always uses the canonical String() values.
+// WithDistinguishFatal writes [Fatal] as "fatal" in text output, which otherwise writes "error". JSON output
+// always writes "fatal".
 func WithDistinguishFatal(distinguish bool) Option {
 	return func(c *rendererConfig) {
 		c.distinguishFatal = distinguish
 	}
 }
 
-// Renderer provides formatting for diagnostic output.
-//
-// Create with [NewRenderer] and configure with [Option] functions.
+// Renderer formats a [Result] as text or JSON. [NewRenderer] makes one.
 type Renderer struct {
 	cfg  rendererConfig
 	root location.SourceID // the module root as an identity; zero when unset or unresolvable
 }
 
-// NewRenderer creates a renderer with the given options.
+// NewRenderer returns a renderer that shows no excerpts and no colors unless opts ask for them.
 func NewRenderer(opts ...Option) *Renderer {
 	var cfg rendererConfig
 	for _, opt := range opts {
@@ -114,7 +93,7 @@ func NewRenderer(opts ...Option) *Renderer {
 	return r
 }
 
-// FormatResult formats all issues in a result as text.
+// FormatResult formats res's issues as text, with a newline between them.
 func (r *Renderer) FormatResult(res Result) string {
 	var sb strings.Builder
 	first := true
@@ -128,17 +107,15 @@ func (r *Renderer) FormatResult(res Result) string {
 	return sb.String()
 }
 
-// formatIssueToBuilder writes every text of the issue through [termtext.String],
-// so a newline in a message cannot forge a second diagnostic and no byte of a
-// source name, path or schema text acts on the terminal.
+// formatIssueToBuilder writes every text of the issue through [termtext.String], so no schema or document
+// text forges a second diagnostic or acts on the terminal.
 func (r *Renderer) formatIssueToBuilder(sb *strings.Builder, issue Issue) {
-	// Location prefix; an issue with no location has none, as in JSON.
+	// An issue with no location has no prefix, as in JSON.
 	if loc := r.location(issue.Span(), issue.SourceName(), issue.Path()); loc != "" {
 		sb.WriteString(termtext.String(loc))
 		sb.WriteString(": ")
 	}
 
-	// Severity and code
 	r.writeSeverity(sb, issue.Severity())
 	sb.WriteString("[")
 	sb.WriteString(termtext.String(issue.Code().String()))
@@ -151,12 +128,10 @@ func (r *Renderer) formatIssueToBuilder(sb *strings.Builder, issue Issue) {
 		sb.WriteString(termtext.String(hint))
 	}
 
-	// Source excerpt
 	if r.cfg.excerpts && r.cfg.provider != nil && issue.HasSpan() {
 		r.writeExcerpt(sb, issue)
 	}
 
-	// Related info
 	for _, rel := range issue.Related() {
 		sb.WriteString("\n  note: ")
 		sb.WriteString(termtext.String(rel.Message))
@@ -167,9 +142,8 @@ func (r *Renderer) formatIssueToBuilder(sb *strings.Builder, issue Issue) {
 	}
 }
 
-// location renders a place: the span and the path, else the source name and the
-// path. A span already names its document, so the source name is not repeated
-// beside one.
+// location renders a span and its path, else a source name and its path. A span names its document, so no
+// source name stands beside one.
 func (r *Renderer) location(span location.Span, sourceName, path string) string {
 	switch {
 	case !span.IsZero() && path != "":
@@ -185,11 +159,9 @@ func (r *Renderer) location(span location.Span, sourceName, path string) string 
 	}
 }
 
-// sourceName writes a source name as [Renderer.formatSpanLocation] writes a
-// span's source, so one run names one file one way: a name whose text starts
-// with the root and a separator is written relative to the root, and any other
-// name as it is. The rule reads text alone, so any label spelled under the
-// root is written relative to it, and the root itself is written whole.
+// sourceName writes a source name relative to the root, as [Renderer.formatSpanLocation] writes a span's
+// source. It reads text alone: a name under the root and a separator is relative, and the root itself is
+// written whole.
 func (r *Renderer) sourceName(name string) string {
 	if r.root.IsZero() {
 		return name
@@ -215,7 +187,6 @@ func (r *Renderer) formatSpanLocation(span location.Span) string {
 func (r *Renderer) writeSeverity(sb *strings.Builder, sev Severity) {
 	label := sev.String()
 
-	// Map Fatal to "error" unless distinguishFatal is set
 	if sev == Fatal && !r.cfg.distinguishFatal {
 		label = "error"
 	}
@@ -224,19 +195,19 @@ func (r *Renderer) writeSeverity(sb *strings.Builder, sev Severity) {
 		//exhaustive:enforce
 		switch sev {
 		case Fatal, Error:
-			sb.WriteString("\033[1;31m") // Bold red
+			sb.WriteString("\033[1;31m")
 			sb.WriteString(label)
 			sb.WriteString("\033[0m")
 		case Warning:
-			sb.WriteString("\033[1;33m") // Bold yellow
+			sb.WriteString("\033[1;33m")
 			sb.WriteString(label)
 			sb.WriteString("\033[0m")
 		case Info:
-			sb.WriteString("\033[1;36m") // Bold cyan
+			sb.WriteString("\033[1;36m")
 			sb.WriteString(label)
 			sb.WriteString("\033[0m")
 		case Hint:
-			sb.WriteString("\033[1;32m") // Bold green
+			sb.WriteString("\033[1;32m")
 			sb.WriteString(label)
 			sb.WriteString("\033[0m")
 		default:
@@ -247,9 +218,8 @@ func (r *Renderer) writeSeverity(sb *strings.Builder, sev Severity) {
 	}
 }
 
-// writeExcerpt writes the span's first line under a gutter and marks the span
-// under it, in terminal columns (see [runeCols] and [blankUnder]). A span that
-// runs onto later lines is marked to the end of its first line.
+// writeExcerpt writes the span's first line under a gutter and marks the span under it, in terminal columns.
+// A span that runs onto later lines is marked to the end of its first line.
 func (r *Renderer) writeExcerpt(sb *strings.Builder, issue Issue) {
 	span := issue.Span()
 	if !span.Start.IsValid() {
@@ -268,8 +238,7 @@ func (r *Renderer) writeExcerpt(sb *strings.Builder, issue Issue) {
 		line[i] = termtext.Rune(c)
 	}
 
-	// Rune indexes. start may equal len(line): the column one past the last
-	// rune is where an end-of-line diagnostic points.
+	// start may equal len(line): an end-of-line diagnostic points one past the last rune.
 	start := span.Start.Column - 1
 	if start > len(line) {
 		return
@@ -300,8 +269,7 @@ func (r *Renderer) writeExcerpt(sb *strings.Builder, issue Issue) {
 	for _, c := range line[lo:start] {
 		marks.WriteString(blankUnder(c))
 	}
-	// A tab inside the span is copied, as before it, so the marks end where the
-	// terminal draws the span's end.
+	// A tab inside the span is copied, so the marks end where the terminal draws the span's end.
 	var under strings.Builder
 	carets := 0
 	for _, c := range line[start:max(start, min(end, hi))] {
@@ -325,8 +293,7 @@ func (r *Renderer) writeExcerpt(sb *strings.Builder, issue Issue) {
 	sb.WriteString(gutter + " | " + marks.String())
 }
 
-// blankUnder returns what sits under c in the mark row: the tab itself, so a
-// terminal expands both alike, or one space per column c takes.
+// blankUnder returns what sits under c in the mark row. A tab stays a tab, so a terminal expands both alike.
 func blankUnder(c rune) string {
 	if c == '\t' {
 		return "\t"
@@ -334,10 +301,7 @@ func blankUnder(c rune) string {
 	return strings.Repeat(" ", runeCols(c))
 }
 
-// runeCols returns the terminal columns c takes, by wcwidth's rule: none for a
-// combining mark, a format character other than the soft hyphen, or a
-// conjoining Hangul vowel or final consonant; two for an East Asian wide or
-// fullwidth rune; one otherwise.
+// runeCols returns the terminal columns c takes, by wcwidth's rule.
 func runeCols(c rune) int {
 	if unicode.In(c, unicode.Mn, unicode.Me, unicode.Cf) && c != 0xad || isConjoiningJamo(c) {
 		return 0
@@ -350,16 +314,14 @@ func runeCols(c rune) int {
 	}
 }
 
-// isConjoiningJamo reports whether c is a Hangul medial vowel or final consonant,
-// which a terminal draws inside the preceding syllable's cell.
+// isConjoiningJamo reports whether c is a Hangul medial vowel or final consonant, which a terminal draws
+// inside the preceding syllable's cell.
 func isConjoiningJamo(c rune) bool {
 	return c >= 0x1160 && c <= 0x11ff || c >= 0xd7b0 && c <= 0xd7ff
 }
 
-// extractLine returns the nth line (1-based) of content without its line
-// ending, and whether content has that line. "\n", "\r\n" and "\r" each end a
-// line. The empty line after a final line ending exists, so a position at the
-// end of input has a line to show.
+// extractLine returns the nth line (1-based) of content without its line ending, and whether content has it.
+// The empty line after a final line ending exists, so a position at the end of input has a line to show.
 func extractLine(content []byte, n int) (string, bool) {
 	if n < 1 {
 		return "", false

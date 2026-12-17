@@ -15,9 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// fkSchema builds the canonical two-type FK schema — Company(id) plus
-// Person(id) with an "employer" relation to Company — parameterized on the
-// relation's (optional, many) multiplicity.
+// fkSchema has a Person(id) whose "employer" relation targets Company(id).
 func fkSchema(t *testing.T, optional, many bool) schema.Schema {
 	t.Helper()
 	multiplicity := "one"
@@ -42,9 +40,8 @@ type Person {
 `, multiplicity))
 }
 
-// compositeFKSchema builds the canonical composite-PK FK schema —
-// Enrollment(region, studentId) plus Person(id) with an optional-one
-// "enrollment" relation to Enrollment.
+// compositeFKSchema has a Person(id) whose optional "enrollment" relation targets Enrollment(region,
+// studentId).
 func compositeFKSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	return mustLoad(t, `schema "test"
@@ -61,9 +58,7 @@ type Person {
 `)
 }
 
-// issueProjection renders a result's issues as a stable, JSON-serializable
-// shape — code, severity, and structured details; messages are presentation
-// and deliberately excluded.
+// issueProjection renders each issue's code, severity and details, and leaves out its message.
 func issueProjection(result diag.Result) []map[string]any {
 	out := make([]map[string]any, 0)
 	for issue := range result.Issues() {
@@ -139,7 +134,6 @@ func TestValidateEdges_Optional_Nil(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// "employer" is not present - optional edge
 		},
 	}
 
@@ -148,16 +142,12 @@ func TestValidateEdges_Optional_Nil(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, valid.IsZero())
 
-	// No edge should be present
 	edge, ok := valid.Edge("EMPLOYER")
 	assert.False(t, ok)
 	assert.True(t, edge.IsZero())
 }
 
 func TestValidateEdges_Required_Absent(t *testing.T) {
-	// Per architecture spec: association presence is a graph-layer concern.
-	// Absent required associations are valid at instance layer; validated at graph.Check()
-	// via E_UNRESOLVED_REQUIRED.
 	s := fkSchema(t, false, false)
 
 	validator := instance.NewValidator(s)
@@ -165,7 +155,6 @@ func TestValidateEdges_Required_Absent(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id": "1",
-			// "employer" absent - valid at instance layer
 		},
 	}
 
@@ -174,7 +163,6 @@ func TestValidateEdges_Required_Absent(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, valid.IsZero())
 
-	// No edge data should be present
 	edge, ok := valid.Edge("EMPLOYER")
 	assert.False(t, ok)
 	assert.True(t, edge.IsZero())
@@ -188,7 +176,7 @@ func TestValidateEdges_ShapeMismatch_ArrayForSingle(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": []any{map[string]any{"_target_id": "42"}}, // Array when expecting object
+			"employer": []any{map[string]any{"_target_id": "42"}},
 		},
 	}
 
@@ -209,7 +197,7 @@ func TestValidateEdges_ShapeMismatch_ObjectForMany(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": map[string]any{"_target_id": "10"}, // Object when expecting array
+			"employer": map[string]any{"_target_id": "10"},
 		},
 	}
 
@@ -230,7 +218,7 @@ func TestValidateEdges_MissingFK(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": map[string]any{}, // Missing _target_id
+			"employer": map[string]any{},
 		},
 	}
 
@@ -246,7 +234,7 @@ func TestValidateEdges_MissingFK(t *testing.T) {
 func TestValidateEdges_UnknownField(t *testing.T) {
 	s := fkSchema(t, true, false)
 
-	validator := instance.NewValidator(s) // Default: don't allow unknown fields
+	validator := instance.NewValidator(s)
 
 	raw := instance.RawInstance{
 		Properties: map[string]any{
@@ -306,7 +294,6 @@ type Person {
 	require.False(t, edge.IsZero())
 	assert.Len(t, slices.Collect(edge.Targets()), 1)
 
-	// Check edge property
 	roleVal, ok := slices.Collect(edge.Targets())[0].Properties().Get("role")
 	require.True(t, ok)
 	role, ok := roleVal.AsString()
@@ -336,7 +323,6 @@ type Person {
 			"id": "1",
 			"employer": map[string]any{
 				"_target_id": "42",
-				// Missing "role"
 			},
 		},
 	}
@@ -395,7 +381,7 @@ func TestValidateEdges_FKTypeMismatch(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"employer": map[string]any{
-				"_target_id": int64(999), // Wrong type - integer instead of string
+				"_target_id": int64(999),
 			},
 		},
 	}
@@ -418,7 +404,7 @@ func TestValidateEdges_EmptyTargetInElement(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"employer": []any{
-				"not an object", // Invalid element
+				"not an object",
 			},
 		},
 	}
@@ -440,7 +426,7 @@ func TestValidateEdges_OptionalEdgeWithEmptyArray(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": []any{}, // Empty array - valid for optional
+			"employer": []any{},
 		},
 	}
 
@@ -449,7 +435,6 @@ func TestValidateEdges_OptionalEdgeWithEmptyArray(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, valid.IsZero())
 
-	// Edge should be present but empty
 	edge, ok := valid.Edge("EMPLOYER")
 	require.True(t, ok)
 	require.False(t, edge.IsZero())
@@ -457,9 +442,6 @@ func TestValidateEdges_OptionalEdgeWithEmptyArray(t *testing.T) {
 }
 
 func TestValidateEdges_RequiredEdgeWithEmptyArray(t *testing.T) {
-	// Per architecture spec: association empty-array validation is a graph-layer concern.
-	// Empty arrays for required associations are valid at instance layer; validated at graph.Check()
-	// via E_UNRESOLVED_REQUIRED with reason="empty".
 	s := fkSchema(t, false, true)
 
 	validator := instance.NewValidator(s)
@@ -467,7 +449,7 @@ func TestValidateEdges_RequiredEdgeWithEmptyArray(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": []any{}, // Empty array - valid at instance layer
+			"employer": []any{},
 		},
 	}
 
@@ -476,7 +458,6 @@ func TestValidateEdges_RequiredEdgeWithEmptyArray(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, valid.IsZero())
 
-	// Edge should be present but empty
 	edge, ok := valid.Edge("EMPLOYER")
 	require.True(t, ok)
 	require.False(t, edge.IsZero())
@@ -507,7 +488,6 @@ func TestValidateEdges_CompositeFK(t *testing.T) {
 	require.True(t, ok)
 	require.False(t, edge.IsZero())
 	assert.Len(t, slices.Collect(edge.Targets()), 1)
-	// Key should have both components
 	assert.Equal(t, 2, slices.Collect(edge.Targets())[0].TargetKey().Len())
 }
 
@@ -521,7 +501,6 @@ func TestValidateEdges_PartialCompositeFK(t *testing.T) {
 			"id": "1",
 			"enrollment": map[string]any{
 				"_target_region": "us-east",
-				// Missing _target_studentId
 			},
 		},
 	}
@@ -535,8 +514,6 @@ func TestValidateEdges_PartialCompositeFK(t *testing.T) {
 	assert.Contains(t, result.String(), "incomplete composite FK")
 }
 
-// TestValidateEdges_FKFieldCase verifies that FK field matching follows the
-// rule every input key follows: the declared spelling alone matches.
 func TestValidateEdges_FKFieldCase(t *testing.T) {
 	s := fkSchema(t, true, false)
 
@@ -545,8 +522,7 @@ func TestValidateEdges_FKFieldCase(t *testing.T) {
 
 		raw := instance.RawInstance{
 			Properties: map[string]any{
-				"id": "1",
-				// Wrong case: _Target_id instead of _target_id
+				"id":       "1",
 				"employer": map[string]any{"_Target_id": "42"},
 			},
 		}
@@ -578,7 +554,6 @@ func TestValidateEdges_FKFieldCase(t *testing.T) {
 }
 
 func TestValidateEdges_FKDiagnosticDetails_MissingAll(t *testing.T) {
-	// Verify E_MISSING_FK_TARGET includes 'relation' and 'expected' details.
 	s := fkSchema(t, true, false)
 
 	validator := instance.NewValidator(s)
@@ -586,7 +561,7 @@ func TestValidateEdges_FKDiagnosticDetails_MissingAll(t *testing.T) {
 	raw := instance.RawInstance{
 		Properties: map[string]any{
 			"id":       "1",
-			"employer": map[string]any{"weight": 5}, // No _target_* fields
+			"employer": map[string]any{"weight": 5},
 		},
 	}
 
@@ -601,7 +576,6 @@ func TestValidateEdges_FKDiagnosticDetails_MissingAll(t *testing.T) {
 }
 
 func TestValidateEdges_FKDiagnosticDetails_Partial(t *testing.T) {
-	// Verify E_PARTIAL_COMPOSITE_FK includes 'relation', 'expected', and 'got' details.
 	s := compositeFKSchema(t)
 
 	validator := instance.NewValidator(s)
@@ -610,7 +584,7 @@ func TestValidateEdges_FKDiagnosticDetails_Partial(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"enrollment": map[string]any{
-				"_target_region": "US", // Only one of two required FK fields
+				"_target_region": "US",
 			},
 		},
 	}
@@ -626,8 +600,6 @@ func TestValidateEdges_FKDiagnosticDetails_Partial(t *testing.T) {
 }
 
 func TestValidateEdges_SingleFK_NullValue(t *testing.T) {
-	// Single-PK + _target_id: null
-	// Spec: present=1 -> E_TYPE_MISMATCH for the null field (not E_MISSING_FK_TARGET)
 	s := fkSchema(t, true, false)
 
 	validator := instance.NewValidator(s)
@@ -636,7 +608,7 @@ func TestValidateEdges_SingleFK_NullValue(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"employer": map[string]any{
-				"_target_id": nil, // null value - present but invalid
+				"_target_id": nil,
 			},
 		},
 	}
@@ -653,8 +625,6 @@ func TestValidateEdges_SingleFK_NullValue(t *testing.T) {
 }
 
 func TestValidateEdges_CompositeFK_OneNullOneValid(t *testing.T) {
-	// Composite PK: all present, one null
-	// Spec: present==expected -> E_TYPE_MISMATCH for null field only (not E_PARTIAL_COMPOSITE_FK)
 	s := compositeFKSchema(t)
 
 	validator := instance.NewValidator(s)
@@ -663,8 +633,8 @@ func TestValidateEdges_CompositeFK_OneNullOneValid(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"enrollment": map[string]any{
-				"_target_region":    nil,     // null - present but invalid
-				"_target_studentId": "12345", // valid
+				"_target_region":    nil,
+				"_target_studentId": "12345",
 			},
 		},
 	}
@@ -681,8 +651,6 @@ func TestValidateEdges_CompositeFK_OneNullOneValid(t *testing.T) {
 }
 
 func TestValidateEdges_CompositeFK_OneNullOneMissing(t *testing.T) {
-	// Composite PK: one present (null), one missing
-	// Spec: present=1 -> E_PARTIAL_COMPOSITE_FK + E_TYPE_MISMATCH for null
 	s := compositeFKSchema(t)
 
 	validator := instance.NewValidator(s)
@@ -691,8 +659,7 @@ func TestValidateEdges_CompositeFK_OneNullOneMissing(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"enrollment": map[string]any{
-				"_target_region": nil, // present but null
-				// _target_studentId is missing
+				"_target_region": nil,
 			},
 		},
 	}
@@ -709,8 +676,6 @@ func TestValidateEdges_CompositeFK_OneNullOneMissing(t *testing.T) {
 }
 
 func TestValidateEdges_CompositeFK_OneNullOneInvalidType(t *testing.T) {
-	// Composite PK: both present, both invalid (one null, one wrong type)
-	// Spec: present==expected -> E_TYPE_MISMATCH for each invalid field (not E_PARTIAL_COMPOSITE_FK)
 	s := compositeFKSchema(t)
 
 	validator := instance.NewValidator(s)
@@ -719,8 +684,8 @@ func TestValidateEdges_CompositeFK_OneNullOneInvalidType(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"enrollment": map[string]any{
-				"_target_region":    nil,        // null - present but invalid
-				"_target_studentId": int64(999), // wrong type (integer instead of string) - present but invalid
+				"_target_region":    nil,
+				"_target_studentId": int64(999),
 			},
 		},
 	}
@@ -736,9 +701,6 @@ func TestValidateEdges_CompositeFK_OneNullOneInvalidType(t *testing.T) {
 }
 
 func TestValidateEdges_CompositeFK_OneInvalidOneMissing(t *testing.T) {
-	// Composite PK: one present (invalid type), one missing
-	// Spec: present=1 -> E_PARTIAL_COMPOSITE_FK + E_TYPE_MISMATCH
-	// This tests that 'got' includes present keys even if invalid
 	s := compositeFKSchema(t)
 
 	validator := instance.NewValidator(s)
@@ -747,8 +709,7 @@ func TestValidateEdges_CompositeFK_OneInvalidOneMissing(t *testing.T) {
 		Properties: map[string]any{
 			"id": "1",
 			"enrollment": map[string]any{
-				"_target_region": 12345, // wrong type (integer instead of string)
-				// _target_studentId is missing
+				"_target_region": 12345,
 			},
 		},
 	}
@@ -763,29 +724,21 @@ func TestValidateEdges_CompositeFK_OneInvalidOneMissing(t *testing.T) {
 	yammmtest.GoldenJSON(t, "edge_diag_composite_one_invalid_one_missing", issueProjection(result))
 }
 
-// Tests all 4 combinations of (optional/required) x (one/many) multiplicity.
-//
-// Note: Required edge enforcement happens at the graph layer (Check()), not
-// at instance validation. The instance layer validates edge _format_ (shape,
-// FK fields), not presence requirements. This test verifies format validation
-// works correctly for all multiplicity combinations.
-
 func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 	testCases := []struct {
 		name          string
 		optional      bool
 		many          bool
-		input         any    // The edge value to test
-		expectSuccess bool   // Whether validation should succeed
-		expectEdges   int    // Expected number of targets (if success)
-		description   string // What we're testing
+		input         any
+		expectSuccess bool
+		expectEdges   int
+		description   string
 	}{
-		// --- Optional One ---
 		{
 			name:          "optional_one_absent",
 			optional:      true,
 			many:          false,
-			input:         nil, // Not present in properties
+			input:         nil,
 			expectSuccess: true,
 			expectEdges:   0,
 			description:   "(optional x one) absent edge is valid",
@@ -803,18 +756,16 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 			name:          "optional_one_wrong_shape",
 			optional:      true,
 			many:          false,
-			input:         []any{map[string]any{"_target_id": "1"}}, // Array instead of object
+			input:         []any{map[string]any{"_target_id": "1"}},
 			expectSuccess: false,
 			description:   "(optional x one) array shape fails",
 		},
 
-		// --- Required One ---
-		// Note: absent required edge passes validation - enforced at graph.Check()
 		{
 			name:          "required_one_absent",
 			optional:      false,
 			many:          false,
-			input:         nil, // Not present - validated later at graph.Check()
+			input:         nil,
 			expectSuccess: true,
 			expectEdges:   0,
 			description:   "(required x one) absent passes validation (enforced at graph.Check)",
@@ -832,17 +783,16 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 			name:          "required_one_wrong_shape",
 			optional:      false,
 			many:          false,
-			input:         []any{map[string]any{"_target_id": "1"}}, // Array instead of object
+			input:         []any{map[string]any{"_target_id": "1"}},
 			expectSuccess: false,
 			description:   "(required x one) array shape fails",
 		},
 
-		// --- Optional Many ---
 		{
 			name:          "optional_many_absent",
 			optional:      true,
 			many:          true,
-			input:         nil, // Not present
+			input:         nil,
 			expectSuccess: true,
 			expectEdges:   0,
 			description:   "(optional x many) absent edge is valid",
@@ -878,18 +828,16 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 			name:          "optional_many_wrong_shape",
 			optional:      true,
 			many:          true,
-			input:         map[string]any{"_target_id": "1"}, // Object instead of array
+			input:         map[string]any{"_target_id": "1"},
 			expectSuccess: false,
 			description:   "(optional x many) object shape fails",
 		},
 
-		// --- Required Many ---
-		// Note: absent/empty required edge passes validation - enforced at graph.Check()
 		{
 			name:          "required_many_absent",
 			optional:      false,
 			many:          true,
-			input:         nil, // Not present - validated later at graph.Check()
+			input:         nil,
 			expectSuccess: true,
 			expectEdges:   0,
 			description:   "(required x many) absent passes validation (enforced at graph.Check)",
@@ -925,7 +873,7 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 			name:          "required_many_wrong_shape",
 			optional:      false,
 			many:          true,
-			input:         map[string]any{"_target_id": "1"}, // Object instead of array
+			input:         map[string]any{"_target_id": "1"},
 			expectSuccess: false,
 			description:   "(required x many) object shape fails",
 		},
@@ -933,17 +881,14 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Create schema with the specific multiplicity configuration
 			s := fkSchema(t, tc.optional, tc.many)
 
 			validator := instance.NewValidator(s)
 
-			// Build raw instance
 			props := map[string]any{"id": "1"}
 			if tc.input != nil {
 				props["employer"] = tc.input
 			}
-			// Note: absent means not in props at all, handled by not adding to props
 
 			raw := instance.RawInstance{
 				Properties: props,
@@ -960,7 +905,6 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 					require.True(t, ok, "%s: should have edge", tc.description)
 					assert.Len(t, slices.Collect(edge.Targets()), tc.expectEdges, "%s: edge count", tc.description)
 				} else if ok {
-					// Zero edges means either no edge data or empty
 					assert.Empty(t, slices.Collect(edge.Targets()), "%s: should have 0 targets", tc.description)
 				}
 			} else {
@@ -971,10 +915,6 @@ func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
 	}
 }
 
-// TestValidateEdges_DataTypeEdgeProperty pins that a DataType-typed edge
-// property validates values against its resolved underlying constraint —
-// valid values pass, constraint-violating values fail with E_CONSTRAINT_FAIL —
-// exactly like a DataType-typed type property.
 func TestValidateEdges_DataTypeEdgeProperty(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), `schema "geo"
 type StateCode = String [2, 2]

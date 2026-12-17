@@ -6,9 +6,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// ResolveTypeName is the one entry-relative by-name resolve: a bare name for
-// a type the schema declares, "alias.Name" for a type of a directly imported
-// schema, and nothing else.
 func TestSchema_ResolveTypeName(t *testing.T) {
 	m := map[string][]byte{
 		"entry.yammm": []byte(`schema "geo"

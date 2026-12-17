@@ -9,16 +9,13 @@ import (
 	"github.com/simon-lentz/yammm/internal/issuecause"
 )
 
-// caused returns an issue of sev whose cause is err.
 func caused(sev Severity, message string, err error) Issue {
 	b := NewIssue(sev, E_CONTEXT_CANCELLED, message)
 	issuecause.Set(b, err)
 	return b.Build()
 }
 
-// A ResultError unwraps to the cause of every failure its collector saw, so
-// errors.Is reads a cause wherever it reads the issue's code: stored, dropped
-// past the limit, and merged on from a result that dropped it.
+// The cause is found stored, dropped past the limit, and merged on from a result that dropped it.
 func TestResultError_UnwrapsToEveryFailuresCause(t *testing.T) {
 	t.Parallel()
 	plain := NewIssue(Fatal, E_INTERNAL, "m").Build()
@@ -109,8 +106,6 @@ func TestResultError_UnwrapsToEveryFailuresCause(t *testing.T) {
 	}
 }
 
-// A cause below failure severity, and one whose code a retag drops, is no part
-// of the failure, as their codes are not.
 func TestResultError_UnwrapsToNoCauseOutsideTheFailure(t *testing.T) {
 	t.Parallel()
 	failure := NewIssue(Error, E_SYNTAX, "m").Build()
@@ -180,8 +175,6 @@ func TestResultError_UnwrapsToNoCauseOutsideTheFailure(t *testing.T) {
 	}
 }
 
-// A merge into a routed collector keeps a dropped failure's cause beside the
-// warnings it hands the route.
 func TestCollector_ARoutedMergeKeepsADroppedCause(t *testing.T) {
 	t.Parallel()
 	c := NewCollector(2)
@@ -203,8 +196,7 @@ func TestCollector_ARoutedMergeKeepsADroppedCause(t *testing.T) {
 	}
 }
 
-// Unwrap holds no nil error, which the errors package forbids, for a failure
-// with no cause, stored or dropped.
+// The errors package forbids a nil error in Unwrap's slice.
 func TestResultError_UnwrapHoldsNoNilError(t *testing.T) {
 	t.Parallel()
 	c := NewCollector(1)

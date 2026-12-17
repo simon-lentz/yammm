@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// A DetailKey constant's name is its wire value in Go's spelling, so no two
-// keys share a value and a renamed key moves its constant.
+// No two keys share a value, and a renamed key moves its constant.
 func TestDetailKeyConstants_AreNamedForTheirWireValues(t *testing.T) {
 	t.Parallel()
 	file, err := parser.ParseFile(token.NewFileSet(), "detail.go", nil, 0)

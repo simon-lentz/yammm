@@ -11,13 +11,10 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// NormalizeSyntheticKey returns key in the one form a synthetic root joins:
-// slash-separated text, cleaned as [path.Clean] cleans it, in NFC, with a
-// leading ".." kept for a source outside the root. It refuses a key holding a
-// backslash, a key whose raw or normalized form [location.NewSourceID] refuses,
-// a key that ends in a separator or a "." or ".." element, and a key that names
-// the root or a directory above it rather than a file.
-// A normalized key is a fixed point, and its form does not depend on the host.
+// NormalizeSyntheticKey returns key in the one form a synthetic root joins, on every host: slash-separated,
+// cleaned by [path.Clean], in NFC, with a leading ".." kept for a source outside the root. It refuses a key
+// holding a backslash, one whose raw or normalized form [location.NewSourceID] refuses, and one that names a
+// directory. A normalized key is a fixed point.
 func NormalizeSyntheticKey(key string) (string, error) {
 	if key != "" {
 		if _, err := location.NewSourceID(key); errors.Is(err, location.ErrAbsolutePathSourceID) {
@@ -26,8 +23,7 @@ func NormalizeSyntheticKey(key string) (string, error) {
 			return "", fmt.Errorf("source key %q: %w", key, err)
 		}
 	}
-	// One host reads a backslash as a separator and another as part of a file
-	// name, so no single reading of such a key holds on every host.
+	// One host reads a backslash as a separator and another as part of a file name.
 	if strings.ContainsRune(key, '\\') {
 		return "", fmt.Errorf("source key %q holds a backslash; a synthetic key separates its segments with / alone", key)
 	}
@@ -38,12 +34,10 @@ func NormalizeSyntheticKey(key string) (string, error) {
 	case normalized == ".." || strings.HasSuffix(normalized, "/.."):
 		return "", fmt.Errorf("source key %q names a directory above the synthetic root, so it %w", key, ErrDirectoryKey)
 	case strings.HasSuffix(key, "/") || strings.HasSuffix(key, "/.") || strings.HasSuffix(key, "/.."):
-		// Refused, not cleaned to the file it would otherwise name, as a key
-		// on disk is refused ([DirectoryKeyError]).
 		return "", DirectoryKeyError(key)
 	}
-	// Cleaning and NFC can each make a key look absolute: "./C:/x.yammm" cleans
-	// to "C:/x.yammm", and NFC maps U+212A KELVIN SIGN to "K".
+	// Cleaning and NFC can each make a key look absolute: "./C:/x.yammm" cleans to "C:/x.yammm", and NFC maps
+	// U+212A KELVIN SIGN to "K".
 	if _, err := location.NewSourceID(normalized); err != nil {
 		return "", fmt.Errorf("source key %q must be relative to the synthetic root once normalized to %q: %w", key, normalized, err)
 	}
@@ -53,9 +47,8 @@ func NormalizeSyntheticKey(key string) (string, error) {
 // ErrDirectoryKey is what [DirectoryKeyError] wraps.
 var ErrDirectoryKey = errors.New("names a directory, not a file")
 
-// DirectoryKeyError refuses a source key that ends in a separator or a "." or
-// ".." element, which a Unix kernel reads as a directory: a key names a file, on
-// a synthetic root and on disk alike.
+// DirectoryKeyError refuses a source key that is a root or a bare volume, or that ends in a
+// separator or a "." or ".." element.
 func DirectoryKeyError(key string) error {
-	return fmt.Errorf("source key %q ends in a separator or a \".\" or \"..\" element, so it %w", key, ErrDirectoryKey)
+	return fmt.Errorf("source key %q is a root or a bare volume, or ends in a separator or a \".\" or \"..\" element, so it %w", key, ErrDirectoryKey)
 }

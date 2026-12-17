@@ -5,14 +5,6 @@ import (
 	"testing"
 )
 
-// The vector-introspection tests live here rather than in introspect_test.go
-// because that file is grandfathered under the repo's testify freeze
-// (.golangci.yml, linters.exclusions.rules), whose comment states the list only
-// shrinks and that no file is ever added to it. Adding new testify call sites to
-// a grandfathered file passes depguard — the import already exists — while
-// moving the freeze's end state further away, so new test code goes in a
-// testify-free file instead.
-
 func parseOneIndex(t *testing.T, rec map[string]any) RemoteIndex {
 	t.Helper()
 	indexes, err := ParseIndexes([]map[string]any{rec})
@@ -89,9 +81,7 @@ func TestRemoteIndex_VectorOptions_Malformed(t *testing.T) {
 	}
 }
 
-// A dimension the code cannot interpret exactly must read as unreadable, not as
-// a truncated integer: the caller's next step is a drift comparison, and a
-// truncated value compares equal to a dimension the database does not have.
+// A truncated dimension could compare equal to one the database does not have.
 func TestRemoteIndex_VectorDimensions_NonIntegralFloat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -125,12 +115,7 @@ func TestRemoteIndex_VectorDimensions_NonIntegralFloat(t *testing.T) {
 	}
 }
 
-// ParseIndexes must copy the options map, INCLUDING the nested
-// indexConfig. That nested map holds the only values this package reads through
-// Options, so a shallow copy leaves exactly the drift-comparison inputs aliased
-// to the caller's record — and a caller that pools or rewrites its records
-// between polls then mutates every RemoteIndex already parsed, including the
-// copies filed under Match and Drop.
+// A caller may reuse its records between polls, so the nested indexConfig must not stay aliased to them.
 func TestParseIndexes_OptionsAreDeepCopied(t *testing.T) {
 	t.Parallel()
 	inner := map[string]any{
@@ -143,10 +128,9 @@ func TestParseIndexes_OptionsAreDeepCopied(t *testing.T) {
 		"labelsOrTypes": []any{"A"}, "properties": []any{"v"}, "options": outer,
 	})
 
-	// Mutate the NESTED map the caller still holds. A shallow copy shares it.
+	// A shallow copy shares the nested map.
 	inner["vector.dimensions"] = int64(1)
 	inner["vector.similarity_function"] = "euclidean"
-	// ...and the outer one, which even a shallow copy must survive.
 	delete(outer, "indexConfig")
 
 	dim, ok := idx.VectorDimensions()
@@ -159,10 +143,7 @@ func TestParseIndexes_OptionsAreDeepCopied(t *testing.T) {
 	}
 }
 
-// A float64 dimension outside the int range must read as unreadable rather than
-// saturate. float64(math.MaxInt) rounds UP to 2^63, so a guard written as
-// `n > math.MaxInt` is false at exactly 2^63 — the one value most likely to
-// arrive from a driver that widened the column.
+// float64(math.MaxInt) rounds up to 2^63, so a guard written as `n > math.MaxInt` passes exactly 2^63.
 func TestRemoteIndex_VectorDimensions_OutOfRangeFloat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -193,17 +174,15 @@ func TestShowIndexes_YieldsOptionsAndState(t *testing.T) {
 	t.Parallel()
 	q := ShowIndexes
 	for _, want := range []string{
-		"options",          // vector configuration, for drift detection
-		"state",            // FAILED/POPULATING must not read as in sync
-		"owningConstraint", // constraint-backing indexes must be visible as blockers
+		"options",
+		"state",            // a FAILED index must not read as in sync
+		"owningConstraint", // a backing index must be visible as a blocker
 	} {
 		if !strings.Contains(q, want) {
 			t.Errorf("ShowIndexes is missing %q:\n%s", want, q)
 		}
 	}
-	// Constraint-backing indexes must NOT be filtered out server-side: they block
-	// a CREATE both by name and by definition, and filtering them would put both
-	// blocks outside what the diff can observe.
+	// Backing indexes block a create by name and by definition.
 	if strings.Contains(q, "owningConstraint IS NULL") {
 		t.Errorf("ShowIndexes still filters out constraint-backing indexes:\n%s", q)
 	}
@@ -213,9 +192,7 @@ func TestShowIndexes_YieldsOptionsAndState(t *testing.T) {
 	}
 }
 
-// Index options genuinely contain lists — a POINT index reports spatial bounds
-// as lists of doubles — so copying only maps would leave the values a later
-// drift comparison reads aliased to the caller's record.
+// A POINT index reports its spatial bounds as lists of doubles.
 func TestParseIndexes_ListOptionsAreCopied(t *testing.T) {
 	t.Parallel()
 	bounds := []any{-100.0, -100.0}

@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestLoad_InvariantMergeCostIsLinearInTheChain holds the invariant merge's
-// allocations to a chain's length: doubling a chain of types that each inherit
-// eight invariants, and a chain on which each type forms a new conflict on one
-// invariant name, at most doubles the load's allocations, with a margin.
+// On the second chain each type forms a new conflict on one invariant name.
 func TestLoad_InvariantMergeCostIsLinearInTheChain(t *testing.T) {
 	raceskip.Skip(t)
 	inherited := func(n int) string {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -16,40 +17,24 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// Package is one directory's Go files and every name they declare.
-//
-// The directory rather than the package is the unit, so a name declared in an
-// external test package (package foo_test beside package foo) resolves for a
-// link written in either.
+// Package is one directory's Go files and every name they declare. The directory is the unit, so a name that
+// package foo_test declares resolves for a link written in foo.
 type Package struct {
 	// Dir is the slash-separated path from the walk root, "." for the root.
-	Dir string
-	// ImportPath is the module path joined with Dir.
+	Dir        string
 	ImportPath string
-	// Name is the package clause of the directory's non-test files, falling
-	// back to a test file's when a directory holds only tests.
+	// Name is the package clause of the non-test files, or of a test file when the directory holds only
+	// tests.
 	Name string
 
 	fset  *token.FileSet
 	files []*ast.File
 	names map[string]struct{}
-	// docs holds the package doc of each non-test file that carries one,
-	// a file every build constraint but "ignore" excludes among them.
-	docs []packageDoc
-	// otherBuildNames holds the names of a directory whose every non-test
-	// file the pinned context excludes. Such a package exists only under
-	// another build, so a link into it resolves against that build's names.
+	// otherBuildNames holds the names of a directory whose every non-test file the pinned context excludes.
 	otherBuildNames map[string]struct{}
 }
 
-// packageDoc is one file's package doc comment.
-type packageDoc struct {
-	file string
-	text string
-}
-
-// Module is a parsed module: every package under the walk root, indexed for
-// resolution by import path and by package name.
+// Module is every package under the walk root, indexed by import path and by package name.
 type Module struct {
 	Path     string
 	Packages []*Package
@@ -57,36 +42,20 @@ type Module struct {
 	root     string
 	byImport map[string]*Package
 	byName   map[string][]*Package
-	// nested holds the slash-separated directories under root that carry
-	// their own go.mod in the tree [gittree.Files] reads: each is another
-	// module, and none of it is loaded.
+	// nested holds the slash-separated directories under root that carry their own go.mod. None of them is
+	// loaded.
 	nested []string
-	// tracked holds every .go file of the tree [gittree.Files] reads at
-	// root, slash-separated and relative to root.
+	// tracked holds every .go file of the tree, slash-separated and relative to root.
 	tracked map[string]bool
-	// trackedDirs holds every directory that holds a file of that tree at any
-	// depth, and modDirs each one that holds a go.mod directly, root excluded.
+	// trackedDirs holds every directory above a file of the tree, and modDirs each one below root that holds
+	// a go.mod.
 	trackedDirs map[string]bool
 	modDirs     map[string]bool
 }
 
-// Load parses the module's Go files under root, skipping directories that hold
-// no source a consumer reads: testdata, node_modules, each directory below one
-// named vendor, and anything whose name starts with "." or "_". Files that do not parse are an error rather than a
-// skip — a gate that quietly drops the file it cannot read reports a clean run
-// over nothing.
-//
-// The file set is the tree [gittree.Files] reads: the TRACKED files where root
-// belongs to a git work tree, and the files on disk in a copy. An untracked
-// file is not source the module ships, and reading it gave a local run a
-// verdict CI could not reproduce. A root that is a link is read at its target.
-//
-// A build constraint excludes a NON-TEST file only. go doc renders no test
-// declaration under any tag, so "outside the published documentation" cannot
-// justify dropping a test file — and dropping one silently removes the
-// regression anchors this gate exists to check. The constraints are evaluated
-// against a PINNED context (see [buildContext]), so the verdict does not depend
-// on the machine the gate runs on.
+// Load parses the module's Go files under root, a root that is a link at its target. The package
+// documentation states which files it reads. A file that does not parse is an error, since a gate that drops
+// the file it cannot read reports a clean run over nothing.
 func Load(root string) (*Module, error) {
 	modPath, err := modulePath(root)
 	if err != nil {
@@ -161,9 +130,7 @@ func skipDir(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
-// modulePath reads the module path from root's go.mod. It reads the one
-// directive textually rather than taking golang.org/x/mod as a dependency for
-// it.
+// modulePath reads the module directive textually, so the module takes no dependency on golang.org/x/mod.
 func modulePath(root string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -179,24 +146,17 @@ func modulePath(root string) (string, error) {
 	return "", fmt.Errorf("no module directive in %s", filepath.Join(root, "go.mod"))
 }
 
-// buildContext is the context the constraint filter reads. It pins GOOS and
-// GOARCH rather than inheriting them: measured, the ambient context excludes
-// nine files under darwin/arm64 and linux/amd64 and ten under windows/amd64,
-// so an inherited context makes the gate's verdict a property of the machine —
-// the local-versus-CI divergence class this repo has closed twice elsewhere.
+// buildContext pins GOOS and GOARCH, so the verdict does not depend on the host.
 func buildContext() build.Context {
 	ctx := build.Default
 	ctx.GOOS, ctx.GOARCH = "linux", "amd64"
 	return ctx
 }
 
-// isTestFile reports whether name is a Go test file, which no build constraint
-// excludes here: go doc renders none of its declarations under any tag.
 func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
 
-// readTree records the tree [gittree.Files] reads at root: its .go files, its
-// directories, and the directories below root that hold a go.mod, each the
-// root of another module. An untracked go.mod moves no module boundary.
+// readTree records the .go files, the directories and the nested modules of the tree [gittree.Files] reads at
+// root.
 func (m *Module) readTree(root string) error {
 	files, err := gittree.Files(root)
 	if err != nil {
@@ -220,7 +180,7 @@ func (m *Module) readTree(root string) error {
 	return nil
 }
 
-// loadDir parses dir's Go files, reporting false when it holds none.
+// loadDir parses dir's tracked Go files, and reports false when it holds none.
 func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pkg *Package, found bool, err error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -257,7 +217,6 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 				if !isIgnored(f) {
 					collectNames(f, otherNames)
 					otherName = f.Name.Name
-					pkg.addDoc(full, f)
 				}
 				continue
 			}
@@ -269,9 +228,6 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 		}
 		pkg.files = append(pkg.files, f)
 		collectNames(f, pkg.names)
-		if !isTestFile(e.Name()) {
-			pkg.addDoc(full, f)
-		}
 		name := f.Name.Name
 		if strings.HasSuffix(name, "_test") || strings.HasSuffix(e.Name(), "_test.go") {
 			if testName == "" {
@@ -298,15 +254,8 @@ func loadDir(fset *token.FileSet, root, dir string, tracked map[string]bool) (pk
 	return pkg, true, nil
 }
 
-// addDoc records f's package doc, read from file.
-func (p *Package) addDoc(file string, f *ast.File) {
-	if f.Doc != nil {
-		p.docs = append(p.docs, packageDoc{file: file, text: f.Doc.Text()})
-	}
-}
-
-// collectNames adds every name f declares to names: package-level identifiers
-// bare, and struct fields, interface methods, and methods as "Type.Name".
+// collectNames adds every name f declares: package-level identifiers bare, and fields and methods as
+// "Type.Name".
 func collectNames(f *ast.File, names map[string]struct{}) {
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
@@ -334,9 +283,8 @@ func collectNames(f *ast.File, names map[string]struct{}) {
 	}
 }
 
-// collectMembers adds a struct's fields or an interface's methods as
-// "owner.Name". An embedded field contributes the embedded type's own name,
-// which is how godoc addresses it.
+// collectMembers adds a struct's fields or an interface's methods as "owner.Name". An embedded field has its
+// type's name, as go doc addresses it.
 func collectMembers(owner string, t ast.Expr, names map[string]struct{}) {
 	var fields *ast.FieldList
 	switch tt := t.(type) {
@@ -363,8 +311,7 @@ func collectMembers(owner string, t ast.Expr, names map[string]struct{}) {
 	}
 }
 
-// recvTypeName unwraps a receiver or embedded-field expression to its bare type
-// name, dropping pointers and type parameters.
+// recvTypeName returns a receiver's or embedded field's bare type name, without pointers and type parameters.
 func recvTypeName(e ast.Expr) string {
 	switch t := e.(type) {
 	case *ast.Ident:
@@ -382,7 +329,6 @@ func recvTypeName(e ast.Expr) string {
 	}
 }
 
-// importsOf maps each import's local name to its path for one file.
 func importsOf(f *ast.File) map[string]string {
 	out := make(map[string]string, len(f.Imports))
 	for _, spec := range f.Imports {
@@ -400,4 +346,25 @@ func importsOf(f *ast.File) map[string]string {
 		out[name] = p
 	}
 	return out
+}
+
+// hiddenByPrefix reports whether the go command ignores a file of that name under every build.
+func hiddenByPrefix(name string) bool {
+	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
+}
+
+// isIgnored reports whether f carries the bare build constraint "ignore".
+func isIgnored(f *ast.File) bool {
+	for _, group := range f.Comments {
+		if group.Pos() > f.Package {
+			return false
+		}
+		for _, c := range group.List {
+			if expr, err := constraint.Parse(c.Text); err == nil {
+				tag, ok := expr.(*constraint.TagExpr)
+				return ok && tag.Tag == "ignore"
+			}
+		}
+	}
+	return false
 }

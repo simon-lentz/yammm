@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// sourceBytes serves one source's content for excerpt rendering.
 type sourceBytes struct {
 	id      location.SourceID
 	content []byte
@@ -21,17 +20,13 @@ func (s sourceBytes) Content(span location.Span) ([]byte, bool) {
 	return s.content, span.Source == s.id
 }
 
-// TestExcerpt_MarksTheParsersSpan renders a loaded schema's diagnostic with an
-// excerpt. The parser counts a span's columns in runes and the renderer turns
-// them into terminal columns, so the marks must sit under the text the parser
-// spanned: past a tab, a wide rune or a combining mark before the span or in
-// it, and ending where the span ends when the line runs on past it.
+// The parser counts a span's columns in runes and the renderer turns them into terminal columns, so the marks
+// must sit under the text the parser spanned.
 func TestExcerpt_MarksTheParsersSpan(t *testing.T) {
 	t.Parallel()
 
-	// Each line is line 5 of its schema. An unknown type spans its name, 5
-	// columns after the tab; the invariant spans its line; a pattern spans its
-	// literal, 13 columns after the tab.
+	// Each line is line 5 of its schema. A type spans its name, 5 columns after the tab, an invariant its
+	// line, and a pattern its literal, 13 columns after the tab.
 	rows := []struct {
 		name  string
 		line  string

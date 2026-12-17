@@ -9,18 +9,11 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Cross-Schema Tests
-//
-// These tests verify proper handling of imported types, alias-qualified names,
-// and TypeID-based indexing for cross-schema scenarios.
-
 func TestGraph_StrictResolution_LocalOnly(t *testing.T) {
-	// Unqualified name only matches local types
 	mainSchema, commonSchema := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add a local User instance (should succeed)
 	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	addErr := g.Add(ctx, user)
@@ -28,10 +21,8 @@ func TestGraph_StrictResolution_LocalOnly(t *testing.T) {
 		t.Errorf("Add user should succeed: %v", err)
 	}
 
-	// The name is unqualified, but Add resolves by TypeID and this instance
-	// carries the common schema's identity — so it installs under that
-	// identity and not under any main-schema one. The rendering is not the
-	// address; that is the whole of the v0.12.0 identity break.
+	// Add files an instance by its identity, so an unqualified name does not place it among the main schema's
+	// types.
 	entityType, _ := commonSchema.Type("Entity")
 	entity := instancetest.Valid(t, commonSchema, "Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
@@ -49,12 +40,10 @@ func TestGraph_StrictResolution_LocalOnly(t *testing.T) {
 }
 
 func TestGraph_StrictResolution_QualifiedLookup(t *testing.T) {
-	// "c.Entity" matches imported c.Entity
 	mainSchema, _ := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add Entity using qualified name "c.Entity"
 	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	addErr := g.Add(ctx, entity)
@@ -62,7 +51,6 @@ func TestGraph_StrictResolution_QualifiedLookup(t *testing.T) {
 		t.Errorf("Add entity should succeed: %v", err)
 	}
 
-	// Verify entity is in graph with qualified type name
 	snap := g.Snapshot()
 	instances := slices.Collect(snap.InstancesOf(tagID(t, mainSchema, "c.Entity")))
 	if len(instances) != 1 {
@@ -71,12 +59,10 @@ func TestGraph_StrictResolution_QualifiedLookup(t *testing.T) {
 }
 
 func TestGraph_InstanceByKey_Qualified(t *testing.T) {
-	// Lookup by alias-qualified type name
 	mainSchema, _ := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add Entity
 	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
@@ -85,7 +71,6 @@ func TestGraph_InstanceByKey_Qualified(t *testing.T) {
 
 	snap := g.Snapshot()
 
-	// Lookup by qualified name should work
 	found, ok := snap.InstanceByKey(tagID(t, mainSchema, "c.Entity"), graph.FormatKey("e1"))
 	if !ok {
 		t.Error("InstanceByKey should find c.Entity")
@@ -94,9 +79,7 @@ func TestGraph_InstanceByKey_Qualified(t *testing.T) {
 		t.Errorf("Instance type should be c.Entity, got %s", found.TypeName())
 	}
 
-	// A different type's identity must not find it. The qualified-versus-bare
-	// distinction this once tested is gone: an identity names one type, so
-	// there is no unqualified spelling of it to get wrong.
+	// Another type's identity does not find it.
 	_, ok = snap.InstanceByKey(mustTypeID(t, mainSchema, "User"), graph.FormatKey("e1"))
 	if ok {
 		t.Error("InstanceByKey should not find an instance under another type's identity")
@@ -104,19 +87,16 @@ func TestGraph_InstanceByKey_Qualified(t *testing.T) {
 }
 
 func TestGraph_Types_InstanceTagForm(t *testing.T) {
-	// Types() returns mixed local/qualified names
 	mainSchema, _ := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// Add local User
 	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	if err := g.Add(ctx, user); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add imported Entity
 	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
@@ -126,14 +106,10 @@ func TestGraph_Types_InstanceTagForm(t *testing.T) {
 	snap := g.Snapshot()
 	types := snap.Types()
 
-	// Should have both types in sorted order
 	if len(types) != 2 {
 		t.Fatalf("Expected 2 types, got %d: %v", len(types), types)
 	}
 
-	// Types() carries identities, and schema.TagForm renders each as the name
-	// a snapshot writes: bare for a local type, alias-qualified for an
-	// imported one. Ordering is by TypeID, which groups by schema path.
 	got := make([]string, len(types))
 	for i, id := range types {
 		got[i] = schema.TagForm(mainSchema, id)
@@ -146,19 +122,16 @@ func TestGraph_Types_InstanceTagForm(t *testing.T) {
 }
 
 func TestGraph_Edge_CrossSchema(t *testing.T) {
-	// Association from local to imported type
 	mainSchema, _ := testMultiSchemaSetup(t)
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	// First add Entity (target)
 	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add User with edge to Entity
 	user := instancetest.Valid(t, mainSchema, "User", map[string]any{
 		"id": "u1", "username": "alice", "entity": map[string]any{"_target_id": "e1"},
 	})
@@ -168,7 +141,6 @@ func TestGraph_Edge_CrossSchema(t *testing.T) {
 		t.Errorf("Add user should succeed: %v", err)
 	}
 
-	// Verify edge exists from User to c.Entity
 	snap := g.Snapshot()
 	edgeList := slices.Collect(snap.Edges())
 	if len(edgeList) != 1 {
@@ -188,9 +160,6 @@ func TestGraph_Edge_CrossSchema(t *testing.T) {
 }
 
 func TestGraph_MultiImport_Disambiguation(t *testing.T) {
-	// Multiple imports can be disambiguated by alias
-	// Schema A imports B as "b" and C as "c"
-	// Both B and C have a type called "Resource"
 	members := loadClosure(t, "a.yammm", map[string]string{
 		"b.yammm": `schema "schema_b"
 
@@ -221,21 +190,18 @@ type Container {
 	g := graph.New(schemaA)
 	ctx := t.Context()
 
-	// Add b.Resource
 	instB := instancetest.Valid(t, schemaA, "b.Resource", map[string]any{"id": "r1", "nameB": "Resource from B"})
 
 	if err := g.Add(ctx, instB); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add c.Resource
 	instC := instancetest.Valid(t, schemaA, "c.Resource", map[string]any{"id": "r1", "nameC": "Resource from C"})
 
 	if err := g.Add(ctx, instC); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Verify both are in graph with correct types
 	snap := g.Snapshot()
 
 	bInstances := slices.Collect(snap.InstancesOf(tagID(t, schemaA, "b.Resource")))
@@ -248,7 +214,6 @@ type Container {
 		t.Errorf("Expected 1 c.Resource, got %d", len(cInstances))
 	}
 
-	// Verify they are distinct instances
 	types := snap.Types()
 	if len(types) != 2 {
 		t.Errorf("Expected 2 types, got %d: %v", len(types), types)

@@ -13,7 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// writeMarker creates a yammm.mod marker in dir with the given content.
 func writeMarker(t *testing.T, dir, content string) {
 	t.Helper()
 	path := filepath.Join(dir, Marker)
@@ -134,29 +133,24 @@ func TestFind_MalformedContent(t *testing.T) {
 		"non-comment line":        {"module foo\n", 1, "neither blank nor a comment"},
 		"non-comment after blank": {"\n\nmodule foo\n", 3, "neither blank nor a comment"},
 		"comment then content":    {"# ok\nnot ok\n", 2, "neither blank nor a comment"},
-		// A bare CR ends a line, as it ends a schema's line.
 		"content after a bare cr": {"# ok\rmodule foo\n", 2, "neither blank nor a comment"},
 		"content after cr lf":     {"# ok\r\nmodule foo", 2, "neither blank nor a comment"},
 		"content after cr cr":     {"# ok\r\rmodule foo", 3, "neither blank nor a comment"},
 		"content after lf cr":     {"# ok\n\rmodule foo", 3, "neither blank nor a comment"},
-		// Spaces and tabs alone lead a comment or make a line blank; other
-		// white space is content.
+		// Spaces and tabs alone lead a comment or make a line blank.
 		"no-break space before #": {"\u00a0# ok\n", 1, "neither blank nor a comment"},
 		"no-break space alone":    {"# ok\n\u00a0\n", 2, "neither blank nor a comment"},
 		"ideographic space alone": {"\u3000\n", 1, "neither blank nor a comment"},
 		"next line before #":      {"\u0085# ok\n", 1, "neither blank nor a comment"},
 		"vertical tab before #":   {"\v# ok\n", 1, "neither blank nor a comment"},
 		"form feed alone":         {"\f\n", 1, "neither blank nor a comment"},
-		// The BOM sits on a line that otherwise reads as a comment, so the
-		// generic line rule would report it in terms the author cannot act on.
-		"utf-8 BOM": {"\ufeff# ok\n", 1, "byte order mark"},
+		"utf-8 BOM":               {"\ufeff# ok\n", 1, "byte order mark"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeMarker(t, dir, tc.content)
-			// The walk is canonical, so the reported path is too.
 			marker := filepath.Join(canonicalPath(t, dir), Marker)
 
 			_, found, err := Find(dir)
@@ -220,7 +214,6 @@ func TestFind_MalformedOversize(t *testing.T) {
 	if want := "larger than 65536 bytes; a marker holds blank lines and comment lines only"; me.Reason != want {
 		t.Errorf("Reason = %q, want %q", me.Reason, want)
 	}
-	// A marker of exactly the limit is a marker.
 	if err := os.WriteFile(filepath.Join(dir, Marker), big[:maxMarkerSize], 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -242,8 +235,7 @@ func TestFind_MalformedDanglingSymlink(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	// os.Stat alone reports a dangling link as absent, which would silently
-	// skip the marker the author committed.
+	// os.Stat alone reports a dangling link as absent.
 	_, _, err := Find(dir)
 	if _, ok := errors.AsType[*MalformedError](err); !ok {
 		t.Fatalf("a dangling symlink named %s must be malformed, not absent; got %v", Marker, err)
@@ -278,10 +270,6 @@ func TestFind_WalksTheCanonicalChain(t *testing.T) {
 	}
 }
 
-// TestFind_SpellsTheRootAsItsDirectoryListsIt holds discovery to the
-// directory a start path names rather than to the bytes it was typed with:
-// where the filesystem finds one directory by two spellings, the root is the
-// spelling its parent lists.
 func TestFind_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, Find)
@@ -307,9 +295,7 @@ func TestFind_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
 	}
 }
 
-// TestFind_RefusesAPathTheResolverRefuses holds discovery to the
-// resolver's refusals: an empty path and a path that is not valid UTF-8 name no
-// directory, so no walk starts from the working directory in their place.
+// An empty path must not start the walk from the working directory.
 func TestFind_RefusesAPathTheResolverRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -374,8 +360,8 @@ func TestIssue_Shape(t *testing.T) {
 	}
 }
 
-// canonicalPath is the existing path as its directories list it, read by
-// [yammmtest.DiskSpelling], which shares no code with the resolver.
+// canonicalPath is the existing path as its directories list it, read by [yammmtest.DiskSpelling], which
+// shares no code with the resolver.
 func canonicalPath(t *testing.T, path string) string {
 	t.Helper()
 	spelled, err := yammmtest.DiskSpelling(path)

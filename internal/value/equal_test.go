@@ -8,10 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// Equal is structural and never errors: two values that Order can rank are
-// equal when it ranks them together; two maps are equal when they hold the
-// same keys and each value is equal by this rule; a list when its elements
-// are pairwise equal; and a mismatch of kinds is not equal, never an error.
 func TestEqual(t *testing.T) {
 	t.Parallel()
 	m := func(kv ...any) map[string]any {
@@ -68,9 +64,7 @@ func TestEqual(t *testing.T) {
 	}
 }
 
-// Two wrapped maps compare in place: Equal walks one and looks the other up
-// by key, so an instance comparison allocates nothing. Materialising both
-// sides into a Go map cost 2,480 B and 8 allocations per 20-property pair.
+// An instance comparison reads both maps in place.
 func TestEqual_ComparesWrappedMapsWithoutMaterialising(t *testing.T) {
 	m := map[string]any{}
 	for i := range 20 {
@@ -84,8 +78,7 @@ func TestEqual_ComparesWrappedMapsWithoutMaterialising(t *testing.T) {
 	if allocs := testing.AllocsPerRun(100, func() { _ = value.Equal(a, b) }); allocs != 0 {
 		t.Errorf("Equal on two wrapped maps allocates %v per call, want 0", allocs)
 	}
-	// Boxed once: a Properties is three words, and converting it to any at
-	// the call would be the test's allocation, not Equal's.
+	// Boxed once: converting a Properties to any at the call would be the test's allocation, not Equal's.
 	var pa, pb any = immutable.WrapProperties(m), immutable.WrapProperties(m)
 	if allocs := testing.AllocsPerRun(100, func() { _ = value.Equal(pa, pb) }); allocs != 0 {
 		t.Errorf("Equal on two Properties allocates %v per call, want 0", allocs)
@@ -94,10 +87,7 @@ func TestEqual_ComparesWrappedMapsWithoutMaterialising(t *testing.T) {
 
 type namedKey string
 
-// TestEqual_NamedStringKeyMaps pins that the reflect fallback builds the key in
-// the map's own key type,
-// so a map whose key is a named string type — which isMap, mapLen and rangeMap
-// all declare supported — compares instead of panicking in MapIndex.
+// MapIndex panics on a plain string against a named key type.
 func TestEqual_NamedStringKeyMaps(t *testing.T) {
 	t.Parallel()
 	a := map[namedKey]any{"x": int64(1), "y": "s"}

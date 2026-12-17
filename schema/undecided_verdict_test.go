@@ -10,10 +10,8 @@ import (
 
 const target = "type T {\n    id String primary\n}\n"
 
-// A definition of unknown type withholds a merge verdict only when its unknown
-// part decides it. A part every resolution leaves apart, such as another kind,
-// a bound, a key status or a multiplicity, decides the verdict, and the
-// conflict is reported beside the unknown type's own issue.
+// A part that every resolution leaves apart, such as another kind, a bound, a key status or a multiplicity,
+// decides the verdict. The conflict is then reported beside the unknown type's own issue.
 func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -174,10 +172,8 @@ func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 	}
 }
 
-// A collision beside an undecided definition names the first decided one and
-// that undecided one, whose edge-property set differs, in either order of the
-// extends clause; a conflict beside a refused argument names a pair neither of
-// which could narrow the other.
+// A collision names the first decided definition and the undecided one, in either order of the extends
+// clause. A conflict beside a refused argument names a pair neither of which could narrow the other.
 func TestLoad_AVerdictBesideAnUndecidedDefinitionNamesACertainPair(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,36 +19,29 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	lsp "github.com/simon-lentz/yammm/internal/lsp"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/markdown"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/markdown"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// newTestHarness creates a harness for integration testing with a real LSP server.
-// newTestHarnessWithServer is the single harness constructor: it wires a
-// fresh server to an in-process client, connects diagnostics notification
-// push, runs the LSP initialize handshake, and returns both the harness and
-// the server for tests that need direct workspace access.
+// newTestHarnessWithServer returns an initialized client of a new server whose diagnostics it records, and
+// the server.
 func newTestHarnessWithServer(t *testing.T, root string) (*testutil.Harness, *lsp.Server) {
 	t.Helper()
 	return newTestHarnessWithServerConfig(t, root, lsp.Config{ModuleRoot: root})
 }
 
-// newTestHarnessWithServerConfig is newTestHarnessWithServer with explicit
-// server configuration, for tests that tune Config knobs (e.g., a short
-// DebounceDelay for temporal tests). cfg.ModuleRoot should normally be root.
 func newTestHarnessWithServerConfig(t *testing.T, root string, cfg lsp.Config) (*testutil.Harness, *lsp.Server) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, cfg)
-	// Shut the server down at test end so workspace scheduler goroutines
-	// and debounce timers do not outlive the test. Close is idempotent.
+	// A debounce timer or an analysis must not outlive the test.
 	t.Cleanup(func() { _ = server.Close() })
 	ctx := t.Context()
 	h := testutil.NewHarness(t, server.Mux(), root)
@@ -58,8 +52,6 @@ func newTestHarnessWithServerConfig(t *testing.T, root string, cfg lsp.Config) (
 	return h, server
 }
 
-// newTestHarness returns just the initialized harness for tests that never
-// touch the server side.
 func newTestHarness(t *testing.T, root string) *testutil.Harness {
 	t.Helper()
 	h, _ := newTestHarnessWithServer(t, root)
@@ -97,7 +89,6 @@ func TestServer_Close_BeforeRunStdio(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, lsp.Config{})
 
-	// Close before RunStdio should not panic
 	_ = server.Close()
 }
 
@@ -107,13 +98,10 @@ func TestServer_Close(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := lsp.NewServer(logger, lsp.Config{})
 
-	// Close before RunStdio should be safe (GetStdio returns nil)
 	assert.NoError(t, server.Close())
 
-	// Close is idempotent: subsequent calls return the same result
 	assert.NoError(t, server.Close())
 
-	// Third close for good measure
 	assert.NoError(t, server.Close())
 }
 
@@ -126,7 +114,6 @@ func TestServer_WorkspaceCreated(t *testing.T) {
 
 	require.NotNil(t, server.Workspace())
 
-	// The workspace should inherit the config's module root
 	root, _, err := server.Workspace().FindModuleRoot(yammmtest.HostAbs("/any/path/file.yammm"))
 	require.NoError(t, err)
 	assert.Equal(t, configured, root)
@@ -283,10 +270,7 @@ func TestIntegration_OpenedImportOverridesDisk(t *testing.T) {
 	testutil.AssertDocumentSymbolExists(t, symbols, "OverlayWheel")
 }
 
-// A workspace folder is not a module root: with no yammm.mod above it, a
-// document's module-style import resolves against the document's own directory,
-// as the command line resolves it, and the editor reports what the command line
-// reports.
+// With no yammm.mod above it, a document's root is its own directory, as on the command line.
 func TestIntegration_AWorkspaceFolderIsNoModuleRoot(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -521,7 +505,6 @@ func TestCompletion_MultibyteDocument_Integration(t *testing.T) {
 			result, err := h.Completion(filePath, tt.line, tt.char)
 			require.NoError(t, err, "completion failed")
 
-			// A nil slice (no completions) is valid for some positions.
 			t.Logf("got %d completion items", len(result))
 		})
 	}
@@ -608,16 +591,11 @@ func TestTemporal_RapidEditsSettle(t *testing.T) {
 	}, analysisTimeout, 10*time.Millisecond, "expected Final symbol after rapid edits settle")
 }
 
-// TestTemporal_CloseCancelsPendingAnalysis pins the close-cancels contract
-// under synctest's fake clock: a change schedules a debounced re-analysis,
-// the close cancels it, and sleeping past the full debounce window proves
-// the cancelled analysis never fires — the stale snapshot and diagnostics
-// stay cleared. (Real-time sleeps cannot catch this: the default debounce
-// outlives any tolerable sleep.)
+// The clock is fake, since a real sleep past the default debounce is too long for a test.
 func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 	tmpDir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		h, server := newTestHarnessWithServer(t, tmpDir)
+		h, _ := newTestHarnessWithServer(t, tmpDir)
 		defer h.Close()
 
 		require.NoError(t, h.OpenDocument("test.yammm",
@@ -627,20 +605,20 @@ func TestTemporal_CloseCancelsPendingAnalysis(t *testing.T) {
 
 		uri := testutil.PathToURI(filepath.Join(tmpDir, "test.yammm"))
 		require.Eventually(t, func() bool {
-			return server.Workspace().LatestSnapshot(uri) != nil
-		}, time.Second, 10*time.Millisecond, "snapshot should exist after open")
+			syms, err := h.DocumentSymbols("test.yammm")
+			return err == nil && testutil.HasDocumentSymbol(syms, "Alpha")
+		}, time.Second, 10*time.Millisecond, "the outline should exist after open")
 
-		// Schedule a re-analysis, then close before the debounce elapses.
 		require.NoError(t, h.ChangeDocument("test.yammm", "not valid!!!", 2))
 		require.NoError(t, h.CloseDocument("test.yammm"))
 		h.Sync()
 
-		// Sleep past the entire debounce window in fake time: a cancelled
-		// analysis must not resurrect the snapshot or publish diagnostics.
 		time.Sleep(2 * workspace.DefaultDebounceDelay)
 		synctest.Wait()
 
-		assert.Nil(t, server.Workspace().LatestSnapshot(uri), "snapshot should be nil after close")
+		syms, err := h.DocumentSymbols("test.yammm")
+		require.NoError(t, err)
+		assert.Empty(t, syms, "a closed document has no outline")
 		assert.Empty(t, h.Diagnostics(uri), "diagnostics should be cleared after close")
 	})
 }
@@ -672,7 +650,6 @@ func TestTemporal_ConcurrentOpenChangeClose(t *testing.T) {
 		wg.Go(func() {
 			for range iterations {
 				_ = ws.GetDocumentSnapshot(uri)
-				_ = ws.LatestSnapshot(uri)
 			}
 		})
 	}
@@ -927,8 +904,8 @@ func TestMarkdownIntegration_ImportRejection(t *testing.T) {
 		}
 		found = true
 		require.NotNil(t, d.Severity, "E_IMPORT_NOT_ALLOWED diagnostic should have severity")
-		assert.Equal(t, protocol.DiagnosticSeverityHint, *d.Severity,
-			"E_IMPORT_NOT_ALLOWED should be downgraded to Hint in markdown")
+		assert.Equal(t, protocol.DiagnosticSeverityError, *d.Severity,
+			"E_IMPORT_NOT_ALLOWED is an error in markdown as in a file")
 		assert.GreaterOrEqual(t, int(d.Range.Start.Line), 3,
 			"diagnostic should be in markdown coordinates")
 		break
@@ -942,10 +919,8 @@ func TestMarkdownIntegration_ImportRejection(t *testing.T) {
 	require.NoError(t, err, "document symbols should not error despite import rejection")
 }
 
-// severityByCode indexes published diagnostics by their string code, keeping each
-// code's severity. Diagnostics without a code or severity are skipped. Used by the
-// markdown-integration tests to assert per-code severity (e.g. import-declaration
-// codes downgraded to Hint while the block's own errors keep Error).
+// severityByCode returns the severity of each published code, and skips a diagnostic without a code or
+// severity.
 func severityByCode(diags []protocol.Diagnostic) map[string]protocol.DiagnosticSeverity {
 	byCode := make(map[string]protocol.DiagnosticSeverity)
 	for _, d := range diags {
@@ -959,12 +934,8 @@ func severityByCode(diags []protocol.Diagnostic) map[string]protocol.DiagnosticS
 	return byCode
 }
 
-// TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics pins
-// that a code block declaring an import still publishes the block's own
-// independent findings: the structural rejection arrives as a Hint (the
-// markdown surface downgrades E_IMPORT_NOT_ALLOWED) while the block's
-// missing-primary-key error keeps Error severity, and references through
-// the rejected alias produce no unknown-type noise.
+// The rejected import does not hide the block's own error, and a reference through the rejected alias draws no
+// unknown-type diagnostic.
 func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *testing.T) {
 	t.Parallel()
 
@@ -988,23 +959,17 @@ func TestMarkdownIntegration_ImportRejectionDoesNotSuppressOtherDiagnostics(t *t
 
 	byCode := severityByCode(diags)
 
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_IMPORT_NOT_ALLOWED"],
-		"the structural rejection renders as a Hint in markdown")
+	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_IMPORT_NOT_ALLOWED"])
 	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_NO_PRIMARY_KEY"],
-		"the block's own semantic error keeps Error severity alongside the rejection")
+		"the block's own error is reported beside the rejection")
 	assert.NotContains(t, byCode, "E_UNKNOWN_TYPE",
 		"references through the rejected alias are deferred, not unknown")
 	assert.NotContains(t, byCode, "E_IMPORT_RESOLVE",
 		"rejected imports are never probed")
 }
 
-// TestMarkdownIntegration_ImportDeclarationErrorsAreHints pins that the whole
-// import-declaration diagnostic family — not just E_IMPORT_NOT_ALLOWED — is
-// downgraded to Hint in markdown blocks. With continuation, a duplicate import
-// alias now reaches the editor as E_DUPLICATE_IMPORT; a snippet's imports are
-// categorically not processed, so that is informational here, like the
-// rejection itself. The block's own semantic error keeps Error severity.
-func TestMarkdownIntegration_ImportDeclarationErrorsAreHints(t *testing.T) {
+// Every import-declaration code keeps the loader's severity in a block.
+func TestMarkdownIntegration_ImportDeclarationErrorsAreErrors(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
@@ -1027,12 +992,9 @@ func TestMarkdownIntegration_ImportDeclarationErrorsAreHints(t *testing.T) {
 
 	byCode := severityByCode(diags)
 
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_IMPORT_NOT_ALLOWED"],
-		"the structural rejection renders as a Hint")
-	assert.Equal(t, protocol.DiagnosticSeverityHint, byCode["E_DUPLICATE_IMPORT"],
-		"a duplicate import alias is an import-declaration finding — soft in a snippet, like the rejection")
-	assert.Equal(t, protocol.DiagnosticSeverityError, byCode["E_NO_PRIMARY_KEY"],
-		"the block's own semantic error keeps Error severity")
+	for _, code := range []string{"E_IMPORT_NOT_ALLOWED", "E_DUPLICATE_IMPORT", "E_NO_PRIMARY_KEY"} {
+		assert.Equal(t, protocol.DiagnosticSeverityError, byCode[code], code)
+	}
 }
 
 func TestMarkdownIntegration_CloseCleansDiagnostics(t *testing.T) {
@@ -1279,7 +1241,6 @@ func TestMarkdownIntegration_CompletionNilSnapshot(t *testing.T) {
 			SourceID:  id,
 			StartLine: 1,
 			EndLine:   2,
-			FenceChar: '`',
 		},
 	}, []*analysis.Snapshot{nil})
 
@@ -1295,8 +1256,7 @@ func TestMarkdownIntegration_DefinitionRemapsURI(t *testing.T) {
 
 	tmpDir := t.TempDir()
 
-	// Lines (0-based): 5 = "type Foo {", 11 = "    --> OWNS (one) Foo"
-	// with the Foo reference starting at character 19.
+	// The Foo reference is on line 11 at character 19.
 	content := "# Test\n\n```yammm\nschema \"test\"\n\ntype Foo {\n    id String primary\n}\n\ntype Bar {\n    id String primary\n    --> OWNS (one) Foo\n}\n```\n"
 	mdPath := filepath.Join(tmpDir, "definition.md")
 	require.NoError(t, os.WriteFile(mdPath, []byte(content), 0o600))
@@ -1311,7 +1271,6 @@ func TestMarkdownIntegration_DefinitionRemapsURI(t *testing.T) {
 	require.NoError(t, h.OpenMarkdownDocument(mdPath, content))
 	h.Sync()
 
-	// Definition on the association target Foo inside the code block.
 	result, err := h.Definition(mdPath, 11, 19)
 	require.NoError(t, err)
 	require.NotNil(t, result, "definition on an association target inside a code block should resolve")
@@ -1351,15 +1310,11 @@ func TestMarkdownIntegration_DocumentSymbolsNilSnapshots(t *testing.T) {
 	assert.Nil(t, symbols, "expected nil when all snapshots are nil")
 }
 
-// TestIntegration_FulltextAnnotationsAnalyzeClean pins that a schema using both
-// fulltext placements analyzes with zero diagnostics end to end through the
-// server, and that the emptiness is not vacuous: replacing the target with an
-// ineligible kind draws a diagnostic through the same pipeline.
 func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	h, server := newTestHarnessWithServer(t, tmpDir)
+	h, _ := newTestHarnessWithServer(t, tmpDir)
 	defer h.Close()
 
 	valid := "schema \"test\"\n\ntype Doc {\n\tid String primary\n\ttitle String @fulltext\n\tbody String\n\t@@fulltext(title, body)\n}\n"
@@ -1368,13 +1323,12 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 
 	uri := testutil.PathToURI(filepath.Join(tmpDir, "test.yammm"))
 	require.Eventually(t, func() bool {
-		h.Sync()
-		return server.Workspace().LatestSnapshot(uri) != nil
-	}, analysisTimeout, 10*time.Millisecond, "snapshot should exist after open")
+		syms, err := h.DocumentSymbols("test.yammm")
+		return err == nil && testutil.HasDocumentSymbol(syms, "Doc")
+	}, analysisTimeout, 10*time.Millisecond, "the outline should exist after open")
 	assert.Empty(t, h.Diagnostics(uri), "fulltext placements should produce zero diagnostics")
 
-	// Control: @fulltext on an Integer draws E_INVALID_ANNOTATION_TARGET, so an
-	// analyzer that silently stopped validating annotations cannot pass this test.
+	// An analyzer that validated no annotation would pass without this control.
 	invalid := "schema \"test\"\n\ntype Doc {\n\tid String primary\n\tviews Integer @fulltext\n}\n"
 	require.NoError(t, h.ChangeDocument("test.yammm", invalid, 2))
 	require.Eventually(t, func() bool {
@@ -1383,9 +1337,8 @@ func TestIntegration_FulltextAnnotationsAnalyzeClean(t *testing.T) {
 	}, analysisTimeout, 10*time.Millisecond, "an ineligible @fulltext target should produce a diagnostic")
 }
 
-// stdioPipes points os.Stdin and os.Stdout at pipes for one test, since a running
-// server reads the one and closes the other. It returns the input's write end and the
-// output's read end, and a test that calls it cannot run in parallel.
+// stdioPipes points os.Stdin and os.Stdout at pipes, so a test that calls it cannot run in parallel. It
+// returns the input's write end and the output's read end.
 func stdioPipes(t *testing.T) (input, output *os.File) {
 	t.Helper()
 	inR, inW, err := os.Pipe()
@@ -1407,14 +1360,12 @@ func stdioPipes(t *testing.T) (input, output *os.File) {
 	return inW, outR
 }
 
-// writeFrame writes one framed request for a method no server handles, which draws a
-// response.
+// writeFrame writes a request for a method no server handles, which draws a response.
 func writeFrame(t *testing.T, w io.Writer, id int) {
 	t.Helper()
 	writeMessage(t, w, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"no/such/method"}`, id))
 }
 
-// writeMessage writes one message under the LSP's framing.
 func writeMessage(t *testing.T, w io.Writer, body string) {
 	t.Helper()
 	if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
@@ -1422,7 +1373,6 @@ func writeMessage(t *testing.T, w io.Writer, body string) {
 	}
 }
 
-// awaitRunStdio fails the test unless RunStdio has returned nil within the deadline.
 func awaitRunStdio(t *testing.T, done <-chan error) {
 	t.Helper()
 	select {
@@ -1435,8 +1385,7 @@ func awaitRunStdio(t *testing.T, done <-chan error) {
 	}
 }
 
-// Close runs on the signal's goroutine and RunStdio on its own, so the race detector
-// judges this test too. The input stays open, so Close alone must end RunStdio.
+// The input stays open, so Close alone must end RunStdio. The race detector judges this test too.
 func TestServer_CloseBesideRunStdio(t *testing.T) {
 	stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1449,8 +1398,6 @@ func TestServer_CloseBesideRunStdio(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// Close ends a session that its input alone would hold open, and the session runs until
-// then.
 func TestServer_RunStdioRunsUntilClose(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1475,7 +1422,7 @@ func TestServer_RunStdioRunsUntilClose(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// The byte stays in the pipe for a later reader, and each later call returns too.
+// The byte stays in the pipe for a later reader.
 func TestServer_RunStdioAfterClose_ReadsNothing(t *testing.T) {
 	input, _ := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1507,8 +1454,7 @@ func TestServer_RunStdioAfterClose_ReadsNothing(t *testing.T) {
 	}
 }
 
-// RunStdio installs the notifier that carries a diagnostic from the workspace to the
-// client, and the in-process harness of the other tests installs its own.
+// The in-process harness of the other tests installs its own notifier.
 func TestServer_RunStdioDeliversDiagnostics(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{DebounceDelay: time.Millisecond})
@@ -1541,8 +1487,7 @@ func TestServer_RunStdioDeliversDiagnostics(t *testing.T) {
 	awaitRunStdio(t, done)
 }
 
-// A message can already be on its way when Close runs. It must draw nothing: the
-// reader that takes it after a stopped server panics inside jrpc2.
+// A message can already be on its way when Close runs. A stopped jrpc2 server that takes one panics.
 func TestServer_AMessageAfterCloseIsDropped(t *testing.T) {
 	input, output := stdioPipes(t)
 	server := lsp.NewServer(slog.New(slog.DiscardHandler), lsp.Config{})
@@ -1561,4 +1506,266 @@ func TestServer_AMessageAfterCloseIsDropped(t *testing.T) {
 	}
 	writeFrame(t, input, 2)
 	awaitRunStdio(t, done)
+}
+
+// labelsOf returns the labels of items, sorted.
+func labelsOf(items []protocol.CompletionItem) []string {
+	labels := make([]string, 0, len(items))
+	for _, it := range items {
+		labels = append(labels, it.Label)
+	}
+	slices.Sort(labels)
+	return labels
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+}
+
+func TestPublication_AnEditToAnOpenImportAnalysesItsReaders(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	main := "schema \"main\"\n\nimport \"./lib\" as l\n\ntype B extends l.A {\n}\n"
+	writeFiles(t, dir, map[string]string{"lib.yammm": "schema \"lib\"\n", "main.yammm": main})
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	mainURI := testutil.PathToURI(filepath.Join(dir, "main.yammm"))
+
+	require.NoError(t, h.OpenDocument("lib.yammm", "schema \"lib\"\n"))
+	require.NoError(t, h.OpenDocument("main.yammm", main))
+	require.Eventually(t, func() bool { return len(h.Diagnostics(mainURI)) > 0 }, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument("lib.yammm", "schema \"lib\"\n\ntype A {\n\tid String primary\n}\n", 2))
+	assert.Eventually(t, func() bool { return len(h.Diagnostics(mainURI)) == 0 }, analysisTimeout, 10*time.Millisecond,
+		"main still shows %v after its import gained A", h.Diagnostics(mainURI))
+}
+
+const outlineSource = "schema \"s\"\n\ntype A {\n\tid String primary\n\tname String required\n\t--> OWNS (one:many) A {\n\t\tsince Date\n\t}\n\tbad Missing\n}\n"
+
+// The outline is the parsed text's, so the unknown type leaves it whole.
+func TestDocumentSymbols_TheOutlineOfATextWithAnError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	require.NoError(t, h.OpenDocument("s.yammm", outlineSource))
+	h.Sync()
+
+	var syms []protocol.DocumentSymbol
+	require.Eventually(t, func() bool {
+		var err error
+		syms, err = h.DocumentSymbols("s.yammm")
+		return err == nil && len(syms) > 0
+	}, analysisTimeout, 10*time.Millisecond, "a text with an error has no outline")
+	require.Len(t, syms, 1)
+	schemaSym := syms[0]
+	assert.Equal(t, "s", schemaSym.Name)
+	assert.Equal(t, protocol.Position{Line: 10, Character: 0}, schemaSym.Range.End, "the schema holds the file")
+	require.Len(t, schemaSym.Children, 1)
+	details := map[string]string{}
+	var walk func([]protocol.DocumentSymbol)
+	walk = func(level []protocol.DocumentSymbol) {
+		for _, s := range level {
+			if s.Detail != nil {
+				details[s.Name] = *s.Detail
+			}
+			walk(s.Children)
+		}
+	}
+	walk(schemaSym.Children)
+	assert.Equal(t, "id String primary", details["id"])
+	assert.Equal(t, "name String required", details["name"])
+	assert.Equal(t, "--> OWNS (one:many) A", details["OWNS"])
+	assert.Equal(t, "since Date", details["since"])
+	assert.Contains(t, details, "bad")
+}
+
+// The element of a list names the datatype it holds.
+func TestDefinition_AListElementNavigatesToItsDatatype(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"s\"\n\ntype Name = String\n\ntype A {\n\tid String primary\n\ttags List<Name>\n}\n"
+	require.NoError(t, h.OpenDocument("s.yammm", src))
+	h.Sync()
+
+	var loc *protocol.Location
+	require.Eventually(t, func() bool {
+		var err error
+		loc, err = h.Definition("s.yammm", 6, 12)
+		return err == nil && loc != nil
+	}, analysisTimeout, 10*time.Millisecond, "the list element names no definition")
+	assert.Equal(t, protocol.Position{Line: 2, Character: 5}, loc.Range.Start)
+}
+
+// The association and its type start and end on the same lines, and the association is smaller in bytes.
+func TestHover_TheInnermostSymbolByBytes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"s\"\n\ntype T {\n\tid String primary\n}\n\nabstract type Company { --> OWNS (many) T {\n\t\tsince Date\n\t} }\n"
+	require.NoError(t, h.OpenDocument("s.yammm", src))
+	h.Sync()
+
+	var hover *protocol.Hover
+	require.Eventually(t, func() bool {
+		var err error
+		hover, err = h.Hover("s.yammm", 6, 29)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+	assert.Contains(t, hover.Contents.Value, "**association**")
+}
+
+// A file's name may begin with two dots and still lie within the root.
+func TestHover_TheSourceOfAFileNamedWithLeadingDots(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	src := "schema \"x\"\n\ntype A {\n\tid String primary\n}\n"
+	require.NoError(t, h.OpenDocument("..x.yammm", src))
+	h.Sync()
+
+	var hover *protocol.Hover
+	require.Eventually(t, func() bool {
+		var err error
+		hover, err = h.Hover("..x.yammm", 2, 5)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+	assert.Contains(t, hover.Contents.Value, "`./..x.yammm`")
+}
+
+// The completion reads the text the client holds, though its analysis has not run. The old line 7 is
+// multi-byte, so its UTF-16 position maps to a later byte of the new line, past the property's type.
+func TestCompletion_ReadsTheCurrentText(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	head := "schema \"s\"\n\ntype A {\n\tid String primary\n}\n\ntype B {\n"
+	tail := "\tid String primary\n}\n"
+	require.NoError(t, h.OpenDocument("s.yammm", head+"\t// 日本語日本語\n"+tail))
+	require.Eventually(t, func() bool {
+		syms, err := h.DocumentSymbols("s.yammm")
+		return err == nil && testutil.HasDocumentSymbol(syms, "B")
+	}, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument("s.yammm", head+"\tnickname String required\n"+tail, 2))
+	items, err := h.Completion("s.yammm", 7, 10)
+	require.NoError(t, err)
+	labels := labelsOf(items)
+	assert.Contains(t, labels, "String")
+	assert.NotContains(t, labels, "property", "the cursor read as past the property's type")
+}
+
+// A comment, and a line whose quote never closes, read as the lexer reads them.
+func TestCompletion_ReadsTheTextAsTheLexerDoes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	inComment := "schema \"s\"\n\ntype A {\n\tid String primary\n}\n// type B extends "
+	require.NoError(t, h.OpenDocument("c.yammm", inComment))
+	items, err := h.Completion("c.yammm", 5, 18)
+	require.NoError(t, err)
+	assert.Empty(t, labelsOf(items), "a comment offers nothing")
+
+	openQuote := "schema \"s\"\n\ntype A {\n\tx \"open {\n\t}\n\t\n}\n"
+	require.NoError(t, h.OpenDocument("q.yammm", openQuote))
+	items, err = h.Completion("q.yammm", 5, 1)
+	require.NoError(t, err)
+	labels := labelsOf(items)
+	assert.Contains(t, labels, "property", "the brace after the quote opens a block, and the cursor is in A's body")
+	assert.NotContains(t, labels, "schema")
+}
+
+// A position in a Markdown document is read against its current layout, though the edit that moved the block
+// is not yet analysed.
+func TestMarkdownIntegration_HoverReadsTheCurrentLayout(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	block := "```yammm\nschema \"s\"\ntype A {\n\tid String primary\n}\n```\n"
+	path := filepath.Join(dir, "doc.md")
+	require.NoError(t, h.OpenMarkdownDocument(path, block))
+	require.Eventually(t, func() bool {
+		hover, err := h.Hover(path, 2, 5)
+		return err == nil && hover != nil
+	}, analysisTimeout, 10*time.Millisecond)
+
+	require.NoError(t, h.ChangeDocument(path, "# Title\n\nText\n\n"+block, 2))
+	hover, err := h.Hover(path, 6, 5)
+	require.NoError(t, err)
+	require.NotNil(t, hover, "the block's new place reads as no block")
+	assert.Contains(t, hover.Contents.Value, "`A`")
+}
+
+// A yammm fence inside another fence is that fence's text, and a block in a blockquote is read at its own
+// columns.
+func TestMarkdownIntegration_BlocksAreReadAsGitHubReadsThem(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h, server := newTestHarnessWithServer(t, dir)
+	defer h.Close()
+	content := "# Doc\n\n````markdown\n```yammm\ntype Broken {\n```\n````\n\n" +
+		"> ```yammm\n> type NoKey {\n>     name String\n> }\n> ```\n"
+	mdPath := filepath.Join(dir, "quoted.md")
+	uri := testutil.PathToURI(mdPath)
+
+	collector := &testutil.NotificationCollector{}
+	server.Workspace().SetNotifier(collector.Notify)
+	server.Workspace().MarkdownDocumentOpenedForTest(uri, 1, content)
+	server.Workspace().AnalyzeMarkdownAndPublish(t.Context(), uri)
+	diags := collector.DiagnosticsFor(uri)
+	require.Len(t, diags, 1, "diagnostics: %+v", diags)
+	assert.Equal(t, "E_NO_PRIMARY_KEY", diags[0].Code.Value)
+	assert.Equal(t, protocol.UInteger(9), diags[0].Range.Start.Line)
+	assert.GreaterOrEqual(t, diags[0].Range.Start.Character, protocol.UInteger(2), "a column inside the quote's marker")
+
+	require.NoError(t, h.OpenMarkdownDocument(mdPath, content))
+	syms, err := h.DocumentSymbols(mdPath)
+	require.NoError(t, err)
+	require.Len(t, syms, 1)
+	assert.Equal(t, "NoKey", syms[0].Name)
+	assert.Equal(t, protocol.Range{
+		Start: protocol.Position{Line: 9, Character: 7},
+		End:   protocol.Position{Line: 9, Character: 12},
+	}, syms[0].SelectionRange)
+}
+
+// A block that starts with a type is a snippet, though a property in it is named schema.
+func TestMarkdownIntegration_APropertyNamedSchemaLeavesTheBlockASnippet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h, server := newTestHarnessWithServer(t, dir)
+	defer h.Close()
+	uri := testutil.PathToURI(filepath.Join(dir, "snippet.md"))
+	collector := &testutil.NotificationCollector{}
+	server.Workspace().SetNotifier(collector.Notify)
+	server.Workspace().MarkdownDocumentOpenedForTest(uri, 1, "```yammm\ntype A {\n    id String primary\n    schema String\n}\n```\n")
+	server.Workspace().AnalyzeMarkdownAndPublish(t.Context(), uri)
+	assert.Empty(t, collector.DiagnosticsFor(uri))
+}
+
+// The language ID decides how a document is read: Markdown under any extension, and a .md file opened as
+// plain text not at all.
+func TestMarkdownIntegration_ADocumentIsReadByItsLanguageID(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := newTestHarness(t, dir)
+	defer h.Close()
+	content := "# Doc\n\n```yammm\ntype Foo {\n    id String primary\n}\n```\n"
+	for file, languageID := range map[string]string{"notes.mdown": "markdown", "plain.md": "plaintext"} {
+		path := filepath.Join(dir, file)
+		require.NoError(t, h.OpenDocumentRaw(testutil.PathToURI(path), languageID, content))
+		hover, err := h.Hover(path, 3, 6)
+		require.NoError(t, err)
+		assert.Equal(t, languageID == "markdown", hover != nil, "%s opened as %s", file, languageID)
+	}
 }

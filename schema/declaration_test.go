@@ -278,8 +278,6 @@ type AllConstraints {
 	}
 }
 
-// Underscores, digits after the first character, and digits in a relation name
-// are all valid per the grammar.
 func TestDeclaration_GrammarValidNames(t *testing.T) {
 	loadOK(t, `schema "t"
 
@@ -442,9 +440,8 @@ func TestImportPath_RelativeImportBindsItsFile(t *testing.T) {
 	}
 }
 
-// A relative import names its file with the extension added before the path is
-// resolved, so a link beside the file that carries the import's bare name does
-// not decide which schema the import binds.
+// The extension is added before the path is resolved, so the link does not decide which schema the import
+// binds.
 func TestImportPath_RelativeImportBesideALinkOfItsBareName(t *testing.T) {
 	t.Parallel()
 
@@ -506,7 +503,6 @@ func TestImportPath_ParentDirectoryImport(t *testing.T) {
 	}
 }
 
-// Two spellings of one file are one schema imported twice.
 func TestImportPath_TwoSpellingsOfOneFileAreADuplicateImport(t *testing.T) {
 	dir := t.TempDir()
 	writeSchema(t, dir, "common.yammm", "schema \"common\"\n\ntype Base {\n\tid UUID primary\n}\n")

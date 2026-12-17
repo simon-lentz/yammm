@@ -8,24 +8,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// operandFailure is one way a path operand can fail, with the exit the exit
-// table gives it: a path refused before any lookup is a usage error, and
-// everything the filesystem answers is a runtime error.
+// operandFailure is one way a path operand can fail, with its exit: 2 for a path refused before any lookup, 3
+// for anything the filesystem answers.
 type operandFailure struct {
 	name string
 	want int
-	// path returns the failing operand for a file with extension ext, or
-	// false when this host cannot make it.
+	// path returns the failing operand for a file with extension ext, or false when this host cannot make it.
 	path func(t *testing.T, dir, ext string) (string, bool)
 }
 
-// operandFailures lists the failures for an operand naming a file; a
-// directory operand swaps "a directory" for "a regular file". A path that is
-// not UTF-8 is refused before any lookup only where it names a source; any
-// other operand looks it up, and this one names no file.
+// operandFailures lists the failures for an operand that names a file; a directory operand swaps "a
+// directory" for "a regular file". A path that is not UTF-8 is refused before any lookup only where it names
+// a source.
 func operandFailures(dirOperand, source bool) []operandFailure {
 	nonUTF8 := cli.ExitRuntime
 	if source {
@@ -106,7 +103,6 @@ func operandFailures(dirOperand, source bool) []operandFailure {
 	}})
 }
 
-// writeFixture writes content to path.
 func writeFixture(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -114,10 +110,7 @@ func writeFixture(t *testing.T, path, content string) {
 	}
 }
 
-// TestExitCodes_EveryPathOperandByFailure runs every command with each path
-// operand failing each way, the other operands valid, and holds each exit to
-// the exit table: 2 for a path refused before any lookup, 3 for a path the
-// filesystem refuses. OP marks the operand under test in each command line.
+// OP marks the operand under test in each command line. The other operands are valid.
 func TestExitCodes_EveryPathOperandByFailure(t *testing.T) {
 	t.Parallel()
 	schemaPath, err := filepath.Abs(filepath.Join("testdata", "valid.yammm"))
@@ -198,9 +191,6 @@ func TestExitCodes_EveryPathOperandByFailure(t *testing.T) {
 	}
 }
 
-// TestRead_AFileNamedInBytesThatAreNotUTF8IsRead pins that an operand naming a
-// file to read, not a source, takes any name the filesystem holds: each
-// command reads such a file, where the host keeps the name, and exits 0.
 func TestRead_AFileNamedInBytesThatAreNotUTF8IsRead(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -254,11 +244,8 @@ func holdsName(t *testing.T, dir, name string) bool {
 	return false
 }
 
-// TestExitCodes_ARemovedWorkingDirectoryIsARuntimeFailure pins that a schema
-// operand relative to a working directory that no longer exists exits 3: the
-// filesystem answered, whether the host fails to spell the directory or to
-// read the schema through it. It changes the process's directory, so it does
-// not run in parallel.
+// The filesystem answered, whether the host fails to spell the directory or to read the schema through it.
+// The test changes the process's directory, so it does not run in parallel.
 func TestExitCodes_ARemovedWorkingDirectoryIsARuntimeFailure(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(gone, 0o750); err != nil {
@@ -273,9 +260,6 @@ func TestExitCodes_ARemovedWorkingDirectoryIsARuntimeFailure(t *testing.T) {
 	}
 }
 
-// TestFmt_JudgesEveryOperandBeforeFormattingAny pins that fmt -w refuses an
-// empty operand before it rewrites any file, naming the refusal, and exits 2.
-// It reads run()'s own stderr through runCLI, so it does not run in parallel.
 func TestFmt_JudgesEveryOperandBeforeFormattingAny(t *testing.T) {
 	dir := t.TempDir()
 	unformatted := filepath.Join(dir, "u.yammm")

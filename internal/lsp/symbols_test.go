@@ -3,9 +3,9 @@ package lsp
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,8 +44,6 @@ func TestHandleDocumentSymbol_WithUnits(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, result, "expected document symbols")
 
-	// Person is nested under the schema symbol as a child.
-	// Search recursively.
 	var findSymbol func(syms []protocol.DocumentSymbol, name string) bool
 	findSymbol = func(syms []protocol.DocumentSymbol, name string) bool {
 		for _, sym := range syms {

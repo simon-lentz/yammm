@@ -12,8 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The spellings every pin below uses: one instant, two renderings, of which
-// the second is the canonical one.
+// One instant in two renderings, the second canonical.
 const (
 	rawStamp   = "2020-01-02T03:04:05+00:00"
 	canonStamp = "2020-01-02T03:04:05Z"
@@ -32,16 +31,12 @@ part type Reading {
 }
 `
 
-// keyedDuplicateSchema declares a canonicalizing key at a root and at a keyed
-// composed child, which is what the duplicate records address.
+// keyedDuplicateSchema declares a canonicalizing key at a root and at a keyed composed child.
 func keyedDuplicateSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	return loadSchemaAt(t, keyedDuplicateSource, "keyed_duplicates.yammm")
 }
 
-// TestAdd_RootDuplicateRecordCarriesTheCanonicalAddress pins the rejected
-// duplicate's key and properties: the record renders the canonical address,
-// whichever spelling the caller handed the validator.
 func TestAdd_RootDuplicateRecordCarriesTheCanonicalAddress(t *testing.T) {
 	t.Parallel()
 	s := keyedDuplicateSchema(t)
@@ -75,11 +70,8 @@ func TestAdd_RootDuplicateRecordCarriesTheCanonicalAddress(t *testing.T) {
 	}
 }
 
-// TestRebuild_EdgePropertyAloneKeepsTheCanonicalizerActive pins the term edge
-// properties contribute to the canonicalizer's inactive flag. Every key and every
-// instance property here is a String; the one canonicalizing kind in the schema is
-// an EDGE property, so dropping that term from the flag makes the canonicalizer
-// inactive and the edge property arrives raw.
+// The edge property is the schema's one canonicalizing kind, so the canonicalizer is active because of it
+// alone.
 func TestRebuild_EdgePropertyAloneKeepsTheCanonicalizerActive(t *testing.T) {
 	t.Parallel()
 	const src = `schema "edge_only_canon"

@@ -7,21 +7,19 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestWithDiagnostics_APanicIsAnInternalFailure holds a command that panics, a
-// defect, to exit 3 with a Fatal E_INTERNAL issue: under --json inside the one
-// document with the stack as its stack_trace detail, and in text with the
-// stack printed after the message.
+// A panic is exit 3 with a Fatal E_INTERNAL issue: in the one JSON document with a stack_trace detail, and in
+// text with the stack after the message.
 func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 	t.Parallel()
 	for _, asJSON := range []bool{false, true} {
 		root := newRootCmd("test")
 		root.AddCommand(&cobra.Command{
 			Use: "boom",
-			RunE: withDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+			RunE: cli.WithDiagnostics(func(*cobra.Command, []string, *cli.DiagnosticSink) error {
 				panic("index out of range")
 			}),
 		})
@@ -59,7 +57,6 @@ func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 	}
 }
 
-// executeRecovered is [executeC] that reports a panic instead of raising it.
 func executeRecovered(root *cobra.Command) (panicked any, err error) {
 	defer func() { panicked = recover() }()
 	_, err = executeC(root)

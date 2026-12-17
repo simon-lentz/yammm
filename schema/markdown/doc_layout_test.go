@@ -4,21 +4,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/gfm"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/text"
 )
 
-// TestMarshal_DocLayoutMakesNoCodeBlock pins, in the emitted document read by
-// a CommonMark parser, that the indentation a schema writes a doc comment
-// with is no indented code block: a paragraph after a blank line in the
-// comment is a paragraph, in a type's section, in the title's doc and under a
-// relation's bullet.
+// A paragraph after a blank line in an indented comment must read as a paragraph and not as an indented code
+// block.
 func TestMarshal_DocLayoutMakesNoCodeBlock(t *testing.T) {
 	t.Parallel()
 
 	doc := marshalString(t, `/* Schema summary.
 
-       Schema detail. */
+   Schema detail. */
 schema "s"
 
     /* Type summary.
@@ -37,7 +34,7 @@ schema "s"
     }
 `)
 	src := []byte(doc)
-	root := newParser().Parser().Parse(text.NewReader(src))
+	root := gfm.Parse(src).Root
 	var paragraphs []string
 	err := ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {

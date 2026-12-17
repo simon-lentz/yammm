@@ -10,16 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// A command that writes back what it read refuses a descriptor path to that
-// file at exit 3 and leaves the file as it was: a write through the descriptor
-// continues it instead of replacing the file, so the new document would land
-// after or over the one read.
-// A descriptor open for writing alone, as a shell's ">>" opens it, is refused
-// too.
+// A write through the descriptor continues the file, so the new document would land after or over the one
+// read. A descriptor open for writing alone, as a shell's ">>" opens it, is refused too.
 func TestRewrite_RefusesADescriptorPathToTheFileRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -79,8 +75,6 @@ func TestRewrite_RefusesADescriptorPathToTheFileRead(t *testing.T) {
 	}
 }
 
-// fmt -w judges every operand before it formats any, so a stream it would
-// write back leaves the other operands as they were.
 func TestFmt_RefusesAStreamOperandBeforeFormattingAny(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -110,12 +104,8 @@ func TestFmt_RefusesAStreamOperandBeforeFormattingAny(t *testing.T) {
 	}
 }
 
-// TestSnapshotSave_WarnsOnTheExtensionOfTheFileWritten holds the warning to what
-// a scan for .ys files finds. "out.ys/x/.." and "out/../out.ys" write a file
-// whose name ends in .ys, so neither warns. A link is found by its own name or
-// by any name the write passes through, so only a chain in which no name ends
-// in .ys warns, and a .ys name that reaches no regular file, which a scan
-// skips, warns too.
+// A scan finds a link by its own name or by any name the write passes through. A .ys name that reaches no
+// regular file is skipped, so it warns too.
 func TestSnapshotSave_WarnsOnTheExtensionOfTheFileWritten(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)
@@ -169,13 +159,8 @@ func TestSnapshotSave_WarnsOnTheExtensionOfTheFileWritten(t *testing.T) {
 	}
 }
 
-// The extension warning names the file the output path reaches, relative to the
-// schema's module root, however the path is spelled: through a linked
-// directory, with a ".." element, in another case on a volume that ignores
-// case, as a link to the file, or as the host spells it, which on Windows is
-// with backslashes. Its message quotes the path as typed, and --json places it
-// as a snapshot read's issues are placed: the file's identity as the span's
-// source.
+// The path is spelled through a linked directory, with a parent element, in another case, as a link to the
+// file, and as the host spells it. The message quotes the path as typed.
 func TestSnapshotSave_NamesTheOutputUnderTheRootRelatively(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.Separator)

@@ -93,8 +93,7 @@ func TestEdgesFrom_MultipleEdges(t *testing.T) {
 	require.Len(t, edges, 2)
 	assert.Equal(t, "EMPLOYERS", edges[0].Relation())
 	assert.Equal(t, "EMPLOYERS", edges[1].Relation())
-	// Both edges carry the same relation, so the target key is the only arm
-	// that can pin the order.
+	// Both edges carry one relation, so the target key alone sets the order.
 	assert.Equal(t, `["c1"]`, edges[0].Target().PrimaryKey().String())
 	assert.Equal(t, `["c2"]`, edges[1].Target().PrimaryKey().String())
 }
@@ -102,7 +101,6 @@ func TestEdgesFrom_MultipleEdges(t *testing.T) {
 func TestEdgesFrom_InstanceFromDifferentSnapshot(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 
-	// Build two separate snapshots
 	g1 := graph.New(s)
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "name": "Acme"})
 	person := mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"}, "EMPLOYER", [][]any{{"c1"}})
@@ -123,7 +121,7 @@ func TestEdgesFrom_InstanceFromDifferentSnapshot(t *testing.T) {
 	}
 	snap2 := g2.Snapshot()
 
-	// Instance from snap1 should not be found in snap2's index (pointer identity)
+	// The index uses record identity.
 	personFromSnap1 := slices.Collect(snap1.InstancesOf(mustTypeID(t, s, "Person")))[0]
 	assert.Nil(t, slices.Collect(snap2.EdgesFrom(personFromSnap1)))
 }

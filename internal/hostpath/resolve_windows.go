@@ -20,11 +20,9 @@ const (
 	volumeNameGUID     = 0x1
 )
 
-// spellOnDisk returns the existing path p as the filesystem spells it: the
-// final path of a handle opened with no access, which the kernel resolved
-// through every link and mount point. The package documentation states why
-// filepath.EvalSymlinks is not the answer here. A file p stops naming while the
-// handle is open answers as missing, as Unix answers it.
+// spellOnDisk returns the final path of a handle opened on the existing path p with no access. It is not
+// filepath.EvalSymlinks, which follows a link named in a target before the dot-dot element after it, where
+// Windows evaluates the element first.
 func spellOnDisk(p string) (string, error) {
 	name, err := syscall.UTF16PtrFromString(lookupName(p))
 	if err != nil {
@@ -35,11 +33,8 @@ func spellOnDisk(p string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// A handle outlives its file's name: NTFS gives a file removed after
-		// the open a final path under \$Extend\$Deleted, and a replaced one
-		// keeps the old file's name. So the answer stands only while p names
-		// the file the handle holds; p is opened as the handle was, so any
-		// failure now means the file left between the two opens.
+		// A handle outlives its file's name: NTFS gives a removed file a final path under \$Extend\$Deleted.
+		// The answer stands only while p names the file the handle holds.
 		now, err := openID(name, p)
 		switch {
 		case err != nil:
@@ -51,8 +46,8 @@ func spellOnDisk(p string) (string, error) {
 	return "", &fs.PathError{Op: "final path", Path: p, Err: errReplacedEachSpelling}
 }
 
-// maxSpellings bounds the spellings of a path whose file a writer replaces
-// between each open and the check after it.
+// maxSpellings bounds the spellings of a path whose file a writer replaces between each open and the check
+// after it.
 const maxSpellings = 16
 
 var errReplacedEachSpelling = errors.New("the file was replaced during each spelling")
@@ -62,8 +57,8 @@ type fileID struct {
 	volume, high, low uint32
 }
 
-// spellHandle opens name, the lookup form of p, and returns the final path of
-// the handle and the identity of the file it holds.
+// spellHandle opens name, the lookup form of p, and returns the final path and the identity of the file it
+// opens.
 func spellHandle(name *uint16, p string) (string, fileID, error) {
 	h, err := openNoAccess(name, p)
 	if err != nil {
@@ -90,7 +85,6 @@ func spellHandle(name *uint16, p string) (string, fileID, error) {
 	return dropExtendedPrefix(final), id, nil
 }
 
-// openID returns the identity of the file name, the lookup form of p, opens to.
 func openID(name *uint16, p string) (fileID, error) {
 	h, err := openNoAccess(name, p)
 	if err != nil {
@@ -100,8 +94,8 @@ func openID(name *uint16, p string) (fileID, error) {
 	return handleID(h, p)
 }
 
-// openNoAccess opens name, the lookup form of p, with no access and every
-// share mode, following links, as a directory or a file.
+// openNoAccess opens name, the lookup form of p, with no access and every share mode, as a directory or a
+// file.
 func openNoAccess(name *uint16, p string) (windows.Handle, error) {
 	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
 	h, err := windows.CreateFile(name, 0, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
@@ -119,8 +113,6 @@ func handleID(h windows.Handle, p string) (fileID, error) {
 	return fileID{volume: d.VolumeSerialNumber, high: d.FileIndexHigh, low: d.FileIndexLow}, nil
 }
 
-// finalPath is GetFinalPathNameByHandleW for the handle h opened on p, with
-// its buffer grown to the size it asks for.
 func finalPath(h windows.Handle, p string, flags uint32) (string, error) {
 	var size uint32 = 260
 	for {
@@ -136,9 +128,8 @@ func finalPath(h windows.Handle, p string, flags uint32) (string, error) {
 	}
 }
 
-// dropExtendedPrefix writes a final path in the form every Windows API reads:
-// \\?\C:\x as C:\x and \\?\UNC\host\share as \\host\share. A volume GUID path
-// keeps its prefix, as os.Readlink keeps it.
+// dropExtendedPrefix writes \\?\C:\x as C:\x and \\?\UNC\host\share as \\host\share, the form every Windows
+// API reads. A volume GUID path keeps its prefix, as os.Readlink keeps it.
 func dropExtendedPrefix(p string) string {
 	const prefix = `\\?\`
 	rest, ok := strings.CutPrefix(p, prefix)
@@ -154,14 +145,9 @@ func dropExtendedPrefix(p string) string {
 	}
 }
 
-// lookupName returns the extended form of an absolute path, \\?\ and the path
-// cleaned, or \\?\UNC\ and a share's path, which Win32 hands to the
-// filesystem as it is. The walk's path was normalized once, by filepath.Abs or
-// by lexicalTarget, so no later lookup trims an element's trailing dots or
-// spaces. go1.26's os adds the prefix only past 248 bytes, and not at all where
-// the process may use long paths, so whether its lookup trims them depends on
-// the path's length and the host's setting. A relative path, and one in a
-// device or extended form already, is returned as it is.
+// lookupName returns the extended form of an absolute path, so no lookup trims an element's trailing dots or
+// spaces. os adds the prefix only past 248 bytes, and not at all where the process may use long
+// paths.
 func lookupName(p string) string {
 	if !filepath.IsAbs(p) || prefixed(p) {
 		return p
@@ -173,8 +159,8 @@ func lookupName(p string) string {
 	return `\\?\` + c
 }
 
-// prefixed reports whether p is in a device or extended form already: \??\, or
-// \\?\ or \\.\ written with either separator, as os reads an extended prefix.
+// prefixed reports whether p is in a device or extended form already: \??\, or \\?\ or \\.\ written with
+// either separator, as os reads an extended prefix.
 func prefixed(p string) bool {
 	if len(p) < 4 {
 		return false
@@ -183,7 +169,6 @@ func prefixed(p string) bool {
 	return p[:4] == `\??\` || sep(p[0]) && sep(p[1]) && (p[2] == '?' || p[2] == '.') && sep(p[3])
 }
 
-// linkTarget is lexicalTarget: Windows evaluates a target's ".." on the text.
 func linkTarget(dir, target string) (string, error) {
 	return lexicalTarget(dir, target), nil
 }

@@ -7,8 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An Enum property too wide for one line wraps with its annotation after the
-// closing "]", and the wrapped form loads and formats to itself.
+// The annotation stands after the closing "]", and the wrapped form loads.
 func TestSource_AnAnnotatedEnumOverTheWidthWrapsAndLoads(t *testing.T) {
 	t.Parallel()
 	const src = "schema \"s\"\n\ntype T {\n\tid String primary\n" +

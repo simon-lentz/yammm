@@ -18,10 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// A type the entry schema cannot name: deep's Beacon, reached only through
-// base. The entry declares a Beacon of its own whose properties differ, so a
-// reader that resolved deep's Beacon by its bare name would judge it as the
-// entry's.
+// deep's Beacon is reached only through base, and the entry declares a Beacon of other properties.
 
 const unreachableRootEntry = `schema "entry"
 
@@ -51,8 +48,7 @@ type Beacon {
 }
 `
 
-// unnameableFixture loads the three-schema closure and returns the entry
-// schema, the deep schema and the identity of each Beacon.
+// unnameableFixture returns the entry schema, the deep schema and the identity of each Beacon.
 func unnameableFixture(t *testing.T) (s, deep schema.Schema, entryBeacon, deepBeacon schema.TypeID) {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -79,9 +75,6 @@ func unnameableFixture(t *testing.T) (s, deep schema.Schema, entryBeacon, deepBe
 	return s, deep, factTypeID(t, s, "Beacon"), deepBeacon
 }
 
-// TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake pins that a
-// document holding both Beacons at one key reads back as two roots, and that
-// revalidation judges each by its own type, so clean data reports nothing.
 func TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -124,8 +117,6 @@ func TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake(t *testing.
 	}
 }
 
-// TestLoad_KeepsAnEmptyGroupOfATypeTheEntrySchemaCannotName pins that a group
-// with no items denotes deep's Beacon as a populated one does.
 func TestLoad_KeepsAnEmptyGroupOfATypeTheEntrySchemaCannotName(t *testing.T) {
 	t.Parallel()
 	s, _, _, deepBeacon := unnameableFixture(t)
@@ -141,9 +132,7 @@ func TestLoad_KeepsAnEmptyGroupOfATypeTheEntrySchemaCannotName(t *testing.T) {
 	}
 }
 
-// TestLoad_RevalidatesARootTheEntrySchemaCannotNameAsItsOwnType pins that a bad
-// value under deep's Beacon draws deep's finding alone. The entry's Beacon would
-// add a missing label and an unknown power.
+// The entry's Beacon would add a missing label and an unknown power.
 func TestLoad_RevalidatesARootTheEntrySchemaCannotNameAsItsOwnType(t *testing.T) {
 	t.Parallel()
 	s, _, _, deepBeacon := unnameableFixture(t)
@@ -160,9 +149,6 @@ func TestLoad_RevalidatesARootTheEntrySchemaCannotNameAsItsOwnType(t *testing.T)
 	}
 }
 
-// TestLoad_RevalidatesADirectlyImportedRootUnderItsTag pins that a root the
-// entry schema names "base.Basin" is judged by the entry's validator under that
-// tag: clean data reports nothing, and a bad value's finding names the tag.
 func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
 	t.Parallel()
 	s, _, _, _ := unnameableFixture(t)
@@ -194,9 +180,6 @@ func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
 	}
 }
 
-// TestLoad_RevalidationHoldsTheIssueLimitAtATypeTheEntrySchemaCannotName pins
-// that at Error the findings of a type the entry schema cannot name take the
-// load's limit, as an entry type's do.
 func TestLoad_RevalidationHoldsTheIssueLimitAtATypeTheEntrySchemaCannotName(t *testing.T) {
 	t.Parallel()
 	const width = 130

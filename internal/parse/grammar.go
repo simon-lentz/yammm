@@ -9,25 +9,11 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// The declaration grammar as participle structs. The loop in parse.go owns
-// error recovery, not participle, so each parser below covers exactly one
-// declaration-level construct and is invoked one construct at a time.
-//
-// The quoted literal groups spell out the reserved-word split by hand because
-// struct tags are compile-time strings and cannot be composed from reservedLC
-// and datatypeKeywords. TestTags_LookaheadGroupsAreAtTheirCanonicalSites is
-// what keeps the copies honest.
-//
-// Every negative lookahead stays outside its capture group. At v2.1.4 that
-// placement is not what makes it work: a (?! ...) group is zero-width, because
-// lookaheadGroup.Parse parses into a throwaway branch and returns an empty
-// match. The consuming form is negation, spelled !<expr>, which this grammar
-// never uses. The placement is kept so that a version which stops being
-// zero-width cannot start capturing the lookahead unnoticed.
+// Every negative lookahead stays outside its capture group. participle's (?! ...) is zero-width, and the
+// placement keeps a version that changes that from capturing the lookahead unnoticed.
 
-// ucWordNode and lcWordNode capture one word token with its exact extent.
-// Capturing straight into a lexer.Token field would take the raw stream's
-// token, whitespace elision included, so spans come from these instead.
+// ucWordNode and lcWordNode capture one word token with its exact extent. A lexer.Token field would take the
+// raw stream's token, elided white space included.
 type ucWordNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -53,8 +39,8 @@ type importNode struct {
 	Alias  *anyNameNode `parser:"('as' @@)?"`
 }
 
-// anyNameNode is a word in a position that admits either case and refuses
-// every reserved spelling: an import alias or a relation name.
+// anyNameNode is a word in a position that admits either case and refuses every reserved spelling: an import
+// alias or a relation name.
 type anyNameNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -90,8 +76,6 @@ type typeRefNode struct {
 	Name   ucWordNode `parser:"(?! 'Integer' | 'Float' | 'Boolean' | 'String' | 'Enum' | 'Pattern' | 'Timestamp' | 'Date' | 'UUID' | 'Vector' | 'List') @@"`
 }
 
-// memberNode is one type-body member. Alternatives are tried in order with
-// backtracking.
 type memberNode struct {
 	Inv   *invNode     `parser:"  @@"`
 	TAnn  *typeAnnNode `parser:"| @@"`
@@ -100,9 +84,7 @@ type memberNode struct {
 	Prop  *propNode    `parser:"| @@"`
 }
 
-// assocNode and compNode stay separate rather than sharing one node with a
-// kind flag, because only an association takes a body. Merging them would
-// accept a composition with edge properties, which the language does not.
+// assocNode and compNode are two nodes because only an association takes a body.
 type assocNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -120,9 +102,6 @@ type compNode struct {
 	Target typeRefNode `parser:"@@"`
 }
 
-// multNode admits exactly seven spellings. '_' and 'one' each take an optional
-// ':one' or ':many' tail; 'many' takes none, so "(many:one)" is not a
-// multiplicity.
 type multNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -161,9 +140,8 @@ type typeAnnNode struct {
 	Args   *argsNode  `parser:"@@?"`
 }
 
-// propNode's modifier alternatives carry a two-token lookahead. Without it a
-// trailing 'primary' or 'required' is ambiguous with the next property's name,
-// and the committed-choice parser takes the wrong branch.
+// propNode's modifier alternatives carry a two-token lookahead, since a trailing 'primary' or 'required' can
+// be the next property's name.
 type propNode struct {
 	Pos      lexer.Position
 	EndPos   lexer.Position
@@ -195,9 +173,8 @@ type argNode struct {
 	Lit    *string `parser:"| @(STRING | FLOAT | INTEGER | REGEXP | 'true' | 'false')"`
 }
 
-// constraintNode is the built-in-or-alias split a property's datatype admits.
-// builtinNode alone is the datatype-alias target: an alias may not alias
-// another alias.
+// constraintNode is a built-in type or an alias. A datatype's target is a builtinNode, since an alias may not
+// alias another alias.
 type constraintNode struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -235,8 +212,6 @@ type fltC struct {
 	Bounds *fltBoundsC `parser:"@@?"`
 }
 
-// numBoundsC is the signed numeric bound pair. Each bound keeps its own extent
-// so a diagnostic can anchor on the bound token and its minus sign together.
 type numBoundsC struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -244,11 +219,8 @@ type numBoundsC struct {
 	MaxTok boundTok `parser:"',' @@ ']'"`
 }
 
-// fltBoundsC is Float's bound pair. It exists apart from numBoundsC because the
-// two admit different tokens: an Integer bound is INTEGER or '_', and a Float
-// bound also takes FLOAT. Sharing one token set let Integer[1.5, 3] parse and
-// then fail a constraint check, where every other malformed bound is a syntax
-// error.
+// fltBoundsC differs from numBoundsC in admitting FLOAT, so Integer[1.5, 3] is a syntax error as every other
+// malformed bound is.
 type fltBoundsC struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -283,8 +255,7 @@ type strC struct {
 	Bounds *lenBoundsC `parser:"@@?"`
 }
 
-// lenBoundsC is the unsigned length bound pair. Length bounds admit no leading
-// minus, which is why they have no negation group.
+// lenBoundsC is the unsigned length bound pair.
 type lenBoundsC struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -302,15 +273,10 @@ type enuC struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
 	Kw     bool `parser:"@'Enum'"`
-	// An empty list parses too. The two-value minimum is a constraint check,
-	// not a grammar rule: rejecting the shape here made the promoted check
-	// unreachable by the spellings a user is most likely to write, so they got
-	// a punctuation complaint instead of the rule.
+	// An empty list parses, so the two-value check reports its rule instead of a punctuation complaint.
 	Values []strTok `parser:"'[' (@@ (',' @@)* ','?)? ']'"`
 }
 
-// patC takes exactly one pattern. A conjunction of patterns is written as an
-// invariant, which names it.
 type patC struct {
 	Pos     lexer.Position
 	EndPos  lexer.Position
@@ -318,8 +284,7 @@ type patC struct {
 	Pattern strTok `parser:"'[' @@ ']'"`
 }
 
-// strTok is one STRING token with its own extent, so per-value diagnostics
-// anchor on the value rather than on the whole constraint.
+// strTok is one STRING token with its own extent, so a diagnostic can anchor on the value.
 type strTok struct {
 	Pos    lexer.Position
 	EndPos lexer.Position
@@ -373,9 +338,7 @@ type aliasC struct {
 	Name   ucWordNode `parser:"(?! 'Integer' | 'Float' | 'Boolean' | 'String' | 'Enum' | 'Pattern' | 'Timestamp' | 'Date' | 'UUID' | 'Vector' | 'List') @@"`
 }
 
-// exprCapture is the interface ParseTypeWith is registered for. The concrete
-// exprResult carries the compiled expression, its byte extent, and any
-// diagnostics raised while compiling literals.
+// exprCapture is the interface ParseTypeWith is registered for. exprResult implements it.
 type exprCapture interface{ exprCapture() }
 
 type exprResult struct {
@@ -383,15 +346,13 @@ type exprResult struct {
 	Text       string
 	Diags      []exprDiag
 	Start, End int
-	// NoValue holds each literal in E that has no value: E holds a nil
-	// literal in its place, which the source did not write.
+	// NoValue holds each literal in E that has no value, where E holds a nil literal the source did not
+	// write.
 	NoValue []NoValueLiteral
 }
 
 func (exprResult) exprCapture() {}
 
-// parsers bundles the one-per-construct participle parsers over a single
-// shared lexer definition.
 type parsers struct {
 	def        *definition
 	tok        tokenTypes
@@ -404,10 +365,8 @@ type parsers struct {
 	member     *participle.Parser[memberNode]
 }
 
-// mustParsers returns the shared parser set, building it on first use. A
-// failure means a defect in this package's own rule table or struct tags, not
-// in any input, so it cannot be handled by a caller and is not worth a return
-// value on every entry point. TestParsersBuild keeps the path unreachable.
+// mustParsers returns the shared parser set, building it on first use. It panics on a defect in this
+// package's rule table or struct tags, which no input causes.
 func mustParsers() *parsers {
 	lexerOnce.Do(buildParsers)
 	if sharedErr != nil {
@@ -416,12 +375,8 @@ func mustParsers() *parsers {
 	return shared
 }
 
-// elidedTokens names the kinds the grammar never sees. Both the Elide option
-// and the token types Parse hands participle are derived from this one list,
-// because participle reads its elide set off the PeekingLexer the caller
-// built — so a second hand-kept copy would silently be the live one. A block
-// comment is among them: the builder attaches it by position to the
-// declaration it stands directly before.
+// elidedTokens names the kinds the grammar never sees. participle reads its elide set off the PeekingLexer,
+// so the Elide option and the types handed to that lexer both derive from this list.
 var elidedTokens = []string{"WS", "SL_COMMENT", "DOC_COMMENT"}
 
 func buildParsers() {

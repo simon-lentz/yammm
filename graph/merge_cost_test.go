@@ -17,8 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// maxLinearRatio separates eight times the listings at linear cost, measured at 8
-// to 21 on a loaded host, from quadratic cost, measured at 41 to 93.
+// maxLinearRatio separates eight times the listings at linear cost, 8 to 21 on a loaded host, from quadratic
+// cost, 41 to 93.
 const maxLinearRatio = 32
 
 const listingSchema = "schema \"m\"\ntype T {\n id String primary\n}\ntype X {\n id String primary\n --> M (_:many) T\n}\n"
@@ -44,8 +44,6 @@ func targets(t *testing.T, s schema.Schema, n int) []instance.ValidInstance {
 	return out
 }
 
-// Each merge into a held root tests every target it names against what the root
-// holds in one lookup, so n merges of one key cost linear time.
 func TestAddOrMerge_ListingsOfOneKeyCostLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	ctx := t.Context()
@@ -75,8 +73,6 @@ func TestAddOrMerge_ListingsOfOneKeyCostLinearTime(t *testing.T) {
 	}
 }
 
-// A target added after the merges resolves its one unresolved record in one
-// lookup, so n forward references of one source resolve in linear time.
 func TestAdd_ResolvingAMergedSourcesForwardReferencesCostsLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	ctx := t.Context()

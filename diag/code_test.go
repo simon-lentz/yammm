@@ -50,7 +50,6 @@ func TestCode_IsZero(t *testing.T) {
 }
 
 func TestAllCodes_Uniqueness(t *testing.T) {
-	// Critical test: verify all code strings are unique
 	codes := AllCodes()
 	seen := make(map[string]Code)
 
@@ -66,7 +65,6 @@ func TestAllCodes_Uniqueness(t *testing.T) {
 		seen[str] = c
 	}
 
-	// Verify count matches
 	if len(seen) != len(codes) {
 		t.Errorf("unique codes: %d, total codes: %d", len(seen), len(codes))
 	}
@@ -80,24 +78,14 @@ func TestAllCodes_NoZeroValues(t *testing.T) {
 	}
 }
 
-// TestAllCodes_MatchesDefinedCodes uses AST parsing to verify that every
-// exported E_* or W_* variable in code.go is auto-registered via NewCode()
-// and appears in AllCodes() exactly once.
-//
-// The W_ prefix names a code whose severity is fixed at Warning, and the E_
-// prefix every other code. Severity is carried on the Issue, not the Code, so
-// W_SNAPSHOT_UNRESOLVED_REQUIRED takes snapshot.WithRevalidation's; the prefix
-// is a naming convention rather than a type-enforced property — the
-// registry itself does not distinguish between the two.
+// Every E_* or W_* variable code.go declares is registered under its own name.
 func TestAllCodes_MatchesDefinedCodes(t *testing.T) {
-	// Parse code.go to find all exported E_* / W_* variable declarations
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "code.go", nil, 0)
 	if err != nil {
 		t.Fatalf("failed to parse code.go: %v", err)
 	}
 
-	// Collect all E_* / W_* variable names from AST
 	definedCodes := make(map[string]bool)
 	ast.Inspect(f, func(n ast.Node) bool {
 		genDecl, ok := n.(*ast.GenDecl)
@@ -126,7 +114,6 @@ func TestAllCodes_MatchesDefinedCodes(t *testing.T) {
 		t.Fatal("no E_* or W_* variables found in code.go")
 	}
 
-	// Build map from registry (via AllCodes)
 	registeredMap := make(map[string]bool)
 	for _, c := range AllCodes() {
 		str := c.String()
@@ -136,22 +123,16 @@ func TestAllCodes_MatchesDefinedCodes(t *testing.T) {
 		registeredMap[str] = true
 	}
 
-	// Check for codes in definitions but not in registry
 	for name := range definedCodes {
 		if !registeredMap[name] {
 			t.Errorf("diagnostic code variable %s defined in code.go but missing from AllCodes()", name)
 		}
 	}
 
-	// Log counts for visibility
 	t.Logf("found %d E_*/W_* definitions in code.go, %d total registered codes", len(definedCodes), len(registeredMap))
 }
 
-// TestNewCodeDuplicatePanics verifies that registering a code with a
-// duplicate identifier panics at registration time.
 func TestNewCodeDuplicatePanics(t *testing.T) {
-	// NewCode with an already-registered identifier should panic.
-	// E_INTERNAL is already registered by the package-level var.
 	defer func() {
 		r := recover()
 		if r == nil {

@@ -15,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// issueSite is a diagnostic reduced to its code and the source line it is on.
 type issueSite struct {
 	Code   string
 	Source string
@@ -32,11 +31,8 @@ func sortIssueSites(sites []issueSite) {
 	})
 }
 
-// TestImportCycle_ReportedOnTheClosingImport holds an import cycle to one
-// E_IMPORT_CYCLE on the declaration that closes it, and asserts every
-// diagnostic the load reports. A cycle through another file adds only that
-// file's E_UPSTREAM_FAIL, and a second declaration of a cyclic file adds only
-// its E_DUPLICATE_IMPORT.
+// The table holds every diagnostic the load reports. A cycle through another file adds only that file's
+// E_UPSTREAM_FAIL, and a second declaration of a cyclic file only its E_DUPLICATE_IMPORT.
 func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)

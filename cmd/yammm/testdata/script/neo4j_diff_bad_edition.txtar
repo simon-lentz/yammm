@@ -2,7 +2,7 @@
 # connecting (proving the flag is recognized and validated, not an unknown flag).
 
 ! exec yammm neo4j diff --uri neo4j://127.0.0.1:1 --edition bogus valid.yammm
-stderr 'invalid edition'
+stderr 'invalid --edition'
 
 -- valid.yammm --
 schema "test"

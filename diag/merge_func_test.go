@@ -9,9 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// MergeFunc is Merge with a transform on each stored issue: the receiver
-// carries res's severity counts and truncation facts exactly as Merge does,
-// and stores fn(issue) in place of issue.
+// MergeFunc carries res's severity counts and truncation facts as Merge does.
 func TestCollector_MergeFunc_TransformsEachIssueAndCarriesTruncation(t *testing.T) {
 	capped := diag.NewCollector(2)
 	for _, msg := range []string{"a", "b", "c"} {
@@ -41,9 +39,7 @@ func TestCollector_MergeFunc_TransformsEachIssueAndCarriesTruncation(t *testing.
 	}
 }
 
-// fn runs outside the collector's lock: a transform that reads or writes the
-// receiver — the collector it is merging into — must not deadlock. Every
-// transformed issue is built into a local slice first and stored after.
+// A transform that reads or writes the receiver does not deadlock.
 func TestCollector_MergeFunc_AppliesTheTransformOutsideTheLock(t *testing.T) {
 	src := diag.NewCollector(diag.NoLimit)
 	src.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "a").Build())
@@ -69,10 +65,6 @@ func TestCollector_MergeFunc_AppliesTheTransformOutsideTheLock(t *testing.T) {
 	}
 }
 
-// The severity counts are folded from res before fn runs, so fn must keep
-// each issue's severity and code. Only a from-scratch NewIssue can change
-// them — the builder has no setter for either — and doing so panics, naming
-// MergeFunc.
 func TestCollector_MergeFunc_PanicsWhenTheTransformChangesSeverityOrCode(t *testing.T) {
 	src := diag.NewCollector(diag.NoLimit)
 	src.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "a").Build())

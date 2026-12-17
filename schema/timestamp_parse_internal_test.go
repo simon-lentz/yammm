@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// The loader builds a Timestamp with no allocation, as the zero value it is.
 func TestSchemaParser_BuildsATimestampWithoutAllocating(t *testing.T) {
 	src := "schema \"s\"\n\ntype At = Timestamp\n"
 	id := sourcetest.ID("test://s.yammm")

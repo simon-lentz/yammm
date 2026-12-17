@@ -16,8 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// pointers returns a pointer to v, and a pointer to an interface that holds v,
-// each under its name.
+// pointers returns a pointer to v, and a pointer to an interface that holds v, each under its name.
 func pointers(name string, v any) map[string]any {
 	held := v
 	pointer := reflect.New(reflect.TypeOf(v))
@@ -25,9 +24,7 @@ func pointers(name string, v any) map[string]any {
 	return map[string]any{"a pointer to " + name: pointer.Interface(), "a pointer to an interface holding " + name: &held}
 }
 
-// A pointer is a value of no form to every reader of the value layer, a nil one
-// too: no getter reads it, it has no kind and no strata, it is not absent, it
-// orders against nothing and it equals nothing, itself and nil included.
+// A pointer equals nothing, itself and nil included, and is not absent.
 func TestReaders_APointerIsAValueOfNoForm(t *testing.T) {
 	t.Parallel()
 	type selfPointer *selfPointer
@@ -111,9 +108,6 @@ func TestReaders_APointerIsAValueOfNoForm(t *testing.T) {
 	}
 }
 
-// A json.Number that is no JSON number literal is no number to any reader of
-// the value layer: no getter reads it, it has no strata, it orders against
-// nothing and equals nothing, itself included.
 func TestReaders_AJSONNumberThatIsNoLiteralIsNoNumber(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{"+5", "007", "1_000", "0x1p4", ".5", "5.", "NaN", "Inf", "", " 5"} {
@@ -145,9 +139,7 @@ func TestReaders_AJSONNumberThatIsNoLiteralIsNoNumber(t *testing.T) {
 	}
 }
 
-// Every reader of the value layer reads a value of a predeclared or a named
-// type, and refuses a pointer, without boxing it, as a validated row's values
-// are read once a property: none of them allocates.
+// A validated row's values are read once a property, so no reader allocates.
 func TestReaders_ReadAValueWithoutAllocating(t *testing.T) {
 	raceskip.Skip(t)
 	type named string
@@ -180,9 +172,6 @@ func TestReaders_ReadAValueWithoutAllocating(t *testing.T) {
 	}
 }
 
-// A named unsigned or float32 value is read as its base: a uint64 above
-// math.MaxInt64 is no int64 but orders above every int64, and a float32 orders
-// as the float it is.
 func TestReaders_ANamedUnsignedOrFloat32IsReadAsItsBase(t *testing.T) {
 	t.Parallel()
 	type namedUint uint64
@@ -209,8 +198,6 @@ func TestReaders_ANamedUnsignedOrFloat32IsReadAsItsBase(t *testing.T) {
 	}
 }
 
-// A map, a channel or a function that holds a value has no strata, and none
-// equals nil.
 func TestTypeStrata_AMapChannelOrFunctionHasNone(t *testing.T) {
 	t.Parallel()
 	for name, v := range map[string]any{
@@ -227,9 +214,7 @@ func TestTypeStrata_AMapChannelOrFunctionHasNone(t *testing.T) {
 	}
 }
 
-// A value holds none when it is nil, a nil map or a nil slice, whatever the
-// map's key or the slice's element. A nil channel or function holds none of
-// these: it is a value of no form.
+// A nil channel or function is a value of no form, not an absent one.
 func TestAbsent_IsNilANilMapOrANilSlice(t *testing.T) {
 	t.Parallel()
 	for name, v := range map[string]any{
@@ -274,8 +259,6 @@ func TestAbsent_IsNilANilMapOrANilSlice(t *testing.T) {
 	}
 }
 
-// A non-nil slice is a list, as ListElems reads it, and a nil slice is none, so
-// it is not the empty list.
 func TestTypeStrata_ANilSliceIsNoEmptyList(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ v, want any }{
@@ -308,7 +291,6 @@ func TestTypeStrata_ANilSliceIsNoEmptyList(t *testing.T) {
 	}
 }
 
-// UnreadNumber names a json.Number whose text is no literal and nothing else.
 func TestUnreadNumber_NamesOnlyTextThatIsNoLiteral(t *testing.T) {
 	t.Parallel()
 	five, signed := json.Number("5"), json.Number("+5")
@@ -322,8 +304,6 @@ func TestUnreadNumber_NamesOnlyTextThatIsNoLiteral(t *testing.T) {
 	}
 }
 
-// An immutable container that holds nil, as immutable stores a nil slice or
-// map, holds no value to every reader here, as the nil it stores does.
 func TestReaders_AnImmutableContainerHoldingNilHoldsNone(t *testing.T) {
 	t.Parallel()
 	for name, v := range map[string]any{
@@ -359,8 +339,6 @@ func TestReaders_AnImmutableContainerHoldingNilHoldsNone(t *testing.T) {
 	}
 }
 
-// A struct that embeds an immutable container holding nil is a struct, read as
-// every other struct is: it holds a value, and no reader reads it as a list.
 func TestReaders_AStructEmbeddingANilContainerHoldsAValue(t *testing.T) {
 	t.Parallel()
 	structStrata := value.TypeStrata(struct{ A int }{})
@@ -387,8 +365,7 @@ func TestReaders_AStructEmbeddingANilContainerHoldsAValue(t *testing.T) {
 	}
 }
 
-// Equal holds a value that holds none apart from every value that holds one,
-// so it stays transitive: a nil map equals nil, and neither equals an empty map.
+// A nil map equals nil, and neither equals an empty map, so Equal stays transitive.
 func TestEqual_ANilMapIsNoEmptyMap(t *testing.T) {
 	t.Parallel()
 	for name, nilMap := range map[string]any{

@@ -13,10 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Schema "geo" with Regions__Region and schema "geo__Regions" with Region would
-// both write geo__Regions__Region. The label rule refuses the schema name that
-// holds the separator, so no label reads two ways, and the write path's shape
-// is refused with the rule's issue.
+// Schema "geo" with Regions__Region and schema "geo__Regions" with Region would both write
+// geo__Regions__Region.
 func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -26,9 +24,9 @@ func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 	}
 
 	a := cypher.Config{}
-	detect := diagtest.Failures(t, a.CheckLabels(s))
+	detect := diagtest.Failures(t, a.CheckIdentifiers(s))
 	if !detect.HasCode(cypher.E_NEO4J_INVALID_IDENTIFIER) || !strings.Contains(detect.String(), `schema "geo__Regions"`) {
-		t.Errorf("CheckLabels = %v, want schema geo__Regions refused", detect)
+		t.Errorf("CheckIdentifiers = %v, want schema geo__Regions refused", detect)
 	}
 
 	shape, shapeRes := diagtest.Issues(t, func() (*graphShape, error) {
@@ -38,13 +36,10 @@ func TestShapeFor_RefusesALabelThatDoesNotDecode(t *testing.T) {
 		t.Errorf("shapeFor built a shape over a refused closure (%d types)", len(shape.types))
 	}
 	if shapeRes.String() != detect.String() {
-		t.Errorf("shapeFor refused with\n%s\nwant CheckLabels' result\n%s", shapeRes, detect)
+		t.Errorf("shapeFor refused with\n%s\nwant CheckIdentifiers' result\n%s", shapeRes, detect)
 	}
 }
 
-// Both write calls refuse a closure whose labels break the rule, as shapeFor
-// does: the diagnostic reaches the caller through the error, and no query is
-// built.
 func TestBatchQueries_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	t.Parallel()
 	s, v := loadSchemaAndValidator(t, filepath.Join("labelcollide", "entry.yammm"))
@@ -68,8 +63,6 @@ func TestBatchQueries_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	}
 }
 
-// The constraint and index generators refuse the closure as the write path
-// does: each emits nothing and reports the rule's issue.
 func TestGenerators_AClosureWhoseLabelsDoNotDecodeIsRefused(t *testing.T) {
 	t.Parallel()
 

@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The check and the coercion read a list position in the stored form: an
-// immutable.Slice, which a List or Vector property unwraps to off a validated
-// instance, is a list to both, as it is to Canonical. An array is not.
+// A List or Vector property unwraps to an immutable.Slice.
 func TestCheckAndCoerce_ReadAStoredList(t *testing.T) {
 	t.Parallel()
 	lc := schematest.Constraint(t, "List<String>")
@@ -39,16 +37,13 @@ func TestCheckAndCoerce_ReadAStoredList(t *testing.T) {
 			t.Errorf("Coerce(immutable.Slice) at %s = %#v, %v; want %#v", c.name, got, err, c.want)
 		}
 	}
-	// A fixed-size array is how a scalar is spelled (uuid.UUID is [16]byte); no
-	// decoder produces one for a list position.
+	// uuid.UUID is [16]byte, so an array is how a scalar is spelled.
 	if _, err := value.Coerce([2]string{"a", "b"}, lc); err == nil {
 		t.Error("Coerce([2]string) under List accepted an array as a list")
 	}
 }
 
-// A named type over a number, schema/gogen's shape for a DataType over int64,
-// float64 or float32, is checked and coerced at Integer, Float and Vector as
-// its base value is, and the stored form is the base.
+// schema/gogen emits a named type over int64, float64 or float32 for a DataType.
 func TestCheckAndCoerce_ANamedNumberIsItsBase(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -78,9 +73,6 @@ func TestCheckAndCoerce_ANamedNumberIsItsBase(t *testing.T) {
 	}
 }
 
-// One rule for every kind held as text: a named string reads at Date and
-// Timestamp as it does at String, Enum, Pattern and UUID, and the stored form
-// is the base string.
 func TestCheckAndCoerce_ANamedStringReadsAtATemporalKind(t *testing.T) {
 	t.Parallel()
 	d, ts := namedString("2030-01-01"), namedString("2030-01-01T00:00:00Z")
@@ -98,9 +90,6 @@ func TestCheckAndCoerce_ANamedStringReadsAtATemporalKind(t *testing.T) {
 	}
 }
 
-// Every Coerce arm returns (nil, error) on a value of the wrong kind, the
-// temporal and UUID arm included: a wrong-typed value is never reported as its
-// own stored form.
 func TestCoerce_EveryArmRefusesTheWrongKind(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -134,8 +123,6 @@ func TestCoerce_EveryArmRefusesTheWrongKind(t *testing.T) {
 	}
 }
 
-// A value that holds none passes the check and coerces to nil at every kind:
-// nil, a nil slice and a nil map.
 func TestCheckAndCoerce_AValueThatHoldsNoneIsNil(t *testing.T) {
 	t.Parallel()
 	for _, c := range []schema.Constraint{

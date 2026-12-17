@@ -12,38 +12,30 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// IndexKind enumerates the categories of index emitted from schema
-// annotations. Point indexes are deferred; the enum is the extension point.
-// The zero IndexKind names no kind.
+// IndexKind is a kind of Neo4j index a schema can declare. The zero IndexKind names no kind.
 type IndexKind int
 
 const (
-	IndexRange    IndexKind = iota + 1 // Range (lookup) index over one or more scalar properties.
-	IndexVector                        // Approximate-nearest-neighbour vector index.
-	IndexFulltext                      // Fulltext index over one or more text properties.
+	IndexRange IndexKind = iota + 1
+	IndexVector
+	IndexFulltext
 )
 
-// Index is a structured representation of a single Neo4j index derived from a
-// schema's @index, @@index, @vector, @fulltext, and @@fulltext annotations.
-// Construct via [Config.Indexes]; do not create directly.
+// Index is one Neo4j index that [Config.Indexes] returns, derived from a schema's @index, @@index, @vector,
+// @fulltext and @@fulltext annotations.
 type Index struct {
-	// Deterministic index name: {label}_{props}_idx for range,
-	// {label}_{prop}_vector_idx for vector, {label}_{props}_fulltext_idx for
-	// fulltext, plus a short hex digest suffix when two indexes would otherwise
-	// share a name (see [disambiguateIndexNames]). Reconstructing the name from
-	// label and properties is therefore not safe; read it from here.
+	// Name holds a digest suffix when two indexes would otherwise share a name, so it cannot be rebuilt from
+	// the label and the properties.
 	Name             string
-	Kind             IndexKind // Index category
-	Label            string    // Fully qualified Neo4j label (e.g., "book_catalog__Publisher")
-	Properties       []string  // Indexed properties in declared order (order is significant for composites)
-	VectorDimensions int       // Vector dimension (0 for range and fulltext indexes)
-	VectorSimilarity string    // Vector similarity function, "cosine" or "euclidean" (empty for range and fulltext indexes)
-	Statement        string    // Complete CREATE [VECTOR|FULLTEXT] INDEX ... IF NOT EXISTS Cypher statement
+	Kind             IndexKind
+	Label            string
+	Properties       []string // In declared order, which is significant for composites
+	VectorDimensions int      // 0 for range and fulltext indexes
+	VectorSimilarity string   // "cosine" or "euclidean"; empty for range and fulltext indexes
+	Statement        string
 }
 
-// String returns the index kind's Neo4j type name, so an [Index] that fmt
-// prints — in a diagnostic, a test failure, or a consumer's log — shows the
-// name instead of the bare iota ordinal. encoding/json writes the ordinal.
+// String returns the kind's Neo4j type name, and IndexKind(n) for any other value.
 func (k IndexKind) String() string {
 	if s := indexKindToRemoteType(k); s != mapping.UnknownRemoteType {
 		return s
@@ -51,9 +43,8 @@ func (k IndexKind) String() string {
 	return fmt.Sprintf("IndexKind(%d)", int(k))
 }
 
-// Indexes generates the Neo4j index statements for s's index annotations, in a
-// deterministic order, on every edition. A refused schema returns nil beside a
-// *[diag.ResultError]. It panics on a zero s.
+// Indexes generates the Neo4j index statements for s's index annotations, in a deterministic order, on every
+// edition. A refused schema returns nil beside a *[diag.ResultError]. It panics on a zero s.
 func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Indexes: zero Schema")
@@ -61,13 +52,12 @@ func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	if err := c.check("cypher.Config.Indexes"); err != nil {
 		return nil, err
 	}
-	if err := c.CheckLabels(s); err != nil {
+	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
 	collector := diag.NewCollector(diag.NoLimit)
 
-	// Schema-scoped, so one bad annotation on an abstract mixin draws one
-	// diagnostic rather than one per concrete subtype that emits for it.
+	// Schema-scoped, so one bad annotation on a mixin draws one issue rather than one per subtype.
 	reported := make(reportedTargets)
 
 	var indexes []Index
@@ -86,19 +76,9 @@ func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	return indexes, nil
 }
 
-// indexesForType generates all indexes for one emitted (non-abstract) type in
-// deterministic order: range indexes, then vector indexes, then fulltext
-// indexes (each in property order), then type-level composites — @@index and
-// @@fulltext interleaved, in annotation order.
-//
-// Two declarations that describe the SAME index — @index on a property plus a
-// single-property @@index over it, or @fulltext plus a single-property
-// @@fulltext, which load-time validation accepts because neither placement's
-// check inspects the other — collapse to one. Emitting both would put two
-// identical definitions in the output, which [disambiguateIndexNames] would
-// then give two different names, so the schema would ask the database for the
-// same index twice. The dedup key carries the kind, so @index and @fulltext on
-// one property stay two distinct indexes.
+// indexesForType generates one type's indexes: range, vector and fulltext in property order, then type-level
+// annotations in their own order. Two declarations of one index, as @index and a one-property @@index, emit
+// it once.
 func indexesForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector, reported reportedTargets) []Index {
 	var indexes []Index
 	emitted := make(map[string]bool)
@@ -111,9 +91,6 @@ func indexesForType(s schema.Schema, t schema.Type, label string, collector *dia
 		indexes = append(indexes, idx)
 	}
 
-	// 1-3. Property-level @index, @vector, and @fulltext, collected in one walk
-	// of the merged property set. Ranges add inline; vector and fulltext defer
-	// to their own slices so the documented range-vector-fulltext order holds.
 	var vectorIndexes, fulltextIndexes []Index
 	for prop := range t.AllProperties() {
 		if ann, ok := prop.Annotation("index"); ok {
@@ -131,9 +108,6 @@ func indexesForType(s schema.Schema, t schema.Type, label string, collector *dia
 		if !ok {
 			continue
 		}
-		// The type assertion drives both the eligibility check and the emission,
-		// so the resolved constraint is produced once and there is no branch for
-		// a failure the check has already ruled out.
 		vc, isVector := schema.ResolveAlias(prop.Constraint()).(schema.VectorConstraint)
 		if !validVectorTarget(s, t, prop, ann, vc, isVector, collector, reported) {
 			continue
@@ -148,9 +122,6 @@ func indexesForType(s schema.Schema, t schema.Type, label string, collector *dia
 		add(idx)
 	}
 
-	// 4. Type-level composites from @@index and @@fulltext — ONE walk branching
-	// on the name, so the two kinds emit interleaved in annotation order rather
-	// than grouped by kind.
 	for ann := range t.AllAnnotations() {
 		isFulltext := ann.Name() == "fulltext"
 		if ann.Name() != "index" && !isFulltext {
@@ -195,41 +166,19 @@ func indexesForType(s schema.Schema, t schema.Type, label string, collector *dia
 	return indexes
 }
 
-// reportedTargets dedups a generator-level index diagnostic to one per thing the
-// user has to edit, across the whole schema rather than per type.
-//
-// An unknown or ineligible target is the ANNOTATION's problem — the property
-// may be fine, or may not exist at all — so the subject is the annotation.
-// Keyed by type, a mixin with ten heirs draws ten identical diagnostics,
-// burying every other independent error.
-//
-// The subject is stable across the merged view: linearization shares the
-// declaring ancestor's Annotation with every heir rather than cloning it. Two
-// unrelated types with the same mistake therefore still draw two diagnostics,
-// which is right — each needs its own edit.
+// reportedTargets holds each index issue already reported. Its key is the annotation, which every heir of a
+// mixin shares, so one mistake draws one issue.
 type reportedTargets map[indexTargetRef]bool
 
-// indexTargetRef identifies the subject of a diagnostic: the annotation, and
-// the property name it targets, so a multi-argument @@index naming two bad
-// properties reports both.
 type indexTargetRef struct {
 	ann  schema.Annotation
 	name string
-	// code discriminates two different problems that can share a subject. One
-	// @@index on a mixin can be an unknown property on one heir and an
-	// ineligible one on another; without the code the first diagnostic
-	// suppresses the second and the user learns of them one load apart.
+	// code keeps two problems of one subject apart: an @@index on a mixin can name an unknown property on one
+	// heir and an ineligible one on another.
 	code diag.Code
 }
 
-// reportIndexTarget collects one diagnostic per subject, anchored on the
-// annotation's own span so the message points at the declaration.
-//
-// The diagnostic deliberately does NOT name a concrete type. An inherited
-// annotation or property is declared once and emitted by every heir, so naming
-// whichever heir the walk reached first blames a type that may not declare the
-// thing at all, and contradicts the span. The declaring scope is named instead,
-// and it is the same for every heir.
+// reportIndexTarget collects one issue per subject, at the annotation's span.
 func reportIndexTarget(
 	collector *diag.Collector, reported reportedTargets,
 	ref indexTargetRef, ann schema.Annotation,
@@ -253,19 +202,8 @@ func reportIndexTarget(
 	collector.Collect(b.Build())
 }
 
-// targetScope names what a diagnostic should be attributed to, keeping a type
-// and a relation apart.
-//
-// The declaring scope of the property, when there is one: an inherited property
-// or annotation is reported once for the whole schema, so naming whichever heir
-// the walk reached first attributes it to a type that may declare nothing
-// involved, and reordering the source would change the name. Where the property
-// does not exist at all — an @@index argument naming nothing — there is no
-// declaring scope, and the annotated type is the closest true answer.
-//
-// A relation-scoped property is declared on an EDGE, so its scope is a relation
-// name and it is reported as one. Rendering it into the type detail told a
-// consumer a relation was a type. A type is named as s reads it ([schema.TagForm]).
+// targetScope names the scope that declares prop, or t when prop is zero. An issue is reported once for every
+// heir, so naming the heir the walk reached first would blame a type that may declare nothing involved.
 func targetScope(s schema.Schema, t schema.Type, prop schema.Property) targetSubject {
 	if prop.IsZero() {
 		return targetSubject{TypeName: schema.TagForm(s, t.ID())}
@@ -277,21 +215,14 @@ func targetScope(s schema.Schema, t schema.Type, prop schema.Property) targetSub
 	return targetSubject{TypeName: schema.TagForm(s, scope.TypeID())}
 }
 
-// targetSubject names the scope an index target issue is attributed to, each
-// field under its own detail key: TypeName is a TYPE, and Relation the
-// declaring relation of an edge property, which is never written as a type.
+// targetSubject is the type or the relation an index target issue is attributed to.
 type targetSubject struct {
 	TypeName string
 	Relation string
 }
 
-// validScalarTarget reports whether a property named by @index or @@index can be
-// emitted: a type the loader's own rule accepts.
-//
-// The type check is defense in depth. A load refuses @index on a List or on an
-// unresolved alias, and a schema comes from a load alone, so only a defect in
-// that rule reaches this check. Trusting such a schema emits a range index over
-// a property the DSL's own rule forbids.
+// validScalarTarget reports whether @index or @@index can target prop. A load refuses such a target, so only
+// a defect in that rule reaches the report.
 func validScalarTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
@@ -306,18 +237,8 @@ func validScalarTarget(s schema.Schema, t schema.Type, prop schema.Property, ann
 	return false
 }
 
-// validVectorTarget reports whether a property named by @vector can be emitted.
-// The caller has already resolved the constraint and passes the result, so the
-// assertion happens once and drives both the check and the emission.
-//
-// The type check guards the load's rule as [validScalarTarget]'s does, with a
-// sharper consequence: emitting nothing for a @vector whose target is
-// not a Vector drops the declared ANN index entirely — no DDL and no
-// diagnostic, so every vector query falls back to a brute-force scan and the
-// diff reports no problem because the index is missing from the desired set
-// too. A dimension outside 1 to [parse.MaxIndexedVectorDimensions], which the
-// load refuses too, is rejected for a related reason: Neo4j refuses the
-// statement at execution, aborting a DDL apply midway through.
+// validVectorTarget reports whether @vector can target prop, whose resolved constraint is vc. A load refuses
+// what it refuses, as [validScalarTarget] says.
 func validVectorTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	vc schema.VectorConstraint, isVector bool,
 	collector *diag.Collector, reported reportedTargets,
@@ -343,12 +264,8 @@ func validVectorTarget(s schema.Schema, t schema.Type, prop schema.Property, ann
 	return true
 }
 
-// validFulltextTarget reports whether a property named by @fulltext or
-// @@fulltext can be emitted: a text type the loader's own rule accepts.
-//
-// The type check guards the load's rule as [validScalarTarget]'s does: a load
-// refuses @fulltext on a non-text property, and trusting a schema that holds one
-// emits a fulltext index over a property the DSL's own rule forbids.
+// validFulltextTarget reports whether @fulltext or @@fulltext can target prop. A load refuses what it
+// refuses, as [validScalarTarget] says.
 func validFulltextTarget(s schema.Schema, t schema.Type, prop schema.Property, ann schema.Annotation,
 	collector *diag.Collector, reported reportedTargets,
 ) bool {
@@ -363,11 +280,7 @@ func validFulltextTarget(s schema.Schema, t schema.Type, prop schema.Property, a
 	return false
 }
 
-// fulltextEligibleScalar mirrors the loader's @fulltext / @@fulltext
-// eligibility rule (String, Pattern, Enum — the text kinds) so the generator
-// re-checks exactly what the loader would have checked had the target's type
-// resolved. An unresolved alias resolves to KindAlias and is correctly
-// ineligible: nothing is known about it, so nothing licenses emitting DDL.
+// fulltextEligibleScalar mirrors the loader's @fulltext and @@fulltext eligibility rule.
 func fulltextEligibleScalar(c schema.Constraint) bool {
 	if c == nil {
 		return false
@@ -385,10 +298,7 @@ func fulltextEligibleScalar(c schema.Constraint) bool {
 	}
 }
 
-// indexableScalar mirrors the loader's @index / @@index eligibility rule so the
-// generator re-checks exactly what the loader would have checked had the target's
-// type resolved. An unresolved alias resolves to KindAlias and is correctly
-// ineligible: nothing is known about it, so nothing licenses emitting DDL.
+// indexableScalar mirrors the loader's @index and @@index eligibility rule.
 func indexableScalar(c schema.Constraint) bool {
 	if c == nil {
 		return false
@@ -406,9 +316,8 @@ func indexableScalar(c schema.Constraint) bool {
 	}
 }
 
-// rangeIndex builds a range Index over the given properties (declared order).
-// Statement is filled in by [renderIndexStatement] once naming has settled; see
-// [disambiguateIndexNames].
+// rangeIndex leaves Statement to [renderIndexStatement], which runs once [disambiguateIndexNames] settles the
+// name.
 func rangeIndex(label string, props []string) Index {
 	return Index{
 		Name:       indexName(label, props, IndexRange),
@@ -418,9 +327,6 @@ func rangeIndex(label string, props []string) Index {
 	}
 }
 
-// fulltextIndex builds a fulltext Index over the given properties (declared
-// order). Statement is filled in by [renderIndexStatement] once naming has
-// settled; see [disambiguateIndexNames].
 func fulltextIndex(label string, props []string) Index {
 	return Index{
 		Name:       indexName(label, props, IndexFulltext),
@@ -430,8 +336,6 @@ func fulltextIndex(label string, props []string) Index {
 	}
 }
 
-// vectorIndex builds a vector Index for one property with the given dimension
-// and similarity function.
 func vectorIndex(label, prop string, dimension int, similarity string) Index {
 	return Index{
 		Name:             indexName(label, []string{prop}, IndexVector),
@@ -443,11 +347,6 @@ func vectorIndex(label, prop string, dimension int, similarity string) Index {
 	}
 }
 
-// renderIndexStatement builds the CREATE statement for an index, every name
-// quoted. It runs after [disambiguateIndexNames] so the statement always
-// carries the index's final name — rewriting an already-rendered statement
-// would mean substring-patching generated Cypher, where the label is a prefix
-// of the name.
 func renderIndexStatement(idx Index) string {
 	name, label := mapping.QuoteIdentifier(idx.Name), mapping.QuoteIdentifier(idx.Label)
 	if idx.Kind == IndexVector {
@@ -461,7 +360,6 @@ func renderIndexStatement(idx Index) string {
 	for i, p := range idx.Properties {
 		refs[i] = nodeProperty(p)
 	}
-	// Fulltext uses the ON EACH list form; range uses the ON tuple form.
 	if idx.Kind == IndexFulltext {
 		return fmt.Sprintf("CREATE FULLTEXT INDEX %s IF NOT EXISTS FOR (n:%s) ON EACH [%s]",
 			name, label, strings.Join(refs, ", "))
@@ -470,11 +368,6 @@ func renderIndexStatement(idx Index) string {
 		name, label, strings.Join(refs, ", "))
 }
 
-// indexName builds a deterministic index name:
-//
-//	range:    {label}_{prop1}_{prop2}_idx
-//	vector:   {label}_{prop}_vector_idx
-//	fulltext: {label}_{prop1}_{prop2}_fulltext_idx
 func indexName(label string, props []string, kind IndexKind) string {
 	joined := label + "_" + strings.Join(props, "_")
 	//exhaustive:enforce
@@ -490,44 +383,23 @@ func indexName(label string, props []string, kind IndexKind) string {
 	}
 }
 
-// disambiguateIndexNames gives every emitted index a unique name, appending a
-// short digest of its semantic identity to each member of any group that would
-// otherwise share one.
-//
-// The readable name is not injective: it joins the label
-// and the property names with underscores, and a property name may itself
-// contain underscores, so @@index(a, b_c) and @@index(a_b, c) both render
-// {label}_a_b_c_idx — as do an `a_b` property on type `Item` and a `b` property
-// on type `Item_a`. Ordinary snake_case property names make this reachable
-// rather than exotic.
-//
-// Because every constraint and index create carries IF NOT EXISTS, two indexes
-// sharing a name make the database silently skip the second. Reporting that as an error
-// would be worse than useless: index emission is all-or-nothing, so one unlucky
-// property-name pair would suppress every unrelated index in the schema and
-// leave the user renaming a domain property to get any DDL at all. The digest is
-// taken over the injective identity key, so distinct indexes always get distinct
-// names, and it is deterministic, so a name is stable across runs.
-//
-// Only colliding names are suffixed, so the overwhelmingly common index keeps
-// its readable name. A name that changes because a newly added index collided
-// with it is not a problem for the diff: pairing falls back to semantic identity
-// when a name does not match, so the existing remote index is still recognised.
+// disambiguateIndexNames adds a digest of its identity to each name two indexes share, as @@index(a, b_c) and
+// @@index(a_b, c) do, and to each name over [maxNameBytes]. IF NOT EXISTS would otherwise make the server skip
+// the second of two.
 func disambiguateIndexNames(indexes []Index) {
 	counts := make(map[string]int, len(indexes))
 	for _, idx := range indexes {
 		counts[idx.Name]++
 	}
-	// Names that do not collide keep theirs, and are reserved so a suffixed name
-	// cannot land on one.
+	// Reserved, so a suffixed name cannot land on a name that keeps its own.
 	taken := make(map[string]bool, len(indexes))
 	for _, idx := range indexes {
-		if counts[idx.Name] < 2 {
+		if keepsName(idx.Name, counts) {
 			taken[idx.Name] = true
 		}
 	}
 	for i, idx := range indexes {
-		if counts[idx.Name] < 2 {
+		if keepsName(idx.Name, counts) {
 			continue
 		}
 		indexes[i].Name = uniqueDigestName(idx.Name, desiredIndexKey(idx), taken)
@@ -535,42 +407,35 @@ func disambiguateIndexNames(indexes []Index) {
 	}
 }
 
-// uniqueDigestName appends the shortest prefix of a digest over identity that is
-// not already taken.
-//
-// A fixed-width digest would be an unchecked assumption: 24 bits is ample for
-// the handful of names in one collision group, but "ample" is not "guaranteed",
-// and a collision here silently costs the schema an index it declared — the very
-// outcome disambiguation exists to prevent. Lengthening on demand makes the
-// guarantee actual rather than probable, is deterministic (the digest is over
-// the identity, and the scan order is the emission order), and leaves the common
-// case at six hex characters.
+// maxNameBytes bounds a derived constraint or index name.
+const maxNameBytes = 8000
+
+// keepsName reports whether a derived name is used as it is: no other derived name shares it, and it fits.
+func keepsName(name string, counts map[string]int) bool {
+	return counts[name] < 2 && len(name) <= maxNameBytes
+}
+
+// uniqueDigestName appends the shortest prefix of a digest over identity that is not already taken. A base
+// that would take the name past [maxNameBytes] is cut first.
 func uniqueDigestName(base, identity string, taken map[string]bool) string {
 	sum := sha256.Sum256([]byte(identity))
+	if room := maxNameBytes - 1 - 2*len(sum); len(base) > room {
+		base = base[:room]
+	}
 	for n := 3; n <= len(sum); n++ {
 		candidate := base + "_" + hex.EncodeToString(sum[:n])
 		if !taken[candidate] {
 			return candidate
 		}
 	}
-	// Unreachable for any realistic input: two distinct identities would have to
-	// share all 256 bits. Returning the full digest keeps the function total.
+	// Unreachable unless two identities share all 256 bits.
 	return base + "_" + hex.EncodeToString(sum[:])
 }
 
-// desiredIndexKey builds the semantic identity of a desired Index. Properties
-// are NOT sorted: composite index order is significant, so a reordered
-// composite is a distinct index.
 func desiredIndexKey(idx Index) string {
 	return mapping.IndexKey(idx.Label, indexKindToRemoteType(idx.Kind), idx.Properties)
 }
 
-// indexKindToRemoteType maps an IndexKind to the corresponding Neo4j remote
-// index type string. A kind missing a case here falls through to
-// [mapping.UnknownRemoteType], which matches no remote index and makes every
-// index of that kind invisible to the diff. //exhaustive:enforce makes that a CI
-// failure rather than a silent omission — the repo's linter config leaves
-// default-signifies-exhaustive at false, so the default arm does not satisfy it.
 func indexKindToRemoteType(kind IndexKind) string {
 	//exhaustive:enforce
 	switch kind {

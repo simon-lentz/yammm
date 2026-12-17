@@ -13,9 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A datatype may list one declared after it. Resolution follows the references,
-// not the declaration order, so both orders load the same schema: every
-// constraint resolved to its terminal, and one structural hash.
+// Resolution follows the references, not the declaration order.
 func TestLoad_ResolvesDataTypesInAnyDeclarationOrder(t *testing.T) {
 	const body = "type T {\n\tid String primary\n\tv A\n\tw List<B>\n}\n"
 	orders := map[string]string{
@@ -50,7 +48,6 @@ func TestLoad_ResolvesDataTypesInAnyDeclarationOrder(t *testing.T) {
 	}
 }
 
-// innermost unwraps every List layer and DataType reference of c.
 func innermost(c schema.Constraint) schema.Constraint {
 	for {
 		switch x := schema.ResolveAlias(c).(type) {
@@ -62,10 +59,6 @@ func innermost(c schema.Constraint) schema.Constraint {
 	}
 }
 
-// A datatype that reaches itself through its references, a List element
-// included, has no constraint to resolve to. The cycle is refused once, at its
-// first-declared member, and a datatype outside it that lists a member draws
-// nothing more.
 func TestLoad_RefusesADataTypeCycleOnceAtItsFirstMember(t *testing.T) {
 	cases := map[string]struct {
 		datatypes string
@@ -104,8 +97,6 @@ func TestLoad_RefusesADataTypeCycleOnceAtItsFirstMember(t *testing.T) {
 	}
 }
 
-// A cycle that nests more List levels than the bound is one cycle: no member is
-// counted through the others and refused for the List bound.
 func TestLoad_ADataTypeCyclePastTheListBoundIsACycle(t *testing.T) {
 	t.Parallel()
 	const members, levels = 60, 20 // 1,200 levels round the cycle, under the load's issue limit
@@ -129,7 +120,6 @@ func TestLoad_ADataTypeCyclePastTheListBoundIsACycle(t *testing.T) {
 	}
 }
 
-// declarationLine returns the 1-based line of "type <name> =" in src.
 func declarationLine(src, name string) int {
 	for i, line := range strings.Split(src, "\n") {
 		if strings.HasPrefix(line, "type "+name+" =") {
@@ -139,10 +129,8 @@ func declarationLine(src, name string) int {
 	return 0
 }
 
-// A reference to a datatype that failed adds no report of its own, and still
-// carries the constraint the datatype declares, so a later phase judges its
-// shape: a List datatype on an edge is refused whether or not its element
-// resolved, and the cycle or unknown name is reported once, at the datatype.
+// A List datatype on an edge is refused whether or not its element resolved. The cycle or unknown name is
+// reported once, at the datatype.
 func TestLoad_AFailedDataTypeKeepsItsShapeForLaterPhases(t *testing.T) {
 	const edge = "type T {\n\tid String primary\n\t--> R (one) T {\n\t\tp X\n\t}\n}\n"
 	for name, tc := range map[string]struct {
@@ -165,9 +153,8 @@ func TestLoad_AFailedDataTypeKeepsItsShapeForLaterPhases(t *testing.T) {
 	}
 }
 
-// A datatype listing an element through an import that failed defers to the
-// import's own report and stays a List, so an edge property typed by it is still
-// refused for its shape.
+// The import's own report covers the element, and an edge property typed by the datatype is still refused for
+// its shape.
 func TestLoad_ADataTypeOverAFailedImportStaysAList(t *testing.T) {
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -180,9 +167,7 @@ func TestLoad_ADataTypeOverAFailedImportStaysAList(t *testing.T) {
 	wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1, diag.E_INVALID_EDGE_PROPERTY_TYPE: 1, diag.E_UNKNOWN_TYPE: 0})
 }
 
-// The primary-key type check names the kind a datatype resolves to, not the
-// reference's own kind: a List datatype is refused as a List, whether its
-// element resolved or it sits on a cycle.
+// The message names the kind the datatype resolves to, not the reference's own kind.
 func TestLoad_APrimaryKeyTypedByAListDataTypeNamesTheList(t *testing.T) {
 	for name, datatypes := range map[string]string{
 		"a resolved List datatype":   "type Tags = List<String>\n",
@@ -207,8 +192,6 @@ func TestLoad_APrimaryKeyTypedByAListDataTypeNamesTheList(t *testing.T) {
 	}
 }
 
-// A local datatype over an imported one of its own name names another schema's
-// datatype, so it is no cycle.
 func TestLoad_ADataTypeOverAnImportedOneOfItsNameIsNoCycle(t *testing.T) {
 	t.Parallel()
 

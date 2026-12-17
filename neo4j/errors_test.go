@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// Each sentinel the package exports names it in its text.
 func TestErrors_NameThePackage(t *testing.T) {
 	t.Parallel()
 

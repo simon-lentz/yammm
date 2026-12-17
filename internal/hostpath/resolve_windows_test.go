@@ -13,9 +13,6 @@ import (
 	"testing"
 )
 
-// TestDropExtendedPrefix_WritesTheFormEveryAPIReads holds the final path's
-// prefix handling to os.Readlink's: a drive path and a UNC path lose the
-// extended prefix, and a volume GUID path keeps it.
 func TestDropExtendedPrefix_WritesTheFormEveryAPIReads(t *testing.T) {
 	t.Parallel()
 
@@ -36,9 +33,6 @@ func TestDropExtendedPrefix_WritesTheFormEveryAPIReads(t *testing.T) {
 	}
 }
 
-// TestResolve_ResolvesAJunction holds a path through a junction to the
-// junction's target: the kernel opens the file there, and one file has one
-// resolution.
 func TestResolve_ResolvesAJunction(t *testing.T) {
 	t.Parallel()
 
@@ -71,10 +65,8 @@ func TestResolve_ResolvesAJunction(t *testing.T) {
 	}
 }
 
-// TestENOTDIR_IsAMissingPathOnWindows holds the premise the classifier rests
-// on: Go's ENOTDIR on Windows is ERROR_PATH_NOT_FOUND, which reads as a missing
-// path, so only the climb to the first existing element can tell a path under
-// a file from a missing one.
+// The classifier rests on this premise: Windows' ENOTDIR is ERROR_PATH_NOT_FOUND, so only the climb to the
+// first existing element tells a path under a file from a missing one.
 func TestENOTDIR_IsAMissingPathOnWindows(t *testing.T) {
 	t.Parallel()
 	if syscall.ENOTDIR != syscall.ERROR_PATH_NOT_FOUND || !errors.Is(syscall.ENOTDIR, fs.ErrNotExist) {
@@ -91,9 +83,6 @@ func TestENOTDIR_IsAMissingPathOnWindows(t *testing.T) {
 	}
 }
 
-// TestResolve_AnExtendedPathResolvesAsItsDrivePath holds the extended form to
-// the identity of the path it spells: \\?\ hands the path to the filesystem
-// as it is, and a clean absolute path names one file in either form.
 func TestResolve_AnExtendedPathResolvesAsItsDrivePath(t *testing.T) {
 	t.Parallel()
 	base := diskSpelling(t, t.TempDir())
@@ -108,8 +97,8 @@ func TestResolve_AnExtendedPathResolvesAsItsDrivePath(t *testing.T) {
 	}
 }
 
-// substDrive maps a free drive letter to dir with subst, which needs no
-// administrator, and returns it, or skips t.
+// substDrive maps a free drive letter to dir with subst, which needs no administrator, and returns it, or
+// skips t.
 func substDrive(t *testing.T, args func(drive string) []string, undo func(drive string) []string) string {
 	t.Helper()
 	for c := 'Z'; c >= 'M'; c-- {
@@ -131,9 +120,6 @@ func substDrive(t *testing.T, args func(drive string) []string, undo func(drive 
 	return ""
 }
 
-// TestResolve_ASubstDriveResolvesToItsTarget holds a path through a SUBST drive
-// to the identity of the path it maps: the kernel opens the same file, and one
-// file has one resolution.
 func TestResolve_ASubstDriveResolvesToItsTarget(t *testing.T) {
 	base := diskSpelling(t, t.TempDir())
 	file := filepath.Join(base, "x")
@@ -144,10 +130,8 @@ func TestResolve_ASubstDriveResolvesToItsTarget(t *testing.T) {
 	checkOneFileOneResolution(t, drive+`\x`, file)
 }
 
-// TestResolve_AMappedDriveResolvesToItsShare holds a path through a mapped
-// drive to the identity of the share path it stands for. The handle is opened
-// through the share, so its final path is the share's: a share of a local
-// directory keeps an identity beside the local path's, as a hard link does.
+// The handle is opened through the share, so its final path is the share's: a share of a local directory
+// keeps an identity beside the local path's.
 func TestResolve_AMappedDriveResolvesToItsShare(t *testing.T) {
 	base := diskSpelling(t, t.TempDir())
 	file := filepath.Join(base, "x")
@@ -171,8 +155,7 @@ func TestResolve_AMappedDriveResolvesToItsShare(t *testing.T) {
 	}
 }
 
-// checkOneFileOneResolution fails t unless typed and direct name one file, as
-// os.SameFile judges it, and resolve to one host path.
+// checkOneFileOneResolution fails t unless typed and direct name one file and resolve to one host path.
 func checkOneFileOneResolution(t *testing.T, typed, direct string) {
 	t.Helper()
 	a, err := os.Stat(typed)
@@ -199,9 +182,6 @@ func checkOneFileOneResolution(t *testing.T, typed, direct string) {
 	}
 }
 
-// TestLookupName_KeepsEveryPrefixedForm holds a lookup to the path os opens: a
-// path already in a device or extended form, in either separator or as \??\,
-// is looked up as it is, and an absolute path gains the extended prefix once.
 func TestLookupName_KeepsEveryPrefixedForm(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ in, want string }{

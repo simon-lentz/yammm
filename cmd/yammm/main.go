@@ -4,29 +4,30 @@ package main
 import (
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/buildversion"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// version is the ldflags-injected release version; [buildversion.Resolve]
-// falls back to the build-info module version for `go install pkg@tag` builds,
-// which never receive ldflags.
+// version is set by ldflags. [resolveVersion] falls back to the build-info version for `go install
+// pkg@tag` builds, which receive none.
 var version = "dev"
 
 func main() {
+	// A write to a closed pipe on standard output or standard error would end the process. Ignored, the write
+	// fails, and the run reports the failure.
+	signal.Ignore(syscall.SIGPIPE)
 	os.Exit(run())
 }
 
-// run executes the CLI and is the write site for a failure no command's sink
-// closed over, and for a command's failure under text output. Under --json a
-// command's sink has already folded its failure into the document, so a message
-// reaching here is cobra's or help's, and it becomes a document.
+// run executes the CLI, writes a failure no command's sink wrote, as a document under --json, and returns the
+// exit code.
 func run() int {
-	rootCmd := newRootCmd(buildversion.Resolve(version))
+	rootCmd := newRootCmd(resolveVersion(version))
 	found, err := executeC(rootCmd)
 	stderr := rootCmd.ErrOrStderr()
 	if failure, ok := cli.FailureResult(err); ok && jsonRequested(found, os.Args[1:]) {
@@ -37,29 +38,30 @@ func run() int {
 	return cli.ExitForError(err)
 }
 
-// executeC runs cmd and classifies what it returns, with the command cobra
-// found for the arguments: cmd itself when it found none. Every error a command
-// returns carries an exit code ([withDiagnostics], [initHelpAndCompletion]), so
-// any other error is cobra's own — an unknown command or flag, a wrong operand
-// count — and is a usage error.
+// executeC runs cmd with its standard output checked by a [cli.Stdout], and returns the command cobra found, cmd
+// itself when it found none. An error without an exit code is cobra's own: exit 3 when help, --version or a
+// completion script could not be written, else a usage error.
 func executeC(cmd *cobra.Command) (*cobra.Command, error) {
+	stdout := cli.NewStdout(cmd.OutOrStdout())
+	cmd.SetOut(stdout)
 	helpRefusal := initHelpAndCompletion(cmd)
 	found, err := cmd.ExecuteC()
 	if found == nil {
 		found = cmd
 	}
-	if err != nil {
-		return found, cli.Usage(err)
+	if err == nil {
+		err = helpRefusal()
 	}
-	return found, cli.Usage(helpRefusal())
+	if _, ok := cli.ExitCode(err); !ok {
+		if failed := stdout.Err(); failed != nil {
+			return found, failed
+		}
+	}
+	return found, cli.Usage(err)
 }
 
-// jsonRequested reports whether args ask for --json, read with the flags of
-// found, the command cobra found. It reads the flag itself, because cobra
-// parses no flag before it fails to find a command and stops at a flag error,
-// and an unknown command or flag is still owed a document. Each of found's
-// flags is defined, so a flag's value that reads "--json" is that flag's value,
-// and an unknown flag is skipped.
+// jsonRequested reports whether args ask for --json, read with found's flags, so a flag's value that reads
+// "--json" does not count. cobra parses no flag before it fails to find a command, and stops at a flag error.
 func jsonRequested(found *cobra.Command, args []string) bool {
 	probe := pflag.NewFlagSet("", pflag.ContinueOnError)
 	probe.SetOutput(io.Discard)

@@ -52,8 +52,7 @@ func loadAssociationShapes(t *testing.T) (schema.Schema, assocIDs) {
 	}
 }
 
-// personParts is Person p1 and Company c1, the instances every case's records
-// address.
+// personParts holds Person p1 and Company c1, which every case's records address.
 func personParts(ids assocIDs) snapparts.Parts {
 	return snapparts.Parts{
 		Types: []schema.TypeID{ids.person, ids.company},
@@ -75,8 +74,7 @@ func unresolvedFromP1(ids assocIDs, relation, reason string, key ...any) snappar
 	return up
 }
 
-// TestRebuild_DerivesRequiredFromTheRelation pins that an unresolved record's
-// Required is the relation's, as Add derives it: the parts cannot state it.
+// The parts cannot state whether a record is required.
 func TestRebuild_DerivesRequiredFromTheRelation(t *testing.T) {
 	t.Parallel()
 	s, ids := loadAssociationShapes(t)

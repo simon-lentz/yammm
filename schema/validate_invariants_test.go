@@ -8,12 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestValidateInvariant_ValidProperty verifies that an invariant referencing
-// an existing property on its type compiles without error.
 func TestValidateInvariant_ValidProperty(t *testing.T) {
 	t.Parallel()
 
@@ -53,8 +52,6 @@ func TestValidateInvariant_ValidProperty(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for valid property reference")
 }
 
-// TestValidateInvariant_UnknownProperty verifies that an invariant referencing
-// a nonexistent property produces E_UNKNOWN_PROPERTY.
 func TestValidateInvariant_UnknownProperty(t *testing.T) {
 	t.Parallel()
 
@@ -106,14 +103,9 @@ func TestValidateInvariant_UnknownProperty(t *testing.T) {
 	assert.True(t, found, "expected E_UNKNOWN_PROPERTY diagnostic")
 }
 
-// TestValidateInvariant_LambdaValidProperty verifies that lambda parameters
-// bound to composition targets validate member access correctly.
 func TestValidateInvariant_LambdaValidProperty(t *testing.T) {
 	t.Parallel()
 
-	// Order has composition *-> ITEMS (many) LineItem.
-	// LineItem has property "quantity".
-	// Invariant: ITEMS -> All |$item| { $item.quantity > 0 }
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -177,8 +169,6 @@ func TestValidateInvariant_LambdaValidProperty(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for valid lambda property")
 }
 
-// TestValidateInvariant_LambdaUnknownProperty verifies that lambda parameters
-// accessing nonexistent properties on the target type produce E_UNKNOWN_PROPERTY.
 func TestValidateInvariant_LambdaUnknownProperty(t *testing.T) {
 	t.Parallel()
 
@@ -255,8 +245,6 @@ func TestValidateInvariant_LambdaUnknownProperty(t *testing.T) {
 	assert.True(t, found, "expected E_UNKNOWN_PROPERTY for nonexistent on LineItem")
 }
 
-// TestValidateInvariant_SelfDotProperty verifies that $self.name references
-// resolve correctly against the owning type's properties.
 func TestValidateInvariant_SelfDotProperty(t *testing.T) {
 	t.Parallel()
 
@@ -300,8 +288,6 @@ func TestValidateInvariant_SelfDotProperty(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for $self.name reference")
 }
 
-// TestValidateInvariant_SelfDotUnknownProperty verifies that $self.fake_prop
-// produces E_UNKNOWN_PROPERTY when the property does not exist on the type.
 func TestValidateInvariant_SelfDotUnknownProperty(t *testing.T) {
 	t.Parallel()
 
@@ -353,8 +339,6 @@ func TestValidateInvariant_SelfDotUnknownProperty(t *testing.T) {
 	assert.True(t, found, "expected E_UNKNOWN_PROPERTY for $self.fake_prop")
 }
 
-// TestValidateInvariant_InheritedProperty verifies that invariants on a child
-// type can reference properties declared on an abstract parent type.
 func TestValidateInvariant_InheritedProperty(t *testing.T) {
 	t.Parallel()
 
@@ -405,8 +389,6 @@ func TestValidateInvariant_InheritedProperty(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for inherited property reference")
 }
 
-// TestValidateInvariant_RelationNameValid verifies that invariants can reference
-// composition relation names directly (e.g., ITEMS -> Len > 0).
 func TestValidateInvariant_RelationNameValid(t *testing.T) {
 	t.Parallel()
 
@@ -467,14 +449,9 @@ func TestValidateInvariant_RelationNameValid(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for relation name reference in invariant")
 }
 
-// TestValidateInvariant_ReduceBuiltin verifies that Reduce with 2 lambda params
-// (accumulator + element) validates element member access against the relation target type.
 func TestValidateInvariant_ReduceBuiltin(t *testing.T) {
 	t.Parallel()
 
-	// Order has composition *-> ITEMS (many) LineItem.
-	// LineItem has property "quantity".
-	// Invariant: ITEMS -> Reduce(0) |$acc, $item| { $acc + $item.quantity }
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -538,8 +515,6 @@ func TestValidateInvariant_ReduceBuiltin(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for valid Reduce builtin")
 }
 
-// TestValidateInvariant_ReduceUnknownProperty verifies that Reduce detects
-// unknown properties on the element parameter's target type.
 func TestValidateInvariant_ReduceUnknownProperty(t *testing.T) {
 	t.Parallel()
 
@@ -616,14 +591,9 @@ func TestValidateInvariant_ReduceUnknownProperty(t *testing.T) {
 	assert.True(t, found, "expected E_UNKNOWN_PROPERTY for fake_field on LineItem")
 }
 
-// TestValidateInvariant_ThenBuiltin verifies that Then binds a lambda parameter
-// with unknown type (nil) and does not produce false positives on member access.
 func TestValidateInvariant_ThenBuiltin(t *testing.T) {
 	t.Parallel()
 
-	// Person has property "name".
-	// Invariant: name -> Then |$n| { $n -> Len > 0 }
-	// $n has nil type (Then doesn't know the LHS type), so $n.anything should be skipped.
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -668,15 +638,10 @@ func TestValidateInvariant_ThenBuiltin(t *testing.T) {
 	assert.False(t, collector.HasErrors(), "no errors expected for valid Then builtin")
 }
 
-// TestValidateInvariant_NestedCollectionBuiltins verifies that nested collection
-// builtins (e.g., Filter inside All) correctly scope lambda parameters.
 func TestValidateInvariant_NestedCollectionBuiltins(t *testing.T) {
 	t.Parallel()
 
-	// Order has composition *-> ITEMS (many) LineItem.
-	// LineItem has properties "quantity" and "active".
-	// Invariant: ITEMS -> Filter |$i| { $i.active } -> All |$j| { $j.quantity > 0 }
-	// Both $i and $j should resolve to LineItem.
+	// Both $i and $j resolve to LineItem.
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -756,10 +721,6 @@ func TestValidateInvariant_NestedCollectionBuiltins(t *testing.T) {
 func TestInvariantInheritance_SingleParent(t *testing.T) {
 	t.Parallel()
 
-	// Abstract Auditable has invariant "must_be_active".
-	// Account extends Auditable with no own invariants.
-	// Account.Invariants() should be empty (own only).
-	// Account.AllInvariants() should contain ["must_be_active"].
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -806,10 +767,8 @@ func TestInvariantInheritance_SingleParent(t *testing.T) {
 	account, ok := s.Type("Account")
 	require.True(t, ok)
 
-	// Own invariants should be empty
 	assert.Empty(t, slices.Collect(account.Invariants()), "Account should have no own invariants")
 
-	// All invariants should include inherited
 	allInvs := slices.Collect(account.AllInvariants())
 	require.Len(t, allInvs, 1, "Account should inherit 1 invariant")
 	assert.Equal(t, "must_be_active", allInvs[0].Name())
@@ -818,10 +777,6 @@ func TestInvariantInheritance_SingleParent(t *testing.T) {
 func TestInvariantInheritance_ChildOverride(t *testing.T) {
 	t.Parallel()
 
-	// Abstract Base has invariant "check".
-	// Child extends Base, declares own "check" (override) and "extra".
-	// Child.AllInvariants() should have 2: child's "check" first, then "extra".
-	// The parent's "check" is deduplicated because child already has it.
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -856,7 +811,7 @@ func TestInvariantInheritance_ChildOverride(t *testing.T) {
 				Invariants: []*schema.TestInvariantDecl{
 					{
 						Name: "check",
-						Expr: expr.NewLiteral(false), // overrides parent's "check"
+						Expr: expr.NewLiteral(false),
 					},
 					{
 						Name: "extra",
@@ -878,11 +833,9 @@ func TestInvariantInheritance_ChildOverride(t *testing.T) {
 	child, ok := s.Type("Child")
 	require.True(t, ok)
 
-	// Own invariants: "check" and "extra"
 	ownInvs := slices.Collect(child.Invariants())
 	require.Len(t, ownInvs, 2, "Child should have 2 own invariants")
 
-	// All invariants: child's "check", "extra" (parent's "check" deduplicated)
 	allInvs := slices.Collect(child.AllInvariants())
 	require.Len(t, allInvs, 2, "Child should have 2 total invariants (parent's check deduplicated)")
 	assert.Equal(t, "check", allInvs[0].Name())
@@ -892,12 +845,6 @@ func TestInvariantInheritance_ChildOverride(t *testing.T) {
 func TestInvariantInheritance_Diamond(t *testing.T) {
 	t.Parallel()
 
-	// Root (abstract, invariant "root_check")
-	// Left extends Root (invariant "left_check")
-	// Right extends Root (invariant "right_check")
-	// Bottom extends Left, Right
-	// Bottom.AllInvariants() should have 3: root_check, left_check, right_check
-	// root_check is inherited via both Left and Right but deduplicated.
 	model := &schema.TestModel{
 		Name: "test",
 		Types: []*schema.TestTypeDecl{
@@ -968,7 +915,6 @@ func TestInvariantInheritance_Diamond(t *testing.T) {
 	require.False(t, s.IsZero(), "schema should compile")
 	require.False(t, collector.HasErrors(), "no errors expected")
 
-	// Verify intermediate types first
 	left, ok := s.Type("Left")
 	require.True(t, ok)
 	leftAll := slices.Collect(left.AllInvariants())
@@ -979,15 +925,11 @@ func TestInvariantInheritance_Diamond(t *testing.T) {
 	rightAll := slices.Collect(right.AllInvariants())
 	require.Len(t, rightAll, 2, "Right should have right_check + root_check")
 
-	// Verify Bottom
 	bottom, ok := s.Type("Bottom")
 	require.True(t, ok)
 
-	// No own invariants
 	assert.Empty(t, slices.Collect(bottom.Invariants()), "Bottom should have no own invariants")
 
-	// All invariants: inherited from Left (left_check, root_check) and Right (right_check)
-	// root_check appears in both Left and Right but is deduplicated.
 	allInvs := slices.Collect(bottom.AllInvariants())
 	require.Len(t, allInvs, 3, "Bottom should have 3 invariants (root_check deduplicated)")
 
@@ -998,4 +940,89 @@ func TestInvariantInheritance_Diamond(t *testing.T) {
 	assert.Contains(t, names, "root_check")
 	assert.Contains(t, names, "left_check")
 	assert.Contains(t, names, "right_check")
+}
+
+const memberReadSchema = `schema "s"
+
+type Customer {
+	id String primary
+	name String
+}
+
+part type Line {
+	id String primary
+	name String
+}
+
+part type Memo {
+	id String primary
+	name String
+}
+
+type Order {
+	id String primary
+	note String
+	tags List<String>
+	--> PLACED_BY (one) Customer
+	*-> LINE (one) Line
+	*-> MEMO (one) Memo
+	! "probe" `
+
+func loadMemberRead(t *testing.T, inv string) diag.Result {
+	t.Helper()
+	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(t.Context(), memberReadSchema+inv+"\n}\n", "s.yammm", schema.WithWarnings(warn))
+	})
+	return res
+}
+
+// RED is of unknown kind: a seeded Reduce over a list that may hold an element.
+func TestValidateInvariant_MemberReadRefusedWhenAnAlternativeHasNoMembers(t *testing.T) {
+	t.Parallel()
+
+	const red = `(tags -> Reduce(0) |$a, $t| { $a })`
+	const viaKey = "is read from a value that may be an association's key"
+	const viaValue = "is read from a value that may be a scalar or a list"
+	for inv, want := range map[string]string{
+		`(PLACED_BY -> Default(` + red + `)).name == "x"`:                                         viaKey,
+		`(PLACED_BY -> Coalesce(` + red + `)).name == "x"`:                                        viaKey,
+		`(PLACED_BY -> Lest { ` + red + ` }).name == "x"`:                                         viaKey,
+		`((tags -> Len > 0) ? { PLACED_BY : ` + red + ` }).name == "x"`:                           viaKey,
+		`[PLACED_BY, ` + red + `][0].name == "x"`:                                                 viaKey,
+		`((PLACED_BY -> Default(` + red + `)) -> Default(LINE)).name == "x"`:                      viaKey,
+		`((tags -> Len > 0) ? { PLACED_BY : LINE }).name == "x"`:                                  viaKey,
+		`((tags -> Len > 0) ? { ((tags -> Len > 0) ? { note : LINE }) : PLACED_BY }).name == "x"`: viaKey,
+		`(note -> Default(` + red + `)).name == "x"`:                                              viaValue,
+		`([1, LINE] -> Flatten -> First).name == "x"`:                                             viaValue,
+		`([PLACED_BY, LINE] -> Flatten -> First).name == "x"`:                                     viaKey,
+		`[1, LINE][0].name == "x"`:                                                                viaValue,
+		`([1, [LINE]] -> Flatten -> First).name == "x"`:                                           viaValue,
+		`([[1, LINE]] -> Flatten -> Flatten -> First).name == "x"`:                                viaValue,
+		`((tags -> Len > 0) ? { tags : LINE }).name == "x"`:                                       viaValue,
+	} {
+		t.Run(inv, func(t *testing.T) {
+			t.Parallel()
+			res := loadMemberRead(t, inv)
+			require.Error(t, diagtest.Err(res))
+			assert.True(t, hasCodeMentioning(res, diag.E_INVALID_INVARIANT, want), "want E_INVALID_INVARIANT mentioning %q; got %v", want, res)
+		})
+	}
+}
+
+func TestValidateInvariant_MemberReadEveryAlternativeAnswersLoads(t *testing.T) {
+	t.Parallel()
+
+	for _, inv := range []string{
+		`((tags -> Len > 0) ? { LINE : MEMO }).name == "x"`,
+		`(LINE -> Default(MEMO)).name == "x"`,
+		`((tags -> Len > 0) ? { LINE : nil }).name == "x"`,
+		`(LINE -> Default(tags -> Reduce(0) |$a, $t| { $a })).name == "x"`,
+		`([[LINE], LINE] -> Flatten -> First).name == "x"`,
+		`([[[LINE]], LINE] -> Flatten -> Flatten -> First).name == "x"`,
+	} {
+		t.Run(inv, func(t *testing.T) {
+			t.Parallel()
+			assert.NoError(t, diagtest.Err(loadMemberRead(t, inv)))
+		})
+	}
 }

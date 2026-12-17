@@ -18,9 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// fixtureEdge is one edge spec from
-// snapshot/testdata/unresolved_edge_props/fixture.json. Each spec drives
-// two parallel snapshot builds in TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes.
+// fixtureEdge is one edge of fixture.json.
 type fixtureEdge struct {
 	Label      string         `json:"label"`
 	TargetKey  string         `json:"target_key"`
@@ -31,17 +29,14 @@ type fixtureFile struct {
 	Edges []fixtureEdge `json:"edges"`
 }
 
-// loadFixture reads the committed fixture; a missing fixture fails the
-// test. The fixture is hand-curated input data (encoder-drift classes),
-// not a generated golden — there is no regeneration path.
+// loadFixture reads the committed fixture, which is hand-curated input and has no regeneration path.
 func loadFixture(t *testing.T) fixtureFile {
 	t.Helper()
 	path := filepath.Join("testdata", "unresolved_edge_props", "fixture.json")
 	data, err := os.ReadFile(path)
 	require.NoError(t, err, "read fixture")
 
-	// Use json.Decoder with UseNumber so each number in the fixture reaches
-	// normalizeFixtureProps as its text, which it reads as the .ys reader does.
+	// UseNumber hands normalizeFixtureProps each number as its text, as the .ys reader reads it.
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var ff fixtureFile
@@ -49,18 +44,8 @@ func loadFixture(t *testing.T) fixtureFile {
 	return ff
 }
 
-// TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes pins resolved-
-// vs-unresolved wire-format parity for edge properties. For each edge in the committed
-// fixture, it builds two snapshots — one where the edge resolves (target
-// present, Edge.Properties() path) and one where the edge remains
-// unresolved (target absent, UnresolvedEdge.Properties() path) — marshals
-// both, extracts the serialized "properties" JSON payload from each
-// location, and asserts byte-identical bytes.
-//
-// The fixture deliberately includes two distinct encoder-drift classes
-// (multi-scalar top-level keys, HTML-escape / UTF-8 handling) so a silent future change in the
-// immutable.Properties → JSON conversion fails here before it reaches
-// consumer code.
+// One edge marshals to the same property bytes resolved and unresolved. The fixture holds two classes of
+// encoder drift: several scalar keys, and HTML escapes beside UTF-8.
 func TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes(t *testing.T) {
 	s := testSchemaWithEdgeProps(t)
 	ctx := context.Background()
@@ -68,15 +53,10 @@ func TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes(t *testing.T) {
 
 	for _, edge := range fixture.Edges {
 		t.Run(edge.Label, func(t *testing.T) {
-			// Normalize fixture properties through WrapProperties so the
-			// in-memory shape matches what production code paths emit.
-			// Without this step, json.Number values from the fixture
-			// would stay as json.Number in the map, producing wire bytes
-			// that differ from production's int64 / float64 / string
-			// output.
+			// Without this step a json.Number would be written where production holds an int64 or a float64.
 			propsForTarget := immutable.WrapProperties(normalizeFixtureProps(edge.Properties)).Clone()
 
-			// Snapshot A: edge resolves (both source and target present).
+			// Snapshot A: the target is present.
 			targetCompany := mustValidInstance(t, s, "Company",
 				[]any{edge.TargetKey}, map[string]any{"id": edge.TargetKey, "title": "t"})
 			personA := buildPersonWithEdgeProps(t, s, "pA", edge.TargetKey, propsForTarget)
@@ -85,7 +65,7 @@ func TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes(t *testing.T) {
 			require.Len(t, slices.Collect(snapResolved.Edges()), 1, "expected resolved edge")
 			require.Empty(t, slices.Collect(snapResolved.Unresolved()), "snapshot A: no unresolved edge expected")
 
-			// Snapshot B: edge stays unresolved (target absent).
+			// Snapshot B: the target is absent.
 			personB := buildPersonWithEdgeProps(t, s, "pB", edge.TargetKey, propsForTarget)
 			//nolint:contextcheck // buildSnapshot uses context.Background() internally; shared helper across the snapshot test suite
 			snapUnresolved := buildSnapshot(t, s, personB)
@@ -97,7 +77,6 @@ func TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes(t *testing.T) {
 			dataU, readErr := snapshot.Marshal(ctx, snapUnresolved)
 			require.NoError(t, readErr)
 
-			// Extract the serialized properties payload from each path.
 			resolvedProps := extractResolvedEdgeProperties(t, dataR, "EMPLOYER")
 			unresolvedProps := extractUnresolvedEdgeProperties(t, dataU)
 
@@ -107,8 +86,6 @@ func TestMarshalLoad_UnresolvedEdgePropertiesGoldenBytes(t *testing.T) {
 	}
 }
 
-// buildPersonWithEdgeProps is a thin wrapper over mustValidInstanceWithEdgeProps
-// that keeps the golden-bytes test body readable.
 func buildPersonWithEdgeProps(t *testing.T, s schema.Schema, personID, targetKey string, props map[string]any) instance.ValidInstance {
 	t.Helper()
 	return mustValidInstanceWithEdgeProps(t, s, "Person",
@@ -116,9 +93,7 @@ func buildPersonWithEdgeProps(t *testing.T, s schema.Schema, personID, targetKey
 		"EMPLOYER", []any{targetKey}, props)
 }
 
-// normalizeFixtureProps reads the json.Number values in the decoded fixture map
-// by the value rule, as the wire-format read path reads them. Keeps the
-// fixture's 0.75 value round-trip-stable.
+// normalizeFixtureProps reads each json.Number by the value rule, as the .ys reader does.
 func normalizeFixtureProps(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
@@ -130,9 +105,6 @@ func normalizeFixtureProps(m map[string]any) map[string]any {
 	return out
 }
 
-// extractResolvedEdgeProperties pulls the first edge's "properties"
-// payload from a marshaled snapshot. Uses json.RawMessage so the byte
-// form is preserved exactly as emitted.
 func extractResolvedEdgeProperties(t *testing.T, data []byte, relation string) []byte {
 	t.Helper()
 	var doc struct {
@@ -158,8 +130,6 @@ func extractResolvedEdgeProperties(t *testing.T, data []byte, relation string) [
 	return nil
 }
 
-// extractUnresolvedEdgeProperties pulls the first unresolved edge's
-// "properties" payload from a marshaled snapshot.
 func extractUnresolvedEdgeProperties(t *testing.T, data []byte) []byte {
 	t.Helper()
 	var doc struct {

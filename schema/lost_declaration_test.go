@@ -9,9 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// A declaration that is a syntax error after its name still declares the name,
-// and a body that lost a member may hold the member an invariant reads: the
-// E_SYNTAX is the one report, and no reference repeats it.
+// A declaration that is a syntax error after its name still declares the name, and a body that lost a member
+// may hold the member an invariant reads.
 func TestLoad_ALostDeclarationIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -103,9 +102,7 @@ func TestLoad_ALostDeclarationIsReportedOnce(t *testing.T) {
 	}
 }
 
-// A declaration that did not parse declares its name, so another declaration
-// of the name is E_DUPLICATE_TYPE at the later one, whichever of the two did
-// not parse, and names the first.
+// The issue stands at the later declaration and names the first, whichever of the two did not parse.
 func TestLoad_ALostDeclarationTakesItsName(t *testing.T) {
 	t.Parallel()
 	const parsedType = "type B {\n    k String primary\n}\n"
@@ -157,9 +154,8 @@ func TestLoad_ALostDeclarationTakesItsName(t *testing.T) {
 	}
 }
 
-// partsReadByChoice declares a part type lost, which loses a member, and a part
-// type kept, which lacks name, and reads name from whichever a choice selects.
-// The names decide which of the two the checker visits first.
+// partsReadByChoice reads name from the part type lost, which loses a member, or kept, which lacks name, as a
+// choice selects. The names decide which of the two the checker visits first.
 func partsReadByChoice(lost, kept string) string {
 	return "part type " + lost + " {\n    n String\n    y Integer[1 2]\n}\npart type " + kept + " {\n    n String\n}\n" +
 		"type T {\n    id String primary\n    flag Boolean\n    *-> PA (one) " + lost + "\n    *-> PB (one) " + kept + "\n" +

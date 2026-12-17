@@ -10,9 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/format"
 )
 
-// TestSource_IsItsPhasesComposed is the second implementation of
-// the records phases 3 and 4 read: the pipeline must produce what the
-// phases produce from a lex of the same text, on every corpus input and variant.
+// The pipeline carries line records from phase to phase, and each exported phase here builds its own from the
+// text, so a wrong record shows as a difference.
 func TestSource_IsItsPhasesComposed(t *testing.T) {
 	t.Parallel()
 
@@ -53,8 +52,6 @@ func TestSource_IsItsPhasesComposed(t *testing.T) {
 	}
 }
 
-// firstDifference names the first line at which the pipeline and the exported
-// phases part.
 func firstDifference(pipeline, exported string) string {
 	a, b := strings.Split(pipeline, "\n"), strings.Split(exported, "\n")
 	for i := range min(len(a), len(b)) {

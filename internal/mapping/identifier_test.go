@@ -2,8 +2,6 @@ package mapping
 
 import "testing"
 
-// QuoteIdentifier wraps a name in backticks and doubles each backtick inside
-// it, so no name can close the quoting early.
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, want string }{

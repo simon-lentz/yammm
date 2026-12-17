@@ -41,9 +41,8 @@ type T {
 }
 `
 
-// sameSent reports whether a and b are one driver value: an instant by its
-// moment, zone name and offset, a date by its day, and any other value by
-// reflect.DeepEqual.
+// sameSent reports whether a and b are one driver value: an instant by its moment, zone name and offset, a
+// date by its day, and any other value by reflect.DeepEqual.
 func sameSent(a, b any) bool {
 	sameTime := func(x, y time.Time) bool {
 		xn, xo := x.Zone()
@@ -72,9 +71,6 @@ func sameSent(a, b any) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// CoerceParams sends for a value what the write path sends for the instance the
-// validator builds from it, and refuses the value when the validator refuses
-// it, at every kind and in every Go form, a map and rows included.
 func TestCoerceParams_SendsWhatTheWritePathSendsForTheValidatedValue(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, agreementSchema)
@@ -158,9 +154,6 @@ func TestCoerceParams_SendsWhatTheWritePathSendsForTheValidatedValue(t *testing.
 	}
 }
 
-// CoerceParams reads a Date as the validator does, so a dbtype.Date, the
-// driver's own date, is refused at a Date, at any other kind and inside a
-// list, each with the validator's refusal.
 func TestCoerceParams_RefusesADriverDate(t *testing.T) {
 	t.Parallel()
 	s := loadInline(t, agreementSchema)

@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// TestWrap_AdoptsAValuesContent holds Wrap to one rule for its own Value: the
-// content is contributed, so no Value ever holds a Value and an accessor reads
-// through a re-wrap as it reads the original.
 func TestWrap_AdoptsAValuesContent(t *testing.T) {
 	t.Parallel()
 
@@ -43,9 +40,6 @@ func TestWrap_AdoptsAValuesContent(t *testing.T) {
 	}
 }
 
-// TestWrap_AdoptsAWrapper holds Wrap to storing one of this package's own
-// containers as itself rather than as an opaque struct, so what reads a wrapped
-// value reads its content: a key renders the data, not an empty object.
 func TestWrap_AdoptsAWrapper(t *testing.T) {
 	t.Parallel()
 
@@ -70,10 +64,6 @@ func TestWrap_AdoptsAWrapper(t *testing.T) {
 	}
 }
 
-// TestIsNilContainer_ThroughAWrap holds IsNilContainer to asking the container
-// itself, and Wrap to storing a nil map or slice as a nil container. A
-// container is a struct, so a reflect kind cannot answer for it. An empty
-// container is not nil.
 func TestIsNilContainer_ThroughAWrap(t *testing.T) {
 	t.Parallel()
 
@@ -106,8 +96,6 @@ func TestIsNilContainer_ThroughAWrap(t *testing.T) {
 	}
 }
 
-// A nil map with a non-string key is copied as that typed nil: no container,
-// and not literal nil.
 func TestWrap_NilNonStringKeyedMapKeepsItsType(t *testing.T) {
 	t.Parallel()
 	v := Wrap(map[int]any(nil))
@@ -119,15 +107,12 @@ func TestWrap_NilNonStringKeyedMapKeepsItsType(t *testing.T) {
 	}
 }
 
-// embedsKey is a named type of this package that embeds a container, so its
-// package path is the container's.
+// embedsKey is in this package, so its package path is the container's.
 type embedsKey struct {
 	Key
 	Name string
 }
 
-// noContainers are values IsNilContainer reads as no container: a Go nil, a nil
-// Go map or slice, a pointer to a nil container and a struct that embeds one.
 func noContainers() map[string]any {
 	nilSlice := WrapSlice(nil)
 	return map[string]any{
@@ -145,8 +130,6 @@ func noContainers() map[string]any {
 	}
 }
 
-// TestIsNilContainer_OnlyAContainerIsOne holds IsNilContainer to this package's
-// containers.
 func TestIsNilContainer_OnlyAContainerIsOne(t *testing.T) {
 	t.Parallel()
 	for name, v := range noContainers() {
@@ -165,8 +148,6 @@ func TestIsNilContainer_OnlyAContainerIsOne(t *testing.T) {
 	}
 }
 
-// TestIsNilContainer_AllocatesNothing holds the question every value reader
-// asks of every value to no allocation, whichever way it is answered.
 func TestIsNilContainer_AllocatesNothing(t *testing.T) {
 	values := noContainers()
 	values["a nil Slice"] = WrapSlice(nil)
@@ -178,12 +159,9 @@ func TestIsNilContainer_AllocatesNothing(t *testing.T) {
 	}
 }
 
-// wrapperSink keeps asWrapper's answer live, so the compiler cannot drop a
-// conversion an allocation test means to see.
+// wrapperSink keeps the compiler from dropping a conversion an allocation test measures.
 var wrapperSink wrapper
 
-// TestAsWrapper_AllocatesNothing holds the container check every Wrap and Clone
-// makes of every value to no allocation: a Clone of each List value pays it.
 func TestAsWrapper_AllocatesNothing(t *testing.T) {
 	values := noContainers()
 	values["a Slice"] = WrapSlice([]any{"a"})
@@ -196,9 +174,7 @@ func TestAsWrapper_AllocatesNothing(t *testing.T) {
 	}
 }
 
-// TestWrap_AStructEmbeddingAContainerIsStoredAsItself holds every reader that
-// asks whether a value is a container to the value's type. A struct that embeds
-// one has its methods by promotion, and is stored, read and cloned as a struct.
+// Such a struct has the container's methods by promotion.
 func TestWrap_AStructEmbeddingAContainerIsStoredAsItself(t *testing.T) {
 	t.Parallel()
 	for name, given := range map[string]any{
@@ -220,9 +196,7 @@ func TestWrap_AStructEmbeddingAContainerIsStoredAsItself(t *testing.T) {
 	}
 }
 
-// TestWrap_ArrayIsStoredAsIs pins what an array is: a scalar carrier's
-// spelling, not a list. uuid.UUID is [16]byte, so wrapping an array as a Slice
-// would turn one UUID into sixteen byte values.
+// uuid.UUID is [16]byte, and a Slice would turn one into sixteen values.
 func TestWrap_ArrayIsStoredAsIs(t *testing.T) {
 	t.Parallel()
 
@@ -242,11 +216,7 @@ func TestWrap_ArrayIsStoredAsIs(t *testing.T) {
 	}
 }
 
-// TestWrap_PointerToAContainerIsStoredAsAPointer holds the one rule that keeps
-// a pointer out of the container dispatch. A pointer's method set holds its
-// type's value methods, so taking one as a container would call a value method
-// through the pointer, which panics when it is nil. Every reader that asks
-// whether a value is a container goes through asWrapper, so each is driven here.
+// A pointer's method set holds its type's value methods, and a call of one through a nil pointer panics.
 func TestWrap_PointerToAContainerIsStoredAsAPointer(t *testing.T) {
 	t.Parallel()
 
@@ -291,9 +261,6 @@ func TestWrap_PointerToAContainerIsStoredAsAPointer(t *testing.T) {
 	})
 }
 
-// TestWrap_ReadsANestedContainersContent holds a map with a non-string key to
-// the rule a string-keyed one keeps: a container or a Value inside it
-// contributes its content, when it is copied at the wrap and again at a Clone.
 func TestWrap_ReadsANestedContainersContent(t *testing.T) {
 	t.Parallel()
 
@@ -318,11 +285,6 @@ func TestWrap_ReadsANestedContainersContent(t *testing.T) {
 	}
 }
 
-// TestClone_NilContainerClonesToATypedNil keeps a nil container apart from an
-// empty one through a clone. The type survives, so a reader that ranges over
-// the result sees no entries either way and a reader that compares them by
-// their rendered form still tells them apart. Both depths are driven: the
-// walk's root and a container inside a map with an int key.
 func TestClone_NilContainerClonesToATypedNil(t *testing.T) {
 	t.Parallel()
 

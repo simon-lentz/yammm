@@ -6,10 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// An invariant conflict is reported at the type where two definitions that do
-// not unify first meet, as a property or relation conflict is: never again on a
-// type that meets the same pair, or a definition equal to one of it, through
-// another supertype or further down.
+// The type is the one where two definitions that do not unify first meet. One that meets the same pair again,
+// through another supertype or further down, draws nothing.
 func TestInvariant_AConflictIsReportedWhereItForms(t *testing.T) {
 	t.Parallel()
 	const head = `schema "main"

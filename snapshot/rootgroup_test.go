@@ -50,8 +50,7 @@ func vID(t *testing.T, s schema.Schema, n string) schema.TypeID {
 	return ty.ID()
 }
 
-// holderWithCard is Holder h1 holding the part Card 4242: the one legal place
-// a Card instance stands.
+// holderWithCard is Holder h1 holding the part Card 4242.
 func holderWithCard(holder, card schema.TypeID) snapparts.Instance {
 	return snapparts.Instance{
 		TypeID:     holder,
@@ -65,10 +64,7 @@ func holderWithCard(holder, card schema.TypeID) snapparts.Instance {
 	}
 }
 
-// TestRootGroup_AnEmptyPartGroupIsRefused pins that denotation takes the
-// whole root rule. A snapshot denotes the types it can file a root under, so a
-// composed part is in the types table and in no group, and a group naming a
-// part type is refused even when it is empty.
+// A composed part stands in the types table and in no group.
 func TestRootGroup_AnEmptyPartGroupIsRefused(t *testing.T) {
 	ctx := context.Background()
 	s := vLoad(t)
@@ -85,8 +81,6 @@ func TestRootGroup_AnEmptyPartGroupIsRefused(t *testing.T) {
 	if _, err := snapshot.Unmarshal(ctx, data, s); err != nil {
 		t.Fatalf("a composed part under a real root must load: %s", err)
 	}
-	// Card sorts before Holder, so row 0 is the part type, and the writer
-	// emits no group for it.
 	const holderGroup = `"instances":[{"type":1,`
 	doc := strings.Replace(string(data), holderGroup, `"instances":[{"type":0,"items":[]},{"type":1,`, 1)
 	if doc == string(data) {
@@ -100,11 +94,7 @@ func TestRootGroup_AnEmptyPartGroupIsRefused(t *testing.T) {
 	}
 }
 
-// TestRootGroup_LoadRefusesIneligibleTypes is the READER half, and it is
-// defence in depth: this library cannot write such a document, but a foreign
-// writer can, and admitting one hands the caller a snapshot no writer can
-// consume — the neo4j package fails mid-write extracting a key the type does
-// not declare.
+// This library writes no such document, but a foreign writer can.
 func TestRootGroup_LoadRefusesIneligibleTypes(t *testing.T) {
 	ctx := context.Background()
 	s := vLoad(t)
@@ -117,8 +107,6 @@ func TestRootGroup_LoadRefusesIneligibleTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %s", err)
 	}
-	// Card sorts before Holder, so row 0 is the part type. Re-point the
-	// populated group at row 0 — the shape a foreign writer can emit.
 	const holderGroup = `"instances":[{"type":1,`
 	doc := strings.Replace(string(data), holderGroup, `"instances":[{"type":0,`, 1)
 	if doc == string(data) {

@@ -2,8 +2,6 @@ package format
 
 import "testing"
 
-// TestLine_SkipSpace pins the helper every line offset is taken through: it
-// steps over spaces and tabs from off and stops at anything else.
 func TestLine_SkipSpace(t *testing.T) {
 	t.Parallel()
 
@@ -24,8 +22,6 @@ func TestLine_SkipSpace(t *testing.T) {
 	}
 }
 
-// TestFoldsLosslessly pins the one predicate both collapses read: a construct
-// folds when every line is code and only its closing line carries a comment.
 func TestFoldsLosslessly(t *testing.T) {
 	t.Parallel()
 
@@ -46,8 +42,6 @@ func TestFoldsLosslessly(t *testing.T) {
 	}
 }
 
-// TestSource_KeepsABlankLineInsideAConstruct asserts the output for a
-// multiline enum holding a blank line: it is re-indented, never folded.
 func TestSource_KeepsABlankLineInsideAConstruct(t *testing.T) {
 	t.Parallel()
 
@@ -61,9 +55,6 @@ func TestSource_KeepsABlankLineInsideAConstruct(t *testing.T) {
 	}
 }
 
-// TestSource_FoldsAnExtendsListKeepingItsClosingComment asserts the
-// output for a multiline extends list whose brace line carries a comment: it
-// folds onto one line, and the comment stays at the end.
 func TestSource_FoldsAnExtendsListKeepingItsClosingComment(t *testing.T) {
 	t.Parallel()
 

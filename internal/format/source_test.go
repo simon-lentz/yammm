@@ -8,15 +8,12 @@ import (
 	"testing"
 )
 
-// formatText is [Source] over a string, the form this package's tests compare.
 func formatText(text string) (string, error) {
 	out, err := Source([]byte(text))
 	return string(out), err
 }
 
-// TestSource_ReturnsAFreshSliceAndLeavesItsInput pins go/format.Source's
-// contract: the result is the canonical text in a slice of its own, whether or
-// not the input was already canonical, and the input's bytes are not written.
+// The result is a slice of its own even when the input is already canonical.
 func TestSource_ReturnsAFreshSliceAndLeavesItsInput(t *testing.T) {
 	t.Parallel()
 	const canonical = "schema \"s\"\n\ntype T {\n\tname String\n}\n"
@@ -50,8 +47,6 @@ func TestSource_ReturnsAFreshSliceAndLeavesItsInput(t *testing.T) {
 	}
 }
 
-// TestSource_ReturnsNoBytesWithAnError pins that a source that does not parse
-// yields a nil result, so a caller that writes what it gets writes nothing.
 func TestSource_ReturnsNoBytesWithAnError(t *testing.T) {
 	t.Parallel()
 	out, err := Source([]byte("schema \"s\"\ntype T {\n"))
@@ -63,10 +58,8 @@ func TestSource_ReturnsNoBytesWithAnError(t *testing.T) {
 	}
 }
 
-// TestSource_IsTheStringFormatter pins that Source gives the text formatter's
-// answer, its error included: an empty source, a marked CRLF one, and syntax
-// errors behind a byte order mark and a CRLF, whose positions count the text the
-// formatter was given.
+// The sources cover an empty one, a marked CRLF one, and syntax errors behind a byte order mark and a CRLF,
+// whose positions count the text the formatter was given.
 func TestSource_IsTheStringFormatter(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
@@ -87,9 +80,8 @@ func TestSource_IsTheStringFormatter(t *testing.T) {
 	}
 }
 
-// TestSource_WrapsPastTheDocumentedWidth pins the width docs/API.md states for
-// line wrapping: a line wraps past 100 display cells, where the leading tab
-// counts 4 and an East Asian wide or fullwidth rune counts 2.
+// A line wraps past 100 display cells, where the leading tab counts 4 and an East Asian wide or fullwidth
+// rune counts 2.
 func TestSource_WrapsPastTheDocumentedWidth(t *testing.T) {
 	t.Parallel()
 	// The property line is "\tstatus Enum["a", "<value>"]": 24 cells around the value.

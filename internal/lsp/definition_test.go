@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/analysis"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/workspace"
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,10 +21,8 @@ func TestHandleDefinition_NilUnit(t *testing.T) {
 	h := handleDefinition(&fakeResolver{unit: nil}, testutil.DiscardLogger())
 	var result any
 	err := callHandler(t, h, &protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-			Position:     protocol.Position{Line: 0, Character: 0},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
+		Position:     protocol.Position{Line: 0, Character: 0},
 	}, &result)
 	require.NoError(t, err)
 	assert.Nil(t, result)
@@ -33,8 +31,8 @@ func TestHandleDefinition_NilUnit(t *testing.T) {
 func TestHandleDefinition_WithUnit(t *testing.T) {
 	t.Parallel()
 
-	// The document is opened through a linked directory, so the URI the
-	// client sent is not the URI its identity's path would give.
+	// The document is opened through a linked directory, so the client's URI is not the one its identity's
+	// path gives.
 	const content = "schema \"test\"\n\ntype Person {\n\tname String primary\n}\n"
 	dir := t.TempDir()
 	realDir := filepath.Join(dir, "real")
@@ -56,16 +54,14 @@ func TestHandleDefinition_WithUnit(t *testing.T) {
 			Snapshot:  snapshot,
 			Doc:       doc,
 			LocalLine: 2, // "type Person {"
-			LocalChar: 7, // cursor on "Person"
+			LocalChar: 7, // on "Person"
 		},
 	}, testutil.DiscardLogger())
 
 	var result *protocol.Location
 	err = callHandler(t, h, &protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-			Position:     protocol.Position{Line: 2, Character: 7},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+		Position:     protocol.Position{Line: 2, Character: 7},
 	}, &result)
 
 	require.NoError(t, err)
@@ -73,16 +69,13 @@ func TestHandleDefinition_WithUnit(t *testing.T) {
 	assert.Equal(t, doc.URI, result.URI, "a location in the open document carries the URI the client sent")
 }
 
-// TestHandleDefinition_CrossSchemaImport verifies that go-to-definition on a
-// qualified type reference (region.Region) navigates to the type definition
-// in the imported schema file.
 func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 	t.Parallel()
 
 	_, doc, tmpDir := buildCrossSchemaSnapshot(t)
 
-	// The import is open under a client URI distinct from PathToURI(foundationPath),
-	// the URI of the file: a location in it carries the URI the client sent.
+	// The import is open under a URI that is not its file's, and a location in it carries the URI the client
+	// sent.
 	foundationPath := filepath.Join(tmpDir, "foundation.yammm")
 	foundationURI := "file:///client/foundation.yammm"
 	require.NotEqual(t, lsputil.PathToURI(foundationPath), foundationURI)
@@ -95,8 +88,7 @@ func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 	snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), entry, []analysis.Document{entry, foundation}, analysis.Load{ModuleRoot: tmpDir})
 	require.NoError(t, err)
 
-	// Entry line 4: "type Listing extends region.Region {"
-	// Character 28 is on 'R' of 'Region'.
+	// Character 28 of "type Listing extends region.Region {" is on the 'R' of 'Region'.
 	h := handleDefinition(&fakeResolver{
 		unit: &workspace.Unit{
 			Snapshot:  snapshot,
@@ -108,10 +100,8 @@ func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 
 	var result *protocol.Location
 	err = callHandler(t, h, &protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-			Position:     protocol.Position{Line: 4, Character: 28},
-		},
+		TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+		Position:     protocol.Position{Line: 4, Character: 28},
 	}, &result)
 
 	require.NoError(t, err)
@@ -120,8 +110,7 @@ func TestHandleDefinition_CrossSchemaImport(t *testing.T) {
 		"definition should point to the imported schema file")
 }
 
-// A supertype named twice is one edge, and each spelling still answers at its own
-// position.
+// The repeated supertype is one edge, and each spelling answers at its own position.
 func TestHandleDefinition_SecondSpellingOfARepeatedSupertype(t *testing.T) {
 	t.Parallel()
 
@@ -140,10 +129,8 @@ func TestHandleDefinition_SecondSpellingOfARepeatedSupertype(t *testing.T) {
 
 		var result *protocol.Location
 		err := callHandler(t, h, &protocol.DefinitionParams{
-			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-				Position:     protocol.Position{Line: 4, Character: uint32(char)},
-			},
+			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
+			Position:     protocol.Position{Line: 4, Character: uint32(char)},
 		}, &result)
 		if err != nil {
 			t.Fatal(err)

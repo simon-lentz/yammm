@@ -14,10 +14,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// cypherWords are Cypher 5's reserved words, PROPERTY_EXISTS, which Neo4j
-// 2026.05 refuses unquoted in every name position, and a control word no Cypher
-// version reserves. The list is held here, so no table under test can agree
-// with it.
+// cypherWords are Cypher 5's reserved words, PROPERTY_EXISTS, which Neo4j 2026.05 refuses unquoted in every
+// name position, and a control word no Cypher version reserves.
 var cypherWords = []string{
 	"ADD", "ALL", "AND", "AS", "ASC", "ASCENDING", "BY", "CALL", "CASE",
 	"CONSTRAINT", "CONTAINS", "CREATE", "DELETE", "DESC", "DESCENDING",
@@ -31,13 +29,10 @@ var cypherWords = []string{
 	"CTRLWORD",
 }
 
-// dslExcludedPropertyWords are the words of [cypherWords] the DSL refuses as a
-// property name, as internal/parse's TestReserved_PropertyNamesRejectTheSix
-// pins, so no schema can place them there.
+// dslExcludedPropertyWords are the words of [cypherWords] the DSL refuses as a property name.
 var dslExcludedPropertyWords = map[string]bool{"as": true, "in": true, "true": true, "false": true}
 
-// keywordCase is one word placed in every name position the generated Cypher
-// writes: a label, a relationship type, a property key and a primary key.
+// keywordCase is one word placed in every name position the generated Cypher writes.
 type keywordCase struct {
 	schemaName string
 	config     cypher.Config
@@ -47,9 +42,8 @@ type keywordCase struct {
 	suffix     string // keeps the helper types' names apart across words
 }
 
-// newKeywordCase places word under schema "kw", where the type's label is
-// kw__<word>, or, with spelled set, splits it as schema word[:1], separator
-// word[1:2] and type word[2:], so the label is the word itself.
+// newKeywordCase places word under schema "kw", or, with spelled set, splits it over schema, separator and
+// type so the label is the word itself.
 func newKeywordCase(i int, word string, spelled bool) keywordCase {
 	prop := strings.ToLower(word)
 	if dslExcludedPropertyWords[prop] {
@@ -62,8 +56,8 @@ func newKeywordCase(i int, word string, spelled bool) keywordCase {
 	return k
 }
 
-// keywordCases is every word under each configuration. A two-letter word
-// cannot be spelled as a label: the label rule gives each part a byte.
+// keywordCases is every word under each configuration. A two-letter word cannot be a whole label: the label
+// rule gives each part a byte.
 func keywordCases() map[string]keywordCase {
 	cases := map[string]keywordCase{}
 	for _, spelled := range []bool{false, true} {
@@ -77,10 +71,6 @@ func keywordCases() map[string]keywordCase {
 	return cases
 }
 
-// source renders the case's schema: the word's type keys on it and roots two
-// compositions, Src associates to it, Holder and the part Shelf compose under
-// it, and Part, Piece, Leaf, Prop and Bag hold it as a vector, a part key at
-// depth one and two, an indexed scalar and a list.
 func (k keywordCase) source() string {
 	return fmt.Sprintf(`schema %q
 
@@ -135,8 +125,7 @@ type Bag%[5]s {
 `, k.schemaName, k.typeName, k.propName, k.relName, k.suffix)
 }
 
-// instances is one instance of every type, with the association and both
-// compositions populated, so every write template renders.
+// instances is one instance of every type, with every relation populated, so every write template renders.
 func (k keywordCase) instances() map[string][]map[string]any {
 	rel := strings.ToLower(k.relName)
 	return map[string][]map[string]any{
@@ -158,8 +147,7 @@ func (k keywordCase) instances() map[string][]map[string]any {
 	}
 }
 
-// keywordStatements is every statement generated for one case, by group, and
-// the label of each type.
+// keywordStatements is every statement generated for one case, by group, and the label of each type.
 type keywordStatements struct {
 	groups map[string][]string // constraints, indexes, nodes, edges
 	labels map[string]string   // type name -> label
@@ -173,8 +161,6 @@ func (s keywordStatements) all() []string {
 	return out
 }
 
-// emitKeywordCase loads the case's schema and runs every generator over it,
-// failing the test on any refusal.
 func emitKeywordCase(t *testing.T, k keywordCase) keywordStatements {
 	t.Helper()
 	ctx := context.Background()
@@ -235,10 +221,6 @@ func emitKeywordCase(t *testing.T, k keywordCase) keywordStatements {
 
 func bt(name string) string { return "`" + name + "`" }
 
-// TestKeywordNames_EveryPositionIsQuoted places each word as a property, a
-// primary key, a type, an association and a composition of one schema, and
-// requires every generator to accept it and to write each of those names
-// backtick-quoted.
 func TestKeywordNames_EveryPositionIsQuoted(t *testing.T) {
 	t.Parallel()
 	for name, k := range keywordCases() {
@@ -303,16 +285,13 @@ func TestKeywordNames_EveryPositionIsQuoted(t *testing.T) {
 	}
 }
 
-// cypherToken is one lexeme of a statement, as [lexCypher] reads it.
+// cypherToken is one lexeme of a statement.
 type cypherToken struct {
 	kind byte // 'q' backtick-quoted, 'i' identifier, '$' parameter, 's' string, 'n' number, 'p' punctuation
 	text string
 }
 
-// lexCypher splits a statement into lexemes. It knows backtick quoting with a
-// doubled backtick as the escape, single- and double-quoted strings, $
-// parameters, identifiers, numbers and one-character punctuation, and nothing
-// about which generator produced the text.
+// lexCypher splits a statement into lexemes. It reads a doubled backtick as an escaped one.
 func lexCypher(t *testing.T, stmt string) []cypherToken {
 	t.Helper()
 	var out []cypherToken
@@ -383,11 +362,8 @@ func lexCypher(t *testing.T, stmt string) []cypherToken {
 	return out
 }
 
-// bareNamePositions reports each name position of stmt — a label, a
-// relationship type, a property key, a map key, a declared object name — that
-// holds no backtick-quoted name, and each bare use of a name in propNames. A row
-// field is a fixed name written bare, or a fixed prefix and a name of propNames
-// written quoted; an OPTIONS map key is exempt.
+// bareNamePositions reports each name position of stmt that holds no backtick-quoted name, and each bare use
+// of a name in propNames. A fixed row field and an OPTIONS map key are exempt.
 func bareNamePositions(t *testing.T, stmt string, propNames map[string]bool) []string {
 	t.Helper()
 	toks := lexCypher(t, stmt)
@@ -469,10 +445,7 @@ func bareNamePositions(t *testing.T, stmt string, propNames map[string]bool) []s
 	return bad
 }
 
-// TestKeywordNames_NoBareSchemaName is a second reading of the table's
-// statements that shares nothing with the generators: it lexes each statement
-// and requires every name position to hold a backtick-quoted name, and every
-// word to appear quoted somewhere.
+// A second reading of the statements that shares nothing with the generators.
 func TestKeywordNames_NoBareSchemaName(t *testing.T) {
 	t.Parallel()
 	for name, k := range keywordCases() {

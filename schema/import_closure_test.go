@@ -35,9 +35,7 @@ func writeSchema(t *testing.T, dir, name, body string) {
 	}
 }
 
-// TestLoad_InheritsThroughASchemaItNeverImports holds a load whose entry imports
-// b, where b.B extends c.C and the entry never imports c, to X extends b.B
-// carrying c.C's property.
+// The entry imports b, where b.B extends c.C, and never imports c.
 func TestLoad_InheritsThroughASchemaItNeverImports(t *testing.T) {
 	t.Parallel()
 
@@ -66,9 +64,7 @@ func TestLoad_InheritsThroughASchemaItNeverImports(t *testing.T) {
 	}
 }
 
-// TestLoad_APartInheritsAnAssociationPastASchemaItNeverImports holds a part type
-// that extends b.B, where b.B extends c.C and the entry never imports c, to one
-// refusal of the association it inherits.
+// The part extends b.B, where b.B extends c.C, and the entry never imports c.
 func TestLoad_APartInheritsAnAssociationPastASchemaItNeverImports(t *testing.T) {
 	t.Parallel()
 
@@ -87,10 +83,8 @@ func TestLoad_APartInheritsAnAssociationPastASchemaItNeverImports(t *testing.T) 
 	}
 }
 
-// TestLoad_OriginOfACopyOfACopyIsTheDeclaredProperty holds a merge whose survivor
-// is itself a merged copy: the declarations are in c, which the entry never
-// imports, so the walk reaches b.M's copy first and Y's annotation copies it
-// again. Origin still names the declaration in c.
+// The declarations are in c, which the entry never imports, so the walk reaches b.M's merged copy first and
+// Y's annotation copies it again.
 func TestLoad_OriginOfACopyOfACopyIsTheDeclaredProperty(t *testing.T) {
 	t.Parallel()
 

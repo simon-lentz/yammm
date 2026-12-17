@@ -14,9 +14,6 @@ import (
 
 const doesNotPrint = "holds a character that does not print"
 
-// Every door of this package that mints a synthetic identity refuses a
-// character that does not print: a root, a source key, an import key and a
-// LoadString name.
 func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing.T) {
 	t.Parallel()
 	src := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
@@ -35,8 +32,7 @@ func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing
 		}); diagtest.Err(res) == nil || !strings.Contains(firstError(res), doesNotPrint) {
 			t.Errorf("LoadString name %q: %s", bad, firstError(res))
 		}
-		// A control character is refused on the import path's text, before
-		// the key it would make is judged.
+		// A control character is refused on the import path's text, before the key it would make is judged.
 		_, err := source.SyntheticImportKey("main.yammm", "./a"+bad+"b")
 		if !errors.Is(err, location.ErrUnprintableSourceID) && (bad[0] >= 0x20 || err == nil || !strings.Contains(err.Error(), "control character")) {
 			t.Errorf("SyntheticImportKey %q = %v", bad, err)

@@ -1,6 +1,9 @@
 package markdown
 
 import (
+	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -61,10 +64,6 @@ part type Wheel {
 	}
 }
 
-// TestEmitClassDiagram_MembersOff pins WithClassMembers(false): classes,
-// stereotypes and edges survive; member lines do not. A stereotyped class
-// keeps the braced form with the stereotype alone, an unstereotyped one
-// declares in the compact form.
 func TestEmitClassDiagram_MembersOff(t *testing.T) {
 	t.Parallel()
 
@@ -195,10 +194,7 @@ abstract type Located {
 	}
 }
 
-// TestEmitClassDiagram_FloorSentenceOnlyWhenLabelled pins that the emitter
-// states the Mermaid floor exactly when it wrote a labelled class — which a
-// schema without imports never does, so such a document keeps rendering on
-// Mermaid 9 and its bytes do not move.
+// A document with no labelled class keeps rendering on Mermaid 9.
 func TestEmitClassDiagram_FloorSentenceOnlyWhenLabelled(t *testing.T) {
 	t.Parallel()
 
@@ -241,9 +237,6 @@ type Person {
 	}
 }
 
-// TestCheckDiagram pins the diagram lines the self-check accepts: the forms the
-// emitter writes, with entity codes read as Mermaid reads them, and nothing a
-// Mermaid lexer reads another way.
 func TestCheckDiagram(t *testing.T) {
 	t.Parallel()
 
@@ -289,10 +282,8 @@ func TestCheckDiagram(t *testing.T) {
 	}
 }
 
-// TestMarshal_PropertyNamedDirectionIsAMember pins that a property named
-// direction renders as a class member, whatever its type is named. Mermaid
-// reads "direction" and a direction keyword as a statement only outside a
-// class body, so a member line needs no escape for it.
+// Mermaid reads "direction" and a direction keyword as a statement only outside a class body, so a member
+// line needs no escape for it.
 func TestMarshal_PropertyNamedDirectionIsAMember(t *testing.T) {
 	t.Parallel()
 
@@ -333,4 +324,68 @@ type Sign {
 			t.Errorf("document has no member line %q:\n%s", want, doc)
 		}
 	}
+}
+
+// jsSpace is the set a JavaScript regular expression's \s matches, which is how Mermaid's lexer reads white
+// space.
+const jsSpace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+// The line forms the emitter writes, a subset of Mermaid's class-diagram grammar from 10.1.0 on and stricter
+// than it.
+var (
+	mermaidEntity     = regexp.MustCompile(`#\w+;`)
+	mermaidNumeric    = regexp.MustCompile(`^\d+$`)
+	diagramClassLine  = regexp.MustCompile(`^    class [A-Za-z0-9_]+(\["[^"]*"\])?( \{)?$`)
+	diagramEdgeLine   = regexp.MustCompile(`^    [A-Za-z0-9_]+ (<\|--|-->|\*--) [A-Za-z0-9_]+( : [^:;]+)?$`)
+	diagramMemberLine = regexp.MustCompile(`^        [^{}]+$`)
+	// Mermaid's direction rule reads white space across line breaks, so the keyword can start a later line.
+	directionFrom = regexp.MustCompile(`^[^\n]*direction[` + jsSpace + `]+(TB|BT|RL|LR)`)
+)
+
+// encodeEntities replaces each entity code as Mermaid's render does before it parses a diagram. No
+// placeholder holds white space or joins letters around it.
+func encodeEntities(body string) string {
+	return mermaidEntity.ReplaceAllStringFunc(body, func(code string) string {
+		inner := code[1 : len(code)-1]
+		if mermaidNumeric.MatchString(inner) {
+			return "ﬂ°°" + inner + "¶ß"
+		}
+		return "ﬂ°" + inner + "¶ß"
+	})
+}
+
+// checkDiagram reports a line of the diagram's body that is no form the emitter writes, or a class body left
+// open. It also refuses "%%", which Mermaid's render reads as a directive or a comment, and a direction
+// statement outside a class body.
+func checkDiagram(body string) error {
+	encoded := strings.TrimSuffix(encodeEntities(body), "\n")
+	lines := strings.Split(encoded, "\n")
+	written := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	if len(lines) < 2 || lines[0] != "classDiagram" || lines[1] != "    direction TB" {
+		return errors.New("the class diagram does not open with its header lines")
+	}
+	inClass := false
+	at := len(lines[0]) + 1 + len(lines[1]) + 1
+	for i, line := range lines[2:] {
+		ok := false
+		switch {
+		case strings.Contains(line, "%%"), !inClass && directionFrom.MatchString(encoded[at:]):
+		case inClass && line == "    }":
+			inClass, ok = false, true
+		case inClass:
+			ok = diagramMemberLine.MatchString(line)
+		case diagramClassLine.MatchString(line):
+			inClass, ok = strings.HasSuffix(line, " {"), true
+		default:
+			ok = diagramEdgeLine.MatchString(line)
+		}
+		if !ok {
+			return fmt.Errorf("class diagram line %q is not a form the emitter writes", written[i+2])
+		}
+		at += len(line) + 1
+	}
+	if inClass {
+		return errors.New("the class diagram leaves a class body open")
+	}
+	return nil
 }

@@ -8,8 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
-// QuoteIdentifier quotes every name, a keyword and a backtick included, as the
-// statements this package writes quote theirs.
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, want string }{
@@ -23,16 +21,15 @@ func TestQuoteIdentifier(t *testing.T) {
 	}
 }
 
-func TestCheckLabels_NoCollision(t *testing.T) {
+func TestCheckIdentifiers_NoCollision(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
-	if err := (Config{}).CheckLabels(s); err != nil {
-		t.Errorf("CheckLabels returned errors for non-colliding schema: %v", err)
+	if err := (Config{}).CheckIdentifiers(s); err != nil {
+		t.Errorf("CheckIdentifiers returned errors for non-colliding schema: %v", err)
 	}
 }
 
-// Label composes the label from the name of the schema that declares the type,
-// under the configured prefix and separator.
+// The label takes the name of the schema that declares the type.
 func TestConfig_Label(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "multiple_types.yammm")
@@ -54,8 +51,6 @@ func TestConfig_Label(t *testing.T) {
 	}
 }
 
-// A label setting that breaks the rule is one issue, however many types the
-// schema holds.
 func TestConstraints_ALabelSettingIsReportedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -68,17 +63,15 @@ func TestConstraints_ALabelSettingIsReportedOnce(t *testing.T) {
 	}
 }
 
-// Every generator refuses a schema whose labels break the rule, with
-// CheckLabels' issues alone: schema "a__B" writes a__B__C for its type C,
-// which schema "a" writes for its type B__C. The property match is refused by
-// every emitter, so a generator that judged on after CheckLabels would report it.
+// Schema "a__B" writes a__B__C for its type C, which schema "a" writes for its type B__C. Every emitter
+// refuses the property match too, so one that judged on after CheckIdentifiers would report it.
 func TestGenerators_RefuseALabelThatDoesNotDecode(t *testing.T) {
 	t.Parallel()
 
 	s := loadInline(t, "schema \"a__B\"\n\ntype C {\n\tid String primary\n\tmatch String required @index\n}\n")
-	want := diagtest.Failures(t, Config{}.CheckLabels(s))
+	want := diagtest.Failures(t, Config{}.CheckIdentifiers(s))
 	if diagtest.Err(want) == nil || !strings.Contains(want.String(), `schema "a__B" composes no node label`) {
-		t.Fatalf("CheckLabels = %v, want the schema refused", want)
+		t.Fatalf("CheckIdentifiers = %v, want the schema refused", want)
 	}
 	constraints, cResult := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
 		return Config{}.Constraints(s, WithWarnings(warn))
@@ -91,7 +84,7 @@ func TestGenerators_RefuseALabelThatDoesNotDecode(t *testing.T) {
 	}
 	for _, got := range []diag.Result{cResult, iResult} {
 		if got.String() != want.String() {
-			t.Errorf("a generator's result =\n%s\nwant CheckLabels' alone =\n%s", got, want)
+			t.Errorf("a generator's result =\n%s\nwant CheckIdentifiers' alone =\n%s", got, want)
 		}
 	}
 }

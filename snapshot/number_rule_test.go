@@ -43,8 +43,8 @@ func loadNumberRuleSchema(t *testing.T) (schema.Schema, schema.TypeID) {
 	return s, mustTypeID(t, s, "Gauge")
 }
 
-// numberRuleDoc writes one Gauge g1 holding the property name as the literal
-// spelled, with an edge to a second Gauge g2 whose weight is spelled likewise.
+// numberRuleDoc writes a Gauge g1 whose property name is spelled, with an edge to g2 whose weight is spelled
+// likewise.
 func numberRuleDoc(t *testing.T, s schema.Schema, gauge schema.TypeID, name string, spelled any) []byte {
 	t.Helper()
 	weight := json.Number("1.5")
@@ -68,8 +68,7 @@ func numberRuleDoc(t *testing.T, s schema.Schema, gauge schema.TypeID, name stri
 	})
 }
 
-// sameNumber reports whether got is want, a float64 compared by its bits so a
-// negative zero is not zero.
+// sameNumber compares a float64 by its bits, so a negative zero is not zero.
 func sameNumber(got, want any) bool {
 	g, gf := got.(float64)
 	w, wf := want.(float64)
@@ -91,11 +90,8 @@ func sameNumber(got, want any) bool {
 	return got == want
 }
 
-// The reader reads a number by the value rule at the position the schema
-// declares, and the writer writes what it holds: a literal at a Float is its
-// nearest float64, whatever its spelling, an integer literal past int64 at an
-// Integer stays the literal, and a literal no finite float64 holds stays the
-// literal anywhere. The write is a fixpoint of the next load.
+// A literal at a Float is its nearest float64, an integer literal past int64 at an Integer stays the literal,
+// and one no finite float64 holds stays the literal anywhere.
 func TestLoad_ReadsANumberAtTheKindItsPositionDeclares(t *testing.T) {
 	t.Parallel()
 	s, gauge := loadNumberRuleSchema(t)
@@ -167,8 +163,6 @@ func TestLoad_ReadsANumberAtTheKindItsPositionDeclares(t *testing.T) {
 	}
 }
 
-// An integer literal past int64 survives a load at an Integer, and revalidation
-// refuses it there; at a Float it is a float64 revalidation accepts.
 func TestLoad_RevalidationRefusesAnIntegerPastInt64AtAnInteger(t *testing.T) {
 	t.Parallel()
 	s, gauge := loadNumberRuleSchema(t)
@@ -183,11 +177,7 @@ func TestLoad_RevalidationRefusesAnIntegerPastInt64AtAnInteger(t *testing.T) {
 	}
 }
 
-// A key component the value rule reads at another rendering than its document's
-// is no key, wherever a document states one, and a component is held to its key
-// property by kind: the integer 1 and the float 1.0 render alike and differ. A
-// root stored under a number is refused whatever its property holds, because
-// its key property stores text.
+// The integer 1 and the float 1.0 render alike and differ.
 func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
 	t.Parallel()
 	s, gauge := loadNumberRuleSchema(t)
@@ -280,9 +270,6 @@ func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
 		}
 	}
 
-	// A refused reference key addresses nothing, so the record draws no second
-	// issue for the address it would name: a duplicate's key [1.0] beside its
-	// instance's key ["g2"], and a conflict key [1.0] where no root stands.
 	two := root("g2", "g2")
 	withDupOfTwo := string(snappartstest.Document(t, s, snapparts.Parts{
 		Types: []schema.TypeID{gauge}, Instances: []snapparts.Instance{two}, Duplicates: []snapparts.Instance{two},
@@ -299,7 +286,6 @@ func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
 		}
 	}
 
-	// A record's source key is judged whether or not its source row resolves.
 	withRecord := string(snappartstest.Document(t, s, snapparts.Parts{
 		Types: []schema.TypeID{gauge}, Instances: []snapparts.Instance{sound},
 		Unresolved: []snapparts.Unresolved{{
@@ -315,8 +301,6 @@ func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
 		t.Errorf("a record of an unresolved row with source key 1.0: want both refusals: %s", res)
 	}
 
-	// A number the key and its property read to one value of one kind is still
-	// no text, whatever the spelling.
 	for _, kp := range [][2]json.Number{{"1", "1"}, {"1.5", "1.50"}, {"0", "-0"}, {"100", "100"}} {
 		doc := snappartstest.Document(t, s, snapparts.Parts{Types: []schema.TypeID{gauge}, Instances: []snapparts.Instance{root(kp[0], kp[1])}})
 		res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
@@ -328,8 +312,6 @@ func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
 	}
 }
 
-// An unresolved record's properties are read at the constraints its relation
-// declares, as an edge's are.
 func TestLoad_ReadsAnUnresolvedRecordsNumberAtItsRelationsKind(t *testing.T) {
 	t.Parallel()
 	s, gauge := loadNumberRuleSchema(t)

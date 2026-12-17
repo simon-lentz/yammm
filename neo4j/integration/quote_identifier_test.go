@@ -12,10 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// quotedNames are names a database can hold that Cypher's lexer would read as
-// another name if written raw between backticks: Neo4j decodes a backslash-u
-// escape of four hex digits anywhere in a statement, one spelling a backtick
-// included.
+// quotedNames are names Cypher's lexer would read as another name between bare backticks: Neo4j decodes a
+// backslash-u escape of four hex digits anywhere in a statement, one spelling a backtick included.
 var quotedNames = []string{
 	"ORDER",
 	"a`b",
@@ -27,9 +25,6 @@ var quotedNames = []string{
 	"\\",
 }
 
-// A name quoted by [cypher.QuoteIdentifier] is the name the server stores, as a
-// label, a property key and a constraint name, and the DROP builder removes
-// that constraint and no other.
 func TestQuoteIdentifier_TheServerStoresTheNameItself(t *testing.T) {
 	ctx := context.Background()
 	wipe := func() {
@@ -63,8 +58,6 @@ func TestQuoteIdentifier_TheServerStoresTheNameItself(t *testing.T) {
 	}
 }
 
-// Neo4j stores a byte that is not UTF-8 as U+FFFD, so a name holding one names
-// another; QuoteIdentifier's doc states it.
 func TestQuoteIdentifier_TheServerStoresAnInvalidByteAsTheReplacementCharacter(t *testing.T) {
 	ctx := context.Background()
 	wipe := func() { run(t, ctx, "MATCH (n) DETACH DELETE n") }
@@ -91,8 +84,7 @@ func holdsName(records []map[string]any, name string) bool {
 	return false
 }
 
-// rowFieldKeys are key names a caller can pass the exported relationship
-// builder that a bare row field would read as an expression or a clause.
+// rowFieldKeys are key names that a bare row field would read as an expression or a clause.
 var rowFieldKeys = []string{
 	"a.b",
 	"id OR true",
@@ -101,9 +93,6 @@ var rowFieldKeys = []string{
 	"x}) RETURN 1 AS matched_rows UNION MATCH (n:QuotedRowL) DETACH DELETE n WITH count(*) AS c MATCH (from:QuotedRowM) WITH from, {to_id: 9} AS row //",
 }
 
-// BuildBatchRelationshipMergeQuery's template, run on the server, matches the
-// node that holds a caller's key under its name and deletes nothing, whatever
-// the key name holds.
 func TestBuildBatchRelationshipMergeQuery_ACallersKeyMatchesItsNode(t *testing.T) {
 	ctx := context.Background()
 	wipe := func() { run(t, ctx, "MATCH (n) DETACH DELETE n") }

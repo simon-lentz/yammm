@@ -5,18 +5,9 @@ import (
 	"io"
 )
 
-// limitReader wraps an io.Reader with a byte-count cap. When the cap is
-// reached, Read returns (0, errHeaderLimitExceeded) and sets exceeded to
-// true. The sentinel error distinguishes "input exceeded the cap" (the
-// malformed-or-malicious case ReadHeader needs to surface) from "input
-// legitimately ended" (io.EOF from the underlying reader), which standard
-// io.LimitReader cannot express.
-//
-// readErr keeps the first error the underlying reader returned that is not
-// and does not wrap a truncation (io.EOF, io.ErrUnexpectedEOF), so
-// ReadHeader tells a document that ends early from a reader that failed
-// without naming the reader's errors. The JSON decoder drops an error the
-// reader returns beside data, so only readErr keeps that one.
+// limitReader caps the bytes read from r and tells a document over the cap from one that ends at it, which
+// [io.LimitReader] cannot. readErr keeps the first error of r that is no truncation, since the JSON decoder
+// drops one returned beside data.
 type limitReader struct {
 	r        io.Reader
 	n        int64
@@ -24,26 +15,37 @@ type limitReader struct {
 	readErr  error
 }
 
-// newLimitReader constructs a limitReader that will return at most n bytes
-// from r before returning errHeaderLimitExceeded.
 func newLimitReader(r io.Reader, n int64) *limitReader {
 	return &limitReader{r: r, n: n}
 }
 
-// Read implements io.Reader. Returns (0, errHeaderLimitExceeded) once the
-// byte cap is reached; natural reader errors (io.EOF, io.ErrUnexpectedEOF,
-// arbitrary I/O errors) propagate unchanged and do NOT set exceeded; an
-// arbitrary I/O error is also kept in readErr.
 func (lr *limitReader) Read(p []byte) (int, error) {
-	if lr.n <= 0 {
-		lr.exceeded = true
+	if lr.exceeded {
 		return 0, errHeaderLimitExceeded
+	}
+	if lr.n == 0 && len(p) > 0 {
+		return lr.readPastLimit()
 	}
 	if int64(len(p)) > lr.n {
 		p = p[:lr.n]
 	}
-	n, err := lr.r.Read(p)
+	n, err := lr.read(p)
 	lr.n -= int64(n)
+	return n, err
+}
+
+// readPastLimit reads one byte that it never returns, to learn whether r ends at the limit.
+func (lr *limitReader) readPastLimit() (int, error) {
+	n, err := lr.read(make([]byte, 1))
+	if n > 0 {
+		lr.exceeded = true
+		return 0, errHeaderLimitExceeded
+	}
+	return 0, err
+}
+
+func (lr *limitReader) read(p []byte) (int, error) {
+	n, err := lr.r.Read(p)
 	if err != nil && lr.readErr == nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		lr.readErr = err
 	}

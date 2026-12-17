@@ -18,16 +18,13 @@ import (
 )
 
 func TestGoIdent(t *testing.T) {
-	// goExportedIdent applies the merged initialism set; defaultInitialisms is
-	// gogen's golint base (domain acronyms would arrive via WithInitialisms).
 	cases := map[string]string{
 		"fips":     "Fips",
 		"in_state": "InState",
 		"id":       "ID",
 		"base_url": "BaseURL",
-		"http_api": "HTTPAPI", // both in the full golint set
-		// The transform gives a digit-leading value "_2020Census", which is
-		// unexported, so goExportedIdent prefixes "X".
+		"http_api": "HTTPAPI",
+		// The transform gives "_2020Census", which is unexported, so goExportedIdent prefixes "X".
 		"2020census": "X_2020Census",
 		"":           "X",
 	}
@@ -38,8 +35,6 @@ func TestGoIdent(t *testing.T) {
 	}
 }
 
-// Every default acronym is one WithInitialisms accepts, so the default set
-// holds no entry no word can equal.
 func TestDefaultInitialisms_EachIsAnAcronymAWordCanEqual(t *testing.T) {
 	for _, a := range slices.Sorted(maps.Keys(defaultInitialisms)) {
 		if !ident.IsInitialism(a) {
@@ -73,7 +68,6 @@ func TestGoPackageName(t *testing.T) {
 	}
 }
 
-// nameTableOf builds s's name table as generation does.
 func nameTableOf(t *testing.T, s schema.Schema) *nameTable {
 	t.Helper()
 	g, err := newGenerator(s)
@@ -89,7 +83,6 @@ func nameTableOf(t *testing.T, s schema.Schema) *nameTable {
 	return buildNameTable(s, g.inits, g.edges)
 }
 
-// typeNames maps "<schema>.<type>" to its Go name over s's closure.
 func typeNames(t *testing.T, s schema.Schema, nt *nameTable) map[string]string {
 	t.Helper()
 	got := map[string]string{}
@@ -105,10 +98,6 @@ func typeNames(t *testing.T, s schema.Schema, nt *nameTable) map[string]string {
 	return got
 }
 
-// TestBuildNameTable_OneSchemaSharingACandidateTakesExactSpellings pins that
-// two entities of one schema mapping to one Go name both take their exact
-// spellings: a data type Uri and a type URI, and two types Url and URL, each
-// pair mapped to one name by the initialisms.
 func TestBuildNameTable_OneSchemaSharingACandidateTakesExactSpellings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		src  string
@@ -143,11 +132,8 @@ func TestBuildNameTable_OneSchemaSharingACandidateTakesExactSpellings(t *testing
 	}
 }
 
-// TestBuildNameTable_SharedCandidatesTakeExactSpellings pins that every
-// claimant of a shared candidate takes its exact spelling and every sole
-// claimant its bare one, even where the bare spelling reads like another
-// entity's qualified name: b's AFoo and MainBar stay bare beside a's Foo and
-// the entry's Bar.
+// b's AFoo and MainBar stay bare beside a's Foo and the entry's Bar, though each reads like another entity's
+// qualified name.
 func TestBuildNameTable_SharedCandidatesTakeExactSpellings(t *testing.T) {
 	abs, err := filepath.Abs(filepath.Join("testdata", "imports", "qualified_name_main.yammm"))
 	if err != nil {
@@ -171,12 +157,10 @@ func TestBuildNameTable_SharedCandidatesTakeExactSpellings(t *testing.T) {
 	}
 }
 
-// TestBuildNameTable_AReservedNameIsAClaimant pins that a type named as an
-// emitted declaration takes its exact spelling rather than shadowing it.
 func TestBuildNameTable_AReservedNameIsAClaimant(t *testing.T) {
 	for _, reserved := range reservedNames {
 		if reserved == dateGoName {
-			continue // a DSL keyword; TestBuildNameTable_ATypeWhoseBareSpellingIsDateTakesItsExactSpelling
+			continue // a DSL keyword, which no type can be named
 		}
 		s, err := schema.LoadString(context.Background(),
 			"schema \"geo\"\n\ntype "+reserved+" {\n\tid String primary\n}", "g.yammm")
@@ -189,9 +173,7 @@ func TestBuildNameTable_AReservedNameIsAClaimant(t *testing.T) {
 	}
 }
 
-// TestBuildNameTable_ATypeWhoseBareSpellingIsDateTakesItsExactSpelling pins
-// that the emitted Date type's name is a permanent claimant: Date is a DSL
-// keyword, but a type Date_ has the bare spelling Date.
+// Date is a DSL keyword, but a type Date_ has the bare spelling Date.
 func TestBuildNameTable_ATypeWhoseBareSpellingIsDateTakesItsExactSpelling(t *testing.T) {
 	if !slices.Contains(reservedNames, dateGoName) {
 		t.Fatalf("%q is not a reserved name", dateGoName)
@@ -206,9 +188,7 @@ func TestBuildNameTable_ATypeWhoseBareSpellingIsDateTakesItsExactSpelling(t *tes
 	}
 }
 
-// TestBuildNameTable_AnExactSpellingNeverMeetsAReservedName pins that schema
-// "schema" and schema "b" both declaring Hash name it by kind, schema and
-// name, so no claimant can reach the emitted SchemaHash constant's name.
+// Schemas "schema" and "b" both declare Hash, and SchemaHash is an emitted constant.
 func TestBuildNameTable_AnExactSpellingNeverMeetsAReservedName(t *testing.T) {
 	s, err := schema.LoadSourcesWithEntry(context.Background(), map[string][]byte{
 		"main.yammm": []byte("schema \"schema\"\n\nimport \"b.yammm\" as b\n\ntype Hash {\n\tid String primary\n\t--> HAS_B (one) b.Hash\n}\n"),
@@ -223,10 +203,7 @@ func TestBuildNameTable_AnExactSpellingNeverMeetsAReservedName(t *testing.T) {
 	}
 }
 
-// TestBuildNameTable_NamesDoNotDependOnImportOrder pins that the closure's
-// order, which the order of import declarations sets, decides no name: two
-// schemas declare BFoo, and schemas "a_b" and "ab" declare Foo, which the
-// escape keeps apart; four orders of the imports name them alike.
+// Schemas "a_b" and "ab" both declare Foo, which only the escape keeps apart.
 func TestBuildNameTable_NamesDoNotDependOnImportOrder(t *testing.T) {
 	src := func(name, typ string) []byte {
 		return []byte("schema \"" + name + "\"\n\ntype " + typ + " {\n\tid String primary\n}\n")
@@ -271,8 +248,8 @@ var exactArity = map[string]int{
 	wordEnum: 3, wordAssociationEnum: 4, wordElement: 2,
 }
 
-// readExact reads an exact spelling back to its word and identity parts. A
-// value constant's parts are its enum's word, the enum's parts, and the value.
+// readExact reads an exact spelling back to its word and identity parts. A value constant's parts are its
+// enum's word, the enum's parts, and the value.
 func readExact(name string) (string, []string, bool) {
 	word, rest, ok := strings.Cut(name, "_")
 	if !ok {
@@ -301,7 +278,6 @@ func readExact(name string) (string, []string, bool) {
 	return word, parts, true
 }
 
-// readParts reads parts written by exactPart and joined by "__".
 func readParts(s string) ([]string, bool) {
 	var parts []string
 	var cur strings.Builder
@@ -337,9 +313,7 @@ func readParts(s string) ([]string, bool) {
 	return append(parts, cur.String()), true
 }
 
-// randomText draws a string from runes that exercise every path of the
-// escape: letters, digits (a non-ASCII one too), "_", "X", separators, a
-// combining mark and a CJK letter.
+// randomText draws a string from runes that exercise every path of the escape.
 func randomText(r *rand.Rand, maxLen int) string {
 	pool := []rune("aZ09_X-. éé中٣́/%")
 	n := r.IntN(maxLen + 1)
@@ -350,10 +324,6 @@ func randomText(r *rand.Rand, maxLen int) string {
 	return b.String()
 }
 
-// TestExactSpelling_ReadsBackToItsIdentityAndNoBareSpellingHoldsIt pins what
-// the rule rests on: every exact spelling reads back to one family and one
-// identity, so no two entities share one, and no bare spelling of any family
-// reads as an exact one.
 func TestExactSpelling_ReadsBackToItsIdentityAndNoBareSpellingHoldsIt(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed makes the identities reproducible
 	for range 20000 {
@@ -397,9 +367,6 @@ func TestExactSpelling_ReadsBackToItsIdentityAndNoBareSpellingHoldsIt(t *testing
 	}
 }
 
-// TestFieldNames_AContestedFieldTakesItsWireKey pins the rule in a struct's
-// namespace: bare spellings no other field claims stay, and every claimant of
-// a shared one takes "Field_" and its wire key, which no bare spelling holds.
 func TestFieldNames_AContestedFieldTakesItsWireKey(t *testing.T) {
 	got := fieldNames([]fieldWire{
 		{wire: "foo_1", bare: "Foo1"},

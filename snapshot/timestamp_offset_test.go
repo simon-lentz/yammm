@@ -12,10 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Revalidation judges a Timestamp as the validator does: it reports one at a
-// UTC offset hour of 24, at a key and at a property, and not one at the widest
-// offset the validator stores. The reader does not refuse such a key as
-// respelled, since its kind stores no text for it.
+// The reader does not refuse such a key as respelled, since its kind stores no text for it.
 func TestLoad_ATimestampAtAnOffsetHourOfTwentyFourIsReported(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"offsets\"\n\ntype Sensor {\n\tobserved_at Timestamp primary\n\tseen Timestamp\n}\n", "offsets.yammm")

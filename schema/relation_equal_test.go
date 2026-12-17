@@ -7,8 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// Relation.Equal compares identities, then edge properties by name: two
-// relations alike in every declared field but one edge property are not equal.
 func TestRelation_Equal_ComparesEdgeProperties(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +64,7 @@ type D {
 	}
 }
 
-// An inherited relation whose target never resolved already carries its own
-// diagnostic; a same-named own relation is not also reported as a collision.
+// The unresolved target already carries its own diagnostic.
 func TestRelationCollision_UnresolvedTargetIsNotACollision(t *testing.T) {
 	t.Parallel()
 

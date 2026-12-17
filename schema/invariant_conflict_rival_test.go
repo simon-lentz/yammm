@@ -7,9 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// TestInvariant_ARivalReachedTwiceIsNamedOnce pins that an inherited
-// definition that conflicts, reached through two supertypes, is named once
-// among the conflict's related spans.
 func TestInvariant_ARivalReachedTwiceIsNamedOnce(t *testing.T) {
 	t.Parallel()
 	res := loadStringErr(t, `schema "main"

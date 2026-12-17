@@ -9,8 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// Each excess target of a (one) association is reported at its own call, the
-// one the caller has to delete.
+// Each excess target is the call the caller has to delete.
 func TestCardinalityLocator_NamesEachExcessCall(t *testing.T) {
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
@@ -42,8 +41,6 @@ func TestCardinalityLocator_NamesEachExcessCall(t *testing.T) {
 	}
 }
 
-// A single target on a single-valued relation still builds clean, so the
-// locator field cannot be reported when there is nothing to report.
 func TestCardinalityLocator_OneTargetStillBuilds(t *testing.T) {
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
@@ -57,8 +54,7 @@ func TestCardinalityLocator_OneTargetStillBuilds(t *testing.T) {
 	}
 }
 
-// mustCaller keeps the runtime.Caller check to a single line so the DO NOT MOVE
-// offset above stays at +2, matching the convention the other locator tests use.
+// mustCaller keeps the runtime.Caller check to one line, so the offset above stays at +2.
 func mustCaller(t *testing.T, ok bool) {
 	t.Helper()
 	if !ok {

@@ -9,26 +9,15 @@ import (
 	"github.com/simon-lentz/yammm/internal/mdsnippet"
 )
 
-// The prose corpus outside SPEC.md is gated by the same fence vocabulary.
-//
-// README.md is the project's front door, and the plugin reference corpus is
-// read by a model that will reproduce whatever it says — so an example that
-// stopped being valid there is copied forward rather than merely misread. Both
-// were ungated until this test existed; the gates themselves live in
-// [github.com/simon-lentz/yammm/internal/mdsnippet], shared with SPEC.md so a
-// fence tag cannot come to mean two different things.
-//
-// These tests live here rather than beside the files they read because
-// claude-plugin/ ships as a Claude Code plugin, and Go source does not belong
-// in a distributed artifact.
+// These gates live here and not beside the files they read, since claude-plugin/ ships as a Claude Code
+// plugin and holds no Go source.
 
 const (
 	readmeFile = "../README.md"
 	pluginRoot = "../claude-plugin/skills"
 )
 
-// corpusFiles returns README.md plus every Markdown file in the plugin skills
-// tree, in a deterministic order.
+// corpusFiles returns README.md and every Markdown file of the plugin's skills tree, in a fixed order.
 func corpusFiles(t *testing.T) []string {
 	t.Helper()
 	files := []string{readmeFile}
@@ -44,9 +33,7 @@ func corpusFiles(t *testing.T) []string {
 	if err != nil {
 		t.Fatalf("walking %s: %v", pluginRoot, err)
 	}
-	// The walk is the only thing standing between "the plugin corpus is gated"
-	// and "the gate quietly covers one file", so a shrunken tree is an error
-	// rather than a silent pass.
+	// A shrunken walk would gate one file and pass.
 	if len(files) < 10 {
 		t.Fatalf("expected the plugin skills tree to contribute many Markdown files, walked %d: %v",
 			len(files), files)
@@ -84,10 +71,8 @@ func TestCorpusLoadableExamples(t *testing.T) {
 	t.Logf("load-checked %d blocks", checked)
 }
 
-// TestCorpusInvalidExamples is the gate with no counterpart elsewhere: the
-// plugin's common-mistakes reference is built entirely from WRONG/RIGHT pairs,
-// and a WRONG half that a loosened loader has quietly made valid is worse than
-// an untested one — the document keeps presenting it as a mistake to avoid.
+// TestCorpusInvalidExamples holds each WRONG example to its diagnostic, so a loosened loader cannot leave the
+// plugin teaching a valid form as a mistake.
 func TestCorpusInvalidExamples(t *testing.T) {
 	t.Parallel()
 	checked := mdsnippet.AssertInvalid(t, corpusBlocks(t))
@@ -98,9 +83,8 @@ func TestCorpusInvalidExamples(t *testing.T) {
 	t.Logf("invalid-checked %d blocks", checked)
 }
 
-// TestCorpusDocumentedDiagnostics logs its count rather than asserting it: the
-// corpus names codes in its WRONG examples, which [TestCorpusInvalidExamples]
-// holds to their codes exactly.
+// TestCorpusDocumentedDiagnostics logs its count: the corpus names codes in its WRONG examples, which
+// [TestCorpusInvalidExamples] judges.
 func TestCorpusDocumentedDiagnostics(t *testing.T) {
 	t.Parallel()
 	t.Logf("diagnostic-checked %d blocks", mdsnippet.AssertDocumentedDiagnostics(t, corpusBlocks(t)))

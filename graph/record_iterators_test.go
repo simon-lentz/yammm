@@ -69,8 +69,7 @@ func recordIteratorsSnapshot(t *testing.T, s schema.Schema) graph.Snapshot {
 	return g.Snapshot()
 }
 
-// wantAscending checks that seq restarts, stops at a break and yields want records
-// whose keys ascend.
+// wantAscending checks that seq restarts, stops at a break and yields want records whose keys ascend.
 func wantAscending[T comparable](t *testing.T, name string, seq iter.Seq[T], key func(T) immutable.Key, want int) {
 	t.Helper()
 	first := slices.Collect(seq)

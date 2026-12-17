@@ -16,8 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A schema name that is not an identifier is an authoring error, refused where
-// it was written.
 func TestLoad_ASchemaNameThatIsNoIdentifierIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -44,8 +42,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// Every sealed object is sealed once, by its creator; a second call is a bug
-// and panics as the mutators it protects do.
+// A second call is a bug, and panics as the mutators that sealing protects do.
 func TestSeal_SecondCallPanics(t *testing.T) {
 	t.Parallel()
 
@@ -67,10 +64,7 @@ func TestSeal_SecondCallPanics(t *testing.T) {
 	yammmtest.AssertPanics(t, func() { schema.TestSealDataType(dt) })
 }
 
-// TestLoad_RefusesAnOversizedSource holds a schema file to the 16 MiB bound:
-// one of exactly that size loads, and a larger one is an Error
-// E_LOAD_SOURCE_TOO_LARGE, with no position for the entry and at the
-// declaration for an import.
+// The error has no position for the entry, and stands at the declaration for an import.
 func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 	t.Parallel()
 
@@ -109,9 +103,7 @@ func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 	}
 }
 
-// An empty source key names no file, and a file-backed identity for it would
-// be the working directory's. It is refused, as the synthetic-root door
-// already refused it, before any entry is selected.
+// An empty source key names no file, and a file-backed identity for it would be the working directory's.
 func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -139,8 +131,8 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 				if err == nil {
 					t.Fatalf("run %d loaded %v; want the empty key refused", i, s)
 				}
-				// The loader renders the cause into a diagnostic, so the sentinel
-				// reaches the caller as text rather than through the error chain.
+				// The loader renders the cause into a diagnostic, so the sentinel reaches the caller as text
+				// and not through the error chain.
 				if !errors.Is(err, diag.E_LOAD_IO_FAILURE) || !strings.Contains(err.Error(), location.ErrEmptyPath.Error()) {
 					t.Fatalf("run %d: %v; want E_LOAD_IO_FAILURE naming %v", i, err, location.ErrEmptyPath)
 				}
@@ -149,8 +141,7 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 	}
 }
 
-// Two source keys that name one source are refused, and the refusal names
-// both keys: registering both would let one key's content stand for the other.
+// Registering both would let one key's content stand for the other.
 func TestLoadSourcesWithEntry_TwoKeysNamingOneSourceAreRefused(t *testing.T) {
 	t.Parallel()
 
@@ -206,8 +197,7 @@ func TestLoadSourcesWithEntry_TwoKeysNamingOneSourceAreRefused(t *testing.T) {
 	}
 }
 
-// A source name that is not valid UTF-8 cannot be written as an identity, so
-// LoadString refuses it before it mints one.
+// A source name that is not valid UTF-8 cannot be written as an identity.
 func TestLoadString_RefusesASourceNameThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 
@@ -222,8 +212,6 @@ func TestLoadString_RefusesASourceNameThatIsNotValidUTF8(t *testing.T) {
 	}
 }
 
-// The entry key chooses the schema, whether or not it is the key an empty entry
-// path would select.
 func TestLoadSourcesWithEntry_EntryKeyChoosesTheSchema(t *testing.T) {
 	t.Parallel()
 
@@ -245,8 +233,7 @@ func TestLoadSourcesWithEntry_EntryKeyChoosesTheSchema(t *testing.T) {
 	}
 }
 
-// An empty entry path selects the lexicographically smallest key, on every
-// load, whatever order the map yields its keys in.
+// The order the map yields its keys in must not matter.
 func TestLoadSourcesWithEntry_EmptyEntrySelectsTheSmallestKey(t *testing.T) {
 	t.Parallel()
 
@@ -265,7 +252,6 @@ func TestLoadSourcesWithEntry_EmptyEntrySelectsTheSmallestKey(t *testing.T) {
 	}
 }
 
-// A source of exactly the bound is legal; the first byte beyond it is refused.
 func TestLoad_SourceBoundIsInclusive(t *testing.T) {
 	t.Parallel()
 	// The 16 MiB source is read on one goroutine, and the detector multiplies each byte.

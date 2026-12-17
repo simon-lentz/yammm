@@ -9,20 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestUpdateMetadataRatioFloor holds UpdateMetadata to at most a third of the
-// CPU time Unmarshal + Marshal takes on a 14.7 MB document. Each side's cost is its
-// fastest of five runs, the sides taking turns, timed in process CPU time,
-// which other processes' load leaves alone.
-//
-// It does not run under -short, and [raceskip.Skip] skips it under the race
-// detector, which slows the two sides by different factors; scripts/test.sh
-// runs it again without -race. It is a top-level test that does not call
-// t.Parallel, as a [costratio.CPUTime] measure requires.
+// Skipped under -short and under the race detector, which slows the two sides by different factors;
+// scripts/test.sh runs it without -race. It does not call t.Parallel, as a [costratio.CPUTime] measure
+// requires.
 func TestUpdateMetadataRatioFloor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping the cost floor under -short")
@@ -38,7 +34,7 @@ func TestUpdateMetadataRatioFloor(t *testing.T) {
 		return costratio.CPUTime(t) - start
 	}
 	update := func() {
-		if _, err := snapshot.UpdateMetadata(ctx, in.data, in.newMeta); err != nil {
+		if _, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta)); err != nil {
 			t.Fatalf("UpdateMetadata: %v", err)
 		}
 	}

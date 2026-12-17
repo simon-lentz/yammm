@@ -8,9 +8,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// hashTwoVariants loads two closures that differ only in the entry file and
-// returns their structural hashes. Each variant gets its own directory so the
-// two entries can share a file name.
+// hashTwoVariants hashes two closures that differ only in the entry file. Each variant gets its own
+// directory, so the two entries can share a file name.
 func hashTwoVariants(t *testing.T, shared map[string]string, entryA, entryB string) (string, string) {
 	t.Helper()
 
@@ -39,10 +38,8 @@ func hashTwoVariants(t *testing.T, shared map[string]string, entryA, entryB stri
 	return hashOne(entryA), hashOne(entryB)
 }
 
-// Two members of one closure may declare types of the same name. A target
-// written into the digest by name alone cannot tell them apart, so two schemas
-// whose relations bind to different types hash identically — and the hash is
-// the only gate snapshot loading gets.
+// A target written into the digest by name alone cannot tell apart two members' types of one name, and the
+// hash is the only gate snapshot loading gets.
 const (
 	hashAlpha = `schema "alpha"
 
@@ -99,8 +96,6 @@ type T extends ` + super + ` {
 `
 }
 
-// TestStructuralHash_RelationTargetDistinguishesOwningSchema pins that an
-// association target carries which closure member owns it.
 func TestStructuralHash_RelationTargetDistinguishesOwningSchema(t *testing.T) {
 	t.Parallel()
 
@@ -110,12 +105,8 @@ func TestStructuralHash_RelationTargetDistinguishesOwningSchema(t *testing.T) {
 	}
 }
 
-// TestStructuralHash_AncestorMembersReachTheDigest pins that an ancestor's
-// rules reach the digest through the members merged into the subtype: two
-// same-named ancestors in different schemas that differ in a member hash the
-// entry differently, and one ancestor hashes one way. The extends edge itself
-// hashes by name; inheritance copies the rules, and the copies are what the
-// digest reads.
+// The extends edge itself hashes by name. Inheritance copies the ancestor's rules, and the copies are what
+// the digest reads.
 func TestStructuralHash_AncestorMembersReachTheDigest(t *testing.T) {
 	t.Parallel()
 
@@ -129,9 +120,7 @@ func TestStructuralHash_AncestorMembersReachTheDigest(t *testing.T) {
 	}
 }
 
-// TestStructuralHash_NegativeZeroBoundHashesAsZero pins the digest to the type
-// system's own equality: FloatConstraint.Equal compares with ==, which calls
-// 0.0 and -0.0 equal, so two schemas it cannot tell apart must hash alike.
+// FloatConstraint equality calls 0.0 and -0.0 equal, so two schemas it cannot tell apart must hash alike.
 func TestStructuralHash_NegativeZeroBoundHashesAsZero(t *testing.T) {
 	t.Parallel()
 

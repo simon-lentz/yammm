@@ -14,9 +14,6 @@ import (
 
 type carrier string
 
-// Every kind held as text refuses a string that is not valid UTF-8 as a type
-// mismatch, before its own rule reads the bytes: the Enum here is a constraint
-// no schema constructor builds, which would otherwise accept the string.
 func TestCheck_AStringIsValidUTF8AtEveryTextKind(t *testing.T) {
 	t.Parallel()
 	const bad = "a\xffb"
@@ -66,8 +63,7 @@ func TestCheck_AStringIsValidUTF8AtEveryTextKind(t *testing.T) {
 	}
 }
 
-// The rule refuses bytes, not characters: U+FFFD and every other code point a
-// string can hold pass, and the length bound still counts runes.
+// U+FFFD itself is valid UTF-8, and the length bound counts runes.
 func TestCheck_ValidUTF8IsNotRefused(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{"", "a�b", "é", "\U0001F600", strings.Repeat("é", 3)} {

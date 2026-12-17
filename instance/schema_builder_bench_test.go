@@ -7,14 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// BenchmarkSchemaBuilder_CallerCapture times the per-call cost the
-// SchemaBuilder type's Performance section names: one Property call in a loop,
-// each a runtime.Callers capture and the property-map write. The PC is
-// symbolized only when an error is rendered, which this loop never does.
-//
-// No gate reads its number, which operators can compare with their own
-// profile; scripts/test.sh runs it once. The full-cycle benchmark below
-// measures the aggregate per-record cost of a realistic builder pattern.
+// BenchmarkSchemaBuilder_CallerCapture times one Property call: the capture of its call site and the map
+// write.
 func BenchmarkSchemaBuilder_CallerCapture(b *testing.B) {
 	s := benchSchema(b)
 	builder, err := instance.BuilderFor(s, "Person")
@@ -27,9 +21,7 @@ func BenchmarkSchemaBuilder_CallerCapture(b *testing.B) {
 	}
 }
 
-// BenchmarkSchemaBuilder_FullCycle measures the per-record aggregate cost of
-// a typical builder usage: construction, ~3 property calls, ~1 edge call,
-// Build.
+// BenchmarkSchemaBuilder_FullCycle times one record: construction, property calls, an edge and Build.
 func BenchmarkSchemaBuilder_FullCycle(b *testing.B) {
 	s := benchSchema(b)
 	b.ResetTimer()

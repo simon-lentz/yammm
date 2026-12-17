@@ -10,17 +10,13 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// forged holds a newline that would start a forged diagnostic line and an ESC
-// that would colour the terminal.
+// forged holds a newline that would start a forged diagnostic line and an ESC that would colour the terminal.
 const forged = "x\nfile.yammm:1:1: error[E_SYNTAX]: forged\x1b[31m"
 
-// forgedCode is a code as a consumer can register it, with the forged text:
-// NewCode takes any non-empty identifier. It is built unregistered so the
-// registry's own tests do not see it.
+// forgedCode is a code as a consumer can register it. It is unregistered so the registry's own tests do not
+// see it.
 var forgedCode = Code{value: forged}
 
-// TestRenderer_WritesNoControlCharacter holds every text the text renderer
-// writes to one rule: no byte of it reaches the terminal as a control.
 func TestRenderer_WritesNoControlCharacter(t *testing.T) {
 	t.Parallel()
 
@@ -58,8 +54,6 @@ func TestRenderer_WritesNoControlCharacter(t *testing.T) {
 	}
 }
 
-// TestResult_StringWritesNoControlCharacter holds Result.String, which
-// ResultError.Error and a %v print, to the renderer's rule.
 func TestResult_StringWritesNoControlCharacter(t *testing.T) {
 	t.Parallel()
 
@@ -79,9 +73,7 @@ func TestResult_StringWritesNoControlCharacter(t *testing.T) {
 	}
 }
 
-// TestRenderer_ANoteAtAFileWritesNoControlCharacter holds a note's location to
-// the rule when its source is a file-backed identity, whose name is the host's
-// and can hold any byte the host allows.
+// A file-backed source's name can hold any byte the host allows.
 func TestRenderer_ANoteAtAFileWritesNoControlCharacter(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -107,8 +99,7 @@ func TestRenderer_ANoteAtAFileWritesNoControlCharacter(t *testing.T) {
 	}
 }
 
-// TestIssue_MessageKeepsItsBytes holds the escape to the text sinks: the
-// message a consumer matches on, and the JSON document, keep the text as given.
+// A message a consumer matches on, and the JSON document, keep the text as given.
 func TestIssue_MessageKeepsItsBytes(t *testing.T) {
 	t.Parallel()
 

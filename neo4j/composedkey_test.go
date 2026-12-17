@@ -36,8 +36,6 @@ func TestComposedKey(t *testing.T) {
 			want:    `["car__Vehicle",["ABC123"],["NOTES",0]]`,
 		},
 		{
-			// FLAT: a second hop appends rather than nesting the first hop's
-			// rendering inside itself, so nothing escapes anything.
 			name:    "two hops append, they do not nest",
 			rootKey: []any{"r1"},
 			path: []composedStep{
@@ -53,8 +51,7 @@ func TestComposedKey(t *testing.T) {
 			want:    `["car__Vehicle",["a","b"],["P",1]]`,
 		},
 		{
-			// Restored: the delimiter case a rewrite dropped. Nothing else in
-			// this table notices if JSON encoding stops.
+			// The one case that fails if JSON encoding stops.
 			name:    "keys carrying delimiters, quotes and brackets",
 			rootKey: []any{`a"b`, `c,d`},
 			path:    []composedStep{{relation: "R", keyOrIndex: []any{`["x"]`, `y\z`}}},
@@ -98,10 +95,8 @@ func TestComposedKey(t *testing.T) {
 	}
 }
 
-// TestComposedKey_RootLabelDisambiguates pins why the address leads with the
-// root's label: the depth-2 parent MATCH is scoped by the PART label, not by
-// the root, so two root types sharing a key value and a relation name would
-// otherwise mint one address for children under one part label.
+// Two root types can share a key value and a relation name, and a part's parent MATCH is scoped by the part's
+// label.
 func TestComposedKey_RootLabelDisambiguates(t *testing.T) {
 	t.Parallel()
 	path := []composedStep{{relation: "WHEELS", keyOrIndex: []any{"fl"}}}
@@ -118,9 +113,7 @@ func TestComposedKey_RootLabelDisambiguates(t *testing.T) {
 	}
 }
 
-// TestComposedKey_CarriesNoSourcePath pins the property a [schema.TypeID] root
-// could not have: an address that does not change when the schema file moves,
-// and does not put the writing machine's directory layout on every part node.
+// A path in the address would change every part's key when the schema file moves.
 func TestComposedKey_CarriesNoSourcePath(t *testing.T) {
 	t.Parallel()
 	got, err := composedKey("shop__Order", []any{"o1"},

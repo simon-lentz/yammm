@@ -6,9 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// An inherited property's scope and an inherited relation's owner are the
-// declaring type's identity, so a reader tells an imported ancestor from a
-// local type of the same name.
+// A reader must tell an imported ancestor from a local type of the same name.
 func TestInheritance_ScopeAndOwnerAreTheDeclaringTypesIdentity(t *testing.T) {
 	t.Parallel()
 	s, res := loadMainAndLib(t, `abstract type Base { q String }

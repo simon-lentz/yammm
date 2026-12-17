@@ -111,7 +111,6 @@ func TestParse_ValidPaths(t *testing.T) {
 			input:    "$[9223372036854775807]",
 			expected: "$[9223372036854775807]",
 		},
-		// Structural depth and mixed-segment shapes.
 		{
 			name:     "deeply nested keys",
 			input:    "$.a.b.c.d.e.f.g.h.i.j",
@@ -127,7 +126,6 @@ func TestParse_ValidPaths(t *testing.T) {
 			input:    "$.data[0].items[1].value[2].name",
 			expected: "$.data[0].items[1].value[2].name",
 		},
-		// Unicode in quoted keys.
 		{
 			name:     "CJK characters",
 			input:    `$["日本語"]`,
@@ -335,7 +333,6 @@ func TestParse_InvalidPaths(t *testing.T) {
 }
 
 func TestParse_RoundTrip(t *testing.T) {
-	// Test that parsing the output of String() produces the same result
 	paths := []Path{
 		Root,
 		Root.Key("name"),

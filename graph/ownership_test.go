@@ -7,19 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 )
 
-// Ownership Isolation Tests for the graph package
-//
-// These tests verify that the Graph maintains proper ownership semantics
-// for ValidInstance data. ValidInstance is immutable: the validator wraps what
-// it read with immutable.WrapProperties, which copies it. These tests verify:
-//
-// 1. Each Snapshot returns independent, deep-copied instances (isolation)
-// 2. Within a single snapshot, references are consistent
-// 3. Composed children are correctly accessible
-// 4. Instance data is preserved through graph operations
-
-// TestGraph_SnapshotIsolation verifies that each call to Snapshot() returns
-// an independent, isolated copy of the graph's instances.
 func TestGraph_SnapshotIsolation(t *testing.T) {
 	s := testSchemaWithComposition(t)
 	g := graph.New(s)
@@ -34,11 +21,9 @@ func TestGraph_SnapshotIsolation(t *testing.T) {
 		t.Fatalf("Add should succeed: %v", err)
 	}
 
-	// Get multiple snapshots
 	snap1 := g.Snapshot()
 	snap2 := g.Snapshot()
 
-	// Verify both snapshots have the parent
 	parents1 := slices.Collect(snap1.InstancesOf(mustTypeID(t, s, "Parent")))
 	parents2 := slices.Collect(snap2.InstancesOf(mustTypeID(t, s, "Parent")))
 
@@ -46,12 +31,10 @@ func TestGraph_SnapshotIsolation(t *testing.T) {
 		t.Fatalf("Expected 1 parent in each snapshot, got %d and %d", len(parents1), len(parents2))
 	}
 
-	// Different snapshots should have DIFFERENT instance pointers (isolation)
 	if parents1[0] == parents2[0] {
 		t.Error("Different snapshots should NOT share instance pointers")
 	}
 
-	// But they should have equivalent data
 	if parents1[0].PrimaryKey().String() != parents2[0].PrimaryKey().String() {
 		t.Error("Instances should have equivalent primary keys")
 	}
@@ -59,13 +42,11 @@ func TestGraph_SnapshotIsolation(t *testing.T) {
 		t.Error("Instances should have equivalent type names")
 	}
 
-	// Within the same snapshot, multiple calls return the same pointer
 	parents1Again := slices.Collect(snap1.InstancesOf(mustTypeID(t, s, "Parent")))
 	if parents1[0] != parents1Again[0] {
 		t.Error("Same snapshot should return same instance pointer")
 	}
 
-	// Verify parent data is preserved
 	nameVal, ok := parents1[0].Property("name")
 	if !ok {
 		t.Fatal("Expected name property on parent")
@@ -75,7 +56,6 @@ func TestGraph_SnapshotIsolation(t *testing.T) {
 		t.Errorf("Expected parent name 'Parent 1', got %q", name)
 	}
 
-	// Verify composed children are accessible
 	children := slices.Collect(parents1[0].Composed("CHILDREN"))
 	if children == nil {
 		t.Fatal("Expected children composition on parent")
@@ -85,14 +65,11 @@ func TestGraph_SnapshotIsolation(t *testing.T) {
 	}
 }
 
-// TestGraph_ComposedChildAccess verifies that composed children added via
-// Add are correctly accessible with their original data preserved.
 func TestGraph_ComposedChildAccess(t *testing.T) {
 	s := testSchemaWithComposition(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Children with specific data
 	child1 := partData(t, s, "Child",
 		[]any{"c1"}, map[string]any{"name": "First Child"})
 	child2 := partData(t, s, "Child",
@@ -105,7 +82,6 @@ func TestGraph_ComposedChildAccess(t *testing.T) {
 		t.Errorf("Add should succeed: %v", err)
 	}
 
-	// Access composed children via snapshot
 	snap := g.Snapshot()
 	parents := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Parent")))
 	if len(parents) != 1 {
@@ -120,7 +96,6 @@ func TestGraph_ComposedChildAccess(t *testing.T) {
 		t.Fatalf("Expected 3 children, got %d", len(children))
 	}
 
-	// Verify each child has correct data preserved
 	expectedNames := map[string]string{
 		"c1": "First Child",
 		"c2": "Second Child",
@@ -129,8 +104,6 @@ func TestGraph_ComposedChildAccess(t *testing.T) {
 
 	for _, child := range children {
 		pkStr := child.PrimaryKey().String()
-		// Extract the key value from JSON format like ["c1"]
-		// The PK string is in JSON array format
 
 		nameVal, ok := child.Property("name")
 		if !ok {
@@ -143,7 +116,6 @@ func TestGraph_ComposedChildAccess(t *testing.T) {
 			continue
 		}
 
-		// Find expected name by checking the PK string
 		var expectedName string
 		for key, expected := range expectedNames {
 			if pkStr == graph.FormatKey(key) {
@@ -158,15 +130,11 @@ func TestGraph_ComposedChildAccess(t *testing.T) {
 	}
 }
 
-// TestGraph_InstanceReferencePreservation verifies that within a single snapshot,
-// the same Instance reference is returned when accessing the same instance multiple times.
-// Different snapshots should return independent copies.
 func TestGraph_InstanceReferencePreservation(t *testing.T) {
 	s := testSchema(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add an instance
 	person := mustValidInstance(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"})
 
@@ -174,7 +142,6 @@ func TestGraph_InstanceReferencePreservation(t *testing.T) {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Access the instance multiple times within the SAME snapshot
 	snap := g.Snapshot()
 	instances1 := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))
 	instances2 := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))
@@ -183,24 +150,20 @@ func TestGraph_InstanceReferencePreservation(t *testing.T) {
 		t.Fatalf("Expected 1 instance each time, got %d and %d", len(instances1), len(instances2))
 	}
 
-	// Within same snapshot, should be the same reference
 	if instances1[0] != instances2[0] {
 		t.Error("Expected same instance reference from multiple InstancesOf calls on same snapshot")
 	}
 
-	// Different snapshot should return different reference
 	snap2 := g.Snapshot()
 	instances3 := slices.Collect(snap2.InstancesOf(mustTypeID(t, s, "Person")))
 	if instances1[0] == instances3[0] {
 		t.Error("Different snapshots should NOT share instance pointers")
 	}
 
-	// But data should be equivalent
 	if instances1[0].PrimaryKey().String() != instances3[0].PrimaryKey().String() {
 		t.Error("Instances should have equivalent primary keys")
 	}
 
-	// Verify data is preserved
 	nameVal, ok := instances1[0].Property("name")
 	if !ok {
 		t.Fatal("Expected name property")
@@ -211,21 +174,18 @@ func TestGraph_InstanceReferencePreservation(t *testing.T) {
 	}
 }
 
-// TestSnapshot_EdgeInstanceConsistency verifies that graph.Edge.Source() and graph.Edge.Target()
-// are the same pointers as returned by Snapshot.InstanceByKey() within the same snapshot.
+// An edge's ends are the records [Snapshot.InstanceByKey] returns.
 func TestSnapshot_EdgeInstanceConsistency(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 	ctx := t.Context()
 
-	// Add company
 	company := mustValidInstance(t, s, "Company",
 		[]any{"acme"}, map[string]any{"name": "ACME Corp"})
 	if err := g.Add(ctx, company); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	// Add person with reference to company
 	person := mustValidInstanceWithEdge(t, s, "Person",
 		[]any{"alice"}, map[string]any{"name": "Alice"},
 		"EMPLOYER", [][]any{{"acme"}})
@@ -235,7 +195,6 @@ func TestSnapshot_EdgeInstanceConsistency(t *testing.T) {
 
 	snap := g.Snapshot()
 
-	// Get instances via direct lookup
 	company1, ok := snap.InstanceByKey(mustTypeID(t, s, "Company"), graph.FormatKey("acme"))
 	if !ok {
 		t.Fatal("Expected to find Company by key")
@@ -245,7 +204,6 @@ func TestSnapshot_EdgeInstanceConsistency(t *testing.T) {
 		t.Fatal("Expected to find Person by key")
 	}
 
-	// Get instances via edges
 	edges := slices.Collect(snap.Edges())
 	if len(edges) != 1 {
 		t.Fatalf("Expected 1 edge, got %d", len(edges))
@@ -253,8 +211,6 @@ func TestSnapshot_EdgeInstanceConsistency(t *testing.T) {
 
 	edge := edges[0]
 
-	// graph.Edge.Source() and graph.Edge.Target() should be the same pointers
-	// as Snapshot.InstanceByKey() returns (within same snapshot)
 	if edge.Source() != person1 {
 		t.Error("Edge source should be same pointer as InstanceByKey result")
 	}
@@ -262,7 +218,6 @@ func TestSnapshot_EdgeInstanceConsistency(t *testing.T) {
 		t.Error("Edge target should be same pointer as InstanceByKey result")
 	}
 
-	// Also verify edges from a different snapshot have different pointers
 	snap2 := g.Snapshot()
 	edges2 := slices.Collect(snap2.Edges())
 	if len(edges2) != 1 {

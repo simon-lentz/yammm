@@ -45,8 +45,7 @@ part type KLine {
 }
 `
 
-// partKeyShape is one place a part sits under a Doc root: the relation path
-// from the root, the part type at its end, and whether that type is keyed.
+// partKeyShape is one place a part sits under a Doc root.
 type partKeyShape struct {
 	name  string
 	path  []string
@@ -61,8 +60,7 @@ var partKeyShapes = []partKeyShape{
 	{"a keyed (many) part", []string{"KLINES"}, []string{"KLine"}, true},
 }
 
-// partKeyCase is one key a part stated in a document carries, and whether
-// graph.ParseKey reads each of its components back as itself.
+// partKeyCase is one key a document states for a part, and whether graph.ParseKey reads it back.
 type partKeyCase struct {
 	name       string
 	components []any
@@ -88,9 +86,7 @@ var partKeyCases = []partKeyCase{
 	{"a list after a scalar", []any{"a", []any{"x"}}, false},
 }
 
-// applies reports whether the case is one the shape's type can take. A keyed
-// part's key must agree with its key property, so only a key of one non-null
-// component is a key of that type at all.
+// applies reports whether the shape's type can take the case: a keyed part's key is one non-null component.
 func (c partKeyCase) applies(shape partKeyShape) bool {
 	return !shape.keyed || (len(c.components) == 1 && c.components[0] != nil)
 }
@@ -108,8 +104,7 @@ func partKeyProps(typ string, key []any) immutable.Properties {
 	}
 }
 
-// validatorStates reports whether a validator can build the case's key at the
-// shape: an empty key on a keyless part, a string on a keyed one.
+// validatorStates reports whether a validator can build the case's key at the shape.
 func (c partKeyCase) validatorStates(shape partKeyShape) bool {
 	if !shape.keyed {
 		return len(c.components) == 0
@@ -118,8 +113,7 @@ func (c partKeyCase) validatorStates(shape partKeyShape) bool {
 	return ok && utf8.ValidString(s)
 }
 
-// partKeyInput returns the shape's chain as a validator's input, the case's key
-// on the deepest part.
+// partKeyInput returns the shape's chain as a validator's input, the case's key on the deepest part.
 func partKeyInput(shape partKeyShape, key []any, depth int) map[string]any {
 	name := shape.types[depth]
 	input := partKeyProps(name, key).Clone()
@@ -129,8 +123,7 @@ func partKeyInput(shape partKeyShape, key []any, depth int) map[string]any {
 	return input
 }
 
-// partKeyParts returns the shape's chain as a document's parts, the case's key on
-// the deepest part and an empty key on every part above it.
+// partKeyParts returns the shape's chain as a document's parts, the case's key on the deepest part.
 func partKeyParts(t *testing.T, s schema.Schema, shape partKeyShape, key []any, depth int) snapparts.Instance {
 	t.Helper()
 	typ, _ := s.Type(shape.types[depth])
@@ -143,8 +136,7 @@ func partKeyParts(t *testing.T, s schema.Schema, shape partKeyShape, key []any, 
 	}
 }
 
-// partKeyStoredKeys returns every stored key of snap's roots and their composed
-// children at every depth.
+// partKeyStoredKeys returns every stored key of snap, at every depth.
 func partKeyStoredKeys(snap graph.Snapshot) []immutable.Key {
 	var keys []immutable.Key
 	var walk func(graph.Instance)
@@ -162,12 +154,8 @@ func partKeyStoredKeys(snap graph.Snapshot) []immutable.Key {
 	return keys
 }
 
-// TestPartKey_EverySnapshotLoadsBack holds both ways to a snapshot, Graph.Add and
-// the .ys reader, to the reader, over every key of a table on every part shape. A
-// snapshot either builds is one Marshal writes and Load reads, every stored key of
-// which graph.ParseKey reads back. The reader refuses exactly the keys holding a
-// component ParseKey cannot read, and every key a keyless part stores. Graph.Add
-// takes only the keys a validator states.
+// Every snapshot Graph.Add or the reader builds is one Marshal writes and Load reads. The reader refuses
+// exactly the keys ParseKey cannot read and every key on a keyless part.
 func TestPartKey_EverySnapshotLoadsBack(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

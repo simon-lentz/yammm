@@ -10,12 +10,7 @@ import (
 	"testing"
 )
 
-// Descriptor takes a descriptor path however the kernel reaches its
-// directory: through two "..", the second after a link, each taken on disk;
-// through a ".." climbing out of a working directory entered through a link;
-// through a link to /dev, which the text never spells; and on Linux through
-// every descriptor table procfs holds. Any other path under /dev, and a
-// directory named fd anywhere else, is decided by its file.
+// Two ".." after a link are each taken on disk, and a directory named fd outside /dev is decided by its file.
 func TestDescriptor_SeesAPathTheKernelTakesIntoDev(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks("/usr"); err != nil || resolved != "/usr" {
 		t.Skip("/usr is not a directory directly under /")
@@ -81,10 +76,8 @@ func TestDescriptor_SeesAPathTheKernelTakesIntoDev(t *testing.T) {
 	}
 }
 
-// procDescriptorPaths returns every spelling of descriptor fd's path through a
-// procfs descriptor table that exists here: /proc/self/fd/N, /proc/<pid>/fd/N,
-// /proc/thread-self/fd/N and /proc/<pid>/task/<tid>/fd/N. It returns none
-// where there is no procfs.
+// procDescriptorPaths returns every spelling of descriptor fd's path through a procfs descriptor table here,
+// and none where there is no procfs.
 func procDescriptorPaths(t *testing.T, fd uintptr) []string {
 	t.Helper()
 	if _, err := os.Stat("/proc/self/fd"); err != nil {
@@ -102,9 +95,7 @@ func procDescriptorPaths(t *testing.T, fd uintptr) []string {
 	return append(paths, filepath.Join("/proc/thread-self/fd", n), filepath.Join(thread, "fd", n))
 }
 
-// A descriptor path in another case on a case-folding /dev names the descriptor
-// the kernel reaches, so its name is spelled from the directory that judged it:
-// one identity for /dev/stdin however it is typed.
+// A case-folding /dev takes the path in any case, and /dev/stdin is one identity however it is typed.
 func TestResolve_SpellsADescriptorPathFromItsDirectory(t *testing.T) {
 	t.Parallel()
 	for typed, want := range map[string]string{"/DEV/stdin": "/dev/stdin", "/DEV/FD/0": "/dev/fd/0", "/dev/FD/2": "/dev/fd/2"} {
@@ -117,10 +108,7 @@ func TestResolve_SpellsADescriptorPathFromItsDirectory(t *testing.T) {
 	}
 }
 
-// TestResolve_NamesEachDescriptorOnce holds every path the kernel reads as one
-// descriptor to one name: a number with a leading zero, which darwin's fdesc
-// reads as the number, and on Linux the process's own procfs table, which
-// /dev/fd reaches. A number procfs does not name is no descriptor there.
+// darwin's fdesc reads a number with a leading zero as the number, and procfs names no such entry.
 func TestResolve_NamesEachDescriptorOnce(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -149,11 +137,8 @@ func TestResolve_NamesEachDescriptorOnce(t *testing.T) {
 	}
 }
 
-// TestResolve_ADescriptorPathNamesTheFileItHolds holds every answer for a
-// descriptor path to one that opens the file the descriptor holds: one reached
-// through a link to /dev takes /dev/fd's name, a directory's descriptor
-// whatever the directory is called, and on Linux another process's entry,
-// which this process's /dev/fd does not hold, keeps its spelling.
+// The resolver's answer must open the file the descriptor holds. On Linux another process's entry keeps its
+// spelling, since this process's /dev/fd does not hold it.
 func TestResolve_ADescriptorPathNamesTheFileItHolds(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -214,9 +199,6 @@ func TestResolve_ADescriptorPathNamesTheFileItHolds(t *testing.T) {
 	}
 }
 
-// TestDescriptorNumber_AThreadTableHoldsTheProcesssDescriptors holds every
-// procfs spelling of the process's own table to its descriptors, a thread's
-// table among them: the process's threads share one table.
 func TestDescriptorNumber_AThreadTableHoldsTheProcesssDescriptors(t *testing.T) {
 	t.Parallel()
 	runtime.LockOSThread()
@@ -232,10 +214,7 @@ func TestDescriptorNumber_AThreadTableHoldsTheProcesssDescriptors(t *testing.T) 
 	}
 }
 
-// TestResolve_AMissingDescriptorEntryIsNamedAsAnExistingOne holds a name no
-// descriptor holds to its table's name, as an existing entry takes it: procfs
-// names no "06", and /proc/self/fd/06 resolves to /dev/fd/06, never to a name
-// holding the process ID.
+// /proc/self/fd/06 must not resolve to a name that holds the process ID.
 func TestResolve_AMissingDescriptorEntryIsNamedAsAnExistingOne(t *testing.T) {
 	t.Parallel()
 	if procDescriptorPaths(t, 0) == nil {

@@ -9,8 +9,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// Every entry the scan yields carries the file's modification time, so a
-// consumer filtering by age does not stat each path a second time.
 func TestScanDir_PopulatesModTime(t *testing.T) {
 	dir := t.TempDir()
 	seedValidYS(t, filepath.Join(dir, "a.ys"))
@@ -38,8 +36,6 @@ func TestScanDir_PopulatesModTime(t *testing.T) {
 	}
 }
 
-// The mtime is why the field sits on the entry rather than only on the header:
-// a corrupt file has no header and still has a modification time.
 func TestScanDir_PopulatesModTimeForACorruptEntry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "corrupt.ys")
@@ -70,9 +66,7 @@ func TestScanDir_PopulatesModTimeForACorruptEntry(t *testing.T) {
 	}
 }
 
-// f.Stat answers for the symlink's target, which is the file that was actually
-// read. A link created now over a target backdated a year makes lstat and stat
-// disagree, so an implementation reading the DirEntry fails here.
+// A link created now over a target backdated a year makes lstat and stat disagree.
 func TestScanDir_ModTimeFollowsASymlinkToItsTarget(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.dat")
@@ -104,7 +98,6 @@ func TestScanDir_ModTimeFollowsASymlinkToItsTarget(t *testing.T) {
 	}
 }
 
-// An unopenable file never reaches the stat, and the zero Time is what says so.
 func TestScanDir_BrokenSymlinkLeavesModTimeZero(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Symlink(filepath.Join(dir, "nothing-here"), filepath.Join(dir, "broken.ys")); err != nil {

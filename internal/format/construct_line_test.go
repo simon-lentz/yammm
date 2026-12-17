@@ -5,10 +5,7 @@ import (
 	"testing"
 )
 
-// TestSource_ReemitsAConstructOneItemALine pins that a multiline enum or extends
-// clause too wide for one line comes out one value or parent a line, whatever
-// its lines held, and that the output is a fixed point. A construct with a
-// blank line or a comment on an inner line keeps its lines, re-indented.
+// A construct with a blank line or a comment on an inner line keeps its lines, re-indented.
 func TestSource_ReemitsAConstructOneItemALine(t *testing.T) {
 	t.Parallel()
 	a, b, c, d := strings.Repeat("a", 30), strings.Repeat("b", 30), strings.Repeat("c", 30), strings.Repeat("d", 30)

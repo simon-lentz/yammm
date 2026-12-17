@@ -11,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// panicContext panics on its first Err call, which evaluateInvariants makes
-// inside the window it must recover.
+// panicContext panics on its first Err call, which evaluateInvariants makes under its recover.
 type panicContext struct{ context.Context } //nolint:containedctx // a decorator holds the context it wraps
 
 func (panicContext) Err() error { panic("context down") }

@@ -7,10 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// The prefix values are the published row contract, so they are pinned against
-// literals rather than against themselves. Spelling the constant on both sides
-// of the comparison would restate it, not pin it: a rename would move both and
-// the test would stay green.
+// The values are the published row contract, so they are pinned against literals.
 func TestRowPrefixes_ArePublishedValues(t *testing.T) {
 	t.Parallel()
 	if RelFromRowPrefix != "from_" {
@@ -21,8 +18,6 @@ func TestRowPrefixes_ArePublishedValues(t *testing.T) {
 	}
 }
 
-// The template must read the keys the prefixes name, so a consumer that
-// assembles rows from the constants builds rows the query can read.
 func TestBatchRelationshipMergeQuery_ComposesFromTheExportedRowPrefixes(t *testing.T) {
 	t.Parallel()
 	got := BuildBatchRelationshipMergeQuery(
@@ -42,8 +37,6 @@ func TestBatchRelationshipMergeQuery_ComposesFromTheExportedRowPrefixes(t *testi
 	}
 }
 
-// The rows EdgeQueries assembles must key on the same constants the
-// template reads — the other half of the contract, from the writer's side.
 func TestEdgeQueries_KeysRowsOnTheExportedRowPrefixes(t *testing.T) {
 	t.Parallel()
 	a := cypher.Config{}
@@ -85,7 +78,6 @@ func TestEdgeQueries_KeysRowsOnTheExportedRowPrefixes(t *testing.T) {
 			if from == 0 || to == 0 {
 				t.Errorf("row %#v has %d from-keys and %d to-keys; want at least one of each", row, from, to)
 			}
-			// Every key the statement reads must be present in the row.
 			for k := range row {
 				if k == "rel_props" {
 					continue

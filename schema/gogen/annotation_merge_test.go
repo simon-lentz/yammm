@@ -9,11 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
-// mergedAnnotationSchema declares the same datatype-typed property on two
-// abstract ancestors, one of them annotated, so linearization gives the child a
-// merged view whose property carries the union of both annotation sets. That
-// merged property is a synthesized copy that appears in no type's own property
-// slice, which the datatype field table is keyed by.
+// mergedAnnotationSchema declares one datatype-typed property on two abstract ancestors, one of them
+// annotated. The child's merged property is a synthesized copy that appears in no type's own property slice.
 const mergedAnnotationSchema = `schema "probe"
 type Money = Float[0.0, _]
 abstract type A {
@@ -27,12 +24,8 @@ abstract type B {
 type C extends A, B {}
 `
 
-// TestMarshal_MergedAnnotationProperty pins that a property whose annotations
-// were merged across ancestors resolves its named DataType, because the datatype
-// table is keyed by the declared property and read through
-// [schema.Property.Origin]. A merged property is a synthesized copy that appears
-// in no type's own property slice, so a lookup by the raw pointer finds nothing
-// and Marshal fails on a schema that loads clean.
+// The datatype table is keyed by the declared property and read through [schema.Property.Origin]. A lookup by
+// the merged copy finds nothing, and Marshal fails on a schema that loads clean.
 func TestMarshal_MergedAnnotationProperty(t *testing.T) {
 	s, loadErr := schema.LoadString(context.Background(), mergedAnnotationSchema, "probe.yammm")
 	if loadErr != nil {
@@ -48,9 +41,7 @@ func TestMarshal_MergedAnnotationProperty(t *testing.T) {
 	}
 }
 
-// mergedListAnnotationSchema is the List<DataType> counterpart: the same
-// element-named list property on two abstract ancestors, one annotated, so the
-// child's view is a synthesized copy.
+// mergedListAnnotationSchema is mergedAnnotationSchema with a List<DataType> property.
 const mergedListAnnotationSchema = `schema "probe"
 type Code = String
 abstract type A {
@@ -64,11 +55,8 @@ abstract type B {
 type C extends A, B {}
 `
 
-// A List<DataType> property keeps its named element type through an annotation
-// merge, which requires goListType to read the datatype table through Origin()
-// exactly as goFieldType does. Read by the raw merged pointer instead, the same
-// schema property emits []Code on its ancestors and []string on the child — a
-// generated file where assigning one to the other does not compile.
+// A lookup by the merged copy emits []Code on the ancestors and []string on the child, which do not assign to
+// each other.
 func TestMarshal_MergedAnnotationListProperty(t *testing.T) {
 	s, loadErr := schema.LoadString(context.Background(), mergedListAnnotationSchema, "probe.yammm")
 	if loadErr != nil {

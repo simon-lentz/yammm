@@ -15,19 +15,14 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// soloSchema imports nothing, so a load of it never needs its module root;
-// importingSchema imports lib/dep, which a root holding lib/dep.yammm serves.
+// soloSchema imports nothing, so a load of it never needs its module root. importingSchema imports lib/dep,
+// which a root holding lib/dep.yammm serves.
 const (
 	soloSchema      = "schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"
 	importingSchema = "schema \"main\"\n\nimport \"lib/dep\" as dep\n\ntype T {\n\tid String primary\n}\n"
 	depSchema       = "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"
 )
 
-// TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory pins that Load
-// refuses a WithModuleRoot value that is not an existing directory for a
-// schema that imports nothing and for one that imports: one Fatal
-// E_LOAD_IO_FAILURE naming the root, never the import's E_IMPORT_RESOLVE. An
-// existing directory still loads both.
 func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -51,15 +46,14 @@ func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
 	type refusal struct {
 		name  string
 		root  string
-		cause string // the cause the message names; a missing path's is the host's own text
+		cause string // a missing path's cause is the host's own text
 	}
 	refusals := []refusal{
 		{"a missing path", filepath.Join(dir, "missing"), ""},
 		{"a regular file", plain, notDirectory},
 		{"a path under a regular file", filepath.Join(plain, "sub"), notDirectory},
 	}
-	// The message opens with the root as given; its cause names where the link
-	// resolves it.
+	// The message opens with the root as given, and its cause names where the link resolves it.
 	if err := os.Symlink(dir, filepath.Join(dir, "via")); err == nil {
 		refusals = append(refusals, refusal{"a regular file through a linked directory", filepath.Join(dir, "via", "plain"), notDirectory})
 	}
@@ -70,8 +64,7 @@ func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
 				checkRefusedRoot(t, filepath.Join(dir, entry), c.root, c.cause)
 			})
 		}
-		// A ".." after a regular file takes its parent on the text, as every
-		// path the loader resolves does.
+		// A ".." after a regular file takes its parent on the text, as every path the loader resolves does.
 		for name, root := range map[string]string{"an existing directory": dir, "a regular file's parent, spelled through it": plain + string(filepath.Separator) + ".."} {
 			t.Run(entry+", "+name, func(t *testing.T) {
 				t.Parallel()
@@ -84,9 +77,7 @@ func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
 	}
 }
 
-// checkRefusedRoot loads entry under root and reports a schema, or anything but
-// one Fatal E_LOAD_IO_FAILURE naming root and cause. It never stops the test, so
-// a goroutine may call it.
+// checkRefusedRoot never stops the test, so a goroutine may call it.
 func checkRefusedRoot(t *testing.T, entry, root, cause string) {
 	t.Helper()
 	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -112,16 +103,14 @@ func checkRefusedRoot(t *testing.T, entry, root, cause string) {
 			t.Errorf("message %q does not hold %q", got.Message(), want)
 		}
 	}
-	// The message quotes the root, so a base in bytes that are not UTF-8 is
-	// counted as it reads there, escaped.
+	// The message quotes the root, so a base in bytes that are not UTF-8 is counted as it reads there,
+	// escaped.
 	if n := strings.Count(got.Message(), strings.Trim(strconv.Quote(filepath.Base(root)), `"`)); n != 1 {
 		t.Errorf("message %q names the root %d times, want once", got.Message(), n)
 	}
 }
 
-// TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds pins the other side of
-// the rule: an in-memory load's root names its sources' identities, and a load
-// whose every import is in memory needs no directory there.
+// An in-memory load's root names its sources' identities, so it needs no directory there.
 func TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "missing")
@@ -135,9 +124,7 @@ func TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds(t *testing.T) {
 	}
 }
 
-// A root that is a regular file, or lies under one, gives no source key an
-// identity, so a load of sources refuses it before it reads one: one Fatal
-// naming the root, whether a key is relative to it or not.
+// A root that is a regular file, or lies under one, gives no source key an identity.
 func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

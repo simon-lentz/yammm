@@ -12,10 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// wantIssue is one expected diagnostic, stated exactly: code, severity,
-// message, the byte range it anchors on and the text that range covers. start
-// and end are relative to the case's base, so editing checkPrelude moves no
-// expectation.
+// wantIssue is one expected diagnostic. start and end are relative to the case's base, so editing
+// checkPrelude moves no expectation.
 type wantIssue struct {
 	code     diag.Code
 	severity diag.Severity
@@ -25,9 +23,7 @@ type wantIssue struct {
 	message  string
 }
 
-// checkPrelude wraps a property declaration in the smallest schema that holds
-// it. Its length is the base every checkSource case's offsets are stated
-// against, never a constant written into an expectation.
+// checkPrelude begins the smallest schema that holds a property declaration.
 const checkPrelude = "schema \"s\"\ntype T {\n\tid String primary\n\t"
 
 func checkSource(decl string) string { return checkPrelude + decl + "\n}\n" }
@@ -183,10 +179,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 	}
 }
 
-// TestChecks_VectorDimensionBoundariesAreAccepted pins the accepting side of
-// both caps. Rejecting cases alone leave the comparisons unpinned: turning '<'
-// into '<=' and '>' into '>=' keeps every rejecting case green while the same
-// schema becomes valid under one parser and invalid under the other.
+// Rejecting cases alone stay green when '<' turns into '<=' or '>' into '>='.
 func TestChecks_VectorDimensionBoundariesAreAccepted(t *testing.T) {
 	tests := []struct {
 		dims string
@@ -213,9 +206,7 @@ func TestChecks_VectorDimensionBoundariesAreAccepted(t *testing.T) {
 	}
 }
 
-// TestChecks_UnquoteFailuresAreSyntaxErrors pins the three unquote sites that
-// report a syntax error rather than a constraint error: the value is not a
-// string the lexer's rules can resolve, so the fault is in the text.
+// A literal that will not unquote is a fault in the text, not a constraint error.
 func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -266,11 +257,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 	}
 }
 
-// TestChecks_UnquoteResolvesLexerEscapeVocabulary pins unquote to exactly the
-// lexer's STRING escape set. The lexer admits every spelling below, so each
-// must resolve — the strconv-backed predecessor rejected an unescaped '"' in
-// single quotes, every \' escape, and bare \0, leaving no way to write an
-// apostrophe in a single-quoted literal.
+// The lexer admits every accepted spelling below, so unquote must resolve each.
 func TestChecks_UnquoteResolvesLexerEscapeVocabulary(t *testing.T) {
 	accepted := []struct{ name, in, want string }{
 		{"unquoted passthrough", `abc`, `abc`},
@@ -301,9 +288,7 @@ func TestChecks_UnquoteResolvesLexerEscapeVocabulary(t *testing.T) {
 		})
 	}
 
-	// A literal holding text the source rules refuse has no value: the bytes come
-	// back as written, for a judgement of form alone, and no character stands
-	// in for them.
+	// A literal holding refused text comes back as written, with no stand-in character.
 	for _, tc := range []struct{ name, in, written string }{
 		{"invalid utf-8 byte", "\"a\xffb\"", "a\xffb"},
 		{"truncated utf-8 sequence", "\"a\xe2\x82b\"", "a\xe2\x82b"},
@@ -340,9 +325,6 @@ func TestChecks_UnquoteResolvesLexerEscapeVocabulary(t *testing.T) {
 	}
 }
 
-// TestChecks_SingleQuotedLiteralsLoadAtEveryUnquoteSite pins the loosening at
-// the parse level: a single-quoted literal carrying an unescaped '"' or a \'
-// escape reaches every unquote site and loads without a diagnostic.
 func TestChecks_SingleQuotedLiteralsLoadAtEveryUnquoteSite(t *testing.T) {
 	src := "schema 'sch\\u0065ma'\n" +
 		"type T {\n" +
@@ -357,9 +339,6 @@ func TestChecks_SingleQuotedLiteralsLoadAtEveryUnquoteSite(t *testing.T) {
 	}
 }
 
-// TestChecks_SchemaNameUnquoteFailureMarksTheFileFailed pins the shape a later
-// phase depends on: a header that parses but whose literal will not unquote
-// leaves no usable schema name, exactly as a header that did not parse at all.
 func TestChecks_SchemaNameUnquoteFailureMarksTheFileFailed(t *testing.T) {
 	file, _ := Parse([]byte("schema \"\\x\"\ntype T {\n\tid String primary\n}\n"), location.SourceID{})
 	if !file.SchemaNameFailed {
@@ -376,9 +355,6 @@ func TestChecks_SchemaNameUnquoteFailureMarksTheFileFailed(t *testing.T) {
 	}
 }
 
-// TestChecks_CarriedValuesNeedNoReparse pins that a constraint reaches its
-// consumer with the values already computed, so nothing downstream re-reads a
-// spelling.
 func TestChecks_CarriedValuesNeedNoReparse(t *testing.T) {
 	src := checkSource("n Integer[-3, 7]") +
 		"type U {\n\tid String primary\n\tf Float[-1.5, _]\n\ts String[2, _]\n}\n"
@@ -406,9 +382,7 @@ func TestChecks_CarriedValuesNeedNoReparse(t *testing.T) {
 	}
 }
 
-// TestChecks_MinusBoundSpanCoversTheSign pins the anchor an unparseable signed
-// bound reports on: the sign belongs to the bound, so a reader is pointed at
-// the whole thing.
+// The sign belongs to the bound.
 func TestChecks_MinusBoundSpanCoversTheSign(t *testing.T) {
 	src := checkSource("n Integer[-9, -2]")
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -424,9 +398,8 @@ func TestChecks_MinusBoundSpanCoversTheSign(t *testing.T) {
 	}
 }
 
-// assertIssues compares against expectations stated relative to base, and
-// checks the text each span covers as well as its extent, so a case that is
-// off by a constant fails on the text rather than reading as correct.
+// assertIssues checks the text each span covers as well as its extent, so a case that is off by a constant
+// fails.
 func assertIssues(t *testing.T, src string, base int, got []diag.Issue, want []wantIssue) {
 	t.Helper()
 	if len(got) != len(want) {
@@ -459,10 +432,7 @@ func assertIssues(t *testing.T, src string, base int, got []diag.Issue, want []w
 	}
 }
 
-// TestChecks_ArityRulesAreChecksNotGrammar pins that the two arity rules report
-// the rule rather than a punctuation complaint. The grammar admits the shape so
-// the promoted check is reachable by the spelling a user actually writes;
-// rejecting it in the grammar left only "unexpected token".
+// The grammar admits these shapes so that the check reports its rule instead of a punctuation complaint.
 func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 	for _, tc := range []struct{ name, prop, want string }{
 		{"one enum value", "e Enum[\"a\"]", "enum must have at least two values (got 1)"},
@@ -478,8 +448,7 @@ func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 				t.Errorf("got %s %q, want E_INVALID_CONSTRAINT %q",
 					issues[0].Code(), issues[0].Message(), tc.want)
 			}
-			// The oracle anchors both rules on the whole constraint; an anchor
-			// on one value underlines a region the rule is not about.
+			// An anchor on one value underlines a region the rule is not about.
 			want := tc.prop[strings.Index(tc.prop, " ")+1:]
 			if got := src[issues[0].Span().Start.Offset:issues[0].Span().End.Offset]; got != want {
 				t.Errorf("anchored on %q, want the whole constraint %q", got, want)
@@ -488,10 +457,6 @@ func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 	}
 }
 
-// TestChecks_FloatBoundsCarryTheWrittenSpelling covers fltBoundsOf, whose whole
-// output no other test reads. Bounds is the only record of what the author
-// wrote and of the extent the minus sign covers, so a consumer that reads it
-// gets nil — or a swapped pair — with every other assertion green.
 func TestChecks_FloatBoundsCarryTheWrittenSpelling(t *testing.T) {
 	src := checkSource("f Float[-1.5, 2.5]")
 	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
@@ -513,8 +478,6 @@ func TestChecks_FloatBoundsCarryTheWrittenSpelling(t *testing.T) {
 	}
 }
 
-// TestChecks_PatternTakesOnePattern pins the grammar: a Pattern takes exactly
-// one literal, so a second, a trailing comma or none is a syntax error.
 func TestChecks_PatternTakesOnePattern(t *testing.T) {
 	for _, prop := range []string{`p Pattern["a", "b"]`, `p Pattern["a", "b", "c"]`, `p Pattern["a",]`, `p Pattern[]`} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + prop + "\n}\n"
@@ -525,8 +488,6 @@ func TestChecks_PatternTakesOnePattern(t *testing.T) {
 	}
 }
 
-// TestChecks_APatternKeepsItsLiteral pins node.go's Kept contract: the literal
-// is always held, and Kept says whether the constraint enforces its regexp.
 func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 	for _, tc := range []struct {
 		text  string
@@ -562,10 +523,8 @@ func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 	}
 }
 
-// The two reporting sites for an unquote failure carry different prefixes and
-// both texts are a consumer contract: the checks sites name what failed and
-// carry the unquoter's own message, while the expression site supplies its own
-// context and must not repeat it.
+// The two sites carry different prefixes, and consumers match both texts. The expression site supplies its
+// own context and must not repeat the unquoter's.
 func TestChecks_UnquoteFailureTextIsStableAtBothSites(t *testing.T) {
 	t.Parallel()
 

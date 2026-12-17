@@ -10,9 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A cycle whose every composition is required has no finite instance, so it is
-// refused at load at the type declared first, with each link as related
-// information.
+// A cycle whose every composition is required has no finite instance.
 func TestLoad_ARequiredCompositionCycleIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -95,7 +93,6 @@ part type PA extends Base {
 	}
 }
 
-// One optional link ends the chain, so the cycle has a finite instance.
 func TestLoad_ACompositionCycleWithAnOptionalLinkLoads(t *testing.T) {
 	t.Parallel()
 	for _, multiplicity := range []string{"(_:one)", "(many)", "(_:many)"} {
@@ -115,9 +112,8 @@ part type PB {
 	}
 }
 
-// Types that require one another are one break however many cycles run through
-// them, so they draw one issue in every declaration order, at the type declared
-// first, naming the shortest cycle through it and relating every required link.
+// The one issue stands at the type declared first, names the shortest cycle through it and relates every
+// required link.
 func TestLoad_TypesThatRequireOneAnotherDrawOneIssueInAnyOrder(t *testing.T) {
 	t.Parallel()
 	decls := map[string]string{
@@ -165,7 +161,6 @@ func TestLoad_TypesThatRequireOneAnotherDrawOneIssueInAnyOrder(t *testing.T) {
 	}
 }
 
-// Two groups that one optional link joins are two breaks, one issue each.
 func TestLoad_TwoGroupsOfRequiredCompositionsDrawAnIssueEach(t *testing.T) {
 	t.Parallel()
 	src := `schema "c"
@@ -191,7 +186,6 @@ part type PC {
 	}
 }
 
-// firstLine returns s up to its first line break.
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line

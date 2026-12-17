@@ -2,26 +2,22 @@ package lsp
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/creachadair/jrpc2"
 	"github.com/creachadair/jrpc2/handler"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/hover"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/hover"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-// handleHover returns a handler for textDocument/hover requests.
-func handleHover(ws Resolver, logger *slog.Logger) jrpc2.Handler {
-	return handler.New(func(_ context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
-		unit := ws.ResolveUnit(params.TextDocument.URI,
-			int(params.Position.Line), int(params.Position.Character), true)
+func handleHover(ws Resolver) jrpc2.Handler {
+	return handler.New(func(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
+		unit := ws.ResolveUnit(ctx, params.TextDocument.URI, int(params.Position.Line), int(params.Position.Character))
 		if unit == nil {
-			return nil, nil
+			return nil, ctx.Err()
 		}
 
-		result, err := hover.AtPosition(unit.Snapshot, unit.Doc, unit.LocalLine, unit.LocalChar,
-			logger)
+		result, err := hover.AtPosition(unit.Snapshot, unit.Doc, unit.LocalLine, unit.LocalChar)
 		if err != nil || result == nil {
 			return result, err //nolint:wrapcheck // thin dispatch to internal package
 		}

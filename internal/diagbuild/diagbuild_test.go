@@ -26,8 +26,6 @@ var (
 	named  = instance.NewProvenance("people.json", "", location.Span{})
 )
 
-// An issue built at a provenance carries its source name, its path, $ when it
-// records none, and its span.
 func TestPlace_PutsAnIssueAtItsProvenance(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -51,8 +49,6 @@ func TestPlace_PutsAnIssueAtItsProvenance(t *testing.T) {
 	}
 }
 
-// A related entry names every place its provenance records, and a provenance
-// that records none makes no entry.
 func TestRelated_NamesTheProvenancesPlace(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -82,8 +78,7 @@ func TestRelated_NamesTheProvenancesPlace(t *testing.T) {
 	}
 }
 
-// A duplicate root's issue stands at the refused instance and names the holder,
-// and its message cuts a long key its detail keeps whole.
+// The message cuts a long key that the detail keeps whole.
 func TestDuplicateRoot_StandsAtTheInstanceAndNamesTheHolder(t *testing.T) {
 	t.Parallel()
 	key := `["` + strings.Repeat("k", 500) + `"]`
@@ -113,8 +108,6 @@ func failureOf(issues ...diag.Issue) error {
 	return c.Err()
 }
 
-// A cancellation unwraps to the context's error it was built from, whole, and
-// Rebuild and OnRoot keep that error.
 func TestCancelled_UnwrapsToItsCause(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, fmt.Errorf("read: %w", context.Canceled)} {
@@ -137,7 +130,6 @@ func TestCancelled_UnwrapsToItsCause(t *testing.T) {
 	}
 }
 
-// Rebuild moves an issue's severity and message and nothing else.
 func TestRebuild_KeepsEverythingButSeverityAndMessage(t *testing.T) {
 	t.Parallel()
 	is := diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "old").
@@ -154,8 +146,8 @@ func TestRebuild_KeepsEverythingButSeverityAndMessage(t *testing.T) {
 	}
 }
 
-// OnRoot names the root in the message, and states the root's type and key only
-// on an issue whose type detail is the one the validator judged the root under.
+// An issue states the root's type and key only when its type detail is the one the validator judged the root
+// under.
 func TestOnRoot_NamesTheRootOnItsOwnIssues(t *testing.T) {
 	t.Parallel()
 	root := diagbuild.Root{Name: "entry#deep#Beacon", Type: "deep#Beacon", Judged: "Beacon", Key: `["b1"]`}

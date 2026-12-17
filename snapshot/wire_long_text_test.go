@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -15,7 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// malformedMessages returns the message of every E_SNAPSHOT_MALFORMED issue.
 func malformedMessages(result diag.Result) []string {
 	var out []string
 	for issue := range result.Issues() {
@@ -26,9 +27,6 @@ func malformedMessages(result diag.Result) []string {
 	return out
 }
 
-// TestReaders_AFifthTopLevelKeyIsCut pins that every reader holding the whole
-// document cuts a fifth top-level key the document wrote, as it cuts any
-// value the data writes.
 func TestReaders_AFifthTopLevelKeyIsCut(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -77,8 +75,7 @@ func TestReaders_AFifthTopLevelKeyIsCut(t *testing.T) {
 	}
 }
 
-// longNamedSchema declares one type whose name is longer than a value a
-// message shows whole.
+// longNamedSchema declares one type whose name is longer than a value a message shows whole.
 func longNamedSchema(t *testing.T, typeName string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), fmt.Sprintf(`schema "test"
@@ -93,10 +90,6 @@ type %s {
 	return s
 }
 
-// TestLoad_ARepeatedTypesRowIsShownWholeOnlyWhereTheSchemaDeclaresIt pins
-// the repeated-row message's two renderings: a row the schema resolves names
-// a declared type and is shown whole however long its name, and a row it does
-// not resolve is the document's text and its type name is cut.
 func TestLoad_ARepeatedTypesRowIsShownWholeOnlyWhereTheSchemaDeclaresIt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -145,8 +138,6 @@ func TestLoad_ARepeatedTypesRowIsShownWholeOnlyWhereTheSchemaDeclaresIt(t *testi
 	}
 }
 
-// A read with no schema has no declaration to show a repeated row whole by, so
-// every such reader cuts it, whatever a schema would declare.
 func TestSchemalessReaders_ARepeatedTypesRowIsCut(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -183,7 +174,7 @@ func TestSchemalessReaders_ARepeatedTypesRowIsCut(t *testing.T) {
 		}},
 		{"UpdateMetadata", func() diag.Result {
 			_, r := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, doc, map[string]string{"k": "v"})
+				return snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			})
 			return r
 		}},

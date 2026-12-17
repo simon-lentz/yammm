@@ -11,12 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// snapshot info prints the created_at time the header states as RFC 3339 in
-// the time's own offset, with no trailing zero in its fraction and a zero
-// offset as Z, in every mode, and "not set" or "" where the header states none.
+// The time keeps its own offset, with no trailing zero in its fraction and a zero offset as Z. A header that
+// states none prints "not set" or "".
 func TestSnapshotInfo_PrintsCreatedAtAsTheHeaderStatesIt(t *testing.T) {
 	t.Parallel()
 	const stated = "2026-01-01T12:00:00.123456+02:00"
@@ -53,7 +52,6 @@ func TestSnapshotInfo_PrintsCreatedAtAsTheHeaderStatesIt(t *testing.T) {
 	}
 }
 
-// --timestamp stamps the current time in UTC at second precision.
 func TestSnapshotSave_TimestampWritesWholeSecondsInUTC(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.ys")
@@ -79,8 +77,6 @@ func TestSnapshotSave_TimestampWritesWholeSecondsInUTC(t *testing.T) {
 	}
 }
 
-// A read error names the path as the operator spelled it, in the full mode and
-// with --header-only, as an open error does.
 func TestSnapshotInfo_AReadErrorNamesThePathAsSpelled(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -108,9 +104,8 @@ func TestSnapshotInfo_AReadErrorNamesThePathAsSpelled(t *testing.T) {
 	}
 }
 
-// update-metadata checks the integrity hash and the document's shape, not the
-// body's instances: a body its writer sealed is updated though snapshot info
-// refuses it.
+// update-metadata checks the integrity hash and the document's shape, so it updates a body snapshot info
+// refuses.
 func TestSnapshotUpdateMetadata_UpdatesASealedBodyItDoesNotCheck(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "dup.ys")
@@ -139,7 +134,6 @@ func TestSnapshotUpdateMetadata_UpdatesASealedBodyItDoesNotCheck(t *testing.T) {
 	}
 }
 
-// resealed returns data under the integrity hash its content has.
 func resealed(t *testing.T, data []byte) []byte {
 	t.Helper()
 	hash := regexp.MustCompile(`"integrity_hash":"[^"]*"`)

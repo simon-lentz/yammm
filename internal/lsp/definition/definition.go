@@ -1,0 +1,64 @@
+package definition
+
+import (
+	"log/slog"
+
+	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+)
+
+// AtPosition returns the definition location for the symbol at the given position, or nil when there is none
+// or snapshot is nil. char counts UTF-16 code units.
+func AtPosition(
+	snapshot *analysis.Snapshot,
+	doc *docstate.Snapshot,
+	line, char int,
+	logger *slog.Logger,
+) *protocol.Location {
+	if snapshot == nil {
+		return nil
+	}
+
+	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
+	if idx == nil {
+		logger.Debug("no symbol index for source", "source", snapshot.EntrySourceID)
+		return nil
+	}
+
+	internalPos, ok := lsputil.PositionFromLSP(
+		snapshot.Sources,
+		snapshot.EntrySourceID,
+		line,
+		char,
+	)
+	if !ok {
+		return nil
+	}
+
+	ref := idx.ReferenceAtPosition(internalPos)
+	if ref != nil {
+		loc := ResolveReference(snapshot, ref, snapshot.EntrySourceID)
+		if loc == nil {
+			logger.Debug(
+				"could not resolve reference",
+				"target", ref.TargetName,
+				"qualifier", ref.Qualifier,
+			)
+		}
+		return loc
+	}
+
+	sym := idx.SymbolAtPosition(internalPos)
+	if sym != nil {
+		return ResolveSymbol(snapshot, sym)
+	}
+
+	logger.Debug(
+		"no symbol or reference at position",
+		"uri", doc.URI,
+		"position", internalPos,
+	)
+	return nil
+}

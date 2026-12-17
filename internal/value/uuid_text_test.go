@@ -10,10 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// A UUID's text of 38 bytes is a UUID between braces and nothing else.
-// uuid.Parse reads any 38 bytes that hold a UUID after the first byte and
-// before the last, so the checker, the stored form and the coercion each
-// refuse what it alone would take.
+// uuid.Parse reads any 38 bytes that hold a UUID after the first byte and before the last.
 func TestCheck_AUUIDOf38BytesIsOneBetweenBraces(t *testing.T) {
 	t.Parallel()
 	const id = "0a35ef0f-9d40-4b6b-a0a1-0d1a5a0e1f2b"

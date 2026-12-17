@@ -14,12 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// TestFileLoadedSchema_NestedOneUnderAManyIsRefusedASecondOccupant pins the
-// (one) slot's premise where it is nested rather than direct: a (one) part
-// composed under a keyed (_:many) part, under a Timestamp-keyed root whose
-// spelling canonicalizes. The corpus reached a (one) slot only at depth one,
-// so the shape whose composed-key segment carries no discriminator below the
-// first hop was in no fixture.
+// The (one) part is composed under a keyed (_:many) part, under a root whose Timestamp key canonicalizes.
 func TestFileLoadedSchema_NestedOneUnderAManyIsRefusedASecondOccupant(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -35,8 +30,6 @@ func TestFileLoadedSchema_NestedOneUnderAManyIsRefusedASecondOccupant(t *testing
 	}
 	marks := []any{map[string]any{"mark": "m1"}, map[string]any{"mark": "m2"}}
 
-	// One occupant of the nested (one) slot: accepted, and the root's raw
-	// spelling is stored canonical.
 	g := graph.New(s)
 	if err := g.Add(t.Context(), run(map[string]any{"label": "L", "marks": marks})); err != nil {
 		t.Fatalf("the nested (one) shape was refused: %s", err)
@@ -45,7 +38,6 @@ func TestFileLoadedSchema_NestedOneUnderAManyIsRefusedASecondOccupant(t *testing
 		t.Errorf("the root key is %s, want the canonical %s", got, graph.FormatKey(canonInstant))
 	}
 
-	// A second occupant of the nested (one) slot draws the validator's refusal.
 	_, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
 		return instance.NewValidator(s).ValidateOne(t.Context(), "Run", instance.RawInstance{Properties: map[string]any{
 			"at": rawInstant,

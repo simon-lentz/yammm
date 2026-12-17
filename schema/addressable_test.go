@@ -7,13 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The addressability rule and its inverse.
-//
-// AddressableTag renders the name an entry schema denotes a type by and
-// ResolveTypeName reads one back. The two are halves of one contract, and a
-// caller that decides eligibility with one and resolves with the other is
-// wrong the moment they disagree. These tests hold them together.
-
 const addrEntrySource = `schema "entry"
 
 import "base.yammm" as base
@@ -60,8 +53,6 @@ func loadAddrSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// closureTypes returns every type of every closure member, so the sweep below
-// reaches the transitively imported ones no entry-relative name can reach.
 func closureTypes(s schema.Schema) []schema.Type {
 	var out []schema.Type
 	for member := range s.Closure() {
@@ -70,12 +61,7 @@ func closureTypes(s schema.Schema) []schema.Type {
 	return out
 }
 
-// TestAddressableTag_IsResolveTypeNameInverse is the contract
-// [schema.AddressableTag]'s godoc states, swept over a closure that holds all
-// three origins and one bare name three schemas declare.
-//
-// Mutation: dropping the FindImportAlias arm, or returning a bare name for a
-// transitively imported type, turns this red on the refused side.
+// The closure holds all three origins and one bare name three schemas declare.
 func TestAddressableTag_IsResolveTypeNameInverse(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
@@ -89,7 +75,6 @@ func TestAddressableTag_IsResolveTypeNameInverse(t *testing.T) {
 			if tag != "" {
 				t.Errorf("%s: refused but carries tag %q", id, tag)
 			}
-			// No entry-relative name may denote it, under either spelling.
 			for _, spelling := range []string{id.Name(), "base." + id.Name(), "deep." + id.Name()} {
 				if got, found := s.ResolveTypeName(spelling); found && got.ID() == id {
 					t.Errorf("%s: refused, but %q resolves to it", id, spelling)
@@ -113,9 +98,6 @@ func TestAddressableTag_IsResolveTypeNameInverse(t *testing.T) {
 	}
 }
 
-// TestAddressableTag_RefusesATransitivelyImportedType names the one origin the
-// rule exists to refuse, so the sweep above cannot pass by accepting
-// everything.
 func TestAddressableTag_RefusesATransitivelyImportedType(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
@@ -136,18 +118,12 @@ func TestAddressableTag_RefusesATransitivelyImportedType(t *testing.T) {
 	if tag, ok := schema.AddressableTag(s, probe.ID()); ok {
 		t.Errorf("a transitively imported type is addressable as %q", tag)
 	}
-	// TagForm still renders it, by its declaring schema's name.
 	if got := schema.TagForm(s, probe.ID()); got != "deep#Probe" {
 		t.Errorf("TagForm(deep.Probe) = %q, want %q", got, "deep#Probe")
 	}
 }
 
-// TestAddressableTag_RefusesANameTheAliasedSchemaDoesNotDeclare drives the arm a
-// caller reaches with a TypeID from another load of an imported path: the schema
-// path may be one this schema imports while the name is one that schema never
-// declared, and the alias alone must not be taken as proof.
-//
-// Mutation: dropping the name-exists check in the alias arm turns this red.
+// A TypeID from another load of an imported path can hold a name that schema never declared.
 func TestAddressableTag_RefusesANameTheAliasedSchemaDoesNotDeclare(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
@@ -156,7 +132,6 @@ func TestAddressableTag_RefusesANameTheAliasedSchemaDoesNotDeclare(t *testing.T)
 	if !ok || base.Schema().IsZero() {
 		t.Fatal("import alias base did not resolve")
 	}
-	// The path resolves through the alias; the name is declared nowhere.
 	forged := schema.NewTypeID(base.Schema().SourceID(), "NoSuchType")
 	if _, ok := base.Schema().Type("NoSuchType"); ok {
 		t.Fatal("fixture is vacuous: base declares NoSuchType")
@@ -167,9 +142,6 @@ func TestAddressableTag_RefusesANameTheAliasedSchemaDoesNotDeclare(t *testing.T)
 	}
 }
 
-// TestAddressableTag_SeparatesOneNameThreeSchemasDeclare pins that the rule
-// does not merge same-named types: the local Beacon and the directly imported
-// one both address, under different tags, and the transitive one does not.
 func TestAddressableTag_SeparatesOneNameThreeSchemasDeclare(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
@@ -202,9 +174,6 @@ func TestAddressableTag_SeparatesOneNameThreeSchemasDeclare(t *testing.T) {
 	}
 }
 
-// TestTagForm_DenotesOneTypeWithinALoad pins TagForm's three forms over a
-// closure where three schemas declare a Beacon: each type's rendering is its
-// own, and a rendering the entry schema resolves resolves back to that type.
 func TestTagForm_DenotesOneTypeWithinALoad(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
@@ -234,9 +203,7 @@ func TestTagForm_DenotesOneTypeWithinALoad(t *testing.T) {
 	}
 }
 
-// TestTagForm_RendersAnIdentityByItsSchemaPath pins that TagForm reads only an
-// identity's schema path, so an identity of a name its schema does not declare,
-// as another load's can be, renders in its schema's form.
+// An identity from another load can hold a name its schema does not declare.
 func TestTagForm_RendersAnIdentityByItsSchemaPath(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)

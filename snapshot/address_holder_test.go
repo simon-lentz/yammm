@@ -17,10 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// TestRead_ARootWhoseKeyIsRefusedHoldsNoAddress pins that a root whose stored
-// key disagrees with its key property holds no address, so the root whose key
-// is sound holds it in either document order: the pair draws the key's one
-// issue, never a duplicate key, and the sound root's own breaks still report.
+// The pair draws the refused key's one issue and no duplicate key, in either document order.
 func TestRead_ARootWhoseKeyIsRefusedHoldsNoAddress(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -82,10 +79,6 @@ func TestRead_ARootWhoseKeyIsRefusedHoldsNoAddress(t *testing.T) {
 	}
 }
 
-// TestRead_ARootOfAKeylessTypeHoldsNoAddress pins that roots of a type that
-// declares no primary key hold no address: the group draws its type's one
-// E_SNAPSHOT_INVALID_ROOT, and no duplicate key for the roots that share the
-// empty key.
 func TestRead_ARootOfAKeylessTypeHoldsNoAddress(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -107,8 +100,6 @@ func TestRead_ARootOfAKeylessTypeHoldsNoAddress(t *testing.T) {
 	}
 }
 
-// Two roots whose stored keys hold a component graph.ParseKey cannot read back
-// draw one refusal each: neither key is an address, so neither is a duplicate.
 func TestRead_RootsWithUnreadableKeysAreNoDuplicates(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -131,8 +122,6 @@ func TestRead_RootsWithUnreadableKeysAreNoDuplicates(t *testing.T) {
 	}
 }
 
-// A sound root takes the address from the refused root before it, so the document
-// holds the target a record names, and a third root at the address is a duplicate.
 func TestRead_ASoundRootHoldsTheAddressARefusedRootStoodAt(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -183,8 +172,7 @@ func TestRead_ASoundRootHoldsTheAddressARefusedRootStoodAt(t *testing.T) {
 	}
 }
 
-// A root of a type that cannot hold one still stands at its stored key, so a record
-// it states dangles from nowhere: the document draws the type's one refusal.
+// A record such a root states dangles from nowhere, so the document draws the type's one refusal.
 func TestRead_ARootOfAnIneligibleTypeStandsAtItsKey(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -216,8 +204,6 @@ type Target {
 	}
 }
 
-// A child's stored key is no root's address, nor is the key its properties state:
-// an edge naming that key dangles beside the child's own two breaks.
 func TestRead_AChildsStatedKeyIsNoRootsAddress(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

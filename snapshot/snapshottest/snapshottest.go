@@ -1,8 +1,4 @@
-// Package snapshottest provides test helpers for snapshot persistence
-// tests: building a snapshot from validated instances, asserting that it
-// round-trips through Marshal and Unmarshal and that two marshals give the same
-// bytes, and diffing two snapshots by structure. A consumer's tests and this module's share one
-// structural-equivalence vocabulary for round-trip assertions.
+// Package snapshottest provides test helpers that build, round-trip and compare snapshots.
 package snapshottest
 
 import (
@@ -19,11 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// BuildSnapshot adds the given instances, each validated over s itself, to a
-// fresh graph over s and returns its snapshot — the shared constructor for round-trip
-// fixtures. A duplicate primary key is recorded in the snapshot, so a fixture
-// may build one on purpose; any other refusal fails tb, because the refused
-// instance would be missing from the snapshot the test then asserts on.
+// BuildSnapshot adds the given instances, each validated over s itself, to a fresh graph and returns its
+// snapshot. A duplicate primary key is recorded in the snapshot. Any other refusal fails tb.
 func BuildSnapshot(tb testing.TB, s schema.Schema, instances ...instance.ValidInstance) graph.Snapshot {
 	tb.Helper()
 	g := graph.New(s)
@@ -45,9 +38,8 @@ func BuildSnapshot(tb testing.TB, s schema.Schema, instances ...instance.ValidIn
 	return g.Snapshot()
 }
 
-// AssertRoundTrip marshals a snapshot, unmarshals it against the snapshot's
-// own schema, and verifies structural equivalence via [DiffSnapshots]. Fails
-// the test with a (-want +got) diff on mismatch.
+// AssertRoundTrip marshals snap, unmarshals it against its own schema, and fails tb unless the two are equal
+// under [DiffSnapshots].
 func AssertRoundTrip(tb testing.TB, snap graph.Snapshot, opts ...snapshot.Option) {
 	tb.Helper()
 	ctx := context.Background()
@@ -65,8 +57,7 @@ func AssertRoundTrip(tb testing.TB, snap graph.Snapshot, opts ...snapshot.Option
 	DiffSnapshots(tb, snap, loaded)
 }
 
-// AssertDeterministic marshals a snapshot twice with the same options and
-// verifies byte-level equality.
+// AssertDeterministic fails tb unless two marshals of snap with the same options give the same bytes.
 func AssertDeterministic(tb testing.TB, snap graph.Snapshot, opts ...snapshot.Option) {
 	tb.Helper()
 	ctx := context.Background()
@@ -86,9 +77,6 @@ func AssertDeterministic(tb testing.TB, snap graph.Snapshot, opts ...snapshot.Op
 	}
 }
 
-// snapProjection is the comparable view DiffSnapshots builds from a
-// snapshot's public accessors. Properties come from Clone() so go-cmp can
-// walk plain maps rather than immutable wrappers.
 type snapProjection struct {
 	Types       []string
 	Instances   map[string][]instProjection
@@ -107,16 +95,14 @@ type instProjection struct {
 	Provenance *provProjection
 }
 
-// dupProjection carries the duplicate's conflict: one that re-resolves to a
-// different instance is a loss the rejected instance's own tree cannot show.
+// dupProjection carries the conflict, which the rejected instance's own tree cannot show.
 type dupProjection struct {
 	Instance     instProjection
 	ConflictType string
 	ConflictKey  string
 }
 
-// provProjection distinguishes an instance carrying provenance from one
-// without: a nil pointer means none, a zero-valued one means empty fields.
+// A nil provProjection means no provenance, and a zero one means empty fields.
 type provProjection struct {
 	SourceName string
 	Path       string
@@ -129,8 +115,7 @@ type edgeProjection struct {
 	Properties map[string]any
 }
 
-// SourceKey is load-bearing: without it two unresolved records hanging off
-// different source instances of the same type compare equal.
+// Without SourceKey, records of two sources of one type compare equal.
 type unresProjection struct {
 	SourceType string
 	SourceKey  string
@@ -142,12 +127,9 @@ type unresProjection struct {
 	Properties map[string]any
 }
 
-// DiffSnapshots compares two snapshots structurally with go-cmp and fails
-// the test with a (-want +got) diff on mismatch. Values compare under go-cmp's
-// rules, dynamic type included: an int64/float64 mismatch is a real defect, not a
-// wire artifact to tolerate, a negative zero equals zero, and a type with an Equal
-// method compares by it. One deliberate exception stands: a nil list or map
-// compares equal to an empty one.
+// DiffSnapshots fails tb with a (-want +got) diff unless the two snapshots have the same structure. Values
+// compare under go-cmp's rules, dynamic type included: an int64 differs from an equal float64, a negative
+// zero equals zero, and a type with an Equal method compares by it. A nil list or map equals an empty one.
 func DiffSnapshots(tb testing.TB, want, got graph.Snapshot) {
 	tb.Helper()
 	if d := cmp.Diff(project(want), project(got), cmpopts.EquateEmpty()); d != "" {
@@ -201,11 +183,7 @@ func project(s graph.Snapshot) snapProjection {
 	return p
 }
 
-// projectInstanceTree projects an instance and its full composition tree —
-// the wire format is recursive (composed children carry their own composed
-// children and provenance), so the comparison descends to match. Edges are
-// appended by the caller for root instances only; composed children cannot
-// carry edges.
+// The caller appends the edges, which a composed child cannot carry.
 func projectInstanceTree(inst graph.Instance) instProjection {
 	ip := instProjection{
 		TypeName:   inst.TypeName(),

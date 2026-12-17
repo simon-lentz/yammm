@@ -7,9 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/format"
 )
 
-// An invariant holds no type position, so the word Enum before a bracket in one
-// is a member or a function name and the bracket an index. Wrapping it as an
-// Enum's value list writes a trailing comma, which an index does not take.
+// In an invariant the word Enum before a bracket is a name and the bracket an index, which takes no trailing
+// comma.
 func TestSource_AnInvariantLineIsNotWrappedAsAnEnum(t *testing.T) {
 	t.Parallel()
 	message := `"` + strings.Repeat("x", 90) + `"`
@@ -36,8 +35,6 @@ func TestSource_AnInvariantLineIsNotWrappedAsAnEnum(t *testing.T) {
 	}
 }
 
-// A line an invariant's expression continues on holds no declaration, wherever
-// it is indented: no rule for an Enum or an extends clause reads it.
 func TestSource_AnInvariantContinuationLineIsNoDeclaration(t *testing.T) {
 	t.Parallel()
 	long := `"` + strings.Repeat("x", 90) + `"`

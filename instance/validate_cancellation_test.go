@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// cancellationSchema declares a property beside an association and a required
-// composition, so one row can carry an unknown field beside a property error
-// or beside an absent composition.
+// cancellationSchema lets one row carry an unknown field beside a property error or an absent composition.
 func cancellationSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "cancellation"
@@ -41,11 +39,7 @@ type Row {
 	return s
 }
 
-// TestValidate_EachGateReadsItsOwnPassesErrors pins that an unknown field stops
-// no pass. The gates asked HasErrors, so an unknown field silenced every pass
-// after it and a row reported one defect per round trip. Returning the gates to
-// HasErrors turns the second subtest red; the first holds either way, since
-// both its issues arrive before the first gate.
+// An unknown field stops no pass, so one row reports every defect it holds.
 func TestValidate_EachGateReadsItsOwnPassesErrors(t *testing.T) {
 	t.Parallel()
 	v := NewValidator(cancellationSchema(t))
@@ -84,13 +78,7 @@ func TestValidate_EachGateReadsItsOwnPassesErrors(t *testing.T) {
 	})
 }
 
-// TestValidateOne_CancelledMidRowReturnsTheCancellationAlone pins that
-// ValidateOne applies the batch rule to a valid row and a refused one alike.
-// Validate drops a cancelled row's partial
-// diagnostics and returns one E_CONTEXT_CANCELLED; ValidateOne returned the
-// partial set, so a caller such as the snapshot revalidator reported a
-// timeout's leftovers as findings about the data.
-// Removing ValidateOne's post-row check turns this red.
+// A caller must not read a timeout's partial findings as findings about the data.
 func TestValidateOne_CancelledMidRowReturnsTheCancellationAlone(t *testing.T) {
 	t.Parallel()
 	v := NewValidator(cancellationSchema(t))
@@ -123,11 +111,8 @@ func TestValidateOne_CancelledMidRowReturnsTheCancellationAlone(t *testing.T) {
 	}
 }
 
-// TestValidateProperties_CancellationRecordedAtEveryExit pins that a row
-// cancelled mid-validation records its cancellation whatever else it drew. The
-// three gates returned on HasErrors before asking cancelled, so a row that
-// errored and was cancelled in the same pass reported only the error and the
-// caller could not tell a failed row from an abandoned one.
+// A row that errs and is cancelled in one pass records both, so a caller can tell a failed row from an
+// abandoned one.
 func TestValidateProperties_CancellationRecordedAtEveryExit(t *testing.T) {
 	t.Parallel()
 	v := NewValidator(cancellationSchema(t))
@@ -142,8 +127,7 @@ func TestValidateProperties_CancellationRecordedAtEveryExit(t *testing.T) {
 	}
 }
 
-// A child that cancels must not add a second E_CONTEXT_CANCELLED as the parent
-// unwinds through its own exits.
+// The parent unwinds through its own exits, which must add no second one.
 func TestValidate_NestedBatchCancellationIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	v := NewValidator(cancellationSchema(t))
@@ -171,8 +155,7 @@ func TestValidate_NestedBatchCancellationIsReportedOnce(t *testing.T) {
 	}
 }
 
-// panicsAtCheck is a context that panics at its at-th Err call and reports
-// [context.Canceled] from then on.
+// panicsAtCheck panics at its at-th Err call and reports [context.Canceled] from then on.
 type panicsAtCheck struct {
 	context.Context //nolint:containedctx // a decorator holds the context it wraps
 	at, seen        int64
@@ -189,8 +172,7 @@ func (c *panicsAtCheck) Err() error {
 	return nil
 }
 
-// validateOneRecovering is ValidateOne on ctx, and reports false when a panic
-// left it.
+// validateOneRecovering is ValidateOne on ctx, and reports false when a panic left it.
 func validateOneRecovering(ctx context.Context, v *Validator, typeName string, raw RawInstance) (returned bool, err error) {
 	defer func() {
 		if recover() != nil {
@@ -201,8 +183,7 @@ func validateOneRecovering(ctx context.Context, v *Validator, typeName string, r
 	return true, err
 }
 
-// A panic in a row's invariant is a library defect, and it reaches the caller
-// beside the cancellation that follows it, stamped with the row it stopped on.
+// A panic in an invariant is a library defect, which a deadline must not hide.
 func TestValidate_ARowsInternalErrorOutlivesTheCancellation(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "defect"
@@ -241,8 +222,7 @@ type Row {
 	}
 }
 
-// A panic in a composed child's invariant is a library defect, and it reaches the
-// caller beside the cancellation that follows it, for each child of the batch.
+// Each child of the batch keeps its own.
 func TestValidateOne_AComposedChildsInternalErrorOutlivesTheCancellation(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), `schema "defect"
@@ -290,9 +270,6 @@ type Order {
 	}
 }
 
-// TestKeepInternalErrors pins the rule directly. A row's Fatal E_INTERNAL
-// survives the cancellation that drops the rest, so a library defect is never
-// reported as a deadline.
 func TestKeepInternalErrors(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
@@ -327,10 +304,7 @@ func TestKeepInternalErrors(t *testing.T) {
 	}
 }
 
-// TestKeepInternalErrors_CountsTheInternalErrorsItsInputDropped pins that the
-// kept result counts every E_INTERNAL the row saw, including one its own
-// capped collector could not store: two defects through a one-slot collector
-// read as two, one of them dropped.
+// The count includes an E_INTERNAL the row's own capped collector could not store.
 func TestKeepInternalErrors_CountsTheInternalErrorsItsInputDropped(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(1)

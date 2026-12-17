@@ -6,9 +6,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 )
 
-// TestParse_AnImportWithNoPathValueKeepsItsAlias pins that an import whose
-// path literal has no value stays in the tree with PathRefused set and no
-// Path, so the loader can tell a declared alias from an unknown one.
+// The import stays in the tree with PathRefused set, so the loader can tell a declared alias from an unknown
+// one.
 func TestParse_AnImportWithNoPathValueKeepsItsAlias(t *testing.T) {
 	t.Parallel()
 	for name, path := range map[string]string{

@@ -4,9 +4,7 @@ import (
 	"testing"
 )
 
-// TestLex_FirstMatchOrdering states the outcome of every overlapping token
-// shape the rule order exists to resolve. A reordering that looks harmless
-// fails here.
+// TestLex_FirstMatchOrdering states the outcome of every overlapping token shape the rule order resolves.
 func TestLex_FirstMatchOrdering(t *testing.T) {
 	tests := []struct {
 		name string
@@ -44,9 +42,7 @@ func TestLex_FirstMatchOrdering(t *testing.T) {
 			want: []Token{{Kind: "REGEXP", Value: "/ab/", Start: 0, End: 4}},
 		},
 		{
-			// The escape branch must stay line-bounded too: a backslash before
-			// a raw newline is not an escaped newline inside the literal, so the
-			// opening slash has no partner on its line and lexes as division.
+			// A backslash before a raw newline is no escape, so the opening slash has no partner on its line.
 			name: "a backslash cannot carry a regex across a line",
 			src:  "/a\\\nb/",
 			want: []Token{
@@ -161,8 +157,6 @@ func opTokens() []Token {
 	return out
 }
 
-// TestLex_IsTotal pins the property every rejection path depends on: no input
-// fails to lex, so a diagnostic can always name a position.
 func TestLex_IsTotal(t *testing.T) {
 	for _, src := range []string{"¤", "\x00", "€uro", "\\", "\"unterminated", "🙂"} {
 		toks := Lex(src)
@@ -176,8 +170,6 @@ func TestLex_IsTotal(t *testing.T) {
 	}
 }
 
-// TestLex_MultibyteOffsetsAreBytes pins that offsets count bytes, which is
-// what every span downstream is measured in.
 func TestLex_MultibyteOffsetsAreBytes(t *testing.T) {
 	src := `"héllo" x`
 	toks := Lex(src)
@@ -192,8 +184,6 @@ func TestLex_MultibyteOffsetsAreBytes(t *testing.T) {
 	}
 }
 
-// TestLex_KeepsWhitespaceAndComments pins the un-elided stream a formatter
-// reads.
 func TestLex_KeepsWhitespaceAndComments(t *testing.T) {
 	toks := Lex("a // c\nb")
 	kinds := make([]string, len(toks))
@@ -219,6 +209,21 @@ func assertTokens(t *testing.T, got, want []Token) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("token %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestFirstToken(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		"schema \"s\"":               "schema",
+		"// a\n/* b */\n\ttype A {}": "type",
+		"\uFEFF  part type P {}":     "part",
+		"// only a comment":          "",
+		"":                           "",
+	} {
+		if got := FirstToken(src); got != want {
+			t.Errorf("FirstToken(%q) = %q, want %q", src, got, want)
 		}
 	}
 }

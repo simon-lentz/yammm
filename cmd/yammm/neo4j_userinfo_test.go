@@ -4,15 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestNeo4jDiff_AURIWithUserinfoIsRefused holds a --uri that holds an "@",
-// the mark of a user name or password, to a usage error before any read whose
-// message never quotes the URI: the credentials go through --username and
-// --password. A password that ends the authority early ("/", "?", "#"), a URI
-// with no "//", one whose authority a stray "/" empties and one that does not
-// parse are refused alike.
+// An "@" marks a user name or password, so the message never quotes the URI. The rows include a password that
+// ends the authority early, a URI with no "//" and one that does not parse.
 func TestNeo4jDiff_AURIWithUserinfoIsRefused(t *testing.T) {
 	for _, uri := range []string{
 		"bolt://neo4j:s3cret@localhost:7687",

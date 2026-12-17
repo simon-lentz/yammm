@@ -8,9 +8,6 @@ import (
 
 func TestAnnotation_Shadow_IdenticalRedeclarationDropsAndWarns(t *testing.T) {
 	t.Parallel()
-	// Child re-declares the parent property identically but without the
-	// annotation: the child's pointer wins keep-first, dropping @writeOnce, and
-	// a warning surfaces the silent write-shape regression.
 	s, res := loadNoErr(t, `schema "main"
 type Base {
 	id String primary
@@ -29,7 +26,6 @@ type Derived extends Base {
 
 func TestAnnotation_Shadow_NarrowingRedeclarationDropsAndWarns(t *testing.T) {
 	t.Parallel()
-	// Narrowing (optional -> required) also shadows the parent's annotation.
 	_, res := loadNoErr(t, `schema "main"
 type Base {
 	id String primary
@@ -45,7 +41,6 @@ type Derived extends Base {
 
 func TestAnnotation_Shadow_RestatedAnnotationNoWarning(t *testing.T) {
 	t.Parallel()
-	// A re-declaration that re-states the annotation does not warn, and keeps it.
 	s, res := loadNoErr(t, `schema "main"
 type Base {
 	id String primary
@@ -64,9 +59,6 @@ type Derived extends Base {
 
 func TestAnnotation_Shadow_DiamondEqualAncestorsSilent(t *testing.T) {
 	t.Parallel()
-	// Two ancestors declare Equal properties (one annotated); the child does
-	// NOT re-declare. Keep-first between equal ancestors is silent — the dedup
-	// exists precisely to merge equal ancestors — so no warning fires.
 	s, res := loadNoErr(t, `schema "main"
 abstract type A {
 	id String primary
@@ -88,8 +80,6 @@ type C extends A, B {
 
 func TestAnnotation_Shadow_MultiAncestorTwoWarnings(t *testing.T) {
 	t.Parallel()
-	// A child re-declaring a property that two annotated ancestors both declare
-	// draws one warning per shadowed ancestor.
 	_, res := loadNoErr(t, `schema "main"
 abstract type A {
 	id String primary
@@ -106,7 +96,6 @@ type C extends A, B {
 	}
 }
 
-// The warning stands at the re-declaration and points at the annotation it drops.
 func TestAnnotation_Shadow_WarningLocatesBothDeclarations(t *testing.T) {
 	t.Parallel()
 	_, res := loadNoErr(t, `schema "main"

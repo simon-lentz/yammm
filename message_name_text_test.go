@@ -39,9 +39,6 @@ part type P {
 }
 `
 
-// Every message the data paths write about a name the data writes repeats its
-// head alone, as a message about a value does: a member, a header, a type tag
-// or a document key can run as long as a value can.
 func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

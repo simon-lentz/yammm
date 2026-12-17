@@ -25,10 +25,7 @@ type T {
 }
 `
 
-// A float held under an Integer is written with its float indicator and read
-// back as the float it is, which revalidation refuses. Without the indicator
-// the document would say 6, and the load would hold the integer 6, which the
-// snapshot never held.
+// Without the indicator the document would say 6, and the load would hold an integer the snapshot never held.
 func TestMarshal_AFloatHeldUnderAnIntegerIsWrittenAsHeld(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -71,8 +68,6 @@ func TestMarshal_AFloatHeldUnderAnIntegerIsWrittenAsHeld(t *testing.T) {
 	}
 }
 
-// A number no finite float64 holds stays the literal the document spells: Marshal
-// writes it and Load reads it back as that literal.
 func TestMarshal_ANumberNoFloatHoldsReadsBackAsTheLiteral(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -118,9 +113,6 @@ type T {
 }
 `
 
-// A float is written with its float indicator in every position that holds one,
-// whatever kind the position declares, so the document never spells an integer
-// the snapshot did not hold.
 func TestMarshal_MarksEveryHeldFloat(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

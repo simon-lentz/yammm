@@ -7,8 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 )
 
-// anchorLine returns the source line the first issue with code and fragment
-// points at, so a test can say where a collision is reported.
+// anchorLine returns the source line the first issue with code and fragment points at.
 func anchorLine(t *testing.T, src string, res diag.Result, code diag.Code, fragment string) string {
 	t.Helper()
 	is, ok := issueWith(res, code, fragment)
@@ -18,10 +17,6 @@ func anchorLine(t *testing.T, src string, res diag.Result, code diag.Code, fragm
 	return strings.TrimSpace(strings.Split(src, "\n")[is.Span().Start.Line-1])
 }
 
-// A relation collision anchors at the declaration that introduced it: the own
-// composition when it collides with an inherited association, the own
-// association when it collides with an inherited composition, and the
-// combining type when both halves are inherited.
 func TestRelationCollision_AnchorsAtTheDeclarationThatIntroducedIt(t *testing.T) {
 	t.Parallel()
 
@@ -103,8 +98,6 @@ type Box extends HasAssoc, HasComp {
 	}
 }
 
-// A property colliding with an inherited relation's field name is reported at
-// the own property when the property is the type's own.
 func TestPropertyRelationCollision_AnchorsAtTheOwnProperty(t *testing.T) {
 	t.Parallel()
 
@@ -129,8 +122,6 @@ type Person extends Employed {
 	}
 }
 
-// Two own properties differing only in case anchor at the second declaration,
-// the one that introduced the collision.
 func TestCaseCollision_TwoOwnPropertiesAnchorAtTheSecond(t *testing.T) {
 	t.Parallel()
 

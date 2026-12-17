@@ -2,7 +2,6 @@ package neo4j
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -26,10 +25,7 @@ func crossDeclaredConstraint(name string, kind cypher.ConstraintKind, props ...s
 	return cypher.Constraint{Name: name, Kind: kind, LabelOrType: crossLabel, Properties: props}
 }
 
-// TestDiff_AConstraintDropServingAnIndexLeavesItACreate creates a declared index
-// whose only server is the backing index of a constraint the plan drops: the
-// create is a no-op while the constraint stands and realises the index once a
-// Drop removes it.
+// The create is a no-op while the constraint stands, and realises the index once the Drop removes it.
 func TestDiff_AConstraintDropServingAnIndexLeavesItACreate(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{}, nil, []cypher.Index{crossDeclaredIndex("px__Doc_body_idx", "body")},
@@ -43,9 +39,6 @@ func TestDiff_AConstraintDropServingAnIndexLeavesItACreate(t *testing.T) {
 	}
 }
 
-// TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate creates a
-// declared index whose server is the backing index of a constraint another
-// declaration's drift drops.
 func TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate(t *testing.T) {
 	t.Parallel()
 	z := crossDeclaredConstraint("px__Doc_z_type", cypher.ConstraintType, "z")
@@ -61,8 +54,6 @@ func TestDiff_AConstraintDriftsBlockerServingAnIndexLeavesItACreate(t *testing.T
 	}
 }
 
-// TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift moves a
-// matched index to Drift when its row holds a declared constraint's name.
 func TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{},
@@ -82,10 +73,6 @@ func TestDiff_AnIndexRealisationAConstraintCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift moves a
-// matched constraint to Drift when it holds a declared index's name, whether it
-// has a backing index or not, and names a constraint and its backing index as
-// one blocker.
 func TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -130,30 +117,30 @@ func TestDiff_AConstraintRealisationAnIndexCreateNeedsDroppedIsDrift(t *testing.
 	}
 }
 
-// TestDiff_AFailedBackingIndexRecreatesItsConstraint drifts both a declared
-// index served by a FAILED backing index and the constraint that index backs:
-// dropping the index means dropping the constraint, which must be created again.
+// Only the constraint's drop removes its FAILED backing index, so the constraint drifts, with an index
+// declaration that the constraint serves and without one.
 func TestDiff_AFailedBackingIndexRecreatesItsConstraint(t *testing.T) {
 	t.Parallel()
-	plan := diff(cypher.Config{},
-		[]cypher.Constraint{crossDeclaredConstraint("px__Doc_id_unique", cypher.ConstraintUnique, "id")},
-		[]cypher.Index{crossDeclaredIndex("px__Doc_id_idx", "id")},
-		[]RemoteConstraint{crossConstraint("px__Doc_id_unique", "UNIQUENESS", "id")},
-		[]RemoteIndex{crossIndex("px__Doc_id_unique", "px__Doc_id_unique", "FAILED", "id")}, ownedSet(crossLabel))
-	if len(plan.Indexes.Drift) != 1 || len(plan.Indexes.Drift[0].Blockers.Indexes) != 1 || plan.Indexes.Drift[0].Blockers.Indexes[0].OwningConstraint != "px__Doc_id_unique" {
-		t.Fatalf("Indexes.Drift = %+v, want the index drifted on the FAILED backing index", plan.Indexes.Drift)
-	}
-	if len(plan.Constraints.Match) != 0 || len(plan.Constraints.Drift) != 1 {
-		t.Fatalf("Constraints.Match = %+v, Drift = %+v; want the UNIQUE drifted", plan.Constraints.Match, plan.Constraints.Drift)
-	}
-	if d := plan.Constraints.Drift[0]; !slices.Equal(blockerNames(d.Blockers), []string{"c:px__Doc_id_unique"}) || !strings.Contains(d.Reason, "created again under its own name") {
-		t.Errorf("Constraints.Drift[0] = %+v; want its own realisation named, and that it is created again", d)
+	for _, declared := range [][]cypher.Index{nil, {crossDeclaredIndex("px__Doc_id_idx", "id")}} {
+		plan := diff(cypher.Config{},
+			[]cypher.Constraint{crossDeclaredConstraint("px__Doc_id_unique", cypher.ConstraintUnique, "id")},
+			declared,
+			[]RemoteConstraint{crossConstraint("px__Doc_id_unique", "UNIQUENESS", "id")},
+			[]RemoteIndex{crossIndex("px__Doc_id_unique", "px__Doc_id_unique", "FAILED", "id")}, ownedSet(crossLabel))
+		if len(plan.Indexes.Served) != len(declared) || len(plan.Indexes.Drift) != 0 || len(plan.Indexes.Create) != 0 {
+			t.Fatalf("Indexes = %+v, want every declaration served by the constraint", plan.Indexes)
+		}
+		if len(plan.Constraints.Match) != 0 || len(plan.Constraints.Drift) != 1 {
+			t.Fatalf("Constraints.Match = %+v, Drift = %+v; want the UNIQUE drifted", plan.Constraints.Match, plan.Constraints.Drift)
+		}
+		const reason = `its backing index "px__Doc_id_unique" is in state FAILED and does not serve queries; drop the constraint, and it is created again`
+		if d := plan.Constraints.Drift[0]; !slices.Equal(blockerNames(d.Blockers), []string{"c:px__Doc_id_unique"}) || d.Reason != reason {
+			t.Errorf("Constraints.Drift[0] = %+v; want its own realisation named, with Reason %q", d, reason)
+		}
 	}
 }
 
-// TestDiff_ARowEitherSideNamesIsNeverADrop holds an owned index out of the
-// index side's Drop when a constraint drift names it: dropped twice, the late
-// drop would remove what the plan created under that name.
+// Dropped twice, the late drop would remove what the plan created under that name.
 func TestDiff_ARowEitherSideNamesIsNeverADrop(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{},
@@ -171,9 +158,6 @@ func TestDiff_ARowEitherSideNamesIsNeverADrop(t *testing.T) {
 	}
 }
 
-// TestDiff_AConstraintAndItsBackingIndexAreOneBlocker names a UNIQUE holding a
-// declaration's name once, on either side, beside the backing index row that
-// carries the same name.
 func TestDiff_AConstraintAndItsBackingIndexAreOneBlocker(t *testing.T) {
 	t.Parallel()
 	holder := RemoteConstraint{Name: "k", Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{"other__T"}, Properties: []string{"z"}}
@@ -199,9 +183,6 @@ func constraintNames(rcs []RemoteConstraint) []string {
 	return names
 }
 
-// TestDiff_ADroppedConstraintsBackingIndexIsNotExcluded accounts for the
-// backing index of a constraint the plan drops through that Drop, and leaves an
-// unowned constraint's backing index in Excluded.
 func TestDiff_ADroppedConstraintsBackingIndexIsNotExcluded(t *testing.T) {
 	t.Parallel()
 	plan := diff(cypher.Config{}, nil, nil,

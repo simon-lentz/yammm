@@ -20,8 +20,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// diskSpelling is [yammmtest.DiskSpelling], which reads directory listings and
-// shares no code with walkHostPath, failing the test on error.
+// diskSpelling is [yammmtest.DiskSpelling], which reads directory listings and shares no code with
+// walkHostPath.
 func diskSpelling(t *testing.T, p string) string {
 	t.Helper()
 	spelled, err := yammmtest.DiskSpelling(p)
@@ -31,8 +31,8 @@ func diskSpelling(t *testing.T, p string) string {
 	return spelled
 }
 
-// hostPathTree writes root/Proj/Sub/File.yammm and returns the created path
-// and the same file typed in lower case.
+// hostPathTree writes root/Proj/Sub/File.yammm and returns the created path and the same file typed in lower
+// case.
 func hostPathTree(t *testing.T) (created, typed string) {
 	t.Helper()
 	root := diskSpelling(t, t.TempDir())
@@ -49,10 +49,6 @@ func hostPathTree(t *testing.T) (created, typed string) {
 	return created, filepath.Join(root, "proj", "sub", "file.yammm")
 }
 
-// TestResolve_OneAnswerForTwoSpellingsOfOneFile holds the resolver to the file
-// a path names: where the filesystem finds one file by two spellings, both
-// spellings resolve to one host path, and it is the one the filesystem itself
-// uses.
 func TestResolve_OneAnswerForTwoSpellingsOfOneFile(t *testing.T) {
 	t.Parallel()
 
@@ -74,10 +70,6 @@ func TestResolve_OneAnswerForTwoSpellingsOfOneFile(t *testing.T) {
 	}
 }
 
-// TestResolve_AgreesWithTheDirectoryListings holds the resolver to the
-// spelling [yammmtest.DiskSpelling] reads from the directory listings for the
-// typed path. That reading shares no code with walkHostPath, so a resolver that
-// spells a component wrongly fails here.
 func TestResolve_AgreesWithTheDirectoryListings(t *testing.T) {
 	t.Parallel()
 
@@ -93,15 +85,12 @@ func TestResolve_AgreesWithTheDirectoryListings(t *testing.T) {
 	}
 }
 
-// TestResolve_AnswerDoesNotChangeWhenTheFileIsCreated holds the resolution
-// of a path that does not exist yet to the one the file gets once it is
-// written. A load that names a file before it exists must not
-// re-key it afterwards.
+// A load that names a file before it exists must not re-key it afterwards.
 func TestResolve_AnswerDoesNotChangeWhenTheFileIsCreated(t *testing.T) {
 	t.Parallel()
 
-	// t.TempDir is reached through a symlink on darwin (/var -> /private/var),
-	// which is what makes the two mints differ when only the second resolves.
+	// t.TempDir is reached through a symlink on darwin (/var -> /private/var), so a resolver that gives up on
+	// a missing file answers two paths.
 	p := filepath.Join(t.TempDir(), "later.yammm")
 
 	before, err := Resolve(p)
@@ -120,10 +109,8 @@ func TestResolve_AnswerDoesNotChangeWhenTheFileIsCreated(t *testing.T) {
 	}
 }
 
-// holdLinkIdentity holds the path typed, which reaches a file through a link,
-// to the file the host opens through it: content written at the resolved path
-// is what a read of typed returns, and the resolved path is the on-disk
-// spelling, before and after the write.
+// holdLinkIdentity holds the path typed, which reaches a file through a link, to the file the host opens
+// through it, before and after content is written at the resolved path.
 func holdLinkIdentity(t *testing.T, typed string, content []byte) {
 	t.Helper()
 	before, err := Resolve(typed)
@@ -147,12 +134,7 @@ func holdLinkIdentity(t *testing.T, typed string, content []byte) {
 	}
 }
 
-// TestResolve_DanglingLinkKeepsItsAnswerWhenItsTargetIsCreated holds a
-// dangling link's resolution to the file the host reaches through it: a file
-// written at the path resolved before the target exists is the file a read
-// through the link returns, and resolving again gives that path. A ".." in a
-// target tells a parent taken on disk, as Unix takes it, from one taken from
-// the text, as Windows takes it; the read through the link is the judge.
+// The read through the link is the judge: Unix takes a ".." in a target on disk, and Windows on the text.
 func TestResolve_DanglingLinkKeepsItsAnswerWhenItsTargetIsCreated(t *testing.T) {
 	t.Parallel()
 
@@ -236,9 +218,8 @@ func TestResolve_DanglingLinkKeepsItsAnswerWhenItsTargetIsCreated(t *testing.T) 
 	}
 }
 
-// On Unix a dangling link whose target takes a ".." past a component the
-// kernel cannot enter names no file: the kernel refuses the path, so the
-// resolver refuses it rather than cancel the component on the text.
+// A Unix kernel refuses a target whose ".." follows a component it cannot enter, so the resolver must not
+// cancel the component on the text.
 func TestResolve_RefusesALinkTargetThatClimbsPastWhatTheKernelCannotEnter(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
@@ -260,8 +241,7 @@ func TestResolve_RefusesALinkTargetThatClimbsPastWhatTheKernelCannotEnter(t *tes
 			link := filepath.Join(base, "u.json")
 			symlink(t, filepath.FromSlash(row.target), link)
 			if runtime.GOOS == "windows" {
-				// Windows evaluates the target's ".." on its text, so the kernel
-				// reads e.json, and the resolver names it.
+				// Windows evaluates the target's ".." on its text, so the kernel reads e.json.
 				want, err := Resolve(filepath.Join(base, "e.json"))
 				if err != nil {
 					t.Fatal(err)
@@ -284,19 +264,13 @@ func TestResolve_RefusesALinkTargetThatClimbsPastWhatTheKernelCannotEnter(t *tes
 	}
 }
 
-// TestResolve_LinkNamesTheFileTheHostReaches holds a link whose target
-// names a symlinked directory before a ".." to the file the host opens through
-// it. Unix follows that directory and takes its parent on disk; Windows
-// evaluates the ".." on the target's text and never follows it. A file at each
-// answer means a resolver with the other host's rule names a file the host
-// does not open.
+// A file at each answer means a resolver with the other host's rule names a file the host does not open.
 func TestResolve_LinkNamesTheFileTheHostReaches(t *testing.T) {
 	t.Parallel()
 
 	rows := []struct {
 		name string
-		// files are the paths under base written before the link is resolved,
-		// each holding its own name.
+		// files are the paths under base written before the link is resolved, each holding its own name.
 		files []string
 	}{
 		{"a file at both answers", []string{"x", filepath.FromSlash("real/x")}},
@@ -320,9 +294,6 @@ func TestResolve_LinkNamesTheFileTheHostReaches(t *testing.T) {
 	}
 }
 
-// TestLexicalTarget_EvaluatesADotDotOnTheText holds the Windows rule for a
-// link target as a function of text alone: nothing is looked up, so a ".."
-// after a name takes that name's textual parent whatever the name is on disk.
 func TestLexicalTarget_EvaluatesADotDotOnTheText(t *testing.T) {
 	t.Parallel()
 
@@ -347,8 +318,7 @@ func TestLexicalTarget_EvaluatesADotDotOnTheText(t *testing.T) {
 	}
 }
 
-// A descriptor path reaches an open file that the host may give no name for, and
-// reading the path the resolver answers must read that file.
+// The host may give an open file no name, and a read of the resolver's answer must read that file.
 func TestResolve_AnswersAPathThatReachesADescriptorsFile(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -385,8 +355,7 @@ func TestResolve_AnswersAPathThatReachesADescriptorsFile(t *testing.T) {
 		defer f.Close()
 		checkReadsThrough(t, descriptorPath(f))
 	})
-	// darwin's realpath(3) answers /dev/fd/<the file's name>, here another
-	// descriptor's path, which exists and reaches another file.
+	// darwin's realpath(3) answers /dev/fd/<the file's name>, here another descriptor's path.
 	t.Run("a regular file named for another descriptor", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "0")
@@ -433,11 +402,8 @@ func TestResolve_AnswersAPathThatReachesADescriptorsFile(t *testing.T) {
 	})
 }
 
-// A link that ends at a descriptor path reaches the file the descriptor holds,
-// which the host may name by a path that reaches no file, another descriptor's
-// file, or, on Linux, a name in a process's own procfs table. The typed path is
-// the one name sure to reach it, so the resolver answers it, however the chain
-// runs and whether or not the descriptor is open.
+// The host may name the descriptor's file by a path that reaches no file or another one, so the typed path is
+// the one name sure to reach it.
 func TestResolve_KeepsTheTypedPathOfALinkToADescriptor(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -480,12 +446,10 @@ func TestResolve_KeepsTheTypedPathOfALinkToADescriptor(t *testing.T) {
 	if err != nil || string(got) != heldByADescriptor {
 		t.Errorf("read through the chain = %q, %v; want the descriptor's file", got, err)
 	}
-	// A descriptor path a link to /dev reaches is named from /dev, which judged it.
 	if got, err := Resolve(filepath.Join(dir, "to-dev", "stdout")); err != nil || got != "/dev/stdout" {
 		t.Errorf("Resolve through a link to /dev = %q, %v; want /dev/stdout", got, err)
 	}
-	// Only the link's own element has no sure name: typed through a link to
-	// its directory, it keeps that element in the directory's spelling.
+	// Only the link's own element has no sure name, so it stands in its directory's spelling.
 	alias := filepath.Join(diskSpelling(t, t.TempDir()), "alias")
 	symlink(t, dir, alias)
 	if got, err := Resolve(filepath.Join(alias, "to-fd")); err != nil || got != filepath.Join(dir, "to-fd") {
@@ -493,9 +457,6 @@ func TestResolve_KeepsTheTypedPathOfALinkToADescriptor(t *testing.T) {
 	}
 }
 
-// TestResolve_RefusesALinkChainToADescriptorTheKernelRefuses holds a chain of
-// links longer than the kernel follows to the kernel's answer, ELOOP, when it
-// ends at a descriptor path as when it ends at a file.
 func TestResolve_RefusesALinkChainToADescriptorTheKernelRefuses(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -525,10 +486,8 @@ func TestResolve_RefusesALinkChainToADescriptorTheKernelRefuses(t *testing.T) {
 	}
 }
 
-// A descriptor of a directory reaches the directory, which has a name on disk:
-// Linux spells it through procfs, and darwin's speller answers inside the
-// descriptor table, where the typed path stands. Either way the answer, and a
-// path under it, reach the directory the descriptor holds.
+// Linux spells the directory through procfs. darwin's speller answers inside the descriptor table, so the
+// typed path stands.
 func TestResolve_ReachesTheDirectoryADescriptorHolds(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -556,8 +515,8 @@ func TestResolve_ReachesTheDirectoryADescriptorHolds(t *testing.T) {
 			t.Errorf("Resolve(%q) = %v", typed, err)
 			continue
 		}
-		// darwin's stat of /dev/fd/N answers the descriptor table's own node;
-		// an open duplicates the descriptor, so its fstat reaches the file.
+		// darwin's stat of /dev/fd/N answers the descriptor table's own node; an open duplicates the
+		// descriptor, so its fstat reaches the file.
 		if !opensAs(t, got, want) {
 			t.Errorf("Resolve(%q) = %q, which opens no held directory", typed, got)
 		}
@@ -583,8 +542,8 @@ func opensAs(t *testing.T, p string, want fs.FileInfo) bool {
 	return err == nil && os.SameFile(info, want)
 }
 
-// A file replaced during a resolve is spelled on disk at every instant, since the
-// kernel reaches it through its directory at every instant.
+// The kernel reaches the file through its directory at every instant, so every answer is the on-disk
+// spelling.
 func TestResolve_AFileReplacedDuringAResolveKeepsItsSpelling(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -612,8 +571,7 @@ func TestResolve_AFileReplacedDuringAResolveKeepsItsSpelling(t *testing.T) {
 				return
 			}
 			err := os.Rename(next, target)
-			// Windows refuses to replace a file while a resolve holds a handle
-			// on it: that replace has not happened yet.
+			// Windows refuses to replace a file while a resolve holds a handle on it.
 			if runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) {
 				continue
 			}
@@ -638,9 +596,7 @@ func TestResolve_AFileReplacedDuringAResolveKeepsItsSpelling(t *testing.T) {
 	}
 }
 
-// TestResolve_AFileRemovedDuringAResolveResolvesAsMissing holds a file removed
-// between the stat that finds it and the spelling to the answer a missing file
-// has, its typed name in its spelled directory, never a refusal.
+// The file is removed between the stat that finds it and the spelling.
 func TestResolve_AFileRemovedDuringAResolveResolvesAsMissing(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -662,8 +618,7 @@ func TestResolve_AFileRemovedDuringAResolveResolvesAsMissing(t *testing.T) {
 			default:
 			}
 			if err := os.WriteFile(target, nil, 0o600); err != nil {
-				// Windows refuses to create a file a resolve's handle still holds
-				// for deletion: that cycle has not happened yet.
+				// Windows refuses to create a file a resolve's handle still holds for deletion.
 				if runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) {
 					continue
 				}
@@ -689,8 +644,6 @@ func TestResolve_AFileRemovedDuringAResolveResolvesAsMissing(t *testing.T) {
 	}
 }
 
-// TestResolve_ARefusalIsAPathErrorOfTheTypedPath holds a refusal to one
-// *fs.PathError, Op "resolve", that names the path as typed.
 func TestResolve_ARefusalIsAPathErrorOfTheTypedPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -704,10 +657,7 @@ func TestResolve_ARefusalIsAPathErrorOfTheTypedPath(t *testing.T) {
 	}
 }
 
-// TestResolve_ALinkWithAnEmptyTargetResolvesAsMissing holds a link whose target
-// is empty to a missing file of its own name: the kernel reaches nothing
-// through it, so neither the link nor a path under it takes its directory's
-// name.
+// The kernel reaches nothing through an empty target, so the link must not take its directory's name.
 func TestResolve_ALinkWithAnEmptyTargetResolvesAsMissing(t *testing.T) {
 	t.Parallel()
 	dir := diskSpelling(t, t.TempDir())
@@ -722,9 +672,6 @@ func TestResolve_ALinkWithAnEmptyTargetResolvesAsMissing(t *testing.T) {
 	}
 }
 
-// TestResolve_ARelativePathUnderARemovedDirectoryNamesThePath holds the refusal
-// of a relative path, when the working directory is gone and no absolute form
-// exists, to naming the path.
 func TestResolve_ARelativePathUnderARemovedDirectoryNamesThePath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "gone")
 	mkdirAll(t, dir)
@@ -745,8 +692,8 @@ func TestResolve_ARelativePathUnderARemovedDirectoryNamesThePath(t *testing.T) {
 // heldByADescriptor is what each file [checkReadsThrough] reads holds.
 const heldByADescriptor = "held by a descriptor"
 
-// checkReadsThrough requires the descriptor path typed to answer itself, and
-// reading that answer to give [heldByADescriptor].
+// checkReadsThrough requires the descriptor path typed to answer itself, and a read of it to give
+// [heldByADescriptor].
 func checkReadsThrough(t *testing.T, typed string) {
 	t.Helper()
 	host, err := Resolve(typed)
@@ -786,8 +733,8 @@ func writeEmpty(t *testing.T, file string) {
 	}
 }
 
-// longTail creates a file under base whose path is exactly n bytes long and
-// returns that path relative to base.
+// longTail creates a file under base whose path is exactly n bytes long and returns that path relative to
+// base.
 func longTail(t *testing.T, base string, n int) string {
 	t.Helper()
 	const nameMax = 255
@@ -807,18 +754,15 @@ func longTail(t *testing.T, base string, n int) string {
 	return filepath.Join(append(dirs, leaf)...)
 }
 
-// childResolveEnv carries the path a child run of a test resolves, and
-// childWantEnv the host path the child must get back.
+// childResolveEnv carries the path a child run of a test resolves, and childWantEnv the host path the child
+// must get back.
 const (
 	childResolveEnv = "LOCATION_TEST_CHILD_RESOLVE"
 	childWantEnv    = "LOCATION_TEST_CHILD_WANT"
 )
 
-// resolveInChild runs the top-level test name again in a new process of this
-// test binary, handing it typed and want, and fails t with the child's output
-// when the child fails. realpath(3) writes up to PATH_MAX bytes into the buffer
-// it is given, so a resolver with a shorter buffer can crash the process; the
-// crash then fails only t.
+// resolveInChild runs the top-level test name again in a new process, handing it typed and want. A resolver
+// that gives realpath(3) a short buffer can crash the process, and the crash then fails only t.
 func resolveInChild(t *testing.T, name, typed, want string) {
 	t.Helper()
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+name+"$", "-test.count=1") //nolint:gosec // runs this test binary again
@@ -828,10 +772,7 @@ func resolveInChild(t *testing.T, name, typed, want string) {
 	}
 }
 
-// TestResolve_SpellsALongPathInFull holds the resolver to the whole
-// answer for a path longer than a short buffer holds, up to the longest path
-// that PATH_MAX, 1024 bytes with its NUL on darwin, leaves room for. Each path
-// resolves in a child run of this test.
+// PATH_MAX is 1024 bytes with its NUL on darwin.
 func TestResolve_SpellsALongPathInFull(t *testing.T) {
 	t.Parallel()
 	if typed, ok := os.LookupEnv(childResolveEnv); ok {
@@ -848,8 +789,8 @@ func TestResolve_SpellsALongPathInFull(t *testing.T) {
 	for _, n := range []int{257, 600, 1023} {
 		t.Run(strconv.Itoa(n)+" bytes", func(t *testing.T) {
 			t.Parallel()
-			// The path is typed from t.TempDir as given, so its resolved form,
-			// not its typed form, is the one that is n bytes long.
+			// The path is typed from t.TempDir as given, so its resolved form is the one that is n bytes
+			// long.
 			typedBase := t.TempDir()
 			typed := filepath.Join(typedBase, longTail(t, diskSpelling(t, typedBase), n))
 			want := diskSpelling(t, typed)
@@ -861,11 +802,8 @@ func TestResolve_SpellsALongPathInFull(t *testing.T) {
 	}
 }
 
-// TestResolve_RefusesAPathWhoseResolvedFormExceedsPathMax pins a
-// refusal on darwin. stat follows links with no bound on the length of the path
-// they reach, but realpath(3) cannot write an answer of PATH_MAX bytes or more.
-// Such a path exists and has no spelling, so every door refuses it rather than
-// return part of one.
+// darwin's stat follows links with no bound on the path they reach, and realpath(3) cannot write an answer of
+// PATH_MAX bytes or more.
 func TestResolve_RefusesAPathWhoseResolvedFormExceedsPathMax(t *testing.T) {
 	t.Parallel()
 	if typed, ok := os.LookupEnv(childResolveEnv); ok {
@@ -878,11 +816,8 @@ func TestResolve_RefusesAPathWhoseResolvedFormExceedsPathMax(t *testing.T) {
 		t.Skip("the PATH_MAX bound belongs to darwin's realpath(3)")
 	}
 
-	// base/hop and chain/hop each name the relative chain below them, so base/hop/hop
-	// resolves to base/chain/chain. The kernel's lookup holds one link's target at
-	// a time, under PATH_MAX, while the resolved path is longer than PATH_MAX.
-	// darwin refuses mkdir by a path that resolves that far, so the tree is built
-	// through a directory descriptor.
+	// base/hop/hop resolves to base/chain/chain, past PATH_MAX, while each link's target is under it. darwin
+	// refuses mkdir by a path that resolves that far, so the tree is built through a directory descriptor.
 	base := diskSpelling(t, t.TempDir())
 	chain := filepath.Join(slices.Repeat([]string{strings.Repeat("d", 200)}, 4)...)
 	root, err := os.OpenRoot(base)
@@ -908,11 +843,7 @@ func TestResolve_RefusesAPathWhoseResolvedFormExceedsPathMax(t *testing.T) {
 	resolveInChild(t, "TestResolve_RefusesAPathWhoseResolvedFormExceedsPathMax", typed, "")
 }
 
-// TestResolve_RefusesALinkTargetWhoseDotDotHasNoSpelling holds a path whose
-// resolution passes through a directory past PATH_MAX to the speller's
-// refusal, named once and with no other cause: a dangling link that climbs out
-// of that directory with "..", whether or not the kernel then reaches a file,
-// and a dangling link inside it, whose directory the speller cannot write.
+// The directory's real path is past PATH_MAX, which the kernel enters and the speller cannot write.
 func TestResolve_RefusesALinkTargetWhoseDotDotHasNoSpelling(t *testing.T) {
 	t.Parallel()
 	if typed, ok := os.LookupEnv(childResolveEnv); ok {
@@ -933,10 +864,8 @@ func TestResolve_RefusesALinkTargetWhoseDotDotHasNoSpelling(t *testing.T) {
 		t.Skip("the PATH_MAX bound belongs to darwin's realpath(3)")
 	}
 
-	// lnk is a relative link, under PATH_MAX, to a directory whose real path
-	// is past it, and dl's target climbs out of that directory by one "..".
-	// darwin refuses mkdir by a path that resolves that far, so the tree is
-	// built through a directory descriptor.
+	// lnk's target is under PATH_MAX and its directory's real path past it. darwin refuses mkdir by a path
+	// that resolves that far, so a directory descriptor builds the tree.
 	base := diskSpelling(t, t.TempDir())
 	chain := filepath.Join(slices.Repeat([]string{strings.Repeat("d", 200)}, 4)...)
 	last := 1046 - len(base) - len(string(filepath.Separator)+chain+string(filepath.Separator))
@@ -980,8 +909,7 @@ func TestResolve_RefusesALinkTargetWhoseDotDotHasNoSpelling(t *testing.T) {
 	resolveInChild(t, "TestResolve_RefusesALinkTargetWhoseDotDotHasNoSpelling", typed, "")
 }
 
-// TestResolve_RefusesAnEmptyPath holds the resolver to refusing an unset file
-// name, where filepath.Abs would make it the working directory.
+// filepath.Abs would make an unset file name the working directory.
 func TestResolve_RefusesAnEmptyPath(t *testing.T) {
 	t.Parallel()
 	if _, err := Resolve(""); !errors.Is(err, ErrEmptyPath) {
@@ -989,14 +917,8 @@ func TestResolve_RefusesAnEmptyPath(t *testing.T) {
 	}
 }
 
-// A typed path that is valid UTF-8 can resolve to one that is not: through a
-// dangling link's target, or through a directory named on disk in other bytes.
-// An identity derived from it would reach both JSON wires, so the resolver
-// refuses it.
-// Each fixture is made twice: with the byte 0xFF, and with a lone surrogate in
-// its WTF-8 form. On Windows Go writes U+FFFD for 0xFF, so that row runs only
-// where the fixture reads back in the bytes it was given. Go keeps the
-// surrogate on every host, so its row runs wherever the host makes the fixture.
+// On Windows Go writes U+FFFD for the byte 0xFF, so that row runs only where the fixture reads back as given.
+// Go keeps a lone surrogate in WTF-8 on every host.
 func TestResolve_RefusesAResolutionThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1042,7 +964,6 @@ func TestResolve_RefusesAResolutionThatIsNotValidUTF8(t *testing.T) {
 			if !errors.Is(err, ErrInvalidUTF8Path) {
 				t.Fatalf("Resolve(%q) = %q, %v; want ErrInvalidUTF8Path", p, host, err)
 			}
-			// The refusal names the typed path once and the resolution it reached.
 			if msg := err.Error(); !strings.HasPrefix(msg, "resolve "+strconv.Quote(p)+": ") ||
 				strings.Count(msg, strconv.Quote(p)) != 1 || !strings.Contains(msg, ": it resolves to ") {
 				t.Errorf("Resolve(%q) refused with %q", p, msg)
@@ -1061,9 +982,7 @@ func holdsName(t *testing.T, dir, name string) bool {
 	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == name })
 }
 
-// A ".." the path holds is taken on its text first, so an element it cancels is
-// no part of the path: a writer that cleans the path writes the file the
-// identity then names, whatever bytes the cancelled element held.
+// A writer cleans the path on its text, so an element a ".." cancels is no part of it.
 func TestResolve_JudgesUTF8AfterTheDotDotTextRule(t *testing.T) {
 	t.Parallel()
 	dir := diskSpelling(t, t.TempDir())
@@ -1085,9 +1004,6 @@ func TestResolve_JudgesUTF8AfterTheDotDotTextRule(t *testing.T) {
 	}
 }
 
-// TestResolve_RefusesAPathThatIsNotValidUTF8 holds the resolver to text both
-// JSON wires can carry. It runs on every host: the input is a string, and no
-// file is opened.
 func TestResolve_RefusesAPathThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	bad := filepath.Join(t.TempDir(), "caf\xff.yammm")
@@ -1096,9 +1012,6 @@ func TestResolve_RefusesAPathThatIsNotValidUTF8(t *testing.T) {
 	}
 }
 
-// TestResolve_RefusesAPathUnderARegularFile pins a refusal: a path can
-// never exist under a regular file, and the resolver says so rather than
-// keeping the path as typed.
 func TestResolve_RefusesAPathUnderARegularFile(t *testing.T) {
 	t.Parallel()
 
@@ -1108,16 +1021,12 @@ func TestResolve_RefusesAPathUnderARegularFile(t *testing.T) {
 	}
 	under := filepath.Join(file, "child.yammm")
 
-	// Every host reports it as the Unix kernel does, so a caller tells it from
-	// a missing path by errors.Is.
+	// Every host reports it as the Unix kernel does, so a caller tells it from a missing path by errors.Is.
 	if _, err := Resolve(under); !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("Resolve(%q) = %v; want an error wrapping ENOTDIR", under, err)
 	}
 }
 
-// TestResolve_SpellsAPathTheProcessCannotRead holds the resolver to
-// looking a path up without reading it. A file with no permission bits and a
-// directory the process can traverse but not list are spelled on disk.
 func TestResolve_SpellsAPathTheProcessCannotRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -1128,8 +1037,8 @@ func TestResolve_SpellsAPathTheProcessCannotRead(t *testing.T) {
 	}
 
 	root := diskSpelling(t, t.TempDir())
-	// Where the filesystem folds case, each path is typed in lower case, so a
-	// resolver that keeps the typed spelling is seen.
+	// Typed in lower case where the filesystem folds case, so a resolver that keeps the typed spelling is
+	// seen.
 	retype := func(p string) string { return p }
 	if yammmtest.CaseFoldingFilesystem(t, root) {
 		retype = func(p string) string { return root + strings.ToLower(strings.TrimPrefix(p, root)) }
@@ -1170,11 +1079,6 @@ func TestResolve_SpellsAPathTheProcessCannotRead(t *testing.T) {
 	}
 }
 
-// TestResolve_KeepsWhatTheLSPDependsOn pins the three rules the editor
-// depends on: a relative path is made absolute from the working directory as
-// the filesystem spells it, cleaning runs before resolution so a ".." across a
-// symlink lands where the loader lands it, and a name no file answers to is
-// kept as typed.
 func TestResolve_KeepsWhatTheLSPDependsOn(t *testing.T) {
 	t.Parallel()
 
@@ -1192,8 +1096,7 @@ func TestResolve_KeepsWhatTheLSPDependsOn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Resolve(%q): %v", rel, err)
 		}
-		// os.Getwd keeps a symlinked or differently cased $PWD; the resolver
-		// spells the working directory, the deepest part that exists, on disk.
+		// os.Getwd keeps a symlinked or differently cased $PWD.
 		if want := filepath.Join(diskSpelling(t, cwd), rel); got != want {
 			t.Errorf("Resolve(%q) = %q; want %q", rel, got, want)
 		}
@@ -1206,8 +1109,8 @@ func TestResolve_KeepsWhatTheLSPDependsOn(t *testing.T) {
 		if err := os.MkdirAll(real, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		// The link's own directory is dir and its target's parent is dir/a, so
-		// the two orders reach two different files.
+		// The link's own directory is dir and its target's parent is dir/a, so the two orders reach two
+		// different files.
 		cleanedFirst := filepath.Join(dir, "target.yammm")
 		resolvedFirst := filepath.Join(dir, "a", "target.yammm")
 		for _, f := range []string{cleanedFirst, resolvedFirst} {
@@ -1220,8 +1123,7 @@ func TestResolve_KeepsWhatTheLSPDependsOn(t *testing.T) {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
 
-		// Built by concatenation, not filepath.Join: Join cleans, which would
-		// collapse the ".." before the resolver ever saw it.
+		// Concatenated, since filepath.Join would collapse the ".." first.
 		in := link + sep + ".." + sep + "target.yammm"
 		got, err := Resolve(in)
 		if err != nil {
@@ -1246,8 +1148,7 @@ func TestResolve_KeepsWhatTheLSPDependsOn(t *testing.T) {
 	})
 }
 
-// TestResolve_InvalidUTF8UnderAFileIsRefusedAsText holds that the path's
-// text is judged before the walk, which would answer ENOTDIR under a regular file.
+// The walk would answer ENOTDIR under a regular file.
 func TestResolve_InvalidUTF8UnderAFileIsRefusedAsText(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -1258,10 +1159,6 @@ func TestResolve_InvalidUTF8UnderAFileIsRefusedAsText(t *testing.T) {
 	}
 }
 
-// TestResolve_ATrailingSeparatorNamesADirectory holds the resolver to the
-// kernel's reading of a trailing separator or "." element: the last element
-// must be a directory. A file so named is refused with ENOTDIR; a directory,
-// and a path that does not exist yet, resolve without the separator.
 func TestResolve_ATrailingSeparatorNamesADirectory(t *testing.T) {
 	t.Parallel()
 	base := diskSpelling(t, t.TempDir())
@@ -1307,9 +1204,8 @@ func TestResolve_ATrailingSeparatorNamesADirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer d.Close()
-		// darwin's fdesc answers ENOTDIR for a directory's descriptor in
-		// directory form, and Linux follows its procfs link to the directory:
-		// Resolve answers as the kernel does, so its answer opens the directory.
+		// darwin's fdesc answers ENOTDIR for a directory's descriptor in directory form, and Linux follows
+		// its procfs link to the directory.
 		typed = fmt.Sprintf("/dev/fd/%d/", d.Fd())
 		got, err := Resolve(typed)
 		held, serr := os.Stat(dir)

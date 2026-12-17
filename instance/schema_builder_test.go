@@ -17,8 +17,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// personSchema is the fixture used by most shape tests. It covers simple and
-// composite PKs, one/many associations, and one/many compositions.
+// personSchema covers one-component and composite keys, (one) and (many) associations, and (one) and (many)
+// compositions.
 func personSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	return mustLoad(t, `schema "test"
@@ -58,10 +58,8 @@ type Person {
 `)
 }
 
-// edgePropsSchema loads a schema with an association that declares two
-// required edge properties and another that declares one optional edge
-// property. Optional edge properties omit the 'required' keyword, which the SPEC's
-// RelProperty production makes optional.
+// edgePropsSchema declares one association with two required edge properties, and one with an optional edge
+// property.
 func edgePropsSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "edgepropstest"
@@ -88,10 +86,6 @@ type Employee {
 	return mustLoadString(t, src, "edgepropstest.yammm")
 }
 
-// ---------- BuilderFor constructor ----------
-
-// A zero Schema is a programmer error, so BuilderFor panics as
-// [instance.NewValidator] does, and returns no error a caller would handle.
 func TestBuilderFor_ZeroSchemaPanics(t *testing.T) {
 	require.PanicsWithValue(t, "instance.BuilderFor: zero Schema", func() {
 		_, _ = instance.BuilderFor(schema.Schema{}, "Person")
@@ -108,14 +102,12 @@ func TestBuilderFor_ALongUnknownTypeIsCut(t *testing.T) {
 }
 
 func TestBuilderFor_PartTypeSucceeds(t *testing.T) {
-	// Part types are legitimate composition children; BuilderFor must accept them.
+	// A part type is a valid composed child.
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Address")
 	require.NoError(t, err)
 	require.NotNil(t, b)
 }
-
-// ---------- Property ----------
 
 func TestSchemaBuilder_Property_Happy(t *testing.T) {
 	s := personSchema(t)
@@ -149,7 +141,6 @@ func TestSchemaBuilder_Property_Overwrite(t *testing.T) {
 }
 
 func TestSchemaBuilder_Property_NilValue(t *testing.T) {
-	// Property(name, nil) passes through; validator handles nil semantics.
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
 	require.NoError(t, err)
@@ -173,11 +164,8 @@ func TestSchemaBuilder_Property_Unknown(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `unknown field "bogus"`)
 	assert.Contains(t, err.Error(), "Person")
-	// Caller locator comes from this test file.
 	assert.Contains(t, err.Error(), "schema_builder_test.go:")
 }
-
-// ---------- EdgeTo ----------
 
 func TestSchemaBuilder_EdgeTo_OneHappy(t *testing.T) {
 	s := personSchema(t)
@@ -212,7 +200,6 @@ func TestSchemaBuilder_EdgeTo_ManyHappy(t *testing.T) {
 	arr, ok := raw.Properties["knows"].([]any)
 	require.True(t, ok, "knows should be an array for many-cardinality")
 	require.Len(t, arr, 2)
-	// Order is preserved because we append to a slice, not a map.
 	first, _ := arr[0].(map[string]any)
 	second, _ := arr[1].(map[string]any)
 	assert.Equal(t, "bob", first["_target_id"])
@@ -273,11 +260,8 @@ func TestSchemaBuilder_EdgeTo_LeavesARequiredEdgePropertyToTheValidator(t *testi
 	assert.Equal(t, []string{`missing required edge property "role"`, `missing required edge property "since"`}, missing)
 }
 
-// ---------- Cardinality ----------
-
 func TestSchemaBuilder_Cardinality_ManyZeroCalls(t *testing.T) {
-	// No EdgeTo calls on a "many" relation is legal at build time; validator
-	// enforces required-not-empty if the relation is declared required.
+	// An empty (many) association is graph.Check's to judge.
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
 	require.NoError(t, err)
@@ -288,10 +272,7 @@ func TestSchemaBuilder_Cardinality_ManyZeroCalls(t *testing.T) {
 	assert.False(t, ok, "no EdgeTo on many relation → no entry in Properties")
 }
 
-// ---------- Relation-name form parity ----------
-
 func TestSchemaBuilder_RelationNameFormParity(t *testing.T) {
-	// Both DSL form and FieldName form resolve to the same relation.
 	s := mustLoad(t, `schema "test"
 
 type Company {
@@ -317,8 +298,6 @@ type Person {
 	assertPropertiesEqual(t, rawA.Properties, rawB.Properties)
 }
 
-// ---------- Call-site fidelity ----------
-
 func TestSchemaBuilder_CallerLocator_SameFile(t *testing.T) {
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
@@ -334,8 +313,7 @@ func TestSchemaBuilder_CallerLocator_SameFile(t *testing.T) {
 }
 
 func TestSchemaBuilder_CallerLocator_CrossFile(t *testing.T) {
-	// helperTripBogusProperty is defined in schema_builder_helper_test.go.
-	// Its caller locator should point at THAT file, not this one.
+	// The locator names helperTripBogusProperty's file and not this one.
 	s := personSchema(t)
 	b, err := instance.BuilderFor(s, "Person")
 	require.NoError(t, err)
@@ -346,10 +324,6 @@ func TestSchemaBuilder_CallerLocator_CrossFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "schema_builder_helper_test.go:")
 	assert.NotContains(t, err.Error(), "schema_builder_test.go:")
 }
-
-// ---------- MustBuild ----------
-
-// ---------- Round-trip: builder → validator ----------
 
 func TestSchemaBuilder_RoundTrip_ValidatorAccepts(t *testing.T) {
 	s := personSchema(t)
@@ -372,14 +346,8 @@ func TestSchemaBuilder_RoundTrip_ValidatorAccepts(t *testing.T) {
 	assert.Equal(t, "Person", valid.TypeName())
 }
 
-// ---------- Non-concurrent-safe anti-test ----------
-
 func TestSchemaBuilder_NotConcurrentSafe_DocumentedShape(t *testing.T) {
-	// This test documents the per-goroutine-builder contract: we do NOT
-	// guarantee concurrent-safety. The test constructs one builder per
-	// goroutine (the prescribed pattern) and asserts both build cleanly.
-	// A two-goroutine-one-builder shape WOULD trip -race; we omit that
-	// variant to keep CI green while still pinning the contract.
+	// One builder for each goroutine is the supported use.
 	s := personSchema(t)
 	var wg sync.WaitGroup
 	results := make([]string, 2)
@@ -407,25 +375,12 @@ func TestSchemaBuilder_NotConcurrentSafe_DocumentedShape(t *testing.T) {
 	assert.Equal(t, "p1", results[1])
 }
 
-// ---------- error-chain / errors.As ----------
-
-// ---------- helpers ----------
-
-// mustLoad is reused from validator_test.go — redefined here only if this
-// test file compiles standalone. Since we're in the same package
-// (instance_test), validator_test.go's mustLoad is already available.
-// This file intentionally does NOT redefine mustLoad / mustLoadString.
-
-// assertPropertiesEqual compares two Properties maps by JSON-marshaling both
-// with sorted keys. Use this where map iteration-order might otherwise
-// produce spurious test failures across runs.
+// assertPropertiesEqual compares two maps by their JSON, whose keys are sorted.
 func assertPropertiesEqual(t *testing.T, a, b map[string]any) {
 	t.Helper()
 	aj, err := json.Marshal(a)
 	require.NoError(t, err)
 	bj, err := json.Marshal(b)
 	require.NoError(t, err)
-	// json.Marshal on a map uses sorted keys for determinism, so bytes
-	// compare meaningfully here.
 	assert.Equal(t, string(aj), string(bj))
 }

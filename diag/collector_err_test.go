@@ -15,8 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// issueAt builds an issue of sev and code at line, so the sorted order of a
-// Result differs from the order the issues arrive in.
+// issueAt builds an issue at line, so a Result's sorted order differs from the order the issues arrive in.
 func issueAt(sev diag.Severity, code diag.Code, line int, msg string) diag.Issue {
 	pos := location.Position{Line: line, Column: 1}
 	return diag.NewIssue(sev, code, msg).
@@ -48,8 +47,8 @@ func TestCollectorErr_NilWithoutAFailure(t *testing.T) {
 
 func TestCollectorErr_HoldsFailuresAlone(t *testing.T) {
 	t.Parallel()
-	// A limit of 3 keeps three of the four errors and evicts both warnings, so
-	// the collector drops three issues and the failure drops one.
+	// The collector keeps three of the four errors and evicts both warnings, so it drops three issues and the
+	// failure drops one.
 	c := diag.NewCollector(3)
 	c.Collect(issueAt(diag.Warning, testCodeWarning, 1, "w1"))
 	c.Collect(issueAt(diag.Warning, testCodeWarning, 2, "w2"))
@@ -106,8 +105,7 @@ func TestCollectorErr_NoDropWhenOnlyWarningsWereDropped(t *testing.T) {
 
 func TestCollectorErr_MergesBackInArrivalOrder(t *testing.T) {
 	t.Parallel()
-	// e2 sorts before e1 and arrives after it; a collector of limit 1 that
-	// merges the failure keeps e1, the first to arrive.
+	// e2 sorts before e1 and arrives after it, so a collector of limit 1 that merges the failure keeps e1.
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 9, "e1"))
 	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 1, "e2"))
@@ -196,9 +194,6 @@ func TestResultErrorLogValue_CarriesEveryKeyButContext(t *testing.T) {
 	}
 }
 
-// TestCollectorErr_ACollectAfterwardLeavesTheErrorAlone pins that an error
-// shares no count with its collector: a failure collected after Err returns
-// changes neither the error's codes nor its counts.
 func TestCollectorErr_ACollectAfterwardLeavesTheErrorAlone(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
@@ -215,8 +210,6 @@ func TestCollectorErr_ACollectAfterwardLeavesTheErrorAlone(t *testing.T) {
 	}
 }
 
-// TestResultError_AFatalAloneRendersAsAFailure pins that the text of an error
-// holding one Fatal counts it, never reading "OK".
 func TestResultError_AFatalAloneRendersAsAFailure(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
@@ -226,9 +219,7 @@ func TestResultError_AFatalAloneRendersAsAFailure(t *testing.T) {
 	}
 }
 
-// TestResultErrorIs_ReadsAHandBuiltResultByItsFailures pins that a ResultError
-// built around a whole Result reads by its failures alone: a warning it holds
-// is no failure.
+// A warning a hand-built Result holds is no failure.
 func TestResultErrorIs_ReadsAHandBuiltResultByItsFailures(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)

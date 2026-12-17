@@ -9,10 +9,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/gittree"
 )
 
-// AssertProcessFreeNames reports every path under root, and every Test, Fuzz,
-// Benchmark and Example function in the module, whose name carries a process
-// reference. It returns how many paths and test functions it read, so the
-// caller can hold a floor. The package documentation states the vocabulary.
+// AssertProcessFreeNames reports every path under root, and every Test, Fuzz, Benchmark and Example function
+// in the module, whose name carries a process reference. It returns how many paths and test functions it
+// read, so the caller can hold a floor. The package documentation states the vocabulary.
 func AssertProcessFreeNames(t TB, root string) (paths, tests int) {
 	t.Helper()
 	files, err := gittree.Files(root)
@@ -55,7 +54,6 @@ func AssertProcessFreeNames(t TB, root string) (paths, tests int) {
 	return paths, tests
 }
 
-// isTestFunc reports whether name is a function the go test runner calls.
 func isTestFunc(name string) bool {
 	for _, prefix := range []string{"Test", "Fuzz", "Benchmark", "Example"} {
 		if strings.HasPrefix(name, prefix) {
@@ -78,15 +76,13 @@ var (
 	}
 	numberedStage = regexp.MustCompile(`^(tier|group|round|unit|step|phase|wave|pass|batch|stage|sweep|clause|contract)[0-9]+[a-z]?$`)
 	rowID         = regexp.MustCompile(`^[a-z][0-9]+[a-z]?$`)
-	// A version (v2), constant time (o1) and the standard terms the package
-	// doc lists share the row-identifier shape.
+	// Versions (v2), constant time (o1) and standard terms share the row-identifier shape.
 	legitimateRowShape = regexp.MustCompile(`^(v[0-9]+|o1|k8s|i18n|l10n|a11y|e2e|x509|p256|p384|p521|s3|h2|h3)$`)
 	number             = regexp.MustCompile(`^[0-9]+[a-z]?$`)
 	letter             = regexp.MustCompile(`^[a-z]$`)
 )
 
-// processToken returns the first word of name that is a process reference, or
-// "" when there is none.
+// processToken returns the first process reference in name, or "".
 func processToken(name string) string {
 	ws := words(name)
 	for i, w := range ws {
@@ -110,8 +106,6 @@ func processToken(name string) string {
 	return ""
 }
 
-// isProcessWord reports whether w is one of processWords, or one with a
-// plural ending.
 func isProcessWord(w string) bool {
 	if processWords[w] {
 		return true
@@ -124,12 +118,9 @@ func isProcessWord(w string) bool {
 	return false
 }
 
-// words splits name into lowercase words at every non-alphanumeric rune and at
-// camel-case boundaries. A digit run stays on the word before it, and an
-// all-lowercase run such as a hexadecimal hash is one word. A capital after a
-// digit ends the word when the two make a listed term (E2E, K8SClient) and
-// stays on it when it ends the part (H2C), so a listed term reads the same in
-// capitals as in lower case.
+// words splits name into lowercase words, each digit run on the word before it. A capital after a digit ends
+// the word in a listed term (E2E, K8SClient) and at the end of a part (H2C), so a term reads the same in
+// either case.
 func words(name string) []string {
 	var out []string
 	parts := strings.FieldsFunc(name, func(r rune) bool {

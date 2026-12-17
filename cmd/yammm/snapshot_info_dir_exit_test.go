@@ -7,12 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/clicode"
 )
 
-// commandFailures returns the E_COMMAND_FAILED issues of doc, which must be
-// one diagnostics document.
+// commandFailures returns the E_COMMAND_FAILED issues of doc, which must be one diagnostics document.
 func commandFailures(t *testing.T, doc string) []documentIssue {
 	t.Helper()
 	var failures []documentIssue
@@ -24,9 +23,8 @@ func commandFailures(t *testing.T, doc string) []documentIssue {
 	return failures
 }
 
-// assertStatesTheExit checks that doc accounts for a failing exit with one
-// E_COMMAND_FAILED Error whose message contains reason and whose exit_code is
-// code.
+// assertStatesTheExit checks that doc holds one E_COMMAND_FAILED Error whose message contains reason and
+// whose exit_code is code.
 func assertStatesTheExit(t *testing.T, doc string, code, reason string) {
 	t.Helper()
 	failures := commandFailures(t, doc)
@@ -45,10 +43,8 @@ func assertStatesTheExit(t *testing.T, doc string, code, reason string) {
 	}
 }
 
-// TestSnapshotInfo_DirJSONDocumentStatesTheFailedEntries pins that a --dir scan
-// whose entries failed accounts for its exit in the stderr document, counting
-// the failed entries among all, though the entries' own issues are in the
-// stdout report alone, and that text output prints nothing for it.
+// The entries' own issues are in the stdout report alone, so the stderr document counts the failed entries.
+// Text output prints nothing for it.
 func TestSnapshotInfo_DirJSONDocumentStatesTheFailedEntries(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -82,9 +78,7 @@ func TestSnapshotInfo_DirJSONDocumentStatesTheFailedEntries(t *testing.T) {
 	}
 }
 
-// TestSnapshotInfo_DirThatCannotBeReadIsItsOwnAccount pins that a Fatal
-// E_SNAPSHOT_IO for the directory earns the exit itself, so the document holds
-// no E_COMMAND_FAILED beside it.
+// The directory's Fatal E_SNAPSHOT_IO earns the exit itself.
 func TestSnapshotInfo_DirThatCannotBeReadIsItsOwnAccount(t *testing.T) {
 	t.Parallel()
 	code, _, stderr := executeCmdOutput(t, "snapshot", "info", "--dir", filepath.Join(t.TempDir(), "missing"), "--json")

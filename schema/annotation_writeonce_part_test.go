@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// @writeOnce is rejected on every property of a part type — the SPEC's
-// eligibility rule is a property of the HOLDER, so it must hold wherever the
-// property was declared. An own-only walk sees the declared case and never the
-// inherited one, which loaded clean.
+// The rule is a property of the holder, so it must hold wherever the property was declared.
 func TestAnnotation_WriteOnce_RejectedOnPartTypeWhereverDeclared(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -54,9 +51,6 @@ part type Wheel extends Base {
 	}
 }
 
-// The inclusive walk must not re-report an inherited @writeOnce on a NON-part
-// subtype: the annotation is legal there, and the own-body walk already
-// validated it at its declaring type.
 func TestAnnotation_WriteOnce_InheritedByConcreteSubtypeIsLegal(t *testing.T) {
 	t.Parallel()
 	_, err := schema.LoadString(t.Context(), `schema "s"
@@ -75,9 +69,6 @@ type Leaf extends Base {
 	}
 }
 
-// A @writeOnce declared on the part type itself is reported once, by the
-// own-body walk; the holder walk must skip own declarations rather than
-// report the same defect a second time.
 func TestAnnotation_WriteOnce_DeclaredOnPartTypeReportsOnce(t *testing.T) {
 	t.Parallel()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

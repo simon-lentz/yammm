@@ -15,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// The sentences the import-path rule states to a user, one per class.
 const (
 	controlRule = "an import path holds no control character"
 	charRule    = `an import path holds none of the characters : * ? " < > |, which Windows refuses in a file name`
@@ -23,8 +22,8 @@ const (
 	deviceRule  = `an import path element is not a Windows device name (CON, PRN, AUX, NUL, COM or LPT and a digit 1 to 9 or a superscript ¹, ² or ³, CONIN$ or CONOUT$), whatever follows its first "."`
 )
 
-// elementRuleRows are import paths, each written as a yammm string literal's
-// content, that name another file or none on some host, and the rule each draws.
+// elementRuleRows are import paths, each written as a yammm string literal's content, that name another file
+// or none on some host, and the rule each draws.
 var elementRuleRows = []struct {
 	name, literal, rule string
 }{
@@ -64,10 +63,6 @@ var elementRuleRows = []struct {
 	{"CONOUT$", `./CONOUT$.x`, deviceRule},
 }
 
-// TestImportPath_TheWindowsElementRuleHoldsOnEveryHost holds every import path
-// that names another file or none on some host to one E_IMPORT_RESOLVE naming
-// its rule, on every host and whatever the sources hold, under a module root on
-// disk and under a synthetic root.
 func TestImportPath_TheWindowsElementRuleHoldsOnEveryHost(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -93,8 +88,6 @@ func TestImportPath_TheWindowsElementRuleHoldsOnEveryHost(t *testing.T) {
 	}
 }
 
-// requireOneRefusal holds res to exactly one issue, an E_IMPORT_RESOLVE whose
-// message states rule.
 func requireOneRefusal(t *testing.T, where string, res diag.Result, rule string) {
 	t.Helper()
 	issues := slices.Collect(res.Issues())
@@ -107,10 +100,8 @@ func requireOneRefusal(t *testing.T, where string, res diag.Result, rule string)
 	}
 }
 
-// TestImportPath_ElementsTheRuleLeavesLoad holds the rule to the names Windows
-// takes: a device name's prefix inside a longer name, COM0 and COM10, a leading dot, dots
-// inside an element, and a last element ending in a dot or a space, which the
-// extension rule follows with ".yammm".
+// Windows takes these names. The extension rule follows a last element ending in a dot or a space with
+// ".yammm".
 func TestImportPath_ElementsTheRuleLeavesLoad(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"console", "com0", "lpt0", "com10", "lpt", "auxiliary.v2", ".hidden", "a..b", "nulls", "x.", "x ", "a.yammm."} {
@@ -129,10 +120,7 @@ func TestImportPath_ElementsTheRuleLeavesLoad(t *testing.T) {
 	}
 }
 
-// TestImportPath_ARefusedPathDerivesNoAlias holds two imports the rule refuses,
-// each without an as clause, to their own refusals: a refused path derives no
-// alias, so no duplicate is drawn, and no root takes a path refused on its text,
-// so a defaulted root's message offers no wider one.
+// No root takes a path refused on its text, so a defaulted root's message offers no wider one.
 func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
@@ -159,10 +147,7 @@ func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	}
 }
 
-// TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile holds an import whose
-// element no file on the host can carry to the not-found class: E_IMPORT_RESOLVE
-// at the declaration, never a Fatal read failure, under a module root and with
-// no module root.
+// The refusal is E_IMPORT_RESOLVE at the declaration, never a Fatal read failure.
 func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 	t.Parallel()
 	long := "./" + strings.Repeat("n", 300)
@@ -186,9 +171,7 @@ func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 	}
 }
 
-// TestDuplicateImport_ThePathDetailIsThePathAsWritten holds E_DUPLICATE_IMPORT's
-// path detail to the second declaration's path as written, as every other import
-// diagnostic writes it; the message names the file both reach.
+// The message names the file both declarations reach.
 func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -217,11 +200,8 @@ func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
 	}
 }
 
-// TestImportPath_AReferenceThroughARefusedPathsAliasDefers holds a reference
-// through the alias a refused path would derive to the refusal alone, as one
-// through a failed import is held, under Load and LoadString. The alias claims
-// no slot: one another declaration holds keeps its binding in either order, so
-// a reference through it to a type the import lacks is E_UNKNOWN_TYPE.
+// The alias claims no slot, so one that another declaration holds keeps its binding in either order. A
+// reference through it to a type the import lacks is then E_UNKNOWN_TYPE.
 func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)

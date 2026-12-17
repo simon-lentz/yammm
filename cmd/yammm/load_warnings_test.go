@@ -8,21 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
-// TestLoadWarningsRenderedByEveryCommand pins that a load warning reaches the
-// user from every command that loads a schema, not just validate.
-//
-// W_ANNOTATION_SHADOWED is the sole guard against a subtype silently dropping an
-// inherited @writeOnce — Property.Equal deliberately ignores annotations so the
-// re-declaration is not a structural conflict. Rendering it only on a failed
-// load, as the neo4j commands did, left the schema loading clean, the warning
-// unprinted, and the property mutable on every re-ingestion.
-//
-// The exit code stays ExitOK: a warning is not a failure. Every command that
-// loads a schema routes through reportSchemaLoad; these are the ones a schema
-// path alone can drive.
+// W_ANNOTATION_SHADOWED is the only guard against a subtype that drops an inherited @writeOnce. These are the
+// commands a schema path alone can drive.
 func TestLoadWarningsRenderedByEveryCommand(t *testing.T) {
 	t.Parallel()
 
@@ -50,14 +40,7 @@ func TestLoadWarningsRenderedByEveryCommand(t *testing.T) {
 	}
 }
 
-// TestJSONDiagnosticsAreOneDocumentPerInvocation pins the JSON wire contract: a
-// command writes AT MOST ONE JSON document to stderr, whatever phases it runs.
-//
-// Two-phase commands rendered the schema load's diagnostics and then their own,
-// which in --json wrote two complete JSON objects back to back. Once load
-// warnings became reachable, any schema carrying one plus a data phase that
-// reported anything produced output that json.Unmarshal, json.loads, and
-// JSON.parse all reject with a trailing-data error.
+// A load warning and a later phase's diagnostics must not be two documents.
 func TestJSONDiagnosticsAreOneDocumentPerInvocation(t *testing.T) {
 	t.Parallel()
 
@@ -87,8 +70,7 @@ func TestJSONDiagnosticsAreOneDocumentPerInvocation(t *testing.T) {
 				t.Errorf("stderr carries more than one JSON document; got:\n%s", stderr)
 			}
 
-			// The single document must carry BOTH phases' diagnostics — folding
-			// must not silently discard the load's warning.
+			// The document must keep the load's warning.
 			if !strings.Contains(string(doc), "W_ANNOTATION_SHADOWED") {
 				t.Errorf("the one document should carry the load warning; got:\n%s", doc)
 			}
@@ -99,10 +81,8 @@ func TestJSONDiagnosticsAreOneDocumentPerInvocation(t *testing.T) {
 	}
 }
 
-// TestValidate_KeepsAHundredLoadWarnings pins the one-call issue limit on a
-// schema load: of 130 shadowed-annotation warnings, validate prints 100 and a
-// note that counts the 30 it dropped, and warnings alone exit 0.
-func TestValidate_KeepsAHundredLoadWarnings(t *testing.T) {
+// The CLI adds no cap of its own to what a load reports.
+func TestValidate_PrintsEveryLoadWarning(t *testing.T) {
 	t.Parallel()
 
 	var base, doc strings.Builder
@@ -121,10 +101,10 @@ func TestValidate_KeepsAHundredLoadWarnings(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Errorf("exit code = %d, want %d", code, cli.ExitOK)
 	}
-	if got := strings.Count(stderr, "warning[W_ANNOTATION_SHADOWED]"); got != 100 {
-		t.Errorf("validate printed %d warnings, want 100", got)
+	if got := strings.Count(stderr, "warning[W_ANNOTATION_SHADOWED]"); got != 130 {
+		t.Errorf("validate printed %d warnings, want 130", got)
 	}
-	if !strings.Contains(stderr, "note: 30 more issue(s) dropped at an issue limit") {
-		t.Error("stderr carries no note counting the 30 dropped warnings")
+	if strings.Contains(stderr, "dropped") {
+		t.Error("stderr notes dropped warnings")
 	}
 }

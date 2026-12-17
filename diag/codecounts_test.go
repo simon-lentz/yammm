@@ -2,10 +2,6 @@ package diag
 
 import "testing"
 
-// CodeCounts is the seen-based sibling of HasCode: it counts every issue the
-// collector saw, at the severity it carried, so a code dropped past the limit
-// still reads under the severity it arrived with.
-
 func TestResult_CodeCounts_SeenBasedUnderTruncation(t *testing.T) {
 	c := NewCollector(1)
 	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "stored").Build())
@@ -26,8 +22,7 @@ func TestResult_CodeCounts_SeenBasedUnderTruncation(t *testing.T) {
 	}
 }
 
-// Severity is independent of code: the same code at two severities counts
-// once under each, and a severity-agnostic map could not tell them apart.
+// The same code at two severities counts once under each.
 func TestResult_CodeCounts_SeparatesSeverities(t *testing.T) {
 	c := NewCollector(NoLimit)
 	c.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "as an error").Build())

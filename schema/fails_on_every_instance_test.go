@@ -10,8 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// invariantIssues renders each issue of res as its code and the message before
-// " in invariant", so a row states every issue the load draws.
+// invariantIssues renders each issue of res as its code and the message before " in invariant".
 func invariantIssues(res diag.Result) []string {
 	var got []string
 	for is := range res.Issues() {
@@ -21,8 +20,6 @@ func invariantIssues(res diag.Result) []string {
 	return got
 }
 
-// wantIssues loads each row's invariant and holds it to exactly the issues the
-// row names, in order.
 func wantIssues(t *testing.T, rows map[string][]string) {
 	t.Helper()
 	for inv, want := range rows {
@@ -35,7 +32,6 @@ func wantIssues(t *testing.T, rows map[string][]string) {
 	}
 }
 
-// wantLoads holds each invariant to a clean load.
 func wantLoads(t *testing.T, invs ...string) {
 	t.Helper()
 	for _, inv := range invs {
@@ -48,9 +44,7 @@ func wantLoads(t *testing.T, invs ...string) {
 	}
 }
 
-// Min and Max with no argument and Reduce with no seed error on a list of no
-// element, so a receiver the check knows is empty is refused as nil is: the
-// empty list literal, and what a function or a guard makes of one.
+// Min and Max with no argument, and Reduce with no seed, error on a list of no element.
 func TestStaticInvariant_AnEmptyReceiverIsRefusedAsNilIs(t *testing.T) {
 	t.Parallel()
 	const (
@@ -118,16 +112,13 @@ func TestStaticInvariant_AnEmptyReceiverIsRefusedAsNilIs(t *testing.T) {
 		`(tags -> Default([]) -> Min) != ""`,
 		`(tags -> Coalesce([], ["a"]) -> Min) != ""`,
 		`((f1 ? { [] : ["a"] }) -> Min) != ""`,
-		// Map's body over no element names no element kind
 		`([] -> Map { 1 } -> Join(",")) == ""`,
 		// Reduce makes no claim over a receiver that may hold an element
 		`(tags -> Reduce([]) |$a, $x| { $a } -> Min) == nil`,
 	)
 }
 
-// Filter, Count, All, Any and AllOrNone read each evaluation of their body as
-// a boolean, so a body of another known kind is refused at load, nil among
-// them; a body of unknown kind loads.
+// Filter, Count, All, Any and AllOrNone read their body as a boolean. A body of unknown kind loads.
 func TestStaticInvariant_APredicateBodyIsABoolean(t *testing.T) {
 	t.Parallel()
 	wantIssues(t, map[string][]string{
@@ -146,14 +137,10 @@ func TestStaticInvariant_APredicateBodyIsABoolean(t *testing.T) {
 		`tags -> All { f1 }`,
 		`(tags -> Count { true }) >= 0`,
 		`tags -> All { (tags -> Reduce(0) |$a, $b| { $a }) }`,
-		// the bodies of Map and Reduce yield any value
 		`(tags -> Map { $0 -> Len } -> Sum) >= 0`,
 	)
 }
 
-// Min and Max with an argument rank a scalar against a scalar, so a list
-// argument is refused as a list receiver is: the order would rank the list
-// above every scalar and hand it back.
 func TestStaticInvariant_MinAndMaxTakeAScalarArgument(t *testing.T) {
 	t.Parallel()
 	wantIssues(t, map[string][]string{
@@ -172,11 +159,8 @@ func TestStaticInvariant_MinAndMaxTakeAScalarArgument(t *testing.T) {
 	)
 }
 
-// An integer division or modulo by the constant zero errors on every
-// instance: `%` whatever its left operand, `/` when that operand is an
-// integer constant too. A float divided by zero is ±Inf, and the check does not
-// know that an Integer property is no float, so `/` by zero with any other left
-// operand loads; a divisor read from the data may be zero on one instance alone.
+// A float divided by zero is ±Inf, and the check does not know that an Integer property is no float. So `/`
+// by zero is refused only when its left operand is an integer constant too.
 func TestStaticInvariant_AConstantIntegerDivisionByZeroIsRefused(t *testing.T) {
 	t.Parallel()
 	const (
@@ -203,8 +187,6 @@ func TestStaticInvariant_AConstantIntegerDivisionByZeroIsRefused(t *testing.T) {
 	)
 }
 
-// A modulo by zero whose left operand `%` already refuses is that one break,
-// and a negated zero is the constant zero.
 func TestStaticInvariant_ADivisionByZeroIsJudgedOnce(t *testing.T) {
 	t.Parallel()
 	const (
@@ -226,8 +208,6 @@ func TestStaticInvariant_ADivisionByZeroIsJudgedOnce(t *testing.T) {
 	wantLoads(t, `(MAIN_LINE.qty % -(2)) == 1`, `(-(1) / 2) == 0`)
 }
 
-// The right of `in` is named as every other operand is, in the form the
-// evaluator's message takes too.
 func TestStaticInvariant_InNamesItsRightOperand(t *testing.T) {
 	t.Parallel()
 	wantIssues(t, map[string][]string{
@@ -237,8 +217,7 @@ func TestStaticInvariant_InNamesItsRightOperand(t *testing.T) {
 	wantLoads(t, `"a" in tags`, `("a" in nil) == false`)
 }
 
-// The check folds integer constants by the evaluator's own arithmetic, so a fold
-// that overflows or divides by zero is refused wherever it is written, and once.
+// The check folds by the evaluator's own arithmetic, so a fold that overflows or divides by zero is refused.
 func TestStaticInvariant_AnIntegerConstantIsFolded(t *testing.T) {
 	t.Parallel()
 	const (
@@ -298,8 +277,7 @@ func TestStaticInvariant_AnIntegerConstantIsFolded(t *testing.T) {
 	)
 }
 
-// A numeric variable no lambda binds is nil, so it is judged as the nil literal
-// is, and one a misspelt function might bind is not judged beside the name.
+// A variable that a misspelt function might bind is not judged beside the name.
 func TestStaticInvariant_AnUnboundNumericVariableIsNil(t *testing.T) {
 	t.Parallel()
 	wantIssues(t, map[string][]string{
@@ -322,8 +300,7 @@ func TestStaticInvariant_AnUnboundNumericVariableIsNil(t *testing.T) {
 	)
 }
 
-// A lambda whose shape its builtin refuses is one mistake, so no parameter in
-// its body is judged; a name nothing binds is a mistake of its own.
+// No parameter in the refused lambda's body is judged, and a name nothing binds is a mistake of its own.
 func TestStaticInvariant_AMisshapenLambdaIsOneIssue(t *testing.T) {
 	t.Parallel()
 	wantIssues(t, map[string][]string{
@@ -336,18 +313,21 @@ func TestStaticInvariant_AMisshapenLambdaIsOneIssue(t *testing.T) {
 	})
 }
 
-// A value that is a scalar or a list, the check knows not which, has no member
-// whatever order its alternatives are written in, and any other position takes
-// it.
+// The check does not know which of the two the value is, and the order of its alternatives must not matter.
 func TestStaticInvariant_AScalarOrAListHasNoMember(t *testing.T) {
 	t.Parallel()
-	const none = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+	const (
+		none  = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+		mayBe = `E_INVALID_INVARIANT "b" is read from a value that may be a scalar or a list`
+	)
 	wantIssues(t, map[string][]string{
-		`(f1 ? { 1 : tags }).b == nil`:                   {none},
-		`(f1 ? { tags : 1 }).b == nil`:                   {none},
-		`([1, tags, nil] -> First).b == nil`:             {none},
-		`(f1 ? { (f1 ? { tags : 1 }) : "a" }).b == nil`:  {none},
-		`([[1], "a"] -> Compact -> All { $0.b == nil })`: {none},
+		`(f1 ? { 1 : tags }).b == nil`:                        {none},
+		`(f1 ? { tags : 1 }).b == nil`:                        {none},
+		`([1, tags, nil] -> First).b == nil`:                  {none},
+		`(f1 ? { (f1 ? { tags : 1 }) : "a" }).b == nil`:       {none},
+		`([[1], "a"] -> Compact -> All { $0.b == nil })`:      {none},
+		`(f1 ? { (f1 ? { 1 : tags }) : MAIN_LINE }).b == nil`: {mayBe},
+		`(f1 ? { MAIN_LINE : (f1 ? { 1 : tags }) }).b == nil`: {mayBe},
 	})
 	wantLoads(t,
 		`((f1 ? { 1 : tags }) -> Len) == 1`,
@@ -357,38 +337,39 @@ func TestStaticInvariant_AScalarOrAListHasNoMember(t *testing.T) {
 		`([1] + (tags -> Reduce(0) |$a, $x| { $x })) -> Len == 1`,
 		`(f1 ? { 1 : tags })[0] == 1`,
 		`f1 ? { true : tags }`,
-		`(f1 ? { (f1 ? { 1 : tags }) : MAIN_LINE }).b == nil`,
-		`(f1 ? { MAIN_LINE : (f1 ? { 1 : tags }) }).b == nil`,
 	)
 }
 
-// A list that stands beside a scalar holds what it holds: flattened, an
-// instance in it keeps its members, and no instance in it leaves none.
+// Flattened, a list holds what its lists hold, so a member is read from it only when each holds instances.
 func TestStaticInvariant_AMixedListFlattensToWhatItsListsHold(t *testing.T) {
 	t.Parallel()
-	const none = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+	const (
+		none  = `E_INVALID_INVARIANT "b" is read from a value that has no members`
+		mayBe = `E_INVALID_INVARIANT "qty" is read from a value that may be a scalar or a list`
+	)
 	wantIssues(t, map[string][]string{
-		`([["a"], 1] -> Flatten -> First).b == nil`:                {none},
-		`([tags, 1] -> Flatten -> First).b == nil`:                 {none},
-		`([[["a"], 1]] -> Flatten -> Flatten -> First).b == nil`:   {none},
-		`([[[1], 1], [["a"]]] -> Flatten -> Flatten -> First).b`:   {none},
-		`([[1, []], "a"] -> Flatten -> Flatten -> First).b == nil`: {none},
-		`([PLACED_BY, ["a"]] -> Flatten -> First).b == nil`:        {`E_INVALID_INVARIANT "b" is read through an association`},
+		`([["a"], 1] -> Flatten -> First).b == nil`:                                      {none},
+		`([tags, 1] -> Flatten -> First).b == nil`:                                       {none},
+		`([[["a"], 1]] -> Flatten -> Flatten -> First).b == nil`:                         {none},
+		`([[[1], 1], [["a"]]] -> Flatten -> Flatten -> First).b`:                         {none},
+		`([[1, []], "a"] -> Flatten -> Flatten -> First).b == nil`:                       {none},
+		`([PLACED_BY, ["a"]] -> Flatten -> First).b == nil`:                              {`E_INVALID_INVARIANT "b" is read through an association`},
+		`([[MAIN_LINE], 1] -> Flatten -> First).qty != nil || true`:                      {mayBe},
+		`([1, [MAIN_LINE]] -> Flatten -> First).qty != nil || true`:                      {mayBe},
+		`[LINES, 1] -> Flatten -> Filter |$l| { $l != 1 } -> All |$l| { $l.qty != nil }`: {mayBe},
+		`([LINES, name] -> Flatten -> First).qty != nil || true`:                         {mayBe},
+		`([LINES, PLACED_BY] -> Flatten -> First).qty != nil || true`:                    {`E_INVALID_INVARIANT "qty" is read from a value that may be an association's key`},
+		`([[[MAIN_LINE], 1]] -> Flatten -> Flatten -> First).qty != nil || true`:         {mayBe},
+		`(([[MAIN_LINE], 1] + [tags]) -> Flatten -> First).qty != nil || true`:           {mayBe},
 	})
 	wantLoads(t,
-		`([[MAIN_LINE], 1] -> Flatten -> First).qty != nil || true`,
-		`([1, [MAIN_LINE]] -> Flatten -> First).qty != nil || true`,
-		`[LINES, 1] -> Flatten -> Filter |$l| { $l != 1 } -> All |$l| { $l.qty != nil }`,
-		`([LINES, name] -> Flatten -> First).qty != nil || true`,
-		`([LINES, PLACED_BY] -> Flatten -> First).qty != nil || true`,
+		`([[MAIN_LINE], LINES] -> Flatten -> First).qty != nil || true`,
 		`([[MAIN_LINE], 1] -> Flatten -> First) -> Default(MAIN_LINE) != nil`,
-		`([[[MAIN_LINE], 1]] -> Flatten -> Flatten -> First).qty != nil || true`,
-		`(([[MAIN_LINE], 1] + [tags]) -> Flatten -> First).qty != nil || true`,
 	)
 }
 
-// The check knows a value is never nil where a Then body over it is the constant
-// 0 and not nil: the filter then keeps nothing, and Min refuses it.
+// The check knows a value is never nil where a Then body over it is the constant 0 and not nil. The filter
+// then keeps nothing, and Min refuses it.
 func TestStaticInvariant_AValueIsKnownNeverNil(t *testing.T) {
 	t.Parallel()
 	position := func(v string) string {
@@ -424,9 +405,6 @@ func TestStaticInvariant_AValueIsKnownNeverNil(t *testing.T) {
 	})
 }
 
-// A list a function leaves empty keeps its element's kind, so a guard's
-// fallback of another kind is refused over it; and a guard compares each pair
-// of its alternatives, its receiver among them or not.
 func TestStaticInvariant_AGuardComparesEveryAlternative(t *testing.T) {
 	t.Parallel()
 	const (
@@ -446,7 +424,6 @@ func TestStaticInvariant_AGuardComparesEveryAlternative(t *testing.T) {
 	)
 }
 
-// loadBoundedLists loads inv on a type whose lists are bounded to length 0.
 func loadBoundedLists(t *testing.T, inv string) diag.Result {
 	t.Helper()
 	src := `schema "s"
@@ -465,9 +442,8 @@ type T {
 	return res
 }
 
-// A list bounded to length 0 is the empty list or nil, so it is known empty,
-// and it keeps its element's kind. A required one is never nil, so a guard
-// over it yields it.
+// The list is empty or nil, and it keeps its element's kind. A required one is never nil, so a guard over it
+// yields it.
 func TestStaticInvariant_AListBoundedToLengthZeroIsEmpty(t *testing.T) {
 	t.Parallel()
 	const minEmpty = "E_INVALID_INVARIANT Min takes a list that holds an element, and its receiver is not one"

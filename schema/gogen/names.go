@@ -12,10 +12,9 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// goExportedIdent converts a yammm name to an exported Go identifier through
-// ident.ToUpperCamelInitialisms. An all-separator name yields "" and a
-// digit-leading one (an enum value such as "2020") an unexported
-// "_"-prefixed string, so both take an "X" prefix.
+// goExportedIdent converts a yammm name to an exported Go identifier. An all-separator name converts to ""
+// and a digit-leading one, such as the enum value "2020", to an unexported "_" form, so both take an "X"
+// prefix.
 func goExportedIdent(name string, inits map[string]bool) string {
 	out := ident.ToUpperCamelInitialisms(name, inits)
 	if out == "" {
@@ -27,19 +26,18 @@ func goExportedIdent(name string, inits map[string]bool) string {
 	return out
 }
 
-// goPackageName lowers a schema name, an identifier, into a package name and
-// drops its underscores. A keyword, "main", "init" and a predeclared
-// identifier, which an importing file would lose, take "_".
+// goPackageName lowers a schema name into a package name and drops its underscores. A keyword, "main", "init"
+// and a predeclared identifier, which an importing file would lose, take "_", as does [ignoredPackage].
 func goPackageName(name string) string {
 	out := strings.ReplaceAll(strings.ToLower(name), "_", "")
-	if token.IsKeyword(out) || types.Universe.Lookup(out) != nil || out == "main" || out == "init" {
+	if token.IsKeyword(out) || types.Universe.Lookup(out) != nil || out == "main" || out == "init" || out == ignoredPackage {
 		return out + "_"
 	}
 	return out
 }
 
-// The words that open each family's exact spelling. None ends in "X" and none
-// is "EDGE", which keeps every exact spelling off every bare one.
+// The words that open each family's exact spelling. None ends in "X" and none is "EDGE", which keeps every
+// exact spelling off every bare one.
 const (
 	wordType            = "Type"
 	wordDataType        = "DataType"
@@ -51,9 +49,8 @@ const (
 	wordField           = "Field"
 )
 
-// exactSpelling is word, "_", and each identity part written by [exactPart],
-// joined by "__"; the package doc's Names section states why no bare spelling
-// and no other identity can hold it.
+// exactSpelling is word, "_", and each identity part written by [exactPart], joined by "__". The package
+// doc's Names section states why no other entity can hold it.
 func exactSpelling(word string, parts ...string) string {
 	written := make([]string, len(parts))
 	for i, p := range parts {
@@ -62,8 +59,8 @@ func exactSpelling(word string, parts ...string) string {
 	return word + "_" + strings.Join(written, "__")
 }
 
-// exactPart writes s with every letter and digit kept and every other rune as
-// "_<hex>_", its code point in upper-case hexadecimal.
+// exactPart writes s with every letter and digit kept and every other rune as "_<hex>_", its code point in
+// upper-case hexadecimal.
 func exactPart(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -76,15 +73,14 @@ func exactPart(s string) string {
 	return b.String()
 }
 
-// constExact is a value constant's exact spelling: its enum's exact spelling,
-// whose word fixes how many parts follow, and the value as one more part.
+// constExact is a value constant's exact spelling: its enum's, whose word fixes how many parts follow, and
+// the value as one more part.
 func constExact(enumExact, value string) string {
 	return wordConst + "_" + enumExact + "__" + exactPart(value)
 }
 
-// reservedNames are the identifiers gogen emits or once emitted, each a
-// permanent claimant of its spelling; freeing one would move the emitted name
-// of an entity that claims it.
+// reservedNames are the identifiers gogen emits or once emitted. Freeing one would move the emitted name of
+// an entity that claims it.
 //
 //nolint:gochecknoglobals // Intentional: static reserved-name list.
 var reservedNames = []string{
@@ -97,30 +93,25 @@ var reservedNames = []string{
 	dateGoName,
 }
 
-// enumKey names an inline enum by its owner's exact spelling and its
-// property's name.
 type enumKey struct {
 	owner, property string
 }
 
-// constKey names an enum value constant by its enum's exact spelling and the
-// value.
 type constKey struct {
 	enum, value string
 }
 
-// nameTable holds the Go name of every top-level declaration a schema entity
-// gives, and the initialism set every name is derived with.
+// nameTable holds the Go name of every top-level declaration a schema entity gives.
 type nameTable struct {
 	inits       map[string]bool
 	types       map[schema.TypeID]string
 	dataTypes   map[schema.DataType]string
-	dtKeys      map[schema.DataType]string // each data type's exact spelling
+	dtKeys      map[schema.DataType]string // exact spellings
 	edges       map[schema.Relation]string
 	inlineEnum  map[enumKey]string
-	enumKeys    map[enumKey]string // each inline enum's exact spelling
+	enumKeys    map[enumKey]string // exact spellings
 	elements    map[schema.DataType]string
-	elementKeys map[schema.DataType]string // each element enum's exact spelling
+	elementKeys map[schema.DataType]string // exact spellings
 	consts      map[constKey]string
 }
 
@@ -130,9 +121,8 @@ type claim struct {
 	assign      func(name string)
 }
 
-// buildNameTable names every schema entity's declaration by the package doc's
-// Names rule. Every bare spelling is counted before any name is assigned, so a name
-// depends on the set of claims and never on their order.
+// buildNameTable names every declaration by the package doc's Names rule. It counts every bare spelling
+// before it assigns any name, so no name depends on the order of the claims.
 func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec) *nameTable {
 	nt := &nameTable{
 		inits:       inits,
@@ -236,25 +226,23 @@ func typeKey(t schema.Type) string {
 	return exactSpelling(wordType, t.SchemaName(), t.Name())
 }
 
-// edgeKey is an association's exact spelling, which also keys its EDGE_ struct
-// as an enum owner.
+// edgeKey is an association's exact spelling, which also keys its EDGE_ struct as an enum owner.
 func edgeKey(e edgeRec) string {
 	return exactSpelling(wordAssociation, e.owner.SchemaName(), e.owner.Name(), e.rel.Name())
 }
 
-// ident is goExportedIdent under the table's initialism set.
 func (nt *nameTable) ident(name string) string {
 	return goExportedIdent(name, nt.inits)
 }
 
-// fieldWire is one struct field before it is named: its wire key, which is
-// unique in its struct, and its bare Go spelling.
+// fieldWire is one struct field before it is named: its wire key, unique in its struct, and its bare Go
+// spelling.
 type fieldWire struct {
 	wire, bare string
 }
 
-// fieldNames names every field of one struct, keyed by wire key: the bare
-// spelling when no other field claims it, and otherwise "Field_" and the key.
+// fieldNames names every field of one struct, by wire key: the bare spelling when no other field claims it,
+// or else "Field_" and the key.
 func fieldNames(fields []fieldWire) map[string]string {
 	claimants := map[string]int{}
 	for _, f := range fields {
@@ -271,33 +259,27 @@ func fieldNames(fields []fieldWire) map[string]string {
 	return names
 }
 
-// goType returns the resolved Go type name for a type identity.
 func (nt *nameTable) goType(id schema.TypeID) (string, bool) {
 	n, ok := nt.types[id]
 	return n, ok
 }
 
-// goDataType returns the resolved Go type name for a datatype.
 func (nt *nameTable) goDataType(dt schema.DataType) (string, bool) {
 	n, ok := nt.dataTypes[dt]
 	return n, ok
 }
 
-// goInlineEnum returns the Go type name of the inline enum property p declares
-// in owner's struct.
 func (nt *nameTable) goInlineEnum(owner enumOwner, p schema.Property) string {
 	return nt.inlineEnum[enumKey{owner: owner.key, property: p.Name()}]
 }
 
-// goDataTypeElement returns the Go type name of the inline enum a List
-// DataType holds as its innermost element. It is false for any other DataType.
+// goDataTypeElement returns the Go type name of the inline enum a List DataType holds as its innermost
+// element, and false for any other DataType.
 func (nt *nameTable) goDataTypeElement(dt schema.DataType) (string, bool) {
 	n, ok := nt.elements[dt]
 	return n, ok
 }
 
-// enumOwner names the struct an inline-enum field belongs to by its exact
-// spelling, which no other struct shares.
 type enumOwner struct {
 	key string
 }

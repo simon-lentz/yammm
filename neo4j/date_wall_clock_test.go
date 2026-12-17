@@ -9,13 +9,8 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
 )
 
-// A Date carries no time of day. dbtype.Date holds a whole time.Time, and a
-// driver before v6.4.0 derived its day number by a division that truncated
-// toward zero, so a pre-1970 instant with a time of day landed a day late —
-// measured against a live server as 1969-07-20T18:00:00Z stored as 1969-07-21.
-//
-// It drives [CoerceParams], and covers both forms a
-// caller hands a Date in: the rule holds only where it is wired in.
+// A driver before v6.4.0 truncated a dbtype.Date's day number toward zero, so a pre-1970 instant with a time
+// of day was stored a day late.
 func TestCoerceDate_KeepsTheWallClockDate(t *testing.T) {
 	t.Parallel()
 	instants := []struct {

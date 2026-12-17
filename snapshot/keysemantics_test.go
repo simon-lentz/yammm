@@ -17,22 +17,14 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// An empty key and an absent key are one state. immutable.Key.Len() and
-// immutable.Key.String() already collapse them, so every position that reads a
-// key must branch on length. These tests pin the two boundaries where the
-// distinction leaked: the string form graph.UnresolvedEdge.TargetKey carries.
-
-// TestRoundTrip_AbsentAssociationKeepsEmptyTargetKey pins the documented
-// contract that UnresolvedEdge.TargetKey is empty for the "absent" and "empty"
-// reasons. The wire writes no target key for those reasons, so the value has to
-// survive a round trip as "" rather than as the "[]" a keyless key renders to.
+// The wire writes no target key for "absent" and "empty", so it loads as "" and not as the "[]" a keyless key
+// renders.
 func TestRoundTrip_AbsentAssociationKeepsEmptyTargetKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := testSchema(t)
 
-	// Person declares a required EMPLOYER association and this instance carries
-	// no edge for it, so the snapshot holds one "absent" unresolved record.
+	// This Person has no edge under its required EMPLOYER, so the snapshot holds one "absent" record.
 	snap := buildSnapshot(t, s,
 		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 
@@ -68,7 +60,6 @@ func TestRoundTrip_AbsentAssociationKeepsEmptyTargetKey(t *testing.T) {
 	}
 }
 
-// childRow returns the types-table row index the given type name occupies.
 func childRow(t *testing.T, data []byte, name string) int {
 	t.Helper()
 	for i, row := range wireTypeTable(t, data) {
@@ -80,11 +71,6 @@ func childRow(t *testing.T, data []byte, name string) int {
 	return -1
 }
 
-// TestInfo_ReportsAnUnresolvableInstancesEntry pins that Info reports a short
-// count rather than presenting one as complete. Info resolves no schema, so it
-// cannot run Load's validation — but an instances entry naming no table row is
-// a structural defect Info can see, and skipping it silently produced a clean
-// summary for a document Load and Verify refuse.
 func TestInfo_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -99,7 +85,7 @@ func TestInfo_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 		t.Fatalf("fixture shape changed; no Parent instances entry in:\n%s", data)
 	}
 
-	// The clean document is the control: Info counts it and reports nothing.
+	// The clean document is the control.
 	clean, err := snapshot.Stat(ctx, data)
 	if err != nil {
 		t.Fatalf("Info reported the unedited document: %v", err)
@@ -108,7 +94,6 @@ func TestInfo_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 		t.Fatal("fixture is vacuous: Info counts no instances in the unedited document")
 	}
 
-	// Load refuses the edited document, which is what makes a clean Info a defect.
 	if _, err := snapshot.Unmarshal(ctx, edited, s, snapshot.WithIntegrityCheck(false)); err == nil {
 		t.Fatal("precondition: Load must refuse an out-of-range instances row")
 	}
@@ -126,8 +111,7 @@ func TestInfo_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 	}
 }
 
-// bigKeySchema keys on a String, because no schema may key on an Integer —
-// a numeric key component reaches the writer only through a document.
+// bigKeySchema keys on a String, so a numeric key component comes only from a document.
 const bigKeySchema = `schema "bigkey"
 
 type Ref {
@@ -136,10 +120,7 @@ type Ref {
 }
 `
 
-// TestMarshal_KeepsAnIntegerTargetKeyBeyondExactFloat pins the unresolved
-// record's target key against a float64 round trip. The key arrives as its
-// canonical string form and is parsed back for the wire; parsing it without
-// UseNumber rewrote any component past 2^53 to a neighbouring value, silently.
+// A parse without UseNumber would rewrite a component past 2^53 to a neighbouring value.
 func TestMarshal_KeepsAnIntegerTargetKeyBeyondExactFloat(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -171,8 +152,6 @@ func TestMarshal_KeepsAnIntegerTargetKeyBeyondExactFloat(t *testing.T) {
 			Reason:     "target_missing",
 		}},
 	})
-	// The fixture is only meaningful while the value is outside float64's
-	// exactly-representable integer range.
 	if int64(float64(beyondExact)) == beyondExact {
 		t.Fatal("fixture is vacuous: the value survives a float64 round trip")
 	}

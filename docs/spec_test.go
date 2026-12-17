@@ -6,25 +6,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/mdsnippet"
 )
 
-// SPEC.md's examples are gated three ways, weakest claim to strongest:
-//
-//   - every block of real yammm code PARSES, as mdsnippet.ParseErrors judges it;
-//   - every ```yammm-schema block additionally LOADS clean;
-//   - every block naming a diagnostic code in a comment PRODUCES that code.
-//
-// Loading is deliberately opt-in rather than blanket. Most examples here are
-// illustrative fragments: a property line whose type is declared three sections
-// earlier, two spellings of one property shown as alternatives, a type body
-// demonstrating relation syntax with no primary key because keys are not the
-// subject. Making them all load would mean editing them into test fixtures —
-// declaring types nobody reads, adding keys to examples about something else —
-// which is a bad trade for a document whose job is to be read. Parsing is the
-// right blanket guarantee; ```yammm-schema marks the blocks whose SEMANTICS are
-// the point, where a plausible-looking mistake would survive parsing.
-//
-// The fence vocabulary and the gates live in
-// [github.com/simon-lentz/yammm/internal/mdsnippet] so that this document and
-// the plugin reference corpus cannot drift apart on what a tag means.
+// Loading is opt-in by the yammm-schema fence tag: most of SPEC.md's examples are fragments that only parse.
 
 const specFile = "SPEC.md"
 
@@ -60,9 +42,7 @@ func TestSpecLoadableExamples(t *testing.T) {
 
 func TestSpecInvalidExamples(t *testing.T) {
 	t.Parallel()
-	// SPEC.md need not carry any deliberately-invalid example, so the count is
-	// logged rather than asserted; the plugin corpus is where this gate earns
-	// its keep.
+	// SPEC.md need not hold an invalid example, so the count is logged.
 	t.Logf("invalid-checked %d blocks", mdsnippet.AssertInvalid(t, specBlocks(t)))
 }
 

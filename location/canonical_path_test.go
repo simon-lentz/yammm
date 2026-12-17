@@ -11,30 +11,25 @@ import (
 )
 
 func TestSourceIDFromPath_Absolute(t *testing.T) {
-	// Get current working directory to construct absolute path
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("failed to get cwd: %v", err)
 	}
 
-	// Relative path should become absolute
 	cp, err := SourceIDFromPath("testfile.go")
 	if err != nil {
 		t.Fatalf("SourceIDFromPath failed: %v", err)
 	}
 
-	// Result should start with / (Unix) or contain :/ (Windows)
 	s := cp.String()
 	if !strings.HasPrefix(s, "/") && !strings.Contains(s, ":/") {
 		t.Errorf("expected absolute path, got %q", s)
 	}
 
-	// Should contain the expected file name
 	if !strings.HasSuffix(s, "testfile.go") {
 		t.Errorf("expected path to end with testfile.go, got %q", s)
 	}
 
-	// Should be under cwd as the filesystem spells it
 	expectedPrefix := identityForm(diskSpelling(t, cwd))
 	if !strings.HasPrefix(s, expectedPrefix) {
 		t.Errorf("expected path to start with %q, got %q", expectedPrefix, s)
@@ -42,10 +37,9 @@ func TestSourceIDFromPath_Absolute(t *testing.T) {
 }
 
 func TestSourceIDFromPath_Clean(t *testing.T) {
-	// Paths with . and .. should be cleaned
 	tests := []struct {
 		input    string
-		contains string // The cleaned suffix we expect
+		contains string
 	}{
 		{"/a/../b", "/b"},
 		{"/a/./b", "/a/b"},
@@ -55,7 +49,6 @@ func TestSourceIDFromPath_Clean(t *testing.T) {
 
 	for _, tt := range tests {
 		if runtime.GOOS == "windows" {
-			// Skip Unix-style absolute paths on Windows
 			continue
 		}
 
@@ -70,7 +63,6 @@ func TestSourceIDFromPath_Clean(t *testing.T) {
 				t.Errorf("expected path to contain %q, got %q", tt.contains, s)
 			}
 
-			// Should not contain . or .. (except as part of file names)
 			if strings.Contains(s, "/./") || strings.Contains(s, "/../") {
 				t.Errorf("path should be cleaned, got %q", s)
 			}
@@ -79,7 +71,6 @@ func TestSourceIDFromPath_Clean(t *testing.T) {
 }
 
 func TestSourceIDFromPath_ForwardSlashes(t *testing.T) {
-	// Result should use forward slashes on all platforms
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("failed to get cwd: %v", err)
@@ -97,7 +88,6 @@ func TestSourceIDFromPath_ForwardSlashes(t *testing.T) {
 }
 
 func TestSourceIDFromPath_NonExistentPath(t *testing.T) {
-	// Non-existent paths should not error (supports new file creation)
 	cp, err := SourceIDFromPath("/nonexistent/path/to/file.yammm")
 	if runtime.GOOS == "windows" {
 		cp, err = SourceIDFromPath("C:/nonexistent/path/to/file.yammm")
@@ -115,7 +105,6 @@ func TestSourceIDFromPath_NonExistentPath(t *testing.T) {
 func TestSourceIDFromPath_Symlink(t *testing.T) {
 	skipOnWindows(t, "symlink test not reliable on Windows")
 
-	// Create a temp directory with a symlink
 	tmpDir := t.TempDir()
 
 	realDir := filepath.Join(tmpDir, "real")
@@ -135,14 +124,12 @@ func TestSourceIDFromPath_Symlink(t *testing.T) {
 
 	linkedFile := filepath.Join(linkDir, "file.txt")
 
-	// Canonicalize the symlinked path
 	cp, err := SourceIDFromPath(linkedFile)
 	if err != nil {
 		t.Fatalf("SourceIDFromPath failed: %v", err)
 	}
 
-	// An existing path's canonical form resolves every link, the temporary
-	// directory's ancestors included (/var -> /private/var on macOS).
+	// Every link is resolved, the temporary directory's ancestors included (/var is /private/var on macOS).
 	if s, want := cp.String(), identityForm(diskSpelling(t, linkedFile)); s != want {
 		t.Errorf("SourceIDFromPath(%q) = %q, want fully resolved %q", linkedFile, s, want)
 	}
@@ -157,7 +144,6 @@ func TestSourceIDFromPath_ErrorHandling(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root traverses a directory whatever its permission bits")
 		}
-		// Create a directory with a file, then remove read permission
 		unreadableDir := filepath.Join(tmpDir, "unreadable")
 		if err := os.Mkdir(unreadableDir, 0o700); err != nil {
 			t.Fatalf("mkdir: %v", err)
@@ -168,7 +154,6 @@ func TestSourceIDFromPath_ErrorHandling(t *testing.T) {
 			t.Fatalf("write file: %v", err)
 		}
 
-		// Remove all permissions from directory
 		if err := os.Chmod(unreadableDir, 0o000); err != nil {
 			t.Fatalf("chmod: %v", err)
 		}
@@ -198,9 +183,8 @@ func TestSourceIDFromPath_ErrorHandling(t *testing.T) {
 		if err == nil {
 			t.Error("expected error for symlink loop, got nil")
 		}
-		// Use semantic error classification instead of brittle string matching.
-		// The error message text varies by OS/locale ("too many links", "too many levels of symbolic links", etc.)
-		// Verify: (1) path is mentioned, (2) not fs.ErrNotExist (would trigger fallback), (3) not permission error
+		// The message text varies by OS and locale, so the error is classified. It must not match
+		// fs.ErrNotExist, which would select the fallback.
 		if !strings.Contains(err.Error(), linkA) {
 			t.Errorf("error should reference input path %q, got: %v", linkA, err)
 		}
@@ -283,19 +267,15 @@ func TestSourceIDFromPath_MapKey(t *testing.T) {
 	}
 }
 
-// TestLooksLikeAbsolute drives the absolute-path predicate behind
-// NewSourceID's collision check through every path family it distinguishes.
 func TestLooksLikeAbsolute(t *testing.T) {
 	tests := []struct {
 		input string
 		want  bool
 	}{
-		// Unix absolute paths
 		{"/path/to/file", true},
 		{"/etc/passwd", true},
 		{"/", true},
 
-		// Windows absolute paths
 		{"C:/path", true},
 		{"C:\\path", true},
 		{"C:/Windows", true},
@@ -304,32 +284,28 @@ func TestLooksLikeAbsolute(t *testing.T) {
 		{"z:\\x", true},
 		{"1:/x", false},
 
-		// Windows UNC paths
 		{"\\\\server\\share", true},
 		{"//server/share", true},
 		{"//", true},
 		{"\\\\", true},
 
-		// Synthetic identifiers (should NOT look like absolute paths)
 		{"test://unit/test.yammm", false},
 		{"inline:schema", false},
 		{"<stdin>", false},
 		{"embedded://app/builtin.yammm", false},
 
-		// Relative paths
 		{"relative/path", false},
 		{"file.txt", false},
 		{"./relative", false},
 		{"../parent", false},
 		{"..", false},
-		{"sub\\dir", false}, // Backslash but not UNC or volume
+		{"sub\\dir", false},
 
-		// Edge cases
 		{"", false},
-		{"C", false},        // Just a letter
-		{"C:", false},       // Volume without slash
-		{"1:/path", false},  // Digit, not letter
-		{"\\single", false}, // Single backslash (not UNC)
+		{"C", false},
+		{"C:", false},
+		{"1:/path", false},
+		{"\\single", false},
 	}
 
 	for _, tt := range tests {
@@ -341,11 +317,6 @@ func TestLooksLikeAbsolute(t *testing.T) {
 	}
 }
 
-// TestSourceIDFromPath_CrossPlatformInvariants validates the core invariants
-// against a real filesystem path so they run on every platform (the
-// Unix-literal tests above skip on Windows): forward-slash-only output,
-// absoluteness, cleaning of dirty inputs, and value-equality/map-key
-// semantics across constructions.
 func TestSourceIDFromPath_CrossPlatformInvariants(t *testing.T) {
 	tmpDir := t.TempDir()
 	subDir := filepath.Join(tmpDir, "sub", "dir")
@@ -362,8 +333,6 @@ func TestSourceIDFromPath_CrossPlatformInvariants(t *testing.T) {
 		t.Fatalf("SourceIDFromPath(%q): %v", testFile, err)
 	}
 
-	// requireInvariants asserts the two representation invariants every
-	// identity operation must preserve.
 	requireInvariants := func(label, s string) {
 		t.Helper()
 		if containsHostSeparator(s) {
@@ -376,8 +345,6 @@ func TestSourceIDFromPath_CrossPlatformInvariants(t *testing.T) {
 
 	requireInvariants("path", cp.String())
 
-	// Dirty construction (./..-laden) resolves to the same canonical value,
-	// so equality and map-key semantics hold across constructions.
 	cpDirty, err := SourceIDFromPath(filepath.Join(subDir, "..", "dir", ".", "file.txt"))
 	if err != nil {
 		t.Fatalf("SourceIDFromPath(dirty): %v", err)
@@ -391,10 +358,7 @@ func TestSourceIDFromPath_CrossPlatformInvariants(t *testing.T) {
 	}
 }
 
-// TestSourceIDFromPath_BackslashInvariant verifies that the host's separator is
-// always written as "/": on Windows no backslash survives canonicalization.
 func TestSourceIDFromPath_BackslashInvariant(t *testing.T) {
-	// Test with current working directory (which should exist)
 	cp, err := SourceIDFromPath(".")
 	if err != nil {
 		t.Fatalf("SourceIDFromPath(\".\") error: %v", err)
@@ -405,8 +369,6 @@ func TestSourceIDFromPath_BackslashInvariant(t *testing.T) {
 	}
 }
 
-// skipOnWindows skips tests that exercise Unix-style absolute paths or
-// platform behaviors (symlinks, permissions) that are unreliable on Windows.
 func skipOnWindows(t *testing.T, reason string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -414,20 +376,14 @@ func skipOnWindows(t *testing.T, reason string) {
 	}
 }
 
-// isHostAbsolute reports whether a canonical path string is absolute on this host.
 func isHostAbsolute(s string) bool {
 	return filepath.IsAbs(filepath.FromSlash(s))
 }
 
-// containsHostSeparator reports whether s holds the host's separator where it
-// is not "/": a canonical path writes every separator as "/".
 func containsHostSeparator(s string) bool {
 	return filepath.Separator != '/' && strings.ContainsRune(s, filepath.Separator)
 }
 
-// TestSourceIDFromPath_NFCNormalization holds a decomposed name to its
-// composed identity: NFD and NFC spellings of one name give one identity, in
-// NFC.
 func TestSourceIDFromPath_NFCNormalization(t *testing.T) {
 	tmpDir := t.TempDir()
 	nfd, err := SourceIDFromPath(filepath.Join(tmpDir, "cafe\u0301"))

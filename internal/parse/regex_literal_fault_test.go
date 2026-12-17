@@ -21,15 +21,12 @@ const (
 	invalidRefused = "E_SYNTAX invalid UTF-8 encoding"
 )
 
-// regexSite is one of the two places a schema compiles a regex.
 type regexSite struct {
 	// source returns a schema holding the regex whose text is pattern.
 	source func(pattern string) string
-	// compileError is the diagnostic the site draws for a pattern regexp
-	// refuses with err.
+	// compileError is the diagnostic the site draws for a pattern regexp refuses with err.
 	compileError func(pattern string, err error) string
-	// valued describes the value the tree holds for the regex, or is empty
-	// when it holds none.
+	// valued describes the value the tree holds for the regex, or is empty when it holds none.
 	valued func(f *File) string
 }
 
@@ -39,8 +36,7 @@ var regexSites = map[string]regexSite{
 		compileError: func(_ string, err error) string {
 			return fmt.Sprintf("E_INVALID_INVARIANT invalid regexp literal: %v", err)
 		},
-		// An invariant whose regex has no value names the nil that stands in
-		// for it, so no later check judges it.
+		// An invariant whose regex has no value names the nil that stands in for it.
 		valued: oneLiteralWithNoValue,
 	},
 	"pattern constraint": {
@@ -59,7 +55,6 @@ var regexSites = map[string]regexSite{
 	},
 }
 
-// issueLines returns each issue as its code and message, sorted.
 func issueLines(issues []diag.Issue) []string {
 	out := make([]string, 0, len(issues))
 	for _, iss := range issues {
@@ -69,15 +64,8 @@ func issueLines(issues []diag.Issue) []string {
 	return out
 }
 
-// TestParse_ARefusedRegexIsJudgedAsWrittenOrNotAtAll pins what a regex draws
-// when it holds text the source rules refuse, at both sites that compile one. A
-// NUL and a byte order mark are characters, so the regex is compiled with them
-// as written: regexp's verdict on that text, and on no other, says whether a
-// compile diagnostic stands beside the source rule's, and its error is the
-// message. A byte that is no part of a character gives the regex no text to
-// compile, so the byte's diagnostic stands alone whatever surrounds it. Most
-// class rows write the refused text where it is one end of a range, the place
-// a stand-in character would decide the verdict.
+// A NUL and a byte order mark are characters, so the regex is compiled with them as written. A byte that is
+// no part of a character gives it no text to compile, so that byte's diagnostic stands alone.
 func TestParse_ARefusedRegexIsJudgedAsWrittenOrNotAtAll(t *testing.T) {
 	t.Parallel()
 	patterns := []string{
@@ -125,17 +113,16 @@ func TestParse_ARefusedRegexIsJudgedAsWrittenOrNotAtAll(t *testing.T) {
 	}
 }
 
-// TestParse_ARefusedRegexTableHoldsBothVerdicts guards the table above: among
-// the texts a NUL or a mark is written into, regexp refuses some and compiles
-// others, and a refused character at one end of a class range decides it.
+// The table above must hold texts regexp refuses and texts it compiles, and a refused character at one end of
+// a class range must decide which.
 func TestParse_ARefusedRegexTableHoldsBothVerdicts(t *testing.T) {
 	t.Parallel()
 	for pattern, compiles := range map[string]bool{
 		"a\x00b": true, "a\x00(": false,
 		"[\x00-a]": true, "[b-\x00]": false,
 		"[\uFEFF-a]": false, "[b-\uFEFF]": true,
-		// U+FFFD is above "a" and "b", so a stand-in for a byte would refuse
-		// the first range and compile the second.
+		// U+FFFD is above "a" and "b", so a stand-in for a byte would refuse the first range and compile the
+		// second.
 		"[\uFFFD-a]": false, "[b-\uFFFD]": true,
 	} {
 		if _, err := regexp.Compile(pattern); (err == nil) != compiles {
@@ -144,12 +131,8 @@ func TestParse_ARefusedRegexTableHoldsBothVerdicts(t *testing.T) {
 	}
 }
 
-// TestParse_APatternWithNoTextIsNotCompiled pins a pattern beside refused
-// text. A pattern holding a NUL or a mark is compiled as written; one holding a
-// byte that is no part of a character is not compiled, so nothing but the byte
-// is reported for it. The last row writes an escape and a raw byte that make
-// one character between them: the source holds the raw byte, so the pattern is
-// not compiled.
+// The last row writes an escape and a raw byte that make one character between them: the source holds the raw
+// byte, so the pattern is not compiled.
 func TestParse_APatternWithNoTextIsNotCompiled(t *testing.T) {
 	t.Parallel()
 	rows := map[string]struct {

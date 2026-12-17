@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// An issue holds one value per key: a key set again keeps its place and takes
-// the last value, whichever call sets it.
 func TestIssueBuilder_ADetailKeySetAgainIsReplaced(t *testing.T) {
 	t.Parallel()
 	first := NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("b", "2").Build()
@@ -26,7 +24,6 @@ func TestIssueBuilder_ADetailKeySetAgainIsReplaced(t *testing.T) {
 	}
 }
 
-// A replacing value is held to valid UTF-8 as a first one is.
 func TestIssueBuilder_AReplacingValueIsHeldToValidUTF8(t *testing.T) {
 	t.Parallel()
 	want := []Detail{{"a", `"\xff"`}}
@@ -40,8 +37,6 @@ func TestIssueBuilder_AReplacingValueIsHeldToValidUTF8(t *testing.T) {
 	}
 }
 
-// A builder that has built an issue can build another: the second holds the
-// replaced value, and the first keeps its own.
 func TestIssueBuilder_ABuiltIssueKeepsItsDetails(t *testing.T) {
 	t.Parallel()
 	b := NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("b", "2")

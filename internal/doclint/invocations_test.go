@@ -11,8 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-// invocationRules is a small CLI: persistent --format and --no-color on the
-// program, --version on the program alone, and a help flag everywhere.
 func invocationRules() doclint.CommandRules {
 	help := doclint.Flag{Name: "help", Shorthand: "h", NoValue: true}
 	inherited := []doclint.Flag{{Name: "format"}, {Name: "no-color", NoValue: true}, help}
@@ -30,9 +28,8 @@ func invocationRules() doclint.CommandRules {
 	}
 }
 
-// invocationDoc holds the cases, a line each save the continued one on lines
-// 21 and 22 and the several spans of lines 8 and 9; a comment names a line's
-// case where its text does not.
+// invocationDoc holds one case a line. A trailing comment states the line's number, and its case where the
+// text does not.
 const invocationDoc = "# Fixture\n" +
 	"\n" +
 	"Run `yammm check schema.yammm data.json --type User` to validate.\n" + // 3: clean
@@ -78,9 +75,7 @@ const invocationDoc = "# Fixture\n" +
 	"````\n" +
 	"After the fences `yammm check --after-fences`.\n"
 
-// invocationFixture writes the documents under the test's temporary
-// directory and returns it. The directory holds no repository, so the gate
-// reads the files on disk, whether or not TMPDIR lies in another work tree.
+// invocationFixture writes the documents outside any repository, so the gate reads the files on disk.
 func invocationFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -100,11 +95,8 @@ func invocationFixture(t *testing.T) string {
 	return root
 }
 
-// edgeDoc holds the fence and span shapes a reading can get wrong, each
-// inline case a paragraph of its own, since a span may cross a paragraph's
-// lines. Each line the gate must read and report carries a flag that names its
-// case, lines 2 and 17 are read and clean, and a line it must not read would
-// be reported if it were.
+// edgeDoc holds the fence and span shapes a reading can get wrong. Each line the gate must report carries a
+// flag that names its case, and a line it must not read would be reported if it were.
 const edgeDoc = "```\n" +
 	"yammm check x.yammm\n" +
 	"```   \n" + // 3: a closing run followed by spaces closes
@@ -229,15 +221,12 @@ func TestAssertInvocationsExist_ReadsFencesAndSpansAsCommonMarkDoes(t *testing.T
 			t.Errorf("no report %q", exact)
 		}
 	}
-	// Every report above, the clean line 2 and the program alone on line 17.
+	// Lines 2 and 17 are read and clean.
 	if n != len(want)+2 {
 		t.Errorf("read %d invocations, want %d", n, len(want)+2)
 	}
 }
 
-// CommonMark reads CRLF and a lone CR as line endings, so a CR-only file holds
-// fences, and a span that opens at a CRLF ending is trimmed as one opening at
-// LF.
 func TestAssertInvocationsExist_ReadsEveryLineEndingAsCommonMarkDoes(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -259,7 +248,6 @@ func TestAssertInvocationsExist_ReadsEveryLineEndingAsCommonMarkDoes(t *testing.
 	}
 }
 
-// A prompt is a "$" alone or followed by white space; "$yammm" is a word.
 func TestAssertInvocationsExist_CutsOnlyAPrompt(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -278,8 +266,8 @@ func TestAssertInvocationsExist_CutsOnlyAPrompt(t *testing.T) {
 	}
 }
 
-// containerDoc holds fences inside a blockquote and on a list item's marker
-// line; each line the gate must read carries a flag that names its case.
+// containerDoc holds fences inside a blockquote and a list item. Each line the gate must read carries a flag
+// that names its case.
 const containerDoc = "> ```sh\n" +
 	"> yammm check --in-quote\n" +
 	"> ```\n" +
@@ -341,9 +329,7 @@ func TestAssertInvocationsExist_ReadsFencesInsideContainers(t *testing.T) {
 	}
 }
 
-// cobra looks a command up a level at a time, and at each level reads every
-// word left with that command's flags: a flag written before a subcommand is
-// read again one level down, where it may take a value.
+// cobra reads a flag written before a subcommand again one level down, where it may take a value.
 func TestAssertInvocationsExist_LooksUpALevelAtATime(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -400,9 +386,8 @@ func TestAssertInvocationsExist_ReportsEveryNameTheCLILacks(t *testing.T) {
 	}
 }
 
-// resolveDoc holds the lookups and flag words a reading can get wrong, a
-// line each; a line the gate must not report would be reported if it were
-// misread.
+// resolveDoc holds the lookups and flag words a reading can get wrong. A line the gate must not report would
+// be reported if it were misread.
 const resolveDoc = "`yammm --no-color verify`\n" + // 1: a flag taking no value takes no word
 	"`yammm snapshot [-o|--into] save`\n" + // 2: a synopsis word with alternatives takes none
 	"`yammm snapshot x.ys save -o out.ys`\n" + // 3: an operand ends the lookup
@@ -467,9 +452,7 @@ func TestAssertInvocationsExist_ResolvesAsCobraDoes(t *testing.T) {
 	}
 }
 
-// Every read invocation counts, a clean one included, so a caller can hold a
-// floor: ten inline spans on lines 3 to 12, nineteen fenced lines, the span on
-// line 44 and the CRLF file's line.
+// Ten inline spans on lines 3 to 12, nineteen fenced lines, the span on line 44 and the CRLF file's line.
 func TestAssertInvocationsExist_CountsWhatItRead(t *testing.T) {
 	t.Parallel()
 	r := &recorder{}
@@ -478,8 +461,6 @@ func TestAssertInvocationsExist_CountsWhatItRead(t *testing.T) {
 	}
 }
 
-// A table that cannot describe a program is refused before any file is read,
-// since a gap in it resolves an invocation against the wrong command.
 func TestAssertInvocationsExist_RefusesATableWithAGap(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -565,7 +546,6 @@ func TestAssertInvocationsExist_RefusesATableWithAGap(t *testing.T) {
 	}
 }
 
-// A report on a flag several commands define names them in one order.
 func TestAssertInvocationsExist_NamesAFlagsOwnersInOrder(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -586,9 +566,7 @@ func TestAssertInvocationsExist_NamesAFlagsOwnersInOrder(t *testing.T) {
 	}
 }
 
-// Each flag's unreadable shorthand is reported once, and none of them is
-// indexed, so two flags sharing one are not also reported as one spelling
-// defined twice.
+// No bad shorthand is indexed, so two flags that share one are not also reported as defined twice.
 func TestAssertInvocationsExist_ReportsEachBadShorthandOnce(t *testing.T) {
 	t.Parallel()
 	rules := invocationRules()
@@ -605,8 +583,6 @@ func TestAssertInvocationsExist_ReportsEachBadShorthandOnce(t *testing.T) {
 	}
 }
 
-// A table's problems are reported in one order, whatever the order of the map
-// the table is indexed by.
 func TestAssertInvocationsExist_ReportsEveryTableProblemInOrder(t *testing.T) {
 	t.Parallel()
 	rules := invocationRules()
@@ -639,10 +615,6 @@ func TestAssertInvocationsExist_MissingRootIsReported(t *testing.T) {
 	}
 }
 
-// In a work tree only tracked Markdown is read, and a tracked file the gate
-// cannot read is reported, never skipped. No directory is exempt, testdata
-// included.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertInvocationsExist_ReadsTheTrackedMarkdown(t *testing.T) {
 	isolateFromEnclosingRepository(t)

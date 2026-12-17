@@ -37,8 +37,8 @@ part type Piece {
 }
 `
 
-// declaredNamesDocument is a clean .ys holding a value at every position that
-// stores a name, each value a marker an undeclared name can be spliced beside.
+// declaredNamesDocument is a clean .ys that holds, at every position that stores a name, a marker an
+// undeclared name can be spliced beside.
 func declaredNamesDocument(t *testing.T) (schema.Schema, string) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), declaredNamesSchema, "names.yammm")
@@ -87,10 +87,6 @@ func declaredNamesDocument(t *testing.T) (schema.Schema, string) {
 	return s, string(data)
 }
 
-// Over every combination of the five positions, a document holding an
-// undeclared property name is refused by Load and Verify with one
-// E_SNAPSHOT_MALFORMED per name, whatever the load options, and the clean
-// document loads.
 func TestLoad_RefusesAnUndeclaredNameAtEveryPosition(t *testing.T) {
 	t.Parallel()
 	s, clean := declaredNamesDocument(t)

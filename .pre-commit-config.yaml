@@ -3,11 +3,7 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Golden files, testscript archives, and formatter-input fixtures are
-      # byte-exact test fixtures: their content (including the presence or
-      # absence of a trailing newline and any trailing whitespace) is the
-      # contract under test, so the text-rewriting hooks must never touch
-      # them.
+      # These fixtures are read byte for byte.
       - id: trailing-whitespace
         exclude: '(\.(golden|ys|txtar)$|^internal/format/testdata/)'
       - id: end-of-file-fixer
@@ -22,11 +18,8 @@ repos:
       - id: yamlfmt
   # --- GHA linting ---
   #
-  # actionlint is a tool directive in go.mod. It checks each run: block with
-  # the shellcheck it finds on PATH, so the hook is a python one whose only
-  # dependency is shellcheck-py at the shellcheck hook's rev: that binary
-  # comes first on the hook's PATH, and the host's own shellcheck, whatever
-  # its version, is never read.
+  # actionlint runs the shellcheck it finds on PATH, so this is a python hook with shellcheck-py at the shellcheck
+  # hook's rev, and the host's own is never read.
   - repo: local
     hooks:
       - id: actionlint
@@ -38,12 +31,7 @@ repos:
         entry: go tool actionlint
   # --- shell scripts ---
   #
-  # The gate's scripts and the Claude plugin's hooks. shellcheck-py pins the
-  # shellcheck binary by its rev, so the local hook and CI's pre-commit job run
-  # one version. --external-sources follows each
-  # `. scripts/toolchain.sh`, so a variable one script sets for another is
-  # checked across the pair. The hook runs from the repository root, which is
-  # where every script resolves the helper it sources.
+  # --external-sources follows `. scripts/toolchain.sh`, so a variable one script sets for another is checked.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
@@ -52,23 +40,11 @@ repos:
         args: [--external-sources]
   # --- Go formatting, imports & modules ---
   #
-  # Every tool is a `tool` directive in go.mod and is run through `go tool`, so
-  # the local hook and CI run one pinned version; CI installs none.
+  # Each tool is a `tool` directive in go.mod, so a local run and CI use one version. The hooks take pre-commit's
+  # file list, since a walk of the tree would reach gitignored files.
   #
-  # File-based and local, rather than tekwizely/pre-commit-golang's *-repo
-  # hooks. Those run `gofumpt -l -d .` and `go mod tidy` from the repo root and
-  # ignore the file list pre-commit passes; neither tool takes an exclude, so
-  # the walk reached the gitignored .claude/ tree and failed on work product
-  # that is never committed — formatter backups, and probe modules whose
-  # replace directives name export directories that no longer exist. A
-  # file-based hook sees only what git tracks, which is the same rule the repo
-  # already applies to what may be committed.
-  #
-  # `go tool` runs the tool's binary from the shared build cache, linking it
-  # there first when it is absent. pre-commit runs a hook's file batches in
-  # parallel processes, so on a cold cache one batch could execute the binary
-  # while another still wrote it, which Linux refuses ("text file busy"):
-  # require_serial runs the batches one after another.
+  # require_serial: `go tool` links a binary into the shared build cache, and Linux refuses to execute one that
+  # another batch is still writing.
   - repo: local
     hooks:
       - id: gofumpt
@@ -93,11 +69,7 @@ repos:
         entry: scripts/gomodtidy.sh
   # --- lint, vet & test: the commit gate ---
   #
-  # At a commit: the linter config against its schema, the pinned linter and vet
-  # for this host's build, and scripts/committest.sh, which runs the suite with
-  # go test's result cache and without the race detector. The CI pre-commit job
-  # skips these four hooks because the test workflow's jobs run the full gate's
-  # checks.
+  # The CI pre-commit job skips these four, since the test workflow's jobs run the full gate's checks.
   - repo: local
     hooks:
       - id: golangci-lint-config
@@ -129,10 +101,7 @@ repos:
         entry: scripts/committest.sh
   # --- lint, vet & test: the full gate ---
   #
-  # `make gate` runs every hook above that names no stage, then these three: the
-  # pinned linter for this host and windows/amd64, vet for every target
-  # scripts/vet.sh names, which CI gives a job of its own, and scripts/test.sh.
-  # No commit runs them.
+  # `make gate` runs every hook above that names no stage, then these three. No commit runs them.
   - repo: local
     hooks:
       - id: golangci-lint-full

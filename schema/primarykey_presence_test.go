@@ -9,10 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestCompletion_ConcreteTypeRequiresPrimaryKey pins the schema-level enforcement: a
-// concrete (non-abstract, non-part) type with no primary key — own or inherited — is
-// rejected at load with E_NO_PRIMARY_KEY, hoisting the graph layer's existing
-// E_GRAPH_MISSING_PK check (a node needs identity) to fail-fast at schema-load.
+// A node needs identity, so the load refuses the type before the graph layer's E_GRAPH_MISSING_PK would.
 func TestCompletion_ConcreteTypeRequiresPrimaryKey(t *testing.T) {
 	_, err := schema.LoadString(context.Background(),
 		"schema \"geo\"\n\ntype Tag {\n\tlabel String required\n}\n", "t.yammm")
@@ -21,10 +18,7 @@ func TestCompletion_ConcreteTypeRequiresPrimaryKey(t *testing.T) {
 	}
 }
 
-// TestCompletion_PrimaryKeyExemptions pins that the rule does NOT fire for the cases a
-// primary key is not required: abstract types (not instantiable), part types (embedded,
-// no independent identity — PK-less parts are a supported graph feature), and a concrete
-// type whose primary key is inherited from a parent.
+// An abstract type is not instantiable, and a part has no independent identity.
 func TestCompletion_PrimaryKeyExemptions(t *testing.T) {
 	cases := map[string]string{
 		"abstract_parent_concrete_child_has_own_pk": "schema \"s\"\n\nabstract type Base {\n\tname String required\n}\n\ntype Doc extends Base {\n\tid String primary\n}\n",
@@ -40,10 +34,7 @@ func TestCompletion_PrimaryKeyExemptions(t *testing.T) {
 	}
 }
 
-// TestCompletion_PrimaryKeyInheritedCrossSchema is the regression for the cross-schema
-// timing: a concrete type whose sole primary key is inherited from an IMPORTED parent
-// must not be flagged. The loader resolves imports topologically, so the inherited PK is
-// present by the time the presence check runs.
+// The loader resolves imports first, so the inherited key is present when the presence check runs.
 func TestCompletion_PrimaryKeyInheritedCrossSchema(t *testing.T) {
 	sources := map[string][]byte{
 		"main.yammm": []byte("schema \"main\"\n\nimport \"base.yammm\" as base\n\ntype Doc extends base.Entity {\n\ttitle String required\n}\n"),
@@ -54,11 +45,7 @@ func TestCompletion_PrimaryKeyInheritedCrossSchema(t *testing.T) {
 	}
 }
 
-// TestCompletion_PrimaryKeyDeferredCrossSchemaSupertype_NotFlagged pins the guard that
-// keeps the presence check from firing when a concrete type's only supertype is an
-// unresolved cross-schema reference. The primary key may be inherited from the
-// parent the reference hides, so emitting E_NO_PRIMARY_KEY here would be a false
-// positive: chainIncomplete skips the type.
+// The key may be inherited from the parent that the unresolved reference hides.
 func TestCompletion_PrimaryKeyDeferredCrossSchemaSupertype_NotFlagged(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "main",
@@ -71,8 +58,6 @@ func TestCompletion_PrimaryKeyDeferredCrossSchemaSupertype_NotFlagged(t *testing
 				Inherits: []*schema.TestASTTypeRef{
 					{Qualifier: "base", Name: "Entity"},
 				},
-				// No own primary key: it would come from base.Entity, which a nil
-				// registry cannot resolve yet.
 			},
 		},
 	}
@@ -85,13 +70,8 @@ func TestCompletion_PrimaryKeyDeferredCrossSchemaSupertype_NotFlagged(t *testing
 	}
 }
 
-// TestCompletion_PrimaryKeyDeferredTransitiveSupertype_NotFlagged pins that the deferral
-// guard reaches the FULL inheritance chain, not only direct supertypes. Leaf's own
-// supertype is the LOCAL Mid (which resolves), but Mid in turn extends an unresolved
-// cross-schema supertype, so Leaf's primary key may be inherited from
-// the not-yet-visible root. A direct-only guard would resolve Leaf's supertype, see no
-// inherited key, and emit a false-positive E_NO_PRIMARY_KEY; the transitive walk skips
-// Leaf because the deferral lives one level up.
+// Leaf's own supertype resolves, and the unresolved reference lies one level up, so a guard that read only
+// direct supertypes would blame Leaf.
 func TestCompletion_PrimaryKeyDeferredTransitiveSupertype_NotFlagged(t *testing.T) {
 	model := &schema.TestModel{
 		Name: "main",
@@ -100,16 +80,12 @@ func TestCompletion_PrimaryKeyDeferredTransitiveSupertype_NotFlagged(t *testing.
 		},
 		Types: []*schema.TestTypeDecl{
 			{
-				// Extends an unresolved cross-schema supertype: deferred under a nil
-				// registry, so its key (if any) is not yet visible.
 				Name: "Mid",
 				Inherits: []*schema.TestASTTypeRef{
 					{Qualifier: "base", Name: "Entity"},
 				},
 			},
 			{
-				// Sole supertype is the LOCAL Mid (resolves), so the deferral is one
-				// level up — Leaf's key may come transitively from base.Entity.
 				Name: "Leaf",
 				Inherits: []*schema.TestASTTypeRef{
 					{Qualifier: "", Name: "Mid"},

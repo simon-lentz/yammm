@@ -12,9 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-// recorder is a [doclint.TB] that captures failures instead of reporting them,
-// so the gate's failure path can be exercised. A gate is only worth having if
-// it fails when it should, and every rule below is checked in both directions.
+// recorder is a [doclint.TB] that captures failures, so the tests reach a gate's failure path.
 type recorder struct{ msgs []string }
 
 func (r *recorder) Helper() {}
@@ -29,10 +27,8 @@ func (r *recorder) reports(substr string) bool {
 	})
 }
 
-// runGate runs the gate over a copy of testdata/fixture restored as a module of
-// its own, so the gate runs its real entry point, go.mod read included, rather
-// than a path that only tests exercise. A run that resolved no link fails, so a
-// test asserting that a report is absent cannot pass with nothing read.
+// runGate runs the gate over a copy of testdata/fixture restored as a module. It fails on a run that resolved
+// no link, so an absent report is evidence.
 func runGate(t *testing.T) (*recorder, int) {
 	t.Helper()
 	r := &recorder{}
@@ -56,8 +52,6 @@ func TestAssertNoDanglingLinks_CleanPackageIsSilent(t *testing.T) {
 	}
 }
 
-// One case per shape a link can take, so no single resolution path can regress
-// unnoticed.
 func TestAssertNoDanglingLinks_ReportsEveryDanglingShape(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -84,9 +78,6 @@ func TestAssertNoDanglingLinks_SkipsAModuleThatSharesThePathPrefix(t *testing.T)
 	}
 }
 
-// The directory, not the package, is the resolution unit: the anchor lives in
-// a doc comment of package clean and the test it names lives in package
-// clean_test.
 func TestAssertNoDanglingLinks_ResolvesAcrossTestFiles(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -95,8 +86,7 @@ func TestAssertNoDanglingLinks_ResolvesAcrossTestFiles(t *testing.T) {
 	}
 }
 
-// godoc renders a bracketed lowercase name as literal text rather than
-// linkifying it, so it is out of this gate's scope by construction.
+// go doc renders a bracketed lowercase name as literal text.
 func TestAssertNoDanglingLinks_IgnoresLowercaseNames(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -105,10 +95,8 @@ func TestAssertNoDanglingLinks_IgnoresLowercaseNames(t *testing.T) {
 	}
 }
 
-// The file's own import wins over a same-named in-module package, the
-// referencing package itself included. Without
-// import-first, json.Marshal would be looked for in the fixture json package,
-// which does not have it, and reported.
+// Read by package name alone, json.Marshal would be looked for in the fixture's own json package and
+// reported.
 func TestAssertNoDanglingLinks_ResolvesPackageNamesAgainstImportsFirst(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -120,9 +108,7 @@ func TestAssertNoDanglingLinks_ResolvesPackageNamesAgainstImportsFirst(t *testin
 	}
 }
 
-// With no import to go on, a unique in-module package of that name is the
-// fallback. Without it the text would not become a link at all, and the missing
-// symbol would go unreported.
+// Without the fallback the text is no link, and the missing symbol goes unreported.
 func TestAssertNoDanglingLinks_FallsBackToAUniqueInModulePackageName(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -131,9 +117,7 @@ func TestAssertNoDanglingLinks_FallsBackToAUniqueInModulePackageName(t *testing.
 	}
 }
 
-// A package's own name qualifies a link to its own declarations, as go/doc
-// reads it, after the file's imports: the twin fixture's name is shared, so no
-// unique-name fallback resolves it.
+// The twin fixture's name is shared, so no unique-name fallback resolves it.
 func TestAssertNoDanglingLinks_ResolvesAPackagesOwnName(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -145,8 +129,6 @@ func TestAssertNoDanglingLinks_ResolvesAPackagesOwnName(t *testing.T) {
 	}
 }
 
-// A whole-package link carries no symbol, so finding the package is the whole
-// of resolving it.
 func TestAssertNoDanglingLinks_AcceptsWholePackageLinks(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -155,11 +137,8 @@ func TestAssertNoDanglingLinks_AcceptsWholePackageLinks(t *testing.T) {
 	}
 }
 
-// The gate reads the tracked tree: a name only an untracked file declares
-// resolves nothing. Reading the filesystem gave a local run a verdict CI could
-// not reproduce, because the file exists on one machine and in no checkout. The
-// module sits below the repository's top, so the gate must name the tracked
-// paths from its root, as git lists them there, never from the top.
+// The module sits below the repository's top, so the gate must name tracked paths from its root, as git lists
+// them there.
 //
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertNoDanglingLinks_ReadsTheTrackedTreeOnly(t *testing.T) {
@@ -194,9 +173,6 @@ func TestAssertNoDanglingLinks_ReadsTheTrackedTreeOnly(t *testing.T) {
 	}
 }
 
-// A module boundary is a tracked go.mod: an untracked one below the root is no
-// checkout's, so the package beside it is still read.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertNoDanglingLinks_AnUntrackedGoModMovesNoBoundary(t *testing.T) {
 	isolateFromEnclosingRepository(t)
@@ -229,10 +205,7 @@ func TestAssertNoDanglingLinks_AnUntrackedGoModMovesNoBoundary(t *testing.T) {
 	}
 }
 
-// A directory the go command's ./... skips holds no package of the module, so
-// a link into it dangles although go build compiles it by path: one named
-// testdata, one below a directory named vendor, at any depth, and one whose
-// name begins with "_"; and one named node_modules, which ./... matches.
+// go build compiles each of these directories by path.
 //
 // Not parallel: isolateFromEnclosingRepository sets the environment.
 func TestAssertNoDanglingLinks_ADirectoryTheGoCommandSkipsHoldsNoPackage(t *testing.T) {
@@ -265,9 +238,7 @@ func TestAssertNoDanglingLinks_ADirectoryTheGoCommandSkipsHoldsNoPackage(t *test
 	}
 }
 
-// A directory named vendor that holds code is a package, as "go list ./..."
-// lists cmd/vendor and a module's own vendor: a link into it resolves, and its
-// own doc comments are read.
+// The go command lists cmd/vendor and a module's own vendor.
 //
 // Not parallel: isolateFromEnclosingRepository sets the environment.
 func TestAssertNoDanglingLinks_AVendorDirectoryThatHoldsCodeIsAPackage(t *testing.T) {
@@ -301,10 +272,6 @@ func TestAssertNoDanglingLinks_AVendorDirectoryThatHoldsCodeIsAPackage(t *testin
 	}
 }
 
-// A major-version element names a directory of this module only when the
-// tree holds one: an untracked v3 directory on disk leaves v3 another
-// module's, so a link under it is skipped.
-//
 // Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertNoDanglingLinks_AnUntrackedDirectoryHoldsNoMajorVersion(t *testing.T) {
 	isolateFromEnclosingRepository(t)
@@ -350,9 +317,7 @@ func TestAssertNoDanglingLinks_MissingRootIsReported(t *testing.T) {
 	}
 }
 
-// The gate reads the default build, as go doc does: a symbol declared only
-// under a build tag resolves nothing in a default-build file, and a link
-// written inside a tag-only file is not the default build's to check.
+// A link written inside a tag-only file is not the default build's to check.
 func TestAssertNoDanglingLinks_HonoursBuildConstraints(t *testing.T) {
 	t.Parallel()
 	r, _ := runGate(t)
@@ -364,9 +329,6 @@ func TestAssertNoDanglingLinks_HonoursBuildConstraints(t *testing.T) {
 	}
 }
 
-// A package can exist only under another build, a directory with its own
-// go.mod is another module, and a major-version element names another module
-// unless this one has a directory by that name.
 func TestAssertNoDanglingLinks_ReadsTheModuleLayout(t *testing.T) {
 	t.Parallel()
 	r := &recorder{}

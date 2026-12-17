@@ -17,7 +17,7 @@ func TestImmutableKeysFor_OwnAndInherited(t *testing.T) {
 		t.Fatal("type Entity not found")
 	}
 	got := immutableKeysFor(st)
-	want := []string{"first_seen", "origin"} // inherited + own, sorted
+	want := []string{"first_seen", "origin"}
 	if !slices.Equal(got, want) {
 		t.Errorf("immutableKeysFor(Entity) = %v; want %v", got, want)
 	}
@@ -35,9 +35,7 @@ func TestImmutableKeysFor_NoAnnotations(t *testing.T) {
 	}
 }
 
-// TestWriteOnce_RejectedOnPartType pins the schema-layer guard that keeps
-// immutableKeysFor unreachable for parts: @writeOnce on a part-type property
-// fails the load, because a part is replaced on every parent write.
+// A part is replaced on every parent write, so the load refuses the annotation there.
 func TestWriteOnce_RejectedOnPartType(t *testing.T) {
 	t.Parallel()
 	const src = `schema "wo_part"
@@ -70,10 +68,7 @@ func TestImmutableKeysFor_NilType(t *testing.T) {
 	}
 }
 
-// TestImmutableKeysFor_ShadowedDropsInherited pins the derivation-layer
-// consequence of the shadowing rule: a subtype that re-declares the inherited
-// @writeOnce property without re-stating the annotation drops it from its
-// derived set (the load warns via W_ANNOTATION_SHADOWED).
+// A subtype that declares the inherited property again without the annotation drops it.
 func TestImmutableKeysFor_ShadowedDropsInherited(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "writeonce_shadow.yammm")

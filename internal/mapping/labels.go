@@ -6,18 +6,16 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// InvalidIdentifier is the code the label rule raises: schema/cypher exports
-// it as E_NEO4J_INVALID_IDENTIFIER, and neo4j's write path raises it through
-// [Labels.Check]. A label prefix or separator that composes no label, or a
-// schema name a label cannot decode, draws it.
+// InvalidIdentifier is the code [Labels.CheckIdentifiers] raises. schema/cypher exports it as
+// E_NEO4J_INVALID_IDENTIFIER.
 var InvalidIdentifier = diag.NewCode("E_NEO4J_INVALID_IDENTIFIER")
 
-// Labels composes node labels: Prefix + schema name + Separator + type name.
-// An empty Separator means [DefaultSeparator]. [Labels.Check] states the rule a
-// composed label must keep.
+// Labels composes node labels: Prefix + schema name + Separator + type name. An empty Separator means
+// [DefaultSeparator]. [Labels.CheckIdentifiers] judges the rule a label must keep.
 type Labels struct {
 	Prefix    string
 	Separator string
@@ -33,21 +31,15 @@ func (l Labels) separator() string {
 	return l.Separator
 }
 
-// Label returns t's node label, composed from the name of the schema that
-// declares t and t's own name, each as written.
+// Label returns t's node label under the name of the schema that declares t. It does not judge the label.
 func (l Labels) Label(t schema.Type) string {
 	return l.Prefix + t.SchemaName() + l.separator() + t.Name()
 }
 
-// LabeledTypes yields each (type, label) pair for the non-abstract types of s
-// and of every schema in its import closure, in closure order then schema
-// declaration order, without judging the label. The package doc states the
-// invariant every caller relies on.
+// LabeledTypes yields each type of [Types] with its label, without judging the label.
 func (l Labels) LabeledTypes(s schema.Schema) iter.Seq2[schema.Type, string] {
 	return func(yield func(schema.Type, string) bool) {
 		for t := range Types(s) {
-			// An imported type keeps the label its declaring schema gives it,
-			// which is the label its nodes are written under.
 			if !yield(t, l.Label(t)) {
 				return
 			}
@@ -55,14 +47,12 @@ func (l Labels) LabeledTypes(s schema.Schema) iter.Seq2[schema.Type, string] {
 	}
 }
 
-// Check judges s's labels by the parts of the label rule no load holds, one
-// [InvalidIdentifier] per break; the package doc's Label Rule section states
-// the rule. A label setting that breaks it is reported once, and nothing else
-// is then judged. A schema name that breaks it is reported once for each
-// schema of s's import closure that declares a non-abstract type. The breaks
-// are returned as one *[diag.ResultError], nil when there is none.
-func (l Labels) Check(s schema.Schema) error {
-	collector := diag.NewCollector(0)
+// CheckIdentifiers judges the names s's import closure stores by the package doc's Identifier Rule, and
+// returns the breaks as one *[diag.ResultError] of [InvalidIdentifier] issues, or nil. A label setting that
+// breaks the rule is reported once and alone. A schema name that breaks it is reported once for each schema
+// that declares a non-abstract type, and a name over [MaxIdentifier] once, at its first declaration.
+func (l Labels) CheckIdentifiers(s schema.Schema) error {
+	collector := diag.NewCollector(diag.NoLimit)
 	sep := l.separator()
 	if problem := settingProblem(l.Prefix, sep); problem != "" {
 		collector.Collect(InvalidIdentifierIssue(
@@ -80,11 +70,60 @@ func (l Labels) Check(s schema.Schema) error {
 			fmt.Sprintf("schema %q composes no node label: %s", name, problem),
 			name, problem).Build())
 	}
+	checkLengths(collector, s, l)
 	return collector.Err()
 }
 
-// labelsAType reports whether s declares a non-abstract type, which is the
-// only kind a label is composed for.
+// MaxIdentifier is the most characters Neo4j 5.26 and 2026.10 Enterprise store in a label, a relationship
+// type or a property key. Community stores more, and the rule holds a schema to the bound both editions keep.
+const MaxIdentifier = 16383
+
+// checkLengths reports each label, relationship type and property key of s's closure over [MaxIdentifier],
+// once by name. Every part of a name is ASCII, so its length in bytes is its count of characters.
+func checkLengths(collector *diag.Collector, s schema.Schema, l Labels) {
+	report := func(what, name string, span location.Span) {
+		n := len(name)
+		if n <= MaxIdentifier {
+			return
+		}
+		reason := fmt.Sprintf("Neo4j stores at most %d characters in a label, a relationship type or a property key", MaxIdentifier)
+		collector.Collect(InvalidIdentifierIssue(
+			fmt.Sprintf("the %s %s has %d characters: %s", what, clip(name), n, reason), "", reason).
+			WithSpan(span).Build())
+	}
+	keys := make(map[string]struct{})
+	key := func(p schema.Property) {
+		if _, seen := keys[p.Name()]; !seen {
+			keys[p.Name()] = struct{}{}
+			report("property key", p.Name(), p.Span())
+		}
+	}
+	for t, label := range l.LabeledTypes(s) {
+		report("label", label, t.Span())
+		for p := range t.AllProperties() {
+			key(p)
+		}
+	}
+	for _, rel := range Relationships(s) {
+		report("relationship type", rel.Type, rel.Relations[0].Span())
+		for _, r := range rel.Relations {
+			for p := range r.Properties() {
+				key(p)
+			}
+		}
+	}
+}
+
+// clip quotes name, cut to its first 32 bytes when it is longer.
+func clip(name string) string {
+	const keep = 32
+	if len(name) <= keep {
+		return fmt.Sprintf("%q", name)
+	}
+	return fmt.Sprintf("%q...", name[:keep])
+}
+
+// labelsAType reports whether s declares a non-abstract type, the only kind a label is composed for.
 func labelsAType(s schema.Schema) bool {
 	for t := range s.Types() {
 		if !t.IsAbstract() {
@@ -94,8 +133,8 @@ func labelsAType(s schema.Schema) bool {
 	return false
 }
 
-// settingProblem returns why a label prefix and separator compose no label,
-// or "". sep is the separator in effect, never empty.
+// settingProblem returns why a label prefix and separator compose no label, or "". sep is the separator in
+// effect, never empty.
 func settingProblem(prefix, sep string) string {
 	if prefix != "" && !hasIdentifierCharacters(prefix) {
 		return "the prefix " + reasonCharacters
@@ -106,9 +145,7 @@ func settingProblem(prefix, sep string) string {
 	return ""
 }
 
-// schemaNameProblem returns why a schema's name composes no label under sep,
-// or "": the separator must neither occur in the name nor run into it from its
-// end, so a label decodes one way.
+// schemaNameProblem returns why a schema's name composes no label under sep, or "".
 func schemaNameProblem(name, sep string) string {
 	if strings.Index(name+sep, sep) != len(name) {
 		return fmt.Sprintf("the separator %q occurs in the name or runs into it from the name's end, so the label reads two ways", sep)
@@ -116,9 +153,8 @@ func schemaNameProblem(name, sep string) string {
 	return ""
 }
 
-// InvalidIdentifierIssue builds the one [InvalidIdentifier] [Labels.Check]
-// emits, with reason as its detail and schemaName, when one schema's name is
-// the break, as its schema detail.
+// InvalidIdentifierIssue builds the issue [Labels.CheckIdentifiers] emits. schemaName is empty when the break
+// is no schema name's.
 func InvalidIdentifierIssue(msg, schemaName, reason string) *diag.IssueBuilder {
 	b := diag.NewIssue(diag.Error, InvalidIdentifier, msg).
 		WithDetail(diag.DetailKeyFormat, "neo4j").

@@ -39,10 +39,8 @@ part type Line {
 }
 `
 
-// loadLayout loads layoutEntry from entryPath and layoutLib from lib/item.yammm
-// under one module root. Moving the entry file moves its source path past the
-// library's while both texts and both schema names stay the same. Both schemas
-// declare Item and Line, so only the schema name tells their identities apart.
+// loadLayout loads layoutEntry from entryPath and layoutLib from lib/item.yammm. Both schemas declare Item
+// and Line, so only the schema name tells their identities apart.
 func loadLayout(t *testing.T, entryPath string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
@@ -55,8 +53,8 @@ func loadLayout(t *testing.T, entryPath string) schema.Schema {
 	return s
 }
 
-// entryAfterLibrary reports whether s's entry source sorts after its library's.
-// Keys resolve on the host, so the library's path is read from the closure.
+// entryAfterLibrary reports whether s's entry source sorts after its library's. Keys resolve on the host, so
+// the library's path is read from the closure.
 func entryAfterLibrary(t *testing.T, s schema.Schema) bool {
 	t.Helper()
 	for member := range s.Closure() {
@@ -68,9 +66,8 @@ func entryAfterLibrary(t *testing.T, s schema.Schema) bool {
 	return false
 }
 
-// layoutStatements returns the statements NodeQueries and EdgeQueries write for
-// a graph in which each schema's type sources an edge and the root composes a
-// part of each schema, in the order the two calls return them.
+// layoutStatements returns the statements NodeQueries and EdgeQueries write for a graph in which each
+// schema's type sources an edge and the root composes a part of each schema.
 func layoutStatements(t *testing.T, s schema.Schema) []string {
 	t.Helper()
 	target := func(key string) map[string]any { return map[string]any{"_target_id": key} }
@@ -113,9 +110,7 @@ func layoutStatements(t *testing.T, s schema.Schema) []string {
 	return statements
 }
 
-// TestQueries_ClosureLayoutDoesNotMoveStatements pins that the statements a
-// snapshot writes, and their order, follow the schema names, not the source
-// paths: one closure loaded with its entry file at two places writes one list.
+// The statements a snapshot writes, and their order, follow the schema names, not the source paths.
 func TestQueries_ClosureLayoutDoesNotMoveStatements(t *testing.T) {
 	t.Parallel()
 
@@ -158,11 +153,8 @@ part type Line {
 }
 `
 
-// TestQueries_OrderBySchemaNameThenTypeName pins the order of the statements
-// EdgeQueries returns, by source type, then relationship type, and the part
-// labels a CompositionReplace statement lists. The relationship names and the
-// declaration order of the compositions run against the type order, and the
-// entry's path sorts after the library's.
+// The relationship names, the compositions' declaration order and the source paths all run against the type
+// order.
 func TestQueries_OrderBySchemaNameThenTypeName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{

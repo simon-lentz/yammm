@@ -8,9 +8,6 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 )
 
-// TestRowFindings_ReadsEachErrorItMayBeHanded pins rowFindings over the three
-// errors it may be handed: none, a *diag.ResultError, whose failures it
-// returns, and any other, which it reads as one Fatal E_INTERNAL.
 func TestRowFindings_ReadsEachErrorItMayBeHanded(t *testing.T) {
 	t.Parallel()
 	if got := rowFindings(instance.ValidInstance{}, nil); got.Len() != 0 {

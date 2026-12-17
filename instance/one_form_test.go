@@ -20,7 +20,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// oneFormSchema declares one optional property of each scalar kind.
 const oneFormSchema = `schema "p"
 
 type T {
@@ -37,10 +36,7 @@ type T {
 }
 `
 
-// The validator judges a value as its one form: at each scalar kind, value.Check
-// accepts a value only when Scalar reads it in a form value.Check accepts, and
-// the validator stores what it stores for the form. A pointer has no form, so
-// every kind refuses it.
+// A pointer has no form, so every kind refuses it.
 func TestCheck_JudgesAValueAsItsForm(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, oneFormSchema)
@@ -130,9 +126,7 @@ func TestCheck_JudgesAValueAsItsForm(t *testing.T) {
 	}
 }
 
-// A list or vector element that holds none is a null element to value.Check: nil,
-// a nil slice or a nil map. A pointer or a channel is no null element, a nil one
-// too: the element's kind refuses it by its Go type.
+// A pointer or a channel is no null element, a nil one too: the element's kind refuses it by its Go type.
 func TestCheck_ANullElementIsAValueThatHoldsNone(t *testing.T) {
 	t.Parallel()
 	list := schematest.Constraint(t, "List<String>")
@@ -168,9 +162,7 @@ func TestCheck_ANullElementIsAValueThatHoldsNone(t *testing.T) {
 	}
 }
 
-// The Validator reads a value that holds none as an absent property: nil, a nil
-// slice or a nil map. An optional one is accepted and stores nothing, a required
-// one is missing, and as a list element it is a null element.
+// An optional one stores nothing, a required one is missing, and a list element is a null element.
 func TestValidateOne_AValueThatHoldsNoneIsAnAbsentProperty(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, "schema \"p\"\n\ntype T {\n\tid String primary\n\tname String\n\tmust String required\n\tns List<String>\n}\n")
@@ -203,9 +195,7 @@ func TestValidateOne_AValueThatHoldsNoneIsAnAbsentProperty(t *testing.T) {
 	}
 }
 
-// The Validator refuses a pointer at a property of every kind, nil or not, as a
-// type mismatch: a nil pointer at a required property is no missing value, and
-// none is stored.
+// A nil pointer at a required property is no missing value.
 func TestValidateOne_APointerIsATypeMismatchAtEveryProperty(t *testing.T) {
 	t.Parallel()
 	s := loadT(t, oneFormSchema+"\ntype R {\n\tid String primary\n\tmust String required\n\tv Vector[2]\n\tns List<Integer>\n}\n")
@@ -249,8 +239,7 @@ func TestValidateOne_APointerIsATypeMismatchAtEveryProperty(t *testing.T) {
 	}
 }
 
-// An edge target that holds none is named null, and a pointer is named by its
-// Go type, a nil one too: neither is an object.
+// A pointer is named by its Go type, a nil one too.
 func TestValidateOne_AnEdgeTargetThatHoldsNoneIsNamedNull(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(fkSchema(t, true, true))
@@ -278,8 +267,6 @@ func TestValidateOne_AnEdgeTargetThatHoldsNoneIsNamedNull(t *testing.T) {
 	}
 }
 
-// A json.Number is a number to the edge validator's shape message only when
-// its text is a JSON number literal, as it is to every other reader.
 func TestValidateOne_AnEdgeValueNamesAJSONNumberANumberOnlyWhenALiteral(t *testing.T) {
 	t.Parallel()
 	v := instance.NewValidator(fkSchema(t, true, true))

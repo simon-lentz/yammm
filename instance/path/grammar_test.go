@@ -9,8 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// parse reads a path by the grammar the package doc states and returns the path
-// the package's own methods write for it.
+// parse reads a path by the grammar the package doc states.
 func parse(s string) (Path, error) {
 	if s == "" {
 		return "", errors.New("empty path")
@@ -19,18 +18,16 @@ func parse(s string) (Path, error) {
 		return "", errors.New("path must start with '$'")
 	}
 
-	// Root path
 	if s == "$" {
 		return Root, nil
 	}
 
 	b := Root
-	pos := 1 // Skip the '$'
+	pos := 1
 
 	for pos < len(s) {
 		switch s[pos] {
 		case '.':
-			// Dot notation: .key
 			pos++
 			if pos >= len(s) {
 				return "", errors.New("unexpected end after '.'")
@@ -43,16 +40,13 @@ func parse(s string) (Path, error) {
 			pos = newPos
 
 		case '[':
-			// Bracket notation: ["key"] or [0]
 			pos++
 			if pos >= len(s) {
 				return "", errors.New("unexpected end after '['")
 			}
 
-			// Check what kind of bracket content
 			switch {
 			case s[pos] == '"':
-				// String key: ["key"]
 				str, newPos, err := parseQuotedString(s, pos)
 				if err != nil {
 					return "", err
@@ -89,9 +83,8 @@ func parse(s string) (Path, error) {
 	return b, nil
 }
 
-// charAt quotes the character that starts at byte offset pos of s for an error
-// message: a rune as Go quotes it, and a byte that starts no valid UTF-8 as a
-// one-byte string, so an invalid byte and a real U+FFFD read apart.
+// charAt quotes the character at byte offset pos. A byte that starts no valid UTF-8 is quoted as a one-byte
+// string, so it reads apart from a real U+FFFD.
 func charAt(s string, pos int) string {
 	r, size := utf8.DecodeRuneInString(s[pos:])
 	if r == utf8.RuneError && size == 1 {
@@ -100,8 +93,7 @@ func charAt(s string, pos int) string {
 	return strconv.QuoteRune(r)
 }
 
-// parseIdentifier parses an identifier starting at pos.
-// Returns the identifier, the new position, and any error.
+// parseIdentifier returns the identifier at pos and the position after it.
 func parseIdentifier(s string, pos int) (string, int, error) {
 	start := pos
 	for pos < len(s) {
@@ -123,19 +115,18 @@ func parseIdentifier(s string, pos int) (string, int, error) {
 	return s[start:pos], pos, nil
 }
 
-// parseQuotedString parses a quoted string starting at pos (which should be at
-// the opening quote), decoding it as RFC 8259 section 7 decodes a JSON string.
-// Returns the unescaped string, the position after the closing quote, and any error.
+// parseQuotedString decodes the quoted string at pos as RFC 8259 section 7 decodes a JSON string, and returns
+// the position after it.
 func parseQuotedString(s string, pos int) (string, int, error) {
 	if pos >= len(s) || s[pos] != '"' {
 		return "", pos, errors.New("expected '\"'")
 	}
-	pos++ // Skip opening quote
+	pos++
 
 	var sb strings.Builder
 	for pos < len(s) {
 		if s[pos] == '"' {
-			pos++ // Skip closing quote
+			pos++
 			return sb.String(), pos, nil
 		}
 		if s[pos] == '\\' {
@@ -157,9 +148,9 @@ func parseQuotedString(s string, pos int) (string, int, error) {
 			case 't':
 				sb.WriteByte('\t')
 			case 'b':
-				sb.WriteByte('\b') // U+0008 backspace
+				sb.WriteByte('\b')
 			case 'f':
-				sb.WriteByte('\f') // U+000C form feed
+				sb.WriteByte('\f')
 			case 'u':
 				r, last, err := parseUnicodeEscape(s, pos)
 				if err != nil {
@@ -183,9 +174,8 @@ func parseQuotedString(s string, pos int) (string, int, error) {
 	return "", pos, errors.New("unterminated string")
 }
 
-// parseUnicodeEscape decodes the \uXXXX escape whose 'u' is at s[pos], with the
-// low surrogate a high one must be followed by. It returns the rune and the
-// offset of the last hex digit it read.
+// parseUnicodeEscape decodes the \uXXXX escape whose 'u' is at s[pos], with the low surrogate a high one
+// needs. It returns the rune and the offset of the last hex digit it read.
 func parseUnicodeEscape(s string, pos int) (rune, int, error) {
 	cp, err := hex4(s, pos)
 	if err != nil {
@@ -222,7 +212,6 @@ func hex4(s string, pos int) (rune, error) {
 	return rune(cp), nil
 }
 
-// parseInteger parses an integer starting at pos.
 func parseInteger(s string, pos int) (int, int, error) {
 	start := pos
 	if pos < len(s) && s[pos] == '-' {

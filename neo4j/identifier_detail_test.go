@@ -24,8 +24,6 @@ func detailsOf(t *testing.T, res diag.Result, code diag.Code) map[string]string 
 	return nil
 }
 
-// Each label break carries its format and its reason as the detail, and names a
-// schema only when the issue is about one: a label setting names none.
 func TestInvalidIdentifier_EachLabelBreakCarriesItsReason(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

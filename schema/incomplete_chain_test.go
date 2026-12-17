@@ -10,13 +10,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A type whose merged view may lack a member — in or below an inheritance
-// cycle of two or more types, below a supertype that did not resolve, or
-// holding a member lost to a syntax error — is judged on what it holds. Every
-// verdict a missing member would decide defers to the reported cause, and every
-// other finding, on that type and on every other, is reported. A member does
-// not inherit through its cycle, and a type that extends only itself lacks
-// nothing, so it is judged as any type is.
+// Every verdict that a missing member would decide defers to the reported cause, and every other finding is
+// reported. A type that extends only itself lacks nothing, so it is judged as any type is.
 func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -100,9 +95,8 @@ func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 	}
 }
 
-// A chain's incompleteness is decided once per type: a diamond lattice holds
-// two paths to each type below it, so a walk that is not memoized takes 2^60
-// steps on a lattice 60 deep, where a memoized one takes a few milliseconds.
+// A diamond lattice holds two paths to each type below it, so a walk that is not memoized takes 2^60 steps on
+// a lattice 60 deep.
 func TestLoad_AnIncompleteChainIsWalkedOncePerType(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder

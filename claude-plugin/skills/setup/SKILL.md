@@ -1,7 +1,7 @@
 ---
 name: setup
 description: >-
-  Install and configure yammm toolchain (CLI, LSP, jq).
+  Install and configure yammm toolchain (CLI, jq).
   Use when setting up yammm for the first time or when
   a session warning reports missing tools.
 disable-model-invocation: true
@@ -18,100 +18,39 @@ argument-hint: "[tool-name]"
 uname -s
 uname -m
 command -v yammm && yammm --version 2>&1 || echo "yammm: not installed"
-command -v yammm-lsp && yammm-lsp --version 2>&1 || echo "yammm-lsp: not installed"
 command -v jq && jq --version 2>&1 || echo "jq: not installed"
 ```
 
-Based on the detected platform and installed tools above, provide installation instructions for any missing tools. Skip tools that are already installed.
+Give the install commands for each missing tool, or for the tool in `$ARGUMENTS` alone. Print them for the user to run. Do not run `sudo`, move files to a system directory or change PATH without the user's consent.
 
-If `$ARGUMENTS` specifies a tool name, provide instructions for that tool only.
+## yammm
 
----
+The plugin's validation hook runs `yammm`. Its `lsp` command gives diagnostics, completion, hover and go-to-definition.
 
-## yammm CLI
-
-The `yammm` CLI provides schema validation, formatting, data checking, snapshot persistence, generation, and Neo4j DDL.
-
-### Option 1: Go install (if Go is available)
+With Go installed:
 
 ```bash
 go install github.com/simon-lentz/yammm/cmd/yammm@latest
 ```
 
-### Option 2: Pre-built binary
+Without Go, download the archive for the platform from `https://github.com/simon-lentz/yammm/releases/latest`. The name is `yammm-<version>-<platform>`, where the version is a tag such as `v0.21.1`:
 
-Download the archive for your platform from the latest GitHub release. The naming pattern is `yammm-<version>-<platform>.tar.gz`.
-
-Platforms: `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`, `windows-amd64`, `windows-arm64`.
+- `.tar.gz` for `darwin-arm64`, `darwin-amd64`, `linux-arm64` and `linux-amd64`
+- `.zip` for `windows-amd64` and `windows-arm64`
 
 ```bash
-# Example for macOS ARM:
-curl -fsSL https://github.com/simon-lentz/yammm/releases/latest/download/yammm-<version>-darwin-arm64.tar.gz -o yammm.tar.gz
-tar xzf yammm.tar.gz
+tar xzf yammm-<version>-darwin-arm64.tar.gz
 sudo mv yammm /usr/local/bin/
-rm yammm.tar.gz
 ```
 
-### Verify
-
-```bash
-yammm --version
-```
-
----
-
-## yammm-lsp
-
-The LSP server provides diagnostics, completions, hover, and go-to-definition for `.yammm` files.
-
-### Option 1: Go install
-
-```bash
-go install github.com/simon-lentz/yammm/cmd/yammm-lsp@latest
-```
-
-### Option 2: Pre-built binary
-
-Archive naming: `yammm-lsp-<version>-<platform>.tar.gz`. Same platform matrix as the CLI.
-
-```bash
-# Example for macOS ARM:
-curl -fsSL https://github.com/simon-lentz/yammm/releases/latest/download/yammm-lsp-<version>-darwin-arm64.tar.gz -o yammm-lsp.tar.gz
-tar xzf yammm-lsp.tar.gz
-sudo mv yammm-lsp /usr/local/bin/
-rm yammm-lsp.tar.gz
-```
-
-### Verify
-
-```bash
-yammm-lsp --version
-```
-
----
+Check the result with `yammm --version`.
 
 ## jq
 
-Required for the automatic schema validation hook (PostToolUse). Without it, the hook silently skips validation.
+The validation hook needs it, and skips silently without it.
 
 | Platform | Command |
 | -------- | ------- |
 | macOS | `brew install jq` |
 | Debian/Ubuntu | `sudo apt-get install jq` |
 | Windows | `winget install jqlang.jq` |
-
----
-
-## What Each Tool Enables
-
-| Tool | Plugin features unlocked |
-| ---- | ------------------------ |
-| `yammm` | Schema compilation, formatting, data checking, PostToolUse auto-validation, `Bash(yammm *)` in skills |
-| `yammm-lsp` | Editor diagnostics, completions, hover, go-to-definition |
-| `jq` | PostToolUse auto-validation hook (parses stdin JSON to extract file paths) |
-
----
-
-## Safety
-
-Print installation commands for the user to review and run. Do NOT execute `sudo`, `mv` to system directories, or any command that modifies PATH without user confirmation.

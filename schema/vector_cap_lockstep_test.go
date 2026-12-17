@@ -10,13 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// TestVectorDimensionCaps_ArePinned holds this package's vector-dimension
-// bounds and the text they report, so neither moves without a deliberate edit
-// here. The root internal/parse package carries its own copy, pinned by
-// TestChecks_ConstraintDiagnostics for the rejecting cases and
-// TestChecks_VectorDimensionBoundariesAreAccepted for the accepting ones; both
-// sides need both, since a rejecting case alone leaves the boundary free to
-// move.
+// A rejecting case alone leaves the boundary free to move, so each bound has an accepting case too.
 func TestVectorDimensionCaps_ArePinned(t *testing.T) {
 	tests := []struct {
 		name string

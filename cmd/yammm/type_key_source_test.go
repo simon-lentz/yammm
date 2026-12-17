@@ -20,10 +20,7 @@ type Thing extends Base {
 }
 `
 
-// TestDataCommands_AnchorATypeIssueAtTheFileThatStatesTheType pins where a
-// diagnostic about a type name stands: at the root of the first data file whose
-// key states the type, whether the type's array is empty, holds only elements
-// the parser refused, or follows an earlier file's refused elements.
+// The type's array is empty, holds only refused elements, or follows an earlier file's refused elements.
 func TestDataCommands_AnchorATypeIssueAtTheFileThatStatesTheType(t *testing.T) {
 	t.Parallel()
 

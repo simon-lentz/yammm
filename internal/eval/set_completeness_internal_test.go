@@ -1,0 +1,46 @@
+package eval
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/internal/value"
+)
+
+// A fixed-size array is no list, because a scalar carrier is one: uuid.UUID is [16]byte.
+func TestListReaders_AgreeOnEveryShape(t *testing.T) {
+	t.Parallel()
+	s := immutable.Wrap([]any{int64(1), "a"}).Any()
+	for _, tc := range []struct {
+		name string
+		in   any
+		want []any
+		ok   bool
+	}{
+		{"immutable.Slice", s, []any{int64(1), "a"}, true},
+		{"array", [2]int64{1, 2}, nil, false},
+		{"typed slice", []string{"x"}, []any{"x"}, true},
+		{"scalar", "x", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := value.ListElems(tc.in)
+			if ok != tc.ok || (ok && !reflect.DeepEqual(got, tc.want)) {
+				t.Errorf("value.ListElems(%T) = %#v, %v; want %#v, %v", tc.in, got, ok, tc.want, tc.ok)
+			}
+			got2, err := asSlice("T", tc.in)
+			if (err == nil) != tc.ok || (tc.ok && !reflect.DeepEqual(got2, tc.want)) {
+				t.Errorf("asSlice(%T) = %#v, %v; want %#v, ok=%v", tc.in, got2, err, tc.want, tc.ok)
+			}
+		})
+	}
+	for _, none := range []any{nil, []any(nil), []string(nil), immutable.Wrap([]any(nil)).Any()} {
+		if got, err := asSlice("T", none); err != nil || got == nil || len(got) != 0 {
+			t.Errorf("asSlice(%#v) = %#v, %v; want an empty list", none, got, err)
+		}
+		if _, ok := value.ListElems(none); ok {
+			t.Errorf("value.ListElems(%#v) = ok, want not a list", none)
+		}
+	}
+}

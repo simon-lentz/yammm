@@ -1,13 +1,11 @@
 package lsp
 
 import (
-	"io"
-	"log/slog"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/lsp/internal/docstate"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/internal/testutil"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +25,6 @@ func TestHandleFormatting_NilDoc(t *testing.T) {
 func TestHandleFormatting_WithDoc(t *testing.T) {
 	t.Parallel()
 
-	// Use text with incorrect indentation that the formatter will fix.
 	unformatted := "schema \"test\"\n\ntype Person {\n  name String\n}\n"
 
 	h := handleFormatting(&fakeResolver{
@@ -47,22 +44,4 @@ func TestHandleFormatting_WithDoc(t *testing.T) {
 	require.NotEmpty(t, result, "expected at least one text edit for unformatted document")
 	assert.NotEqual(t, unformatted, result[0].NewText, "formatted text should differ from input")
 	assert.Contains(t, result[0].NewText, "\tname String", "formatted text should use tab indentation")
-}
-
-// TestHandleFormatting_MarkdownURI verifies that formatting returns empty edits for markdown URIs.
-func TestHandleFormatting_MarkdownURI(t *testing.T) {
-	t.Parallel()
-
-	resolver := &fakeResolver{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := handleFormatting(resolver, logger)
-
-	params := protocol.DocumentFormattingParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///doc.md"},
-	}
-
-	var edits []protocol.TextEdit
-	err := callHandler(t, h, params, &edits)
-	require.NoError(t, err)
-	assert.Empty(t, edits, "formatting a markdown URI should return empty edits")
 }

@@ -39,7 +39,6 @@ type Company {
 	return s
 }
 
-// buildSnapshot is a local alias for the exported helper under test.
 func buildSnapshot(t *testing.T, s schema.Schema, instances ...instance.ValidInstance) graph.Snapshot {
 	t.Helper()
 	return snapshottest.BuildSnapshot(t, s, instances...)
@@ -54,8 +53,7 @@ func typeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
 	return typ.ID()
 }
 
-// compositionSchema declares a two-level composition (Holder -> Account ->
-// Card) so projection depth is observable.
+// compositionSchema declares a two-level composition, so the projection's depth shows.
 func compositionSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	const src = `schema "snaptest"
@@ -81,13 +79,11 @@ type Holder {
 	return s
 }
 
-// company builds a Company instance with the given primary key.
 func company(t *testing.T, s schema.Schema, id string) instance.ValidInstance {
 	t.Helper()
 	return instancetest.Valid(t, s, "Company", map[string]any{"id": id})
 }
 
-// person builds a Person instance whose EMPLOYER edge points at target.
 func person(t *testing.T, s schema.Schema, id, name, target string) instance.ValidInstance {
 	t.Helper()
 	return instancetest.Valid(t, s, "Person", map[string]any{
@@ -95,12 +91,7 @@ func person(t *testing.T, s schema.Schema, id, name, target string) instance.Val
 	})
 }
 
-// TestRoundTripHelpers exercises the live helper surface end-to-end on a
-// snapshot with an instance, a resolved edge, and an unresolved edge.
-//
-// The resolved edge needs its target instance in the same snapshot: an edge
-// whose target is absent lands in Unresolved and never reaches the
-// projection's edge arm.
+// The resolved edge needs its target in the snapshot, or it would land in Unresolved.
 func TestRoundTripHelpers(t *testing.T) {
 	s := testSchema(t)
 	snap := buildSnapshot(
@@ -115,12 +106,8 @@ func TestRoundTripHelpers(t *testing.T) {
 	snapshottest.DiffSnapshots(t, snap, snap)
 }
 
-// TestDiffSnapshots_DetectsEdgeDifference pins the projection's edge arm.
-// Two snapshots that differ only in an edge's target must not compare equal.
-//
-// Without it the arm is unasserted: deleting the projection's edge loop drops
-// the edges from BOTH sides of every comparison, so every round-trip test
-// stays green while the oracle stops comparing edges at all.
+// A projection that dropped the edges would drop them from both sides, so every round-trip test would stay
+// green.
 func TestDiffSnapshots_DetectsEdgeDifference(t *testing.T) {
 	s := testSchema(t)
 	a := buildSnapshot(
@@ -141,8 +128,6 @@ func TestDiffSnapshots_DetectsEdgeDifference(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_DetectsDifference pins that the comparer actually
-// fails on structurally different snapshots, via a probe testing.T.
 func TestDiffSnapshots_DetectsDifference(t *testing.T) {
 	s := testSchema(t)
 	a := buildSnapshot(t, s, instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Alice"}))
@@ -155,12 +140,8 @@ func TestDiffSnapshots_DetectsDifference(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_ComparesNumbersExactly pins exact numeric comparison on
-// both axes: two int64 values differing by 1 above 2^53 collapse to the same
-// float64, so a float-coercing comparer would miss that corruption class; and
-// an int64/float64 pair of equal value must FAIL the diff — schema-aware
-// float emission keeps KindFloat values float64 across a round trip, so a
-// dynamic-type mismatch is a real defect, not a wire artifact.
+// Two int64 values that differ by 1 above 2^53 are one float64. An int64 and a float64 of equal value differ
+// too, since a round trip keeps the dynamic type.
 func TestDiffSnapshots_ComparesNumbersExactly(t *testing.T) {
 	s := testSchema(t)
 	personID := typeID(t, s, "Person")
@@ -187,10 +168,7 @@ func TestDiffSnapshots_ComparesNumbersExactly(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_DistinguishesProvenancePresence pins that an instance
-// carrying provenance with an empty source name and an instance carrying no
-// provenance do not compare equal: a round trip dropping provenance objects
-// is data loss even when the source name is empty.
+// One instance has a provenance with an empty source name, and the other has none.
 func TestDiffSnapshots_DistinguishesProvenancePresence(t *testing.T) {
 	s := testSchema(t)
 	person := func(prov instance.Provenance) graph.Snapshot {
@@ -210,9 +188,7 @@ func TestDiffSnapshots_DistinguishesProvenancePresence(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_SeparatesUnresolvedBySource pins the source key on an
-// unresolved record. Both snapshots hold the same two instances and one
-// unresolved edge; only the instance the edge hangs off differs.
+// Only the instance the unresolved edge hangs off differs.
 func TestDiffSnapshots_SeparatesUnresolvedBySource(t *testing.T) {
 	s := testSchema(t)
 	personParts := func(key string) snapparts.Instance {
@@ -236,7 +212,6 @@ func TestDiffSnapshots_SeparatesUnresolvedBySource(t *testing.T) {
 				TargetKey:  immutable.WrapKey([]any{"c99"}),
 				Reason:     "target_missing",
 			}, {
-				// Graph.Add records the other person's required EMPLOYER as absent.
 				SourceType: typeID(t, s, "Person"),
 				SourceKey:  immutable.WrapKey([]any{other}),
 				Relation:   "EMPLOYER",
@@ -252,7 +227,6 @@ func TestDiffSnapshots_SeparatesUnresolvedBySource(t *testing.T) {
 	}
 }
 
-// An unresolved record's reason is part of what DiffSnapshots compares.
 func TestDiffSnapshots_SeesAReasonDifference(t *testing.T) {
 	s, err := schema.LoadString(t.Context(), "schema \"reasons\"\ntype Person {\n\tid String primary\n\t--> CLIENTS (one:many) Company\n}\ntype Company {\n\tid String primary\n}\n", "reasons.yammm")
 	if err != nil {
@@ -287,9 +261,6 @@ func TestDiffSnapshots_SeesAReasonDifference(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_ComparesProvenancePaths pins the path itself, not only
-// whether provenance is present: a projection that reads presence alone
-// reports two snapshots that differ only in a path as equal.
 func TestDiffSnapshots_ComparesProvenancePaths(t *testing.T) {
 	s := testSchema(t)
 	person := func(p path.Path) graph.Snapshot {
@@ -306,14 +277,9 @@ func TestDiffSnapshots_ComparesProvenancePaths(t *testing.T) {
 	}
 }
 
-// TestDiffSnapshots_ComparesComposedTreesRecursively pins that composition
-// comparison descends past one level: snapshots differing only in a composed
-// child's own children, or only in a composed child's provenance, must not
-// compare equal.
 func TestDiffSnapshots_ComparesComposedTreesRecursively(t *testing.T) {
 	s := compositionSchema(t)
-	// A validator gives a child its root's provenance, so a child that alone holds
-	// one comes from a document.
+	// A validator gives a child its root's provenance, so a child that alone holds one comes from a document.
 	holder := func(withCard bool, accountProv instance.Provenance) graph.Snapshot {
 		account := snapparts.Instance{
 			TypeID: typeID(t, s, "Account"), PrimaryKey: immutable.WrapKey([]any{"a1"}),
@@ -347,8 +313,7 @@ func TestDiffSnapshots_ComparesComposedTreesRecursively(t *testing.T) {
 	}
 }
 
-// recordingTB records Fatalf and Errorf instead of failing the test, so a helper's
-// failure can be asserted on.
+// recordingTB records Fatalf and Errorf in place of failing the test.
 type recordingTB struct {
 	testing.TB
 	fatals []string
@@ -365,15 +330,9 @@ func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.fatals = append(r.fatals, fmt.Sprintf(format, args...))
 }
 
-// TestBuildSnapshot_FailsOnARefusalButADuplicate pins that a fixture Graph.Add
-// refuses is a failed fixture, not a smaller snapshot: the refused instance
-// would be missing from what the test then asserts on. A duplicate primary key
-// is recorded in the snapshot, so a fixture may build one.
 func TestBuildSnapshot_FailsOnARefusalButADuplicate(t *testing.T) {
 	t.Parallel()
 	s := testSchema(t)
-	// A validated child read out of its parent is the one record Add refuses for
-	// its type.
 	holder, err := schema.LoadString(t.Context(), `schema "holder"
 
 part type P {

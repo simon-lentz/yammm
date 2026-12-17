@@ -11,11 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/cmd/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// createYSFixture uses snapshot save to create a .ys file from testdata.
 func createYSFixture(t *testing.T, tmpDir string) string {
 	t.Helper()
 	ysPath := filepath.Join(tmpDir, "test.ys")
@@ -46,9 +45,6 @@ func TestSnapshotInfo_DirFlag_MutuallyExclusiveWithPositional(t *testing.T) {
 	assert.Equal(t, cli.ExitUsage, code)
 }
 
-// TestSnapshotInfo_ASummaryPrintsBesideAStructuralError pins that a document
-// that decodes and fails its integrity check prints its summary beside the
-// error, in text and as JSON, and exits by the result.
 func TestSnapshotInfo_ASummaryPrintsBesideAStructuralError(t *testing.T) {
 	t.Parallel()
 
@@ -76,8 +72,6 @@ func TestSnapshotInfo_ASummaryPrintsBesideAStructuralError(t *testing.T) {
 	assert.Equal(t, 2, summary.Instances)
 }
 
-// TestSnapshotInfo_AStructuralErrorPrecedesTheSummary pins that the errors of a
-// document whose summary still prints reach a terminal above the summary.
 func TestSnapshotInfo_AStructuralErrorPrecedesTheSummary(t *testing.T) {
 	doc, err := os.ReadFile("testdata/valid_snapshot.ys")
 	require.NoError(t, err)
@@ -93,10 +87,8 @@ func TestSnapshotInfo_AStructuralErrorPrecedesTheSummary(t *testing.T) {
 	assert.Less(t, errAt, summaryAt, "the error is written below the summary:\n%s", out)
 }
 
-// TestSnapshotInfo_HeaderOnlyNamesAnUnsupportedHashAlgorithm pins the warning a
-// header-only read gives a document whose schema hash algorithm this build
-// does not read: its exact message, the algorithm version as its one detail,
-// and the file it read, in both output formats.
+// The warning carries its exact message, the algorithm version as its one detail, and the file, in both
+// formats.
 func TestSnapshotInfo_HeaderOnlyNamesAnUnsupportedHashAlgorithm(t *testing.T) {
 	t.Parallel()
 
@@ -121,8 +113,18 @@ func TestSnapshotInfo_HeaderOnlyNamesAnUnsupportedHashAlgorithm(t *testing.T) {
 	assert.Equal(t, filepath.ToSlash(hashAlgoFixture)+": warning[E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM]: "+message+"\n", stderr)
 }
 
-// A --dir that climbs out of the working directory is scanned where the loader
-// reads, and a directory that does not open is named once, as typed.
+// A file that does not open is an open failure.
+func TestSnapshotInfo_AFileThatDoesNotOpenIsAnOpenFailure(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.ys")
+	for _, args := range [][]string{{"snapshot", "info", missing}, {"snapshot", "info", "--header-only", missing}} {
+		code, _, stderr := runCLI(t, args...)
+		if code != cli.ExitRuntime || !strings.Contains(stderr, "open file: open "+missing+":") {
+			t.Errorf("%v: exit %d, want %d and an open failure: %s", args, code, cli.ExitRuntime, stderr)
+		}
+	}
+}
+
+// A directory that does not open is named once, as typed.
 func TestSnapshotInfoDir_NamesAClimbingDirectoryAsTyped(t *testing.T) {
 	root := t.TempDir()
 	cwd := filepath.Join(root, "a", "b")

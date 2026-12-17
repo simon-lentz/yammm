@@ -12,13 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// A root a ladder found explicit, the operator's, is opened before a source is
-// read, so a root that is not a directory the load can open fails a schema that
-// imports nothing, with Load's own Fatal. A plain WithModuleRoot root that is a
-// file or lies under one is refused too, but a missing one loads: it may name
-// the keys of sources that are not on disk, and it does so when it follows a
-// found root, since the option passed last names the root and its origin. A
-// directory root loads.
+// A missing plain WithModuleRoot root loads, since it may name the keys of sources that are not on disk. It
+// does so after a found root too: the option passed last names the root and its origin.
 func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -68,9 +63,7 @@ func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) 
 	}
 }
 
-// A discovered or defaulted root is opened at the first import that reads from
-// it, so a schema in a directory that does not exist yet, which imports
-// nothing, loads.
+// The schema's directory does not exist yet, and the schema imports nothing.
 func TestLoadSourcesWithEntry_AFoundRootIsOpenedAtItsFirstImport(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing")
@@ -84,8 +77,8 @@ func TestLoadSourcesWithEntry_AFoundRootIsOpenedAtItsFirstImport(t *testing.T) {
 	}
 }
 
-// Load runs the ladder itself, so it refuses a root found by another ladder
-// rather than ignore the origin it carries.
+// Load runs the ladder itself, so it refuses a root found by another ladder rather than ignore the origin it
+// carries.
 func TestLoad_RefusesAFoundRoot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
