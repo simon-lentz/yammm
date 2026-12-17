@@ -61,18 +61,28 @@ func TestReserved_ImportAliasRejectsEveryReservedSpelling(t *testing.T) {
 	for name := range reservedLC {
 		t.Run("lc_"+name, func(t *testing.T) {
 			src := fmt.Sprintf("schema \"s\"\nimport \"a.yammm\" as %s\ntype T {\n\tid String primary\n}\n", name)
-			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) == 0 {
 				t.Errorf("alias %q accepted, want rejected", name)
+			}
+			for _, imp := range file.Imports {
+				if alias, ok := imp.DeclaredAlias(); ok {
+					t.Errorf("an import whose alias %q was rejected declares %q", name, alias)
+				}
 			}
 		})
 	}
 	for name := range datatypeKeywords {
 		t.Run("uc_"+name, func(t *testing.T) {
 			src := fmt.Sprintf("schema \"s\"\nimport \"a.yammm\" as %s\ntype T {\n\tid String primary\n}\n", name)
-			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) == 0 {
 				t.Errorf("alias %q accepted, want rejected", name)
+			}
+			for _, imp := range file.Imports {
+				if alias, ok := imp.DeclaredAlias(); ok {
+					t.Errorf("an import whose alias %q was rejected declares %q", name, alias)
+				}
 			}
 		})
 	}

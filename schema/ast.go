@@ -67,13 +67,6 @@ type astTypeRef struct {
 	Span      location.Span
 }
 
-func (r astTypeRef) String() string {
-	if r.Qualifier != "" {
-		return r.Qualifier + "." + r.Name
-	}
-	return r.Name
-}
-
 type typeDecl struct {
 	Name          string
 	NameSpan      location.Span

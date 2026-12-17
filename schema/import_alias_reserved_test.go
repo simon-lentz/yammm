@@ -45,9 +45,3 @@ func TestLoad_AnImportWhoseDerivedAliasIsReservedIsJudgedByItsPath(t *testing.T)
 		})
 	}
 }
-
-func TestLoadString_AnImportWhoseDerivedAliasIsReservedIsCounted(t *testing.T) {
-	t.Parallel()
-	res := loadStringErr(t, "schema \"main\"\nimport \"type.yammm\"\n")
-	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ALIAS: 1, diag.E_IMPORT_NOT_ALLOWED: 1})
-}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/source"
@@ -1060,5 +1062,40 @@ func TestParse_ARelationTakesNoClauseAfterItsTarget(t *testing.T) {
 		if got := src[issues[0].Span().Start.Offset:issues[0].Span().End.Offset]; got != "/" {
 			t.Errorf("%s: the error covers %q, want the \"/\"", rel, got)
 		}
+	}
+}
+
+// A malformed declaration draws one syntax issue, at the token the parser stopped on. A reserved word is no
+// declared name, though a relation or a property may be spelled as one in another case.
+func TestParse_AMalformedDeclarationDrawsOneSyntaxIssue(t *testing.T) {
+	for src, want := range map[string]string{
+		"schema \"s\"\ntype Foo {\n\tid UUID primary\n\t! true\n}\n":                                 "E_SYNTAX@4:4 unexpected token \"true\" in a type body",
+		"schema \"s\"\ntype Foo {\n\tid UUID primary\n\tvalue Integer\n\t! value > 0\n}\n":           "E_SYNTAX@5:4 unexpected token \"value\" in a type body",
+		"schema \"s\"\ntype Foo {\n\tid UUID primary\n\tvec Vector[]\n}\n":                           "E_SYNTAX@4:6 unexpected token \"Vector\" in a type body",
+		"schema \"s\"\ntype Foo {\n\tid UUID primary\n\tvec Vector[abc]\n}\n":                        "E_SYNTAX@4:6 unexpected token \"Vector\" in a type body",
+		"schema \"s\"\ntype = String\n":                                                              "E_SYNTAX@2:6 unexpected token \"=\" in a declaration",
+		"schema \"s\"\ntype Foo {\n\tString required\n}\n":                                           "E_SYNTAX@3:2 unexpected token \"String\" in a type body",
+		"schema \"s\"\ntype Foo {\n\tname String[invalid]\n}\n":                                      "E_SYNTAX@3:14 unexpected token \"invalid\" in a type body",
+		"schema \"s\"\ntype Foo {\n\t--> T (one) Foo {\n\t\tInteger required\n\t}\n}\n":              "E_SYNTAX@4:3 unexpected token \"Integer\" in a type body",
+		"schema \"s\"\ntype Foo {}\ntype Bar extends . {}\n":                                         "E_SYNTAX@3:10 unexpected token \"extends\" in a declaration",
+		"schema \"s\"\ntype Foo {\n\t--> T other.\n}\n":                                              "E_SYNTAX@4:1 unexpected token \"}\" in a type body",
+		"schema \"s\"\ntype Foo {\n\t*-> T .\n}\n":                                                   "E_SYNTAX@3:8 unexpected token \".\" in a type body",
+		"schema \"s\"\ntype Foo {\n\t--> Foo\n}\n":                                                   "E_SYNTAX@4:1 unexpected token \"}\" in a type body",
+		"schema \"s\ntype Foo {}\n":                                                                  "E_SYNTAX@1:8 unexpected token \"\\\"\" in the schema header",
+		"schema \"s\"\ntype Car {\n\tvin String primary\n\tschema String\n\t--> LIST (one) Car\n}\n": "",
+		"schema \"s\"\ntype Car {\n\tvin String primary\n\t--> UUID (one) Car\n}\n":                  "E_SYNTAX@4:6 unexpected token \"UUID\" in a type body",
+		"schema \"s\"\ntype String = Integer\n":                                                      "E_SYNTAX@2:6 unexpected token \"String\" in a declaration",
+		"schema \"s\"\ntype List {\n\tid String primary\n}\n":                                        "E_SYNTAX@2:6 unexpected token \"List\" in a declaration",
+	} {
+		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
+		var got []string
+		for _, is := range issues {
+			got = append(got, fmt.Sprintf("%s@%s %s", is.Code(), is.Span().Start, is.Message()))
+		}
+		if want == "" {
+			assert.Empty(t, got, src)
+			continue
+		}
+		assert.Equal(t, []string{want}, got, src)
 	}
 }
