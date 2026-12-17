@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -14,7 +14,7 @@ func TestGraph_StrictResolution_LocalOnly(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
+	user := schematest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	addErr := g.Add(ctx, user)
 	if err := addErr; err != nil {
@@ -24,7 +24,7 @@ func TestGraph_StrictResolution_LocalOnly(t *testing.T) {
 	// Add files an instance by its identity, so an unqualified name does not place it among the main schema's
 	// types.
 	entityType, _ := commonSchema.Type("Entity")
-	entity := instancetest.Valid(t, commonSchema, "Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, commonSchema, "Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Fatalf("Add resolves by identity, so the unqualified name is irrelevant: %s", err)
@@ -44,7 +44,7 @@ func TestGraph_StrictResolution_QualifiedLookup(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	addErr := g.Add(ctx, entity)
 	if err := addErr; err != nil {
@@ -63,7 +63,7 @@ func TestGraph_InstanceByKey_Qualified(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Errorf("Add: %v", err)
@@ -91,13 +91,13 @@ func TestGraph_Types_InstanceTagForm(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
+	user := schematest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	if err := g.Add(ctx, user); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Errorf("Add: %v", err)
@@ -126,13 +126,13 @@ func TestGraph_Edge_CrossSchema(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	user := instancetest.Valid(t, mainSchema, "User", map[string]any{
+	user := schematest.Valid(t, mainSchema, "User", map[string]any{
 		"id": "u1", "username": "alice", "entity": map[string]any{"_target_id": "e1"},
 	})
 
@@ -190,13 +190,13 @@ type Container {
 	g := graph.New(schemaA)
 	ctx := t.Context()
 
-	instB := instancetest.Valid(t, schemaA, "b.Resource", map[string]any{"id": "r1", "nameB": "Resource from B"})
+	instB := schematest.Valid(t, schemaA, "b.Resource", map[string]any{"id": "r1", "nameB": "Resource from B"})
 
 	if err := g.Add(ctx, instB); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 
-	instC := instancetest.Valid(t, schemaA, "c.Resource", map[string]any{"id": "r1", "nameC": "Resource from C"})
+	instC := schematest.Valid(t, schemaA, "c.Resource", map[string]any{"id": "r1", "nameC": "Resource from C"})
 
 	if err := g.Add(ctx, instC); err != nil {
 		t.Errorf("Add: %v", err)

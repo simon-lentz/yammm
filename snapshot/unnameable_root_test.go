@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -81,8 +81,8 @@ func TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake(t *testing.
 	s, deep, entryBeacon, deepBeacon := unnameableFixture(t)
 	g := graph.New(s)
 	for _, valid := range []instance.ValidInstance{
-		instancetest.Valid(t, s, "Beacon", map[string]any{"id": "d1", "label": "lamp"}),
-		instancetest.Valid(t, deep, "Beacon", map[string]any{"id": "d1", "power": float64(2)}),
+		schematest.Valid(t, s, "Beacon", map[string]any{"id": "d1", "label": "lamp"}),
+		schematest.Valid(t, deep, "Beacon", map[string]any{"id": "d1", "power": float64(2)}),
 	} {
 		if err := g.Add(ctx, valid); err != nil {
 			t.Fatalf("Add: %s", err)

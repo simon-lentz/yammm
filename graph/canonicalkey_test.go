@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -31,9 +31,9 @@ type Note {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	event := instancetest.Valid(t, s, "Event", map[string]any{"observed_at": parsed})
+	event := schematest.Valid(t, s, "Event", map[string]any{"observed_at": parsed})
 
-	note := instancetest.Valid(t, s, "Note", map[string]any{
+	note := schematest.Valid(t, s, "Note", map[string]any{
 		"id":    "n1",
 		"about": map[string]any{"_target_observed_at": "2020-01-02T03:04:05+00:00"},
 	})
@@ -78,7 +78,7 @@ part type Sample {
 	const when = "2020-01-02T03:04:05+00:00"
 	const wantText = "2020-01-02T03:04:05Z"
 
-	run := instancetest.Valid(t, s, "Run", map[string]any{
+	run := schematest.Valid(t, s, "Run", map[string]any{
 		"id":         "r1",
 		"started_at": when,
 		"samples":    []any{map[string]any{"at": when}},

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -87,7 +87,7 @@ type Car {
 		t.Fatalf("schema load: %s", err)
 	}
 
-	inst := instancetest.Valid(t, s, "Car", map[string]any{
+	inst := schematest.Valid(t, s, "Car", map[string]any{
 		"vin": "v1",
 		"wheels": []any{
 			map[string]any{"id": "w1", "position": "left"},

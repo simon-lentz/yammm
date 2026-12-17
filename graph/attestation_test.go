@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 )
 
@@ -15,10 +15,10 @@ func TestSnapshotAttestation_ValidatorBuiltAttestsTrue(t *testing.T) {
 	s := testSchemaWithAssociation(t)
 	g := graph.New(s)
 
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "c1", "name": "n"})); err != nil {
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c1", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Person", map[string]any{
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Person", map[string]any{
 		"id":       "p1",
 		"name":     "n",
 		"employer": map[string]any{"_target_id": "c1"},
@@ -59,7 +59,7 @@ func TestSnapshotAttestation_RequiredUnresolvedFlipsAssociations(t *testing.T) {
 
 	// A validated Person without the required association fails the Associations claim and not the Values
 	// one.
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "n"})); err != nil {
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,11 +78,11 @@ func TestSnapshotAttestation_SeededGraphANDsTheLoadedClaim(t *testing.T) {
 
 	// A true claim survives a seed followed by validated adds.
 	g1 := graph.New(s)
-	if err := g1.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "c1", "name": "n"})); err != nil {
+	if err := g1.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c1", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
 	g2 := graph.NewFromSnapshot(g1.Snapshot())
-	if err := g2.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "c2", "name": "n"})); err != nil {
+	if err := g2.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c2", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
 	if att := g2.Snapshot().Attestation(); !att.Values {
@@ -99,7 +99,7 @@ func TestSnapshotAttestation_SeededGraphANDsTheLoadedClaim(t *testing.T) {
 		Attestation: &snapparts.Attestation{Values: false, Associations: true},
 	})
 	g4 := graph.NewFromSnapshot(unproven)
-	if err := g4.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "c4", "name": "n"})); err != nil {
+	if err := g4.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c4", "name": "n"})); err != nil {
 		t.Fatal(err)
 	}
 	if att := g4.Snapshot().Attestation(); att.Values {

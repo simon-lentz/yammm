@@ -4,23 +4,22 @@ import (
 	"fmt"
 	"runtime/debug"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The go command records the -race setting in the test binary, which the constant cannot influence.
 func TestEnabled_MatchesTheBuild(t *testing.T) {
 	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		t.Fatal("the test binary carries no build information")
-	}
+	require.True(t, ok, "the test binary carries no build information")
 	race := false
 	for _, s := range info.Settings {
 		if s.Key == "-race" {
 			race = s.Value == "true"
 		}
 	}
-	if enabled != race {
-		t.Errorf("enabled = %v in a binary built with -race=%v", enabled, race)
-	}
+	assert.Equal(t, enabled, race, "want the build's own -race setting")
 }
 
 type recordingTB struct {
@@ -35,7 +34,5 @@ func (r *recordingTB) Skip(args ...any) { r.skipped = fmt.Sprint(args...) }
 func TestSkip_SkipsExactlyWhenBuiltWithRace(t *testing.T) {
 	tb := &recordingTB{TB: t}
 	Skip(tb)
-	if skipped := tb.skipped != ""; skipped != enabled {
-		t.Errorf("skipped = %v in a binary with enabled = %v", skipped, enabled)
-	}
+	assert.Equal(t, enabled, tb.skipped != "")
 }

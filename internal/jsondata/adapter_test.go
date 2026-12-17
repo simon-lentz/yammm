@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +29,7 @@ func parseOne(t *testing.T, source location.SourceID, data []byte) (instance.Raw
 }
 
 func TestParse(t *testing.T) {
-	source := sourcetest.ID("test://object")
+	source := yammmtest.Must(location.NewSourceID("test://object"))
 
 	t.Run("single type with multiple instances", func(t *testing.T) {
 		data := []byte(`{
@@ -93,7 +93,7 @@ func TestParse(t *testing.T) {
 // wantTypes pins that valid types still parse after an invalid entry, with the decoder in step after a value
 // that is not an array.
 func TestParse_Errors(t *testing.T) {
-	source := sourcetest.ID("test://object-errors")
+	source := yammmtest.Must(location.NewSourceID("test://object-errors"))
 
 	tests := []struct {
 		name      string
@@ -129,7 +129,7 @@ func TestParse_Errors(t *testing.T) {
 
 // The decoder must skip the entire value to stay in step for the type names after it.
 func TestParse_NonArrayValues(t *testing.T) {
-	source := sourcetest.ID("test://non-array")
+	source := yammmtest.Must(location.NewSourceID("test://non-array"))
 
 	tests := []struct {
 		name  string
@@ -155,7 +155,7 @@ func TestParse_NonArrayValues(t *testing.T) {
 
 // Valid sibling elements still parse.
 func TestNullRejection(t *testing.T) {
-	source := sourcetest.ID("test://null")
+	source := yammmtest.Must(location.NewSourceID("test://null"))
 
 	t.Run("Parse array with null elements", func(t *testing.T) {
 		data := []byte(`{"Person": [null, {"name": "Alice"}, null]}`)
@@ -167,7 +167,7 @@ func TestNullRejection(t *testing.T) {
 }
 
 func TestTrailingContent(t *testing.T) {
-	source := sourcetest.ID("test://trailing")
+	source := yammmtest.Must(location.NewSourceID("test://trailing"))
 
 	cases := []struct {
 		name  string
@@ -201,7 +201,7 @@ func TestTrailingContent(t *testing.T) {
 }
 
 func TestNumericConversion(t *testing.T) {
-	source := sourcetest.ID("test://numbers")
+	source := yammmtest.Must(location.NewSourceID("test://numbers"))
 
 	t.Run("integers preserved as int64", func(t *testing.T) {
 		data := []byte(`{"value": 42}`)
@@ -250,7 +250,7 @@ func TestNumericConversion(t *testing.T) {
 }
 
 func TestEdgeCases(t *testing.T) {
-	source := sourcetest.ID("test://edge")
+	source := yammmtest.Must(location.NewSourceID("test://edge"))
 
 	t.Run("unicode in values", func(t *testing.T) {
 		data := []byte(`{"name": "日本語", "emoji": "🎉"}`)

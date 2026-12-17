@@ -11,8 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
-	"github.com/simon-lentz/yammm/internal/recordtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -82,8 +81,8 @@ func loadedRecordsSnapshot(t *testing.T) graph.Snapshot {
 }
 
 // A .ys file keeps no span and no validator claim.
-func loadedRecordsOptions() recordtest.Options {
-	return recordtest.Options{
+func loadedRecordsOptions() walkOptions {
+	return walkOptions{
 		OmitTypes: []reflect.Type{reflect.TypeFor[location.Span]()},
 		SkipMethod: func(owner, method string) bool {
 			return owner == "Instance" && method == "Validated"
@@ -99,10 +98,10 @@ func composedWalk(t *testing.T, snap graph.Snapshot) [][]string {
 	for inst := range snap.Instances() {
 		for _, relation := range inst.ComposedRelations() {
 			for child := range inst.Composed(relation) {
-				walks = append(walks, recordtest.Walk(child, loadedRecordsOptions()))
+				walks = append(walks, walkRecord(child, loadedRecordsOptions()))
 				for _, nested := range child.ComposedRelations() {
 					for grandchild := range child.Composed(nested) {
-						walks = append(walks, recordtest.Walk(grandchild, loadedRecordsOptions()))
+						walks = append(walks, walkRecord(grandchild, loadedRecordsOptions()))
 					}
 				}
 			}
@@ -126,7 +125,7 @@ func TestLoad_EveryRecordAccessorAnswersAsTheBuiltSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	yammmtest.Diff(t, recordtest.Walk(built, loadedRecordsOptions()), recordtest.Walk(loaded, loadedRecordsOptions()))
+	yammmtest.Diff(t, walkRecord(built, loadedRecordsOptions()), walkRecord(loaded, loadedRecordsOptions()))
 	yammmtest.Diff(t, composedWalk(t, built), composedWalk(t, loaded))
 
 	for _, snap := range []graph.Snapshot{built, loaded} {
@@ -267,7 +266,7 @@ func TestLoad_TypedValuesAnswerAsTheBuiltSnapshot(t *testing.T) {
 	if diagtest.Err(res) != nil {
 		t.Fatal(res)
 	}
-	yammmtest.Diff(t, recordtest.Walk(built, loadedRecordsOptions()), recordtest.Walk(loaded, loadedRecordsOptions()))
+	yammmtest.Diff(t, walkRecord(built, loadedRecordsOptions()), walkRecord(loaded, loadedRecordsOptions()))
 }
 
 func TestSnapshot_AnEarlyBreakStopsEachIterator(t *testing.T) {
@@ -315,7 +314,7 @@ func TestAdd_AnEdgeWithNoPropertyHoldsTheZeroProperties(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := map[string]any{"_target_id": "c1"}
-	inst := instancetest.Valid(t, s, "Order", map[string]any{"id": "o1", "placed_by": target, "audited_by": target})
+	inst := schematest.Valid(t, s, "Order", map[string]any{"id": "o1", "placed_by": target, "audited_by": target})
 	if err := g.Add(ctx, inst); err != nil {
 		t.Fatal(err)
 	}

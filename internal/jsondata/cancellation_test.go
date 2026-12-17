@@ -10,7 +10,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 )
@@ -22,7 +22,7 @@ func TestParse_CancelledContextIsFatal(t *testing.T) {
 	cancel()
 
 	doc := []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`)
-	_, res := Parse(ctx, sourcetest.ID("c.json"), doc)
+	_, res := Parse(ctx, yammmtest.Must(location.NewSourceID("c.json")), doc)
 
 	if !res.HasFatal() {
 		t.Fatalf("a cancelled parse reported no Fatal issue: %s", res.String())
@@ -80,7 +80,7 @@ func TestParse_CancelledParseKeepsWhatItRead(t *testing.T) {
 
 	// Live for the first three polls.
 	ctx := &cancelAfterPolls{after: 4}
-	got, res := Parse(ctx, sourcetest.ID("c.json"), []byte(sb.String()))
+	got, res := Parse(ctx, yammmtest.Must(location.NewSourceID("c.json")), []byte(sb.String()))
 
 	if !res.HasFatal() {
 		t.Fatalf("a cancelled parse reported no Fatal issue: %s", res.String())
@@ -98,7 +98,7 @@ func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 	t.Parallel()
 	doc := []byte(`{"a b": [], "Person": 5, "Person": [], "Company": []}`)
 	// Live for three polls: the refused name, the value that is not an array and the repeated key are read.
-	_, res := Parse(&cancelAfterPolls{after: 4}, sourcetest.ID("c.json"), doc)
+	_, res := Parse(&cancelAfterPolls{after: 4}, yammmtest.Must(location.NewSourceID("c.json")), doc)
 	var msg string
 	for iss := range res.Issues() {
 		if iss.Code() == diag.E_CONTEXT_CANCELLED {
@@ -117,7 +117,7 @@ func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 func TestParse_ACancellationReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
-		_, res := Parse(ctx, sourcetest.ID("c.json"), []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`))
+		_, res := Parse(ctx, yammmtest.Must(location.NewSourceID("c.json")), []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`))
 		return diagtest.Err(res)
 	})
 }

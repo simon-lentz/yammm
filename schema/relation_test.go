@@ -4,16 +4,15 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestRelation_SetTargetID(t *testing.T) {
-	targetID := schema.NewTypeID(sourcetest.ID("test://schema"), "Target")
+	targetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://schema")), "Target")
 
 	r := schema.TestNewRelation(
 		schema.RelationAssociation,
@@ -38,8 +37,8 @@ func TestRelation_SetTargetID(t *testing.T) {
 }
 
 func TestRelation_Equal_WithTargetID(t *testing.T) {
-	targetID1 := schema.NewTypeID(sourcetest.ID("test://a"), "Target")
-	targetID2 := schema.NewTypeID(sourcetest.ID("test://b"), "Target")
+	targetID1 := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://a")), "Target")
+	targetID2 := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://b")), "Target")
 
 	r1 := schema.TestNewRelation(
 		schema.RelationAssociation,
@@ -121,7 +120,7 @@ func TestRelation_Seal_PreventsSetTargetID(t *testing.T) {
 		nil,
 	)
 
-	targetID := schema.NewTypeID(sourcetest.ID("test://schema"), "Target")
+	targetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://schema")), "Target")
 	schema.TestSetRelationTargetID(r, targetID)
 	assert.Equal(t, targetID, r.TargetID())
 
@@ -133,7 +132,7 @@ func TestRelation_Seal_PreventsSetTargetID(t *testing.T) {
 		}
 	}()
 
-	newTargetID := schema.NewTypeID(sourcetest.ID("test://other"), "Other")
+	newTargetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://other")), "Other")
 	schema.TestSetRelationTargetID(r, newTargetID)
 }
 
@@ -152,20 +151,20 @@ func TestRelation_SetTargetID_WorksBeforeSeal(t *testing.T) {
 		nil,
 	)
 
-	targetID := schema.NewTypeID(sourcetest.ID("test://schema"), "Target")
+	targetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://schema")), "Target")
 	schema.TestSetRelationTargetID(r, targetID)
 	assert.Equal(t, targetID, r.TargetID())
 
-	newTargetID := schema.NewTypeID(sourcetest.ID("test://other"), "Other")
+	newTargetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://other")), "Other")
 	schema.TestSetRelationTargetID(r, newTargetID)
 	assert.Equal(t, newTargetID, r.TargetID())
 }
 
 func TestNewRelation(t *testing.T) {
 	target := schema.TestNewTypeRef("users", "Person", location.Span{})
-	targetID := schema.NewTypeID(sourcetest.ID("test://users"), "Person")
+	targetID := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://users")), "Person")
 	span := location.Span{
-		Source: sourcetest.ID("test://schema"),
+		Source: yammmtest.Must(location.NewSourceID("test://schema")),
 		Start:  location.Position{Line: 10, Column: 5, Offset: 100},
 		End:    location.Position{Line: 10, Column: 50, Offset: 150},
 	}
@@ -312,7 +311,7 @@ func TestRelation_Target(t *testing.T) {
 
 func TestRelation_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 15, Column: 3, Offset: 150},
 		End:    location.Position{Line: 15, Column: 40, Offset: 187},
 	}

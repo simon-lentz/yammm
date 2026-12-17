@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
 func TestRelatedInfo_IsPlacedAsAnIssueIs(t *testing.T) {
 	t.Parallel()
 	at := location.Position{Line: 5, Column: 2, Offset: 40}
-	span := location.Span{Source: sourcetest.ID("test://people.json"), Start: at, End: at}
+	span := location.Span{Source: yammmtest.Must(location.NewSourceID("test://people.json")), Start: at, End: at}
 	for _, c := range []struct {
 		name             string
 		span             location.Span
@@ -62,7 +62,7 @@ func TestCompareIssues_RanksEveryFieldOfARelatedEntry(t *testing.T) {
 	t.Parallel()
 	at := func(line int) location.Span {
 		pos := location.Position{Line: line, Column: 1}
-		return location.Span{Source: sourcetest.ID("test://people.json"), Start: pos, End: pos}
+		return location.Span{Source: yammmtest.Must(location.NewSourceID("test://people.json")), Start: pos, End: pos}
 	}
 	issue := func(rel RelatedInfo) Issue { return NewIssue(Error, E_SYNTAX, "m").WithRelated(rel).Build() }
 	// Each entry ranks before the next by one field, and after it by every field that ranks lower.

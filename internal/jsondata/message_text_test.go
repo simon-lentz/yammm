@@ -6,7 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 func TestParse_RepeatsANameCutToItsHead(t *testing.T) {
@@ -17,7 +18,7 @@ func TestParse_RepeatsANameCutToItsHead(t *testing.T) {
 		`{"T": [], "` + long + `": [], "` + long + `": []}`,
 		`{"` + long + `!": []}`,
 	} {
-		_, r := Parse(t.Context(), sourcetest.ID("test://names.json"), []byte(doc))
+		_, r := Parse(t.Context(), yammmtest.Must(location.NewSourceID("test://names.json")), []byte(doc))
 		if diagtest.Err(r) == nil {
 			t.Errorf("Parse accepted %.40s", doc)
 		}

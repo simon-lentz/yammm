@@ -26,7 +26,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -116,7 +116,7 @@ func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 
 func mustValidInstance(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
+	return schematest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
 }
 
 // edgeInput returns relName's input field and the target object naming key, with edgeProps beside the foreign
@@ -150,7 +150,7 @@ func mustValidInstanceWithEdge(t *testing.T, s schema.Schema, typeName string, p
 	data := keyedProps(t, s, typeName, pk, props)
 	field, obj := edgeInput(t, s, typeName, relName, targetKeys[0], nil)
 	data[field] = obj
-	return instancetest.Valid(t, s, typeName, data)
+	return schematest.Valid(t, s, typeName, data)
 }
 
 func mustValidInstanceWithEdgeProps(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any, relName string, targetKey []any, edgeProps map[string]any) instance.ValidInstance { //nolint:unparam // test helper kept general
@@ -158,7 +158,7 @@ func mustValidInstanceWithEdgeProps(t *testing.T, s schema.Schema, typeName stri
 	data := keyedProps(t, s, typeName, pk, props)
 	field, obj := edgeInput(t, s, typeName, relName, targetKey, edgeProps)
 	data[field] = obj
-	return instancetest.Valid(t, s, typeName, data)
+	return schematest.Valid(t, s, typeName, data)
 }
 
 // keyedProps adds each key property pk states and props does not, so a fixture holds its key as a validated
@@ -272,7 +272,7 @@ func TestMarshalLoad_RoundTrip_Empty(t *testing.T) {
 
 func TestMarshalLoad_RoundTrip_WithComposition(t *testing.T) {
 	s := testSchemaWithComposition(t)
-	parent := instancetest.Valid(t, s, "Parent", map[string]any{
+	parent := schematest.Valid(t, s, "Parent", map[string]any{
 		"id": "p1", "name": "Dad",
 		"children": []any{map[string]any{"id": "ch1", "value": "hello"}},
 	})

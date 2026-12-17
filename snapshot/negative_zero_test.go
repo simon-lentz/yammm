@@ -7,7 +7,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -23,7 +23,7 @@ func TestMarshal_ANegativeZeroKeepsItsSignAtAFloat(t *testing.T) {
 	}
 	holderT, _ := s.Type("Holder")
 	props := map[string]any{"id": "h1", "f": json.Number("-0"), "v": []any{json.Number("-0"), json.Number("1")}}
-	valid := instancetest.Valid(t, s, "Holder", props)
+	valid := schematest.Valid(t, s, "Holder", props)
 	if stored, _ := valid.Property("f"); !negativeZero(stored.Any()) {
 		t.Fatalf("the validator stores -0 at a Float as %#v; want a negative zero", stored.Any())
 	}

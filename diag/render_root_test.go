@@ -9,8 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -161,7 +160,7 @@ func TestModuleRoot_TextLocations(t *testing.T) {
 		{
 			name: "a synthetic source",
 			setup: func(*testing.T) (string, location.SourceID, string) {
-				return base, sourcetest.ID("test://a.yammm"), "test://a.yammm"
+				return base, yammmtest.Must(location.NewSourceID("test://a.yammm")), "test://a.yammm"
 			},
 		},
 		{

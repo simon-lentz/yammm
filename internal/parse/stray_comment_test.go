@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // issuesAt parses src and returns each issue as its code and position.
 func issuesAt(t *testing.T, src string) (*File, []string) {
 	t.Helper()
-	file, issues := Parse([]byte(src), sourcetest.ID("t.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("t.yammm")))
 	out := make([]string, 0, len(issues))
 	for _, iss := range issues {
 		start := iss.Span().Start
@@ -129,7 +130,7 @@ func TestParse_ABlockCommentIsAbsentToTheLineRule(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			src := "schema \"s\"\ntype T {\n\tid String primary\n" + tc.body + "}\n"
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != strings.Count(tc.body, "/*") ||
 				slices.ContainsFunc(issues, func(i diag.Issue) bool { return i.Code() != diag.E_SYNTAX }) {
 				t.Fatalf("issues = %v, want one E_SYNTAX at each comment alone", issues)
@@ -147,7 +148,7 @@ func TestParse_ABlockCommentIsAbsentToTheLineRule(t *testing.T) {
 func TestParse_AFailedDeclarationRecordsItsName(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\n\ntype A = Integer[0 5]\n\nabstract part type B {\n    x String\n}\n\ntype C extends {\n}\n\ntype D {\n    id String primary\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 3 {
 		t.Errorf("issues = %v, want one at each failed declaration", issues)
 	}

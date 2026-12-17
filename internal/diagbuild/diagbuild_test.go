@@ -12,13 +12,13 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagbuild"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
 var (
 	span = location.Span{
-		Source: sourcetest.ID("people.json"),
+		Source: yammmtest.Must(location.NewSourceID("people.json")),
 		Start:  location.Position{Line: 3, Column: 5, Offset: 40},
 		End:    location.Position{Line: 3, Column: 5, Offset: 40},
 	}

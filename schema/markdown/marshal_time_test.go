@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 // maxLinearRatio separates eight times the lines at linear cost, 5 to 11, from a mapping quadratic in a cell's
@@ -27,13 +27,13 @@ func TestMarshal_ALongDocCommentCostsLinearTime(t *testing.T) {
 		{"a cell of list items", "property", "  - a [A] | b\n"},
 		{"a block", "type", "Some <b>bold</b> text, [A] and `<i>` code.\n"},
 	} {
-		ratio := costratio.Ratio(t, 8000, func(n int) time.Duration {
+		ratio := yammmtest.CostRatio(t, 8000, func(n int) time.Duration {
 			s := loadSources(t, schemaWithDocs(map[string]string{tt.position: strings.Repeat(tt.line, n)}))
-			start := costratio.CPUTime(t)
+			start := yammmtest.CPUTime(t)
 			if _, err := Marshal(s); err != nil {
 				t.Fatal(err)
 			}
-			return costratio.CPUTime(t) - start
+			return yammmtest.CPUTime(t) - start
 		})
 		if ratio >= maxLinearRatio {
 			t.Errorf("%s: eight times the lines cost %.0f times the time, want under %d", tt.name, ratio, maxLinearRatio)

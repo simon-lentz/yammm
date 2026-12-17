@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -47,7 +47,7 @@ func runInstance(t *testing.T, s schema.Schema, at, next string) instance.ValidI
 	if next != "" {
 		data["next"] = []any{map[string]any{"_target_at": next}}
 	}
-	return instancetest.Valid(t, s, "Run", data)
+	return schematest.Valid(t, s, "Run", data)
 }
 
 func TestAdd_AnUnresolvedTargetCarriesTheCanonicalKey(t *testing.T) {

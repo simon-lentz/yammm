@@ -5,11 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
@@ -53,7 +52,7 @@ func TestResolveSymbol_LocalType(t *testing.T) {
 func TestResolveReference_NotFound(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://schema.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	snapshot := &analysis.Snapshot{
 		Root:            "/test",
@@ -109,7 +108,7 @@ func TestSymbolToLocation_NilSymbol(t *testing.T) {
 func TestSymbolToLocation_ZeroRange(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://types.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://types.yammm"))
 
 	sym := &symbols.Symbol{
 		Name:     "NoRange",

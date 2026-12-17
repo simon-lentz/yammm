@@ -5,18 +5,16 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestHostAbs_IsAbsoluteAndKeepsThePath(t *testing.T) {
 	t.Parallel()
 	for _, p := range []string{"/project", "/foo/bar baz.yammm", "/a/b/c/d.yammm"} {
 		got := HostAbs(p)
-		if !filepath.IsAbs(got) {
-			t.Errorf("HostAbs(%q) = %q, which this host does not read as absolute", p, got)
-		}
-		if rest := filepath.ToSlash(strings.TrimPrefix(got, filepath.VolumeName(got))); rest != p {
-			t.Errorf("HostAbs(%q) = %q, whose path after the volume is %q", p, got, rest)
-		}
+		assert.True(t, filepath.IsAbs(got), "HostAbs(%q) = %q, which this host does not read as absolute", p, got)
+		assert.Equal(t, p, filepath.ToSlash(strings.TrimPrefix(got, filepath.VolumeName(got))), got)
 	}
 }
 
@@ -37,9 +35,7 @@ func TestFileURI_NamesHostAbs(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			want = tt.wantWindows
 		}
-		if got := FileURI(tt.uriPath); got != want {
-			t.Errorf("FileURI(%q) = %q, want %q", tt.uriPath, got, want)
-		}
+		assert.Equal(t, want, FileURI(tt.uriPath), tt.uriPath)
 	}
 }
 
@@ -48,9 +44,7 @@ func TestHostAbsAndFileURI_PanicOnARelativePath(t *testing.T) {
 	helpers := map[string]func(string) string{"HostAbs": HostAbs, "FileURI": FileURI}
 	for name, helper := range helpers {
 		for _, p := range []string{"", "project/x.yammm", `C:\project\x.yammm`} {
-			if !panics(func() { helper(p) }) {
-				t.Errorf("%s(%q) returned without a panic", name, p)
-			}
+			assert.True(t, panics(func() { helper(p) }), "%s(%q) returned without a panic", name, p)
 		}
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +19,7 @@ import (
 
 func registerSource(t *testing.T, reg *source.Registry, content, name string) location.SourceID {
 	t.Helper()
-	sourceID := sourcetest.ID("test://" + name)
+	sourceID := yammmtest.Must(location.NewSourceID("test://" + name))
 	err := reg.Register(sourceID, []byte(content))
 	require.NoError(t, err)
 	return sourceID
@@ -396,7 +396,7 @@ func TestParser_AnImportBindsTheAliasItDeclares(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			src := []byte("schema \"s\"\n" + tt.decl + "\n")
-			id := sourcetest.ID("test://s.yammm")
+			id := yammmtest.Must(location.NewSourceID("test://s.yammm"))
 			f, _ := parse.Parse(src, id)
 			require.Len(t, f.Imports, 1)
 			declared, _ := f.Imports[0].DeclaredAlias()

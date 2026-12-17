@@ -8,11 +8,10 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -56,7 +55,7 @@ abstract type Vehicle {
 `
 
 func TestParse_Smoke(t *testing.T) {
-	file, issues := Parse([]byte(smokeSource), sourcetest.ID("demo.yammm"))
+	file, issues := Parse([]byte(smokeSource), yammmtest.Must(location.NewSourceID("demo.yammm")))
 	if len(issues) != 0 {
 		for _, iss := range issues {
 			t.Errorf("unexpected %s at %s: %s", iss.Code(), iss.Span(), iss.Message())
@@ -168,7 +167,7 @@ func assertVehicle(t *testing.T, ty *TypeDecl) {
 // only the text assertion catches it.
 func TestParse_AnnotationArgumentsKeepBothIdentifierSpellings(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @audit(Owner, owner)\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -190,7 +189,7 @@ func TestParse_AnnotationArgumentsKeepBothIdentifierSpellings(t *testing.T) {
 // that is thrown away.
 func TestParse_DiscardedInvariantReportsOnlyItsMessage(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\x\" id == 99999999999999999999999999\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d diagnostics, want 1: %v", len(issues), issues)
 	}
@@ -215,7 +214,7 @@ func TestParse_CallArgumentsMatchTheGrammarsCommaRule(t *testing.T) {
 		{`f()`, false},
 	} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id -> " + tc.call + "\n}\n"
-		_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if got := len(issues) > 0; got != tc.reject {
 			t.Errorf("%s: rejected=%v, want %v (%v)", tc.call, got, tc.reject, issues)
 		}
@@ -225,7 +224,7 @@ func TestParse_CallArgumentsMatchTheGrammarsCommaRule(t *testing.T) {
 // "lower(,)" is the third spelling that reaches an empty argument list.
 func TestParse_BareCommaCallHasNonNilArguments(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id -> lower(,)\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("got %v, want a clean parse", issues)
 	}
@@ -281,7 +280,7 @@ func TestParse_PostfixOperatorsChainLeftToRight(t *testing.T) {
 	}
 	for _, tc := range cases {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + tc.src + "\n}\n"
-		file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("%s: unexpected issues %v", tc.src, issues)
 			continue
@@ -297,7 +296,7 @@ func TestParse_PostfixOperatorsChainLeftToRight(t *testing.T) {
 func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 	for _, name := range []string{"", " ", "\\t", "my-schema", "a.b", "3d", "my schema", "caf\u00e9", "_x"} {
 		src := "schema \"" + name + "\"\ntype T {\n\tid String primary\n}\n"
-		file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_NAME {
 			t.Errorf("%q: got %v, want one E_INVALID_NAME", name, issues)
 			continue
@@ -314,7 +313,7 @@ func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 	}
 	for _, name := range []string{"a", "Geo", "geo_regions", "a__b", "type", "v2"} {
 		src := "schema \"" + name + "\"\ntype T {\n\tid String primary\n}\n"
-		if file, issues := Parse([]byte(src), sourcetest.ID("s.yammm")); len(issues) != 0 || file.Name != name {
+		if file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm"))); len(issues) != 0 || file.Name != name {
 			t.Errorf("%q: name %q, issues %v; want the name and none", name, file.Name, issues)
 		}
 	}
@@ -323,7 +322,7 @@ func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 func TestParse_MemberPositionHoldsOneName(t *testing.T) {
 	for _, src := range []string{"$self.", "$self.(name)", "$self.5", "$self.\"x\""} {
 		full := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + src + " == nil\n}\n"
-		_, issues := Parse([]byte(full), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(full), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) == 0 {
 			t.Errorf("%s: parsed clean, want a syntax error at the member position", src)
 		}
@@ -338,7 +337,7 @@ func TestParse_MemberPositionTakesAnyWord(t *testing.T) {
 		"nil", "true", "false", "Integer", "String", "ITEM", "worksAt",
 	} {
 		full := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" $self." + name + " == nil\n}\n"
-		file, issues := Parse([]byte(full), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(full), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("$self.%s: %v, want a member access", name, issues)
 			continue
@@ -352,7 +351,7 @@ func TestParse_MemberPositionTakesAnyWord(t *testing.T) {
 
 func TestParse_SpansAreByteExact(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -445,7 +444,7 @@ func TestParse_DiagnosticsNameNoGrammarTypes(t *testing.T) {
 func TestParse_DataTypeConstraintIsForwarded(t *testing.T) {
 	src := "schema \"s\"\ntype Code = String[1, 8]\ntype Bad = Integer[9, 2]\n"
 
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 
 	if len(file.DataTypes) != 2 {
 		t.Fatalf("DataTypes = %d, want 2", len(file.DataTypes))
@@ -465,7 +464,7 @@ func TestParse_DataTypeConstraintIsForwarded(t *testing.T) {
 // A consumer that tells @name from @name(args) reads a wrong flag as bare.
 func TestParse_AnnotationWithArgumentsRecordsItsParens(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @a(1)\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -490,7 +489,7 @@ func TestParse_AnnotationWithArgumentsRecordsItsParens(t *testing.T) {
 // A widened span would make an LSP rename replace the whole import statement.
 func TestParse_ImportAliasSpanCoversTheAlias(t *testing.T) {
 	src := "schema \"s\"\nimport \"x.yammm\" as alpha\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -540,7 +539,7 @@ func TestParse_DetachedAnnotationRecordsItsPropertyLine(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			file, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("unexpected issues: %v", issues)
 			}
@@ -567,7 +566,7 @@ func TestParse_DetachedAnnotationDetachesTheRestOfItsLine(t *testing.T) {
 		{"two trailing a property that spans lines", "schema \"s\"\ntype T {\n\tid Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t] primary @index @fulltext\n}\n", []int{0, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			file, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("unexpected issues: %v", issues)
 			}
@@ -590,7 +589,7 @@ func TestParse_ExpressionsPairWithTheTreesInvariants(t *testing.T) {
 		"type U {\n\tid String primary\n\t/* why */\n\t! 'q' id =~ /a b/\n}\n"
 	want := []string{"n > 0", "n  <  9", "id =~ /a b/"}
 
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
@@ -626,7 +625,7 @@ func TestParse_EmptyCallArgumentsAreNonNil(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + tc.call + "\n}\n"
 
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 
 			if len(issues) != 0 {
 				t.Fatalf("unexpected issues: %v", issues)
@@ -682,7 +681,7 @@ func TestParse_PositionsMatchTheSourceRegistry(t *testing.T) {
 	}
 	for _, tc := range sources {
 		t.Run(tc.name, func(t *testing.T) {
-			id := sourcetest.ID("s.yammm")
+			id := yammmtest.Must(location.NewSourceID("s.yammm"))
 			reg := source.NewRegistry()
 			if err := reg.Register(id, []byte(tc.src)); err != nil {
 				t.Fatal(err)
@@ -887,7 +886,7 @@ func TestParse_CallArgumentsAcceptOneBareComma(t *testing.T) {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + e + "\n}\n"
 	}
 	t.Run("accepted in a call", func(t *testing.T) {
-		_, issues := Parse([]byte(body("id -> f(,)")), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(body("id -> f(,)")), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("f(,) drew %v, want none", issues)
 		}
@@ -899,7 +898,7 @@ func TestParse_CallArgumentsAcceptOneBareComma(t *testing.T) {
 		{"a bare comma in an index", "id[,] != nil", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(body(tc.expr)), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(body(tc.expr)), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Fatalf("%s drew %d diagnostics, want 1: %v", tc.expr, len(issues), issues)
 			}
@@ -931,7 +930,7 @@ func TestLexAndParse_StreamEqualsLex(t *testing.T) {
 
 	check := func(label, src string) {
 		t.Helper()
-		_, stream, _ := LexAndParse(src, sourcetest.ID("s.yammm"))
+		_, stream, _ := LexAndParse(src, yammmtest.Must(location.NewSourceID("s.yammm")))
 		want := Lex(src)
 		if !slices.Equal(stream, want) {
 			t.Errorf("%s: LexAndParse stream diverges from Lex (%d vs %d tokens)",
@@ -946,7 +945,7 @@ func TestLexAndParse_StreamEqualsLex(t *testing.T) {
 	var sawFailedParse bool
 	for i, src := range malformedStreamSources {
 		check(fmt.Sprintf("malformed[%d]", i), src)
-		if _, issues := Parse([]byte(src), sourcetest.ID("s.yammm")); len(issues) > 0 {
+		if _, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm"))); len(issues) > 0 {
 			sawFailedParse = true
 		}
 	}
@@ -961,13 +960,13 @@ func TestParse_ConditionalRequiresElse(t *testing.T) {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" " + e + "\n}\n"
 	}
 	t.Run("with else accepted", func(t *testing.T) {
-		_, issues := Parse([]byte(body("id != nil ? { true : false }")), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(body("id != nil ? { true : false }")), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("ternary with else drew %v, want none", issues)
 		}
 	})
 	t.Run("without else rejected", func(t *testing.T) {
-		_, issues := Parse([]byte(body("id != nil ? { true }")), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(body("id != nil ? { true }")), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 {
 			t.Fatalf("else-less ternary drew %d diagnostics, want 1: %v", len(issues), issues)
 		}
@@ -987,7 +986,7 @@ func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t" + p + "\n}\n"
 	}
 	t.Run("Integer rejects a float bound as syntax", func(t *testing.T) {
-		_, issues := Parse([]byte(prop("n Integer[1.5, 3]")), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(prop("n Integer[1.5, 3]")), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 {
 			t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 		}
@@ -1002,7 +1001,7 @@ func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 		{"Integer takes an integer bound", "n Integer[1, 3]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(prop(tc.prop)), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(prop(tc.prop)), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Errorf("%s drew %v, want none", tc.prop, issues)
 			}
@@ -1013,7 +1012,7 @@ func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 // The message is what the invariant shows when it fails, so keeping it would put blank text before the user.
 func TestParse_InvariantWithAnUnquotableMessageIsNotKept(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\x\" id != nil\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 	}
@@ -1033,7 +1032,7 @@ func TestParse_ExpressionFailuresCarryAnExtent(t *testing.T) {
 		{"a datatype declaration whose constraint is junk", "schema \"s\"\ntype A = ?\ntype B {\n\tid String primary\n}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) == 0 {
 				t.Fatal("no diagnostic")
 			}
@@ -1053,7 +1052,7 @@ func TestParse_ExpressionFailuresCarryAnExtent(t *testing.T) {
 func TestParse_ARelationTakesNoClauseAfterItsTarget(t *testing.T) {
 	for _, rel := range []string{"--> R (one) B / back", "--> R B / back (one)", "*-> R (one) B / back", "--> R B /"} {
 		src := "schema \"s\"\ntype A {\n\tid String primary\n\t" + rel + "\n}\n"
-		_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
 			t.Errorf("%s: got %v, want one E_SYNTAX", rel, issues)
 			continue

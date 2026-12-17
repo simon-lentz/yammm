@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -84,7 +84,7 @@ func layoutStatements(t *testing.T, s schema.Schema) []string {
 			"more":  []any{map[string]any{"code": "m"}},
 		}},
 	} {
-		if err := g.Add(t.Context(), instancetest.Valid(t, s, add.typeName, add.props)); err != nil {
+		if err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props)); err != nil {
 			t.Fatalf("add %s %v: %v", add.typeName, add.props["id"], err)
 		}
 	}
@@ -185,7 +185,7 @@ func TestQueries_OrderBySchemaNameThenTypeName(t *testing.T) {
 		}},
 		{"Item", map[string]any{"id": "b", "also": targets("j")}},
 	} {
-		if err := g.Add(t.Context(), instancetest.Valid(t, s, add.typeName, add.props)); err != nil {
+		if err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props)); err != nil {
 			t.Fatalf("add %s %v: %v", add.typeName, add.props["id"], err)
 		}
 	}

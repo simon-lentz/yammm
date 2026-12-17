@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -178,7 +178,7 @@ func layoutGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 		{"x.Item", map[string]any{"id": "j", "next": target("k")}},
 	}
 	for _, add := range adds {
-		err := g.Add(t.Context(), instancetest.Valid(t, s, add.typeName, add.props))
+		err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props))
 		if err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 			t.Fatalf("add %s %v: %v", add.typeName, add.props["id"], err)
 		}

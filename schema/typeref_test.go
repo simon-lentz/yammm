@@ -3,17 +3,16 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestNewTypeRef(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://typeref"),
+		Source: yammmtest.Must(location.NewSourceID("test://typeref")),
 		Start:  location.Position{Line: 5, Column: 10, Offset: 50},
 		End:    location.Position{Line: 5, Column: 20, Offset: 60},
 	}
@@ -28,7 +27,7 @@ func TestNewTypeRef(t *testing.T) {
 
 func TestLocalTypeRef(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://local"),
+		Source: yammmtest.Must(location.NewSourceID("test://local")),
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
 		End:    location.Position{Line: 1, Column: 10, Offset: 10},
 	}
@@ -67,7 +66,7 @@ func TestTypeRef_Name(t *testing.T) {
 
 func TestTypeRef_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 10, Column: 5, Offset: 100},
 		End:    location.Position{Line: 10, Column: 15, Offset: 110},
 	}
@@ -108,7 +107,7 @@ func TestTypeRef_String_Local(t *testing.T) {
 
 func TestDataTypeRef_Accessors(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://dt-accessors"),
+		Source: yammmtest.Must(location.NewSourceID("test://dt-accessors")),
 		Start:  location.Position{Line: 5, Column: 1, Offset: 50},
 		End:    location.Position{Line: 5, Column: 20, Offset: 70},
 	}

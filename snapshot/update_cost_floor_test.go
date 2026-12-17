@@ -11,13 +11,12 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 
-	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // Skipped under -short and under the race detector, which slows the two sides by different factors;
-// scripts/test.sh runs it without -race. It does not call t.Parallel, as a [costratio.CPUTime] measure
+// scripts/test.sh runs it without -race. It does not call t.Parallel, as a [yammmtest.CPUTime] measure
 // requires.
 func TestUpdateMetadataRatioFloor(t *testing.T) {
 	if testing.Short() {
@@ -29,9 +28,9 @@ func TestUpdateMetadataRatioFloor(t *testing.T) {
 
 	cpu := func(run func()) time.Duration {
 		runtime.GC()
-		start := costratio.CPUTime(t)
+		start := yammmtest.CPUTime(t)
 		run()
-		return costratio.CPUTime(t) - start
+		return yammmtest.CPUTime(t) - start
 	}
 	update := func() {
 		if _, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta)); err != nil {

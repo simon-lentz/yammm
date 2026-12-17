@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -23,7 +23,7 @@ func TestRead_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 		t.Fatalf("schema: %s", err)
 	}
 	g := graph.New(s)
-	if err := g.Add(ctx, instancetest.Valid(t, s, "T", map[string]any{"id": "t1"})); err != nil {
+	if err := g.Add(ctx, schematest.Valid(t, s, "T", map[string]any{"id": "t1"})); err != nil {
 		t.Fatalf("add: %s", err)
 	}
 	signed := regexp.MustCompile(`(,\s*)"integrity_hash":( ?)"(sha256:[0-9a-f]{64})"`)

@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/schema"
@@ -52,7 +53,7 @@ func TestAdapter_DataTypeRefSpanCoversTheQualifier_Qualified(t *testing.T) {
 		"\taddress types.Email\n" +
 		"}\n"
 
-	parser := schema.TestNewParser(sourcetest.ID("test://ref.yammm"), diag.NewCollector(0))
+	parser := schema.TestNewParser(yammmtest.Must(location.NewSourceID("test://ref.yammm")), diag.NewCollector(0))
 	model := parser.Parse([]byte(src))
 	if model == nil || len(model.Types) != 1 || len(model.Types[0].Properties) != 2 {
 		t.Fatalf("fixture did not parse into one type with two properties: %+v", model)

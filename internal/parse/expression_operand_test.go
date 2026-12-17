@@ -3,9 +3,9 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // syntaxIssue parses one invariant and returns the message and the covered text of its first issue, which
@@ -13,7 +13,7 @@ import (
 func syntaxIssue(t *testing.T, expression string) (message, covered string) {
 	t.Helper()
 	full := invariantSource(expression)
-	_, issues := Parse([]byte(full), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(full), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) == 0 || issues[0].Code() != diag.E_SYNTAX {
 		t.Fatalf("%q: %s; want an E_SYNTAX first", expression, messages(issues))
 	}
@@ -51,7 +51,7 @@ func TestParse_DatatypeKeywordIsNoOperand(t *testing.T) {
 			}
 		}
 	}
-	file, issues := Parse([]byte(invariantSource("n == Alias")), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(invariantSource("n == Alias")), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("a name that is no keyword: %s", messages(issues))
 	}
@@ -80,7 +80,7 @@ func TestParse_BracketHoldsOneIndex(t *testing.T) {
 		"xs[[1] -> Len] == 1":  `(== (@ (p "xs") (Len ([] 1) args[] params[] <absent>)) 1)`,
 		"xs[f1 ? {0 : 1}] > 0": `(> (@ (p "xs") (? (p "f1") 0 1)) 0)`,
 	} {
-		file, issues := Parse([]byte(invariantSource(src)), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(invariantSource(src)), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("%q: %s", src, messages(issues))
 			continue
@@ -97,7 +97,7 @@ func TestParse_AnyWordNamesAFunction(t *testing.T) {
 	for _, name := range []string{
 		"Len", "len", "in", "p", "nil", "true", "false", "type", "part", "primary", "String", "List", "worksAt", "WORKS_AT",
 	} {
-		file, issues := Parse([]byte(invariantSource("n -> "+name+" == nil")), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(invariantSource("n -> "+name+" == nil")), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 0 {
 			t.Errorf("n -> %s: %s", name, messages(issues))
 			continue

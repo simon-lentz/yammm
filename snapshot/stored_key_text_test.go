@@ -12,7 +12,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -83,7 +83,7 @@ func keyTextDocument(t *testing.T, uuid, at func(string) string) (schema.Schema,
 	}
 	g := graph.New(s)
 	for _, in := range keyTextInputs(uuid, at) {
-		if err := g.Add(t.Context(), instancetest.Valid(t, s, in.typ, in.props)); (err == nil) != in.ok {
+		if err := g.Add(t.Context(), schematest.Valid(t, s, in.typ, in.props)); (err == nil) != in.ok {
 			t.Fatalf("add %s: %s", in.typ, err)
 		}
 	}

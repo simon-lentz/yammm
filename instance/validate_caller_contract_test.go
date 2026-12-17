@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
@@ -289,7 +289,7 @@ func TestValidate_AnAbstractOrPartNameIsRefusedOnceAtTheBatchRoot(t *testing.T) 
 	s := loadT(t, "schema \"p\"\n\nabstract type A {\n\tid String primary\n}\n\npart type P {\n\tid String primary\n}\n\ntype T {\n\tid String primary\n\t*-> PS (many) P\n}\n")
 	v := instance.NewValidator(s)
 	row := func(i int) instance.RawInstance {
-		span := location.Span{Source: sourcetest.ID("rows.json"), Start: location.Position{Line: i + 2, Column: 3}, End: location.Position{Line: i + 2, Column: 3}}
+		span := location.Span{Source: yammmtest.Must(location.NewSourceID("rows.json")), Start: location.Position{Line: i + 2, Column: 3}, End: location.Position{Line: i + 2, Column: 3}}
 		return instance.RawInstance{
 			Properties: map[string]any{"id": "x"},
 			Provenance: instance.NewProvenance("rows.json", path.Root.Index(i), span),

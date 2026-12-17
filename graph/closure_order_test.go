@@ -8,7 +8,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -66,7 +66,7 @@ func TestSnapshot_ClosureOrdersBySchemaNameThenTypeName(t *testing.T) {
 		{"Item", map[string]any{"id": "z", "also": targets("k", "gone"), "zed": targets("z", "gone")}},
 		{"Item", map[string]any{"id": "z"}},
 	} {
-		err := g.Add(t.Context(), instancetest.Valid(t, s, add.typeName, add.props))
+		err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props))
 		if err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 			t.Fatalf("add %s %v: %v", add.typeName, add.props["id"], err)
 		}

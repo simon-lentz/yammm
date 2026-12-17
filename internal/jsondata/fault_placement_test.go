@@ -8,7 +8,8 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 )
@@ -52,7 +53,7 @@ func issueWithSpan(result diag.Result, msg string, byteOffset, line, column int)
 // Most documents put that byte away from the start of the read that failed.
 func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 	t.Parallel()
-	id := sourcetest.ID("test://data/fault.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/fault.json"))
 	cases := []struct {
 		name         string
 		doc          string
@@ -160,7 +161,7 @@ func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 
 func TestParse_AFaultStillNamesWhatTheDecoderSaid(t *testing.T) {
 	t.Parallel()
-	_, result := parseForProvenance(t, sourcetest.ID("test://data/detail.json"), `{"A": [{oops}]}`)
+	_, result := parseForProvenance(t, yammmtest.Must(location.NewSourceID("test://data/detail.json")), `{"A": [{oops}]}`)
 	if got := detailAt(result, "error reading array element"); !strings.Contains(got, "invalid character 'o'") {
 		t.Errorf("detail %q, want the decoder's message", got)
 	}
@@ -168,7 +169,7 @@ func TestParse_AFaultStillNamesWhatTheDecoderSaid(t *testing.T) {
 
 func TestParse_AFaultIsReportedOnce(t *testing.T) {
 	t.Parallel()
-	id := sourcetest.ID("test://data/once.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/once.json"))
 	for _, doc := range []string{
 		`{"A": [{oops}]}`,
 		`{"A": [{"x": 1}] "B": []}`,
@@ -191,7 +192,7 @@ func TestParse_AFaultIsReportedOnce(t *testing.T) {
 
 func TestParse_ReadsWhatJsoncAccepts(t *testing.T) {
 	t.Parallel()
-	id := sourcetest.ID("test://data/jsonc.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/jsonc.json"))
 	for _, doc := range []string{
 		`{"A": [,]}`,
 		`{,}`,
@@ -228,7 +229,7 @@ func TestFaultOffset_ReadsATokenTheInputCutsShort(t *testing.T) {
 
 func TestParse_ReadStartSkipsEveryBlank(t *testing.T) {
 	t.Parallel()
-	id := sourcetest.ID("test://data/blank.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/blank.json"))
 	cases := []struct {
 		name, doc, msg string
 		byteOffset     int
@@ -259,7 +260,7 @@ func TestParse_ReadStartSkipsEveryBlank(t *testing.T) {
 
 // The document's one element holds a long string and then a fault, beside the same document without it.
 func BenchmarkParse_FaultPlacement(b *testing.B) {
-	id := sourcetest.ID("test://data/bench.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/bench.json"))
 	for _, size := range []int{1 << 10, 1 << 16, 1 << 20} {
 		long := strings.Repeat("x", size)
 		for _, c := range []struct{ name, doc string }{

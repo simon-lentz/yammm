@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -742,7 +742,7 @@ func TestGraph_Check_UnresolvedRequired_HasProvenanceSpan(t *testing.T) {
 		},
 	)
 
-	inst := instancetest.ValidRaw(t, s, "Person", instance.RawInstance{
+	inst := schematest.ValidRaw(t, s, "Person", instance.RawInstance{
 		Properties: map[string]any{"id": "alice", "name": "Alice", "employer": map[string]any{"_target_id": "missing-company"}},
 		Provenance: prov,
 	})

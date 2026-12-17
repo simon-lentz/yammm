@@ -3,11 +3,10 @@ package hover
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
@@ -44,8 +43,8 @@ func TestBuildHoverForSymbol_UnknownKind(t *testing.T) {
 func TestBuildHoverForSymbolWithRange_AcceptsOverrideParameter(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://main.yammm")
-	targetSourceID := sourcetest.ID("test://imported.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://main.yammm"))
+	targetSourceID := yammmtest.Must(location.NewSourceID("test://imported.yammm"))
 
 	targetSymSpan := location.Span{Source: targetSourceID, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 20}}
 	sym := &symbols.Symbol{

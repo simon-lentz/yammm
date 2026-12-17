@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -26,7 +26,7 @@ const maxLinearMixinRatio = 12
 // Each mixin narrows the one before it and the last narrows none, so no definition narrows the rest.
 func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := costratio.Ratio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\n")
 		for i := range n {
@@ -37,9 +37,9 @@ func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 			fmt.Fprintf(&src, ", M%d", i)
 		}
 		src.WriteString(" { id String primary }\n")
-		start := costratio.CPUTime(t)
+		start := yammmtest.CPUTime(t)
 		_, err := schema.LoadString(t.Context(), src.String(), "m.yammm")
-		spent := costratio.CPUTime(t) - start
+		spent := yammmtest.CPUTime(t) - start
 		if err == nil {
 			t.Fatal("the load succeeded, want one E_PROPERTY_CONFLICT")
 		}
@@ -55,16 +55,16 @@ func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 // never its merged view.
 func TestInheritance_AChainThatDeclaresAPropertyAtEachLevelCostsItsSquare(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := costratio.Ratio(t, 150, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 150, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\nabstract type T0 { p0 String }\n")
 		for i := 1; i <= n; i++ {
 			fmt.Fprintf(&src, "abstract type T%d extends T%d { p%d String }\n", i, i-1, i)
 		}
 		fmt.Fprintf(&src, "type Leaf extends T%d { id String primary }\n", n)
-		start := costratio.CPUTime(t)
+		start := yammmtest.CPUTime(t)
 		_, err := schema.LoadString(t.Context(), src.String(), "m.yammm")
-		spent := costratio.CPUTime(t) - start
+		spent := yammmtest.CPUTime(t) - start
 		if err != nil {
 			t.Fatal(err)
 		}

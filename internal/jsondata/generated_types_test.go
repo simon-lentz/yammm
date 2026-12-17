@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
@@ -45,7 +46,7 @@ const temporalDocument = `{"Sensor": [
 func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 	t.Helper()
 	ctx := t.Context()
-	parsed, res := jsondata.Parse(ctx, sourcetest.ID("test://temporal.json"), doc)
+	parsed, res := jsondata.Parse(ctx, yammmtest.Must(location.NewSourceID("test://temporal.json")), doc)
 	if diagtest.Err(res) != nil {
 		t.Fatalf("parse: %s\n%s", res, doc)
 	}
@@ -217,7 +218,7 @@ func TestGeneratedTemporal_WritesNoDateItCannotRead(t *testing.T) {
 // included.
 func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
 	t.Helper()
-	parsed, res := jsondata.Parse(t.Context(), sourcetest.ID("test://temporal.json"), doc)
+	parsed, res := jsondata.Parse(t.Context(), yammmtest.Must(location.NewSourceID("test://temporal.json")), doc)
 	if diagtest.Err(res) != nil {
 		t.Fatalf("parse: %s\n%s", res, doc)
 	}

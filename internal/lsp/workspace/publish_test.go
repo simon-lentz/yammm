@@ -8,7 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // sent records each publication a publisher sends.
@@ -80,7 +81,7 @@ func TestPublisher_TwoEntriesFindingOneDiagnosticSendItOnce(t *testing.T) {
 func TestPublisher_ASourceMovedToAnotherURIClearsTheOld(t *testing.T) {
 	t.Parallel()
 	p, out := recordingPublisher()
-	key := sourceKey{id: sourcetest.ID("test://a$b.yammm")}
+	key := sourceKey{id: yammmtest.Must(location.NewSourceID("test://a$b.yammm"))}
 	raw, escaped := "file:///w/a$b.yammm", "file:///w/a%24b.yammm"
 	p.publish("file:///m.yammm", map[sourceKey]contribution{key: found(raw, "e")}, nil)
 	p.publish("file:///m.yammm", map[sourceKey]contribution{key: found(escaped, "e")}, nil)

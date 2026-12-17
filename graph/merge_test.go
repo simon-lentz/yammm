@@ -12,12 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -91,7 +92,7 @@ func issue(t *testing.T, s schema.Schema, id, title string, edges map[string][]t
 		}
 		data[rel.FieldName()] = objects[0]
 	}
-	return instancetest.Valid(t, s, "Issue", data)
+	return schematest.Valid(t, s, "Issue", data)
 }
 
 // edgesOf renders every edge of snap as `relation->key{name: "value"}`, sorted.
@@ -818,9 +819,7 @@ func TestAdd_PanicsAndCancellationsNameTheMethod(t *testing.T) {
 					}
 				},
 			} {
-				if got := yammmtest.AssertPanics(t, call); got != want {
-					t.Errorf("panic %v, want %q", got, want)
-				}
+				assert.PanicsWithValue(t, want, call)
 			}
 			// A cancelled context does not hide a programmer error.
 			for want, call := range map[string]func(){
@@ -831,9 +830,7 @@ func TestAdd_PanicsAndCancellationsNameTheMethod(t *testing.T) {
 					}
 				},
 			} {
-				if got := yammmtest.AssertPanics(t, call); got != want {
-					t.Errorf("panic %v, want %q", got, want)
-				}
+				assert.PanicsWithValue(t, want, call)
 			}
 			g := graph.New(s)
 			err := add(g, cancelled, inst)

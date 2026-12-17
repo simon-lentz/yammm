@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -24,7 +24,7 @@ func TestAdd_ACancelledContextInstallsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	inst := instancetest.Valid(t, s, "Parent", map[string]any{"id": "p1", "name": "Parent 1"})
+	inst := schematest.Valid(t, s, "Parent", map[string]any{"id": "p1", "name": "Parent 1"})
 	res := diagtest.Failures(t, g.Add(ctx, inst))
 	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) {
 		t.Fatalf("a cancelled Add returned %s", res.String())
@@ -46,7 +46,7 @@ func TestAdd_DuplicatePK_CarriesTheProvenanceSpan(t *testing.T) {
 		End:   location.Position{Line: 7, Column: 9},
 	}
 	withSpan := func() instance.ValidInstance {
-		return instancetest.ValidRaw(t, s, "Parent", instance.RawInstance{
+		return schematest.ValidRaw(t, s, "Parent", instance.RawInstance{
 			Properties: map[string]any{"id": "p1", "name": "Parent 1"},
 			Provenance: instance.NewProvenance("people.json", path.Root.Key("people").Index(0), span),
 		})
@@ -88,7 +88,7 @@ func TestAdd_DuplicatePK_NamesTheEarlierHolder(t *testing.T) {
 		}
 	}
 	holder := func(p instance.Provenance) instance.ValidInstance {
-		return instancetest.ValidRaw(t, s, "Parent", instance.RawInstance{
+		return schematest.ValidRaw(t, s, "Parent", instance.RawInstance{
 			Properties: map[string]any{"id": "p1", "name": "Parent 1"},
 			Provenance: p,
 		})
@@ -148,7 +148,7 @@ part type Wheel {
 		t.Fatalf("schema load: %s", err)
 	}
 
-	valid := instancetest.Valid(t, s, "Car", map[string]any{
+	valid := schematest.Valid(t, s, "Car", map[string]any{
 		"vin":    "v1",
 		"wheels": []any{map[string]any{"position": "left"}},
 	})
@@ -183,7 +183,7 @@ func TestDiagnosticDetails_CarryBareValues(t *testing.T) {
 
 	// The common schema's validator names the type bare, and the importing graph qualifies it.
 	main, common := testMultiSchemaSetup(t)
-	mislabelled := instancetest.Valid(t, common, "Entity", map[string]any{"id": "e1", "name": "n"})
+	mislabelled := schematest.Valid(t, common, "Entity", map[string]any{"id": "e1", "name": "n"})
 	g := graph.New(main)
 	if err := g.Add(ctx, mislabelled); err != nil {
 		t.Errorf("Add: %v", err)

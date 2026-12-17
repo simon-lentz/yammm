@@ -13,7 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -92,8 +92,8 @@ func revalDocumentOf(t *testing.T, s schema.Schema, insts []instance.ValidInstan
 func revalDocument(t *testing.T, s schema.Schema, props map[string]any, edits ...revalEdit) []byte {
 	t.Helper()
 	return revalDocumentOf(t, s, []instance.ValidInstance{
-		instancetest.Valid(t, s, "Target", map[string]any{"id": "x1"}),
-		instancetest.Valid(t, s, "Thing", props),
+		schematest.Valid(t, s, "Target", map[string]any{"id": "x1"}),
+		schematest.Valid(t, s, "Thing", props),
 	}, edits...)
 }
 

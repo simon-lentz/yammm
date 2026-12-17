@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -48,7 +48,7 @@ func TestGraph_Concurrent_Add(t *testing.T) {
 		wg.Go(func() {
 			for j := range instancesPerGoroutine {
 				pk := fmt.Sprintf("person-%d-%d", i, j)
-				inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+				inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 				if err := g.Add(ctx, inst); err != nil {
 					t.Errorf("Add: %v", err)
@@ -83,7 +83,7 @@ func TestGraph_Concurrent_Add_WithDuplicates(t *testing.T) {
 
 	for i := range numGoroutines {
 		wg.Go(func() {
-			inst := instancetest.Valid(t, s, "Person", map[string]any{"id": sharedKey, "name": fmt.Sprintf("Alice %d", i)})
+			inst := schematest.Valid(t, s, "Person", map[string]any{"id": sharedKey, "name": fmt.Sprintf("Alice %d", i)})
 
 			err := g.Add(ctx, inst)
 
@@ -128,7 +128,7 @@ func TestGraph_Concurrent_Add_MultipleTypes(t *testing.T) {
 		wg.Go(func() {
 			for j := range instancesPerGoroutine {
 				pk := fmt.Sprintf("person-%d-%d", i, j)
-				inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+				inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 				if err := g.Add(ctx, inst); err != nil {
 					t.Errorf("Add: %v", err)
@@ -141,7 +141,7 @@ func TestGraph_Concurrent_Add_MultipleTypes(t *testing.T) {
 		wg.Go(func() {
 			for j := range instancesPerGoroutine {
 				pk := fmt.Sprintf("company-%d-%d", i, j)
-				inst := instancetest.Valid(t, s, "Company", map[string]any{"id": pk, "name": pk})
+				inst := schematest.Valid(t, s, "Company", map[string]any{"id": pk, "name": pk})
 
 				if err := g.Add(ctx, inst); err != nil {
 					t.Errorf("Add: %v", err)
@@ -185,7 +185,7 @@ func TestGraph_Concurrent_Snapshot(t *testing.T) {
 		wg.Go(func() {
 			for j := range instancesPerWriter {
 				pk := fmt.Sprintf("person-%d-%d", i, j)
-				inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+				inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 				if err := g.Add(ctx, inst); err != nil {
 					t.Errorf("Add: %v", err)
@@ -234,7 +234,7 @@ func TestGraph_Concurrent_Check(t *testing.T) {
 	for i := range numGoroutines {
 		wg.Go(func() {
 			pk := fmt.Sprintf("person-%d", i)
-			inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+			inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 			if err := g.Add(ctx, inst); err != nil {
 				t.Errorf("Add: %v", err)
@@ -278,7 +278,7 @@ func TestGraph_Concurrent_DeterministicOrder(t *testing.T) {
 			wg.Go(func() {
 				for j := range instancesPerGoroutine {
 					pk := fmt.Sprintf("person-%d-%d", i, j)
-					inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+					inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 					if err := g.Add(ctx, inst); err != nil {
 						t.Errorf("Add: %v", err)
@@ -329,7 +329,7 @@ type Person {
 	instances := make([]instance.ValidInstance, 100)
 	for j := range instances {
 		pk := fmt.Sprintf("person-%d", j)
-		instances[j] = instancetest.Valid(b, s, "Person", map[string]any{"id": pk, "name": pk})
+		instances[j] = schematest.Valid(b, s, "Person", map[string]any{"id": pk, "name": pk})
 	}
 
 	b.ResetTimer()
@@ -350,13 +350,13 @@ func TestIntegration_ComplexMultiSchema(t *testing.T) {
 	g := graph.New(schemaA)
 	ctx := t.Context()
 
-	base := instancetest.Valid(t, schemaC, "BaseType", map[string]any{"id": "base1", "value": "base value"})
+	base := schematest.Valid(t, schemaC, "BaseType", map[string]any{"id": "base1", "value": "base value"})
 
 	// A imports B, which imports C: A names b.MiddleType, and BaseType only by
 	// identity.
-	middle := instancetest.Valid(t, schemaA, "b.MiddleType", map[string]any{"id": "mid1", "name": "middle value"})
+	middle := schematest.Valid(t, schemaA, "b.MiddleType", map[string]any{"id": "mid1", "name": "middle value"})
 
-	top := instancetest.Valid(t, schemaA, "TopType", map[string]any{"id": "top1", "label": "top value"})
+	top := schematest.Valid(t, schemaA, "TopType", map[string]any{"id": "top1", "label": "top value"})
 
 	for _, inst := range []instance.ValidInstance{top, middle, base} {
 		if err := g.Add(ctx, inst); err != nil {
@@ -465,13 +465,13 @@ func TestIntegration_ConcurrentAddCheck(t *testing.T) {
 		wg.Go(func() {
 			for i := range opsPerWorker {
 				pk := fmt.Sprintf("person-%d-%d", w, i)
-				person := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+				person := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 				if err := g.Add(ctx, person); err != nil {
 					t.Errorf("Add: %v", err)
 				}
 
 				ck := fmt.Sprintf("company-%d-%d", w, i)
-				company := instancetest.Valid(t, s, "Company", map[string]any{"id": ck, "name": ck})
+				company := schematest.Valid(t, s, "Company", map[string]any{"id": ck, "name": ck})
 				if err := g.Add(ctx, company); err != nil {
 					t.Errorf("Add: %v", err)
 				}

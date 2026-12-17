@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -60,7 +58,7 @@ func TestBuildDocumentSymbols_Golden(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			id := sourcetest.ID("test://outline.yammm")
+			id := yammmtest.Must(location.NewSourceID("test://outline.yammm"))
 			sources := lsputil.NewTexts()
 			require.NoError(t, sources.Register(id, []byte(tt.src)))
 			result := BuildDocumentSymbols(NewIndex([]byte(tt.src), id, schema.Schema{}), sources)
@@ -101,7 +99,7 @@ func TestSymbolToDocumentSymbol(t *testing.T) {
 
 	sources := testSources()
 
-	sourceID := sourcetest.ID("test://sym.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://sym.yammm"))
 	fullSpan := location.Span{Source: sourceID, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 5, Column: 1}}
 	nameSpan := location.Span{Source: sourceID, Start: location.Position{Line: 1, Column: 6}, End: location.Position{Line: 1, Column: 12}}
 
@@ -135,7 +133,7 @@ func TestSymbolToDocumentSymbol_NoDetail(t *testing.T) {
 
 	sources := testSources()
 
-	sourceID := sourcetest.ID("test://sym.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://sym.yammm"))
 	span := location.Span{Source: sourceID, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 10}}
 
 	sym := &Symbol{

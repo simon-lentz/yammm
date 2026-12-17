@@ -4,7 +4,8 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ import (
 func parseSchema(t *testing.T, schemaSource string) (*schema.TestModel, diag.Result) {
 	t.Helper()
 	reg := source.NewRegistry()
-	sourceID := sourcetest.ID("test://coverage.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://coverage.yammm"))
 	err := reg.Register(sourceID, []byte(schemaSource))
 	require.NoError(t, err)
 

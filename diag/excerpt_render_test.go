@@ -6,8 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -33,7 +32,7 @@ func wantExcerpt(num, text, marks string) string {
 func TestExcerpt_MarksSitUnderTheText(t *testing.T) {
 	t.Parallel()
 
-	src := sourcetest.ID("test://excerpt.yammm")
+	src := yammmtest.Must(location.NewSourceID("test://excerpt.yammm"))
 	point := func(line, col int) location.Span {
 		return location.Span{Source: src, Start: location.Position{Line: line, Column: col}, End: location.Position{Line: line, Column: col}}
 	}
@@ -100,7 +99,7 @@ func TestExcerpt_MarksSitUnderTheText(t *testing.T) {
 func TestExcerpt_LongLineShowsTheSpan(t *testing.T) {
 	t.Parallel()
 
-	src := sourcetest.ID("test://long.yammm")
+	src := yammmtest.Must(location.NewSourceID("test://long.yammm"))
 	rows := []struct {
 		name                string
 		length, col, marked int

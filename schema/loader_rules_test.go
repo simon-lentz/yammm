@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
@@ -49,19 +51,19 @@ func TestSeal_SecondCallPanics(t *testing.T) {
 	rel := schema.TestNewRelation(schema.RelationAssociation, "R", "r", schema.TypeRef{}, schema.TypeID{},
 		location.Span{}, "", false, false, schema.NewTypeID(location.SourceID{}, "Owner"), nil)
 	schema.TestSealRelation(rel)
-	yammmtest.AssertPanics(t, func() { schema.TestSealRelation(rel) })
+	assert.Panics(t, func() { schema.TestSealRelation(rel) })
 
 	s := schema.TestNewSchema("s", location.SourceID{}, location.Span{}, "")
 	schema.TestSealSchema(s)
-	yammmtest.AssertPanics(t, func() { schema.TestSealSchema(s) })
+	assert.Panics(t, func() { schema.TestSealSchema(s) })
 
 	typ := schema.TestNewType("T", location.SourceID{}, location.Span{}, "", false, false)
 	schema.TestSealType(typ)
-	yammmtest.AssertPanics(t, func() { schema.TestSealType(typ) })
+	assert.Panics(t, func() { schema.TestSealType(typ) })
 
 	dt := schema.TestNewDataType("D", schema.TestNewStringConstraint(), location.Span{}, "")
 	schema.TestSealDataType(dt)
-	yammmtest.AssertPanics(t, func() { schema.TestSealDataType(dt) })
+	assert.Panics(t, func() { schema.TestSealDataType(dt) })
 }
 
 // The error has no position for the entry, and stands at the declaration for an import.

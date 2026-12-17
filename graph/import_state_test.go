@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -64,7 +64,7 @@ func TestImport_AHeldTargetCountsTowardAOneAssociation(t *testing.T) {
 	ctx := t.Context()
 	s := loadEntry(t, importStateSchema)
 	g := graph.New(s)
-	if err := g.Add(ctx, instancetest.Valid(t, s, "R", map[string]any{
+	if err := g.Add(ctx, schematest.Valid(t, s, "R", map[string]any{
 		"id": "r",
 		"o":  map[string]any{"_target_id": "x"},
 		"m":  []any{map[string]any{"_target_id": "x"}},
@@ -72,7 +72,7 @@ func TestImport_AHeldTargetCountsTowardAOneAssociation(t *testing.T) {
 		t.Fatal(err)
 	}
 	seeded := graph.NewFromSnapshot(g.Snapshot())
-	merged, err := seeded.AddOrMerge(ctx, instancetest.Valid(t, s, "R", map[string]any{
+	merged, err := seeded.AddOrMerge(ctx, schematest.Valid(t, s, "R", map[string]any{
 		"id": "r",
 		"o":  map[string]any{"_target_id": "y"},
 	}))

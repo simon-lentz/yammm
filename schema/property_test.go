@@ -3,10 +3,9 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -33,7 +32,7 @@ func TestDeclaringScopeKind_String_OutOfRange(t *testing.T) {
 }
 
 func TestTypeScope(t *testing.T) {
-	id := schema.NewTypeID(sourcetest.ID("test://people"), "Person")
+	id := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://people")), "Person")
 
 	scope := schema.TestTypeScope(id)
 
@@ -75,7 +74,7 @@ func TestDeclaringScope_RelationName_EmptyForType(t *testing.T) {
 }
 
 func TestDeclaringScope_String_TypeWritesItsIdentity(t *testing.T) {
-	id := schema.NewTypeID(sourcetest.ID("test://people"), "Person")
+	id := schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://people")), "Person")
 	scope := schema.TestTypeScope(id)
 
 	assert.Equal(t, id.String(), scope.String())
@@ -96,12 +95,12 @@ func TestDeclaringScope_String_Unknown(t *testing.T) {
 func TestNewProperty(t *testing.T) {
 	constraint := schema.TestNewStringConstraint()
 	span := location.Span{
-		Source: sourcetest.ID("test://property"),
+		Source: yammmtest.Must(location.NewSourceID("test://property")),
 		Start:  location.Position{Line: 5, Column: 3, Offset: 50},
 		End:    location.Position{Line: 5, Column: 20, Offset: 67},
 	}
 	doc := "The user's name"
-	scope := schema.TestTypeScope(schema.NewTypeID(sourcetest.ID("test://property"), "User"))
+	scope := schema.TestTypeScope(schema.NewTypeID(yammmtest.Must(location.NewSourceID("test://property")), "User"))
 
 	p := schema.TestNewProperty("name", span, doc, constraint, schema.DataTypeRef{}, false, false, scope, nil)
 
@@ -119,7 +118,7 @@ func TestNewProperty(t *testing.T) {
 func TestProperty_Accessors(t *testing.T) {
 	constraint := schema.TestNewIntegerConstraint()
 	span := location.Span{
-		Source: sourcetest.ID("test://accessors"),
+		Source: yammmtest.Must(location.NewSourceID("test://accessors")),
 		Start:  location.Position{Line: 10, Column: 1, Offset: 100},
 		End:    location.Position{Line: 10, Column: 15, Offset: 115},
 	}

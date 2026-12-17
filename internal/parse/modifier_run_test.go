@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // Recovery asks at every word of the run where the run ends, so a scan per question costs the square of the
@@ -30,7 +31,7 @@ func TestParse_ARunOfModifiersCostsItsLengthOnce(t *testing.T) {
 	for name, row := range rows {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, issues := Parse([]byte(row.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(row.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			var got []string
 			for _, iss := range issues {
 				p := iss.Span().Start

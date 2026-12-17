@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,14 +19,14 @@ import (
 
 func sourceID(t *testing.T, name string) location.SourceID {
 	t.Helper()
-	return sourcetest.ID("test://" + name)
+	return yammmtest.Must(location.NewSourceID("test://" + name))
 }
 
 // buildAndComplete completes a model that needs no loaded schemas or resolved imports.
 func buildAndComplete(t *testing.T, model *schema.TestModel) (schema.Schema, diag.Result) {
 	t.Helper()
 	collector := diag.NewCollector(0)
-	srcID := sourcetest.ID("test://" + strings.ReplaceAll(t.Name(), "/", "_") + ".yammm")
+	srcID := yammmtest.Must(location.NewSourceID("test://" + strings.ReplaceAll(t.Name(), "/", "_") + ".yammm"))
 	s := schema.TestCompleteModel(model, srcID, collector, nil, schema.TestResolvedImportMap{})
 	return s, collector.Result()
 }

@@ -4,8 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -38,7 +36,7 @@ func TestType_Seal_PreventsMutation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
 			schema.TestSealType(s)
-			yammmtest.AssertPanics(t, func() { tt.mutate(s) })
+			assert.Panics(t, func() { tt.mutate(s) })
 		})
 	}
 }
@@ -60,7 +58,7 @@ func TestType_SettersWorkBeforeSeal(t *testing.T) {
 }
 
 func TestNewType(t *testing.T) {
-	sourceID := sourcetest.ID("test://type")
+	sourceID := yammmtest.Must(location.NewSourceID("test://type"))
 	span := location.Span{
 		Source: sourceID,
 		Start:  location.Position{Line: 5, Column: 1, Offset: 50},
@@ -79,7 +77,7 @@ func TestNewType(t *testing.T) {
 }
 
 func TestType_SourceID(t *testing.T) {
-	sourceID := sourcetest.ID("test://source")
+	sourceID := yammmtest.Must(location.NewSourceID("test://source"))
 	typ := schema.TestNewType("Test", sourceID, location.Span{}, "", false, false)
 
 	assert.Equal(t, sourceID, typ.SourceID())
@@ -104,7 +102,7 @@ func TestType_SetSchemaName_PanicsWhenSealed(t *testing.T) {
 
 func TestType_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 10, Column: 1, Offset: 100},
 		End:    location.Position{Line: 15, Column: 1, Offset: 150},
 	}
@@ -138,7 +136,7 @@ func TestType_IsPart(t *testing.T) {
 }
 
 func TestType_ID(t *testing.T) {
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	typ := schema.TestNewType("Person", sourceID, location.Span{}, "", false, false)
 
 	id := typ.ID()
@@ -530,7 +528,7 @@ func TestType_Inherits(t *testing.T) {
 
 func TestType_SuperTypes_Iterator(t *testing.T) {
 	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	resolved := schema.NewTypeID(sourceID, "Person")
 	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{resolved})
 
@@ -544,7 +542,7 @@ func TestType_SuperTypes_Iterator(t *testing.T) {
 
 func TestType_SuperTypes(t *testing.T) {
 	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	resolved := schema.NewTypeID(sourceID, "Person")
 	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{resolved})
 
@@ -555,7 +553,7 @@ func TestType_SuperTypes(t *testing.T) {
 
 func TestType_SubTypes_Iterator(t *testing.T) {
 	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	resolved := schema.NewTypeID(sourceID, "Employee")
 	schema.TestSetTypeSubTypes(typ, []schema.TypeID{resolved})
 
@@ -569,7 +567,7 @@ func TestType_SubTypes_Iterator(t *testing.T) {
 
 func TestType_SubTypes(t *testing.T) {
 	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	resolved := schema.NewTypeID(sourceID, "Employee")
 	schema.TestSetTypeSubTypes(typ, []schema.TypeID{resolved})
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
@@ -13,7 +13,7 @@ import (
 func TestGraph_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	s := loadGrown(t)
-	vendor := instancetest.Valid(t, s, "Vendor", map[string]any{"id": vendor1})
+	vendor := schematest.Valid(t, s, "Vendor", map[string]any{"id": vendor1})
 	grown := grownGraph(t, s,
 		map[string]any{"vendors": vendors(vendor1, vendor2)},
 		map[string]any{"vendors": vendors(vendor3, vendor4)},

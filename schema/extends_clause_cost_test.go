@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/costratio"
 	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -23,15 +23,15 @@ const maxLinearRatio = 16
 // refused before the supertypes are reduced.
 func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := costratio.Ratio(t, 8000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 8000, func(n int) time.Duration {
 		names := make([]string, n)
 		for i := range names {
 			names[i] = "T" + strconv.Itoa(i)
 		}
 		src := "schema \"m\"\ntype A extends " + strings.Join(names, ", ") + " { id String primary }\n"
-		start := costratio.CPUTime(t)
+		start := yammmtest.CPUTime(t)
 		_, _ = schema.LoadString(t.Context(), src, "m.yammm")
-		return costratio.CPUTime(t) - start
+		return yammmtest.CPUTime(t) - start
 	})
 	if ratio >= maxLinearRatio {
 		t.Errorf("eight times the names cost %.0f times the load, want under %d", ratio, maxLinearRatio)
@@ -41,7 +41,7 @@ func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) 
 // Declared names reach the reduction over direct supertypes, which unknown names do not.
 func TestExtendsClause_ALongClauseOfDeclaredTypesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := costratio.Ratio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\n")
 		names := make([]string, n)
@@ -50,12 +50,12 @@ func TestExtendsClause_ALongClauseOfDeclaredTypesLoadsInLinearTime(t *testing.T)
 			src.WriteString("abstract type " + names[i] + " { }\n")
 		}
 		src.WriteString("type A extends " + strings.Join(names, ", ") + " { id String primary }\n")
-		start := costratio.CPUTime(t)
+		start := yammmtest.CPUTime(t)
 		_, err := schema.LoadString(t.Context(), src.String(), "m.yammm")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return costratio.CPUTime(t) - start
+		return yammmtest.CPUTime(t) - start
 	})
 	if ratio >= maxLinearRatio {
 		t.Errorf("eight times the names cost %.0f times the load, want under %d", ratio, maxLinearRatio)

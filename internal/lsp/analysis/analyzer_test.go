@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +36,7 @@ func TestSnapshot_Fields(t *testing.T) {
 
 	snapshot := &Snapshot{
 		CreatedAt:       time.Now(),
-		EntrySourceID:   sourcetest.ID("test://file.yammm"),
+		EntrySourceID:   yammmtest.Must(location.NewSourceID("test://file.yammm")),
 		EntryVersion:    5,
 		Root:            "/project",
 		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
@@ -88,7 +87,7 @@ func TestSymbolKind_String(t *testing.T) {
 func TestSymbol_Fields(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://file.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	span := location.Span{Source: sourceID, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 
 	symbol := symbols.Symbol{

@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
@@ -119,7 +120,7 @@ func jsonReader(ctx context.Context, t *testing.T, v *instance.Validator, prop, 
 		other = `"n":0`
 	}
 	doc := fmt.Sprintf(`{"T":[{"id":"a",%s,"%s":%s}]}`, other, prop, lit)
-	parsed, pres := jsondata.Parse(ctx, sourcetest.ID("agree.json"), []byte(doc))
+	parsed, pres := jsondata.Parse(ctx, yammmtest.Must(location.NewSourceID("agree.json")), []byte(doc))
 	if err := diagtest.Err(pres); err != nil {
 		t.Fatalf("JSON parse %s: %v", doc, err)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -168,7 +168,7 @@ func FuzzGraph_AddSequence(f *testing.F) {
 
 		for _, id := range ids {
 			pk := []any{"p" + string(rune('0'+id))}
-			inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk[0], "name": "Person-" + string(rune('0'+id))})
+			inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk[0], "name": "Person-" + string(rune('0'+id))})
 			if err := g.Add(ctx, inst); err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 				t.Errorf("Add: %v", err)
 			}

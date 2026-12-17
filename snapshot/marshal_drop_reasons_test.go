@@ -8,7 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/location"
@@ -44,7 +44,7 @@ func TestMarshal_ADuplicateDrawsNoDropWarning(t *testing.T) {
 	s := dropReasonSchema(t)
 
 	row := func(key string) instance.ValidInstance {
-		return instancetest.Valid(t, s, "Target", map[string]any{"id": key})
+		return schematest.Valid(t, s, "Target", map[string]any{"id": key})
 	}
 	g := graph.New(s)
 	if err := g.Add(t.Context(), row("t1")); err != nil {

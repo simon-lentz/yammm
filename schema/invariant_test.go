@@ -3,18 +3,17 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestNewInvariant(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://invariant"),
+		Source: yammmtest.Must(location.NewSourceID("test://invariant")),
 		Start:  location.Position{Line: 10, Column: 1, Offset: 100},
 		End:    location.Position{Line: 10, Column: 50, Offset: 150},
 	}
@@ -70,7 +69,7 @@ func TestInvariant_Expression(t *testing.T) {
 
 func TestInvariant_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 15, Column: 5, Offset: 200},
 		End:    location.Position{Line: 15, Column: 40, Offset: 235},
 	}

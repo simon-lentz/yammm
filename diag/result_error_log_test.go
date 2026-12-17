@@ -11,7 +11,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -166,7 +165,7 @@ func TestResultErrorLogValue_IssuesArrayShape(t *testing.T) {
 
 func TestResultErrorLogValue_AttributeGolden(t *testing.T) {
 	t.Parallel()
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 4}, End: location.Position{Line: 10, Column: 4}}
 	issue := diag.NewIssue(diag.Error, testCodeError, "full-shape issue").
 		WithSpan(span).

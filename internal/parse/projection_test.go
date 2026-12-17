@@ -7,10 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -135,7 +134,7 @@ type projDiag struct {
 
 // project parses one source and projects the result, adding no diagnostic of its own.
 func project(name, src string) (*projSchema, []diag.Issue) {
-	file, issues := Parse([]byte(src), sourcetest.ID(name))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID(name)))
 
 	p := projector{src: src}
 	out := &projSchema{

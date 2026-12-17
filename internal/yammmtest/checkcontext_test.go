@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCheckContext_AnswersWithItsParentBeforeTheChosenCall(t *testing.T) {
@@ -12,12 +15,8 @@ func TestCheckContext_AnswersWithItsParentBeforeTheChosenCall(t *testing.T) {
 	parent, cancel := context.WithCancel(t.Context())
 	cancel()
 	ctx := NewCheckContext(parent, 0)
-	if err := ctx.Err(); !errors.Is(err, context.Canceled) {
-		t.Errorf("Err() over a cancelled parent = %v, want %v", err, context.Canceled)
-	}
-	if got := ctx.Checks(); got != 1 {
-		t.Errorf("Checks() = %d, want 1", got)
-	}
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	assert.Equal(t, int64(1), ctx.Checks())
 }
 
 type recordsErrors struct {
@@ -72,8 +71,6 @@ func TestAssertCancelledCallsUnwrap_FailsACallThatLosesTheError(t *testing.T) {
 	} {
 		tb := &recordsErrors{TB: t}
 		AssertCancelledCallsUnwrap(tb, c.call)
-		if tb.errors != c.want {
-			t.Errorf("a call that %s drew %d errors, want %d", name, tb.errors, c.want)
-		}
+		assert.Equal(t, c.want, tb.errors, name)
 	}
 }

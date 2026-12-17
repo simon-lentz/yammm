@@ -3,9 +3,8 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -15,7 +14,7 @@ const markedSource = "\uFEFFschema \"demo\"\n\ntype T {\n\tid String primary\n}\
 // and every later line by three bytes alone.
 func TestParse_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
-	src := sourcetest.ID("demo.yammm")
+	src := yammmtest.Must(location.NewSourceID("demo.yammm"))
 	marked, markedIssues := Parse([]byte(markedSource), src)
 	plain, plainIssues := Parse([]byte(markedSource[len("\uFEFF"):]), src)
 	if len(markedIssues) != 0 || len(plainIssues) != 0 {
@@ -45,7 +44,7 @@ func TestParse_RefusesAByteOrderMarkPastTheStart(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, issues := Parse([]byte(tc.src), sourcetest.ID("demo.yammm"))
+			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("demo.yammm")))
 			for _, iss := range issues {
 				if iss.Code() == diag.E_SYNTAX && iss.Span().Start.Offset == tc.wantByte {
 					return

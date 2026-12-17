@@ -4,8 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -28,7 +26,7 @@ func TestSchema_Seal_PreventsMutation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
 			schema.TestSealSchema(s)
-			yammmtest.AssertPanics(t, func() { tt.mutate(s) })
+			assert.Panics(t, func() { tt.mutate(s) })
 		})
 	}
 }
@@ -43,7 +41,7 @@ func TestSchema_SettersWorkBeforeSeal(t *testing.T) {
 }
 
 func TestNewSchema(t *testing.T) {
-	sourceID := sourcetest.ID("test://schema")
+	sourceID := yammmtest.Must(location.NewSourceID("test://schema"))
 	span := location.Span{
 		Source: sourceID,
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
@@ -66,7 +64,7 @@ func TestSchema_Name(t *testing.T) {
 }
 
 func TestSchema_SourceID(t *testing.T) {
-	sourceID := sourcetest.ID("test://source")
+	sourceID := yammmtest.Must(location.NewSourceID("test://source"))
 
 	s := schema.TestNewSchema("test", sourceID, location.Span{}, "")
 
@@ -75,7 +73,7 @@ func TestSchema_SourceID(t *testing.T) {
 
 func TestSchema_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
 		End:    location.Position{Line: 100, Column: 1, Offset: 1000},
 	}
@@ -313,7 +311,7 @@ func TestSchema_ImportByAlias_NotFound(t *testing.T) {
 
 func TestSchema_FindImportAlias_Found(t *testing.T) {
 	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
-	resolvedID := sourcetest.ID("test://types")
+	resolvedID := yammmtest.Must(location.NewSourceID("test://types"))
 	imp := schema.TestNewImport("./types.yammm", "types", resolvedID, location.Span{})
 	schema.TestSetSchemaImports(s, []schema.Import{imp})
 
@@ -326,14 +324,14 @@ func TestSchema_FindImportAlias_Found(t *testing.T) {
 func TestSchema_FindImportAlias_NotFound(t *testing.T) {
 	s := schema.TestNewSchema("test", location.SourceID{}, location.Span{}, "")
 
-	alias, ok := s.FindImportAlias(sourcetest.ID("test://unknown"))
+	alias, ok := s.FindImportAlias(yammmtest.Must(location.NewSourceID("test://unknown")))
 
 	assert.False(t, ok)
 	assert.Empty(t, alias)
 }
 
 func TestSchema_FindImportAlias_OwnPath(t *testing.T) {
-	sourceID := sourcetest.ID("test://self")
+	sourceID := yammmtest.Must(location.NewSourceID("test://self"))
 	s := schema.TestNewSchema("test", sourceID, location.Span{}, "")
 
 	alias, ok := s.FindImportAlias(sourceID)

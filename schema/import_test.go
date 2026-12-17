@@ -3,18 +3,17 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestNewImport(t *testing.T) {
-	sourceID := sourcetest.ID("test://types")
+	sourceID := yammmtest.Must(location.NewSourceID("test://types"))
 	span := location.Span{
-		Source: sourcetest.ID("test://schema"),
+		Source: yammmtest.Must(location.NewSourceID("test://schema")),
 		Start:  location.Position{Line: 2, Column: 1, Offset: 10},
 		End:    location.Position{Line: 2, Column: 25, Offset: 35},
 	}
@@ -67,7 +66,7 @@ func TestImport_Alias(t *testing.T) {
 }
 
 func TestImport_ResolvedSourceID(t *testing.T) {
-	sourceID := sourcetest.ID("file:///absolute/path/types.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("file:///absolute/path/types.yammm"))
 
 	imp := schema.TestNewImport("./types.yammm", "types", sourceID, location.Span{})
 
@@ -99,7 +98,7 @@ func TestImport_Schema_Resolved(t *testing.T) {
 
 func TestImport_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 3, Column: 1, Offset: 20},
 		End:    location.Position{Line: 3, Column: 30, Offset: 50},
 	}

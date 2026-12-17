@@ -8,7 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -44,7 +44,7 @@ part type Line {
 // on the bytes.
 func oneSlotDocument(t *testing.T, s schema.Schema) (sole, twoOccupants []byte) {
 	t.Helper()
-	order := instancetest.Valid(t, s, "Order", map[string]any{
+	order := schematest.Valid(t, s, "Order", map[string]any{
 		"id":      "o1",
 		"address": []any{map[string]any{"street": "first"}},
 	})

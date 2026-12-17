@@ -4,8 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -44,8 +43,8 @@ func characters(t *testing.T, texts *Texts, span location.Span) [2]int {
 func TestTexts_AFileIsCountedFromAfterItsMark(t *testing.T) {
 	t.Parallel()
 
-	sent := sourcetest.ID("test://sent.yammm")
-	file := sourcetest.ID("test://file.yammm")
+	sent := yammmtest.Must(location.NewSourceID("test://sent.yammm"))
+	file := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	texts := NewTexts()
 	mustRegister(t, texts.Register, sent, markedLines)
 	mustRegister(t, texts.RegisterFile, file, markedLines)
@@ -93,7 +92,7 @@ func TestTexts_AFileIsCountedFromAfterItsMark(t *testing.T) {
 func TestTexts_CharacterZeroOfAMarkedFileIsTheByteAfterTheMark(t *testing.T) {
 	t.Parallel()
 
-	file := sourcetest.ID("test://file.yammm")
+	file := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	texts := NewTexts()
 	mustRegister(t, texts.RegisterFile, file, markedLines)
 
@@ -110,7 +109,7 @@ func TestTexts_CharacterZeroOfAMarkedFileIsTheByteAfterTheMark(t *testing.T) {
 func TestTexts_OnlyTheFirstMarkOfAFileIsDecodedAway(t *testing.T) {
 	t.Parallel()
 
-	file := sourcetest.ID("test://twice.yammm")
+	file := yammmtest.Must(location.NewSourceID("test://twice.yammm"))
 	texts := NewTexts()
 	mustRegister(t, texts.RegisterFile, file, testSignature+testSignature+"a\n")
 
@@ -128,7 +127,7 @@ func TestTexts_AFileThatDoesNotStartWithAMarkIsCountedFromItsFirstByte(t *testin
 		"a mark past the first byte":    "a" + testSignature + "b\n",
 		"a mark at the start of line 2": "a\n" + testSignature + "b\n",
 	} {
-		file := sourcetest.ID("test://" + strings.ReplaceAll(name, " ", "-") + ".yammm")
+		file := yammmtest.Must(location.NewSourceID("test://" + strings.ReplaceAll(name, " ", "-") + ".yammm"))
 		texts := NewTexts()
 		mustRegister(t, texts.RegisterFile, file, content)
 
@@ -141,8 +140,8 @@ func TestTexts_AFileThatDoesNotStartWithAMarkIsCountedFromItsFirstByte(t *testin
 func TestTexts_ASourceKeepsTheOriginItWasFirstRegisteredWith(t *testing.T) {
 	t.Parallel()
 
-	sentFirst := sourcetest.ID("test://sent-first.yammm")
-	fileFirst := sourcetest.ID("test://file-first.yammm")
+	sentFirst := yammmtest.Must(location.NewSourceID("test://sent-first.yammm"))
+	fileFirst := yammmtest.Must(location.NewSourceID("test://file-first.yammm"))
 	texts := NewTexts()
 	mustRegister(t, texts.Register, sentFirst, markedLines)
 	mustRegister(t, texts.RegisterFile, sentFirst, markedLines)
@@ -160,7 +159,7 @@ func TestTexts_ASourceKeepsTheOriginItWasFirstRegisteredWith(t *testing.T) {
 func TestTexts_RegisterFileRefusesOtherContentForARegisteredSource(t *testing.T) {
 	t.Parallel()
 
-	id := sourcetest.ID("test://changed.yammm")
+	id := yammmtest.Must(location.NewSourceID("test://changed.yammm"))
 	texts := NewTexts()
 	mustRegister(t, texts.Register, id, "a\n")
 
@@ -179,7 +178,7 @@ func TestTexts_RegisterFileRefusesOtherContentForARegisteredSource(t *testing.T)
 func TestTexts_ReadsAnswerFromTheRegisteredContent(t *testing.T) {
 	t.Parallel()
 
-	id := sourcetest.ID("test://reads.yammm")
+	id := yammmtest.Must(location.NewSourceID("test://reads.yammm"))
 	texts := NewTexts()
 	if _, ok := texts.ContentBySource(id); ok {
 		t.Fatal("a new Texts holds a source")

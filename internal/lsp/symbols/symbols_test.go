@@ -4,11 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
@@ -20,7 +19,7 @@ import (
 // index indexes src as parsed, with no loaded schema.
 func index(t *testing.T, src string) *symbols.SymbolIndex {
 	t.Helper()
-	return symbols.NewIndex([]byte(src), sourcetest.ID("test://index.yammm"), schema.Schema{})
+	return symbols.NewIndex([]byte(src), yammmtest.Must(location.NewSourceID("test://index.yammm")), schema.Schema{})
 }
 
 // find returns the symbol named name of kind, failing the test when there is none.
@@ -236,7 +235,7 @@ func TestReferenceAtPosition_Empty(t *testing.T) {
 func TestSnapshot_SymbolIndexAt(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://snap.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://snap.yammm"))
 	idx := &symbols.SymbolIndex{
 		Symbols:    []symbols.Symbol{{Name: "Test", Kind: symbols.SymbolType}},
 		References: []symbols.ReferenceSymbol{},
@@ -251,7 +250,7 @@ func TestSnapshot_SymbolIndexAt(t *testing.T) {
 	got := snapshot.SymbolIndexAt(sourceID)
 	assert.Equal(t, idx, got, "SymbolIndexAt() returned wrong index")
 
-	unknownID := sourcetest.ID("test://unknown.yammm")
+	unknownID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
 	got = snapshot.SymbolIndexAt(unknownID)
 	assert.Nil(t, got, "SymbolIndexAt(unknown) should return nil")
 
@@ -263,7 +262,7 @@ func TestSnapshot_SymbolIndexAt(t *testing.T) {
 func TestSnapshot_FindSymbolByName(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://find.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://find.yammm"))
 	idx := &symbols.SymbolIndex{
 		Symbols: []symbols.Symbol{
 			{Name: "Person", Kind: symbols.SymbolType},
@@ -297,7 +296,7 @@ func TestSnapshot_ResolveTypeReference_Nil(t *testing.T) {
 	t.Parallel()
 
 	var snapshot *analysis.Snapshot
-	sourceID := sourcetest.ID("test://ref.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://ref.yammm"))
 
 	sym := snapshot.ResolveTypeReference(nil, sourceID)
 	assert.Nil(t, sym, "ResolveTypeReference(nil) should return nil")
@@ -306,7 +305,7 @@ func TestSnapshot_ResolveTypeReference_Nil(t *testing.T) {
 func TestSnapshot_ResolveTypeReference_Local(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://local.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://local.yammm"))
 	typeSpan := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 10, Column: 1}}
 
 	idx := &symbols.SymbolIndex{
@@ -360,7 +359,7 @@ func TestSpanToLSPRange_Conversion(t *testing.T) {
 	t.Parallel()
 
 	sources := lsputil.NewTexts()
-	sourceID := sourcetest.ID("test://range.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://range.yammm"))
 	span := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 10}, End: location.Position{Line: 7, Column: 20}}
 
 	// The source is not registered, so the rune columns are used.
@@ -379,7 +378,7 @@ func TestSpanToLSPRange_Conversion(t *testing.T) {
 func TestSnapshot_ResolveTypeReference_DataType(t *testing.T) {
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://resolve.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://resolve.yammm"))
 	dtSpan := location.Span{Source: sourceID, Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 30}}
 
 	idx := &symbols.SymbolIndex{
@@ -412,7 +411,7 @@ func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
 	// A datatype reference does not resolve to a type of the same name.
 	t.Parallel()
 
-	sourceID := sourcetest.ID("test://nottype.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://nottype.yammm"))
 
 	idx := &symbols.SymbolIndex{
 		Symbols: []symbols.Symbol{

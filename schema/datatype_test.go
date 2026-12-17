@@ -3,10 +3,9 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -14,7 +13,7 @@ import (
 func TestNewDataType(t *testing.T) {
 	constraint := schema.TestNewStringConstraint()
 	span := location.Span{
-		Source: sourcetest.ID("test://datatype"),
+		Source: yammmtest.Must(location.NewSourceID("test://datatype")),
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
 		End:    location.Position{Line: 1, Column: 10, Offset: 10},
 	}
@@ -55,7 +54,7 @@ func TestDataType_Constraint(t *testing.T) {
 
 func TestDataType_Span(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://span"),
+		Source: yammmtest.Must(location.NewSourceID("test://span")),
 		Start:  location.Position{Line: 5, Column: 1, Offset: 40},
 		End:    location.Position{Line: 5, Column: 20, Offset: 60},
 	}

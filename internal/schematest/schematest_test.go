@@ -3,8 +3,10 @@ package schematest_test
 import (
 	"fmt"
 	"runtime"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
@@ -18,9 +20,7 @@ func TestConstraint_ReturnsTheConstraintTheTextStates(t *testing.T) {
 		"Timestamp", "Date", "UUID", `Enum["a", "b"]`, `Pattern["^a$"]`,
 		"Vector[3]", "List<String>[1, _]", "List<List<Date>>",
 	} {
-		if got := schematest.Constraint(t, text).String(); got != text {
-			t.Errorf("Constraint(%q).String() = %q", text, got)
-		}
+		assert.Equal(t, text, schematest.Constraint(t, text).String())
 	}
 }
 
@@ -28,37 +28,63 @@ func TestConstraint_ResolvesADeclaredDataType(t *testing.T) {
 	t.Parallel()
 
 	c := schematest.Constraint(t, "Name", "type Name = String[1, _]")
-	alias, ok := c.(schema.AliasConstraint)
-	if !ok {
-		t.Fatalf("Constraint = %T; want a schema.AliasConstraint", c)
-	}
-	if got := schema.ResolveAlias(alias).String(); got != "String[1, _]" {
-		t.Errorf("the alias resolves to %q; want String[1, _]", got)
-	}
+	require.IsType(t, schema.AliasConstraint{}, c)
+	assert.Equal(t, "String[1, _]", schema.ResolveAlias(c).String())
 }
 
 func TestConstraint_FailsTheTestOnATextTheLoadRefuses(t *testing.T) {
 	t.Parallel()
-	tb := &fatalTB{TB: t}
+	got := fatalOf(t, func(tb *recordingTB) { schematest.Constraint(tb, "Integer[5, 1]") })
+	assert.Contains(t, got.message, `schematest.Constraint("Integer[5, 1]")`)
+}
+
+func TestTypeID_NamesTheTypeOfTheSourceItWasGiven(t *testing.T) {
+	t.Parallel()
+	first := schematest.TypeID(t, "a.yammm", "T")
+	require.False(t, first.IsZero())
+	assert.Equal(t, first, schematest.TypeID(t, "a.yammm", "T"))
+	assert.NotEqual(t, first, schematest.TypeID(t, "b.yammm", "T"))
+}
+
+func TestTypeID_FailsTheTestOnANameTheLoadRefuses(t *testing.T) {
+	t.Parallel()
+	got := fatalOf(t, func(tb *recordingTB) { schematest.TypeID(tb, "a.yammm", "lower") })
+	assert.Contains(t, got.message, "schematest.TypeID: load lower")
+}
+
+// The name closes the fixture's type and opens another, so the load accepts it and declares no type of that
+// name.
+func TestTypeID_FailsTheTestOnANameTheSchemaDoesNotDeclare(t *testing.T) {
+	t.Parallel()
+	const name = "T {\n\tid String primary\n}\n\ntype U"
+	got := fatalOf(t, func(tb *recordingTB) { schematest.TypeID(tb, "a.yammm", name) })
+	assert.Contains(t, got.message, "the schema declares no type")
+}
+
+// fatalOf runs run on its own goroutine, since a Fatalf ends the goroutine.
+func fatalOf(t *testing.T, run func(*recordingTB)) *recordingTB {
+	t.Helper()
+	tb := &recordingTB{TB: t}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		schematest.Constraint(tb, "Integer[5, 1]")
+		run(tb)
 	}()
 	<-done
-	if !strings.Contains(tb.message, `schematest.Constraint("Integer[5, 1]")`) {
-		t.Errorf("Fatalf message = %q, want one naming the text", tb.message)
-	}
+	return tb
 }
 
-type fatalTB struct {
+type recordingTB struct {
 	testing.TB
+
+	fatal   bool
 	message string
 }
 
-func (f *fatalTB) Helper() {}
+func (r *recordingTB) Helper() {}
 
-func (f *fatalTB) Fatalf(format string, args ...any) {
-	f.message = fmt.Sprintf(format, args...)
+func (r *recordingTB) Fatalf(format string, args ...any) {
+	r.fatal = true
+	r.message = fmt.Sprintf(format, args...)
 	runtime.Goexit()
 }

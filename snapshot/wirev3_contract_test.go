@@ -13,7 +13,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -44,7 +44,7 @@ func duplicateOfAComposingRoot(t *testing.T) graph.Snapshot {
 	s := testSchemaWithComposition(t)
 
 	g := graph.New(s)
-	if err := g.Add(ctx, instancetest.Valid(t, s, "Parent", map[string]any{
+	if err := g.Add(ctx, schematest.Valid(t, s, "Parent", map[string]any{
 		"id": "p1", "name": "Root",
 		"children": []any{map[string]any{"id": "c1", "value": "first"}},
 	})); err != nil {

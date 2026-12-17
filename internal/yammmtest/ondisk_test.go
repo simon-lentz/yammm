@@ -1,32 +1,28 @@
 package yammmtest
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func mustDiskSpelling(t *testing.T, p string) string {
 	t.Helper()
 	spelled, err := DiskSpelling(p)
-	if err != nil {
-		t.Fatalf("DiskSpelling(%q): %v", p, err)
-	}
+	require.NoError(t, err, p)
 	return spelled
 }
 
 func mustWriteFile(t *testing.T, p string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+	require.NoError(t, os.WriteFile(p, nil, 0o600))
 }
 
 func symlinkOrSkip(t *testing.T, target, link string) {
@@ -40,29 +36,17 @@ func TestDiskSpelling_EveryComponentIsAListedNameThatIsNotALink(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "Sub")
-	if err := os.Mkdir(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Mkdir(dir, 0o750))
 
 	got := mustDiskSpelling(t, dir)
-	if !filepath.IsAbs(got) {
-		t.Fatalf("DiskSpelling(%q) = %q, which is not absolute", dir, got)
-	}
+	require.True(t, filepath.IsAbs(got), "DiskSpelling(%q) = %q, which is not absolute", dir, got)
 	for p := got; filepath.Dir(p) != p; p = filepath.Dir(p) {
 		info, err := os.Lstat(p)
-		if err != nil {
-			t.Fatalf("lstat %q: %v", p, err)
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			t.Errorf("%q, a prefix of %q, is a symbolic link", p, got)
-		}
+		require.NoError(t, err, p)
+		assert.Zero(t, info.Mode()&fs.ModeSymlink, "%q, a prefix of %q, is a symbolic link", p, got)
 		entries, err := os.ReadDir(filepath.Dir(p))
-		if err != nil {
-			t.Fatalf("list %q: %v", filepath.Dir(p), err)
-		}
-		if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == filepath.Base(p) }) {
-			t.Errorf("%q lists no entry named %q, a component of %q", filepath.Dir(p), filepath.Base(p), got)
-		}
+		require.NoError(t, err, filepath.Dir(p))
+		assert.True(t, slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == filepath.Base(p) }), "%q lists no entry named %q, a component of %q", filepath.Dir(p), filepath.Base(p), got)
 	}
 }
 
@@ -79,9 +63,7 @@ func TestDiskSpelling_WritesANameAsItsDirectoryListsIt(t *testing.T) {
 
 		typed := filepath.Join(base, "proj", "file.yammm")
 		want := filepath.Join(mustDiskSpelling(t, base), "Proj", "File.yammm")
-		if got := mustDiskSpelling(t, typed); got != want {
-			t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-		}
+		assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 	})
 
 	t.Run("a composed name for a decomposed entry", func(t *testing.T) {
@@ -94,9 +76,7 @@ func TestDiskSpelling_WritesANameAsItsDirectoryListsIt(t *testing.T) {
 		}
 
 		want := filepath.Join(mustDiskSpelling(t, base), "cafe\u0301.yammm")
-		if got := mustDiskSpelling(t, typed); got != want {
-			t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-		}
+		assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 	})
 }
 
@@ -112,9 +92,7 @@ func TestDiskSpelling_PrefersTheExactNameWhereTwoNamesDifferOnlyInCase(t *testin
 
 	typed := filepath.Join(base, "file")
 	want := filepath.Join(mustDiskSpelling(t, base), "file")
-	if got := mustDiskSpelling(t, typed); got != want {
-		t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-	}
+	assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 }
 
 // The link sorts before the file in the listing, so a walk that reached the same-file match first would
@@ -154,9 +132,7 @@ func TestDiskSpelling_PrefersANameMatchOverAnotherLinkToTheSameFile(t *testing.T
 			}
 
 			want := filepath.Join(mustDiskSpelling(t, base), row.listed)
-			if got := mustDiskSpelling(t, typed); got != want {
-				t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-			}
+			assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 		})
 	}
 }
@@ -177,9 +153,7 @@ func TestDiskSpelling_FindsAnEntryListedUnderANameNoFoldingMatches(t *testing.T)
 		}
 
 		want := filepath.Join(mustDiskSpelling(t, base), "straße.yammm")
-		if got := mustDiskSpelling(t, typed); got != want {
-			t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-		}
+		assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 	})
 
 	t.Run("a Windows 8.3 short name", func(t *testing.T) {
@@ -197,9 +171,7 @@ func TestDiskSpelling_FindsAnEntryListedUnderANameNoFoldingMatches(t *testing.T)
 
 		typed := filepath.Join(short, "f.yammm")
 		want := filepath.Join(mustDiskSpelling(t, base), "Long Directory Name", "f.yammm")
-		if got := mustDiskSpelling(t, typed); got != want {
-			t.Errorf("DiskSpelling(%q) = %q, want %q", typed, got, want)
-		}
+		assert.Equal(t, want, mustDiskSpelling(t, typed), typed)
 	})
 }
 
@@ -211,9 +183,7 @@ func TestDiskSpelling_ResolvesSymbolicLinks(t *testing.T) {
 	base := t.TempDir()
 	spelledBase := mustDiskSpelling(t, base)
 	mustWriteFile(t, filepath.Join(base, "real", "f.yammm"))
-	if err := os.MkdirAll(filepath.Join(base, "a", "b"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "a", "b"), 0o750))
 	sep := string(filepath.Separator)
 	// b's parent on disk is a; the textual parent of "b-link/.." is base.
 	upWant := "a"
@@ -252,9 +222,7 @@ func TestDiskSpelling_ResolvesSymbolicLinks(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			in := filepath.Join(base, row.in)
-			if got, want := mustDiskSpelling(t, in), filepath.Join(spelledBase, row.want); got != want {
-				t.Errorf("DiskSpelling(%q) = %q, want %q", in, got, want)
-			}
+			assert.Equal(t, filepath.Join(spelledBase, row.want), mustDiskSpelling(t, in), in)
 		})
 	}
 
@@ -263,9 +231,8 @@ func TestDiskSpelling_ResolvesSymbolicLinks(t *testing.T) {
 		dir := t.TempDir()
 		symlinkOrSkip(t, "loop-b", filepath.Join(dir, "loop-a"))
 		symlinkOrSkip(t, "loop-a", filepath.Join(dir, "loop-b"))
-		if _, err := DiskSpelling(filepath.Join(dir, "loop-a")); !errors.Is(err, errTooManyLinks) {
-			t.Errorf("DiskSpelling of a link cycle: err = %v, want errTooManyLinks", err)
-		}
+		_, err := DiskSpelling(filepath.Join(dir, "loop-a"))
+		assert.ErrorIs(t, err, errTooManyLinks)
 	})
 }
 
@@ -273,9 +240,8 @@ func TestDiskSpelling_RefusesAPathThatDoesNotExist(t *testing.T) {
 	t.Parallel()
 
 	missing := filepath.Join(t.TempDir(), "missing", "f.yammm")
-	if _, err := DiskSpelling(missing); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("DiskSpelling(%q): err = %v, want fs.ErrNotExist", missing, err)
-	}
+	_, err := DiskSpelling(missing)
+	assert.ErrorIs(t, err, fs.ErrNotExist, missing)
 }
 
 func TestCaseFoldingFilesystem_AgreesWithTheFilesystemAndRemovesItsProbe(t *testing.T) {
@@ -287,18 +253,12 @@ func TestCaseFoldingFilesystem_AgreesWithTheFilesystemAndRemovesItsProbe(t *test
 	// removed the probe and before the directory itself is removed.
 	t.Cleanup(func() {
 		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(entries) != 0 {
-			t.Errorf("the probe left %d entries behind in %q", len(entries), dir)
-		}
+		require.NoError(t, err)
+		assert.Empty(t, entries, dir)
 
 		mustWriteFile(t, filepath.Join(dir, "FoldCheck"))
 		_, statErr := os.Stat(filepath.Join(dir, "foldcheck"))
-		if found := statErr == nil; found != folds {
-			t.Errorf("CaseFoldingFilesystem = %v, but a file created as FoldCheck is found as foldcheck: %v", folds, found)
-		}
+		assert.Equal(t, statErr == nil, folds, "whether FoldCheck is found as foldcheck")
 	})
 	t.Run("probe", func(t *testing.T) {
 		t.Parallel()

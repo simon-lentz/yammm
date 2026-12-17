@@ -6,8 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -28,7 +26,7 @@ func TestRegistry_Register_And_ContentBySource(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("type Person {\n  name: string\n}\n")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -48,7 +46,7 @@ func TestRegistry_ContentBySource_UnknownSource(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://unknown.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
 
 	_, ok := reg.ContentBySource(sourceID)
 	if ok {
@@ -60,7 +58,7 @@ func TestRegistry_Content_Span(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("type Person {}")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -81,7 +79,7 @@ func TestRegistry_Register_IdempotentSameContent(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("type Person {}")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -101,7 +99,7 @@ func TestRegistry_Register_CollisionDifferentContent(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content1 := []byte("type Person {}")
 	content2 := []byte("type Vehicle {}")
 
@@ -127,7 +125,7 @@ func TestRegistry_Register_DefensiveCopy(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("original content")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -152,7 +150,7 @@ func TestRegistry_ContentBySource_DefensiveCopy(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("original content")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -181,7 +179,7 @@ func TestRegistry_PositionAt_SimpleASCII(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	// The newlines are bytes 5, 11 and 13.
 	content := []byte("hello\nworld\n!\n")
 
@@ -237,7 +235,7 @@ func TestRegistry_PositionAt_CRLF(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://crlf.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://crlf.yammm"))
 	// The CR LF pairs are bytes 2-3 and 6-7.
 	content := []byte("ab\r\ncd\r\ne")
 
@@ -282,7 +280,7 @@ func TestRegistry_PositionAt_UTF8(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://utf8.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://utf8.yammm"))
 	// Line 1 is bytes 0-5 with é two bytes, and each rune of line 2 is three bytes.
 	content := []byte("café\n日本語")
 
@@ -328,7 +326,7 @@ func TestRegistry_PositionAt_UnknownSource(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://unknown.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
 
 	pos := reg.PositionAt(sourceID, 0)
 	if pos.IsValid() {
@@ -340,7 +338,7 @@ func TestRegistry_LineStartByte(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
 	content := []byte("hello\nworld\n!")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -379,7 +377,7 @@ func TestRegistry_LineStartByte_UnknownSource(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://unknown.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
 
 	_, ok := reg.LineStartByte(sourceID, 1)
 	if ok {
@@ -391,7 +389,7 @@ func TestRegistry_EmptyContent(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://empty.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://empty.yammm"))
 	content := []byte{}
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -419,7 +417,7 @@ func TestRegistry_SingleLineNoNewline(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://single.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://single.yammm"))
 	content := []byte("hello")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -455,7 +453,7 @@ func TestRegistry_Keys(t *testing.T) {
 
 	sources := []string{"test://c.yammm", "test://a.yammm", "test://b.yammm"}
 	for _, s := range sources {
-		sourceID := sourcetest.ID(s)
+		sourceID := yammmtest.Must(location.NewSourceID(s))
 		if err := reg.Register(sourceID, []byte("content")); err != nil {
 			t.Fatalf("Register() error: %v", err)
 		}
@@ -473,7 +471,7 @@ func TestRegistry_Keys(t *testing.T) {
 		}
 	}
 
-	keys[0] = sourcetest.ID("test://modified.yammm")
+	keys[0] = yammmtest.Must(location.NewSourceID("test://modified.yammm"))
 	keysAgain := reg.Keys()
 	if keysAgain[0].String() == "test://modified.yammm" {
 		t.Error("Keys() did not return defensive copy; modification propagated")
@@ -484,8 +482,8 @@ func TestRegistry_Has(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://test.yammm")
-	otherID := sourcetest.ID("test://other.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://test.yammm"))
+	otherID := yammmtest.Must(location.NewSourceID("test://other.yammm"))
 
 	if reg.Has(sourceID) {
 		t.Error("Has() returned true before registration")
@@ -513,7 +511,7 @@ func TestRegistry_KeysCountsEachRegistration(t *testing.T) {
 	}
 
 	for i := range 5 {
-		sourceID := sourcetest.ID("test://source" + string(rune('0'+i)) + ".yammm")
+		sourceID := yammmtest.Must(location.NewSourceID("test://source" + string(rune('0'+i)) + ".yammm"))
 		if err := reg.Register(sourceID, []byte("content")); err != nil {
 			t.Fatalf("Register() error: %v", err)
 		}
@@ -528,7 +526,7 @@ func TestProvenanceUTF8ByteOffsets(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://utf8_test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://utf8_test.yammm"))
 
 	// Bytes: "type " 0-4, 日 5-7, 本 8-10, 語 11-13, " { name: caf" 14-25, é 26-27, " " 28, 🎉 29-32, " }\n"
 	// 33-35.
@@ -626,7 +624,7 @@ func TestProvenanceUTF8Roundtrip(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://roundtrip_test.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://roundtrip_test.yammm"))
 
 	content := []byte("aé中🔥\n")
 	// a=0, é=1-2, 中=3-5, 🔥=6-9, \n=10
@@ -656,7 +654,7 @@ func TestProvenanceUTF8MultiLineWithCJK(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://multiline_cjk.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://multiline_cjk.yammm"))
 
 	// Line 1 is bytes 0-18, line 2 is 19-29, line 3 is 30-46 and line 4 is 47-48.
 	content := []byte("schema \"日本語\"\ntype 人 {\n  名前: String\n}\n")
@@ -707,12 +705,12 @@ func TestRegistry_ConcurrentRegister(t *testing.T) {
 	reg := NewRegistry()
 
 	yammmtest.RunConcurrent(100, 1, func() {
-		sourceID := sourcetest.ID("test://concurrent.yammm")
+		sourceID := yammmtest.Must(location.NewSourceID("test://concurrent.yammm"))
 		content := []byte("type Test {}")
 		_ = reg.Register(sourceID, content)
 	})
 
-	sourceID := sourcetest.ID("test://concurrent.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://concurrent.yammm"))
 	content, ok := reg.ContentBySource(sourceID)
 	if !ok {
 		t.Fatal("ContentBySource() returned false after concurrent registration")
@@ -726,7 +724,7 @@ func TestRegistry_ConcurrentRead(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://concurrent-read.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://concurrent-read.yammm"))
 	content := []byte("hello\nworld\n日本語\n")
 
 	if err := reg.Register(sourceID, content); err != nil {
@@ -753,7 +751,7 @@ func TestRegistry_ConcurrentRegisterAndRead(t *testing.T) {
 
 	for i := range numSources {
 		wg.Go(func() {
-			sourceID := sourcetest.ID(fmt.Sprintf("test://source%d.yammm", i))
+			sourceID := yammmtest.Must(location.NewSourceID(fmt.Sprintf("test://source%d.yammm", i)))
 			content := fmt.Appendf(nil, "content for source %d", i)
 			_ = reg.Register(sourceID, content)
 		})
@@ -763,7 +761,7 @@ func TestRegistry_ConcurrentRegisterAndRead(t *testing.T) {
 		wg.Go(func() {
 			// A source may not be registered yet.
 			for i := range numSources {
-				sourceID := sourcetest.ID(fmt.Sprintf("test://source%d.yammm", i))
+				sourceID := yammmtest.Must(location.NewSourceID(fmt.Sprintf("test://source%d.yammm", i)))
 				_, _ = reg.ContentBySource(sourceID)
 				_ = reg.PositionAt(sourceID, 0)
 				_ = reg.Has(sourceID)
@@ -779,7 +777,7 @@ func TestRegistry_PositionAt_MidRuneOffset_CJK(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://midrune_cjk.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://midrune_cjk.yammm"))
 	// 日 is bytes 0-2, 本 3-5 and 語 6-8.
 	content := []byte("日本語")
 
@@ -823,7 +821,7 @@ func TestRegistry_PositionAt_MidRuneOffset_Latin(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://midrune_latin.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://midrune_latin.yammm"))
 	// é is bytes 3-4.
 	content := []byte("café")
 
@@ -863,7 +861,7 @@ func TestRegistry_PositionAt_MidRuneOffset_Emoji(t *testing.T) {
 	t.Parallel()
 
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://midrune_emoji.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://midrune_emoji.yammm"))
 	// 🔥 is bytes 1-4.
 	content := []byte("a🔥b")
 
@@ -999,14 +997,14 @@ func BenchmarkRegistry_Register(b *testing.B) {
 
 	for b.Loop() {
 		reg := NewRegistry()
-		sourceID := sourcetest.ID("test://bench.yammm")
+		sourceID := yammmtest.Must(location.NewSourceID("test://bench.yammm"))
 		_ = reg.Register(sourceID, content)
 	}
 }
 
 func BenchmarkRegistry_PositionAt(b *testing.B) {
 	reg := NewRegistry()
-	sourceID := sourcetest.ID("test://bench.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://bench.yammm"))
 	content := []byte("type Person {\n  name: string\n  age: int\n}\n")
 	_ = reg.Register(sourceID, content)
 

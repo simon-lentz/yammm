@@ -11,7 +11,8 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/schema"
@@ -53,7 +54,7 @@ func TestSpans_ByteOffsetsAreNotRuneIndices(t *testing.T) {
 
 func TestSpans_EndIsExclusive(t *testing.T) {
 	t.Parallel()
-	file, issues := parse.Parse([]byte(multibyteSource), sourcetest.ID("m.yammm"))
+	file, issues := parse.Parse([]byte(multibyteSource), yammmtest.Must(location.NewSourceID("m.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("fixture does not parse cleanly: %v", issues)
 	}
@@ -72,7 +73,7 @@ func TestSpans_EndIsExclusive(t *testing.T) {
 // counts disagree.
 func TestSpans_ColumnsCountRunes(t *testing.T) {
 	t.Parallel()
-	file, issues := parse.Parse([]byte(multibyteSource), sourcetest.ID("m.yammm"))
+	file, issues := parse.Parse([]byte(multibyteSource), yammmtest.Must(location.NewSourceID("m.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("fixture does not parse cleanly: %v", issues)
 	}

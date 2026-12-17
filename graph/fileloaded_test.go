@@ -8,8 +8,8 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -52,7 +52,7 @@ func orderWithNotes(t *testing.T, s schema.Schema, ids ...string) instance.Valid
 	for i, id := range ids {
 		notes[i] = map[string]any{"note_id": id, "body": "b"}
 	}
-	return instancetest.Valid(t, s, "Order", map[string]any{
+	return schematest.Valid(t, s, "Order", map[string]any{
 		"order_id": "o1",
 		"customer": "c",
 		"sections": []any{map[string]any{"section_id": "s1", "heading": "h", "notes": notes}},

@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -152,8 +152,8 @@ func TestGraphAdd_KeepsAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 		g := graph.New(s)
 		props := map[string]any{"id": "d1", "power": float64(1)}
 		for _, valid := range []instance.ValidInstance{
-			instancetest.Valid(t, s, "Beacon", props),
-			instancetest.Valid(t, c.over, c.spelling, props),
+			schematest.Valid(t, s, "Beacon", props),
+			schematest.Valid(t, c.over, c.spelling, props),
 		} {
 			if err := g.Add(context.Background(), valid); err != nil {
 				t.Fatalf("spelled %q: Add refused %s: %s", c.spelling, valid.TypeName(), err)
@@ -200,8 +200,8 @@ func TestGraphAdd_NamesAnUnnameableRootApartFromItsNamesake(t *testing.T) {
 	var named []string
 	for range 2 {
 		for _, valid := range []instance.ValidInstance{
-			instancetest.Valid(t, s, "Beacon", props),
-			instancetest.Valid(t, deep.Schema(), "Beacon", props),
+			schematest.Valid(t, s, "Beacon", props),
+			schematest.Valid(t, deep.Schema(), "Beacon", props),
 		} {
 			for issue := range diagtest.Failures(t, g.Add(context.Background(), valid)).Issues() {
 				if issue.Code() != diag.E_DUPLICATE_PK {
@@ -239,7 +239,7 @@ func TestCheck_NamesAnUnnameableTargetAsTheGraphRendersIt(t *testing.T) {
 	base, _ := s.ImportByAlias("base")
 	deep, _ := base.Schema().ImportByAlias("deep")
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, deep.Schema(), "Beacon", map[string]any{"id": "b", "mate": map[string]any{"_target_id": "gone"}}))
+	mustAdd(t, g, schematest.Valid(t, deep.Schema(), "Beacon", map[string]any{"id": "b", "mate": map[string]any{"_target_id": "gone"}}))
 	for issue := range diagtest.Failures(t, g.Check(t.Context())).Issues() {
 		for _, want := range []diag.Detail{{Key: diag.DetailKeyType, Value: "deep#Beacon"}, {Key: diag.DetailKeyTargetType, Value: "deep#Peer"}} {
 			if !slices.Contains(issue.Details(), want) {
@@ -282,7 +282,7 @@ part type Shard {
 		t.Fatalf("load fixture: %s", err)
 	}
 	base, _ := s.ImportByAlias("base")
-	basin := instancetest.Valid(t, base.Schema(), "Basin", map[string]any{
+	basin := schematest.Valid(t, base.Schema(), "Basin", map[string]any{
 		"id":     "b1",
 		"marks":  []any{map[string]any{"note": "n"}},
 		"pieces": []any{map[string]any{"name": "s1"}},

@@ -87,8 +87,6 @@ internal/format/testdata/wrap_long_enum.yammm
 internal/lsp/testdata/lsp/formatting/unformatted.yammm
 internal/parse/testdata/corpus/expr_postfix.yammm
 internal/parse/testdata/corpus/multibyte.yammm
-neo4j/integration/testdata/relationships.yammm
-neo4j/integration/testdata/roundtrip.yammm
 neo4j/testdata/abstract_types.yammm
 neo4j/testdata/basic.yammm
 neo4j/testdata/composed_nested.yammm
@@ -198,6 +196,8 @@ schema/testdata/bench/invariants.yammm
 schema/testdata/bench/relations.yammm
 schema/testdata/bench/scalars.yammm
 schema/testdata/bench/wide.yammm
+test/integration/testdata/relationships.yammm
+test/integration/testdata/roundtrip.yammm
 
 ## excluded (fails production parse by design; covered by its owning package tests)
 editors/vscode/tests/snapshot/variables.yammm	E_SYNTAX

@@ -20,8 +20,8 @@ func TestLoad_ReadsATaggedTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loading the module: %v", err)
 	}
-	// Every file of neo4j/integration is a test file behind a build tag.
-	integration := packageAt(t, m, "neo4j/integration")
+	// Every file of test/integration is a test file behind a build tag.
+	integration := packageAt(t, m, "test/integration")
 	if _, ok := integration.names["TestMain"]; !ok {
 		t.Error("TestMain is not in the loaded name set: a tagged test file was excluded")
 	}

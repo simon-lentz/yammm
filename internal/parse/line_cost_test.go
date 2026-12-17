@@ -7,9 +7,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -33,7 +32,7 @@ func TestParse_ARunOfRefusedTextIsOneIssue(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			src := head + row.text + tail
-			_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			var got []string
 			for _, iss := range issues {
 				if iss.Code() != diag.E_SYNTAX {
@@ -92,7 +91,7 @@ func TestParse_EveryPositionAgreesWithAScanFromTheStart(t *testing.T) {
 	for name, src := range sources {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			f, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			checked := 0
 			check := func(what string, span location.Span) {
 				t.Helper()
@@ -163,7 +162,7 @@ func TestParse_PositionsCostALinesLengthOnce(t *testing.T) {
 			t.Run(name+"/"+strconv.Itoa(n), func(t *testing.T) {
 				t.Parallel()
 				src := source(n)
-				b := parsed(src, sourcetest.ID("s.yammm"))
+				b := parsed(src, yammmtest.Must(location.NewSourceID("s.yammm")))
 				if len(b.issues) < n && !strings.Contains(name, "enum") {
 					t.Fatalf("%d issues, want one a unit", len(b.issues))
 				}
@@ -198,7 +197,7 @@ func TestParse_NestedPositionsCostTheSourceOnce(t *testing.T) {
 			t.Parallel()
 			counted := func(n int) (src string, bytes int) {
 				src = source(n)
-				b := parsed(src, sourcetest.ID("s.yammm"))
+				b := parsed(src, yammmtest.Must(location.NewSourceID("s.yammm")))
 				if len(b.issues) > 0 {
 					t.Fatalf("depth %d: %s", n, b.issues[0].Message())
 				}
@@ -230,7 +229,7 @@ func TestParse_AnnotationsCostTheirLineOnce(t *testing.T) {
 	}
 	counted := func(n int) (src string, bytes int) {
 		src = source(n)
-		b := parsed(src, sourcetest.ID("s.yammm"))
+		b := parsed(src, yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(b.issues) > 0 {
 			t.Fatalf("%d annotations: %s", n, b.issues[0].Message())
 		}

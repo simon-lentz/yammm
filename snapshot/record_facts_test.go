@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -55,10 +55,10 @@ func readerFactsDoc(t *testing.T) (schema.Schema, string) {
 	to := map[string]any{"_target_id": "c1"}
 	g := graph.New(s)
 	for _, r := range []diag.Result{
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "c1"}))),
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Company", map[string]any{"id": "o1"}))),
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Employee", map[string]any{"id": "e1", "works_at": to, "audits": []any{to}}))),
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Order", map[string]any{
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c1"}))),
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "o1"}))),
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Employee", map[string]any{"id": "e1", "works_at": to, "audits": []any{to}}))),
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Order", map[string]any{
 			"id":    "o1",
 			"lines": []any{map[string]any{"note": "a"}},
 			"tags":  []any{map[string]any{"code": "t1"}, map[string]any{"code": "t2"}},
@@ -268,8 +268,8 @@ func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *t
 	}
 	g := graph.New(s)
 	for _, r := range []diag.Result{
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Slot", map[string]any{"id": "s1"}))),
-		diagtest.Failures(t, g.Add(t.Context(), instancetest.Valid(t, s, "Clerk", map[string]any{
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Slot", map[string]any{"id": "s1"}))),
+		diagtest.Failures(t, g.Add(t.Context(), schematest.Valid(t, s, "Clerk", map[string]any{
 			"at":    "2024-01-01T00:00:00Z",
 			"books": map[string]any{"_target_id": "s1"},
 		}))),

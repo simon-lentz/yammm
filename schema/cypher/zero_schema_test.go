@@ -3,7 +3,8 @@ package cypher_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -17,8 +18,6 @@ func TestConfig_PanicsOnAZeroSchema(t *testing.T) {
 		"cypher.Config.CheckIdentifiers: zero Schema": func() { _ = c.CheckIdentifiers(schema.Schema{}) },
 		"cypher.Config.Ownership: zero Schema":        func() { _ = c.Ownership(schema.Schema{}) },
 	} {
-		if got := yammmtest.AssertPanics(t, call); got != want {
-			t.Errorf("panicked with %v, want %q", got, want)
-		}
+		assert.PanicsWithValue(t, want, call)
 	}
 }

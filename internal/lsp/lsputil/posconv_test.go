@@ -3,8 +3,7 @@ package lsputil
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,7 +43,7 @@ func TestByteOffsetFromLSP_UTF16_ASCII(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://ascii.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://ascii.yammm"))
 	// Line 1 is bytes 0 to 5, and line 2 is bytes 6 to 11.
 	content := []byte("hello\nworld\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
@@ -77,7 +76,7 @@ func TestByteOffsetFromLSP_UTF16_BMP(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://bmp.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://bmp.yammm"))
 	// é is 2 bytes and 1 UTF-16 unit.
 	content := []byte("héllo\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
@@ -110,7 +109,7 @@ func TestByteOffsetFromLSP_UTF16_Surrogate(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://emoji.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://emoji.yammm"))
 	// 😀 is 4 bytes and 2 UTF-16 units.
 	content := []byte("a😀b\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
@@ -142,7 +141,7 @@ func TestByteOffsetFromLSP_UTF16_CJK(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://cjk.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://cjk.yammm"))
 	// Each character is 3 bytes and 1 UTF-16 unit.
 	content := []byte("日本語\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
@@ -173,7 +172,7 @@ func TestByteOffsetFromLSP_MultiLine(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://multiline.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://multiline.yammm"))
 	// 日 and 本 are 3 bytes and 1 UTF-16 unit each, so line 2 starts at byte 14.
 	content := []byte("type 日本 {\n  name\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
@@ -208,7 +207,7 @@ func TestByteOffsetFromLSP_InvalidLine(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://invalid.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://invalid.yammm"))
 	content := []byte("hello\n")
 	require.NoError(t, sources.Register(sourceID, content), "Register()")
 
@@ -220,7 +219,7 @@ func TestByteOffsetFromLSP_UnknownSource(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://unknown.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
 
 	_, ok := ByteOffsetFromLSP(sources, sourceID, 0, 5)
 	assert.False(t, ok, "ByteOffsetFromLSP(unknown source) should return ok=false")
@@ -268,7 +267,7 @@ func TestSpanToLSPRange_UnknownStart(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://file.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	span := location.Span{
 		Source: sourceID,
 	}
@@ -281,7 +280,7 @@ func TestSpanToLSPRange_Valid(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://file.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	span := location.Span{
 		Source: sourceID,
 		Start:  location.Position{Line: 10, Column: 5, Offset: 100},
@@ -306,7 +305,7 @@ func TestSpanToLSPRange_PointSpan(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://file.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	span := location.Span{
 		Source: sourceID,
 		Start:  location.Position{Line: 5, Column: 10, Offset: 50},
@@ -329,7 +328,7 @@ func TestSpanToLSPRange_NegativeLine(t *testing.T) {
 	t.Parallel()
 
 	sources := NewTexts()
-	sourceID := sourcetest.ID("test://file.yammm")
+	sourceID := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	span := location.Span{
 		Source: sourceID,
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},

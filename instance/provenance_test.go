@@ -5,7 +5,7 @@ import (
 
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -28,7 +28,7 @@ func TestProvenance_TheZeroHandleAnswersAsTheRoot(t *testing.T) {
 // The path is kept verbatim, and the empty path is not the root.
 func TestProvenance_KeepsWhatItWasGiven(t *testing.T) {
 	span := location.Span{
-		Source: sourcetest.ID("test://data.json"),
+		Source: yammmtest.Must(location.NewSourceID("test://data.json")),
 		Start:  location.Position{Line: 7, Column: 2, Offset: 40},
 		End:    location.Position{Line: 7, Column: 9, Offset: 47},
 	}

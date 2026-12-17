@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 func relSource(members string) string {
@@ -37,7 +37,7 @@ func TestRelation_MultiplicityTable(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			src := relSource(fmt.Sprintf("--> WHEELS %s Wheel", tc.spelling))
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("unexpected issues: %v", issues)
 			}
@@ -57,7 +57,7 @@ func TestRelation_MultiplicitySpellingsOutsideTheTableAreRejected(t *testing.T) 
 	for _, spelling := range []string{"(many:one)", "(many:many)", "(:one)", "(one:)", "(two)", "(_:two)"} {
 		t.Run(spelling, func(t *testing.T) {
 			src := relSource("--> WHEELS " + spelling + " Wheel")
-			_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) == 0 {
 				t.Errorf("%q accepted, want rejected", spelling)
 			}
@@ -74,7 +74,7 @@ func TestRelation_AssociationShapes(t *testing.T) {
 	}
 	--> SPARE Wheel
 	--> TOOLS (many) Wheel {}`)
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -116,7 +116,7 @@ func TestRelation_AssociationShapes(t *testing.T) {
 }
 
 func TestRelation_CompositionTakesNoBody(t *testing.T) {
-	file, issues := Parse([]byte(relSource("*-> WHEELS (many) Wheel")), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(relSource("*-> WHEELS (many) Wheel")), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -125,7 +125,7 @@ func TestRelation_CompositionTakesNoBody(t *testing.T) {
 		t.Fatalf("relations = %+v, want one composition named WHEELS", rels)
 	}
 	// An asymmetric spelling: swapping the two fields, or a hardcoded pair, survives (many).
-	asym, issues := Parse([]byte(relSource("*-> PARTS (one:many) Wheel")), sourcetest.ID("s.yammm"))
+	asym, issues := Parse([]byte(relSource("*-> PARTS (one:many) Wheel")), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -139,7 +139,7 @@ func TestRelation_CompositionTakesNoBody(t *testing.T) {
 		t.Errorf("(many) → optional=%v many=%v, want both true", rels[0].Optional, rels[0].Many)
 	}
 
-	_, issues = Parse([]byte(relSource("*-> WHEELS (many) Wheel { note String }")), sourcetest.ID("s.yammm"))
+	_, issues = Parse([]byte(relSource("*-> WHEELS (many) Wheel { note String }")), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) == 0 {
 		t.Error("a composition with a body was accepted, want rejected")
 	}
@@ -149,7 +149,7 @@ func TestRelation_CompositionTakesNoBody(t *testing.T) {
 func TestRelation_EdgePropertyConstraintIsForwarded(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\t--> R B { note String[2, _] }\n}\n"
 
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
@@ -168,7 +168,7 @@ func TestRelation_EdgePropertyConstraintIsForwarded(t *testing.T) {
 }
 
 func TestRelation_EdgePropertiesRejectPrimary(t *testing.T) {
-	_, issues := Parse([]byte(relSource("--> WHEELS Wheel {\n\t\tnote String primary\n\t}")), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(relSource("--> WHEELS Wheel {\n\t\tnote String primary\n\t}")), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) == 0 {
 		t.Error("an edge property marked primary was accepted, want rejected")
 	}
@@ -179,7 +179,7 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 	for _, name := range []string{"WHEELS", "W2", "HAS_2_PARTS", "X"} {
 		t.Run("accepts_"+name, func(t *testing.T) {
 			src := relSource("--> " + name + " Wheel")
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("relation name %q rejected: %v", name, issues)
 			}
@@ -191,7 +191,7 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 	for _, name := range []string{"wheels", "Wheels", "w2", "WHEELs"} {
 		t.Run("refuses_"+name, func(t *testing.T) {
 			src := relSource("--> " + name + " Wheel")
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_NAME {
 				t.Fatalf("relation name %q: got %v, want one E_INVALID_NAME", name, issues)
 			}
@@ -207,7 +207,7 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 
 func TestRelation_RecoveryTreatsArrowsAsMemberStarts(t *testing.T) {
 	src := relSource("broken @\n\t--> WHEELS Wheel\n\t*-> PARTS Wheel")
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
 		t.Fatalf("got %v, want one E_SYNTAX", issues)
 	}
@@ -222,7 +222,7 @@ func TestRelation_RecoveryTreatsArrowsAsMemberStarts(t *testing.T) {
 
 func TestRelation_BrokenRelationCostsOnlyItself(t *testing.T) {
 	src := relSource("--> \n\t--> WHEELS Wheel\n\tname String")
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 	}
@@ -237,7 +237,7 @@ func TestRelation_BrokenRelationCostsOnlyItself(t *testing.T) {
 
 func TestRelation_SpansCoverTheWholeDeclaration(t *testing.T) {
 	src := relSource("--> WHEELS (many) Wheel")
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}

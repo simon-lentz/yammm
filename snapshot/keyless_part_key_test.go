@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -173,7 +173,7 @@ func TestPartKey_EverySnapshotLoadsBack(t *testing.T) {
 	}
 	builders := map[string]func(partKeyShape, []any) built{
 		"Graph.Add": func(shape partKeyShape, key []any) built {
-			doc := instancetest.Valid(t, s, "Doc", map[string]any{
+			doc := schematest.Valid(t, s, "Doc", map[string]any{
 				"id": "d1", strings.ToLower(shape.path[0]): []any{partKeyInput(shape, key, 0)},
 			})
 			g := graph.New(s)

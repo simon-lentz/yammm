@@ -3,19 +3,18 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func registerTestSource(t *testing.T, reg *source.Registry, content, name string) location.SourceID {
 	t.Helper()
-	sourceID := sourcetest.ID("test://" + name)
+	sourceID := yammmtest.Must(location.NewSourceID("test://" + name))
 	err := reg.Register(sourceID, []byte(content))
 	require.NoError(t, err)
 	return sourceID
@@ -75,7 +74,7 @@ func TestSources_ContentBySource_Valid(t *testing.T) {
 func TestSources_ContentBySource_NotFound(t *testing.T) {
 	reg := source.NewRegistry()
 	s := schema.TestNewSources(reg)
-	unknownID := sourcetest.ID("test://unknown")
+	unknownID := yammmtest.Must(location.NewSourceID("test://unknown"))
 
 	content, ok := s.ContentBySource(unknownID)
 

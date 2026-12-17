@@ -5,10 +5,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -67,7 +67,7 @@ type Person {
 	if err != nil {
 		tb.Fatalf("fuzz seed schema: %v", err)
 	}
-	inst := instancetest.Valid(tb, s, "Person", map[string]any{"id": "p1", "name": "Alice"})
+	inst := schematest.Valid(tb, s, "Person", map[string]any{"id": "p1", "name": "Alice"})
 	g := graph.New(s)
 	if err := g.Add(context.Background(), inst); err != nil {
 		tb.Fatalf("fuzz seed add: %v", err)

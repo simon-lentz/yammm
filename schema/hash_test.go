@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -20,7 +19,7 @@ import (
 var zeroSpan = location.Span{}
 
 func testSourceID(name string) location.SourceID {
-	return sourcetest.ID("test://" + name)
+	return yammmtest.Must(location.NewSourceID("test://" + name))
 }
 
 func buildMinimalSchema(
