@@ -1961,3 +1961,597 @@ type T extends lib.Base, Mid { id String primary }`,
 		})
 	}
 }
+
+func TestAnnotation_AnIdenticalRedeclarationDropsTheInheritedAnnotation(t *testing.T) {
+	t.Parallel()
+	s, res := loadNoErr(t, `schema "main"
+type Base {
+	id String primary
+	first_seen Timestamp @writeOnce
+}
+type Derived extends Base {
+	first_seen Timestamp
+}`)
+	assert.Empty(t, propAnnNames(typeProperty(t, schemaType(t, s, "Derived"), "first_seen")))
+	assert.Equal(t, map[diag.Code]int{diag.W_ANNOTATION_SHADOWED: 1}, codeCounts(res))
+}
+
+func TestAnnotation_ANarrowingRedeclarationWarnsAtBothDeclarations(t *testing.T) {
+	t.Parallel()
+	_, res := loadNoErr(t, `schema "main"
+type Base {
+	id String primary
+	state String @index
+}
+type Derived extends Base {
+	state String required
+}`)
+	assert.Equal(t, []string{
+		`W_ANNOTATION_SHADOWED@7:2 re-declaration of property "state" drops annotation(s) @index inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@4:15`,
+	}, issueLines(res))
+}
+
+func TestAnnotation_ARestatedAnnotationIsKeptSilently(t *testing.T) {
+	t.Parallel()
+	s, res := loadNoErr(t, `schema "main"
+type Base {
+	id String primary
+	first_seen Timestamp @writeOnce
+}
+type Derived extends Base {
+	first_seen Timestamp @writeOnce
+}`)
+	assert.Equal(t, []string{"writeOnce"}, propAnnNames(typeProperty(t, schemaType(t, s, "Derived"), "first_seen")))
+	assert.Empty(t, codeCounts(res))
+}
+
+func TestAnnotation_EachShadowedDeclarationIsOneWarning(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"two ancestors' different annotations": {`abstract type A {
+	id String primary
+	x String @index
+}
+abstract type B {
+	x String @writeOnce
+}
+type C extends A, B {
+	x String
+}`, 2},
+		"a grandchild that shadows again": {`abstract type Base {
+	first_seen Timestamp @writeOnce
+}
+type Mid extends Base {
+	id String primary
+	first_seen Timestamp
+}
+type Leaf extends Mid {
+	first_seen Timestamp
+}`, 1},
+		"a declaration reached through a chain": {`type Base {
+	id String primary
+	first_seen Timestamp @writeOnce
+}
+type Mid extends Base {
+	m String
+}
+type Leaf extends Mid {
+	first_seen Timestamp
+}`, 1},
+		"a declaration reached through both arms of a diamond": {`abstract type A {
+	id String primary
+	x String @index
+}
+abstract type B extends A {
+	b String
+}
+abstract type C extends A {
+	c String
+}
+type D extends B, C {
+	x String
+}`, 1},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, res := loadNoErr(t, "schema \"main\"\n"+tt.body)
+			assert.Equal(t, map[diag.Code]int{diag.W_ANNOTATION_SHADOWED: tt.want}, codeCounts(res))
+		})
+	}
+}
+
+// Two supertypes can bring one annotation name, so each warning names its supertype.
+func TestAnnotation_EachSupertypeThatBringsADroppedAnnotationIsNamed(t *testing.T) {
+	t.Parallel()
+	_, res := loadNoErr(t, `schema "main"
+abstract type A {
+	id String primary
+	x String @index
+}
+abstract type B {
+	x String @index
+}
+type C extends A, B {
+	x String
+}`)
+	assert.Equal(t, []string{
+		`W_ANNOTATION_SHADOWED@10:2 re-declaration of property "x" drops annotation(s) @index inherited from A; re-state them on this declaration to keep them; inherited annotation declared here@4:11`,
+		`W_ANNOTATION_SHADOWED@10:2 re-declaration of property "x" drops annotation(s) @index inherited from B; re-state them on this declaration to keep them; inherited annotation declared here@7:11`,
+	}, issueLines(res))
+}
+
+func TestAnnotation_AnAncestorWithoutTheAnnotationDoesNotVetoIt(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"Base, Audited", "Audited, Base"} {
+		s, res := loadNoErr(t, `schema "main"
+abstract type Base {
+	id String primary
+	created Timestamp
+}
+abstract type Audited {
+	created Timestamp @writeOnce
+}
+type Entity extends `+order+` {
+	name String
+}`)
+		assert.Equal(t, []string{"writeOnce"}, propAnnNames(typeProperty(t, schemaType(t, s, "Entity"), "created")), "extends %s", order)
+		assert.Empty(t, codeCounts(res), "extends %s", order)
+	}
+}
+
+// The merged property is the narrowest definition, whichever ancestor declares it.
+func TestAnnotation_AMergedPropertyHoldsEachAncestorsAnnotations(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		a, b     string
+		required bool
+	}{
+		"two definitions of one shape":    {"x String @index", "x String @writeOnce", false},
+		"the earlier definition narrower": {"x String required @index", "x String @writeOnce", true},
+		"the later definition narrower":   {"x String @index", "x String required @writeOnce", true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := loadOK(t, "schema \"main\"\nabstract type A {\n\tid String primary\n\t"+tt.a+"\n}\nabstract type B {\n\t"+tt.b+
+				"\n}\ntype C extends A, B {\n\textra String\n}\n")
+			x := typeProperty(t, schemaType(t, s, "C"), "x")
+			assert.Equal(t, []string{"index", "writeOnce"}, propAnnNames(x), "the extends clause's order")
+			assert.Equal(t, tt.required, x.IsRequired())
+		})
+	}
+}
+
+// A merged property is a synthesized copy, and the generators key their datatype tables by the declared one.
+func TestAnnotation_AMergedPropertysOriginIsTheDeclaredProperty(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "main"
+abstract type A {
+	id String primary
+	created Timestamp
+}
+abstract type Audited {
+	created Timestamp @writeOnce
+}
+type Entity extends A, Audited {
+	name String
+}`)
+	declared := typeProperty(t, schemaType(t, s, "A"), "created")
+	merged := typeProperty(t, schemaType(t, s, "Entity"), "created")
+	assert.True(t, merged != declared && merged.Origin() == declared && declared.Origin() == declared,
+		"a merged property is a copy whose origin is the declared property, which is its own origin")
+	assert.Equal(t, declared.Name(), merged.Name())
+	assert.Equal(t, declared.Span(), merged.Span())
+	assert.Equal(t, declared.DeclaringScope().String(), merged.DeclaringScope().String())
+}
+
+func TestAnnotation_AncestorsThatDisagreeOnAVectorSimilarityConflict(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type A {
+	id String primary
+	emb Vector[8] @vector(cosine)
+}
+abstract type B {
+	emb Vector[8] @vector(euclidean)
+}
+type C extends A, B {
+	extra String
+}`)
+	assert.Equal(t, []string{
+		`E_INVALID_ANNOTATION@9:1 type "C" inherits conflicting @vector annotations for property "emb" from A and B; annotation declared here@7:16; conflicting annotation declared here@4:16`,
+	}, issueLines(res))
+}
+
+func TestAnnotation_AVectorConflictReachedThroughChainsIsOne(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type G1 {
+	emb Vector[8] @vector(cosine)
+}
+abstract type G2 {
+	emb Vector[8] @vector(euclidean)
+}
+abstract type A extends G1 {}
+abstract type B extends G2 {}
+type C extends A, B {
+	id String primary
+}`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION: 1})
+}
+
+// Comparing an annotation with its own duplicate would add a self-contradictory conflict on every subtype.
+func TestAnnotation_ADuplicateOnAnAncestorIsOneIssue(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type Base {
+	id String primary
+	emb Vector[8] @vector(cosine) @vector(euclidean)
+}
+type Derived extends Base {
+	x String
+}`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION: 1})
+}
+
+func TestAnnotation_AVectorConflictNamesTheSupertypesThatBringIt(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type Base { emb Vector[8] }
+abstract type Cos { emb Vector[8] @vector(cosine) }
+abstract type Euc { emb Vector[8] @vector(euclidean) }
+abstract type X extends Base, Cos { xx String }
+abstract type M extends Base, Euc { mm String }
+type C extends X, M { id String primary }`)
+	assert.Equal(t, []string{
+		`E_INVALID_ANNOTATION@7:1 type "C" inherits conflicting @vector annotations for property "emb" from X and M; annotation declared here@4:35; conflicting annotation declared here@3:35`,
+	}, issueLines(res))
+}
+
+func TestAnnotation_APropertyAnnotationIsInherited(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "main"
+type Base {
+	id String primary
+	state String @index
+}
+type Derived extends Base {
+	extra String
+}`)
+	assert.Equal(t, []string{"index"}, propAnnNames(typeProperty(t, schemaType(t, s, "Derived"), "state")))
+}
+
+func TestAnnotation_ATypeAnnotationIsInherited(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "main"
+abstract type Base {
+	id String primary
+	state String
+	published_on Date
+	@@index(state, published_on)
+}
+type Derived extends Base {
+	extra String
+}`)
+	assert.Equal(t, []string{"index"}, typeAnnNames(schemaType(t, s, "Derived")))
+}
+
+func TestAnnotation_AnInheritedTypeAnnotationEqualToAnOwnOneIsOne(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "main"
+abstract type Base {
+	id String primary
+	state String
+	@@index(state)
+}
+type Derived extends Base {
+	@@index(state)
+}`)
+	assert.Equal(t, []string{"index"}, typeAnnNames(schemaType(t, s, "Derived")))
+}
+
+func TestAnnotation_TypeAnnotationsWithOtherArgumentsAreTwo(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, `schema "main"
+abstract type Base {
+	id String primary
+	state String
+	region String
+	@@index(state)
+}
+type Derived extends Base {
+	@@index(region)
+}`)
+	anns := slices.Collect(schemaType(t, s, "Derived").AllAnnotations())
+	require.Len(t, anns, 2)
+	assert.Equal(t, []string{"region"}, argTexts(anns[0]), "the own annotation")
+	assert.Equal(t, []string{"state"}, argTexts(anns[1]), "the inherited annotation")
+}
+
+// The linearized ancestor list holds a parent's ancestors before the parent, so a grandchild sees the
+// grandparent's declaration as well as the parent's redeclaration.
+func TestAnnotation_ASubtypeInheritsItsParentsDecision(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		base, mid string
+		want      []string
+	}{
+		"a dropped annotation":                 {"x Timestamp required @writeOnce", "x Timestamp required", nil},
+		"an annotation dropped by a narrowing": {"x String @index", "x String required", nil},
+		"a replaced annotation":                {"x String @index", "x String @writeOnce", []string{"writeOnce"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, res := loadNoErr(t, "schema \"main\"\nabstract type Base {\n\t"+tt.base+"\n}\ntype Mid extends Base {\n\tid String primary\n\t"+
+				tt.mid+"\n}\ntype Leaf extends Mid {\n\textra String\n}\n")
+			for _, typ := range []string{"Mid", "Leaf"} {
+				assert.Equal(t, tt.want, propAnnNames(typeProperty(t, schemaType(t, s, typ), "x")), typ)
+			}
+			assert.Equal(t, map[diag.Code]int{diag.W_ANNOTATION_SHADOWED: 1}, codeCounts(res))
+		})
+	}
+}
+
+func TestAnnotation_AShadowedChainStillMergesWithAMixin(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"Mid, Mixin", "Mixin, Mid"} {
+		s, _ := loadNoErr(t, `schema "main"
+abstract type Base {
+	state String @writeOnce
+}
+abstract type Mid extends Base {
+	state String
+}
+abstract type Mixin {
+	state String @index
+}
+type Leaf extends `+order+` {
+	id String primary
+}`)
+		assert.Equal(t, []string{"index"}, propAnnNames(typeProperty(t, schemaType(t, s, "Leaf"), "state")), "extends %s", order)
+	}
+}
+
+// A supertype from another schema has a TypeID that another completer made.
+func TestAnnotation_AnImportedSupertypesAnnotationIsInherited(t *testing.T) {
+	t.Parallel()
+	s, res := loadWithLib(t, `import "./lib.yammm" as lib
+type Doc extends lib.Tracked {
+	id String primary
+}`, `abstract type Tracked {
+	first_seen Timestamp @writeOnce
+}`)
+	require.NoError(t, diagtest.Err(res))
+	assert.Equal(t, []string{"writeOnce"}, propAnnNames(typeProperty(t, schemaType(t, s, "Doc"), "first_seen")))
+}
+
+func TestAnnotation_AShadowingHoldsAcrossAnImport(t *testing.T) {
+	t.Parallel()
+	s, res := loadWithLib(t, `import "./lib.yammm" as lib
+type Doc extends lib.Shadowed {
+	id String primary
+}`, `abstract type Tracked {
+	first_seen Timestamp @writeOnce
+}
+abstract type Shadowed extends Tracked {
+	first_seen Timestamp
+}`)
+	require.NoError(t, diagtest.Err(res))
+	assert.Empty(t, propAnnNames(typeProperty(t, schemaType(t, s, "Doc"), "first_seen")))
+}
+
+func TestAnnotation_AnImportedSupertypeMergesWithALocalMixin(t *testing.T) {
+	t.Parallel()
+	s, res := loadWithLib(t, `import "./lib.yammm" as lib
+abstract type Searchable {
+	state String @index
+}
+type Doc extends lib.Audited, Searchable {
+	id String primary
+}`, `abstract type Audited {
+	state String @writeOnce
+}`)
+	require.NoError(t, diagtest.Err(res))
+	assert.Equal(t, []string{"writeOnce", "index"}, propAnnNames(typeProperty(t, schemaType(t, s, "Doc"), "state")), "the extends clause's order")
+}
+
+// Restating an annotation the load rejects would only draw a second copy of the same error.
+func TestAnnotation_ARejectedAnnotationIsNotShadowed(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		decl, redecl string
+		want         diag.Code
+	}{
+		"an unknown annotation":    {"x String @nope", "x String", diag.E_UNKNOWN_ANNOTATION},
+		"an ineligible annotation": {"v Vector[4] @index", "v Vector[4]", diag.E_INVALID_ANNOTATION_TARGET},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadStringErr(t, "schema \"main\"\ntype Base {\n\tid String primary\n\t"+tt.decl+"\n}\ntype Derived extends Base {\n\t"+tt.redecl+"\n}\n")
+			wantCounts(t, res, map[diag.Code]int{tt.want: 1})
+		})
+	}
+}
+
+func TestInheritance_APropertyConflictReachedThroughChainsIsOne(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type G1 { x String }
+abstract type G2 { x Integer }
+abstract type A extends G1 { aa String }
+abstract type B extends G2 { bb String }
+type C extends A, B { id String primary }`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
+}
+
+// Editor navigation reads the annotation objects, so they must come from the ancestor that decides the view.
+func TestAnnotation_AMergedViewCarriesTheDecidingAncestorsAnnotation(t *testing.T) {
+	t.Parallel()
+	s, _ := loadNoErr(t, `schema "main"
+abstract type A {
+	id String primary
+	x String @index
+}
+abstract type B extends A {
+	x String @index
+}
+type D extends B {
+	extra String
+}`)
+	bAnn, ok := typeProperty(t, schemaType(t, s, "B"), "x").Annotation("index")
+	require.True(t, ok)
+	dAnn, ok := typeProperty(t, schemaType(t, s, "D"), "x").Annotation("index")
+	require.True(t, ok)
+	assert.Equal(t, bAnn.Span(), dAnn.Span())
+}
+
+// Honouring either arm would silently override the other's decision.
+func TestAnnotation_ADiamondsArmsThatDisagreeAreAnError(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type Base { first_seen Timestamp @writeOnce }
+abstract type Mutable extends Base { first_seen Timestamp }
+abstract type Other extends Base { tag String }
+type Doc extends Mutable, Other { id String primary }`)
+	assert.Equal(t, []string{
+		`W_ANNOTATION_SHADOWED@3:38 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+		`E_INVALID_ANNOTATION@5:1 type "Doc" inherits @writeOnce for property "first_seen" from Other, but Mutable drops it; re-state or omit it on Doc to decide; annotation declared here@2:43; dropped by this type's re-declaration@3:1`,
+	}, issueLines(res))
+}
+
+func TestAnnotation_ADisagreementReachesThroughAChain(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type Base { first_seen Timestamp @writeOnce }
+abstract type Mutable extends Base { first_seen Timestamp }
+abstract type Deeper extends Mutable { extra String }
+abstract type Other extends Base { tag String }
+type Doc extends Deeper, Other { id String primary }`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_ANNOTATION: 1, diag.W_ANNOTATION_SHADOWED: 1})
+}
+
+// A redeclaration that settles a disagreement draws no shadow warning: it is the fix the error asks for.
+func TestAnnotation_ADiamondIsSettledBelowOrByBothArms(t *testing.T) {
+	t.Parallel()
+	const head = "schema \"main\"\nabstract type Base { first_seen Timestamp @writeOnce }\nabstract type Mutable extends Base { first_seen Timestamp }\n"
+	tests := map[string]struct {
+		body  string
+		want  []string
+		lines []string
+	}{
+		"restated below": {
+			"abstract type Other extends Base { tag String }\ntype Doc extends Mutable, Other {\n\tid String primary\n\tfirst_seen Timestamp @writeOnce\n}\n",
+			[]string{"writeOnce"},
+			[]string{
+				`W_ANNOTATION_SHADOWED@3:38 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+			},
+		},
+		"omitted below": {
+			"abstract type Other extends Base { tag String }\ntype Doc extends Mutable, Other {\n\tid String primary\n\tfirst_seen Timestamp\n}\n",
+			nil,
+			[]string{
+				`W_ANNOTATION_SHADOWED@3:38 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+			},
+		},
+		"dropped by both arms": {
+			"abstract type Other extends Base { first_seen Timestamp }\ntype Doc extends Mutable, Other { id String primary }\n",
+			nil,
+			[]string{
+				`W_ANNOTATION_SHADOWED@3:38 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+				`W_ANNOTATION_SHADOWED@4:36 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, res := loadNoErr(t, head+tt.body)
+			assert.Equal(t, tt.want, propAnnNames(typeProperty(t, schemaType(t, s, "Doc"), "first_seen")))
+			assert.Equal(t, tt.lines, issueLines(res))
+		})
+	}
+}
+
+// directSuperTypes reduces the clause to its maximal supertypes, whichever order it is written in.
+func TestAnnotation_AnAncestorBesideItsDescendantIsNoDisagreement(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"Drop, Base", "Base, Drop"} {
+		_, res := loadNoErr(t, `schema "main"
+abstract type Base { x String @writeOnce }
+abstract type Drop extends Base { x String }
+type Leaf extends `+order+` { id String primary }`)
+		assert.Equal(t, map[diag.Code]int{diag.W_ANNOTATION_SHADOWED: 1}, codeCounts(res), "extends %s", order)
+	}
+}
+
+// An unresolved datatype reference still equals itself.
+func TestInheritance_AnUnresolvableDatatypeDoesNotConflictWithItself(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+
+abstract type A {
+	amount ext.Amount
+}
+
+abstract type B extends A {
+}
+
+abstract type C extends B {
+}
+
+type D extends A, B, C {
+	id String primary
+}
+`)
+	assert.Equal(t, []string{
+		`E_UNKNOWN_TYPE@4:9 unknown type "ext.Amount" in datatype reference: no import declared with alias "ext"`,
+	}, issueLines(res))
+}
+
+// One edit to the surviving declaration clears both rivals. Naming only the first would send the user to fix
+// B and meet C on reload.
+func TestInheritance_EqualRelationRivalsAreOneCollisionThatNamesEach(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+type U { id String primary }
+type V { id String primary }
+abstract type A { --> REL (one) U }
+abstract type B { --> REL (one) V }
+abstract type C { --> REL (one) V }
+type T extends A, B, C { id String primary }`)
+	assert.Equal(t, []string{
+		`E_RELATION_COLLISION@7:1 type "T" inherits conflicting definitions of relation "REL" from A and B; surviving definition declared here@4:19; conflicting definition declared here@5:19; conflicting definition declared here@6:19`,
+	}, issueLines(res))
+}
+
+func TestInheritance_DistinctRelationRivalsAreTwoCollisions(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+type U { id String primary }
+type V { id String primary }
+type W { id String primary }
+abstract type A { --> REL (one) U }
+abstract type B { --> REL (one) V }
+abstract type C { --> REL (one) W }
+type T extends A, B, C { id String primary }`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_RELATION_COLLISION: 2})
+}
+
+// A suppression recorded for a rejected declaration would point the user at the subtype, when the only real
+// fix is at the rejected declaration. Mark's definition is a twin of Base's, so the conflict forms at Mid
+// alone.
+func TestAnnotation_ARejectedRedeclarationSuppressesNothing(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "main"
+abstract type Base { x String @index }
+abstract type Mark { x String @index }
+abstract type Mid extends Base { x Integer }
+type Leaf extends Mid, Mark { id String primary }`)
+	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
+}
