@@ -18,7 +18,7 @@ type importResolution struct {
 	sourceID location.SourceID
 }
 
-// resolvedImportMap maps an import alias to its resolution. A declared alias that is absent is a loader bug.
+// resolvedImportMap maps each declared import alias to its resolution. The loader binds or fails every one.
 type resolvedImportMap map[string]importResolution
 
 // completeModel completes a parsed model, collecting every independent issue into collector. It returns the
@@ -30,11 +30,6 @@ func completeModel(
 	loaded map[location.SourceID]Schema,
 	resolvedImports resolvedImportMap,
 ) Schema {
-	if m == nil {
-		collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, "no model to complete").Build())
-		return Schema{}
-	}
-
 	c := &completer{
 		model:                m,
 		sourceID:             sourceID,
@@ -224,14 +219,10 @@ func (c *completer) indexDeclarations() {
 		c.declared[name] = declaration{kind: kind, index: index, span: span}
 	}
 	for i, td := range c.model.Types {
-		if td != nil {
-			declare("type", td.Name, i, td.Span)
-		}
+		declare("type", td.Name, i, td.Span)
 	}
 	for i, dd := range c.model.DataTypes {
-		if dd != nil {
-			declare("datatype", dd.Name, i, dd.Span)
-		}
+		declare("datatype", dd.Name, i, dd.Span)
 	}
 	for i, ld := range c.model.Lost {
 		declare(lostKind(ld), ld.Name, -1-i, ld.Span)
@@ -274,10 +265,6 @@ func (c *completer) indexTypes() {
 	types := make([]Type, 0, len(c.model.Types))
 
 	for i, td := range c.model.Types {
-		if td == nil {
-			continue
-		}
-
 		if c.redeclared("type", td.Name, i, td.Span) {
 			continue
 		}
@@ -291,16 +278,12 @@ func (c *completer) indexTypes() {
 			td.IsPart,
 		)
 
-		if !td.NameSpan.IsZero() {
-			t.setNameSpan(td.NameSpan)
-		}
+		t.setNameSpan(td.NameSpan)
 		t.lostMember = td.LostMember
 
 		clause := make([]TypeRef, 0, len(td.Inherits))
 		for _, ref := range td.Inherits {
-			if ref != nil {
-				clause = append(clause, newTypeRef(ref.Qualifier, ref.Name, ref.Span))
-			}
+			clause = append(clause, newTypeRef(ref.Qualifier, ref.Name, ref.Span))
 		}
 		t.setInherits(clause)
 
@@ -327,10 +310,6 @@ func (c *completer) indexDataTypes() {
 	dataTypes := make([]DataType, 0, len(c.model.DataTypes))
 
 	for i, dd := range c.model.DataTypes {
-		if dd == nil {
-			continue
-		}
-
 		if c.redeclared("datatype", dd.Name, i, dd.Span) {
 			continue
 		}
@@ -379,19 +358,9 @@ func (c *completer) indexImports() {
 			continue
 		}
 
-		// The loader binds or fails every alias before completion.
-		resolved, present := c.resolvedImports[id.Alias]
-		if !present {
-			c.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
-				fmt.Sprintf("import alias %q has no resolved SourceID; ensure loader provides all import resolutions", id.Alias)).
-				WithSpan(id.Span).
-				WithDetail(diag.DetailKeyAlias, id.Alias).
-				WithDetail(diag.DetailKeyImportPath, id.Path).Build())
-			continue
-		}
 		// A deferred entry yields an Import with no resolved SourceID, whose cause the loader already
 		// reported.
-		imports = append(imports, newImport(id.Path, id.Alias, resolved.sourceID, id.Span))
+		imports = append(imports, newImport(id.Path, id.Alias, c.resolvedImports[id.Alias].sourceID, id.Span))
 	}
 
 	// A refused path's alias claims no slot, so a declaration that holds the alias keeps its binding.
@@ -412,10 +381,6 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 	seen := make(map[string]*propertyDecl)
 
 	for _, pd := range decls {
-		if pd == nil {
-			continue
-		}
-
 		if existing, ok := seen[pd.Name]; ok {
 			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PROPERTY,
 				fmt.Sprintf("property %q is defined multiple times in type %q", pd.Name, ownerType)).
@@ -452,10 +417,6 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 	seen := make(map[string]*relationDecl)
 
 	for _, rd := range decls {
-		if rd == nil {
-			continue
-		}
-
 		fieldName := strings.ToLower(rd.Name)
 		if existing, ok := seen[fieldName]; ok {
 			msg := fmt.Sprintf("relation %q is defined multiple times in type %q", rd.Name, ownerType)
@@ -471,19 +432,11 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 		}
 		seen[fieldName] = rd
 
-		var target TypeRef
-		if rd.Target != nil {
-			target = newTypeRef(rd.Target.Qualifier, rd.Target.Name, rd.Target.Span)
-		}
-
 		var props []Property
-		if rd.Kind == RelationAssociation && len(rd.Properties) > 0 {
+		if len(rd.Properties) > 0 {
 			props = make([]Property, 0, len(rd.Properties))
 			seenProp := make(map[string]*propertyDecl, len(rd.Properties))
 			for _, pd := range rd.Properties {
-				if pd == nil {
-					continue
-				}
 				if existing, ok := seenProp[pd.Name]; ok {
 					c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PROPERTY,
 						fmt.Sprintf("edge property %q is defined multiple times on relation %q in type %q", pd.Name, rd.Name, ownerType)).
@@ -508,19 +461,11 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			}
 		}
 
-		var kind RelationKind
-		switch rd.Kind {
-		case RelationAssociation:
-			kind = RelationAssociation
-		case RelationComposition:
-			kind = RelationComposition
-		}
-
 		r := newRelation(
-			kind,
+			rd.Kind,
 			rd.Name,
 			fieldName,
-			target,
+			newTypeRef(rd.Target.Qualifier, rd.Target.Name, rd.Target.Span),
 			TypeID{},
 			rd.Span,
 			rd.Documentation,
@@ -530,7 +475,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			props,
 		)
 
-		if kind == RelationAssociation {
+		if rd.Kind == RelationAssociation {
 			assocs = append(assocs, r)
 		} else {
 			comps = append(comps, r)
@@ -545,17 +490,9 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 	first := make(map[string]*invariantDecl, len(decls))
 
 	for _, id := range decls {
-		if id == nil {
-			continue
-		}
 		if id.Name == "" {
 			c.errorf(id.Span, diag.E_INVALID_INVARIANT,
 				"invariant message must not be empty in type %q", typeName)
-			continue
-		}
-		if id.Expr == nil {
-			c.errorf(id.Span, diag.E_INVALID_INVARIANT,
-				"invariant %q in type %q has no expression", id.Name, typeName)
 			continue
 		}
 		if prior, dup := first[id.Name]; dup {
@@ -583,9 +520,6 @@ func convertAnnotations(decls []*annotationDecl) []Annotation {
 	}
 	anns := make([]Annotation, 0, len(decls))
 	for _, d := range decls {
-		if d == nil {
-			continue
-		}
 		var args []AnnotationArg
 		if len(d.Args) > 0 {
 			args = make([]AnnotationArg, 0, len(d.Args))
@@ -714,7 +648,7 @@ func (c *completer) namedDataType(dt DataType) (DataType, bool) {
 	if !ok {
 		return DataType{}, false
 	}
-	qualifier, name, _ := referenceParts(alias.DataTypeName())
+	qualifier, name := referenceParts(alias.DataTypeName())
 	if qualifier != "" {
 		return DataType{}, false
 	}
@@ -766,7 +700,7 @@ func (c *completer) resolveConstraint(con Constraint, span location.Span) (Const
 // resolveReference resolves one datatype name to an alias of its constraint. The alias of a local datatype
 // that failed carries the declared constraint, so a later phase still judges its shape.
 func (c *completer) resolveReference(dataTypeName string, span location.Span) (Constraint, bool) {
-	qualifier, name, _ := referenceParts(dataTypeName)
+	qualifier, name := referenceParts(dataTypeName)
 	if qualifier == "" {
 		dt, found := c.dataIndex[name]
 		if !found {
@@ -833,83 +767,31 @@ func (c *completer) referenceDeferred(ref TypeRef) bool {
 	return state == aliasDeferred
 }
 
-// constraintKindUnknown reports whether a constraint is nil or ends in an alias that did not resolve, which
-// is already reported. A rule that judges a property by its kind defers on one.
+// constraintKindUnknown reports whether a constraint is an alias that did not resolve, which is already
+// reported. A rule that judges a property by its kind defers on one.
 func constraintKindUnknown(constraint Constraint) bool {
-	if constraint == nil {
-		return true
-	}
-	terminal, isAlias := ResolveAlias(constraint).(AliasConstraint)
-	return isAlias && !terminal.isResolved()
+	_, unresolved := ResolveAlias(constraint).(AliasConstraint)
+	return unresolved
 }
 
-// referenceParts splits a reference written Name or alias.Name into its qualifier and its datatype name. ok
-// is false for any other text, which is returned whole as the name.
-func referenceParts(ref string) (qualifier, name string, ok bool) {
-	before, after, qualified := strings.Cut(ref, ".")
-	if !qualified {
-		return "", ref, isDataTypeName(ref)
+// referenceParts splits a reference written Name or alias.Name into its qualifier and its datatype name.
+func referenceParts(ref string) (qualifier, name string) {
+	if before, after, qualified := strings.Cut(ref, "."); qualified {
+		return before, after
 	}
-	if parse.IsIdentifier(before) && !parse.IsReserved(before) && isDataTypeName(after) {
-		return before, after, true
-	}
-	return "", ref, false
-}
-
-// isDataTypeName reports whether s is a name the DSL declares a datatype by.
-func isDataTypeName(s string) bool {
-	return parse.IsIdentifier(s) && s[0] <= 'Z' && !parse.IsDatatypeKeyword(s)
+	return "", ref
 }
 
 func (c *completer) validateRelationProperties() {
 	for _, t := range c.schema.types {
 		for rel := range t.Associations() {
 			for p := range rel.Properties() {
-				kind := ""
-				switch {
-				case isVectorConstraint(p.Constraint()):
-					kind = "Vector"
-				case isListConstraint(p.Constraint()):
-					kind = "List"
-				}
-				if kind != "" {
+				if kind := ResolveAlias(p.Constraint()).Kind(); kind == KindVector || kind == KindList {
 					c.errorf(p.Span(), diag.E_INVALID_EDGE_PROPERTY_TYPE,
 						"relationship property %q cannot use %s type", p.Name(), kind)
 				}
 			}
 		}
-	}
-}
-
-func isVectorConstraint(constraint Constraint) bool {
-	if constraint == nil {
-		return false
-	}
-	for {
-		if constraint.Kind() == KindVector {
-			return true
-		}
-		alias, ok := constraint.(AliasConstraint)
-		if !ok || alias.Resolved() == nil {
-			return false
-		}
-		constraint = alias.Resolved()
-	}
-}
-
-func isListConstraint(constraint Constraint) bool {
-	if constraint == nil {
-		return false
-	}
-	for {
-		if constraint.Kind() == KindList {
-			return true
-		}
-		alias, ok := constraint.(AliasConstraint)
-		if !ok || alias.Resolved() == nil {
-			return false
-		}
-		constraint = alias.Resolved()
 	}
 }
 

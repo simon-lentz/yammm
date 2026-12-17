@@ -257,10 +257,6 @@ func (c *completer) completeTypes() {
 }
 
 func (c *completer) resolveTypeRef(ref TypeRef) Type {
-	if ref.Name() == "" {
-		return Type{}
-	}
-
 	if ref.Qualifier() == "" {
 		return c.typeIndex[ref.Name()]
 	}
@@ -508,9 +504,10 @@ func couldNarrow(a, b Property) bool {
 		sameShape(a.Constraint(), b.Constraint()) && !argumentsRuleOut(b.Constraint(), a.Constraint())
 }
 
-// couldEqual reports whether two relations of one field could be equal if every unknown part were known.
+// couldEqual reports whether two relations of one field and kind could be equal if every unknown part were
+// known.
 func couldEqual(a, b Relation) bool {
-	if a.Name() != b.Name() || a.Kind() != b.Kind() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
+	if a.Name() != b.Name() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
 		return false
 	}
 	if !a.TargetID().IsZero() && !b.TargetID().IsZero() && a.TargetID() != b.TargetID() {
@@ -548,7 +545,7 @@ func couldMatch(p, q Property) bool {
 // one shape.
 func sameShape(a, b Constraint) bool {
 	a, b = ResolveAlias(a), ResolveAlias(b)
-	if a == nil || b == nil || a.Kind() != b.Kind() {
+	if a.Kind() != b.Kind() {
 		return false
 	}
 	la, aList := a.(ListConstraint)
@@ -1181,11 +1178,8 @@ func (c *completer) mergeAnnotations(t Type, supers []TypeID) []Annotation {
 	return result
 }
 
-// typeUnknown reports whether p's type did not parse or did not resolve, a cause already reported.
-func typeUnknown(p Property) bool {
-	constraint := p.Constraint()
-	return constraint == nil || !constraint.isResolved()
-}
+// typeUnknown reports whether p's type did not resolve, a cause already reported.
+func typeUnknown(p Property) bool { return !p.Constraint().isResolved() }
 
 // relationUnknown reports whether r's target or an edge property's type is unknown.
 func relationUnknown(r Relation) bool {

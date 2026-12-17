@@ -53,8 +53,7 @@ func (g *generator) goElemType(c schema.Constraint) (string, error) {
 		// goBaseType strips every ListConstraint, so some other type holds this List kind.
 		return "", errors.New("gogen: List kind without ListConstraint")
 	case schema.KindAlias:
-		// ResolveAlias returns only an unresolved or cyclic alias unchanged, and a completed schema holds
-		// neither.
+		// A loaded schema holds no unresolved alias.
 		return "", errors.New("gogen: unresolved alias constraint")
 	default:
 		return "", fmt.Errorf("gogen: unhandled constraint kind %v", c.Kind())

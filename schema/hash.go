@@ -143,12 +143,8 @@ func hashType(h io.Writer, typ Type, owners map[location.SourceID]string) {
 	invs := slices.Collect(typ.AllInvariants())
 	blobs := make([][]byte, 0, len(invs))
 	for _, inv := range invs {
-		e := inv.expr
-		if e == nil {
-			continue
-		}
 		var buf bytes.Buffer
-		hashExpression(&buf, e)
+		hashExpression(&buf, inv.expr)
 		blobs = append(blobs, buf.Bytes())
 	}
 	slices.SortFunc(blobs, bytes.Compare)
@@ -194,10 +190,9 @@ func hashLiteralValue(w io.Writer, v any) {
 		writeTag(w, "l:int")
 		writeInt64(w, val)
 	case float64:
-		// A literal's zero keeps its sign, where a bound's does not: x / -0.0
-		// and x / 0.0 evaluate apart.
+		// A zero keeps its sign, since x / -0.0 and x / 0.0 evaluate apart.
 		writeTag(w, "l:float")
-		writeFloat64Bits(w, val)
+		writeFloat64(w, val)
 	case bool:
 		writeTag(w, "l:bool")
 		writeBool(w, val)
@@ -289,12 +284,8 @@ func hashConstraint(h io.Writer, c Constraint) {
 		}
 
 	case PatternConstraint:
-		// The count, 0 or 1, keeps the encoding of a pattern list, so a hash a consumer stored holds.
+		// The count keeps the encoding of a pattern list, so a hash a consumer stored holds.
 		writeTag(h, "c:pattern")
-		if cc.compiled == nil {
-			writeLen(h, 0)
-			break
-		}
 		writeLen(h, 1)
 		writeStr(h, cc.Pattern())
 
@@ -362,14 +353,6 @@ func writeInt64(h io.Writer, v int64) {
 }
 
 func writeFloat64(h io.Writer, v float64) {
-	// FloatConstraint.equal compares with ==, which calls the two zeros equal.
-	if v == 0 {
-		v = 0
-	}
-	writeFloat64Bits(h, v)
-}
-
-func writeFloat64Bits(h io.Writer, v float64) {
 	var buf [8]byte
 	binary.BigEndian.PutUint64(buf[:], math.Float64bits(v))
 	hwrite(h, buf[:])

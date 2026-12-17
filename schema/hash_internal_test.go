@@ -114,7 +114,7 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 		{DateConstraint{}, nil},
 		{UUIDConstraint{}, nil},
 		{EnumConstraint{}, map[string]string{"values": "hashed, order-independent", "lost": refused}},
-		{PatternConstraint{}, map[string]string{"pattern": "hashed", "compiled": "hashed by whether it is nil"}},
+		{PatternConstraint{}, map[string]string{"pattern": "hashed", "compiled": "excluded: the compiled form of pattern"}},
 		{VectorConstraint{}, map[string]string{"dimension": "hashed", "refused": refused}},
 		{ListConstraint{}, list},
 		{AliasConstraint{}, map[string]string{"dataTypeName": "excluded: the constraint it names is what decides", "resolved": "hashed via ResolveAlias"}},
