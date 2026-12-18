@@ -55,33 +55,6 @@ func TestLoad_APartTypesOwnAssociationDrawsOneError(t *testing.T) {
 	}
 }
 
-func TestLoad_ARivalReachedTwiceIsRelatedOnce(t *testing.T) {
-	t.Parallel()
-	const relTargets = "type A1 {\n\tid String primary\n}\n\ntype B1 {\n\tid String primary\n}\n\n"
-	const rivals = relTargets + "abstract type S {\n\t--> FOO (one) A1\n}\n\nabstract type R {\n\t--> FOO (one) B1\n}\n\nabstract type X1 extends R {\n}\n\n"
-	for name, src := range map[string]string{
-		"a property origin": "schema \"o\"\n\nabstract type S {\n\tname Integer\n}\n\nabstract type R {\n\tname Boolean\n}\n\nabstract type X1 extends R {\n}\n\nabstract type X2 {\n\tname Boolean\n}\n\ntype T extends S, X1, X2 {\n\tid String primary\n}\n",
-		"a relation rival":  "schema \"r\"\n\n" + rivals + "type T extends S, X1 {\n\tid String primary\n}\n",
-		"two routes":        "schema \"t\"\n\n" + rivals + "abstract type X2 extends R {\n}\n\ntype T extends S, X1, X2 {\n\tid String primary\n}\n",
-		"a merged copy":     "schema \"m\"\n\nabstract type Base {\n\tx String @index\n}\n\nabstract type Ann {\n\tx String @fulltext\n}\n\nabstract type P1 extends Base, Ann {\n}\n\nabstract type Wide {\n\tx Integer\n}\n\ntype T extends P1, Wide {\n\tid String primary\n}\n",
-	} {
-		issues := issuesOfSource(t, src)
-		if len(issues) == 0 {
-			t.Fatalf("%s: no issue", name)
-		}
-		for _, issue := range issues {
-			seen := map[string]bool{}
-			for _, r := range issue.Related() {
-				key := fmt.Sprint(r.Span, r.Message)
-				if seen[key] {
-					t.Errorf("%s: %s relates %q twice", name, issue.Code(), r.Message)
-				}
-				seen[key] = true
-			}
-		}
-	}
-}
-
 func TestLoad_ARedundantIndexNamesTheFirstEmitter(t *testing.T) {
 	t.Parallel()
 	issues := issuesOfSource(t, "schema \"i\"\n\nabstract type Base {\n\tid String primary @index\n}\n\ntype Zed extends Base {\n}\n\ntype Yak extends Base {\n}\n")

@@ -2555,3 +2555,90 @@ abstract type Mid extends Base { x Integer }
 type Leaf extends Mid, Mark { id String primary }`)
 	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 }
+
+func TestInheritance_AnOwnRelationWithAnotherTargetCollides(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "s"
+
+type Customer {
+	id String primary
+}
+
+type Company {
+	id String primary
+}
+
+abstract type HasCustomer {
+	id String primary
+	--> CUSTOMER (one) Customer
+}
+
+type Order extends HasCustomer {
+	--> CUSTOMER (one) Company
+}
+`)
+	assert.Equal(t, []string{
+		`E_RELATION_COLLISION@16:1 type "Order" inherits conflicting definitions of relation "CUSTOMER" from Order and HasCustomer; surviving definition declared here@17:2; conflicting definition declared here@13:2`,
+	}, issueLines(res))
+}
+
+func TestInheritance_EqualInheritedRelationsAreOne(t *testing.T) {
+	t.Parallel()
+	s, res := loadNoErr(t, `schema "s"
+
+type Customer {
+	id String primary
+}
+
+abstract type A {
+	id String primary
+	--> CUSTOMER (one) Customer
+}
+
+abstract type B {
+	id String primary
+	--> CUSTOMER (one) Customer
+}
+
+type Order extends A, B {
+	n Integer
+}
+`)
+	assert.Empty(t, codeCounts(res))
+	assert.Len(t, slices.Collect(schemaType(t, s, "Order").AllAssociations()), 1)
+}
+
+func TestInheritance_ARivalReachedTwiceIsRelatedOnce(t *testing.T) {
+	t.Parallel()
+	const relTargets = "type A1 {\n\tid String primary\n}\n\ntype B1 {\n\tid String primary\n}\n\n"
+	const rivals = relTargets + "abstract type S {\n\t--> FOO (one) A1\n}\n\nabstract type R {\n\t--> FOO (one) B1\n}\n\nabstract type X1 extends R {\n}\n\n"
+	tests := map[string]struct {
+		src  string
+		want []string
+	}{
+		"a property origin": {
+			"schema \"o\"\n\nabstract type S {\n\tname Integer\n}\n\nabstract type R {\n\tname Boolean\n}\n\nabstract type X1 extends R {\n}\n\nabstract type X2 {\n\tname Boolean\n}\n\ntype T extends S, X1, X2 {\n\tid String primary\n}\n",
+			[]string{
+				`E_PROPERTY_CONFLICT@18:1 type "T" inherits definitions of property "name" from S and R, and neither narrows the other; definition declared here@4:2; definition declared here@8:2; definition declared here@15:2`,
+			},
+		},
+		"a relation rival": {"schema \"r\"\n\n" + rivals + "type T extends S, X1 {\n\tid String primary\n}\n", []string{
+			`E_RELATION_COLLISION@22:1 type "T" inherits conflicting definitions of relation "FOO" from S and R; surviving definition declared here@12:2; conflicting definition declared here@16:2`,
+		}},
+		"two routes": {"schema \"t\"\n\n" + rivals + "abstract type X2 extends R {\n}\n\ntype T extends S, X1, X2 {\n\tid String primary\n}\n", []string{
+			`E_RELATION_COLLISION@25:1 type "T" inherits conflicting definitions of relation "FOO" from S and R; surviving definition declared here@12:2; conflicting definition declared here@16:2`,
+		}},
+		"a merged copy": {
+			"schema \"m\"\n\nabstract type Base {\n\tx String @index\n}\n\nabstract type Ann {\n\tx String @fulltext\n}\n\nabstract type P1 extends Base, Ann {\n}\n\nabstract type Wide {\n\tx Integer\n}\n\ntype T extends P1, Wide {\n\tid String primary\n}\n",
+			[]string{
+				`E_PROPERTY_CONFLICT@18:1 type "T" inherits definitions of property "x" from Base and Wide, and neither narrows the other; definition declared here@4:2; definition declared here@8:2; definition declared here@15:2`,
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, issueLines(loadStringErr(t, tt.src)))
+		})
+	}
+}

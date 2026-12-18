@@ -36,64 +36,6 @@ func issueWith(res diag.Result, code diag.Code, fragment string) (diag.Issue, bo
 	return diag.Issue{}, false
 }
 
-// Two same-named targets in different schemas are two definitions, so the relations compare by target
-// identity.
-func TestRelationCollision_ShadowingRelationWithADifferentTarget(t *testing.T) {
-	t.Parallel()
-
-	const src = `schema "s"
-
-type Customer {
-    id String primary
-}
-
-type Company {
-    id String primary
-}
-
-abstract type HasCustomer {
-    id String primary
-    --> CUSTOMER (one) Customer
-}
-
-type Order extends HasCustomer {
-    --> CUSTOMER (one) Company
-}
-`
-	res := loadRules(t, src)
-	if _, ok := issueWith(res, diag.E_RELATION_COLLISION, `"CUSTOMER"`); !ok {
-		t.Errorf("an own relation replacing an inherited one bound to a different type must collide; got %v", res)
-	}
-}
-
-func TestRelationCollision_IdenticalInheritedDefinitionsMerge(t *testing.T) {
-	t.Parallel()
-
-	const src = `schema "s"
-
-type Customer {
-    id String primary
-}
-
-abstract type A {
-    id String primary
-    --> CUSTOMER (one) Customer
-}
-
-abstract type B {
-    id String primary
-    --> CUSTOMER (one) Customer
-}
-
-type Order extends A, B {
-    n Integer
-}
-`
-	if res := loadRules(t, src); diagtest.Err(res) != nil {
-		t.Errorf("identical inherited relations must merge silently: %v", res)
-	}
-}
-
 func TestPartType_CannotInheritAnAssociation(t *testing.T) {
 	t.Parallel()
 
