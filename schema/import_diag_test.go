@@ -185,3 +185,78 @@ func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {
 	}, details)
 	assert.Equal(t, []string{`E_DUPLICATE_IMPORT@3:1 schema "embedded://app/dep.yammm" imported multiple times; first imported here as "a"@2:1`}, issueLines(res))
 }
+
+// The message names the file both declarations reach.
+func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "dep.yammm"), []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"), 0o600))
+	entry := filepath.Join(root, "main.yammm")
+	writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"./dep\" as a\nimport \"./dep.yammm\" as b\n\ntype T {\n\tid String primary\n}\n")
+	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+	})
+	found := false
+	for issue := range res.Issues() {
+		if issue.Code() != diag.E_DUPLICATE_IMPORT {
+			continue
+		}
+		found = true
+		for _, d := range issue.Details() {
+			if d.Key == diag.DetailKeyImportPath {
+				assert.Equal(t, "./dep.yammm", d.Value, "the second declaration's path as written")
+			}
+		}
+	}
+	require.True(t, found, "no E_DUPLICATE_IMPORT: %v", diagtest.Err(res))
+}
+
+// The details and the related note name the alias only of the declaration that has one.
+func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) {
+	t.Parallel()
+	const a = "schema \"a\"\n\ntype Thing {\n\tid String primary\n}\n"
+	tests := map[string]struct {
+		imports string
+		details map[string]string
+		related string
+	}{
+		"the first declaration has none": {
+			imports: "import \"./a\" as one\nimport \"./a\"\n",
+			details: map[string]string{diag.DetailKeyDuplicateAlias: "a"},
+			related: "first imported here",
+		},
+		"the duplicate has none": {
+			imports: "import \"./a\" as x\nimport \"./a\" as one\n",
+			details: map[string]string{diag.DetailKeyFirstAlias: "x"},
+			related: "first imported here as \"x\"",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			main := "schema \"main\"\n" + tt.imports + "\ntype T {\n\tid String primary\n}\n"
+			dir := writeFiles(t, map[string]string{"a.yammm": a, "main.yammm": main, "yammm.mod": ""})
+			_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
+			})
+			var dup diag.Issue
+			for iss := range result.Issues() {
+				if iss.Code() == diag.E_DUPLICATE_IMPORT {
+					dup = iss
+				}
+			}
+			require.Equal(t, diag.E_DUPLICATE_IMPORT, dup.Code(), "no E_DUPLICATE_IMPORT")
+			got := map[string]string{}
+			for _, d := range dup.Details() {
+				if d.Key == diag.DetailKeyFirstAlias || d.Key == diag.DetailKeyDuplicateAlias {
+					got[d.Key] = d.Value
+				}
+			}
+			assert.Equal(t, tt.details, got)
+			rel := dup.Related()
+			if assert.Len(t, rel, 1) {
+				assert.Equal(t, tt.related, rel[0].Message)
+			}
+		})
+	}
+}

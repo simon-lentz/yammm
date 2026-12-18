@@ -1,7 +1,10 @@
 package schema
 
 import (
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,5 +82,58 @@ func TestCaselessKey_MatchesAsTheCanonicalCaselessMatchDoes(t *testing.T) {
 		{"ạ́", "ạ́", true},
 	} {
 		assert.Equal(t, tt.match, caselessKey(fold, tt.a) == caselessKey(fold, tt.b), "%+q %+q", tt.a, tt.b)
+	}
+}
+
+// A source the registry already holds with other bytes is a loader fault, never the author's.
+func TestLoad_ARegistryCollisionIsAnInternalFault(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mainPath, depPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "dep.yammm")
+	mainContent := []byte("schema \"main\"\nimport \"./dep\" as dep\ntype A {\n id String primary\n}\n")
+	depContent := []byte("schema \"dep\"\ntype B {\n id String primary\n}\n")
+	for path, content := range map[string][]byte{mainPath: mainContent, depPath: depContent} {
+		require.NoError(t, os.WriteFile(path, content, 0o600))
+	}
+	mainID, err := location.SourceIDFromPath(mainPath)
+	require.NoError(t, err)
+	depID, err := location.SourceIDFromPath(depPath)
+	require.NoError(t, err)
+	for name, c := range map[string]struct {
+		held location.SourceID
+		want string
+		load func(l *loader) error
+	}{
+		// The message quotes the path as %q does, so a Windows path's separators read escaped.
+		"a file": {held: mainID, want: "register source " + strconv.Quote(mainPath), load: func(l *loader) error {
+			_, err := l.loadFile(t.Context(), mainID, mainPath, mainContent)
+			return err
+		}},
+		"a source": {held: mainID, want: "register source " + mainID.String(), load: func(l *loader) error {
+			_, err := l.loadSource(t.Context(), mainID, mainContent)
+			return err
+		}},
+		"an import": {held: depID, want: "register import source", load: func(l *loader) error {
+			_, err := l.loadFile(t.Context(), mainID, mainPath, mainContent)
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLoader(newLoadConfig(nil), dir, "", diag.ModuleRootDefault)
+			defer l.Close()
+			require.NoError(t, l.sourceRegistry.Register(c.held, []byte("other bytes")))
+			require.NoError(t, c.load(l))
+			var internal []diag.Issue
+			for issue := range l.collector.Result().Issues() {
+				if issue.Code() == diag.E_INTERNAL {
+					internal = append(internal, issue)
+				}
+			}
+			if assert.Len(t, internal, 1, "%q %s", c.want, l.collector.Result()) {
+				assert.Equal(t, diag.Fatal, internal[0].Severity(), "%q %s", c.want, l.collector.Result())
+				assert.True(t, strings.HasPrefix(internal[0].Message(), c.want), "E_INTERNAL issues %v, want one Fatal starting %q: %s", internal, c.want, l.collector.Result())
+			}
+		})
 	}
 }

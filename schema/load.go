@@ -494,10 +494,7 @@ type pathEscapeError struct {
 }
 
 func (e *pathEscapeError) Error() string {
-	if e.link == 0 {
-		return fmt.Sprintf("import path %q escapes module root", e.path)
-	}
-	return fmt.Sprintf("import path %q: %s", e.path, e.link.reason())
+	return fmt.Sprintf("import path %q leaves the root", e.path)
 }
 
 // Load loads the schema file at path, whose extension is not checked. A relative import resolves from its
@@ -961,17 +958,6 @@ func (l *loader) rejectDisallowedImports(m *model) bool {
 // loadImports collects each import's failure at its declaration, and returns an error for a cancellation
 // alone.
 func (l *loader) loadImports(ctx context.Context, sourceID location.SourceID, m *model) error {
-	if !l.hasImportRoot() && len(m.Imports) > 0 {
-		// Without a root, only a file-based source resolves an import, a relative one.
-		if !sourceID.IsFilePath() {
-			root, origin := l.loaderRoot()
-			l.collector.Collect(importResolveIssue(root, origin,
-				"cannot resolve imports without a module root", nil))
-			l.markUnboundImportsFailed(m.Imports)
-			return nil
-		}
-	}
-
 	for _, imp := range m.Imports {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("load cancelled: %w", err)
@@ -1150,9 +1136,6 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 		if key, ok := l.syntheticKey(sourceID); ok {
 			return source.ImportKeyText(key, importPath), nil
 		}
-		if !sourceID.IsFilePath() {
-			return "", errors.New("relative imports require a file-based source or a synthetic root")
-		}
 		// NFC and the separator rewrite can leave the identity's bytes naming no file.
 		importer, ok := l.hostPaths[sourceID]
 		if !ok {
@@ -1180,7 +1163,7 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 
 // syntheticKey returns the key a synthetic-root load registered id under, its identity past the root.
 func (l *loader) syntheticKey(id location.SourceID) (string, bool) {
-	if l.syntheticRoot == "" || id.IsFilePath() {
+	if l.syntheticRoot == "" {
 		return "", false
 	}
 	return strings.CutPrefix(id.String(), l.syntheticRoot+"/")
