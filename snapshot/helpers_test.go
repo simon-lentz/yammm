@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -74,3 +75,7 @@ func rehashDocument(t *testing.T, data []byte) []byte {
 	sum := sha256.Sum256(slices.Concat(data[:start], data[end:]))
 	return slices.Concat(data[:start], []byte(fmt.Sprintf("sha256:%x", sum)), data[end:])
 }
+
+func wrapKey(parts ...any) immutable.Key { return immutable.WrapKey(parts) }
+
+func wrapProps(m map[string]any) immutable.Properties { return immutable.WrapProperties(m) }
