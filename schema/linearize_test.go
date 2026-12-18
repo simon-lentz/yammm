@@ -2556,30 +2556,57 @@ type Leaf extends Mid, Mark { id String primary }`)
 	wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 }
 
-func TestInheritance_AnOwnRelationWithAnotherTargetCollides(t *testing.T) {
+// A clash between the type's own definition and an inherited one is reported as that declaration, whichever
+// definition survives.
+func TestInheritance_AnOwnRelationThatClashesIsReportedAsDeclared(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
-
-type Customer {
-	id String primary
-}
-
-type Company {
-	id String primary
-}
-
-abstract type HasCustomer {
-	id String primary
-	--> CUSTOMER (one) Customer
-}
-
-type Order extends HasCustomer {
-	--> CUSTOMER (one) Company
-}
-`)
-	assert.Equal(t, []string{
-		`E_RELATION_COLLISION@16:1 type "Order" inherits conflicting definitions of relation "CUSTOMER" from Order and HasCustomer; surviving definition declared here@17:2; conflicting definition declared here@13:2`,
-	}, issueLines(res))
+	const base = "schema \"s\"\n\ntype Customer {\n    id String primary\n}\n\npart type Line {\n    n String\n}\n\n" +
+		"abstract type HasCustomer {\n    id String primary\n    --> CUSTOMER (one) Customer\n    *-> LINES (one) Line\n}\n\n" +
+		"type Company {\n    id String primary\n}\n\n"
+	tests := map[string]struct {
+		body string
+		want []string
+	}{
+		"another target": {
+			"type Order extends HasCustomer {\n    --> CUSTOMER (one) Company\n}\n",
+			[]string{`E_RELATION_COLLISION@21:1 type "Order" declares relation "CUSTOMER", which conflicts with its definition from HasCustomer; the type's own definition@22:5; conflicting definition declared here@13:5`},
+		},
+		"another multiplicity of a composition": {
+			"type Order extends HasCustomer {\n    *-> LINES (many) Line\n}\n",
+			[]string{`E_RELATION_COLLISION@21:1 type "Order" declares relation "LINES", which conflicts with its definition from HasCustomer; the type's own definition@22:5; conflicting definition declared here@14:5`},
+		},
+		"an unknown target and another multiplicity": {
+			"type Order extends HasCustomer {\n    --> CUSTOMER (many) Nope\n}\n",
+			[]string{
+				`E_RELATION_COLLISION@21:1 type "Order" declares relation "CUSTOMER", which conflicts with its definition from HasCustomer; the type's own definition@22:5; definition declared here@13:5`,
+				`E_UNKNOWN_TYPE@22:25 type "Nope" referenced in association "CUSTOMER" does not exist`,
+			},
+		},
+		"two equal inherited definitions": {
+			"abstract type Other {\n    --> CUSTOMER (one) Customer\n}\n\ntype Order extends HasCustomer, Other {\n    --> CUSTOMER (one) Company\n}\n",
+			[]string{`E_RELATION_COLLISION@25:1 type "Order" declares relation "CUSTOMER", which conflicts with its definition from HasCustomer; the type's own definition@26:5; conflicting definition declared here@13:5; conflicting definition declared here@22:5`},
+		},
+		"an own definition that joins a clash of two inherited ones": {
+			"abstract type Other {\n    --> CUSTOMER (many) Customer\n}\n\ntype Order extends HasCustomer, Other {\n    --> CUSTOMER (many) Nope\n}\n",
+			[]string{
+				`E_RELATION_COLLISION@25:1 type "Order" inherits conflicting definitions of relation "CUSTOMER" from HasCustomer and Other; definition declared here@13:5; conflicting definition declared here@22:5; conflicting definition declared here@26:5`,
+				`E_UNKNOWN_TYPE@26:25 type "Nope" referenced in association "CUSTOMER" does not exist`,
+			},
+		},
+		"two inherited definitions": {
+			"abstract type Other {\n    --> CUSTOMER (one:many) Customer\n}\n\ntype Order extends HasCustomer, Other {\n    --> CUSTOMER (many) Customer\n}\n",
+			[]string{
+				`E_RELATION_COLLISION@25:1 type "Order" declares relation "CUSTOMER", which conflicts with its definition from HasCustomer; the type's own definition@26:5; conflicting definition declared here@13:5`,
+				`E_RELATION_COLLISION@25:1 type "Order" declares relation "CUSTOMER", which conflicts with its definition from Other; the type's own definition@26:5; conflicting definition declared here@22:5`,
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, issueLines(loadStringErr(t, base+tt.body)))
+		})
+	}
 }
 
 func TestInheritance_EqualInheritedRelationsAreOne(t *testing.T) {
