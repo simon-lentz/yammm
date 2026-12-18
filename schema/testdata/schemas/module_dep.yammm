@@ -1,0 +1,5 @@
+schema "dep"
+
+type Part {
+	part_id String primary
+}

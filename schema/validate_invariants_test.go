@@ -5,102 +5,23 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// orderSchema leaves its last type, Order, open for an invariant. Alt and Other hold each shared member at
-// kinds that agree, and StringTagged and NumberTagged declare tag at disjoint kinds.
-const orderSchema = `schema "s"
-
-type None = List<String>[_, 0]
-
-part type Item {
-    id String primary
-    sku String
-}
-
-part type Line {
-    id String primary
-    qty Integer
-    tags List<String>
-    *-> ITEM (one) Item
-}
-
-type Customer {
-    id String primary
-    name String
-}
-
-type Region {
-    code String primary
-    zone String primary
-}
-
-abstract type Named {
-    label String
-}
-
-abstract type Stamped {
-    at String
-}
-
-part type Alt extends Named, Stamped {
-    id String primary
-    extra String
-    score Float
-}
-
-part type Other extends Named, Stamped {
-    id String primary
-    other String
-    score Integer
-}
-
-part type StringTagged extends Named {
-    id String primary
-    tag String
-}
-
-part type NumberTagged extends Named {
-    id String primary
-    tag Integer
-}
-
-type Order {
-    id String primary
-    name String
-    f1 Boolean
-    f2 Boolean
-    tags List<String>
-    matrix List<List<Integer>>
-    note String
-    extras List<String>
-    vec Vector[4]
-    none List<String>[_, 0]
-    aliased None
-    nested List<List<String>[_, 0]>
-    always List<String>[0, 0] required
-    few List<String>[0, 1]
-    *-> LINES (one:many) Line
-    *-> MAIN_LINE (one) Line
-    *-> ALT (_) Alt
-    *-> OTHER (_) Other
-    *-> STAG (_) StringTagged
-    *-> NTAG (_) NumberTagged
-    --> PLACED_BY (one) Customer
-    --> CUSTOMERS (one:many) Customer
-    --> REGION (one) Region
-`
+// orderSchema ends with Order, so an invariant goes before its last brace. Alt and Other hold each shared
+// member at kinds that agree, and StringTagged and NumberTagged declare tag at disjoint kinds.
+var orderSchema = testdataSchema("order")
 
 // invariantIssues loads [orderSchema] with inv as Order's invariant, and returns each issue as its code and
 // the message before " in invariant".
 func invariantIssues(t *testing.T, inv string) []string {
 	t.Helper()
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), orderSchema+"    ! \"m\" "+inv+"\n}\n", "s.yammm", schema.WithWarnings(warn))
+		return schema.LoadString(t.Context(), strings.TrimSuffix(orderSchema, "}\n")+"\t! \"m\" "+inv+"\n}\n", "s.yammm", schema.WithWarnings(warn))
 	})
 	var got []string
 	for is := range res.Issues() {
@@ -1210,4 +1131,379 @@ func TestStaticInvariant_AGuardComparesEveryAlternative(t *testing.T) {
 		`([nil] -> Compact -> Default([1])) == nil`,
 		`([[]] -> Flatten -> Default([1])) == nil`,
 	)
+}
+
+func TestLoad_AnInvariantOverAnUnknownTargetDrawsOnlyTheRootCause(t *testing.T) {
+	t.Parallel()
+	issues := issuesOfSource(t, "schema \"u\"\n\ntype K {\n\tid String primary\n\t*-> ONE (one) Missing\n\t! \"m\" ONE + 1 > 0\n}\n")
+	if assert.Len(t, issues, 1) {
+		assert.Equal(t, diag.E_UNKNOWN_TYPE, issues[0].Code())
+	}
+}
+
+// The key is unsettled when it is refused, when an unresolved supertype may add a co-key, or when a member
+// lost to a syntax error may be one.
+func TestLoad_AnUnsettledKeyTypesNoAssociationKey(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		target string
+		want   map[diag.Code]int
+	}{
+		"a refused key": {
+			target: "type T {\n    id Integer primary\n    k String primary\n}\n",
+			want:   map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1},
+		},
+		"an unresolved supertype": {
+			target: "type T extends Nope {\n    k String primary\n}\n",
+			want:   map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
+		},
+		"a member lost to a syntax error": {
+			target: "type T {\n    k String primary\n    %%% lost\n}\n",
+			want:   map[diag.Code]int{diag.E_SYNTAX: 1},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\n" + tt.target +
+				"type H {\n    id String primary\n    --> REL (many) T\n    ! \"inlist\" \"x\" in REL[0]\n}\n"
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+			wantCounts(t, res, tt.want)
+		})
+	}
+}
+
+const typeTTwoKeys = "type T {\n    id String primary\n    n Integer primary\n}\n"
+
+// An association evaluates to a key, never to an instance, so a member read through it is refused whatever
+// the key turns out to be.
+func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
+	t.Parallel()
+	const rejected = typeTTwoKeys
+	tests := map[string]struct {
+		target, read string
+		cause        diag.Code
+	}{
+		"an unresolved supertype":        {"type T extends Nope {\n    id String primary\n}\n", "R.id", diag.E_UNKNOWN_TYPE},
+		"through Default":                {rejected, "(R -> Default(\"x\")).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
+		"through Coalesce":               {rejected, "(R -> Coalesce(\"x\")).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
+		"through a conditional":          {rejected, "(true ? { R : \"x\" }).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
+		"through a list literal's index": {rejected, "[R][0].name", diag.E_INVALID_PRIMARY_KEY_TYPE},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\n" + tt.target +
+				"type S {\n    id String primary\n    --> R (one) T\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, diag.E_INVALID_INVARIANT: 1})
+		})
+	}
+}
+
+const qDecl = "part type Q {\n    q String\n}\n"
+
+// A member read fails on the input that selects the key, whatever the other alternatives are.
+func TestLoad_AMemberIsNotReadFromAValueThatMayBeAKey(t *testing.T) {
+	t.Parallel()
+	const (
+		settled   = typeTSpaced
+		unsettled = typeTTwoKeys
+		part      = qDecl
+	)
+	tests := map[string]struct {
+		target, read string
+		want         map[diag.Code]int
+	}{
+		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
+		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\n" + tt.target + part +
+				"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    *-> PS (many) Q\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadString(t.Context(), body, "main.yammm", schema.WithWarnings(warn))
+			})
+			wantCounts(t, res, tt.want)
+			if tt.want[diag.E_INVALID_INVARIANT] > 0 {
+				assert.Contains(t, res.String(), "an association evaluates to the target key")
+			}
+		})
+	}
+}
+
+// An unsettled key is a string or a list of strings, so no position that either may stand at refuses it.
+func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
+	t.Parallel()
+	for _, read := range []string{
+		`(R -> Upper) == ""`, `(R -> Len) == 1`, `(R -> Join(",")) == ""`, `(R -> Sort -> First) == ""`, `(R[0] -> Upper) == ""`,
+		`R`, `(R + ["a"]) -> Len == 1`, `(["a"] + R) -> Len == 1`, `(R + "a") == ""`, `"a" in R`, `R < "b"`, `(R -> Compare("a")) == 0`, `(R -> Min("a")) == ""`, `(R -> Default(["a"])) != nil`,
+		`RS -> All |$r| { $r -> Upper != "" }`, `(RS -> Join(",")) == ""`, `(RS -> Flatten -> First) == ""`, `(RS -> Sort -> Len) == 1`,
+	} {
+		t.Run(read, func(t *testing.T) {
+			t.Parallel()
+			body := twoKeysSchema +
+				"type S {\n    id String primary\n    --> R (one) T\n    --> RS (many) T\n    ! \"k\" " + read + "\n}\n"
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+			wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1})
+		})
+	}
+}
+
+// The key is never an instance, whatever its shape.
+func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
+	t.Parallel()
+	for _, read := range []string{"(R -> Default(P)) != nil", "(P -> Default(R)) != nil"} {
+		body := twoKeysSchema +
+			"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    ! \"m\" " + read + "\n}\n" +
+			qDecl
+		res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+		wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1})
+	}
+}
+
+// No key could answer Min over a collection that keeps nothing, or a numeric variable no lambda binds.
+func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body  string
+		cause diag.Code
+	}{
+		"a filter that keeps nothing of an unsettled key": {
+			"type T {\n    id String primary\n    n Integer primary\n}\ntype S {\n    id String primary\n    --> R (one) T\n    ! \"k\" (R -> Filter { false } -> Min) == nil\n}\n",
+			diag.E_INVALID_PRIMARY_KEY_TYPE,
+		},
+		"an unbound numeric variable below an unresolved supertype": {
+			"type S extends Nope {\n    id String primary\n    ! \"k\" $0 + 1 == 2\n}\n",
+			diag.E_UNKNOWN_TYPE,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + tt.body)})
+			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, diag.E_INVALID_INVARIANT: 1})
+		})
+	}
+}
+
+// A Float beside an Integer is a number, which % takes, whichever type is named first.
+func TestLoad_AUnionMemberJoinsEveryDeclaration(t *testing.T) {
+	t.Parallel()
+	for _, kinds := range [][2]string{{"Float", "Integer"}, {"Integer", "Float"}} {
+		body := "schema \"main\"\npart type A {\n    n " + kinds[0] + "\n}\npart type B {\n    n " + kinds[1] + "\n}\n" +
+			"type S {\n    id String primary\n    *-> X (one) A\n    *-> Y (one) B\n    ! \"k\" (X -> Default(Y)).n % 2 == 0\n}\n"
+		_, err := schema.LoadString(t.Context(), body, "main.yammm")
+		assert.NoError(t, err, "%v", kinds)
+	}
+}
+
+const unionLayoutEntry = `schema "app"
+
+import "lib/item" as x
+
+type Account {
+	id String primary
+	*-> LOCAL (_:one) Local
+	*-> REMOTE (_:one) x.Item
+	! "either" (LOCAL -> Default(REMOTE)).missing != ""
+}
+
+part type Local {
+	id String primary
+}
+`
+
+const unionLayoutLib = `schema "lib"
+
+part type Item {
+	id String primary
+}
+`
+
+func unionLayoutMessages(t *testing.T, entryPath string) []string {
+	t.Helper()
+	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		entryPath:        []byte(unionLayoutEntry),
+		"lib/item.yammm": []byte(unionLayoutLib),
+	}, entryPath, schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
+	var re *diag.ResultError
+	require.ErrorAs(t, err, &re, "load with the entry at %s: %v, want a *diag.ResultError", entryPath, err)
+	var messages []string
+	for issue := range re.Result.Issues() {
+		messages = append(messages, issue.Message())
+	}
+	return messages
+}
+
+func TestLoad_ClosureLayoutDoesNotMoveAUnionsMessage(t *testing.T) {
+	t.Parallel()
+
+	atRoot, inDir := unionLayoutMessages(t, "main.yammm"), unionLayoutMessages(t, "a/main.yammm")
+	want := `unknown property "missing" on type "Local", one of the types the value may be (Local or x.Item), in invariant "either" on type "Account"`
+	assert.Contains(t, atRoot, want)
+	assert.Equal(t, inDir, atRoot, "one closure in two layouts refuses with one message list")
+}
+
+const oneNameEntry = `schema "s"
+
+import "lib/s" as x
+
+type Account {
+	id String primary
+	*-> LOCAL (_:one) T
+	*-> REMOTE (_:one) x.T
+	! "lr" (LOCAL -> Default(REMOTE)).foo != ""
+	! "rl" (REMOTE -> Default(LOCAL)).foo != ""
+}
+
+part type T {
+	id String primary
+	*-> FOO (_:one) P
+}
+
+part type P {
+	id String primary
+}
+`
+
+const oneNameLib = `schema "s"
+
+part type T {
+	id String primary
+}
+`
+
+const deepEntry = `schema "main"
+
+import "lib/item" as x
+
+type Account {
+	id String primary
+	*-> LOCAL (_:one) Local
+	*-> REMOTE (_:one) x.Item
+	! "own" LOCAL.missing != ""
+	! "imported" REMOTE.missing != ""
+	! "further" REMOTE.DEEP.missing != ""
+}
+
+part type Local {
+	id String primary
+}
+`
+
+func TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt(t *testing.T) {
+	t.Parallel()
+	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm":     []byte(deepEntry),
+		"lib/item.yammm": []byte("schema \"lib\"\n\nimport \"lib/deep\" as d\n\npart type Item {\n\tid String primary\n\t*-> DEEP (_:one) d.Deep\n}\n"),
+		"lib/deep.yammm": []byte(deeplibSchema),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
+	var re *diag.ResultError
+	require.ErrorAs(t, err, &re, "load: %v, want a *diag.ResultError", err)
+	var messages []string
+	for issue := range re.Result.Issues() {
+		messages = append(messages, issue.Message())
+	}
+	for inv, name := range map[string]string{"own": "Local", "imported": "x.Item", "further": "deeplib#Deep"} {
+		want := `unknown property "missing" on type "` + name + `" in invariant "` + inv + `" on type "Account"`
+		assert.Contains(t, messages, want)
+	}
+}
+
+func TestLoad_EveryInvariantMessageNamesATypeAsAReferenceWritesIt(t *testing.T) {
+	t.Parallel()
+	const entry = `schema "main"
+
+import "lib/item" as x
+
+type Account {
+	id String primary
+	*-> LOCAL (_:one) Local
+	*-> REMOTE (_:one) x.Item
+	! "miscased" REMOTE.deep != nil
+	! "lacking" (LOCAL -> Default(REMOTE)).extra != ""
+	! "disjoint" (LOCAL -> Default(REMOTE)).name -> Upper != ""
+	! "indexed" REMOTE[0] != nil
+	! "indexed union" (LOCAL -> Default(REMOTE))[0] != nil
+}
+
+part type Local {
+	id String primary
+	extra String
+	name Integer
+}
+`
+	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm":     []byte(entry),
+		"lib/item.yammm": []byte("schema \"lib\"\n\nimport \"lib/deep\" as d\n\npart type Item {\n\tid String primary\n\tname String\n\t*-> DEEP (_:one) d.Deep\n}\n"),
+		"lib/deep.yammm": []byte(deeplibSchema),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
+	var re *diag.ResultError
+	require.ErrorAs(t, err, &re, "load: %v, want a *diag.ResultError", err)
+	messages := map[string]string{}
+	for issue := range re.Result.Issues() {
+		for _, inv := range []string{"miscased", "lacking", "disjoint", "indexed", "indexed union"} {
+			if strings.Contains(issue.Message(), `in invariant "`+inv+`"`) {
+				messages[inv] = issue.Message()
+			}
+		}
+	}
+	for inv, want := range map[string][]string{
+		"miscased": {`relation DEEP on type "x.Item"`},
+		"lacking":  {`on type "x.Item", one of the types`, "x.Item or Local"},
+		"disjoint": {"(x.Item or Local)", "disjoint kinds"},
+		"indexed":  {`type "x.Item" cannot be indexed`},
+		// One type is quoted, and several are listed unquoted.
+		"indexed union": {"the types the value may be (x.Item or Local) cannot be indexed"},
+	} {
+		for _, w := range want {
+			assert.Contains(t, messages[inv], w, inv)
+		}
+	}
+}
+
+// A relation is read by its UPPER_SNAKE name, so SELF is a member and self the instance.
+func TestLoad_ARelationNamedSelfLoads(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, relation string }{
+		{"association", `--> SELF (_) Other`},
+		{"composition", `*-> SELF (_) Part`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := `schema "self_rel"
+
+type Other {
+	id String primary
+}
+
+part type Part {
+	id String primary
+}
+
+type Row {
+	id String primary
+	` + tc.relation + `
+
+	! "reads both" SELF == nil || $SELF != nil && self.id != ""
+}
+`
+			_, err := schema.LoadString(t.Context(), src, "self_rel.yammm")
+			assert.NoError(t, err, "a relation named SELF was refused")
+		})
+	}
 }

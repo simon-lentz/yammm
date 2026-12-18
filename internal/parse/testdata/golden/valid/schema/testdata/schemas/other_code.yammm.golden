@@ -1,0 +1,27 @@
+{
+  "name": "\"other\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "datatypes": [
+    {
+      "name": "Code",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "2",
+          "2"
+        ],
+        "span": {
+          "s": 28,
+          "e": 40
+        }
+      },
+      "span": {
+        "s": 16,
+        "e": 40
+      }
+    }
+  ]
+}

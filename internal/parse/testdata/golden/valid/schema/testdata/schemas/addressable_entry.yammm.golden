@@ -1,0 +1,47 @@
+{
+  "name": "\"entry\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "imports": [
+    {
+      "path": "\"base.yammm\"",
+      "alias": "base",
+      "span": {
+        "s": 16,
+        "e": 43
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 50,
+        "e": 56
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 63,
+              "e": 69
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 60,
+            "e": 77
+          }
+        }
+      ],
+      "span": {
+        "s": 45,
+        "e": 79
+      }
+    }
+  ]
+}

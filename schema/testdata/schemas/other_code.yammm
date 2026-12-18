@@ -1,0 +1,3 @@
+schema "other"
+
+type Code = String[2, 2]

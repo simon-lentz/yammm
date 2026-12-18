@@ -1,0 +1,37 @@
+{
+  "name": "\"dep\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "D",
+      "name_span": {
+        "s": 19,
+        "e": 20
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 27,
+              "e": 33
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 24,
+            "e": 41
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 43
+      }
+    }
+  ]
+}

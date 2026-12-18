@@ -1,0 +1,52 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 20,
+        "e": 21
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 28,
+              "e": 34
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 25,
+            "e": 42
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 47,
+              "e": 54
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 44,
+            "e": 62
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 64
+      }
+    }
+  ]
+}

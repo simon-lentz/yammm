@@ -1,0 +1,37 @@
+{
+  "name": "\"relleaf\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "types": [
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 23,
+        "e": 29
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 38,
+              "e": 44
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 33,
+            "e": 52
+          }
+        }
+      ],
+      "span": {
+        "s": 18,
+        "e": 54
+      }
+    }
+  ]
+}

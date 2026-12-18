@@ -1,0 +1,47 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"lib/dep\"",
+      "alias": "dep",
+      "span": {
+        "s": 15,
+        "e": 38
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 45,
+        "e": 46
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 53,
+              "e": 59
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 50,
+            "e": 67
+          }
+        }
+      ],
+      "span": {
+        "s": 40,
+        "e": 69
+      }
+    }
+  ]
+}

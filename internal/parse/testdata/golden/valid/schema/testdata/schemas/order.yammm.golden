@@ -1,0 +1,1030 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "datatypes": [
+    {
+      "name": "None",
+      "constraint": {
+        "kind": "List",
+        "args": [
+          "_",
+          "0"
+        ],
+        "elem": {
+          "kind": "String",
+          "span": {
+            "s": 29,
+            "e": 35
+          }
+        },
+        "span": {
+          "s": 24,
+          "e": 42
+        }
+      },
+      "span": {
+        "s": 12,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 54,
+        "e": 58
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 66,
+              "e": 72
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 62,
+            "e": 80
+          }
+        },
+        {
+          "name": "sku",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 86,
+              "e": 92
+            }
+          },
+          "span": {
+            "s": 82,
+            "e": 92
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 94
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 106,
+        "e": 110
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 119,
+              "e": 125
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 114,
+            "e": 133
+          }
+        },
+        {
+          "name": "qty",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 140,
+              "e": 147
+            }
+          },
+          "span": {
+            "s": 135,
+            "e": 147
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 159,
+                "e": 165
+              }
+            },
+            "span": {
+              "s": 154,
+              "e": 166
+            }
+          },
+          "span": {
+            "s": 149,
+            "e": 166
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "ITEM",
+          "name_span": {
+            "s": 172,
+            "e": 176
+          },
+          "target": {
+            "name": "Item",
+            "span": {
+              "s": 183,
+              "e": 187
+            }
+          },
+          "span": {
+            "s": 168,
+            "e": 187
+          }
+        }
+      ],
+      "span": {
+        "s": 96,
+        "e": 189
+      }
+    },
+    {
+      "name": "Customer",
+      "name_span": {
+        "s": 196,
+        "e": 204
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 213,
+              "e": 219
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 208,
+            "e": 227
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 234,
+              "e": 240
+            }
+          },
+          "span": {
+            "s": 229,
+            "e": 240
+          }
+        }
+      ],
+      "span": {
+        "s": 191,
+        "e": 242
+      }
+    },
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 249,
+        "e": 255
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 264,
+              "e": 270
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 259,
+            "e": 278
+          }
+        },
+        {
+          "name": "zone",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 285,
+              "e": 291
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 280,
+            "e": 299
+          }
+        }
+      ],
+      "span": {
+        "s": 244,
+        "e": 301
+      }
+    },
+    {
+      "name": "Named",
+      "name_span": {
+        "s": 317,
+        "e": 322
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 332,
+              "e": 338
+            }
+          },
+          "span": {
+            "s": 326,
+            "e": 338
+          }
+        }
+      ],
+      "span": {
+        "s": 303,
+        "e": 340
+      }
+    },
+    {
+      "name": "Stamped",
+      "name_span": {
+        "s": 356,
+        "e": 363
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 370,
+              "e": 376
+            }
+          },
+          "span": {
+            "s": 367,
+            "e": 376
+          }
+        }
+      ],
+      "span": {
+        "s": 342,
+        "e": 378
+      }
+    },
+    {
+      "name": "Alt",
+      "name_span": {
+        "s": 390,
+        "e": 393
+      },
+      "part": true,
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 402,
+            "e": 407
+          }
+        },
+        {
+          "name": "Stamped",
+          "span": {
+            "s": 409,
+            "e": 416
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 426,
+              "e": 432
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 420,
+            "e": 440
+          }
+        },
+        {
+          "name": "extra",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 448,
+              "e": 454
+            }
+          },
+          "span": {
+            "s": 442,
+            "e": 454
+          }
+        },
+        {
+          "name": "score",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 462,
+              "e": 467
+            }
+          },
+          "span": {
+            "s": 456,
+            "e": 467
+          }
+        }
+      ],
+      "span": {
+        "s": 380,
+        "e": 469
+      }
+    },
+    {
+      "name": "Other",
+      "name_span": {
+        "s": 481,
+        "e": 486
+      },
+      "part": true,
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 495,
+            "e": 500
+          }
+        },
+        {
+          "name": "Stamped",
+          "span": {
+            "s": 502,
+            "e": 509
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 519,
+              "e": 525
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 513,
+            "e": 533
+          }
+        },
+        {
+          "name": "other",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 541,
+              "e": 547
+            }
+          },
+          "span": {
+            "s": 535,
+            "e": 547
+          }
+        },
+        {
+          "name": "score",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 555,
+              "e": 562
+            }
+          },
+          "span": {
+            "s": 549,
+            "e": 562
+          }
+        }
+      ],
+      "span": {
+        "s": 471,
+        "e": 564
+      }
+    },
+    {
+      "name": "StringTagged",
+      "name_span": {
+        "s": 576,
+        "e": 588
+      },
+      "part": true,
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 597,
+            "e": 602
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 610,
+              "e": 616
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 606,
+            "e": 624
+          }
+        },
+        {
+          "name": "tag",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 630,
+              "e": 636
+            }
+          },
+          "span": {
+            "s": 626,
+            "e": 636
+          }
+        }
+      ],
+      "span": {
+        "s": 566,
+        "e": 638
+      }
+    },
+    {
+      "name": "NumberTagged",
+      "name_span": {
+        "s": 650,
+        "e": 662
+      },
+      "part": true,
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 671,
+            "e": 676
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 684,
+              "e": 690
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 680,
+            "e": 698
+          }
+        },
+        {
+          "name": "tag",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 704,
+              "e": 711
+            }
+          },
+          "span": {
+            "s": 700,
+            "e": 711
+          }
+        }
+      ],
+      "span": {
+        "s": 640,
+        "e": 713
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 720,
+        "e": 725
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 737,
+              "e": 743
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 729,
+            "e": 751
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 761,
+              "e": 767
+            }
+          },
+          "span": {
+            "s": 753,
+            "e": 767
+          }
+        },
+        {
+          "name": "f1",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 777,
+              "e": 784
+            }
+          },
+          "span": {
+            "s": 769,
+            "e": 784
+          }
+        },
+        {
+          "name": "f2",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 794,
+              "e": 801
+            }
+          },
+          "span": {
+            "s": 786,
+            "e": 801
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 816,
+                "e": 822
+              }
+            },
+            "span": {
+              "s": 811,
+              "e": 823
+            }
+          },
+          "span": {
+            "s": 803,
+            "e": 823
+          }
+        },
+        {
+          "name": "matrix",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "elem": {
+                "kind": "Integer",
+                "span": {
+                  "s": 843,
+                  "e": 850
+                }
+              },
+              "span": {
+                "s": 838,
+                "e": 851
+              }
+            },
+            "span": {
+              "s": 833,
+              "e": 852
+            }
+          },
+          "span": {
+            "s": 825,
+            "e": 852
+          }
+        },
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 862,
+              "e": 868
+            }
+          },
+          "span": {
+            "s": 854,
+            "e": 868
+          }
+        },
+        {
+          "name": "extras",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 883,
+                "e": 889
+              }
+            },
+            "span": {
+              "s": 878,
+              "e": 890
+            }
+          },
+          "span": {
+            "s": 870,
+            "e": 890
+          }
+        },
+        {
+          "name": "vec",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "4"
+            ],
+            "span": {
+              "s": 900,
+              "e": 909
+            }
+          },
+          "span": {
+            "s": 892,
+            "e": 909
+          }
+        },
+        {
+          "name": "none",
+          "constraint": {
+            "kind": "List",
+            "args": [
+              "_",
+              "0"
+            ],
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 924,
+                "e": 930
+              }
+            },
+            "span": {
+              "s": 919,
+              "e": 937
+            }
+          },
+          "span": {
+            "s": 911,
+            "e": 937
+          }
+        },
+        {
+          "name": "aliased",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "None"
+            ],
+            "span": {
+              "s": 947,
+              "e": 951
+            }
+          },
+          "span": {
+            "s": 939,
+            "e": 951
+          }
+        },
+        {
+          "name": "nested",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "args": [
+                "_",
+                "0"
+              ],
+              "elem": {
+                "kind": "String",
+                "span": {
+                  "s": 971,
+                  "e": 977
+                }
+              },
+              "span": {
+                "s": 966,
+                "e": 984
+              }
+            },
+            "span": {
+              "s": 961,
+              "e": 985
+            }
+          },
+          "span": {
+            "s": 953,
+            "e": 985
+          }
+        },
+        {
+          "name": "always",
+          "constraint": {
+            "kind": "List",
+            "args": [
+              "0",
+              "0"
+            ],
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 1000,
+                "e": 1006
+              }
+            },
+            "span": {
+              "s": 995,
+              "e": 1013
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 987,
+            "e": 1022
+          }
+        },
+        {
+          "name": "few",
+          "constraint": {
+            "kind": "List",
+            "args": [
+              "0",
+              "1"
+            ],
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 1037,
+                "e": 1043
+              }
+            },
+            "span": {
+              "s": 1032,
+              "e": 1050
+            }
+          },
+          "span": {
+            "s": 1024,
+            "e": 1050
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 1056,
+            "e": 1061
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 1077,
+              "e": 1081
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 1052,
+            "e": 1081
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "MAIN_LINE",
+          "name_span": {
+            "s": 1087,
+            "e": 1096
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 1103,
+              "e": 1107
+            }
+          },
+          "span": {
+            "s": 1083,
+            "e": 1107
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "ALT",
+          "name_span": {
+            "s": 1113,
+            "e": 1116
+          },
+          "target": {
+            "name": "Alt",
+            "span": {
+              "s": 1127,
+              "e": 1130
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 1109,
+            "e": 1130
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "OTHER",
+          "name_span": {
+            "s": 1136,
+            "e": 1141
+          },
+          "target": {
+            "name": "Other",
+            "span": {
+              "s": 1150,
+              "e": 1155
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 1132,
+            "e": 1155
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "STAG",
+          "name_span": {
+            "s": 1161,
+            "e": 1165
+          },
+          "target": {
+            "name": "StringTagged",
+            "span": {
+              "s": 1175,
+              "e": 1187
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 1157,
+            "e": 1187
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NTAG",
+          "name_span": {
+            "s": 1193,
+            "e": 1197
+          },
+          "target": {
+            "name": "NumberTagged",
+            "span": {
+              "s": 1207,
+              "e": 1219
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 1189,
+            "e": 1219
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "PLACED_BY",
+          "name_span": {
+            "s": 1225,
+            "e": 1234
+          },
+          "target": {
+            "name": "Customer",
+            "span": {
+              "s": 1241,
+              "e": 1249
+            }
+          },
+          "span": {
+            "s": 1221,
+            "e": 1249
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CUSTOMERS",
+          "name_span": {
+            "s": 1255,
+            "e": 1264
+          },
+          "target": {
+            "name": "Customer",
+            "span": {
+              "s": 1276,
+              "e": 1284
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 1251,
+            "e": 1284
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "REGION",
+          "name_span": {
+            "s": 1290,
+            "e": 1296
+          },
+          "target": {
+            "name": "Region",
+            "span": {
+              "s": 1306,
+              "e": 1312
+            }
+          },
+          "span": {
+            "s": 1286,
+            "e": 1312
+          }
+        }
+      ],
+      "span": {
+        "s": 715,
+        "e": 1314
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,6 +23,8 @@ import (
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
+
+var impImporterSchema = testdataSchema("imp_importer")
 
 func TestLoad_RefusesAModuleRootItCannotOpenAsADirectory(t *testing.T) {
 	t.Parallel()
@@ -50,7 +53,7 @@ func TestLoad_RefusesAModuleRootItCannotOpenAsADirectory(t *testing.T) {
 		roots["a directory it cannot open"] = rootCase{locked, syscall.EACCES.Error()}
 	}
 	if notUTF8 := filepath.Join(dir, "d\xff"); os.Mkdir(notUTF8, 0o750) == nil {
-		if entries, err := os.ReadDir(dir); err == nil && holdsEntry(entries, "d\xff") {
+		if entries, err := os.ReadDir(dir); err == nil && slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == "d\xff" }) {
 			roots["a directory named in bytes that are not UTF-8"] = rootCase{notUTF8, location.ErrInvalidUTF8Path.Error()}
 		}
 	}
@@ -66,20 +69,11 @@ func TestLoad_RefusesAModuleRootItCannotOpenAsADirectory(t *testing.T) {
 				select {
 				case <-done:
 				case <-time.After(30 * time.Second):
-					t.Fatalf("Load under module root %s did not return", c.root)
+					require.FailNow(t, "the load did not return", c.root)
 				}
 			})
 		}
 	}
-}
-
-func holdsEntry(entries []os.DirEntry, name string) bool {
-	for _, e := range entries {
-		if e.Name() == name {
-			return true
-		}
-	}
-	return false
 }
 
 // Opening a FIFO waits for a writer, so the load must refuse the root without blocking.
@@ -105,7 +99,7 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 			assert.Contains(t, issue.Message(), "invalid module root")
 		}
 	case <-time.After(30 * time.Second):
-		t.Fatal("LoadSourcesWithEntry under a FIFO root did not return")
+		require.FailNow(t, "LoadSourcesWithEntry under a FIFO root did not return")
 	}
 }
 
@@ -276,7 +270,7 @@ func loadWithWatchdog(t *testing.T, load func() diag.Result) diag.Result {
 	case res := <-done:
 		return res
 	case <-time.After(5 * time.Second):
-		t.Fatal("Load blocked on a FIFO: the file-kind guard is gone")
+		require.FailNow(t, "Load blocked on a FIFO: the file-kind guard is gone")
 		return diag.Result{}
 	}
 }
@@ -312,7 +306,7 @@ func TestLoad_RefusesANonRegularImport(t *testing.T) {
 	dir := t.TempDir()
 	mkfifo(t, filepath.Join(dir, "imp.yammm"))
 	entry := filepath.Join(dir, "main.yammm")
-	require.NoError(t, os.WriteFile(entry, []byte("schema \"main\"\n\nimport \"./imp.yammm\" as i\n\ntype T {\n    id String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(entry, []byte(impImporterSchema), 0o600))
 
 	res := loadWithWatchdog(t, func() diag.Result {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -384,7 +378,7 @@ func TestLoad_RefusesASocketAsAModuleRootMarker(t *testing.T) {
 
 	dir := shortTempDir(t)
 	mksocket(t, filepath.Join(dir, "yammm.mod"))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "entry.yammm"), []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "entry.yammm"), []byte(sSchema), 0o600))
 
 	res := loadWithWatchdog(t, func() diag.Result {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -404,7 +398,7 @@ func TestLoad_RefusesASocketAsAnImport(t *testing.T) {
 	dir := shortTempDir(t)
 	mksocket(t, filepath.Join(dir, "imp.yammm"))
 	entry := filepath.Join(dir, "main.yammm")
-	require.NoError(t, os.WriteFile(entry, []byte("schema \"main\"\n\nimport \"./imp.yammm\" as i\n\ntype T {\n    id String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(entry, []byte(impImporterSchema), 0o600))
 
 	res := loadWithWatchdog(t, func() diag.Result {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {

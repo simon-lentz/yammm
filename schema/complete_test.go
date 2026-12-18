@@ -1,6 +1,7 @@
 package schema_test
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"go/importer"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,42 +22,12 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// place returns span's start as line:column.
-func place(span location.Span) string {
-	return fmt.Sprintf("%d:%d", span.Start.Line, span.Start.Column)
-}
-
-// issueLines returns each issue as its code, place and message, then each related message and place.
-func issueLines(res diag.Result) []string {
-	var lines []string
-	for issue := range res.Issues() {
-		parts := []string{fmt.Sprintf("%s@%s %s", issue.Code(), place(issue.Span()), issue.Message())}
-		for _, r := range issue.Related() {
-			parts = append(parts, r.Message+"@"+place(r.Span))
-		}
-		lines = append(lines, strings.Join(parts, "; "))
-	}
-	return lines
-}
-
-// loadWithLib loads main beside lib, which main can import from "./lib". Each is the text after its schema
-// line.
-func loadWithLib(t *testing.T, main, lib string) (schema.Schema, diag.Result) {
-	t.Helper()
-	return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
-			"main.yammm": []byte("schema \"main\"\n" + main),
-			"lib.yammm":  []byte("schema \"lib\"\n" + lib),
-		}, "main.yammm", schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
-	})
-}
-
 func TestLoad_ALaterDeclarationOfANameIsRefused(t *testing.T) {
 	t.Parallel()
+	const tDecl = "type T {\n    id String primary\n    code A\n}\n"
 	const (
 		typeA      = "type A {\n    id String primary\n}\n"
 		thenType   = `E_DUPLICATE_TYPE@3:1 type "A" is defined multiple times; the name is first defined as a datatype; first defined here@2:1`
@@ -86,11 +58,11 @@ func TestLoad_ALaterDeclarationOfANameIsRefused(t *testing.T) {
 				`E_DUPLICATE_TYPE@7:1 type "A" is defined multiple times; the name is first defined as a datatype; first defined here@2:1`,
 			},
 		},
-		"a reference to the first declaration": {stringType + "type T {\n    id String primary\n    code A\n}\n", []string{thenType}},
+		"a reference to the first declaration": {stringType + tDecl, []string{thenType}},
 		"a refused association target":         {stringType + "type T {\n    id String primary\n    --> LINK (one) A\n}\n", []string{thenType}},
 		"a refused composition target":         {stringType + "type T {\n    id String primary\n    *-> PARTS (many) A\n}\n", []string{thenType}},
 		"a refused supertype":                  {stringType + "type T extends A {\n    name String\n}\n", []string{thenType}},
-		"a refused property type":              {typeList + "type T {\n    id String primary\n    code A\n}\n", []string{thenData}},
+		"a refused property type":              {typeList + tDecl, []string{thenData}},
 		"a refused primary key type":           {typeList + "type T {\n    id A primary\n}\n", []string{thenData}},
 		"a refused edge property type":         {typeList + "type T {\n    id String primary\n    --> LINK (one) T {\n        w A\n    }\n}\n", []string{thenData}},
 		"a refused list element":               {typeList + "type Codes = List<A>\n", []string{thenData}},
@@ -350,7 +322,7 @@ func TestLoad_ARefusedMemberDrawsOneIssueAtItsLine(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, []string{tt.want}, issueLines(issuesOf(t, "type T {\n\tid String primary\n\t"+tt.members+"\n}\n")))
+			assert.Equal(t, []string{tt.want}, issueLines(issuesOf(t, openTypeT+tt.members+"\n}\n")))
 		})
 	}
 }
@@ -392,7 +364,7 @@ func TestLoad_ResolvesDatatypesInAnyDeclarationOrder(t *testing.T) {
 // and draws nothing of its own.
 func TestLoad_ADatatypeCycleIsOneIssue(t *testing.T) {
 	t.Parallel()
-	const key = "type T {\n    id String primary\n}\n"
+	const key = typeTSpaced
 	for name, tt := range map[string]struct {
 		datatypes string
 		want      []string
@@ -720,6 +692,7 @@ func TestLoad_ASkipThatHoldsNoMemberLeavesTheKeyJudged(t *testing.T) {
 // reported. A type that extends only itself lacks nothing, so it is judged as any type is.
 func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 	t.Parallel()
+	const abCycle = "type A extends B {\n    x String\n}\ntype B extends A {\n    id String primary\n}\n"
 	tests := map[string]struct {
 		body string
 		want map[diag.Code]int
@@ -774,12 +747,12 @@ func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_INHERIT_CYCLE: 1},
 		},
 		"a type below a cycle is not judged for what it may inherit": {
-			body: "type A extends B {\n    x String\n}\ntype B extends A {\n    id String primary\n}\n" +
+			body: abCycle +
 				"type D extends A {\n    ! \"k\" k != \"\"\n    ! \"x\" x != \"\"\n    @@index(k)\n}\n",
 			want: map[diag.Code]int{diag.E_INHERIT_CYCLE: 1},
 		},
 		"a type below a cycle is judged for what it declares": {
-			body: "type A extends B {\n    x String\n}\ntype B extends A {\n    id String primary\n}\n" +
+			body: abCycle +
 				"type D extends A {\n    ! \"f\" x -> Frobnicate\n}\n",
 			want: map[diag.Code]int{diag.E_INHERIT_CYCLE: 1, diag.E_INVALID_INVARIANT: 1},
 		},
@@ -881,4 +854,541 @@ func TestCompleterMessages_NameATypeByTypeRef(t *testing.T) {
 		})
 	}
 	assert.Greater(t, calls, 100, "the scan must read the package that holds the message helpers")
+}
+
+// A later own relation of the field is not a member, whether it repeats the name or respells it in another
+// case. The merge judges the first against what the type inherits.
+func TestLoad_ATypeDeclaresOneRelationPerField(t *testing.T) {
+	t.Parallel()
+	const targets = "type B {\n    id String primary\n}\ntype U {\n    id String primary\n}\n" +
+		"abstract type S {\n    --> WORKS_AT B\n}\n"
+	const respelled = `relation "Works_At" is defined multiple times in type "C" (first as "WORKS_AT")`
+	tests := map[string]struct {
+		own     string
+		want    map[diag.Code]int
+		message string
+	}{
+		"one name twice": {
+			own:     "    --> WORKS_AT B\n    --> WORKS_AT U\n",
+			want:    map[diag.Code]int{diag.E_DUPLICATE_RELATION: 1},
+			message: `relation "WORKS_AT" is defined multiple times in type "C"`,
+		},
+		"the first equals the inherited definition": {
+			own:     "    --> WORKS_AT B\n    --> Works_At U\n",
+			want:    map[diag.Code]int{diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1},
+			message: respelled,
+		},
+		"the first differs from the inherited definition": {
+			own:     "    --> Works_At U\n    --> WORKS_AT B\n",
+			want:    map[diag.Code]int{diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1, diag.E_RELATION_COLLISION: 1},
+			message: `relation "WORKS_AT" is defined multiple times in type "C" (first as "Works_At")`,
+		},
+		"the first has a target that did not resolve": {
+			own:     "    --> WORKS_AT Nope\n    --> Works_At U\n",
+			want:    map[diag.Code]int{diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1, diag.E_UNKNOWN_TYPE: 1},
+			message: respelled,
+		},
+		"a composition of one field as an association": {
+			own:     "    --> WORKS_AT B\n    *-> Works_At P\n",
+			want:    map[diag.Code]int{diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1},
+			message: respelled,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "schema \"main\"\n" + targets + "part type P {\n    id String primary\n}\n" +
+				"type C extends S {\n    id String primary\n" + tt.own + "}\n"
+			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
+			wantCounts(t, res, tt.want)
+			dup, _ := firstIssue(res, diag.E_DUPLICATE_RELATION)
+			assert.Equal(t, tt.message, dup.Message())
+		})
+	}
+}
+
+// Both local types carry their own primary keys, so the import error is the only legitimate issue.
+func TestLoad_FailedImport_ReferenceCascadeSuppressed(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as other
+type Local extends other.X { id String primary }
+type Holder {
+	id String primary
+	--> REL (one) other.Y
+}`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE: 1,
+		diag.E_UNKNOWN_TYPE:   0,
+	})
+}
+
+// The third import's alias collides with a local datatype name.
+func TestLoad_DuplicateAliasAndDatatypeCollision_BothReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./a" as x
+import "./b" as x
+import "./c" as Money
+type Money = String[3,3]
+type Thing { id String primary }`),
+		"a.yammm": []byte(`schema "a"`),
+		"b.yammm": []byte(`schema "b"`),
+		"c.yammm": []byte(`schema "c"`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_DUPLICATE_IMPORT:       1,
+		diag.E_IMPORT_ALIAS_COLLISION: 1,
+	})
+}
+
+func TestLoad_CollisionRejectedAlias_ReferencesDeferred(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./other" as Money
+type Money = String[3,3]
+type Holder {
+	id String primary
+	pay Money.Code
+	--> REL (one) Money.Item
+}`),
+		"other.yammm": []byte(otherCodeItemSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_ALIAS_COLLISION: 1,
+		diag.E_UNKNOWN_TYPE:           0,
+	})
+}
+
+// The loader resolves the import before the completer rejects its alias. The referenced datatype is absent
+// from the imported schema, so a reference resolved against that import would surface as E_UNKNOWN_TYPE.
+func TestLoad_CollisionRejectedAlias_NotResolvedAgainstLoaderImport(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./other" as Money
+type Money = String[3,3]
+type Holder {
+	id String primary
+	pay Money.NoSuchDatatype
+}`),
+		"other.yammm": []byte(otherCodeItemSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_ALIAS_COLLISION: 1,
+		diag.E_UNKNOWN_TYPE:           0,
+	})
+}
+
+// The key, and an inherited property the invariant reads, may live in the unreachable parent.
+func TestLoad_FailedImport_InvariantAndPrimaryKeySkipsCompose(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as other
+type Child extends other.Parent {
+	extra String
+	! "inherited must be set" inherited_prop != ""
+}`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE:   1,
+		diag.E_UNKNOWN_PROPERTY: 0,
+		diag.E_NO_PRIMARY_KEY:   0,
+		diag.E_UNKNOWN_TYPE:     0,
+	})
+}
+
+// A last-write-wins resolution map would wire the kept import to the second file and report references valid
+// only against the first.
+func TestLoad_DuplicateAlias_KeepFirstBinding_NoFalseUnknown(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./a" as x
+import "./b" as x
+type Holder {
+	id String primary
+	--> REL (one) x.TypeA
+}`),
+		"a.yammm": []byte(`schema "a"
+type TypeA { id String primary }`),
+		"b.yammm": []byte(bSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_DUPLICATE_IMPORT: 1,
+		diag.E_UNKNOWN_TYPE:     0,
+	})
+}
+
+// References through the alias defer to the failed first binding and never resolve against the skipped second
+// one.
+func TestLoad_DuplicateAlias_FirstBindingFails_BothReportedDeferred(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as x
+import "./b" as x
+type Holder {
+	id String primary
+	--> REL (one) x.Anything
+}`),
+		"b.yammm": []byte(bSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE:   1,
+		diag.E_DUPLICATE_IMPORT: 1,
+		diag.E_UNKNOWN_TYPE:     0,
+	})
+}
+
+func TestLoad_AliasCycleAndMissingPrimaryKey_BothReported(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+
+type A = List<B>
+
+type B = List<A>
+
+type NoKey {
+	name String required
+}
+`)
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_INVALID_CONSTRAINT: 1,
+		diag.E_NO_PRIMARY_KEY:     1,
+	})
+}
+
+// The declared import that failed stays silent here, since its import failure is the root cause.
+func TestLoad_UnknownPropertyDatatype_FailsAtLoad(t *testing.T) {
+	t.Parallel()
+
+	t.Run("undeclared local name", func(t *testing.T) {
+		t.Parallel()
+		res := loadErr(t, `schema "main"
+type Thing {
+	id String primary
+	a Mystery
+}`)
+		wantCounts(t, res, map[diag.Code]int{
+			diag.E_UNKNOWN_TYPE: 1,
+		})
+	})
+
+	t.Run("resolved import lacking the datatype", func(t *testing.T) {
+		t.Parallel()
+		res := loadSourcesErr(t, map[string][]byte{
+			"main.yammm": []byte(`schema "main"
+import "./other" as other
+type Thing {
+	id String primary
+	a other.NoSuchType
+}`),
+			"other.yammm": []byte(otherCodeSchema),
+		})
+		wantCounts(t, res, map[diag.Code]int{
+			diag.E_UNKNOWN_TYPE:   1,
+			diag.E_IMPORT_RESOLVE: 0,
+		})
+	})
+
+	t.Run("qualifier naming no declared import", func(t *testing.T) {
+		t.Parallel()
+		res := loadErr(t, `schema "main"
+type Thing {
+	id String primary
+	a nope.SomeType
+}`)
+		wantCounts(t, res, map[diag.Code]int{
+			diag.E_UNKNOWN_TYPE: 1,
+		})
+	})
+
+	t.Run("declared but failed import stays deferred", func(t *testing.T) {
+		t.Parallel()
+		res := loadSourcesErr(t, map[string][]byte{
+			"main.yammm": []byte(`schema "main"
+import "./ghost" as other
+type Thing {
+	id String primary
+	a other.Code
+}`),
+		})
+		wantCounts(t, res, map[diag.Code]int{
+			diag.E_IMPORT_RESOLVE: 1,
+			diag.E_UNKNOWN_TYPE:   0,
+		})
+	})
+}
+
+func TestLoad_ImportedDatatype_Resolves(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./other" as other
+type Thing {
+	id String primary
+	code other.Code
+}`),
+		"other.yammm": []byte(otherCodeSchema),
+	}, "main.yammm", schema.WithModuleRoot(t.TempDir()))
+	require.NoError(t, err, "a resolvable imported datatype loads cleanly")
+	require.False(t, s.IsZero(), "expected a non-zero schema")
+}
+
+// A rejected declaration still claims the alias, so a repeat is a duplicate and not a second collision.
+func TestLoad_RepeatedCollidingAlias_ReportedAsDuplicate(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./a" as Money
+import "./b" as Money
+type Money = String[3,3]
+type Thing { id String primary }`),
+		"a.yammm": []byte(`schema "a"`),
+		"b.yammm": []byte(`schema "b"`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_ALIAS_COLLISION: 1,
+		diag.E_DUPLICATE_IMPORT:       1,
+	})
+}
+
+func TestLoad_QualifiedRelationNamingNoImport_Errors(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "d"
+
+type Person {
+	name String primary
+	--> EMPLOYER (_:one) bogus.Organization
+}
+`)
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE: 1,
+	})
+}
+
+func TestLoad_QualifiedPropertyDatatypeNamingNoImport_Errors(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "d"
+
+type Thing {
+	id String primary
+	code bogus.Code required
+}
+`)
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE: 1,
+	})
+}
+
+// The datatype resolves once, however many properties reference it.
+func TestLoad_DatatypeAliasChainToUnknown_ReportedOnce(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+
+type X = List<Mystery>
+
+type Thing {
+	id String primary
+	a X required
+	b X required
+}
+`)
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE: 1,
+	})
+}
+
+// Only a datatype's own resolution is reported once, so each property typed by an undeclared name reports.
+func TestLoad_DistinctPropertiesSameUnknownDatatype_EachReported(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+type Thing {
+	id String primary
+	a Mystery
+	b Mystery
+}`)
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE: 2,
+	})
+}
+
+// The import resolved and lacks the member, so a reference that did not defer would be reported.
+func TestLoad_TypeCollidingAlias_ReferencesDefer(t *testing.T) {
+	t.Parallel()
+	rows := map[string]string{
+		"extends":  "type T extends T.Nope { id String primary }",
+		"property": "type T { id String primary\n x T.Nope\n}",
+		"relation": "type T { id String primary\n --> R (one) T.Nope\n}",
+	}
+	for name, body := range rows {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadSourcesErr(t, map[string][]byte{
+				"main.yammm": []byte("schema \"m\"\nimport \"./a\" as T\n" + body + "\n"),
+				"a.yammm":    []byte(aSchema),
+			})
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_ALIAS_COLLISION: 1})
+		})
+	}
+}
+
+// The refused import binds the empty alias, and an unqualified reference must not defer to it.
+func TestLoad_UnnamedRefusedImport_LeavesLocalReferencesJudged(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte("schema \"m\"\nimport \"\xff\"\ntype T extends Nope { id String primary\n --> R (one) Nope2\n}\n"),
+	})
+	wantCounts(t, res, map[diag.Code]int{diag.E_SYNTAX: 1, diag.E_UNKNOWN_TYPE: 2})
+}
+
+// duplicateAliasMessage is the diagnostic for a second import under the alias d, with each path as the
+// message is to show it.
+func duplicateAliasMessage(existing, repeated string) string {
+	return "E_DUPLICATE_IMPORT alias \"d\" already used for import " + existing +
+		"; use explicit 'as' to disambiguate\n    existing: import " + existing +
+		"\n    new:      import " + repeated
+}
+
+// A path literal with no value shows as the source wrote it, quotes included, and a byte or a character a
+// message cannot carry shows as its escape. The first declaration of the alias is the existing one, whatever
+// the later ones hold.
+func TestLoad_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
+	t.Parallel()
+	siblings := map[string]string{
+		"dep.yammm":  "schema \"dep\"\ntype K {\n\tid String primary\n}\n",
+		"dep2.yammm": "schema \"dep2\"\ntype K2 {\n\tid String primary\n}\n",
+	}
+	rows := map[string]struct {
+		imports []string
+		want    []string
+	}{
+		"two paths with a value": {
+			[]string{`"./dep"`, `'./dep2'`},
+			[]string{duplicateAliasMessage(`"./dep"`, `"./dep2"`)},
+		},
+		"two malformed escapes": {
+			[]string{`"./d\xZZ"`, `"./e\xZZ"`},
+			[]string{duplicateAliasMessage(`"./d\xZZ"`, `"./e\xZZ"`)},
+		},
+		"a single-quoted malformed escape, then a path with a value": {
+			[]string{`'./d\xZZ'`, `"./dep"`},
+			[]string{duplicateAliasMessage(`'./d\xZZ'`, `"./dep"`)},
+		},
+		"a path with a value, then a malformed escape": {
+			[]string{`'./dep'`, `"./e\uD800"`},
+			[]string{duplicateAliasMessage(`"./dep"`, `"./e\uD800"`)},
+		},
+		"two escapes whose value is not UTF-8": {
+			[]string{`"./d\xff"`, `"./e\xfe"`},
+			[]string{duplicateAliasMessage(`"./d\xff"`, `"./e\xfe"`)},
+		},
+		"two raw bytes that are not UTF-8": {
+			[]string{"\"./\xff\"", "\"./\xfe\""},
+			[]string{duplicateAliasMessage(`"./\xff"`, `"./\xfe"`)},
+		},
+		"two NULs": {
+			[]string{"\"./a\x00\"", "\"./b\x00\""},
+			[]string{duplicateAliasMessage(`"./a\x00"`, `"./b\x00"`)},
+		},
+		"two byte order marks": {
+			[]string{"\"./a\uFEFF\"", "\"./b\uFEFF\""},
+			[]string{duplicateAliasMessage(`"./a\ufeff"`, `"./b\ufeff"`)},
+		},
+		"a literal holding a character that is not ASCII beside a refused byte": {
+			[]string{"\"./é\xff\"", `"./dep"`},
+			[]string{duplicateAliasMessage(`"./é\xff"`, `"./dep"`)},
+		},
+		"a literal holding the replacement character it wrote": {
+			[]string{"\"./" + string(rune(0xFFFD)) + "\\xZZ\"", `"./dep"`},
+			[]string{duplicateAliasMessage(`"./`+string(rune(0xFFFD))+`\xZZ"`, `"./dep"`)},
+		},
+		"three imports name the first as the existing one": {
+			[]string{`"./d\xZZ"`, `"./dep"`, `"./e\xZZ"`},
+			[]string{
+				duplicateAliasMessage(`"./d\xZZ"`, `"./dep"`),
+				duplicateAliasMessage(`"./d\xZZ"`, `"./e\xZZ"`),
+			},
+		},
+	}
+	for name, row := range rows {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var source strings.Builder
+			source.WriteString("schema \"s\"\n")
+			for _, path := range row.imports {
+				source.WriteString("import " + path + " as d\n")
+			}
+			source.WriteString(typeT)
+			var got []string
+			for _, issue := range loadIssues(t, source.String(), siblings) {
+				if !strings.HasPrefix(issue, "E_DUPLICATE_IMPORT ") {
+					continue
+				}
+				got = append(got, issue)
+				assert.True(t, utf8.ValidString(issue), "the message carries a byte no message can show: %q", issue)
+				assert.False(t, strings.ContainsAny(issue, "\x00\uFEFF"), "the message carries a byte no message can show: %q", issue)
+				assert.NotContains(t, issue, `import ""`)
+			}
+			assert.Equal(t, strings.Join(row.want, "\n--\n"), strings.Join(got, "\n--\n"))
+		})
+	}
+}
+
+// No import is allowed here, and the alias rules still hold each declaration.
+func TestLoadString_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
+	t.Parallel()
+	source := "schema \"s\"\nimport \"./d\\xZZ\" as d\nimport \"./e\\xZZ\" as d\ntype T {\n\tid String primary\n}\n"
+	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(context.Background(), source, "s.yammm", schema.WithWarnings(warn))
+	})
+	var got []string
+	for iss := range result.Issues() {
+		if iss.Code() == diag.E_DUPLICATE_IMPORT {
+			got = append(got, iss.Code().String()+" "+iss.Message())
+		}
+	}
+	if assert.Len(t, got, 1, strings.Join(got, "\n--\n")) {
+		assert.Equal(t, duplicateAliasMessage(`"./d\xZZ"`, `"./e\xZZ"`), got[0], strings.Join(got, "\n--\n"))
+	}
+}
+
+func TestLoad_AnUnknownTypeIsReportedAtItsName(t *testing.T) {
+	t.Parallel()
+	source := "schema \"main\"\n" +
+		"type C extends NoSuper {\n    id String primary\n}\n" +
+		"type D {\n    id String primary\n    p NoData\n    q List<NoElement>\n    --> R (one) NoTarget\n    --> E (one) C {\n        w NoEdge\n    }\n}\n" +
+		"type Alias = List<NoAliased>\n"
+	lines := strings.Split(source, "\n")
+	res := loadErr(t, source)
+	want := map[string]bool{"NoSuper": true, "NoData": true, "NoElement": true, "NoTarget": true, "NoEdge": true, "NoAliased": true}
+	for issue := range res.Issues() {
+		if !assert.Equal(t, diag.E_UNKNOWN_TYPE, issue.Code(), issue.Message()) {
+			continue
+		}
+		sp := issue.Span()
+		if !assert.Equal(t, sp.Start.Line, sp.End.Line, "%q spans more than its name's line", issue.Message()) {
+			continue
+		}
+		runes := []rune(lines[sp.Start.Line-1])
+		got := string(runes[sp.Start.Column-1 : sp.End.Column-1])
+		assert.True(t, want[got], "%q spans %q, want the unknown name", issue.Message(), got)
+		delete(want, got)
+	}
+	assert.Empty(t, want, "names with no E_UNKNOWN_TYPE")
 }

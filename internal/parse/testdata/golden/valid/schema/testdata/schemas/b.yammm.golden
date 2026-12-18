@@ -1,0 +1,37 @@
+{
+  "name": "\"b\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "TypeB",
+      "name_span": {
+        "s": 17,
+        "e": 22
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 29,
+              "e": 35
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 26,
+            "e": 43
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 45
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+schema "entry"
+
+import "a.yammm" as a
+import "b.yammm" as b
+
+type Root {
+	id String primary
+	--> IN_A (one) a.Alpha
+	--> IN_B (one) b.Beta
+}

@@ -1,0 +1,37 @@
+{
+  "name": "\"bravo\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "B",
+      "name_span": {
+        "s": 21,
+        "e": 22
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 29,
+              "e": 35
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 26,
+            "e": 43
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 45
+      }
+    }
+  ]
+}

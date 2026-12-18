@@ -25,7 +25,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.yammm")
-	const src = "schema \"s\"\n\ntype T {\n\tid String primary\n}\n"
+	src := sSchema
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
 	absent := filepath.Join(dir, "absent.yammm")
 	sources := map[string][]byte{"main.yammm": []byte(src)}
@@ -152,7 +152,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 func TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError(t *testing.T) {
 	t.Parallel()
 	var src strings.Builder
-	src.WriteString("schema \"main\"\ntype Orphan {\n")
+	src.WriteString(mainOrphanHead)
 	for i := range 5 {
 		fmt.Fprintf(&src, "\tn%d Integer[-_, 5]\n", i)
 	}
@@ -224,7 +224,7 @@ func TestWithImportsAllowed_FalseRejectsImports(t *testing.T) {
 // matching file exists on disk.
 func TestWithSourcesOnly(t *testing.T) {
 	t.Parallel()
-	entry := map[string][]byte{"sub/entry.yammm": []byte("schema \"entry\"\n\nimport \"lib/dep\" as dep\n\ntype Thing {\n\tid String primary\n\t--> USES (one) dep.Part\n}\n")}
+	entry := map[string][]byte{"sub/entry.yammm": []byte(moduleEntrySchema)}
 
 	t.Run("a miss fails instead of reading disk", func(t *testing.T) {
 		t.Parallel()
@@ -252,7 +252,7 @@ func TestWithSourcesOnly(t *testing.T) {
 		t.Parallel()
 		sources := map[string][]byte{
 			"sub/entry.yammm": entry["sub/entry.yammm"],
-			"lib/dep.yammm":   []byte("schema \"dep\"\n\ntype Part {\n\tpart_id String primary\n}\n"),
+			"lib/dep.yammm":   []byte(moduleDepSchema),
 		}
 		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, "sub/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
@@ -276,7 +276,7 @@ func TestWithSourcesOnly_SymlinkedImportDir(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "entry.yammm"), []byte("NOT A SCHEMA"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "dep.yammm"), []byte("NOT A SCHEMA"), 0o600))
 
-	depSrc := []byte("schema \"dep\"\n\ntype Part {\n\tpart_id String primary\n}\n")
+	depSrc := []byte(moduleDepSchema)
 	for name, importDecl := range map[string]string{
 		"module-style import": `import "lib/dep" as dep`,
 		"relative import":     `import "./dep" as dep`,
@@ -358,7 +358,7 @@ func TestCaptureSources_LoadStringCapturesTheString(t *testing.T) {
 		name, source string
 		loads        bool
 	}{
-		{"a string that loads", "schema \"main\"\n\ntype T {\n\tid String primary\n}\n", true},
+		{"a string that loads", mainTypeSchema, true},
 		{"a string that fails to parse", "schema \"main\"\n\ntype T {\n", false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -380,7 +380,7 @@ func TestCaptureSources_LoadStringCapturesTheString(t *testing.T) {
 func captureOneSource(t *testing.T, dir string, dst *schema.Sources) {
 	t.Helper()
 	p := filepath.Join(dir, "ok.yammm")
-	writeHostPathFile(t, p, "schema \"ok\"\n\ntype T {\n\tid String primary\n}\n")
+	writeHostPathFile(t, p, okSchema)
 	id, _, err := location.ResolveSourcePath(p)
 	require.NoError(t, err)
 	s, err := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](dst))
@@ -393,7 +393,7 @@ func TestCaptureSources_NilCapturesNothing(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "ok.yammm")
-	writeHostPathFile(t, p, "schema \"ok\"\n\ntype T {\n\tid String primary\n}\n")
+	writeHostPathFile(t, p, okSchema)
 	s, err := schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option]((*schema.Sources)(nil)))
 	require.NoError(t, err)
 	assert.False(t, s.IsZero())

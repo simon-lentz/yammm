@@ -1,0 +1,8 @@
+schema "reldep"
+
+import "./rel_leaf" as leaf
+
+type Zone {
+	code String primary
+	--> IN_REGION (one) leaf.Region
+}

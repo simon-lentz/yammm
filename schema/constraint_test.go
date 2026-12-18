@@ -44,25 +44,17 @@ type Key = UUID
 	targetB = "type B {\n\tid String primary\n}\n"
 )
 
+const openTypeTAtP = "type T {\n\tid String primary\n\tp "
+
 // constraintOf returns the constraint of a property declared as declared, which may name a datatype of
 // constraintNames.
 func constraintOf(t *testing.T, declared string) schema.Constraint {
 	t.Helper()
-	s := loadOK(t, "schema \"s\"\n"+constraintNames+"type T {\n\tid String primary\n\tp "+declared+"\n}\n")
+	s := loadOK(t, "schema \"s\"\n"+constraintNames+openTypeTAtP+declared+"\n}\n")
 	ty, _ := s.Type("T")
 	p, ok := ty.Property("p")
 	require.True(t, ok)
 	return p.Constraint()
-}
-
-// issuesOf loads body under a schema line and returns every issue.
-func issuesOf(t *testing.T, body string) diag.Result {
-	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), "schema \"s\"\n"+body, "s.yammm", schema.WithWarnings(warn))
-	})
-	assert.Equal(t, diagtest.Err(res) != nil, s.IsZero(), "a load returns a schema or an error")
-	return res
 }
 
 // redeclares declares a type that declares again the member its supertype declares.
@@ -439,7 +431,7 @@ func TestLoad_RefusesAnArgumentOutOfRange(t *testing.T) {
 		"Integer[5, 1]": "integer bounds inverted: min 5 > max 1",
 	} {
 		for _, body := range []string{
-			"type T {\n\tid String primary\n\tp " + declared + "\n}\n",
+			openTypeTAtP + declared + "\n}\n",
 			"type D = " + declared + "\ntype T {\n\tid String primary\n\tp D\n}\n",
 			"type D = " + declared + "\ntype T {\n\tid String primary\n\tp List<D>\n}\n",
 		} {
@@ -466,7 +458,7 @@ func TestLoad_TimestampTakesNoFormat(t *testing.T) {
 		"type T {\n\tid String primary\n\tt Timestamp[\"2006-01-02T15:04:05Z07:00\"]\n}\n",
 		"type D = Timestamp[\"2006-01-02\"]\n" + targetB,
 		"type T {\n\tid String primary\n\tl List<Timestamp[\"2006-01-02\"]>\n}\n",
-		targetB + "type T {\n\tid String primary\n\t" + linkW("Timestamp[\"2006-01-02\"]") + "\n}\n",
+		targetB + openTypeT + linkW("Timestamp[\"2006-01-02\"]") + "\n}\n",
 	} {
 		res := issuesOf(t, body)
 		wantCounts(t, res, map[diag.Code]int{diag.E_SYNTAX: 1})
@@ -561,7 +553,7 @@ func patternOf(t *testing.T, c schema.Constraint) schema.PatternConstraint {
 		case schema.ListConstraint:
 			c = held.Element()
 		default:
-			t.Fatalf("%s holds no Pattern", c)
+			require.FailNow(t, "no Pattern", "%s", c)
 		}
 	}
 }

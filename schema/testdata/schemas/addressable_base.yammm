@@ -1,0 +1,11 @@
+schema "base"
+
+import "deep.yammm" as deep
+
+type Basin {
+	id String primary
+}
+
+type Beacon {
+	id String primary
+}

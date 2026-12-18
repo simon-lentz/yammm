@@ -22,9 +22,8 @@ func assertHashesDiffer(t *testing.T, hashes map[string]string) {
 	t.Helper()
 	named := make(map[string]string, len(hashes))
 	for name, hash := range hashes {
-		if prior, taken := named[hash]; taken {
-			t.Errorf("%s and %s hash alike", prior, name)
-		}
+		prior, taken := named[hash]
+		assert.False(t, taken, "%s and %s hash alike", prior, name)
 		named[hash] = name
 	}
 }
@@ -61,56 +60,7 @@ func TestStructuralHash_MatchesItsVectors(t *testing.T) {
 	assert.ElementsMatch(t, fileNames, named)
 }
 
-const hashBase = `schema "s"
-
-type Word = String[1, 8]
-
-type Unused = Integer
-
-abstract type Base {
-	inherited Integer
-}
-
-abstract type Mark {
-	inherited Integer
-}
-
-type Dep {
-	id String primary
-}
-
-type Other {
-	id String primary
-}
-
-part type P {
-	id String primary
-}
-
-part type Q {
-	id String primary
-}
-
-type T extends Base, Mark {
-	a String primary
-	b String primary
-	x String required
-	y Integer
-	w Word
-	e Enum["A", "B"]
-
-	--> R (one) Dep {
-		since Date required
-		word Word
-	}
-	--> M (many) Dep
-	*-> C (one) P
-	*-> D (many) P
-
-	! "positive" y > 0
-	! "small" y < 9
-}
-`
+var hashBase = testdataSchema("hash_base")
 
 // hashEdited returns the hash of [hashBase] with its one occurrence of old replaced.
 func hashEdited(t *testing.T, old, edited string) string {
@@ -139,7 +89,7 @@ func TestStructuralHash_MovesWithEachRule(t *testing.T) {
 		"an association's target":       {"--> R (one) Dep", "--> R (one) Other"},
 		"an association's presence":     {"--> R (one) Dep", "--> R (_:one) Dep"},
 		"an association's multiplicity": {"--> R (one) Dep", "--> R (one:many) Dep"},
-		"an edge property":              {"\n\t\tword Word", ""},
+		"an edge property":              {"\n\t\tword  Word", ""},
 		"an edge property's name":       {"since Date required", "from Date required"},
 		"an edge property's presence":   {"since Date required", "since Date"},
 		"an edge property's constraint": {"since Date required", "since Timestamp required"},
@@ -182,15 +132,15 @@ func TestStructuralHash_KeepsWhatDecidesNoData(t *testing.T) {
 		"the order of data types":           {"type Word = String[1, 8]\n\ntype Unused = Integer", "type Unused = Integer\n\ntype Word = String[1, 8]"},
 		"the order of types":                {"type Dep {\n\tid String primary\n}\n\ntype Other {", "type Other {\n\tid String primary\n}\n\ntype Dep {"},
 		"the order of properties":           {"x String required\n\ty Integer", "y Integer\n\tx String required"},
-		"the order of edge properties":      {"since Date required\n\t\tword Word", "word Word\n\t\tsince Date required"},
-		"the order of associations":         {"--> R (one) Dep {\n\t\tsince Date required\n\t\tword Word\n\t}\n\t--> M (many) Dep", "--> M (many) Dep\n\t--> R (one) Dep {\n\t\tsince Date required\n\t\tword Word\n\t}"},
+		"the order of edge properties":      {"since Date required\n\t\tword  Word", "word  Word\n\t\tsince Date required"},
+		"the order of associations":         {"--> R (one) Dep {\n\t\tsince Date required\n\t\tword  Word\n\t}\n\t--> M (many) Dep", "--> M (many) Dep\n\t--> R (one) Dep {\n\t\tsince Date required\n\t\tword  Word\n\t}"},
 		"the order of compositions":         {"*-> C (one) P\n\t*-> D (many) P", "*-> D (many) P\n\t*-> C (one) P"},
 		"the order of invariants":           {"! \"positive\" y > 0\n\t! \"small\" y < 9", "! \"small\" y < 9\n\t! \"positive\" y > 0"},
 		"an invariant's name":               {`"positive"`, `"above zero"`},
 		"the order of supertypes":           {"extends Base, Mark {", "extends Mark, Base {"},
 		"a repeated supertype":              {"extends Base, Mark {", "extends Base, Mark, Base {"},
 		"the data type of a property":       {"w Word", "w String[1, 8]"},
-		"the data type of an edge property": {"word Word", "word String[1, 8]"},
+		"the data type of an edge property": {"word  Word", "word String[1, 8]"},
 		"the order of an Enum":              {`Enum["A", "B"]`, `Enum["B", "A"]`},
 	} {
 		assert.Equal(t, base, hashEdited(t, edit[0], edit[1]), name)
@@ -289,6 +239,10 @@ func twoCodes(decls string) map[string]string {
 // A change to what the closure walk covers must take a row here.
 func TestStructuralHash_ClosureCoverage(t *testing.T) {
 	t.Parallel()
+	const bBetaHead = "schema \"b\"\n\ntype Beta {\n\tid String primary\n}\n"
+	const aAlphaHead = "schema \"a\"\n\ntype Alpha {\n\tid String primary\n}\n"
+	const lbTHead = "schema \"lb\"\n\ntype T {\n\tid String primary\n}\n"
+	const kDecl = "type K {\n\tid String primary\n\tc a.Code\n}\n"
 	entryVia := func(alias, path string) string {
 		return "schema \"entry\"\n\nimport \"" + path + "\" as " + alias + "\n\ntype Root {\n\tid String primary\n\t--> USES (one) " + alias + ".Dep\n}\n"
 	}
@@ -338,11 +292,11 @@ func TestStructuralHash_ClosureCoverage(t *testing.T) {
 			name: "the member that is the entry is hashed",
 			a: map[string]string{
 				"entry.yammm": "schema \"a\"\n\nimport \"dep.yammm\" as d\n\ntype Alpha {\n\tid String primary\n}\n",
-				"dep.yammm":   "schema \"b\"\n\ntype Beta {\n\tid String primary\n}\n",
+				"dep.yammm":   bBetaHead,
 			},
 			b: map[string]string{
 				"entry.yammm": "schema \"b\"\n\nimport \"dep.yammm\" as d\n\ntype Beta {\n\tid String primary\n}\n",
-				"dep.yammm":   "schema \"a\"\n\ntype Alpha {\n\tid String primary\n}\n",
+				"dep.yammm":   aAlphaHead,
 			},
 		},
 		{
@@ -372,14 +326,14 @@ func TestStructuralHash_ClosureCoverage(t *testing.T) {
 		{
 			name: "import declaration order is excluded",
 			a: map[string]string{
-				"entry.yammm": "schema \"entry\"\n\nimport \"a.yammm\" as a\nimport \"b.yammm\" as b\n\ntype Root {\n\tid String primary\n\t--> IN_A (one) a.Alpha\n\t--> IN_B (one) b.Beta\n}\n",
-				"a.yammm":     "schema \"a\"\n\ntype Alpha {\n\tid String primary\n}\n",
-				"b.yammm":     "schema \"b\"\n\ntype Beta {\n\tid String primary\n}\n",
+				"entry.yammm": diamondEntrySchema,
+				"a.yammm":     aAlphaHead,
+				"b.yammm":     bBetaHead,
 			},
 			b: map[string]string{
 				"entry.yammm": "schema \"entry\"\n\nimport \"b.yammm\" as b\nimport \"a.yammm\" as a\n\ntype Root {\n\tid String primary\n\t--> IN_A (one) a.Alpha\n\t--> IN_B (one) b.Beta\n}\n",
-				"a.yammm":     "schema \"a\"\n\ntype Alpha {\n\tid String primary\n}\n",
-				"b.yammm":     "schema \"b\"\n\ntype Beta {\n\tid String primary\n}\n",
+				"a.yammm":     aAlphaHead,
+				"b.yammm":     bBetaHead,
 			},
 			wantSame: true,
 		},
@@ -388,12 +342,12 @@ func TestStructuralHash_ClosureCoverage(t *testing.T) {
 			a: map[string]string{
 				"entry.yammm": "schema \"entry\"\n\nimport \"la.yammm\" as la\nimport \"lb.yammm\" as lb\n\ntype Root {\n\tid String primary\n}\n",
 				"la.yammm":    "schema \"la\"\n\ntype U {\n\tid String primary\n}\n",
-				"lb.yammm":    "schema \"lb\"\n\ntype T {\n\tid String primary\n}\n",
+				"lb.yammm":    lbTHead,
 			},
 			b: map[string]string{
 				"entry.yammm": "schema \"entry\"\n\nimport \"la.yammm\" as la\n\ntype Root {\n\tid String primary\n}\n",
 				"la.yammm":    "schema \"la\"\n\nimport \"lb.yammm\" as lb\n\ntype U {\n\tid String primary\n}\n",
-				"lb.yammm":    "schema \"lb\"\n\ntype T {\n\tid String primary\n}\n",
+				"lb.yammm":    lbTHead,
 			},
 			wantSame: true,
 		},
@@ -405,13 +359,13 @@ func TestStructuralHash_ClosureCoverage(t *testing.T) {
 		},
 		{
 			name:     "the member that owns a data type declared alike is excluded",
-			a:        twoCodes("type K {\n\tid String primary\n\tc a.Code\n}\n"),
+			a:        twoCodes(kDecl),
 			b:        twoCodes("type K {\n\tid String primary\n\tc b.Code\n}\n"),
 			wantSame: true,
 		},
 		{
 			name:     "the data type a property names is excluded",
-			a:        twoCodes("type K {\n\tid String primary\n\tc a.Code\n}\n"),
+			a:        twoCodes(kDecl),
 			b:        twoCodes("type K {\n\tid String primary\n\tc String[3, 3]\n}\n"),
 			wantSame: true,
 		},

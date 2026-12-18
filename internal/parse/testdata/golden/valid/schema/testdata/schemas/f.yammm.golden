@@ -1,0 +1,37 @@
+{
+  "name": "\"f\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "R",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "rid",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 26,
+              "e": 32
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 40
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 42
+      }
+    }
+  ]
+}

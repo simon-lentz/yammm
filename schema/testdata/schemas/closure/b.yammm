@@ -1,0 +1,8 @@
+schema "b"
+
+import "base.yammm" as base
+
+type Beta {
+	id String primary
+	--> GROUNDED (one) base.Ground
+}

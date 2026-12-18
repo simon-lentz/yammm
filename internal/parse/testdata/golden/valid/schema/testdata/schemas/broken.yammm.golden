@@ -1,0 +1,36 @@
+{
+  "name": "\"d\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "Broken",
+      "name_span": {
+        "s": 17,
+        "e": 23
+      },
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 32,
+              "e": 38
+            }
+          },
+          "span": {
+            "s": 27,
+            "e": 38
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 40
+      }
+    }
+  ]
+}

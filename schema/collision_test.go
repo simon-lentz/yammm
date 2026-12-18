@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+const tExtendsS = "type T extends S {\n    id String primary\n}\n"
+
 func TestCollision_PropertiesThatDifferInCaseAloneCollideOnce(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -41,7 +43,7 @@ func TestCollision_PropertiesThatDifferInCaseAloneCollideOnce(t *testing.T) {
 		},
 		"two inherited properties a supertype combined": {
 			"abstract type A {\n    firstName String\n}\nabstract type B {\n    firstname String\n}\nabstract type S extends A, B {\n}\n" +
-				"type T extends S {\n    id String primary\n}\n",
+				tExtendsS,
 			[]string{
 				`E_CASE_COLLISION@8:1 type "S" inherits properties "firstName" and "firstname" that collide (case-insensitive); declared here@3:5; and here@6:5`,
 			},
@@ -64,9 +66,11 @@ func TestCollision_TwoEdgePropertiesThatDifferInCaseAloneCollide(t *testing.T) {
 	assert.Equal(t, []string{`E_CASE_COLLISION@6:3 edge property "startdate" on relation "R" in type "T" collides with "startDate" (case-insensitive); collides with this declaration@5:3`}, load("startdate"))
 }
 
+const typeWPartK = "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n"
+
 func TestCollision_APropertyCollidesWithTheFieldOfARelation(t *testing.T) {
 	t.Parallel()
-	const targets = "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n"
+	const targets = typeWPartK
 	tests := map[string]struct {
 		body string
 		want []string
@@ -143,7 +147,7 @@ func TestCollision_APropertyCollidesWithTheFieldOfARelation(t *testing.T) {
 		},
 		"a pair a supertype combined": {
 			"abstract type A {\n    foo String\n}\nabstract type B {\n    --> FOO (one) W\n}\nabstract type S extends A, B {\n}\n" +
-				"type T extends S {\n    id String primary\n}\n",
+				tExtendsS,
 			[]string{
 				`E_PROPERTY_RELATION_COLLISION@14:1 relation "FOO" (field: "foo") in type "S" collides with property "foo"; relation declared here@12:5; property declared here@9:5`,
 			},
@@ -164,6 +168,7 @@ func TestCollision_APropertyBesideAnotherFieldIsNoCollision(t *testing.T) {
 
 func TestCollision_AnAssociationAndACompositionOfOneNameCollide(t *testing.T) {
 	t.Parallel()
+	const kDecl = "type K extends P1, P2 {\n    id String primary\n}\n"
 	const targets = "type W {\n    id String primary\n}\npart type L {\n    n String\n}\n"
 	tests := map[string]struct {
 		body string
@@ -183,14 +188,14 @@ func TestCollision_AnAssociationAndACompositionOfOneNameCollide(t *testing.T) {
 		},
 		"an association first": {
 			"abstract type P1 {\n    --> FOO (one) W\n}\nabstract type P2 {\n    --> OTHER (one) W\n    *-> FOO (one) L\n}\n" +
-				"type K extends P1, P2 {\n    id String primary\n}\n",
+				kDecl,
 			[]string{
 				`E_RELATION_COLLISION@15:1 type "K" carries an association and a composition both named "FOO"; association declared here@9:5; composition declared here@13:5`,
 			},
 		},
 		"a composition second": {
 			"abstract type P1 {\n    --> FOO (one) W\n    *-> OTHER (one) L\n}\nabstract type P2 {\n    *-> FOO (one) L\n}\n" +
-				"type K extends P1, P2 {\n    id String primary\n}\n",
+				kDecl,
 			[]string{
 				`E_RELATION_COLLISION@15:1 type "K" carries an association and a composition both named "FOO"; association declared here@9:5; composition declared here@13:5`,
 			},
@@ -208,6 +213,7 @@ func TestCollision_AnAssociationAndACompositionOfOneNameCollide(t *testing.T) {
 // extends clause.
 func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing.T) {
 	t.Parallel()
+	const wSDecl = "type W {\n    id String primary\n}\nabstract type S {\n    firstName String\n    --> FIRSTNAME (one) W\n}\n"
 	tests := []struct {
 		clauses [2]string
 		body    func(clause string) string
@@ -243,7 +249,7 @@ func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing
 		{
 			[2]string{"S, P", "P, S"},
 			func(clause string) string {
-				return "type W {\n    id String primary\n}\nabstract type S {\n    firstName String\n    --> FIRSTNAME (one) W\n}\n" +
+				return wSDecl +
 					"abstract type P {\n    firstname String\n}\ntype T extends " + clause + " {\n    id String primary\n}\n"
 			},
 			[2][]string{{
@@ -275,7 +281,7 @@ func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing
 		{
 			[2]string{"S, P", "P, S"},
 			func(clause string) string {
-				return "type W {\n    id String primary\n}\nabstract type S {\n    firstName String\n    --> FIRSTNAME (one) W\n}\n" +
+				return wSDecl +
 					"abstract type P {\n    firstNAME String\n}\ntype T extends " + clause + " {\n    id String primary\n}\n"
 			},
 			[2][]string{{
@@ -291,7 +297,7 @@ func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing
 		{
 			[2]string{"S, C", "C, S"},
 			func(clause string) string {
-				return "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n" +
+				return typeWPartK +
 					"abstract type S {\n    foo String\n    --> FOO (one) W\n}\nabstract type C {\n    *-> FOO (one) K\n}\n" +
 					"type T extends " + clause + " {\n    id String primary\n}\n"
 			},
@@ -308,7 +314,7 @@ func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing
 		{
 			[2]string{"S, Q", "Q, S"},
 			func(clause string) string {
-				return "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n" +
+				return typeWPartK +
 					"abstract type S {\n    foo String\n    --> FOO (one) W\n}\nabstract type Q {\n    --> Foo (one) W\n}\n" +
 					"type T extends " + clause + " {\n    id String primary\n}\n"
 			},
@@ -339,6 +345,7 @@ func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing
 
 func TestCollision_APartTypeCarriesNoAssociation(t *testing.T) {
 	t.Parallel()
+	const hasOwnerLineDecl = "abstract type HasOwner {\n    --> OWNER (one) Customer\n}\npart type Line extends HasOwner {\n    qty Integer\n}\n"
 	const owner = "type Customer {\n    id String primary\n}\n"
 	tests := map[string]struct {
 		body string
@@ -351,13 +358,13 @@ func TestCollision_APartTypeCarriesNoAssociation(t *testing.T) {
 			},
 		},
 		"an inherited one": {
-			"abstract type HasOwner {\n    --> OWNER (one) Customer\n}\npart type Line extends HasOwner {\n    qty Integer\n}\n",
+			hasOwnerLineDecl,
 			[]string{
 				`E_INVALID_ASSOCIATION_TARGET@8:1 part type "Line" inherits association "OWNER" from HasOwner; a part type cannot carry an association; association declared here@6:5`,
 			},
 		},
 		"an inherited one a part ancestor carries": {
-			"abstract type HasOwner {\n    --> OWNER (one) Customer\n}\npart type Line extends HasOwner {\n    qty Integer\n}\n" +
+			hasOwnerLineDecl +
 				"part type SpecialLine extends Line {\n    note String\n}\n",
 			[]string{
 				`E_INVALID_ASSOCIATION_TARGET@8:1 part type "Line" inherits association "OWNER" from HasOwner; a part type cannot carry an association; association declared here@6:5`,

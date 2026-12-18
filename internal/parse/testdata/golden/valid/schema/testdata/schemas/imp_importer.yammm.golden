@@ -1,0 +1,47 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./imp.yammm\"",
+      "alias": "i",
+      "span": {
+        "s": 15,
+        "e": 40
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 47,
+        "e": 48
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 55,
+              "e": 61
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 52,
+            "e": 69
+          }
+        }
+      ],
+      "span": {
+        "s": 42,
+        "e": 71
+      }
+    }
+  ]
+}

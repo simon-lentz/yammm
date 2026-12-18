@@ -1,0 +1,5 @@
+schema "relleaf"
+
+type Region {
+	code String primary
+}

@@ -2,6 +2,7 @@ package schema_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -201,7 +202,7 @@ type U extends T, P2 { id String primary }`, []string{"C", "U"}},
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			res := loadStringErr(t, head+row.body)
+			res := loadErr(t, head+row.body)
 			var got []string
 			for i := range res.Issues() {
 				assert.Equal(t, diag.E_INVARIANT_CONFLICT, i.Code(), i.Message())
@@ -225,7 +226,7 @@ abstract type Z { ! "m" 1 > 4 }
 		for _, b := range []string{"X, Z", "Z, X"} {
 			for _, c := range []string{"A, B", "B, A"} {
 				src := defs + fmt.Sprintf("abstract type A extends %s { }\nabstract type B extends %s { }\nabstract type C extends %s { }\n", a, b, c)
-				res := loadStringErr(t, src)
+				res := loadErr(t, src)
 				wantCounts(t, res, map[diag.Code]int{diag.E_INVARIANT_CONFLICT: 3})
 				assert.Equal(t, map[int]int{2: 1, 3: 1, 4: 1}, relatedLines(res, "C"), "A extends %s, B extends %s, C extends %s", a, b, c)
 			}
@@ -245,7 +246,7 @@ abstract type C extends A, E { }
 
 func TestInvariant_AReplacedConflictMeetsNothingBelow(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
+	res := loadErr(t, `schema "s"
 abstract type X { ! "m" 1 > 2 }
 abstract type Y { ! "m" 1 > 3 }
 abstract type Z { ! "m" 1 > 4 }
@@ -257,7 +258,7 @@ abstract type T extends S, Z { ! "m" 1 > 5 }
 
 func TestInvariant_ADefinitionEqualToTheKeptOneIsNoRival(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
+	res := loadErr(t, `schema "s"
 abstract type X1 { ! "m" 1 > 2 }
 abstract type X2 { ! "m" 1 > 2 }
 abstract type Y { ! "m" 1 > 3 }
@@ -272,7 +273,7 @@ abstract type T extends A, Z { }
 
 func TestInvariant_ARivalOfARefusedLiteralIsNamed(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
+	res := loadErr(t, `schema "s"
 abstract type K { ! "m" 1 > 99999999999999999999 }
 abstract type A { ! "m" 1 > 1 }
 abstract type B { ! "m" 1 > 2 }
@@ -283,7 +284,7 @@ abstract type T extends K, A, B { }
 
 func TestInvariant_ARivalReachedTwiceIsNamedOnce(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type P {
 	x Integer
 	! "m" x == 1
@@ -366,7 +367,7 @@ abstract type E { %s }
 abstract type A extends B, D { }
 abstract type B extends A, E { }
 `, member[0], member[1])
-		first, last := codeCounts(loadStringErr(t, "schema \"s\"\n"+below+types)), codeCounts(loadStringErr(t, "schema \"s\"\n"+types+below))
+		first, last := codeCounts(loadErr(t, "schema \"s\"\n"+below+types)), codeCounts(loadErr(t, "schema \"s\"\n"+types+below))
 		assert.Equal(t, first, last, "%s: T declared first, then last", name)
 	}
 }
@@ -414,6 +415,10 @@ func TestLoad_InvariantMergeCostIsLinearInTheChain(t *testing.T) {
 // The issue stands at the group's first-declared type and names the shortest cycle through it.
 func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 	t.Parallel()
+	const bExtendsA = "type B extends A {\n    k String primary\n}\n"
+	const cExtendsA = "type C extends A {\n    j String primary\n}\n"
+	const aExtendsA = "type A extends A {\n    id String primary\n}\n"
+	const aExtendsB = "type A extends B {\n    id String primary\n}\n"
 	tests := map[string]struct {
 		body    string
 		issues  int
@@ -422,29 +427,29 @@ func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 	}{
 		"two types that each extend the first": {
 			body: "type A extends B, C {\n    id String primary\n}\n" +
-				"type B extends A {\n    k String primary\n}\n" +
-				"type C extends A {\n    j String primary\n}\n",
+				bExtendsA +
+				cExtendsA,
 			issues:  1,
 			message: "inheritance cycle detected: A -> B -> A",
 			related: []int{2, 2, 5, 8},
 		},
 		"a type that extends itself": {
-			body:    "type A extends A {\n    id String primary\n}\n",
+			body:    aExtendsA,
 			issues:  1,
 			message: "inheritance cycle detected: A -> A",
 			related: []int{2},
 		},
 		"the shortest cycle through the first-declared type": {
-			body: "type A extends B {\n    id String primary\n}\n" +
+			body: aExtendsB +
 				"type B extends C, A {\n    k String primary\n}\n" +
-				"type C extends A {\n    j String primary\n}\n",
+				cExtendsA,
 			issues:  1,
 			message: "inheritance cycle detected: A -> B -> A",
 			related: []int{2, 5, 5, 8},
 		},
 		"two groups": {
-			body: "type A extends B {\n    id String primary\n}\n" +
-				"type B extends A {\n    k String primary\n}\n" +
+			body: aExtendsB +
+				bExtendsA +
 				"type C extends C {\n    j String primary\n}\n",
 			issues:  2,
 			message: "inheritance cycle detected: A -> B -> A",
@@ -452,14 +457,14 @@ func TestLoad_AnInheritanceCycleIsOneIssuePerGroup(t *testing.T) {
 		},
 		"a member that extends a type outside its group": {
 			body: "type A extends B, O {\n    id String primary\n}\n" +
-				"type B extends A {\n    k String primary\n}\n" +
+				bExtendsA +
 				"abstract type O {\n    o String\n}\n",
 			issues:  1,
 			message: "inheritance cycle detected: A -> B -> A",
 			related: []int{2, 5},
 		},
 		"a group that reaches a self-cycle": {
-			body: "type A extends A {\n    id String primary\n}\n" +
+			body: aExtendsA +
 				"type R extends D {\n    k String primary\n}\n" +
 				"type D extends A, R {\n    j String primary\n}\n",
 			issues:  2,
@@ -609,7 +614,7 @@ type T extends A1, A2, B1, B2 { id String primary }
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, codeCounts(loadStringErr(t, tt.source)))
+			assert.Equal(t, tt.want, codeCounts(loadErr(t, tt.source)))
 		})
 	}
 }
@@ -985,7 +990,7 @@ func TestInheritance_OneConflictPerTypeAndPropertyInEveryOrder(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			for _, order := range permutations(row.extends) {
-				res := loadStringErr(t, "schema \"s\"\n"+row.mixins+"type T extends "+strings.Join(order, ", ")+" {\n\tid String primary\n"+row.own+"}\n")
+				res := loadErr(t, "schema \"s\"\n"+row.mixins+"type T extends "+strings.Join(order, ", ")+" {\n\tid String primary\n"+row.own+"}\n")
 				wantCounts(t, res, map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1})
 			}
 		})
@@ -1004,20 +1009,20 @@ abstract type M4 { x Integer[70,80] }
 `
 	assert.Equal(t, []string{
 		`E_PROPERTY_CONFLICT@6:1 type "T" inherits definitions of property "x" from M2 and M3, and neither narrows the other; definition declared here@2:20; definition declared here@3:20; definition declared here@4:20; definition declared here@5:20`,
-	}, issueLines(loadStringErr(t, mixins+"type T extends M1, M2, M3, M4 { id String primary }\n")))
+	}, issueLines(loadErr(t, mixins+"type T extends M1, M2, M3, M4 { id String primary }\n")))
 	assert.Equal(t, []string{
 		`E_PROPERTY_CONFLICT@6:1 type "T" declares property "x", which does not narrow its definition from M2; the type's own definition@8:2; inherited definition it does not narrow@3:20; inherited definition it does not narrow@4:20; inherited definition it does not narrow@5:20`,
-	}, issueLines(loadStringErr(t, mixins+"type T extends M1, M2, M3, M4 {\n\tid String primary\n\tx Integer[0,45]\n}\n")))
+	}, issueLines(loadErr(t, mixins+"type T extends M1, M2, M3, M4 {\n\tid String primary\n\tx Integer[0,45]\n}\n")))
 	assert.Equal(t, []string{
 		`E_PROPERTY_CONFLICT@6:1 type "T" inherits definitions of property "x" from M4 and M2, and neither narrows the other; definition declared here@5:20; definition declared here@4:20; definition declared here@3:20; definition declared here@2:20`,
-	}, issueLines(loadStringErr(t, mixins+"type T extends M4, M3, M2, M1 { id String primary }\n")))
+	}, issueLines(loadErr(t, mixins+"type T extends M4, M3, M2, M1 { id String primary }\n")))
 }
 
 // A rule that judges the property's kind defers to the unknown type's own issue.
 func TestInheritance_AnUnknownDefinitionAnswersAlikeInEveryOrder(t *testing.T) {
 	t.Parallel()
 	for _, order := range []string{"A, B", "B, A"} {
-		res := loadStringErr(t, `schema "s"
+		res := loadErr(t, `schema "s"
 abstract type A { x Nope }
 abstract type B { x Vector[3] }
 type T extends `+order+` {
@@ -1052,18 +1057,35 @@ type C extends P {
 	assert.Equal(t, "D", x.DataTypeRef().Name())
 }
 
-const target = "type T {\n    id String primary\n}\n"
+const target = typeTSpaced
+
+const abstractRelationsAB = "abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (many) T\n}\n"
+
+const typesUV = "type U {\n    id String primary\n}\ntype V {\n    id String primary\n}\n"
 
 // A part that every resolution leaves apart, such as another kind, a bound, a key status or a multiplicity,
 // decides the verdict. The conflict is then reported beside the unknown type's own issue.
 func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 	t.Parallel()
+	const pWithX = "abstract type P {\n    x Integer\n}\n"
+	const cExtendsPWithX = "type C extends P {\n    id String primary\n    x Nope\n}\n"
+	const abUnknownListX = "abstract type A {\n    x List<Nope>\n}\nabstract type B {\n    x Integer\n}\n"
+	const cExtendsAB = "type C extends A, B {\n    id String primary\n}\n"
+	const cExtendsPWithR = "type C extends P {\n    id String primary\n    --> R (one) Nope\n}\n"
+	const pWithEdgeR = "abstract type P {\n    --> R (one) T { w Integer required }\n}\n"
+	const abUnknownListRanges = "abstract type A {\n    x List<Nope>[1, 5]\n}\nabstract type B {\n    x List<Nope>[10, _]\n}\n"
+	const dWithListX = "abstract type D {\n    x List<String>\n}\n"
+	const cExtendsDAB = "type C extends D, A, B {\n    id String primary\n}\n"
+	const cExtendsABD = "type C extends A, B, D {\n    id String primary\n}\n"
+	const exRelations = "abstract type E {\n    --> R (one) V\n}\nabstract type X {\n    --> R (one) Nope\n}\n"
+	const cExtendsADEX = "type C extends A, D, E, X {\n    id String primary\n}\n"
+	const abRelations = "abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (one) T\n}\n"
 	tests := map[string]struct {
 		body string
 		want map[diag.Code]int
 	}{
 		"a List of an unknown element against an Integer": {
-			body: "abstract type P {\n    x Integer\n}\n" +
+			body: pWithX +
 				"type C extends P {\n    id String primary\n    x List<Nope>\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 		},
@@ -1084,78 +1106,78 @@ func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 		},
 		"an unknown type made optional where it was required": {
 			body: "abstract type P {\n    x Nope required\n}\n" +
-				"type C extends P {\n    id String primary\n    x Nope\n}\n",
+				cExtendsPWithX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"an unknown type against another kind in two parents": {
-			body: "abstract type A {\n    x List<Nope>\n}\nabstract type B {\n    x Integer\n}\n" +
-				"type C extends A, B {\n    id String primary\n}\n",
+			body: abUnknownListX +
+				cExtendsAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"an unknown type against another kind in two parents, the other order": {
-			body: "abstract type A {\n    x List<Nope>\n}\nabstract type B {\n    x Integer\n}\n" +
+			body: abUnknownListX +
 				"type C extends B, A {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"two unknown elements whose bounds no element could reconcile": {
 			body: "abstract type A {\n    x List<Nope>[0, 5]\n}\nabstract type B {\n    x List<Nope>[10, _]\n}\n" +
-				"type C extends A, B {\n    id String primary\n}\n",
+				cExtendsAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"an unknown target against another multiplicity": {
 			body: target + "abstract type P {\n    --> R (many) T\n}\n" +
-				"type C extends P {\n    id String primary\n    --> R (one) Nope\n}\n",
+				cExtendsPWithR,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"an unknown target against another multiplicity in two parents": {
-			body: target + "abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (many) T\n}\n" +
-				"type C extends A, B {\n    id String primary\n}\n",
+			body: target + abstractRelationsAB +
+				cExtendsAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"an edge property of unknown type made optional where it was required": {
-			body: target + "abstract type P {\n    --> R (one) T { w Integer required }\n}\n" +
+			body: target + pWithEdgeR +
 				"type C extends P {\n    id String primary\n    --> R (one) T { w Nope }\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"an unknown type that is a key where the other is not": {
-			body: "abstract type P {\n    x Integer\n}\n" +
+			body: pWithX +
 				"type C extends P {\n    id String primary\n    x Nope primary\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"two unknown elements apart, beside a decided definition": {
-			body: "abstract type A {\n    x List<Nope>[1, 5]\n}\nabstract type B {\n    x List<Nope>[10, _]\n}\n" +
-				"abstract type D {\n    x List<String>\n}\n" +
-				"type C extends D, A, B {\n    id String primary\n}\n",
+			body: abUnknownListRanges +
+				dWithListX +
+				cExtendsDAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"two unknown elements apart, beside a decided definition, the other order": {
-			body: "abstract type A {\n    x List<Nope>[1, 5]\n}\nabstract type B {\n    x List<Nope>[10, _]\n}\n" +
-				"abstract type D {\n    x List<String>\n}\n" +
-				"type C extends A, B, D {\n    id String primary\n}\n",
+			body: abUnknownListRanges +
+				dWithListX +
+				cExtendsABD,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"an unknown target against another multiplicity of one optionality": {
 			body: target + "abstract type P {\n    --> R (one:many) T\n}\n" +
-				"type C extends P {\n    id String primary\n    --> R (one) Nope\n}\n",
+				cExtendsPWithR,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"an unknown target against another optionality of one multiplicity": {
 			body: target + "abstract type P {\n    --> R (_:one) T\n}\n" +
-				"type C extends P {\n    id String primary\n    --> R (one) Nope\n}\n",
+				cExtendsPWithR,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"an unknown target that could equal two rival groups": {
-			body: target + "type U {\n    id String primary\n}\ntype V {\n    id String primary\n}\n" +
+			body: target + typesUV +
 				"abstract type A {\n    --> R (one) T\n}\nabstract type D {\n    --> R (one) U\n}\n" +
-				"abstract type E {\n    --> R (one) V\n}\nabstract type X {\n    --> R (one) Nope\n}\n" +
-				"type C extends A, D, E, X {\n    id String primary\n}\n",
+				exRelations +
+				cExtendsADEX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 2},
 		},
 		"an unknown target that could equal two rival groups, one with an edge property": {
-			body: target + "type U {\n    id String primary\n}\ntype V {\n    id String primary\n}\n" +
+			body: target + typesUV +
 				"abstract type A {\n    --> R (one) T { w Integer }\n}\nabstract type D {\n    --> R (one) U\n}\n" +
-				"abstract type E {\n    --> R (one) V\n}\nabstract type X {\n    --> R (one) Nope\n}\n" +
-				"type C extends A, D, E, X {\n    id String primary\n}\n",
+				exRelations +
+				cExtendsADEX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 2},
 		},
 		"an edge property of another kind, of unknown element": {
@@ -1170,7 +1192,7 @@ func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 		},
 		"withheld: an unknown type that could narrow": {
 			body: "abstract type P {\n    x Integer[0, 5]\n}\n" +
-				"type C extends P {\n    id String primary\n    x Nope\n}\n",
+				cExtendsPWithX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an unknown element whose bounds narrow": {
@@ -1180,30 +1202,30 @@ func TestLoad_AnUnknownPartWithholdsOnlyTheVerdictItDecides(t *testing.T) {
 		},
 		"withheld: an unknown type beside a parent it could narrow": {
 			body: "abstract type A {\n    x Nope\n}\nabstract type B {\n    x Integer\n}\n" +
-				"type C extends A, B {\n    id String primary\n}\n",
+				cExtendsAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an edge property of unknown type": {
-			body: target + "abstract type P {\n    --> R (one) T { w Integer required }\n}\n" +
+			body: target + pWithEdgeR +
 				"type C extends P {\n    id String primary\n    --> R (one) T { w Nope required }\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an unknown target of one multiplicity": {
 			body: target + "abstract type P {\n    --> R (one) T\n}\n" +
-				"type C extends P {\n    id String primary\n    --> R (one) Nope\n}\n",
+				cExtendsPWithR,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an unknown target in two parents, in either order": {
-			body: target + "abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (one) T\n}\n" +
+			body: target + abRelations +
 				"abstract type D {\n    --> R (one) T\n}\n" +
-				"type C extends D, A, B {\n    id String primary\n}\n",
+				cExtendsDAB,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"a known pair beside an unknown target": {
 			body: target + "type U {\n    id String primary\n}\n" +
-				"abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (one) T\n}\n" +
+				abRelations +
 				"abstract type D {\n    --> R (one) U\n}\n" +
-				"type C extends A, B, D {\n    id String primary\n}\n",
+				cExtendsABD,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 	}
@@ -1255,6 +1277,15 @@ func TestLoad_AVerdictBesideAnUndecidedDefinitionNamesACertainPair(t *testing.T)
 // direct supertype did not already fail on draws nothing.
 func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 	t.Parallel()
+	const mnAbstract = "abstract type M extends A, B {\n}\nabstract type N extends M {\n}\n"
+	const zRelatesZ2 = "abstract type Z {\n    p String\n    --> R (one) Z2\n}\ntype Z2 {\n    id String primary\n}\n"
+	const nExtendsM = "type N extends M {\n    id String primary\n}\n"
+	const abConflictingP = "abstract type A {\n    p Integer\n}\nabstract type B {\n    p String\n}\n"
+	const mUnknownPAndN1 = "abstract type M extends A, B {\n    p Nope\n}\ntype N1 extends M {\n    id String primary\n}\n"
+	const n2ExtendsM = "type N2 extends M {\n    id String primary\n}\n"
+	const mExtendsABUnknownX = "type M extends A, B {\n    id String primary\n    x Nope\n}\n"
+	const abIntegerRanges = "abstract type A {\n    x Integer[1, 5]\n}\nabstract type B {\n    x Integer[10, 20]\n}\n"
+	const mExtendsAB = "abstract type M extends A, B {\n}\n"
 	const mixins = "abstract type A {\n    p Integer[0, 5]\n    --> R (one) T\n}\n" +
 		"abstract type B {\n    p Integer[10, 20]\n    --> R (many) T\n}\n" + target
 	tests := map[string]struct {
@@ -1263,51 +1294,51 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 		at   []string
 	}{
 		"a chain below the type that formed it": {
-			body: mixins + "abstract type M extends A, B {\n}\nabstract type N extends M {\n}\n" +
+			body: mixins + mnAbstract +
 				"type O extends N {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1, diag.E_RELATION_COLLISION: 1},
 			at:   []string{"M", "M"},
 		},
 		"a descendant that reaches it through two supertypes": {
-			body: mixins + "abstract type M extends A, B {\n}\nabstract type N extends M {\n}\n" +
+			body: mixins + mnAbstract +
 				"type O extends M, N {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1, diag.E_RELATION_COLLISION: 1},
 			at:   []string{"M", "M"},
 		},
 		"a descendant that adds a rival": {
-			body: mixins + "abstract type Z {\n    p String\n    --> R (one) Z2\n}\ntype Z2 {\n    id String primary\n}\n" +
+			body: mixins + zRelatesZ2 +
 				"abstract type M extends A, B {\n}\ntype N extends M, Z {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 2, diag.E_RELATION_COLLISION: 3},
 			at:   []string{"M", "M", "N", "N", "N"},
 		},
 		"a descendant that adds a rival, the other order": {
-			body: mixins + "abstract type Z {\n    p String\n    --> R (one) Z2\n}\ntype Z2 {\n    id String primary\n}\n" +
+			body: mixins + zRelatesZ2 +
 				"abstract type M extends A, B {\n}\ntype N extends Z, M {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 2, diag.E_RELATION_COLLISION: 3},
 			at:   []string{"M", "M", "N", "N", "N"},
 		},
 		"an own declaration that does not narrow, then a descendant": {
 			body: "abstract type A {\n    p Integer[0, 5]\n}\nabstract type M extends A {\n    p Integer[10, 20]\n}\n" +
-				"type N extends M {\n    id String primary\n}\n",
+				nExtendsM,
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own relation that collides, then a descendant": {
 			body: target + "abstract type A {\n    --> R (one) T\n}\nabstract type M extends A {\n    --> R (many) T\n}\n" +
-				"type N extends M {\n    id String primary\n}\n",
+				nExtendsM,
 			want: map[diag.Code]int{diag.E_RELATION_COLLISION: 1},
 			at:   []string{"M"},
 		},
 		"an unresolved target, then a chain": {
-			body: target + "abstract type A {\n    --> R (one) Nope\n}\nabstract type B {\n    --> R (many) T\n}\n" +
+			body: target + abstractRelationsAB +
 				"abstract type M extends A, B {\n}\nabstract type N extends M {\n}\ntype O extends N {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over two kinds, then two subtypes": {
-			body: "abstract type A {\n    p Integer\n}\nabstract type B {\n    p String\n}\n" +
-				"abstract type M extends A, B {\n    p Nope\n}\ntype N1 extends M {\n    id String primary\n}\n" +
-				"type N2 extends M {\n    id String primary\n}\n",
+			body: abConflictingP +
+				mUnknownPAndN1 +
+				n2ExtendsM,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
@@ -1318,13 +1349,13 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type below the type that formed it": {
-			body: "abstract type A {\n    p Integer\n}\nabstract type B {\n    p String\n}\n" +
+			body: abConflictingP +
 				"abstract type X extends A, B {\n}\ntype M extends X {\n    id String primary\n    p Nope\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"X"},
 		},
 		"own declarations of unknown type at two levels, then a new rival": {
-			body: "abstract type A {\n    p Integer\n}\nabstract type B {\n    p String\n}\n" +
+			body: abConflictingP +
 				"abstract type X extends A, B {\n    p Nope\n}\nabstract type Y {\n    p Boolean\n}\n" +
 				"type M extends X, Y {\n    id String primary\n    p Nope\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_PROPERTY_CONFLICT: 2},
@@ -1332,68 +1363,68 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 		},
 		"an own declaration of unknown type over String lengths that share none": {
 			body: "abstract type A {\n    x String[1, 5]\n}\nabstract type B {\n    x String[10, 20]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over Integer ranges that share none": {
-			body: "abstract type A {\n    x Integer[1, 5]\n}\nabstract type B {\n    x Integer[10, 20]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+			body: abIntegerRanges +
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over Integer ranges that share none, the higher first": {
 			body: "abstract type A {\n    x Integer[10, 20]\n}\nabstract type B {\n    x Integer[1, 5]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over Lists of two element kinds": {
 			body: "abstract type A {\n    x List<String>\n}\nabstract type B {\n    x List<Integer>\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over Float ranges that share none": {
 			body: "abstract type A {\n    x Float[0.5, 1.5]\n}\nabstract type B {\n    x Float[2.5, 3.5]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over Enum sets that share none": {
 			body: "abstract type A {\n    x Enum[\"a\", \"b\"]\n}\nabstract type B {\n    x Enum[\"c\", \"d\"]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"an own declaration of unknown type over two Vector dimensions": {
 			body: "abstract type A {\n    x Vector[3]\n}\nabstract type B {\n    x Vector[4]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"withheld: an own declaration of unknown type over Integer ranges that share a value": {
 			body: "abstract type A {\n    x Integer[1, 5]\n}\nabstract type B {\n    x Integer[5, 20]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an own declaration of unknown type over Enum sets that share a value": {
 			body: "abstract type A {\n    x Enum[\"a\", \"b\"]\n}\nabstract type B {\n    x Enum[\"b\", \"c\"]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an own declaration of unknown type over two equal inverted Lists": {
 			body: "abstract type A {\n    x List<String>[5, 2]\n}\nabstract type B {\n    x List<String>[5, 2]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 2, diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an own declaration of unknown type over an inverted List": {
 			body: "abstract type A {\n    x List<String>[5, 2]\n}\nabstract type B {\n    x List<String>[3, 4]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 		"an own refused argument over Integer ranges that share none, then a subtype": {
-			body: "abstract type A {\n    x Integer[1, 5]\n}\nabstract type B {\n    x Integer[10, 20]\n}\n" +
+			body: abIntegerRanges +
 				"abstract type M extends A, B {\n    x Integer[99999999999999999999, _]\n}\ntype C extends M {\n    id String primary\n}\n",
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
@@ -1406,23 +1437,23 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 		},
 		"an own declaration of unknown type over a definition that lost an argument, apart by the bound it kept": {
 			body: "abstract type A {\n    x Integer[99999999999999999999, 5]\n}\nabstract type B {\n    x Integer[10, 20]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"withheld: an own declaration of unknown type over a definition that lost an argument, sharing values by the bound it kept": {
 			body: "abstract type A {\n    x Integer[99999999999999999999, 15]\n}\nabstract type B {\n    x Integer[10, 20]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an own declaration of unknown type over Enums, one that lost a value": {
 			body: "abstract type A {\n    x Enum[\"a\", \"b\", \"b\"]\n}\nabstract type B {\n    x Enum[\"c\", \"d\"]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 		"an own declaration of unknown type over Lists of disjoint Enums, one with a length refused": {
 			body: "abstract type A {\n    x List<Enum[\"a\", \"b\"]>[99999999999999999999, _]\n}\nabstract type B {\n    x List<Enum[\"c\", \"d\"]>\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
@@ -1434,19 +1465,19 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 		},
 		"withheld: an own declaration of unknown type over Vectors, one whose dimension was refused": {
 			body: "abstract type A {\n    x Vector[0]\n}\nabstract type B {\n    x Vector[3]\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 		"an own declaration of unknown type over a definition that lost an argument, and another kind": {
 			body: "abstract type A {\n    x Integer[99999999999999999999, 5]\n}\nabstract type B {\n    x String\n}\n" +
-				"type M extends A, B {\n    id String primary\n    x Nope\n}\n",
+				mExtendsABUnknownX,
 			want: map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 			at:   []string{"M"},
 		},
 		"withheld: an own declaration of unknown type that could narrow both, then two subtypes": {
 			body: "abstract type A {\n    p Integer[0, 10]\n}\nabstract type B {\n    p Integer[5, 20]\n}\n" +
-				"abstract type M extends A, B {\n    p Nope\n}\ntype N1 extends M {\n    id String primary\n}\n" +
-				"type N2 extends M {\n    id String primary\n}\n",
+				mUnknownPAndN1 +
+				n2ExtendsM,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"withheld: an own declaration of unknown type over List lengths that overlap": {
@@ -1455,13 +1486,13 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
 		},
 		"a descendant that re-declares a relation as a twin of a failed one": {
-			body: mixins + "abstract type M extends A, B {\n}\n" +
+			body: mixins + mExtendsAB +
 				"type N extends M {\n    id String primary\n    --> R (one) T\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 1, diag.E_RELATION_COLLISION: 2},
 			at:   []string{"M", "M", "N"},
 		},
 		"a descendant that re-declares the member reports its own verdict": {
-			body: mixins + "abstract type M extends A, B {\n}\n" +
+			body: mixins + mExtendsAB +
 				"type N extends M {\n    id String primary\n    p Integer[30, 40]\n}\n",
 			want: map[diag.Code]int{diag.E_PROPERTY_CONFLICT: 2, diag.E_RELATION_COLLISION: 1},
 			at:   []string{"M", "M", "N"},
@@ -1488,7 +1519,7 @@ func TestLoad_AnInheritedConflictIsReportedWhereItForms(t *testing.T) {
 // conflict.
 func TestLoad_ADefinitionReachedBelowAConflictFormsOnlyANewOne(t *testing.T) {
 	t.Parallel()
-	const targets = target + "type U {\n    id String primary\n}\ntype V {\n    id String primary\n}\n" +
+	const targets = target + typesUV +
 		"abstract type A {\n    x Integer[0, 5]\n    --> R (one) T\n}\n" +
 		"abstract type B {\n    x Integer[3, 10]\n    --> R (one) U\n}\n" +
 		"abstract type C extends A, B {\n}\n"
@@ -1565,11 +1596,13 @@ func typeNamed(message string) string {
 	return ""
 }
 
+const cExtendsMN = "type C extends M, N {\n    id String primary\n}\n"
+
 func TestLoad_ARelationReachedThroughSeveralAncestorsIsOneMember(t *testing.T) {
 	t.Parallel()
 	s := loadOK(t, "schema \"main\"\n"+target+"abstract type A {\n    --> R (one) T\n    *-> P (one) Q\n}\n"+
 		"part type Q {\n    id String primary\n}\nabstract type M extends A {\n}\nabstract type N extends A {\n}\n"+
-		"type C extends M, N {\n    id String primary\n}\n")
+		cExtendsMN)
 	c := schemaType(t, s, "C")
 	assert.Len(t, slices.Collect(c.AllAssociations()), 1)
 	assert.Len(t, slices.Collect(c.AllCompositions()), 1)
@@ -1646,6 +1679,8 @@ func TestLoad_AMemberOfUnknownTypeDrawsNoInheritanceConflict(t *testing.T) {
 	}
 }
 
+const typesBB2 = "type B {\n    id String primary\n}\ntype B2 {\n    id String primary\n}\n"
+
 // An issue that no resolution of an unknown type could clear is still reported beside it.
 func TestLoad_AnIssueNoResolutionCouldClearIsReported(t *testing.T) {
 	t.Parallel()
@@ -1664,14 +1699,14 @@ func TestLoad_AnIssueNoResolutionCouldClearIsReported(t *testing.T) {
 		},
 		"a property beside one that is not judged": {
 			body: "abstract type M {\n    code Nope\n    size String\n}\nabstract type N {\n    code String\n    size Integer\n}\n" +
-				"type C extends M, N {\n    id String primary\n}\n",
+				cExtendsMN,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_PROPERTY_CONFLICT: 1},
 		},
 		"a relation beside one that is not judged": {
-			body: "type B {\n    id String primary\n}\ntype B2 {\n    id String primary\n}\n" +
+			body: typesBB2 +
 				"abstract type M {\n    --> LINK (one) Nope\n    --> OTHER (one) B\n}\n" +
 				"abstract type N {\n    --> LINK (one) B\n    --> OTHER (one) B2\n}\n" +
-				"type C extends M, N {\n    id String primary\n}\n",
+				cExtendsMN,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1},
 		},
 		"a supertype's own shadow warning beside a definition of unknown type": {
@@ -1705,8 +1740,10 @@ func TestLoad_AnIssueNoResolutionCouldClearIsReported(t *testing.T) {
 // part that every resolution leaves apart draws its own.
 func TestLoad_AKnownPairBesideADefinitionOfUnknownTypeIsJudgedInAnyOrder(t *testing.T) {
 	t.Parallel()
+	const mLinkDecl = "abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n"
+	const nODecl = "abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n"
 
-	const targets = "type B {\n    id String primary\n}\ntype B2 {\n    id String primary\n}\n"
+	const targets = typesBB2
 	tests := map[string]struct {
 		supertypes string
 		code       diag.Code
@@ -1714,14 +1751,14 @@ func TestLoad_AKnownPairBesideADefinitionOfUnknownTypeIsJudgedInAnyOrder(t *test
 	}{
 		"a property": {"abstract type M {\n    code Nope\n}\nabstract type N {\n    code String\n}\n" +
 			"abstract type O {\n    code Integer\n}\n", diag.E_PROPERTY_CONFLICT, 1},
-		"an edge property": {targets + "abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n" +
+		"an edge property": {targets + mLinkDecl +
 			"abstract type N {\n    --> LINK (one) B {\n        w String\n    }\n}\n" +
 			"abstract type O {\n    --> LINK (one) B {\n        w Integer\n    }\n}\n", diag.E_RELATION_COLLISION, 1},
 		"an edge property beside two relations that differ in target": {targets +
-			"abstract type M {\n    --> LINK (one) B {\n        w Nope\n    }\n}\n" +
-			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n", diag.E_RELATION_COLLISION, 2},
+			mLinkDecl +
+			nODecl, diag.E_RELATION_COLLISION, 2},
 		"a relation target": {targets + "abstract type M {\n    --> LINK (one) Nope\n}\n" +
-			"abstract type N {\n    --> LINK (one) B\n}\nabstract type O {\n    --> LINK (one) B2\n}\n", diag.E_RELATION_COLLISION, 1},
+			nODecl, diag.E_RELATION_COLLISION, 1},
 	}
 	for name, tc := range tests {
 		for _, names := range permutations([]string{"M", "N", "O"}) {
@@ -1763,22 +1800,25 @@ func TestLoad_AKnownPairIsJudgedBesideADefinitionOfUnknownType(t *testing.T) {
 	}
 }
 
+const cExtendsBaseCode = "type C extends Base {\n    code Nope\n}\n"
+
 // Only the conflict is withheld, so the redeclaration decides nothing about annotations, as one that draws
 // the conflict decides nothing.
 func TestLoad_ARedeclarationRefusedUnreportedDecidesNoAnnotation(t *testing.T) {
 	t.Parallel()
+	const lDecl = "abstract type L extends Base {\n}\n"
 
 	const base = "abstract type Base {\n    id String primary\n    code String @index\n}\n"
 	tests := map[string]string{
-		"the redeclaration is of unknown type": base + "type C extends Base {\n    code Nope\n}\n",
+		"the redeclaration is of unknown type": base + cExtendsBaseCode,
 		"the inherited definition is of unknown type": "abstract type Base {\n    id String primary\n" +
 			"    code Nope @index\n}\ntype C extends Base {\n    code String\n}\n",
-		"a subtype beside a supertype that keeps the annotation": base + "abstract type L extends Base {\n}\n" +
+		"a subtype beside a supertype that keeps the annotation": base + lDecl +
 			"abstract type R extends Base {\n    code Nope\n}\ntype D extends L, R {\n}\n",
-		"a subtype, the supertypes in the other order": base + "abstract type L extends Base {\n}\n" +
+		"a subtype, the supertypes in the other order": base + lDecl +
 			"abstract type R extends Base {\n    code Nope\n}\ntype D extends R, L {\n}\n",
 		"a full-text annotation": "abstract type Base {\n    id String primary\n    code String @fulltext\n}\n" +
-			"type C extends Base {\n    code Nope\n}\n",
+			cExtendsBaseCode,
 	}
 	for name, body := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1792,18 +1832,19 @@ func TestLoad_ARedeclarationRefusedUnreportedDecidesNoAnnotation(t *testing.T) {
 // The redeclaration reads the same unresolved name as the definition it inherits, so the two agree.
 func TestLoad_ARedeclarationOfOneUnknownTypeKeepsItsAnnotationIssues(t *testing.T) {
 	t.Parallel()
+	const baseDecl = "abstract type Base {\n    id String primary\n    code Nope @index\n}\n"
 
 	tests := map[string]struct {
 		body string
 		want map[diag.Code]int
 	}{
 		"the shadow warning": {
-			body: "abstract type Base {\n    id String primary\n    code Nope @index\n}\n" +
-				"type C extends Base {\n    code Nope\n}\n",
+			body: baseDecl +
+				cExtendsBaseCode,
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.W_ANNOTATION_SHADOWED: 1},
 		},
 		"no shadow warning over another unknown type": {
-			body: "abstract type Base {\n    id String primary\n    code Nope @index\n}\n" +
+			body: baseDecl +
 				"type C extends Base {\n    code Nada\n}\n",
 			want: map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2},
 		},
@@ -1825,6 +1866,8 @@ func TestLoad_ARedeclarationOfOneUnknownTypeKeepsItsAnnotationIssues(t *testing.
 // A local type and an imported one of the same name must read as two types.
 func TestInheritance_IssuesNameEachDeclaringTypeAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
+	const yBaseDecl = `type Y { id String primary }
+abstract type Base { --> R (_:many) Y }`
 	cases := []struct {
 		name string
 		main string
@@ -1874,8 +1917,7 @@ type T extends lib.Base, Base { id String primary }`,
 			main: `type X { id String primary }
 abstract type Base { --> R (_:many) X }
 type T extends Base, lib.Base { id String primary }`,
-			lib: `type Y { id String primary }
-abstract type Base { --> R (_:many) Y }`,
+			lib:  yBaseDecl,
 			code: diag.E_RELATION_COLLISION,
 			want: `from Base and lib.Base`,
 		},
@@ -1884,8 +1926,7 @@ abstract type Base { --> R (_:many) Y }`,
 			main: `type X { id String primary }
 abstract type Base { --> R (_:many) X }
 type T extends lib.Base, Base { id String primary }`,
-			lib: `type Y { id String primary }
-abstract type Base { --> R (_:many) Y }`,
+			lib:  yBaseDecl,
 			code: diag.E_RELATION_COLLISION,
 			want: `from lib.Base and Base`,
 		},
@@ -1896,8 +1937,7 @@ abstract type Base { --> R (_:many) Y }`,
 	*-> PARTS (_:many) P
 }
 part type P extends lib.Base { name String primary }`,
-			lib: `type Y { id String primary }
-abstract type Base { --> R (_:many) Y }`,
+			lib:  yBaseDecl,
 			code: diag.E_INVALID_ASSOCIATION_TARGET,
 			want: `inherits association "R" from lib.Base`,
 		},
@@ -2151,7 +2191,7 @@ type Entity extends A, Audited {
 
 func TestAnnotation_AncestorsThatDisagreeOnAVectorSimilarityConflict(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type A {
 	id String primary
 	emb Vector[8] @vector(cosine)
@@ -2169,7 +2209,7 @@ type C extends A, B {
 
 func TestAnnotation_AVectorConflictReachedThroughChainsIsOne(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type G1 {
 	emb Vector[8] @vector(cosine)
 }
@@ -2187,7 +2227,7 @@ type C extends A, B {
 // Comparing an annotation with its own duplicate would add a self-contradictory conflict on every subtype.
 func TestAnnotation_ADuplicateOnAnAncestorIsOneIssue(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type Base {
 	id String primary
 	emb Vector[8] @vector(cosine) @vector(euclidean)
@@ -2200,7 +2240,7 @@ type Derived extends Base {
 
 func TestAnnotation_AVectorConflictNamesTheSupertypesThatBringIt(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type Base { emb Vector[8] }
 abstract type Cos { emb Vector[8] @vector(cosine) }
 abstract type Euc { emb Vector[8] @vector(euclidean) }
@@ -2373,7 +2413,7 @@ func TestAnnotation_ARejectedAnnotationIsNotShadowed(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			res := loadStringErr(t, "schema \"main\"\ntype Base {\n\tid String primary\n\t"+tt.decl+"\n}\ntype Derived extends Base {\n\t"+tt.redecl+"\n}\n")
+			res := loadErr(t, "schema \"main\"\ntype Base {\n\tid String primary\n\t"+tt.decl+"\n}\ntype Derived extends Base {\n\t"+tt.redecl+"\n}\n")
 			wantCounts(t, res, map[diag.Code]int{tt.want: 1})
 		})
 	}
@@ -2381,7 +2421,7 @@ func TestAnnotation_ARejectedAnnotationIsNotShadowed(t *testing.T) {
 
 func TestInheritance_APropertyConflictReachedThroughChainsIsOne(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type G1 { x String }
 abstract type G2 { x Integer }
 abstract type A extends G1 { aa String }
@@ -2414,7 +2454,7 @@ type D extends B {
 // Honouring either arm would silently override the other's decision.
 func TestAnnotation_ADiamondsArmsThatDisagreeAreAnError(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type Base { first_seen Timestamp @writeOnce }
 abstract type Mutable extends Base { first_seen Timestamp }
 abstract type Other extends Base { tag String }
@@ -2427,7 +2467,7 @@ type Doc extends Mutable, Other { id String primary }`)
 
 func TestAnnotation_ADisagreementReachesThroughAChain(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type Base { first_seen Timestamp @writeOnce }
 abstract type Mutable extends Base { first_seen Timestamp }
 abstract type Deeper extends Mutable { extra String }
@@ -2493,7 +2533,7 @@ type Leaf extends `+order+` { id String primary }`)
 // An unresolved datatype reference still equals itself.
 func TestInheritance_AnUnresolvableDatatypeDoesNotConflictWithItself(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 
 abstract type A {
 	amount ext.Amount
@@ -2518,7 +2558,7 @@ type D extends A, B, C {
 // B and meet C on reload.
 func TestInheritance_EqualRelationRivalsAreOneCollisionThatNamesEach(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 type U { id String primary }
 type V { id String primary }
 abstract type A { --> REL (one) U }
@@ -2532,7 +2572,7 @@ type T extends A, B, C { id String primary }`)
 
 func TestInheritance_DistinctRelationRivalsAreTwoCollisions(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 type U { id String primary }
 type V { id String primary }
 type W { id String primary }
@@ -2548,7 +2588,7 @@ type T extends A, B, C { id String primary }`)
 // alone.
 func TestAnnotation_ARejectedRedeclarationSuppressesNothing(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "main"
+	res := loadErr(t, `schema "main"
 abstract type Base { x String @index }
 abstract type Mark { x String @index }
 abstract type Mid extends Base { x Integer }
@@ -2604,7 +2644,7 @@ func TestInheritance_AnOwnRelationThatClashesIsReportedAsDeclared(t *testing.T) 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, issueLines(loadStringErr(t, base+tt.body)))
+			assert.Equal(t, tt.want, issueLines(loadErr(t, base+tt.body)))
 		})
 	}
 }
@@ -2665,14 +2705,14 @@ func TestInheritance_ARivalReachedTwiceIsRelatedOnce(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, issueLines(loadStringErr(t, tt.src)))
+			assert.Equal(t, tt.want, issueLines(loadErr(t, tt.src)))
 		})
 	}
 }
 
 func TestInherit_ACycleRelatesEachExtendsReferenceInItsDirection(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, "schema \"s\"\ntype A extends B {\n    id String primary\n}\ntype B extends A {\n    k String primary\n}\n")
+	res := loadErr(t, "schema \"s\"\ntype A extends B {\n    id String primary\n}\ntype B extends A {\n    k String primary\n}\n")
 	assert.Equal(t, []string{
 		`E_INHERIT_CYCLE@2:1 inheritance cycle detected: A -> B -> A; A extends B@2:16; B extends A@5:16`,
 	}, issueLines(res))
@@ -2690,7 +2730,7 @@ func TestInheritance_ASupertypeReachedTwiceIsListedOnce(t *testing.T) {
 func TestInvariant_APairASupertypeReportedIsNotReportedAgain(t *testing.T) {
 	t.Parallel()
 	for _, clause := range []string{"A, B, S3", "S3, A, B"} {
-		res := loadStringErr(t, "schema \"s\"\nabstract type M1 {\n    ! \"r\" 1 > 0\n}\nabstract type M2 {\n    ! \"r\" 2 > 0\n}\n"+
+		res := loadErr(t, "schema \"s\"\nabstract type M1 {\n    ! \"r\" 1 > 0\n}\nabstract type M2 {\n    ! \"r\" 2 > 0\n}\n"+
 			"abstract type S3 extends M1, M2 {\n}\nabstract type A {\n    ! \"r\" 1 > 0\n}\nabstract type B {\n    ! \"r\" 2 > 0\n}\n"+
 			"type T extends "+clause+" {\n    id String primary\n}\n")
 		assert.Equal(t, []string{
@@ -2727,7 +2767,7 @@ func TestAnnotation_OneAnnotationReachedTwiceIsOne(t *testing.T) {
 
 func TestAnnotation_ADisagreementIsReportedOncePerTypeAndAnnotation(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, "schema \"s\"\nabstract type A {\n    emb Vector[8] @vector(cosine)\n}\nabstract type B {\n    emb Vector[8] @vector(euclidean)\n}\n"+
+	res := loadErr(t, "schema \"s\"\nabstract type A {\n    emb Vector[8] @vector(cosine)\n}\nabstract type B {\n    emb Vector[8] @vector(euclidean)\n}\n"+
 		"abstract type C {\n    emb Vector[8] @vector(euclidean)\n}\ntype D extends A, B, C {\n    id String primary\n}\n")
 	assert.Equal(t, []string{
 		`E_INVALID_ANNOTATION@11:1 type "D" inherits conflicting @vector annotations for property "emb" from A and B; annotation declared here@6:19; conflicting annotation declared here@3:19`,
@@ -2738,7 +2778,7 @@ func TestAnnotation_ADisagreementIsReportedOncePerTypeAndAnnotation(t *testing.T
 // disagrees.
 func TestAnnotation_AnOmissionThatSettlesADisagreementHoldsBelow(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
+	res := loadErr(t, `schema "s"
 abstract type Base { first_seen Timestamp @writeOnce }
 abstract type Mutable extends Base { first_seen Timestamp }
 abstract type Other extends Base { tag String }
@@ -2763,7 +2803,7 @@ func TestInheritance_EdgePropertiesOfUnknownTypeCompareTheirBoundsInEveryOrder(t
 		{"w List<Nope>[0, 5]", "w List<Integer>[1, 2]"},
 		{"w List<Integer>[1, 2]", "w List<Nope>[0, 5]"},
 	} {
-		res := loadStringErr(t, "schema \"s\"\ntype Z {\n    id String primary\n}\nabstract type A {\n    --> R (one) Z {\n        "+pair[0]+
+		res := loadErr(t, "schema \"s\"\ntype Z {\n    id String primary\n}\nabstract type A {\n    --> R (one) Z {\n        "+pair[0]+
 			"\n    }\n}\nabstract type B {\n    --> R (one) Z {\n        "+pair[1]+"\n    }\n}\ntype T extends A, B {\n    id String primary\n}\n")
 		assert.Equal(t, map[diag.Code]int{diag.E_INVALID_EDGE_PROPERTY_TYPE: 2, diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1}, codeCounts(res), "%s then %s", pair[0], pair[1])
 	}
@@ -2780,7 +2820,7 @@ func TestPrimaryKey_AKeyOfUnknownKindStaysInItsTypesKey(t *testing.T) {
 		{"Vector[0]", map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
 		{"Nope", map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1}},
 	} {
-		res := loadStringErr(t, `schema "s"
+		res := loadErr(t, `schema "s"
 type T {
 	id `+key.decl+` primary
 	k String primary
@@ -2797,7 +2837,7 @@ type U {
 
 func TestPrimaryKey_AKeyOfUnknownKindStillMakesAnIndexOnItRedundant(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, "schema \"s\"\nabstract type A {\n    k String primary @index\n}\ntype C extends A {\n    k Nope primary\n}\n")
+	res := loadErr(t, "schema \"s\"\nabstract type A {\n    k String primary @index\n}\ntype C extends A {\n    k Nope primary\n}\n")
 	assert.Equal(t, []string{
 		`E_INVALID_ANNOTATION_TARGET@3:5 @index on primary-key property "k" is redundant: "C" keys on it alone, so the uniqueness constraint it emits already backs an index; primary key emitted here@5:1`,
 		`E_UNKNOWN_TYPE@6:7 unknown type "Nope" in datatype reference; a property type must be a built-in or a declared datatype`,
@@ -2808,7 +2848,7 @@ func TestPrimaryKey_AKeyOfUnknownKindStillMakesAnIndexOnItRedundant(t *testing.T
 // as when the supertype that brings it refused its own redeclaration.
 func TestInheritance_TheNarrowestDefinitionHoldsThePlaceBesideARefusedRedeclaration(t *testing.T) {
 	t.Parallel()
-	res := loadStringErr(t, `schema "s"
+	res := loadErr(t, `schema "s"
 abstract type S1 {
     fooBar Integer
 }
@@ -2848,8 +2888,226 @@ func TestInheritance_AnOwnDefinitionTheParserRefusedConflictsWithNothing(t *test
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			res := loadStringErr(t, "schema \"s\"\nabstract type A { x "+tt.a+" }\nabstract type B { x "+tt.b+" }\ntype T extends A, B {\n    id String primary\n    x "+tt.own+"\n}\n")
+			res := loadErr(t, "schema \"s\"\nabstract type A { x "+tt.a+" }\nabstract type B { x "+tt.b+" }\ntype T extends A, B {\n    id String primary\n    x "+tt.own+"\n}\n")
 			assert.Equal(t, tt.want, issueLines(res))
+		})
+	}
+}
+
+func TestLoad_InheritCycle_ThroughARepeatedSupertypeIsOneIssue(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"schema \"m\"\ntype A extends A, A { id String primary }\n",
+		"schema \"m\"\ntype A extends B { id String primary }\ntype B extends A, A { id String primary }\n",
+		"schema \"m\"\ntype B extends A { id String primary }\ntype A extends B, B { id String primary }\n",
+	} {
+		wantCounts(t, loadErr(t, source), map[diag.Code]int{diag.E_INHERIT_CYCLE: 1})
+	}
+}
+
+// Every reader of the clause sees one edge.
+func TestLoad_RepeatedSupertypeIsOneEdge(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, "schema \"m\"\ntype A extends Nope, Nope { id String primary }\n")
+	wantCounts(t, res, map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1})
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(t.Context(), "schema \"m\"\ntype B { id String primary }\ntype A extends B, B { }\n", "m.yammm", schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res))
+	a, ok := s.Type("A")
+	require.True(t, ok, "no type A")
+	assert.Len(t, slices.Collect(a.Inherits()), 1)
+}
+
+// The cycle's message and span must not depend on map order.
+func TestLoad_InheritCycle_ReportedFromTheFirstDeclaration(t *testing.T) {
+	t.Parallel()
+	const source = "schema \"m\"\ntype W extends U { id String primary }\ntype U extends W { id String primary }\n"
+	for range 64 {
+		res := loadErr(t, source)
+		wantCounts(t, res, map[diag.Code]int{diag.E_INHERIT_CYCLE: 1})
+		for issue := range res.Issues() {
+			require.Equal(t, "inheritance cycle detected: W -> U -> W", issue.Message())
+			require.Equal(t, 2, issue.Span().Start.Line, "W's declaration")
+		}
+	}
+}
+
+// The key's type is unknowable, not invalid, and the declared primary is not absent.
+func TestLoad_FailedImport_AliasTypedPrimaryKeySuppressed(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as other
+type Thing { id other.IdType primary }`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE:           1,
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 0,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+// An undeclared local name has no import failure to defer to. A suppression keyed on mere unresolvedness
+// would turn this failure into a clean load.
+func TestLoad_UnknownNamePrimaryKey_StaysRejected(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+type Thing { id Mystery primary }`)
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE:             1,
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 0,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+// Integer is not a permitted key type, and the type still declares a primary.
+func TestLoad_NonKeyablePrimaryKey_NoAbsenceBlame(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+type Thing { id Integer primary }`)
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 1,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+// Every descendant's merged property set carries the same inherited Property.
+func TestLoad_InheritedRejectedPrimaryKey_ReportedOnce(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+type Base { id Integer primary }
+type C1 extends Base { a String }
+type C2 extends Base { b String }`)
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 1,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+func TestLoad_QualifiedPrimaryKeyNamingNoImport_SingleError(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "d"
+
+type Thing {
+	id bogus.IdType primary
+}
+`)
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE:             1,
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 0,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+// The import resolves but does not declare the datatype, so alias resolution reports it and the primary-key
+// check defers.
+func TestLoad_PrimaryKeyTypedByResolvedImportMissingDatatype_SingleUnknownType(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./other" as other
+type Thing { id other.Missing primary }`),
+		"other.yammm": []byte(otherCodeSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_UNKNOWN_TYPE:             1,
+		diag.E_INVALID_PRIMARY_KEY_TYPE: 0,
+		diag.E_NO_PRIMARY_KEY:           0,
+	})
+}
+
+func TestLoad_PrimaryKeyTypedByResolvedImportedDatatype_Resolves(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./other" as other
+type Thing { id other.Code primary }`),
+		"other.yammm": []byte(otherCodeSchema),
+	}, "main.yammm", schema.WithModuleRoot(t.TempDir()))
+	require.NoError(t, err, "a primary key typed by a resolved imported datatype loads cleanly")
+	require.False(t, s.IsZero(), "expected a non-zero schema")
+}
+
+// The entry imports b, where b.B extends c.C, and never imports c.
+func TestLoad_InheritsThroughASchemaItNeverImports(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "c.yammm"), "schema \"c\"\n\ntype C {\n\tid String primary\n\textra String\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "b.yammm"), "schema \"b\"\n\nimport \"./c\" as c\n\ntype B extends c.C {\n\tname String\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "x.yammm"), "schema \"x\"\n\nimport \"./b\" as b\n\ntype X extends b.B {\n\tmine String\n}\n")
+	x, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), filepath.Join(dir, "x.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+	})
+	require.False(t, x.IsZero(), "load x: %s", issueLines(res))
+	require.NoError(t, diagtest.Err(res), "%s", issueLines(res))
+	xt, ok := x.Type("X")
+	require.True(t, ok, "x declares no type X")
+	got := map[string]bool{}
+	for p := range xt.AllProperties() {
+		got[p.Name()] = true
+	}
+	for _, want := range []string{"id", "extra", "name", "mine"} {
+		assert.True(t, got[want], "X lacks the inherited property %q; it has %v", want, got)
+	}
+}
+
+// The declarations are in c, which the entry never imports, so the walk reaches b.M's merged copy first and
+// Y's annotation copies it again.
+func TestLoad_OriginOfACopyOfACopyIsTheDeclaredProperty(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "c.yammm"), "schema \"c\"\n\nabstract type N1 {\n\tid String primary\n\tx Timestamp\n}\n\nabstract type N2 {\n\tx Timestamp @writeOnce\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "b.yammm"), "schema \"b\"\n\nimport \"./c\" as c\n\nabstract type M extends c.N1, c.N2 {\n\ty String\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "x.yammm"), "schema \"x\"\n\nimport \"./b\" as b\n\nabstract type Y {\n\tx Timestamp @index\n}\n\ntype T extends b.M, Y {\n\tz String\n}\n")
+	x, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), filepath.Join(dir, "x.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+	})
+	require.False(t, x.IsZero(), "load x: %s", issueLines(res))
+	require.NoError(t, diagtest.Err(res), "%s", issueLines(res))
+
+	property := func(s schema.Schema, typeName string) schema.Property {
+		t.Helper()
+		typ, ok := s.Type(typeName)
+		require.True(t, ok, "%s declares no type %s", s.Name(), typeName)
+		p, ok := typ.Property("x")
+		require.True(t, ok, "%s holds no property x", typeName)
+		return p
+	}
+	b := resolveImportSchema(t, x, "b")
+	declared := property(resolveImportSchema(t, b, "c"), "N1")
+	copied := property(b, "M")
+	merged := property(x, "T")
+	require.False(t, copied == declared || merged == copied, "each merge carries its own copy, or the fixture holds no copy of a copy")
+	assert.True(t, merged.Origin() == declared, "Origin of a copy of a copy is the declared property, not the copy it was merged from") //nolint:testifylint // == on a record handle compares identity; assert.Equal compares content
+}
+
+// A primary key is a string, a UUID, a date or a timestamp, or an alias of one.
+func TestLoad_APrimaryKeyIsAStringUUIDDateOrTimestamp(t *testing.T) {
+	t.Parallel()
+	for typ, allowed := range map[string]bool{
+		"String": true, "UUID": true, "Date": true, "Timestamp": true, "Key": true,
+		"Integer": false, "Float": false, "Boolean": false, `Enum["a", "b"]`: false, `Pattern["x"]`: false,
+		"Vector[3]": false, "List<String>": false, "Count": false,
+	} {
+		t.Run(typ, func(t *testing.T) {
+			t.Parallel()
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadString(t.Context(), "schema \"s\"\ntype Key = String\ntype Count = Integer\ntype T {\n\tid "+typ+" primary\n}\n", "s.yammm", schema.WithWarnings(warn))
+			})
+			if allowed {
+				assert.False(t, s.IsZero(), "%v", res)
+				return
+			}
+			assert.Equal(t, []string{"E_INVALID_PRIMARY_KEY_TYPE"}, issueCodes(res))
 		})
 	}
 }

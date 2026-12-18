@@ -1,0 +1,7 @@
+schema "main"
+
+import "lib/dep" as dep
+
+type T {
+	id String primary
+}

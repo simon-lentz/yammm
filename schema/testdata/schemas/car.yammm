@@ -1,0 +1,10 @@
+schema "s"
+
+type Car {
+	vin String primary
+	*-> WHEEL (one) Wheel
+}
+
+part type Wheel {
+	pos String @writeOnce
+}

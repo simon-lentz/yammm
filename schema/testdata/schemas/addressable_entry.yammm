@@ -1,0 +1,7 @@
+schema "entry"
+
+import "base.yammm" as base
+
+type Beacon {
+	id String primary
+}

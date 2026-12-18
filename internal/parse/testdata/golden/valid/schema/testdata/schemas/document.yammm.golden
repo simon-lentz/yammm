@@ -1,0 +1,171 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Document",
+      "name_span": {
+        "s": 20,
+        "e": 28
+      },
+      "props": [
+        {
+          "name": "content_hash",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 45,
+              "e": 51
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 32,
+            "e": 59
+          }
+        },
+        {
+          "name": "state",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 74,
+              "e": 80
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 81,
+                "e": 87
+              }
+            }
+          ],
+          "span": {
+            "s": 61,
+            "e": 87
+          }
+        },
+        {
+          "name": "published_on",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 102,
+              "e": 106
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 107,
+                "e": 113
+              }
+            }
+          ],
+          "span": {
+            "s": 89,
+            "e": 113
+          }
+        },
+        {
+          "name": "embedding",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "768"
+            ],
+            "span": {
+              "s": 128,
+              "e": 139
+            }
+          },
+          "anns": [
+            {
+              "name": "vector",
+              "args": [
+                {
+                  "kind": "ident",
+                  "text": "cosine",
+                  "span": {
+                    "s": 148,
+                    "e": 154
+                  }
+                }
+              ],
+              "has_parens": true,
+              "span": {
+                "s": 140,
+                "e": 155
+              }
+            }
+          ],
+          "span": {
+            "s": 115,
+            "e": 155
+          }
+        },
+        {
+          "name": "first_seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 170,
+              "e": 179
+            }
+          },
+          "anns": [
+            {
+              "name": "writeOnce",
+              "span": {
+                "s": 180,
+                "e": 190
+              }
+            }
+          ],
+          "span": {
+            "s": 157,
+            "e": 190
+          }
+        }
+      ],
+      "type_anns": [
+        {
+          "name": "index",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "state",
+              "span": {
+                "s": 200,
+                "e": 205
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "published_on",
+              "span": {
+                "s": 207,
+                "e": 219
+              }
+            }
+          ],
+          "has_parens": true,
+          "span": {
+            "s": 192,
+            "e": 220
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 222
+      }
+    }
+  ]
+}

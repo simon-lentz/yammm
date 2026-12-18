@@ -1,0 +1,5 @@
+schema "dep"
+
+type D {
+	id String primary
+}

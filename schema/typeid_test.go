@@ -12,9 +12,7 @@ func TestTypeID_NamesATypeAcrossLoads(t *testing.T) {
 	t.Parallel()
 	first, second := loadModel(t), loadModel(t)
 	order, again := schemaType(t, first, "Order"), schemaType(t, second, "Order")
-	if order == again {
-		t.Error("two loads give one handle")
-	}
+	assert.True(t, order != again, "each load gives its own handle") //nolint:testifylint // != on a record handle compares identity; assert.NotEqual compares content
 	assert.Equal(t, order.ID(), again.ID())
 	assert.NotEqual(t, order.ID(), schemaType(t, first, "Person").ID())
 

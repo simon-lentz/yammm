@@ -190,7 +190,7 @@ func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {
 func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "dep.yammm"), []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "dep.yammm"), []byte(depSchema), 0o600))
 	entry := filepath.Join(root, "main.yammm")
 	writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"./dep\" as a\nimport \"./dep.yammm\" as b\n\ntype T {\n\tid String primary\n}\n")
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -214,19 +214,19 @@ func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
 // The details and the related note name the alias only of the declaration that has one.
 func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) {
 	t.Parallel()
-	const a = "schema \"a\"\n\ntype Thing {\n\tid String primary\n}\n"
+	a := aThingSchema
 	tests := map[string]struct {
 		imports string
 		details map[string]string
 		related string
 	}{
 		"the first declaration has none": {
-			imports: "import \"./a\" as one\nimport \"./a\"\n",
+			imports: duplicateImportUnaliased,
 			details: map[string]string{diag.DetailKeyDuplicateAlias: "a"},
 			related: "first imported here",
 		},
 		"the duplicate has none": {
-			imports: "import \"./a\" as x\nimport \"./a\" as one\n",
+			imports: duplicateImportAliased,
 			details: map[string]string{diag.DetailKeyFirstAlias: "x"},
 			related: "first imported here as \"x\"",
 		},
@@ -234,8 +234,8 @@ func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			main := "schema \"main\"\n" + tt.imports + "\ntype T {\n\tid String primary\n}\n"
-			dir := writeFiles(t, map[string]string{"a.yammm": a, "main.yammm": main, "yammm.mod": ""})
+			main := "schema \"main\"\n" + tt.imports + "\n" + typeT
+			dir := writeSchemaDir(t, map[string]string{"a.yammm": a, "main.yammm": main, "yammm.mod": ""})
 			_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
 			})
@@ -259,4 +259,85 @@ func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) 
 			}
 		})
 	}
+}
+
+func TestLoad_TwoUnresolvableImports_BothReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost_one" as g1
+import "./ghost_two" as g2
+type Thing { id String primary }`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE: 2,
+	})
+}
+
+// Declarations are checked in source order, so the later one is always the one blamed.
+func TestLoad_SameFileTwoSpellings_SingleDuplicateReport(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./a" as x
+import "./a.yammm" as y
+type Thing { id String primary }`),
+		"a.yammm": []byte(`schema "a"`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_DUPLICATE_IMPORT: 1,
+	})
+
+	for issue := range res.Issues() {
+		if issue.Code() != diag.E_DUPLICATE_IMPORT {
+			continue
+		}
+		assert.Equal(t, 3, issue.Span().Start.Line, "the later declaration, whatever the map order")
+		details := make(map[string]string)
+		for _, d := range issue.Details() {
+			details[d.Key] = d.Value
+		}
+		assert.Equal(t, "x", details[diag.DetailKeyFirstAlias], "the earlier declaration is the kept one")
+		assert.Equal(t, "y", details[diag.DetailKeyDuplicateAlias], "the later declaration is the duplicate")
+	}
+}
+
+// A compile failure keeps its resolved SourceID, so the duplicate check sees the collision in the same pass.
+func TestLoad_SameBrokenFileTwoSpellings_DuplicateStillReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./d" as d1
+import "./d.yammm" as d2
+type Thing { id String primary }`),
+		"d.yammm": []byte(brokenSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_NO_PRIMARY_KEY:   1, // d.yammm's own defect, reported once
+		diag.E_UPSTREAM_FAIL:    2, // one per importing declaration
+		diag.E_DUPLICATE_IMPORT: 1, // the two spellings name the same file
+	})
+}
+
+func TestImportPath_TwoSpellingsOfOneFileAreADuplicateImport(t *testing.T) {
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "common.yammm"), "schema \"common\"\n\ntype Base {\n\tid UUID primary\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "main.yammm"), "schema \"main\"\n\nimport \"./common\" as a\nimport \"./common.yammm\" as b\n\ntype Person {\n\tname String primary\n}\n")
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+	})
+	require.True(t, s.IsZero(), "schema should be zero when duplicate imports are detected")
+
+	found := false
+	for issue := range res.Issues() {
+		if issue.Code() == diag.E_DUPLICATE_IMPORT {
+			found = true
+			assert.Contains(t, issue.Message(), "imported multiple times")
+			assert.Contains(t, issue.Message(), "common.yammm")
+		}
+	}
+	assert.True(t, found, "should emit E_DUPLICATE_IMPORT when two imports resolve to the same schema")
 }

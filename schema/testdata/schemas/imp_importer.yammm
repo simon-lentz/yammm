@@ -1,0 +1,7 @@
+schema "main"
+
+import "./imp.yammm" as i
+
+type T {
+	id String primary
+}

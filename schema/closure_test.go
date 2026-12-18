@@ -1,11 +1,15 @@
 package schema_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -13,46 +17,13 @@ import (
 func loadClosureFixture(t *testing.T) schema.Schema {
 	t.Helper()
 	sources := map[string][]byte{
-		"entry.yammm": []byte(`schema "entry"
-
-import "a.yammm" as a
-import "b.yammm" as b
-
-type Root {
-	id String primary
-	--> IN_A (one) a.Alpha
-	--> IN_B (one) b.Beta
-}
-`),
-		"a.yammm": []byte(`schema "a"
-
-import "base.yammm" as base
-
-type Alpha {
-	id String primary
-	--> GROUNDED (one) base.Ground
-}
-`),
-		"b.yammm": []byte(`schema "b"
-
-import "base.yammm" as base
-
-type Beta {
-	id String primary
-	--> GROUNDED (one) base.Ground
-}
-`),
-		"base.yammm": []byte(`schema "base"
-
-type Ground {
-	id String primary
-}
-`),
+		"entry.yammm": []byte(diamondEntrySchema),
+		"a.yammm":     []byte(testdataSchema("closure/a")),
+		"b.yammm":     []byte(testdataSchema("closure/b")),
+		"base.yammm":  []byte(testdataSchema("closure/base")),
 	}
 	s, err := schema.LoadSourcesWithEntry(t.Context(), sources, "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
+	require.NoError(t, err)
 	return s
 }
 
@@ -66,9 +37,7 @@ func TestClosure_DiamondOrderAndDedup(t *testing.T) {
 	}
 	// Entry first, then direct imports in declaration order, then transitive imports breadth-first.
 	want := []string{"entry", "a", "b", "base"}
-	if !slices.Equal(names, want) {
-		t.Errorf("closure order = %v, want %v", names, want)
-	}
+	assert.Equal(t, want, names)
 }
 
 func TestClosure_NoImports(t *testing.T) {
@@ -78,17 +47,11 @@ type Only {
 	id String primary
 }
 `, "test.yammm")
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
+	require.NoError(t, err)
 
 	closure := slices.Collect(s.Closure())
-	if len(closure) != 1 {
-		t.Fatalf("closure length = %d, want 1", len(closure))
-	}
-	if closure[0] != s {
-		t.Error("an import-free closure must contain exactly the schema itself")
-	}
+	require.Len(t, closure, 1)
+	assert.True(t, closure[0] == s, "an import-free closure holds the schema itself") //nolint:testifylint // == on a record handle compares identity; assert.Equal compares content
 }
 
 func TestTypeByID(t *testing.T) {
@@ -96,16 +59,10 @@ func TestTypeByID(t *testing.T) {
 
 	t.Run("local type", func(t *testing.T) {
 		root, ok := s.Type("Root")
-		if !ok {
-			t.Fatal("type Root missing")
-		}
+		require.True(t, ok, "type Root missing")
 		got, ok := s.TypeByID(root.ID())
-		if !ok {
-			t.Fatal("TypeByID missed a local type")
-		}
-		if got != root {
-			t.Error("TypeByID must return the identical Type")
-		}
+		require.True(t, ok, "TypeByID missed a local type")
+		assert.True(t, got == root, "TypeByID returns the identical Type") //nolint:testifylint // == on a record handle compares identity; assert.Equal compares content
 	})
 
 	t.Run("transitively imported type", func(t *testing.T) {
@@ -115,32 +72,50 @@ func TestTypeByID(t *testing.T) {
 				base = sc
 			}
 		}
-		if base.IsZero() {
-			t.Fatal("base schema missing from closure")
-		}
+		require.False(t, base.IsZero(), "base schema missing from closure")
 		ground, ok := base.Type("Ground")
-		if !ok {
-			t.Fatal("type Ground missing")
-		}
+		require.True(t, ok, "type Ground missing")
 
 		got, ok := s.TypeByID(ground.ID())
-		if !ok {
-			t.Fatal("TypeByID missed a transitively imported type")
-		}
-		if got != ground {
-			t.Error("TypeByID must return the identical Type")
-		}
+		require.True(t, ok, "TypeByID missed a transitively imported type")
+		assert.True(t, got == ground, "TypeByID returns the identical Type") //nolint:testifylint // == on a record handle compares identity; assert.Equal compares content
 	})
 
 	t.Run("zero TypeID misses", func(t *testing.T) {
-		if _, ok := s.TypeByID(schema.TypeID{}); ok {
-			t.Error("zero TypeID must miss")
-		}
+		_, ok := s.TypeByID(schema.TypeID{})
+		assert.False(t, ok, "zero TypeID must miss")
 	})
 
 	t.Run("unknown TypeID misses", func(t *testing.T) {
-		if _, ok := s.TypeByID(schema.NewTypeID(yammmtest.Must(location.NewSourceID("nowhere.yammm")), "Ghost")); ok {
-			t.Error("unknown TypeID must miss")
-		}
+		ghost := schemaType(t, loadOK(t, "schema \"g\"\ntype Ghost {\n\tid String primary\n}\n"), "Ghost")
+		_, ok := s.TypeByID(ghost.ID())
+		assert.False(t, ok, "a TypeID from another load misses")
 	})
+}
+
+func TestDeepDiamond_EveryWalkVisitsAMemberOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	key := filepath.Join(dir, "next.yammm")
+	sources := deepDiamond(dir)
+	sources[key] = []byte("schema \"next\"\n\nimport \"./a0\" as t\n\ntype K {\n\tid String primary\n}\n")
+	_, err := schema.LoadSourcesWithEntry(t.Context(), sources, key, schema.WithSourcesOnly(true), schema.WithModuleRoot(dir))
+	require.NoError(t, err)
+}
+
+func deepDiamond(dir string) map[string][]byte {
+	sources := map[string][]byte{}
+	for i := range deepDiamondDepth {
+		for _, side := range []string{"a", "b"} {
+			name := fmt.Sprintf("%s%d", side, i)
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "schema %q\n\n", name)
+			if i+1 < deepDiamondDepth {
+				fmt.Fprintf(&sb, "import \"./a%d\" as x\nimport \"./b%d\" as y\n\n", i+1, i+1)
+			}
+			fmt.Fprintf(&sb, "type T%s {\n\tid String primary\n}\n", name)
+			sources[filepath.Join(dir, name+".yammm")] = []byte(sb.String())
+		}
+	}
+	return sources
 }

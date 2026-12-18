@@ -1,0 +1,71 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 20,
+        "e": 21
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 28,
+              "e": 34
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 25,
+            "e": 42
+          }
+        },
+        {
+          "name": "x",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 47,
+              "e": 53
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "args": [
+                {
+                  "kind": "ident",
+                  "text": "id",
+                  "span": {
+                    "s": 61,
+                    "e": 63
+                  }
+                }
+              ],
+              "has_parens": true,
+              "span": {
+                "s": 54,
+                "e": 64
+              }
+            }
+          ],
+          "span": {
+            "s": 44,
+            "e": 64
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 66
+      }
+    }
+  ]
+}

@@ -12,14 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
@@ -32,38 +29,10 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
 )
-
-// requireOK logs every collected issue before it fails, so a load failure is diagnosable.
-func requireOK(t *testing.T, result diag.Result) {
-	t.Helper()
-	if diagtest.Err(result) != nil {
-		for _, issue := range slices.Collect(result.Issues()) {
-			t.Logf("Unexpected issue: %v", issue)
-		}
-	}
-	assert.NoError(t, diagtest.Err(result), "Unexpected errors: %v", result)
-}
-
-func loadOK(t *testing.T, source string) schema.Schema {
-	t.Helper()
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), source, "test.yammm", schema.WithWarnings(warn))
-	})
-	requireOK(t, result)
-	require.False(t, s.IsZero())
-	return s
-}
-
-func loadErr(t *testing.T, source string) diag.Result {
-	t.Helper()
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), source, "test.yammm", schema.WithWarnings(warn))
-	})
-	require.True(t, s.IsZero(), "load should fail")
-	require.Error(t, diagtest.Err(result), "load should produce error diagnostics")
-	return result
-}
 
 func TestString_SimpleSchema(t *testing.T) {
 	source := `schema "test" type Person { name String primary }`
@@ -669,15 +638,16 @@ type Child extends b.Base {
 
 // The markers of both the main schema and its import must be cleared.
 func TestSources_RecoveryAfterImportFailure(t *testing.T) {
+	const mainPersonHead = `schema "main"
+import "./helper"
+type Person {
+	name String primary
+}`
 	ctx := t.Context()
 	tmpDir := t.TempDir()
 
 	brokenSources := map[string][]byte{
-		"main.yammm": []byte(`schema "main"
-import "./helper"
-type Person {
-	name String primary
-}`),
+		"main.yammm":   []byte(mainPersonHead),
 		"helper.yammm": []byte(`INVALID`),
 	}
 
@@ -686,11 +656,7 @@ type Person {
 	require.True(t, s1.IsZero())
 
 	fixedSources := map[string][]byte{
-		"main.yammm": []byte(`schema "main"
-import "./helper"
-type Person {
-	name String primary
-}`),
+		"main.yammm": []byte(mainPersonHead),
 		"helper.yammm": []byte(`schema "helper"
 type Base {
 	id UUID primary
@@ -950,9 +916,8 @@ func requireOneEscape(t *testing.T, result diag.Result, importPath, reason strin
 			found++
 		}
 	}
-	if found != 1 || len(got) != 1 {
-		t.Errorf("want one E_PATH_ESCAPE for %q naming %q, widening %v; got %q", importPath, reason, widen, got)
-	}
+	assert.Equal(t, 1, found, "%q %q %v: %q", importPath, reason, widen, got)
+	assert.Len(t, got, 1, "%q %q %v", importPath, reason, widen)
 }
 
 // A wider root follows a relative link when it holds the link's target, so the message offers one. A link
@@ -1032,7 +997,7 @@ func TestLoad_ALinkCycleThroughTheRootIsNoEscape(t *testing.T) {
 func TestLoad_ASecondDeclarationOfABoundAliasIsNotRead(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeHostPathFile(t, filepath.Join(root, "dep.yammm"), "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n")
+	writeHostPathFile(t, filepath.Join(root, "dep.yammm"), depSchema)
 	entry := filepath.Join(root, "main.yammm")
 	writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"./dep\" as d\nimport \"./missing\" as d\n\ntype T {\n\tid String primary\n}\n")
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -1182,9 +1147,7 @@ func requireReadFailure(t *testing.T, result diag.Result) {
 			failures = -1
 		}
 	}
-	if failures != 1 {
-		t.Errorf("want one Fatal E_LOAD_IO_FAILURE and no E_PATH_ESCAPE; got %q", got)
-	}
+	assert.Equal(t, 1, failures, "%q", got)
 }
 
 func TestLoad_BoundaryPath_AtRoot(t *testing.T) {
@@ -1738,15 +1701,6 @@ type HolderB { id String primary --> REF (one) c.BaseCommon }`),
 	return dir
 }
 
-func resolveImportSchema(t *testing.T, s schema.Schema, alias string) schema.Schema {
-	t.Helper()
-	imp, ok := s.ImportByAlias(alias)
-	require.True(t, ok, "import alias %q not found on schema %q", alias, s.Name())
-	resolved := imp.Schema()
-	require.False(t, resolved.IsZero(), "import %q on schema %q has no resolved schema", alias, s.Name())
-	return resolved
-}
-
 func TestLoad_EachCallCompilesItsOwnSchemas(t *testing.T) {
 	dir := writeTwoRootsOverACommonImport(t)
 	ctx := t.Context()
@@ -1761,9 +1715,7 @@ func TestLoad_EachCallCompilesItsOwnSchemas(t *testing.T) {
 	require.False(t, sB.IsZero())
 	require.NoError(t, err)
 
-	if resolveImportSchema(t, sA, "c") == resolveImportSchema(t, sB, "c") {
-		t.Error("independent Loads must produce independent Schema records for shared imports")
-	}
+	assert.True(t, resolveImportSchema(t, sA, "c") != resolveImportSchema(t, sB, "c"), "independent loads give independent records of a shared import") //nolint:testifylint // != on a record handle compares identity; assert.NotEqual compares content
 }
 
 // canonicalPath reads the path's spelling with [yammmtest.DiskSpelling], which shares no code with the
@@ -1790,8 +1742,8 @@ func writeModuleTree(t *testing.T) (string, string) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "sub"), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o750))
 	entry := filepath.Join(root, "sub", "entry.yammm")
-	require.NoError(t, os.WriteFile(entry, []byte("schema \"entry\"\n\nimport \"lib/dep\" as dep\n\ntype Thing {\n\tid String primary\n\t--> USES (one) dep.Part\n}\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "lib", "dep.yammm"), []byte("schema \"dep\"\n\ntype Part {\n\tpart_id String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(entry, []byte(moduleEntrySchema), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "lib", "dep.yammm"), []byte(moduleDepSchema), 0o600))
 	return root, entry
 }
 
@@ -1804,7 +1756,7 @@ func TestModuleRoot_Recorded(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "solo.yammm")
-		require.NoError(t, os.WriteFile(path, []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte(soloSchema), 0o600))
 		// A marker in the entry file's own directory makes this assertion independent of whatever sits above
 		// the temp root.
 		require.NoError(t, os.WriteFile(filepath.Join(dir, moduleroot.Marker), nil, 0o600))
@@ -1833,7 +1785,7 @@ func TestModuleRoot_Recorded(t *testing.T) {
 	t.Run("load string records none", func(t *testing.T) {
 		t.Parallel()
 		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-			return schema.LoadString(ctx, "schema \"s\"\n\ntype T {\n\tid String primary\n}\n", "inline.yammm", schema.WithWarnings(warn))
+			return schema.LoadString(ctx, sSchema, "inline.yammm", schema.WithWarnings(warn))
 		})
 		requireOK(t, res)
 		assert.Empty(t, s.ModuleRoot())
@@ -1932,12 +1884,12 @@ func TestLoadSources_DiamondClosureRegistrationLinear(t *testing.T) {
 		doubled, base)
 }
 
-const (
-	hostPathDep   = "schema \"reldep\"\n\ntype Zone {\n\tcode String primary\n}\n"
-	hostPathEntry = "schema \"relmain\"\n\nimport \"./rel_dep\" as dep\n\ntype Site {\n\tid String primary\n\t--> IN_ZONE (one) dep.Zone\n}\n"
+var (
+	hostPathDep   = testdataSchema("host_path_dep")
+	hostPathEntry = testdataSchema("host_path_entry")
 	// hostPathDepImporting replaces hostPathDep where the import has a relative import of its own.
-	hostPathDepImporting = "schema \"reldep\"\n\nimport \"./rel_leaf\" as leaf\n\ntype Zone {\n\tcode String primary\n\t--> IN_REGION (one) leaf.Region\n}\n"
-	hostPathLeaf         = "schema \"relleaf\"\n\ntype Region {\n\tcode String primary\n}\n"
+	hostPathDepImporting = testdataSchema("host_path_dep_importing")
+	hostPathLeaf         = testdataSchema("host_path_leaf")
 )
 
 // An identity spells a decomposed name in NFC and may name no file, so every import resolves from the host
@@ -2183,12 +2135,6 @@ func writeHostPathModule(t *testing.T, dir, entry string) string {
 	return p
 }
 
-func writeHostPathFile(t *testing.T, p, content string) {
-	t.Helper()
-	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
-	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
-}
-
 // loadSourcesOutcome loads the entry from memory as the editor does: keyed by its resolved host path, with
 // its directory as the root and the import left on disk.
 func loadSourcesOutcome(t *testing.T, dir string) (bool, string) {
@@ -2262,7 +2208,7 @@ func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
 			root := filepath.Join(t.TempDir(), row.dir)
 			writeHostPathFile(t, filepath.Join(root, moduleroot.Marker), "module example.com/thing\n")
 			entry := filepath.Join(root, "main.yammm")
-			writeHostPathFile(t, entry, "schema \"main\"\n\ntype T {\n\tid String primary\n}\n")
+			writeHostPathFile(t, entry, mainTypeSchema)
 
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
@@ -2284,14 +2230,6 @@ func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
 			require.True(t, found, "no E_LOAD_MODULE_ROOT_MALFORMED in %v", issueCodes(res))
 		})
 	}
-}
-
-func issueCodes(res diag.Result) []string {
-	var codes []string
-	for issue := range res.Issues() {
-		codes = append(codes, issue.Code().String())
-	}
-	return codes
 }
 
 // Through a link to a descriptor, the host's name for the descriptor's file may reach no file or another one.
@@ -2351,10 +2289,8 @@ func TestHostPath_ARefusedEntryIsNamedOnceAsTyped(t *testing.T) {
 	}
 	t.Chdir(dir)
 	_, err := schema.Load(t.Context(), "nope.yammm")
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), `read "nope.yammm":`)
-		assert.Equal(t, 1, strings.Count(err.Error(), "nope.yammm"))
-	}
+	require.ErrorContains(t, err, `read "nope.yammm":`)
+	assert.Equal(t, 1, strings.Count(err.Error(), "nope.yammm"))
 }
 
 // The dot-dot element is evaluated on the text for both the read and the identity, so the file beside the
@@ -2380,10 +2316,10 @@ func TestHostPath_AnEntryIsReadAtTheFileItsIdentityNames(t *testing.T) {
 
 // soloSchema imports nothing, so a load of it never needs its module root. importingSchema imports lib/dep,
 // which a root holding lib/dep.yammm serves.
-const (
-	soloSchema      = "schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"
-	importingSchema = "schema \"main\"\n\nimport \"lib/dep\" as dep\n\ntype T {\n\tid String primary\n}\n"
-	depSchema       = "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"
+var (
+	soloSchema      = testdataSchema("solo")
+	importingSchema = testdataSchema("importing")
+	depSchema       = testdataSchema("dep")
 )
 
 func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
@@ -2479,7 +2415,7 @@ func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "plain")
 	require.NoError(t, os.WriteFile(plain, nil, 0o600))
-	solo := []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n")
+	solo := []byte(soloSchema)
 	for _, root := range []string{plain, filepath.Join(plain, "sub")} {
 		for _, key := range []string{"entry.yammm", filepath.Join(dir, "entry.yammm")} {
 			_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: solo}, key, schema.WithModuleRoot(root))
@@ -2514,20 +2450,18 @@ func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) 
 		_, want := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
 		require.Error(t, want, root)
 		_, got := schema.LoadSourcesWithEntry(t.Context(), sources, entry, loadopt.ModuleRoot[schema.Option](root, diag.ModuleRootExplicit))
-		if assert.Error(t, got, root) {
-			assert.Equal(t, want.Error(), got.Error(), root)
-		}
+		require.EqualError(t, got, want.Error(), root)
 		if re, ok := errors.AsType[*diag.ResultError](got); assert.True(t, ok, root) {
 			assert.True(t, re.Result.HasFatal(), "under the found explicit root %q the refusal %v is no Fatal", root, got)
 		}
 		_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(root))
 		if row.loads {
-			assert.NoError(t, err, "WithModuleRoot(%q) failed a load that imports nothing", root)
+			require.NoError(t, err, "WithModuleRoot(%q) failed a load that imports nothing", root)
 			found := loadopt.ModuleRoot[schema.Option](dir, diag.ModuleRootExplicit)
 			_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, found, schema.WithModuleRoot(root))
-			assert.NoError(t, err, "WithModuleRoot(%q) after a found explicit root failed a load that imports nothing", root)
-		} else if assert.Error(t, err, root) {
-			assert.Equal(t, want.Error(), err.Error(), "WithModuleRoot(%q) gave another error than Load's", root)
+			require.NoError(t, err, "WithModuleRoot(%q) after a found explicit root failed a load that imports nothing", root)
+		} else {
+			require.EqualError(t, err, want.Error(), "WithModuleRoot(%q) gave another error than Load's", root)
 		}
 	}
 	_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(dir))
@@ -2556,9 +2490,7 @@ func TestLoad_RefusesAFoundRoot(t *testing.T) {
 	entry := filepath.Join(dir, "solo.yammm")
 	require.NoError(t, os.WriteFile(entry, []byte(soloSchema), 0o600))
 	_, err := schema.Load(t.Context(), entry, loadopt.ModuleRoot[schema.Option](dir, diag.ModuleRootDiscovered))
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "schema.Load does not take the ModuleRoot option")
-	}
+	assert.ErrorContains(t, err, "schema.Load does not take the ModuleRoot option")
 }
 
 // A path that names nothing is the schema's to correct, an Error E_IMPORT_RESOLVE. A file the filesystem
@@ -2780,7 +2712,7 @@ func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "solo.yammm")
-	require.NoError(t, os.WriteFile(path, []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(soloSchema), 0o600))
 
 	s, res := schema.Load(t.Context(), path)
 	require.NoError(t, res)
@@ -2871,7 +2803,7 @@ func TestImportPath_BackslashIsRefused(t *testing.T) {
 			root := t.TempDir()
 			entry := filepath.Join(root, "main.yammm")
 			writeHostPathFile(t, entry,
-				"schema \"main\"\n\nimport \""+strings.ReplaceAll(row.importPath, `\`, `\\`)+"\" as d\n\ntype T {\n\tid String primary\n}\n")
+				mainImporting(strings.ReplaceAll(row.importPath, `\`, `\\`)))
 
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
@@ -2974,7 +2906,7 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 			root := t.TempDir()
 			writeImportRows(t, root, ".yammm", "..yammm", "...yammm", "sub.yammm", "sub/a.yammm", "sub/deep.yammm", "a.yammm", "a/...yammm", "sub/a/...yammm", "sub/a/..yammm")
 			entry := filepath.Join(root, filepath.FromSlash(row.entry))
-			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+row.importPath+"\" as d\n\ntype T {\n\tid String primary\n}\n")
+			writeHostPathFile(t, entry, mainImporting(row.importPath))
 
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
@@ -2999,7 +2931,7 @@ func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 			root := t.TempDir()
 			writeHostPathFile(t, filepath.Join(root, "sub", "b.yammm"), "schema \"want\"\n")
 			writeHostPathFile(t, filepath.Join(root, "sub", "b", ".yammm"), "schema \"dotfile\"\n")
-			main := "schema \"main\"\n\nimport \"" + importPath + "\" as d\n\ntype T {\n\tid String primary\n}\n"
+			main := mainImporting(importPath)
 			entry := filepath.Join(root, "main.yammm")
 			writeHostPathFile(t, entry, main)
 
@@ -3029,7 +2961,7 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 	root := t.TempDir()
 	for _, importPath := range []string{"/", "//", "///"} {
 		sources := map[string][]byte{
-			"main.yammm": []byte("schema \"main\"\n\nimport \"" + importPath + "\" as d\n\ntype T {\n\tid String primary\n}\n"),
+			"main.yammm": []byte(mainImporting(importPath)),
 			"/.yammm":    []byte("schema \"absolute\"\n"),
 		}
 		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -3057,7 +2989,7 @@ func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 			root := filepath.Join(base, "z")
 			writeImportRows(t, base, "z.yammm", "../base.yammm", "z/..yammm", "z/...yammm")
 			entry := filepath.Join(root, "m.yammm")
-			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+row.importPath+"\" as d\n\ntype T {\n\tid String primary\n}\n")
+			writeHostPathFile(t, entry, mainImporting(row.importPath))
 
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
@@ -3075,7 +3007,7 @@ func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 		t.Run(importPath, func(t *testing.T) {
 			t.Parallel()
 			sources := map[string][]byte{
-				"sub/m.yammm": []byte("schema \"main\"\n\nimport \"" + importPath + "\" as d\n\ntype T {\n\tid String primary\n}\n"),
+				"sub/m.yammm": []byte(mainImporting(importPath)),
 				"sub.yammm":   []byte("schema \"dep\"\n"),
 				"..yammm":     []byte("schema \"dot\"\n"),
 				".yammm":      []byte("schema \"empty\"\n"),
@@ -3100,7 +3032,7 @@ func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 			root := t.TempDir()
 			writeHostPathFile(t, filepath.Join(root, "plain"), "not a directory\n")
 			entry := filepath.Join(root, "main.yammm")
-			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+importPath+"\" as d\n\ntype T {\n\tid String primary\n}\n")
+			writeHostPathFile(t, entry, mainImporting(importPath))
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 			})
@@ -3216,7 +3148,7 @@ func TestImportPath_TheWindowsElementRuleHoldsOnEveryHost(t *testing.T) {
 	for _, row := range elementRuleRows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			text := "schema \"main\"\n\nimport \"" + row.literal + "\" as d\n\ntype T {\n\tid String primary\n}\n"
+			text := mainImporting(row.literal)
 
 			root := t.TempDir()
 			entry := filepath.Join(root, "main.yammm")
@@ -3251,7 +3183,7 @@ func TestImportPath_ElementsTheRuleLeavesLoad(t *testing.T) {
 	for _, name := range []string{"console", "com0", "lpt0", "com10", "lpt", "auxiliary.v2", ".hidden", "a..b", "nulls", "x.", "x ", "a.yammm."} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			dep := []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n")
+			dep := []byte(depSchema)
 			main := []byte("schema \"main\"\n\nimport \"./" + name + "\" as d\n\ntype T {\n\tid String primary\n\t--> USES (one) d.D\n}\n")
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{name + ".yammm": dep, "main.yammm": main}, "main.yammm",
@@ -3262,6 +3194,8 @@ func TestImportPath_ElementsTheRuleLeavesLoad(t *testing.T) {
 	}
 }
 
+const mainImportHead = "schema \"main\"\n\nimport \""
+
 // No root takes a path refused on its text, so a defaulted root's message offers no wider one.
 func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	t.Parallel()
@@ -3271,7 +3205,7 @@ func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			entry := filepath.Join(root, "main.yammm")
-			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+pair[0]+"\"\nimport \""+pair[1]+"\"\n")
+			writeHostPathFile(t, entry, mainImportHead+pair[0]+"\"\nimport \""+pair[1]+"\"\n")
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 			})
@@ -3290,7 +3224,7 @@ func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 	t.Parallel()
 	long := "./" + strings.Repeat("n", 300)
-	text := "schema \"main\"\n\nimport \"" + long + "\" as d\n\ntype T {\n\tid String primary\n}\n"
+	text := mainImporting(long)
 	root := t.TempDir()
 	entry := filepath.Join(root, "main.yammm")
 	writeHostPathFile(t, entry, text)
@@ -3313,6 +3247,7 @@ func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 // reference through it to a type the import lacks is then E_UNKNOWN_TYPE.
 func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	t.Parallel()
+	const aExtendsMissing = "type A extends nul.Missing {\n\tid String primary\n}\n"
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 	codes := func(res diag.Result) map[diag.Code]int {
 		got := make(map[diag.Code]int)
@@ -3328,11 +3263,11 @@ func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 		{"a supertype", "import \"./con\"\n", "type A extends con.B {\n\tid String primary\n}\n", map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1}},
 		{"a property's datatype", "import \"./x/nul\"\n", "type A {\n\tid String primary\n\tc nul.Code\n}\n", map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1}},
 		{
-			"an alias held before", "import \"./dep\" as nul\nimport \"./x/nul\"\n", "type A extends nul.Missing {\n\tid String primary\n}\n",
+			"an alias held before", "import \"./dep\" as nul\nimport \"./x/nul\"\n", aExtendsMissing,
 			map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 		{
-			"an alias held after", "import \"./x/nul\"\nimport \"./dep\" as nul\n", "type A extends nul.Missing {\n\tid String primary\n}\n",
+			"an alias held after", "import \"./x/nul\"\nimport \"./dep\" as nul\n", aExtendsMissing,
 			map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1, diag.E_UNKNOWN_TYPE: 1},
 		},
 	}
@@ -3340,7 +3275,7 @@ func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(root, "dep.yammm"), []byte("schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "dep.yammm"), []byte(depSchema), 0o600))
 			text := "schema \"main\"\n\n" + tt.imports + "\n" + tt.body
 			entry := filepath.Join(root, "main.yammm")
 			writeHostPathFile(t, entry, text)
@@ -3356,32 +3291,9 @@ func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	assert.Equal(t, map[diag.Code]int{diag.E_IMPORT_NOT_ALLOWED: 1}, codes(res), "LoadString")
 }
 
-func writeSchemaDir(t *testing.T, files map[string]string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, content := range files {
-		full := filepath.Join(dir, name)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
-		require.NoError(t, os.WriteFile(full, []byte(content), 0o600), name)
-	}
-	return dir
-}
+var importEntry = testdataSchema("parts_entry")
 
-const importEntry = `schema "app"
-
-import "./parts" as parts
-
-type Widget {
-    id String primary
-}
-`
-
-const importedPart = `schema "parts"
-
-type Part {
-    id String primary
-}
-`
+var importedPart = testdataSchema("parts")
 
 // A bare candidate would compile a file literally named "parts", of any content, against the extension rule
 // docs/SPEC.md states.
@@ -3415,7 +3327,7 @@ func TestImportFile_ExplicitSuffixIsUnchanged(t *testing.T) {
 	assert.NoError(t, err, "an explicit .yammm import did not resolve")
 }
 
-const sandboxedZone = "schema \"dep\"\n\ntype Zone {\n\tcode String primary\n}\n"
+var sandboxedZone = testdataSchema("zone")
 
 // importerOf returns a schema named name that imports each path and relates a type to the type each import
 // must supply.
@@ -3714,6 +3626,7 @@ func sortIssueSites(sites []issueSite) {
 // E_UPSTREAM_FAIL, and a second declaration of a cyclic file only its E_DUPLICATE_IMPORT.
 func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 	t.Parallel()
+	const aAHead = "schema \"a\"\n\nimport \"./b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n"
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
 
 	type site struct {
@@ -3730,7 +3643,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 		{
 			name: "a two-file cycle is reported on the second file's import",
 			files: map[string]string{
-				"a.yammm": "schema \"a\"\n\nimport \"./b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n",
+				"a.yammm": aAHead,
 				"b.yammm": "schema \"b\"\n\nimport \"./a\" as a\n\ntype B {\n\tid String primary\n\t--> USES (one) a.A\n}\n",
 			},
 			entry: "a.yammm",
@@ -3752,7 +3665,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 		{
 			name: "a second declaration of a cyclic file is a duplicate import",
 			files: map[string]string{
-				"a.yammm": "schema \"a\"\n\nimport \"./b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n",
+				"a.yammm": aAHead,
 				"b.yammm": "schema \"b\"\n\nimport \"./a\" as a\nimport \"./a.yammm\" as a2\n\ntype B {\n\tid String primary\n\t--> USES (one) a.A\n}\n",
 			},
 			entry: "a.yammm",
@@ -3828,19 +3741,19 @@ func loadCodes(t *testing.T, load func(warn func(diag.Issue)) (schema.Schema, er
 // judged, but the import declares no alias, written or derived.
 func TestLoad_AnImportWithARefusedAliasIsJudgedByItsPath(t *testing.T) {
 	t.Parallel()
-	const a = "schema \"a\"\n\ntype Thing {\n\tid String primary\n}\n"
+	a := aThingSchema
 	tests := map[string]struct {
 		imports string
 		target  string
 		want    []string
 	}{
 		"the file imported again": {
-			imports: "import \"./a\" as one\nimport \"./a\"\n",
+			imports: duplicateImportUnaliased,
 			target:  "a.Thing",
 			want:    []string{"E_DUPLICATE_IMPORT", "E_SYNTAX"},
 		},
 		"the file imported again under a refused alias": {
-			imports: "import \"./a\" as x\nimport \"./a\" as one\n",
+			imports: duplicateImportAliased,
 			target:  "x.Thing",
 			want:    []string{"E_DUPLICATE_IMPORT", "E_SYNTAX"},
 		},
@@ -3859,7 +3772,7 @@ func TestLoad_AnImportWithARefusedAliasIsJudgedByItsPath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			main := "schema \"main\"\n" + tt.imports + "\ntype T {\n\tid String primary\n\t--> HAS (one) " + tt.target + "\n}\n"
-			dir := writeFiles(t, map[string]string{"a.yammm": a, "main.yammm": main, "yammm.mod": ""})
+			dir := writeSchemaDir(t, map[string]string{"a.yammm": a, "main.yammm": main, "yammm.mod": ""})
 			got := loadCodes(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
 			})
@@ -3904,7 +3817,7 @@ func TestLoadString_AnImportWithNoPathValueIsStillADeclaration(t *testing.T) {
 						}
 						imports.WriteString("\n")
 					}
-					source := "schema \"s\"\n" + imports.String() + "type T {\n\tid String primary\n}\n"
+					source := "schema \"s\"\n" + imports.String() + typeT
 					_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 						return schema.LoadString(context.Background(), source, "s.yammm", schema.WithWarnings(warn))
 					})
@@ -3982,8 +3895,8 @@ func TestLoad_AnImportWhoseDerivedAliasIsReservedIsJudgedByItsPath(t *testing.T)
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			main := "schema \"main\"\n" + tt.imports + "\ntype T {\n\tid String primary\n}\n"
-			dir := writeFiles(t, map[string]string{"type.yammm": thing, "main.yammm": main, "yammm.mod": ""})
+			main := "schema \"main\"\n" + tt.imports + "\n" + typeT
+			dir := writeSchemaDir(t, map[string]string{"type.yammm": thing, "main.yammm": main, "yammm.mod": ""})
 			got := loadCodes(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
 			})
@@ -4068,9 +3981,7 @@ type Shared {
 
 	// With an empty module root and no synthetic root, only the in-memory set can answer, and it holds the
 	// entry file alone.
-	sources := map[string][]byte{"main.yammm": []byte(`schema "main"
-
-import "` + importSpec + `"
+	sources := map[string][]byte{"main.yammm": []byte(mainImportHead + importSpec + `"
 
 type Main {
 	id String primary
@@ -4085,12 +3996,7 @@ type Main {
 // reject without a synthetic root.
 func syntheticRootSources() map[string][]byte {
 	return map[string][]byte{
-		"a/b/x.yammm": []byte(`schema "core"
-
-type Region {
-	code String primary
-}
-`),
+		"a/b/x.yammm": []byte(coreSchema),
 		"main.yammm": []byte(`schema "app"
 
 import "a/b/x" as core
@@ -4181,10 +4087,9 @@ func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
 func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
 	t.Parallel()
 
-	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	dep := []byte(coreSchema)
 	main := func(imp string) []byte {
-		return []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\n" +
-			"type County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+		return []byte(countyImporting(imp))
 	}
 	for _, tc := range []struct {
 		name, entry, imp, depKey, wantID string
@@ -4212,7 +4117,7 @@ func TestWithSyntheticRoot_KeyResolvingToRootIsError(t *testing.T) {
 	for _, key := range []string{"", ".", "./", "a/.."} {
 		t.Run("key="+key, func(t *testing.T) {
 			t.Parallel()
-			sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+			sources := map[string][]byte{key: []byte(sSchema)}
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), sources, key,
 					schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4228,7 +4133,7 @@ func TestWithSyntheticRoot_AbsoluteKeyIsError(t *testing.T) {
 	t.Parallel()
 
 	for _, key := range []string{"/abs/main.yammm", "C:/main.yammm", "./C:/main.yammm", "a/../C:/main.yammm", "\u212a:/main.yammm"} {
-		sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+		sources := map[string][]byte{key: []byte(sSchema)}
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, key,
 				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4243,7 +4148,7 @@ func TestWithSyntheticRoot_KeyNamingADirectoryAboveTheRootIsError(t *testing.T) 
 	t.Parallel()
 
 	for _, key := range []string{"..", "../..", "a/../..", "../x/.."} {
-		sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+		sources := map[string][]byte{key: []byte(sSchema)}
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, key,
 				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4426,7 +4331,7 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 	t.Parallel()
 
 	const root = "embedded://app"
-	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	dep := []byte(coreSchema)
 	for _, tc := range []struct {
 		name, importer, imp, want string
 	}{
@@ -4458,8 +4363,7 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 				require.Equal(t, tc.want, got, "SyntheticImportKey")
 			}
 
-			main := []byte("schema \"app\"\n\nimport \"" + strings.ReplaceAll(tc.imp, `\`, `\\`) + "\" as core\n\n" +
-				"type County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			main := []byte(countyImporting(strings.ReplaceAll(tc.imp, `\`, `\\`)))
 			sources := map[string][]byte{tc.importer: main}
 			if tc.want != "" {
 				sources[tc.want] = dep
@@ -4483,7 +4387,7 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 // The key is judged once cleaned and in NFC, whatever the sources hold at it.
 func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 	t.Parallel()
-	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	dep := []byte(coreSchema)
 	for _, tc := range []struct{ name, entry, imp, depKey string }{
 		{"from the root", "main.yammm", "../dep", "../dep.yammm"},
 		{"through a subdirectory", "a/main.yammm", "../../dep", "../dep.yammm"},
@@ -4494,7 +4398,7 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			main := []byte("schema \"app\"\n\nimport \"" + tc.imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			main := []byte(countyImporting(tc.imp))
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{tc.depKey: dep, tc.entry: main}, tc.entry,
 					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4513,11 +4417,11 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 // root judges where it leads.
 func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
 	t.Parallel()
-	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	dep := []byte(coreSchema)
 	for _, imp := range []string{"C:/dep", "./C:/dep", "\u212a:/dep"} {
 		t.Run(imp, func(t *testing.T) {
 			t.Parallel()
-			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			main := []byte(countyImporting(imp))
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"dep.yammm": dep, "main.yammm": main}, "main.yammm",
 					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4535,11 +4439,11 @@ func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
 // "..x" is a name, not a climb.
 func TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot(t *testing.T) {
 	t.Parallel()
-	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	dep := []byte(coreSchema)
 	for _, imp := range []string{"..x/dep", "./..x/dep"} {
 		t.Run(imp, func(t *testing.T) {
 			t.Parallel()
-			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			main := []byte(countyImporting(imp))
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"..x/dep.yammm": dep, "main.yammm": main}, "main.yammm",
 					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
@@ -4815,15 +4719,6 @@ func TestLoad_ASchemaNameThatIsNoIdentifierIsRefused(t *testing.T) {
 	require.NotErrorIs(t, err, diag.E_DUPLICATE_TYPE, "an authoring error must not be reported as the loader's")
 }
 
-func writeFiles(t *testing.T, files map[string]string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, src := range files {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600))
-	}
-	return dir
-}
-
 // The error has no position for the entry, and stands at the declaration for an import.
 func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 	t.Parallel()
@@ -4860,8 +4755,8 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 	t.Parallel()
 
 	sources := map[string][]byte{
-		"":        []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n"),
-		"b.yammm": []byte("schema \"bravo\"\n\ntype B {\n    id String primary\n}\n"),
+		"":        []byte(alphaSchema),
+		"b.yammm": []byte(bravoSchema),
 	}
 	rows := []struct {
 		name string
@@ -4894,7 +4789,7 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 func TestLoadSourcesWithEntry_TwoKeysNamingOneSourceAreRefused(t *testing.T) {
 	t.Parallel()
 
-	src := []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n")
+	src := []byte(alphaSchema)
 	rows := []struct {
 		name string
 		keys func(t *testing.T, root string) (string, string)
@@ -4945,7 +4840,7 @@ func TestLoadSourcesWithEntry_RecordsEachHostPathThatNamesASourceOnce(t *testing
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	files := map[string]string{
-		"dep.yammm":  "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n",
+		"dep.yammm":  depSchema,
 		"mid.yammm":  "schema \"mid\"\n\nimport \"./dep\" as d\n",
 		"main.yammm": "schema \"main\"\n\nimport \"./dep\" as d\nimport \"./mid\" as m\n",
 	}
@@ -5006,8 +4901,8 @@ func TestLoadSourcesWithEntry_EntryKeyChoosesTheSchema(t *testing.T) {
 	t.Parallel()
 
 	sources := map[string][]byte{
-		"a.yammm": []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n"),
-		"b.yammm": []byte("schema \"bravo\"\n\ntype B {\n    id String primary\n}\n"),
+		"a.yammm": []byte(alphaSchema),
+		"b.yammm": []byte(bravoSchema),
 	}
 	for _, row := range []struct{ entry, want string }{
 		{"a.yammm", "alpha"},
@@ -5047,7 +4942,7 @@ func TestLoad_SourceBoundIsInclusive(t *testing.T) {
 	for i := len(head); i < len(exact); i++ {
 		exact[i] = ' '
 	}
-	dir := writeFiles(t, map[string]string{"edge.yammm": string(exact)})
+	dir := writeSchemaDir(t, map[string]string{"edge.yammm": string(exact)})
 	_, err := schema.Load(t.Context(), filepath.Join(dir, "edge.yammm"), schema.WithModuleRoot(dir))
 	assert.NoError(t, err, "a source of exactly the bound must load")
 }
@@ -5104,7 +4999,7 @@ const absoluteStart = "it starts as a file-backed source's path does: with a sla
 // A scheme would only make the key another relative key.
 func TestLoadSources_AnAbsoluteKeyIsRefusedWithoutSchemeAdvice(t *testing.T) {
 	t.Parallel()
-	source := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	source := []byte(sASchema)
 	for _, key := range []string{"/abs.yammm", "C:/abs.yammm"} {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: source}, key,
@@ -5122,7 +5017,7 @@ func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	source := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	source := []byte(sASchema)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "x.yammm"), source, 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "d.yammm"), 0o750))
 	sep := string(filepath.Separator)
@@ -5171,7 +5066,7 @@ const doesNotPrint = "holds a character that does not print"
 
 func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing.T) {
 	t.Parallel()
-	src := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	src := []byte(sASchema)
 	for _, bad := range []string{"\u202e", "\u2066", "\u200e", "\x00", "\n"} {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"a" + bad + ".yammm": src}, "a"+bad+".yammm",
@@ -5194,4 +5089,736 @@ func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing
 			require.ErrorIs(t, err, location.ErrUnprintableSourceID, "SyntheticImportKey %q", bad)
 		}
 	}
+}
+
+// The local type has no extends clause, which would defer the primary-key check, and no alias-typed primary.
+func TestLoad_UnresolvableImportAndLocalSemanticError_BothReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as g
+type NoKey { name String }`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE: 1,
+		diag.E_NO_PRIMARY_KEY: 1,
+	})
+}
+
+// A load judged on any error collected so far, and not on those it contributed, would blame the clean import
+// for its sibling's failure.
+func TestLoad_BrokenAndCleanImports_NoFalseUpstreamFail(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./ghost" as g
+import "./fine" as f
+type Holder {
+	id String primary
+	--> REL (one) f.Ok
+}`),
+		"fine.yammm": []byte(`schema "fine"
+type Ok { id String primary }`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_RESOLVE: 1,
+		diag.E_UPSTREAM_FAIL:  0,
+		diag.E_UNKNOWN_TYPE:   0,
+	})
+}
+
+func TestLoad_FailingImportCompile_LocalErrorsStillReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./broken" as b
+type LocalNoKey { name String }`),
+		"broken.yammm": []byte(`schema "broken"
+type RemoteNoKey { name String }`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_NO_PRIMARY_KEY: 2,
+		diag.E_UPSTREAM_FAIL:  1,
+	})
+
+	// The two primary-key errors must live in different sources: one in the imported file, one in the entry.
+	var pkSources []string
+	for issue := range res.Issues() {
+		if issue.Code() == diag.E_NO_PRIMARY_KEY {
+			pkSources = append(pkSources, issue.Span().Source.String())
+		}
+	}
+	require.Len(t, pkSources, 2)
+	assert.NotEqual(t, pkSources[0], pkSources[1], "each primary-key error names its own source")
+}
+
+// D's own diagnostic appears once, while each importer gets its own E_UPSTREAM_FAIL at its own declaration.
+func TestLoad_DiamondBrokenImport_DiagnosticsExactlyOnce(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./b" as b
+import "./c" as c
+type Thing { id String primary }`),
+		"b.yammm": []byte(`schema "b"
+import "./d" as d
+type ThingB { id String primary }`),
+		"c.yammm": []byte(`schema "c"
+import "./d" as d
+type ThingC { id String primary }`),
+		"d.yammm": []byte(brokenSchema),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_NO_PRIMARY_KEY: 1,
+		diag.E_UPSTREAM_FAIL:  4,
+	})
+
+	// Two of the upstream failures belong to the entry (its B and C declarations), and two to B and C (their
+	// D declarations).
+	entryUpstream := 0
+	for issue := range res.Issues() {
+		if issue.Code() == diag.E_UPSTREAM_FAIL && strings.HasSuffix(issue.Span().Source.String(), "main.yammm") {
+			entryUpstream++
+		}
+	}
+	assert.Equal(t, 2, entryUpstream, "one upstream failure per direct import: %v", res)
+}
+
+// The declaration error is a duplicate alias over two resolvable files.
+func TestLoad_DeclErrorAndSemanticError_CrossPhaseBothReported(t *testing.T) {
+	t.Parallel()
+	res := loadSourcesErr(t, map[string][]byte{
+		"main.yammm": []byte(`schema "main"
+import "./a" as x
+import "./b" as x
+type NoKey { name String }`),
+		"a.yammm": []byte(`schema "a"`),
+		"b.yammm": []byte(`schema "b"`),
+	})
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_DUPLICATE_IMPORT: 1,
+		diag.E_NO_PRIMARY_KEY:   1,
+	})
+}
+
+// Collection goes on past the default limit of 100 and counts what it drops.
+func TestLoad_IssueLimit_TruncationObservable(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString("schema \"many\"\n")
+	for i := range 150 {
+		fmt.Fprintf(&b, "type NoKey%03d { name String }\n", i)
+	}
+
+	res := loadErr(t, b.String())
+
+	assert.True(t, res.LimitReached(), "the default cap must be reported as reached")
+	assert.Equal(t, 100, res.Len())
+	assert.Equal(t, 50, res.DroppedCount(), "the overflow is counted")
+}
+
+// Each Integer[-_, N] property draws a parse Warning. Every warning reaches the callback, past the hundred
+// failures the error holds.
+func TestLoad_WarningsTakeNoFailureSlot(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	src.WriteString(mainOrphanHead)
+	for i := range 101 {
+		fmt.Fprintf(&src, "\tn%d Integer[-_, 5]\n", i)
+	}
+	src.WriteString("}")
+	warnings := 0
+	s, err := schema.LoadString(t.Context(), src.String(), "main.yammm",
+		schema.WithWarnings(func(issue diag.Issue) {
+			if issue.Code() == diag.E_INVALID_CONSTRAINT {
+				warnings++
+			}
+		}))
+
+	require.True(t, s.IsZero(), "a schema with an error must fail its load")
+	re, ok := errors.AsType[*diag.ResultError](err)
+	require.True(t, ok, "err = %v; want a *diag.ResultError", err)
+	require.ErrorIs(t, err, diag.E_NO_PRIMARY_KEY)
+	assert.Equal(t, 1, re.Result.Len())
+	assert.False(t, re.Result.LimitReached(), "the error = %v; want the one E_NO_PRIMARY_KEY, nothing dropped", re.Result)
+	assert.Equal(t, 101, warnings)
+}
+
+// Each case pairs a defect from one completion phase with an unrelated defect from another.
+func TestLoad_CrossPhaseAccumulation(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		source string
+		want   map[diag.Code]int
+	}{
+		"duplicate type and missing primary key": {
+			source: `schema "main"
+type Dup { id String primary }
+type Dup { id UUID primary }
+type NoKey { name String }`,
+			want: map[diag.Code]int{diag.E_DUPLICATE_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+		},
+		"duplicate datatype and missing primary key": {
+			source: `schema "main"
+type Money = String[3,3]
+type Money = Integer
+type NoKey { name String }`,
+			want: map[diag.Code]int{diag.E_DUPLICATE_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+		},
+		"list edge property and missing primary key": {
+			source: `schema "main"
+type A {
+	id String primary
+	--> REL (one) B { tags List<String> }
+}
+type B { id String primary }
+type NoKey { name String }`,
+			want: map[diag.Code]int{diag.E_INVALID_EDGE_PROPERTY_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+		},
+		"rejected primary type and missing primary key": {
+			// The rejected primary draws exactly one diagnostic, and the absence report belongs to the type
+			// that declares no key.
+			source: `schema "main"
+type Bad { id Integer primary }
+type NoKey { name String }`,
+			want: map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+		},
+		"collision, unknown relation target, and bad invariant": {
+			source: `schema "main"
+type T {
+	id String primary
+	thing String
+	--> THING (one) Nope
+}
+type V {
+	id String primary
+	! "check" missing_prop > 0
+}`,
+			want: map[diag.Code]int{
+				diag.E_PROPERTY_RELATION_COLLISION: 1,
+				diag.E_UNKNOWN_TYPE:                1,
+				diag.E_UNKNOWN_PROPERTY:            1,
+			},
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadErr(t, tc.source)
+			wantCounts(t, res, tc.want)
+		})
+	}
+}
+
+// Rejected imports are never probed, so no E_IMPORT_RESOLVE appears, and references through their aliases
+// defer.
+func TestLoadString_ImportsDisallowed_OtherDiagnosticsStillReported(t *testing.T) {
+	t.Parallel()
+	res := loadErr(t, `schema "main"
+import "./imp" as imp
+import "./imp2" as imp2
+type NoKey { name String }
+type Keyed extends imp.X { id String primary }`)
+
+	wantCounts(t, res, map[diag.Code]int{
+		diag.E_IMPORT_NOT_ALLOWED: 1,
+		diag.E_NO_PRIMARY_KEY:     1,
+		diag.E_UNKNOWN_TYPE:       0,
+		diag.E_IMPORT_RESOLVE:     0,
+	})
+
+	for issue := range res.Issues() {
+		if issue.Code() != diag.E_IMPORT_NOT_ALLOWED {
+			continue
+		}
+		assert.Equal(t, 2, issue.Span().Start.Line, "the first import declaration")
+		var importCount string
+		for _, d := range issue.Details() {
+			if d.Key == diag.DetailKeyImportCount {
+				importCount = d.Value
+			}
+		}
+		assert.Equal(t, "2", importCount)
+	}
+}
+
+func TestLoad_ACancellationJoinsTheFailuresPastTheLimit(t *testing.T) {
+	t.Parallel()
+	var a strings.Builder
+	a.WriteString("schema \"a\"\n")
+	for i := range 150 {
+		fmt.Fprintf(&a, "type NoKey%03d { name String }\n", i)
+	}
+	sources := map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\nimport \"./a\" as a\nimport \"./b\" as b\ntype T { id String primary }\n"),
+		"a.yammm":    []byte(a.String()),
+		"b.yammm":    []byte("schema \"b\"\ntype U { id String primary }\n"),
+	}
+	load := func(ctx context.Context) error {
+		_, err := schema.LoadSourcesWithEntry(ctx, sources, "main.yammm", schema.WithSyntheticRoot("embedded://p"))
+		return err
+	}
+	total := yammmtest.CountChecks(t.Context(), func(ctx context.Context) { _ = load(ctx) })
+	afterFailures, pastLimit := 0, 0
+	for n := range total {
+		err := load(yammmtest.NewCheckContext(t.Context(), n+1))
+		require.ErrorIs(t, err, diag.E_CONTEXT_CANCELLED, "%d", n+1)
+		res := diagtest.Failures(t, err)
+		counts := res.SeverityCounts()
+		if counts.Errors == 0 {
+			continue
+		}
+		afterFailures++
+		kept := min(counts.Errors, 100)
+		if counts.Errors > 100 {
+			pastLimit++
+		}
+		assert.Equal(t, 1, counts.Fatal, "check %d", n+1)
+		assert.Equal(t, kept+1, res.Len(), "check %d", n+1)
+		assert.Equal(t, counts.Errors-kept, res.DroppedCount(), "check %d", n+1)
+		stored := false
+		for issue := range res.Issues() {
+			stored = stored || issue.Code() == diag.E_CONTEXT_CANCELLED
+		}
+		assert.True(t, stored, "check %d: the cancellation was not kept among %d stored failures", n+1, res.Len())
+	}
+	require.NotZero(t, afterFailures, "no cancellation came after a failure: the fixture is vacuous")
+	require.NotZero(t, pastLimit, "no cancellation came past the limit: the fixture is vacuous")
+}
+
+// In one completion, the entry's union invariants would read two types of one name as one.
+func TestLoad_ASecondSchemaOfOneNameIsRefusedBeforeCompletion(t *testing.T) {
+	t.Parallel()
+	_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm":  []byte(oneNameEntry),
+		"lib/s.yammm": []byte(oneNameLib),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
+	var re *diag.ResultError
+	require.ErrorAs(t, err, &re, "load: %v, want a *diag.ResultError", err)
+	codes := slices.Collect(func(yield func(diag.Code) bool) {
+		for issue := range re.Result.Issues() {
+			if !yield(issue.Code()) {
+				return
+			}
+		}
+	})
+	require.Equal(t, []diag.Code{diag.E_DUPLICATE_SCHEMA}, codes)
+	for issue := range re.Result.Issues() {
+		assert.Equal(t, 1, issue.Span().Start.Line, "the entry's schema declaration")
+	}
+}
+
+func TestImportPath_RelativeImportBindsItsFile(t *testing.T) {
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "helper.yammm"), helperSchema)
+	writeHostPathFile(t, filepath.Join(dir, "main.yammm"), "schema \"main\"\n\nimport \"./helper\" as helper\n\ntype Person extends helper.Base {\n\tname String required\n}\n")
+	s, err := schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir))
+	require.NoError(t, err)
+
+	imports := slices.Collect(s.Imports())
+	require.Len(t, imports, 1)
+	assert.Equal(t, "./helper", imports[0].Path())
+}
+
+// The extension is added before the path is resolved, so the link does not decide which schema the import
+// binds.
+func TestImportPath_RelativeImportBesideALinkOfItsBareName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, name := range []string{"helper", "decoy"} {
+		writeHostPathFile(t, filepath.Join(dir, name+".yammm"), "schema \""+name+"\"\n\ntype Base {\n\tid UUID primary\n}\n")
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "decoy"), 0o750))
+	if err := os.Symlink("decoy", filepath.Join(dir, "helper")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	writeHostPathFile(t, filepath.Join(dir, "main.yammm"), "schema \"main\"\n\nimport \"./helper\" as helper\n\ntype Person extends helper.Base {\n}\n")
+
+	mainSchema, res := schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir))
+	require.NoError(t, res)
+	got := slices.Collect(mainSchema.Imports())[0].ResolvedSourceID()
+	want, err := location.SourceIDFromPath(canonicalPath(t, filepath.Join(dir, "helper.yammm")))
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestImportPath_RelativeImportNotFound(t *testing.T) {
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "main.yammm"), "schema \"main\"\n\nimport \"./nonexistent\" as alias\n\ntype Person {\n\tname String primary\n}\n")
+	s, err := schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir))
+	require.Error(t, err)
+	assert.True(t, s.IsZero(), "s.IsZero() is false")
+	assert.ErrorIs(t, err, diag.E_IMPORT_RESOLVE, "should emit E_IMPORT_RESOLVE when import not found")
+}
+
+func TestImportPath_ParentDirectoryImport(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o750))
+	writeHostPathFile(t, filepath.Join(dir, "helper.yammm"), helperSchema)
+	writeHostPathFile(t, filepath.Join(sub, "main.yammm"), "schema \"main\"\n\nimport \"../helper\" as helper\n\ntype Person extends helper.Base {\n\tname String required\n}\n")
+	s, res := schema.Load(t.Context(), filepath.Join(sub, "main.yammm"), schema.WithModuleRoot(dir))
+	require.NoError(t, res)
+	require.False(t, s.IsZero(), "s.IsZero() is true")
+}
+
+// The body is deliberately incomplete: one that completes cleanly cannot tell a load that stopped early from
+// one that ran completion and found nothing.
+func TestLoad_NoSchemaNameStopsBeforeCompletion(t *testing.T) {
+	t.Parallel()
+
+	const src = "type Alpha {\n\tid Missing\n\tname String required\n}\n"
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(context.Background(), src, "headerless.yammm", schema.WithWarnings(warn))
+	})
+	require.True(t, s.IsZero(), "a source with no schema name must not produce a schema")
+
+	var codes []string
+	for iss := range res.Issues() {
+		codes = append(codes, iss.Code().String())
+		assert.Equal(t, diag.E_SYNTAX, iss.Code(), iss.Message())
+	}
+	assert.Len(t, codes, 1)
+	assert.Contains(t, strings.Join(codes, ","), "E_SYNTAX", "%v", codes)
+}
+
+func TestLoad_ACancelledLoadReadsAsTheContextsError(t *testing.T) {
+	t.Parallel()
+	sources := map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\nimport \"./a\" as a\ntype T { id String primary --> L (one) a.A }\n"),
+		"a.yammm":    []byte(aSchema),
+	}
+	dir := t.TempDir()
+	for name, source := range sources {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), source, 0o600))
+	}
+	for name, load := range map[string]func(ctx context.Context) (schema.Schema, error){
+		"Load": func(ctx context.Context) (schema.Schema, error) {
+			return schema.Load(ctx, filepath.Join(dir, "main.yammm"))
+		},
+		"LoadString": func(ctx context.Context) (schema.Schema, error) {
+			return schema.LoadString(ctx, string(sources["a.yammm"]), "a.yammm")
+		},
+		"LoadSourcesWithEntry": func(ctx context.Context) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(ctx, sources, "main.yammm")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
+				_, err := load(ctx)
+				return err
+			})
+		})
+	}
+}
+
+// danglingSources are the reference positions a qualified name can occupy. No import declares the alias
+// "nope", so no link step can ever supply it.
+var danglingSources = map[string]string{
+	"extends": `schema "d"
+
+type Base extends nope.Missing {
+	id String primary
+}
+`,
+	"relation target": `schema "d"
+
+type Base {
+	id String primary
+	--> LINKS (_) nope.Missing
+}
+`,
+	"composition target": `schema "d"
+
+type Base {
+	id String primary
+	*-> PARTS (many) nope.Missing
+}
+`,
+	"qualified datatype": `schema "d"
+
+type Base {
+	id String primary
+	weight nope.Grams
+}
+`,
+}
+
+// No public entry point seals a schema carrying a dangling qualified reference, which the adapter and
+// instance layers rely on.
+func TestDanglingQualifiedReference_UnreachableThroughEveryEntryPoint(t *testing.T) {
+	t.Parallel()
+
+	for position, src := range danglingSources {
+		t.Run(position, func(t *testing.T) {
+			t.Parallel()
+
+			t.Run("LoadString", func(t *testing.T) {
+				t.Parallel()
+				s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.LoadString(t.Context(), src, "d.yammm", schema.WithWarnings(warn))
+				})
+				assertRejected(t, s, result)
+			})
+
+			t.Run("LoadSourcesWithEntry", func(t *testing.T) {
+				t.Parallel()
+				s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.LoadSourcesWithEntry(t.Context(),
+						map[string][]byte{"d.yammm": []byte(src)}, "d.yammm", schema.WithModuleRoot("."), schema.WithWarnings(warn))
+				})
+				assertRejected(t, s, result)
+			})
+
+			t.Run("Load", func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				path := filepath.Join(dir, "d.yammm")
+				require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+				s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), path, schema.WithWarnings(warn))
+				})
+				assertRejected(t, s, result)
+			})
+		})
+	}
+}
+
+func assertRejected(t *testing.T, s schema.Schema, result diag.Result) {
+	t.Helper()
+	assert.True(t, s.IsZero(), "a dangling qualified reference sealed into a schema")
+	require.Error(t, diagtest.Err(result))
+	var codes []string
+	for issue := range result.Issues() {
+		codes = append(codes, issue.Code().String())
+	}
+	assert.Contains(t, codes, diag.E_UNKNOWN_TYPE.String())
+}
+
+// The parser values are built once and shared by every call, and each call has its own loader and collector.
+// The test means something only under -race.
+func TestLoadString_ConcurrentCallsAreSafe(t *testing.T) {
+	t.Parallel()
+
+	sources := []string{
+		"schema \"a\"\ntype Alpha {\n\tid String primary\n\tname String required\n}\n",
+		"schema \"b\"\ntype Beta {\n\tid UUID primary\n\tscore Float[0.0, 1.0]\n\t! \"in range\" score >= 0.0\n}\n",
+		"schema \"c\"\ntype Gamma {\n\tid String primary\n\tstate Enum[\"on\", \"off\"] @index\n\t@@index(id, state)\n}\n",
+		// A source that fails, so the recovery and diagnostic paths run concurrently too.
+		"schema \"d\"\ntype Delta {\n\tid String primary\n\tbroken Integer[0x10, 5]\n}\n",
+	}
+
+	const goroutines = 16
+	const iterations = 25
+
+	var wg sync.WaitGroup
+	for i := range goroutines {
+		wg.Go(func() {
+			src := sources[i%len(sources)]
+			for range iterations {
+				s, err := schema.LoadString(context.Background(), src, "concurrent.yammm")
+				if !assert.Equal(t, s.IsZero(), err != nil, "a load of %q returns a schema or an error: %v", src, err) {
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// A race in the shared parsers could corrupt one call's tree without failing it.
+func TestLoadString_ConcurrentCallsAgree(t *testing.T) {
+	t.Parallel()
+
+	const src = "schema \"agree\"\n" +
+		"type Doc = String[1, 40]\n" +
+		"type Alpha {\n\tid Doc primary\n\ttags List<String>\n\t--> PEER (one) Beta\n}\n" +
+		"type Beta {\n\tid String primary\n}\n"
+
+	want, err := schema.LoadString(context.Background(), src, "agree.yammm")
+	require.False(t, want.IsZero(), "fixture does not load: %v", err)
+	wantHash := schema.StructuralHash(want)
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 25 {
+				got, err := schema.LoadString(context.Background(), src, "agree.yammm")
+				if !assert.False(t, got.IsZero(), "%v", err) || !assert.Equal(t, wantHash, schema.StructuralHash(got)) {
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func sourcesOf(texts map[string]string) map[string][]byte {
+	out := make(map[string][]byte, len(texts))
+	for k, v := range texts {
+		out[k] = []byte(v)
+	}
+	return out
+}
+
+func assertOneSchemaNameClash(t *testing.T, res diag.Result, name string) {
+	t.Helper()
+	issues := slices.Collect(res.Issues())
+	require.Error(t, diagtest.Err(res))
+	require.Len(t, issues, 1)
+	require.Equal(t, diag.E_DUPLICATE_SCHEMA, issues[0].Code())
+	require.Equal(t, diag.Error, issues[0].Severity())
+	assert.Contains(t, issues[0].Details(), (diag.Detail{Key: diag.DetailKeySchemaName, Value: name}))
+}
+
+const (
+	geoA = "schema \"geo\"\n\ntype Region {\n\ta_id String primary\n}\n"
+	geoB = "schema \"geo\"\n\ntype Region {\n\tb_id String primary\n}\n"
+	xSrc = "schema \"x\"\n\nimport \"./geo_a.yammm\" as g\n\ntype Xt {\n\tx_id String primary\n\t--> TO (one) g.Region\n}\n"
+)
+
+// A $defs key, a generated Go name and the structural hash each name a closure member by its schema name.
+func TestLoad_RefusesAClosureThatDeclaresOneSchemaNameTwice(t *testing.T) {
+	t.Parallel()
+
+	load := func(mainName, geoImport string) (schema.Schema, diag.Result) {
+		main := "schema \"" + mainName + "\"\n\nimport \"./x.yammm\" as x\nimport \"./" + geoImport + "\" as geo\n\ntype M {\n\tm_id String primary\n\t--> TO (one) geo.Region\n}\n"
+		return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(context.Background(), sourcesOf(map[string]string{
+				"main.yammm": main, "x.yammm": xSrc, "geo_a.yammm": geoA, "geo_b.yammm": geoB,
+			}), "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."), schema.WithWarnings(warn))
+		})
+	}
+
+	t.Run("two imports", func(t *testing.T) {
+		t.Parallel()
+		s, res := load("main", "geo_b.yammm")
+		require.True(t, s.IsZero(), "a closure holding geo_a.yammm and geo_b.yammm, both schema geo, loaded")
+		// The second declaration is the refused one, and its importer reports the failed import as it does
+		// for any other.
+		var got []string
+		for issue := range res.Issues() {
+			got = append(got, fmt.Sprintf("%s %s:%d", issue.Code(), filepath.Base(issue.Span().Source.String()), issue.Span().Start.Line))
+		}
+		yammmtest.Diff(t, []string{"E_DUPLICATE_SCHEMA geo_b.yammm:1", "E_UPSTREAM_FAIL main.yammm:4"}, got)
+	})
+	t.Run("the entry and an import", func(t *testing.T) {
+		t.Parallel()
+		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(context.Background(), sourcesOf(map[string]string{
+				"main.yammm":  "schema \"geo\"\n\nimport \"./geo_a.yammm\" as a\n\ntype M {\n\tm_id String primary\n}\n",
+				"geo_a.yammm": geoA,
+			}), "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."), schema.WithWarnings(warn))
+		})
+		require.True(t, s.IsZero(), "a closure declaring the schema name geo twice loaded")
+		assertOneSchemaNameClash(t, res, "geo")
+	})
+	t.Run("the entry and a transitive import", func(t *testing.T) {
+		t.Parallel()
+		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(context.Background(), sourcesOf(map[string]string{
+				"main.yammm":  "schema \"geo\"\n\nimport \"./x.yammm\" as x\n\ntype M {\n\tm_id String primary\n}\n",
+				"x.yammm":     xSrc,
+				"geo_a.yammm": geoA,
+			}), "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."), schema.WithWarnings(warn))
+		})
+		require.True(t, s.IsZero(), "a closure declaring the schema name geo twice loaded")
+		assertOneSchemaNameClash(t, res, "geo")
+	})
+
+	s, res := load("main", "geo_a.yammm")
+	assert.False(t, s.IsZero(), "a closure reaching one geo by two paths is refused: %v", res)
+	assert.NoError(t, diagtest.Err(res))
+}
+
+func TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name, second string
+		own          diag.Code
+	}{
+		{"a syntax error", "schema \"X\"\ntype B { id String primary\n $$$ }\n", diag.E_SYNTAX},
+		{"a failed import", "schema \"X\"\nimport \"./missing\"\ntype B { id String primary }\n", diag.E_IMPORT_RESOLVE},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sourcesOf(map[string]string{
+					"main.yammm": "schema \"m\"\nimport \"./a\"\nimport \"./b\"\ntype T { id String primary }\n",
+					"a.yammm":    "schema \"X\"\ntype A { id String primary }\n",
+					"b.yammm":    row.second,
+				}), "main.yammm", schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
+			})
+			require.True(t, s.IsZero(), "the load succeeded")
+			counts := codeCounts(res)
+			assert.Equal(t, 1, counts[diag.E_DUPLICATE_SCHEMA], "%v %s", res, row.own)
+			assert.NotZero(t, counts[row.own], "%v %s", res, row.own)
+			assert.Equal(t, 1, counts[diag.E_UPSTREAM_FAIL], "%v %s", res, row.own)
+		})
+	}
+}
+
+// mainImporting returns a schema "main" that imports path as d.
+func mainImporting(path string) string {
+	return mainImportHead + path + "\" as d\n\ntype T {\n\tid String primary\n}\n"
+}
+
+// countyImporting returns a schema "app" whose County relates to the Region of the schema path imports.
+func countyImporting(path string) string {
+	return "schema \"app\"\n\nimport \"" + path + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n"
+}
+
+// Arbitrary input must never panic, and a zero schema without error diagnostics is a contract violation.
+func FuzzLoadString(f *testing.F) {
+	seeds := []string{
+		`schema "test"`,
+		"schema \"test\"\n\ntype Person {\n\tid String primary\n\tname String required\n}\n",
+		"schema \"test\"\ntype Thing {\n\tvalue Float[0.0, 100.0]\n}",
+		"schema \"test\"\ntype Thing {\n\tstatus Enum[\"A\", \"B\"]\n}",
+		"schema \"test\"\ntype Thing {\n\tcode Pattern[/^[A-Z]+$/]\n}",
+		"schema \"test\"\ntype Thing {\n\ttags List[String]\n}",
+		"schema \"test\"\ntype Thing {\n\tembedding Vector[128]\n}",
+		"schema \"main\"\nimport \"./parts\" as parts\n",
+		"schema \"test\"\ntype Sub extends Base {\n\tid String primary\n}\ntype Base {\n\tname String\n}",
+		"schema \"test\"\ntype Person {\n\tid String primary\n\t--> EMPLOYER (one) Company\n}\ntype Company {\n\tid String primary\n}",
+		"schema \"test\"\ntype Car {\n\tid String primary\n\t*-> WHEELS (many) Wheel\n}\npart type Wheel {\n\tid String primary\n}",
+		"schema \"test\"\ntype ShortName = String[1, 50]",
+		"schema \"test\"\ntype Person {\n\tid String primary\n\tage Integer\n\tinvariant \"adult\" age >= 18\n}",
+		"schema \"\x00\"",
+		"schema",
+		"",
+		"type Orphan {}",
+		"schema \"test\"\ntype Broken {\n\tid Unknown primary\n}",
+		"schema \"test\"\ntype Trade {\n\tid String primary\n\tstate String @index\n\tembedding Vector[8] @vector(cosine)\n\tseen Timestamp @writeOnce\n\t@@index(id, state)\n}",
+		"schema \"test\"\ntype Trade {\n\tid String primary\n\tx String @index()\n}",
+		"schema \"test\"\ntype Trade {\n\tid String primary\n\t@@index(ghost)\n}",
+		"schema \"test\"\ntype Trade {\n\tid String primary\n\tx String @index @index\n}",
+
+		// An alias target that names its own type, and a modifier ambiguous with the next property.
+		`schema""type A=A`,
+		"schema \"0000\"  type A000000{ a00 A00000 primary A} ",
+
+		// A pipeline arrow at end of input, in all three spellings. Nothing else in the tree pins it.
+		"type A{!00->",
+		"type A{!0->",
+		`schema "s" type A { ! "m" x->`,
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, src string) {
+		s, err := schema.LoadString(t.Context(), src, "fuzz.yammm")
+		assert.Equal(t, s.IsZero(), err != nil, "a load of %q returns a schema or an error: %v", src, err)
+	})
 }

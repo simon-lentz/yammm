@@ -2,51 +2,14 @@ package schema_test
 
 import (
 	"iter"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
-
-const modelPath = "testdata/model/orders.yammm"
-
-// loadModel loads the schema of testdata/model, whose Order holds each kind of member.
-func loadModel(t *testing.T) schema.Schema {
-	t.Helper()
-	s, err := schema.Load(t.Context(), modelPath)
-	require.NoError(t, err)
-	return s
-}
-
-// modelText returns the text of [modelPath] that span covers, and checks the span's source, line and column.
-func modelText(t *testing.T, s schema.Schema, span location.Span) string {
-	t.Helper()
-	raw, err := os.ReadFile(modelPath)
-	require.NoError(t, err)
-	require.Less(t, span.Start.Offset, span.End.Offset)
-	src := string(raw)
-	assert.Equal(t, s.SourceID(), span.Source)
-	for _, pos := range []location.Position{span.Start, span.End} {
-		before := src[:pos.Offset]
-		assert.Equal(t, strings.Count(before, "\n")+1, pos.Line)
-		assert.Equal(t, len(before)-strings.LastIndex(before, "\n"), pos.Column)
-	}
-	return src[span.Start.Offset:span.End.Offset]
-}
-
-func memberNames[T interface{ Name() string }](members iter.Seq[T]) []string {
-	var names []string
-	for m := range members {
-		names = append(names, m.Name())
-	}
-	return names
-}
 
 func TestType_AnswersWhatItsSourceStates(t *testing.T) {
 	t.Parallel()
@@ -143,7 +106,7 @@ func TestType_TheExtendsClauseHoldsEachSpelling(t *testing.T) {
 func TestType_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
-		"/virtual/f.yammm": []byte("schema \"f\"\ntype R { rid String primary }\n"),
+		"/virtual/f.yammm": []byte(fSchema),
 		"/virtual/e.yammm": []byte("schema \"e\"\nimport \"./f\" as a\ntype R { id String primary }\ntype X extends R, a.R, R { }\n"),
 	}, "/virtual/e.yammm", schema.WithModuleRoot("/virtual"))
 	require.NoError(t, err)
@@ -154,4 +117,43 @@ func TestType_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
 	}
 	assert.Equal(t, []string{"R", "a.R"}, inherits)
 	assert.Len(t, slices.Collect(x.SuperTypes()), 2)
+}
+
+const memberLookupSrc = `schema "m"
+
+type Company {
+    id String primary
+}
+
+part type Line {
+    id String primary
+}
+
+abstract type Base {
+    id String primary
+    --> AUDITED_BY (one) Company
+}
+
+type Person extends Base {
+    --> WORKS_AT (one) Company {
+        title String
+        startDate String
+    }
+    *-> LINES (many) Line
+}
+`
+
+// RelationByField reads the field name that instance data carries a relation under, and Relation the DSL
+// name.
+func TestType_RelationByField(t *testing.T) {
+	typ := schemaType(t, loadOK(t, memberLookupSrc), "Person")
+	for _, field := range []string{"works_at", "lines", "audited_by"} {
+		r, ok := typ.RelationByField(field)
+		require.True(t, ok, "RelationByField(%q)", field)
+		assert.Equal(t, field, r.FieldName())
+	}
+	_, ok := typ.RelationByField("WORKS_AT")
+	assert.False(t, ok, "the field-name index is exact; the DSL spelling is Relation's")
+	_, ok = typ.RelationByField("nope")
+	assert.False(t, ok, "an unknown field resolved")
 }

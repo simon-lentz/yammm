@@ -136,3 +136,22 @@ func TestProperty_Equal(t *testing.T) {
 		})
 	}
 }
+
+// The LSP navigates from the span, so a span of the name alone would move go-to-definition off the qualifier.
+func TestProperty_DataTypeRefSpanCoversTheQualifier(t *testing.T) {
+	t.Parallel()
+
+	for _, ref := range []string{"Email", "types.Email"} {
+		src := "schema \"main\"\nimport \"types.yammm\" as types\ntype Email = String[3, 200]\n" +
+			"type Person {\n\tid String primary\n\taddress " + ref + "\n}\n"
+		s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+			"main.yammm":  []byte(src),
+			"types.yammm": []byte("schema \"types\"\ntype Email = String[3, 200]\n"),
+		}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+		require.NoError(t, err)
+
+		got := typeProperty(t, schemaType(t, s, "Person"), "address").DataTypeRef()
+		require.False(t, got.IsZero(), "%s: no DataTypeRef", ref)
+		assert.Equal(t, ref, src[got.Span().Start.Offset:got.Span().End.Offset])
+	}
+}
