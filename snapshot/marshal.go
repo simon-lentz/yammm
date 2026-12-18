@@ -313,10 +313,11 @@ func marshalDiagnostics(view *writerView, s schema.Schema, tt *typeTable) (diagW
 		case graph.ReasonAbsent, graph.ReasonEmpty:
 			uw.TargetKey = nil
 		default:
-			key, err := parseTargetKey(u.TargetKey())
+			// The graph writes a key graph.ParseKey reads, so a failure is the writer's own invariant broken.
+			key, err := graph.ParseKey(u.TargetKey())
 			if err != nil {
-				return diagWire{}, fmt.Errorf("unresolved record %s[%s].%s: %w",
-					tt.ref(sourceID), diag.CutValue(u.Source().PrimaryKey().String()), u.Relation(), err)
+				return diagWire{}, fmt.Errorf("unresolved record %s[%s].%s: target key %s: graph.ParseKey: %w",
+					tt.ref(sourceID), diag.CutValue(u.Source().PrimaryKey().String()), u.Relation(), diag.CutValue(u.TargetKey()), err)
 			}
 			uw.TargetKey = key
 			var rel schema.Relation
@@ -405,19 +406,6 @@ func assembleIndented(headerJSON, typesJSON, instancesJSON, diagJSON []byte, ind
 	b = append(b, '\n')
 	b = append(b, '}')
 	return b
-}
-
-// parseTargetKey parses an unresolved record's target key, and gives nil for the keyless forms "" and "[]". A
-// failure is the writer's own invariant broken, since the graph writes a key [graph.ParseKey] reads.
-func parseTargetKey(keyStr string) ([]any, error) {
-	if keyStr == "" || keyStr == "[]" {
-		return nil, nil
-	}
-	values, err := graph.ParseKey(keyStr)
-	if err != nil {
-		return nil, fmt.Errorf("target key %s: graph.ParseKey: %w", diag.CutValue(keyStr), err)
-	}
-	return values, nil
 }
 
 // marshalFatalErr reports a marshal failure. Invalid provenance text is the caller's to correct, and any
