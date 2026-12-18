@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -21,34 +24,21 @@ func TestWriteFile_AFailedWriteLeavesNoStagingFile(t *testing.T) {
 	if dir, ok := os.LookupEnv(failedWriteDirEnv); ok {
 		signal.Ignore(syscall.SIGXFSZ)
 		var old syscall.Rlimit
-		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old))
 		// The hard limit stays, so the child can restore the soft one and write its coverage data at exit.
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 4, Max: old.Max}); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 4, Max: old.Max}))
 		err := snapshot.WriteFile(filepath.Join(dir, "s.ys"), []byte("0123456789"))
-		if rerr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); rerr != nil {
-			t.Fatal(rerr)
-		}
-		if err == nil {
-			t.Fatal("a write past the file size limit reported success")
-		}
+		require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old))
+		require.Error(t, err, "a write past the file size limit reported success")
 		return
 	}
 	t.Parallel()
 	dir := t.TempDir()
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWriteFile_AFailedWriteLeavesNoStagingFile$", "-test.count=1") //nolint:gosec // runs this test binary again
 	child.Env = append(os.Environ(), failedWriteDirEnv+"="+dir)
-	if out, err := child.CombinedOutput(); err != nil {
-		t.Fatalf("the child write failed: %v\n%s", err, out)
-	}
+	out, err := child.CombinedOutput()
+	require.NoError(t, err, "the child write failed:\n%s", out)
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		t.Errorf("a failed write left %s", e.Name())
-	}
+	require.NoError(t, err)
+	assert.Empty(t, entries, "a failed write left a file")
 }

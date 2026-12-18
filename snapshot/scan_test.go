@@ -449,3 +449,49 @@ func TestScanDir_ADirectoryErrorNamesTheDirOnceAsPassed(t *testing.T) {
 		assert.NotErrorAs(t, pathErr.Err, &inner, "%s: the cause wraps a second path: %v", dir, err)
 	}
 }
+
+func TestScanDir_ReadsTheDirectoryItsPathsName(t *testing.T) {
+	t.Parallel()
+	dir := linkedFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "only_text.ys"), []byte("not a snapshot"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "real", "deep", "only_kernel.ys"), []byte("not a snapshot"), 0o600))
+	sep := string(filepath.Separator)
+	scanned := dir + sep + "link" + sep + ".."
+	var names []string
+	for entry, err := range snapshot.ScanDir(t.Context(), scanned) {
+		require.NoError(t, err)
+		names = append(names, entry.Name)
+		assert.Equal(t, filepath.Join(scanned, entry.Name), entry.Path, entry.Name)
+		require.NotErrorIs(t, entry.Err, diag.E_SNAPSHOT_IO, "%s could not be opened", entry.Name)
+	}
+	assert.Equal(t, []string{"only_text.ys"}, names, "ScanDir(%s) lists the directory beside the link", scanned)
+}
+
+// The scan lists where WriteFile writes, and each yielded Path is absolute, so it opens from any working
+// directory.
+func TestScanDir_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{filepath.Join("phys", "inner"), filepath.Join("phys", "snaps"), filepath.Join("logical", "snaps")} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o750))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(root, "logical", "snaps", "logical.ys"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "phys", "snaps", "phys.ys"), []byte("x"), 0o600))
+	cwd := filepath.Join(root, "logical", "cwd")
+	if err := os.Symlink(filepath.Join(root, "phys", "inner"), cwd); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(cwd)
+	var paths []string
+	for entry, err := range snapshot.ScanDir(t.Context(), filepath.Join("..", "snaps")) {
+		require.NoError(t, err)
+		paths = append(paths, entry.Path)
+	}
+	want := filepath.Join(root, "logical", "snaps", "logical.ys")
+	require.Len(t, paths, 1, "ScanDir(../snaps) yields %q", paths)
+	assert.True(t, filepath.IsAbs(paths[0]), "ScanDir(../snaps) yields %q, want an absolute path", paths[0])
+	got, err := os.Stat(paths[0])
+	require.NoError(t, err)
+	wantInfo, err := os.Stat(want)
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(got, wantInfo), "ScanDir(../snaps) yields %q, want %s", paths[0], want)
+}
