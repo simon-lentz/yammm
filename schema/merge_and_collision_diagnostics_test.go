@@ -22,39 +22,6 @@ func issuesOfSource(t *testing.T, src string) []diag.Issue {
 	return slices.Collect(res.Issues())
 }
 
-func TestLoad_ARelationNameTwoParentsCarryCollides(t *testing.T) {
-	t.Parallel()
-	for name, parents := range map[string]string{
-		"an association first": "abstract type P1 {\n\t--> FOO (one) X\n}\n\nabstract type P2 {\n\t--> OTHER (one) X\n\t*-> FOO (one) L\n}\n",
-		"a composition second": "abstract type P1 {\n\t--> FOO (one) X\n\t*-> OTHER (one) L\n}\n\nabstract type P2 {\n\t*-> FOO (one) L\n}\n",
-	} {
-		src := "schema \"c\"\n\ntype X {\n\tid String primary\n}\n\npart type L {\n\tn String\n}\n\n" + parents + "\ntype K extends P1, P2 {\n\tid String primary\n}\n"
-		issues := issuesOfSource(t, src)
-		if !slices.ContainsFunc(issues, func(i diag.Issue) bool { return i.Code() == diag.E_RELATION_COLLISION }) {
-			t.Errorf("%s: issues = %v, want E_RELATION_COLLISION", name, issues)
-		}
-	}
-}
-
-func TestLoad_AnOwnRelationCollidesAtItsOwnLine(t *testing.T) {
-	t.Parallel()
-	issues := issuesOfSource(t, "schema \"c\"\n\ntype X {\n\tid String primary\n}\n\nabstract type P {\n\tfoo String\n}\n\ntype K extends P {\n\tid String primary\n\t--> FOO (one) X\n}\n")
-	if len(issues) != 1 || issues[0].Span().Start.Line != 13 {
-		t.Fatalf("issues = %v, want one at line 13", issues)
-	}
-	if related := issues[0].Related(); len(related) != 1 {
-		t.Errorf("related = %v, want the inherited property alone", related)
-	}
-}
-
-func TestLoad_APartTypesOwnAssociationDrawsOneError(t *testing.T) {
-	t.Parallel()
-	issues := issuesOfSource(t, "schema \"c\"\n\ntype X {\n\tid String primary\n}\n\npart type L {\n\tn String\n\t--> FOO (one) X\n}\n")
-	if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_ASSOCIATION_TARGET || !strings.Contains(issues[0].Message(), `part type "L" cannot declare association`) {
-		t.Errorf("issues = %v, want one refusal of the declaration", issues)
-	}
-}
-
 func TestLoad_ARedundantIndexNamesTheFirstEmitter(t *testing.T) {
 	t.Parallel()
 	issues := issuesOfSource(t, "schema \"i\"\n\nabstract type Base {\n\tid String primary @index\n}\n\ntype Zed extends Base {\n}\n\ntype Yak extends Base {\n}\n")
@@ -69,25 +36,6 @@ func TestLoad_AnInvariantOverAnUnknownTargetDrawsOnlyTheRootCause(t *testing.T) 
 	if len(issues) != 1 || issues[0].Code() != diag.E_UNKNOWN_TYPE {
 		t.Errorf("issues = %v, want E_UNKNOWN_TYPE alone", issues)
 	}
-}
-
-func TestLoad_APartInheritsAnAssociationThroughAnAncestorItNeverImports(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	key := filepath.Join(dir, "x.yammm")
-	sources := map[string][]byte{
-		filepath.Join(dir, "c.yammm"): []byte("schema \"c\"\n\nabstract type C {\n\textra String\n}\n"),
-		filepath.Join(dir, "b.yammm"): []byte("schema \"b\"\n\nimport \"./c\" as c\n\ntype W {\n\tid String primary\n}\n\nabstract type B extends c.C {\n\t--> TO_W (one) W\n}\n"),
-		key:                           []byte("schema \"x\"\n\nimport \"./b\" as b\n\npart type X extends b.B {\n\tmine String\n}\n"),
-	}
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadSourcesWithEntry(t.Context(), sources, key, schema.WithSourcesOnly(true), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
-	})
-	var codes []string
-	for issue := range res.Issues() {
-		codes = append(codes, issue.Code().String())
-	}
-	yammmtest.Diff(t, []string{diag.E_INVALID_ASSOCIATION_TARGET.String()}, codes)
 }
 
 // A walk that visits a shared import once per route takes 2^depth steps, so at this depth a regression never

@@ -62,9 +62,6 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 		}
 		first := group[0]
 		for _, p := range group[1:] {
-			if p.Name() == first.Name() {
-				continue // the same declaration reached through two ancestors
-			}
 			switch {
 			case own[p.Origin()]:
 				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
@@ -219,7 +216,7 @@ func (c *completer) detectRequiredCompositionCycles() {
 			}
 			// A refused target holds no child, so it closes no cycle.
 			target := c.resolveTypeID(r.TargetID())
-			if !target.IsZero() && c.typeIndex[target.Name()] == target && typekind.Targets(typekind.Composition, target.kind()) {
+			if !target.IsZero() && typekind.Targets(typekind.Composition, target.kind()) {
 				links[t] = append(links[t], r)
 			}
 		}

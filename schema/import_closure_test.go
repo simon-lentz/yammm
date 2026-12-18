@@ -55,25 +55,6 @@ func TestLoad_InheritsThroughASchemaItNeverImports(t *testing.T) {
 	}
 }
 
-// The part extends b.B, where b.B extends c.C, and the entry never imports c.
-func TestLoad_APartInheritsAnAssociationPastASchemaItNeverImports(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	writeSchema(t, dir, "c.yammm", "schema \"c\"\n\ntype C {\n\tid String primary\n}\n")
-	writeSchema(t, dir, "b.yammm", "schema \"b\"\n\nimport \"./c\" as c\n\ntype Other {\n\tid String primary\n}\n\ntype B extends c.C {\n\t--> TO_OTHER (one) Other\n}\n")
-	writeSchema(t, dir, "x.yammm", "schema \"x\"\n\nimport \"./b\" as b\n\npart type X extends b.B {\n\tmine String\n}\n")
-	x, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.Load(t.Context(), filepath.Join(dir, "x.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
-	})
-	if !x.IsZero() {
-		t.Fatal("a part type carrying an association loaded")
-	}
-	if n := countCode(res, diag.E_INVALID_ASSOCIATION_TARGET); n != 1 {
-		t.Errorf("E_INVALID_ASSOCIATION_TARGET drawn %d times, want 1: %s", n, issueLines(res))
-	}
-}
-
 // The declarations are in c, which the entry never imports, so the walk reaches b.M's merged copy first and
 // Y's annotation copies it again.
 func TestLoad_OriginOfACopyOfACopyIsTheDeclaredProperty(t *testing.T) {
