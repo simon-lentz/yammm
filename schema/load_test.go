@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +27,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -1767,9 +1771,7 @@ func TestLoad_EachCallCompilesItsOwnSchemas(t *testing.T) {
 func canonicalPath(t *testing.T, path string) string {
 	t.Helper()
 	spelled, err := yammmtest.DiskSpelling(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return spelled
 }
 
@@ -4077,4 +4079,1119 @@ type Main {
 	_, res := schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm")
 	require.Error(t, res, "the import resolved with no module root in play: the working directory was read")
 	assert.Contains(t, res.Error(), "not among the pre-registered sources, and no module root is in play")
+}
+
+// syntheticRootSources holds an entry that imports its dependency module-style, which both import guards
+// reject without a synthetic root.
+func syntheticRootSources() map[string][]byte {
+	return map[string][]byte{
+		"a/b/x.yammm": []byte(`schema "core"
+
+type Region {
+	code String primary
+}
+`),
+		"main.yammm": []byte(`schema "app"
+
+import "a/b/x" as core
+
+type County {
+	fips String primary
+	--> IN_REGION (one) core.Region
+}
+`),
+	}
+}
+
+func firstError(result diag.Result) string {
+	var b strings.Builder
+	for _, issue := range slices.Collect(result.Issues()) {
+		b.WriteString(issue.Message())
+		b.WriteString("; ")
+	}
+	return b.String()
+}
+
+func typeIDByName(t *testing.T, s schema.Schema) map[string]schema.TypeID {
+	t.Helper()
+	out := map[string]schema.TypeID{}
+	for cs := range s.Closure() {
+		for ty := range cs.Types() {
+			out[ty.Name()] = ty.ID()
+		}
+	}
+	return out
+}
+
+// StructuralHash is path-independent, so it agrees across the two loads while every SchemaPath differs.
+func TestWithSyntheticRoot_SameSchemaDifferentIdentities(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	disk, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(ctx, syntheticRootSources(), "main.yammm", schema.WithModuleRoot("/project"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), "module-root load: %s", firstError(res))
+	embedded, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(ctx, syntheticRootSources(), "main.yammm",
+			schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), "synthetic-root load: %s", firstError(res))
+
+	assert.Equal(t, schema.StructuralHash(disk), schema.StructuralHash(embedded), "StructuralHash differs across roots")
+
+	diskIDs, embeddedIDs := typeIDByName(t, disk), typeIDByName(t, embedded)
+	require.Len(t, embeddedIDs, len(diskIDs), "closure type counts")
+	for name, embeddedID := range embeddedIDs {
+		diskID, ok := diskIDs[name]
+		require.True(t, ok, "type %q absent from the module-root load", name)
+		assert.NotEqual(t, diskID.SchemaPath().String(), embeddedID.SchemaPath().String(), "type %q kept its schema path across roots", name)
+		assert.True(t, strings.HasPrefix(embeddedID.SchemaPath().String(), "embedded://app/"), "type %q is not under the synthetic root: %s", name, embeddedID.SchemaPath())
+	}
+}
+
+// A consumer's persisted snapshots are keyed to the derived string byte for byte, so a change of
+// normalization would re-key every one.
+func TestWithSyntheticRoot_DerivedIdentityIsExact(t *testing.T) {
+	t.Parallel()
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+			schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://root"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), firstError(res))
+
+	assert.Equal(t, "embedded://root/main.yammm", s.SourceID().String(), "entry identity")
+	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SchemaPath().String(), "imported identity")
+}
+
+func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
+	t.Parallel()
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+			schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), firstError(res))
+	require.Len(t, slices.Collect(s.Imports()), 1)
+	assert.False(t, slices.Collect(s.Imports())[0].Schema().IsZero(), "the import resolved to no schema")
+}
+
+// "./dep" from "main.yammm" is "dep.yammm", and so is "../dep" from "sub/main.yammm".
+func TestWithSyntheticRoot_RelativeImportResolvesByKey(t *testing.T) {
+	t.Parallel()
+
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	main := func(imp string) []byte {
+		return []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\n" +
+			"type County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+	}
+	for _, tc := range []struct {
+		name, entry, imp, depKey, wantID string
+	}{
+		{"sibling", "main.yammm", "./dep", "dep.yammm", "embedded://app/dep.yammm"},
+		{"parent", "sub/main.yammm", "../dep", "dep.yammm", "embedded://app/dep.yammm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sources := map[string][]byte{tc.depKey: dep, tc.entry: main(tc.imp)}
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sources, tc.entry,
+					schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.NoError(t, diagtest.Err(res), firstError(res))
+			assert.Equal(t, tc.wantID, slices.Collect(s.Imports())[0].ResolvedSourceID().String())
+		})
+	}
+}
+
+// Each of these keys cleans to ".", which is the root itself and not a source.
+func TestWithSyntheticRoot_KeyResolvingToRootIsError(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"", ".", "./", "a/.."} {
+		t.Run("key="+key, func(t *testing.T) {
+			t.Parallel()
+			sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sources, key,
+					schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.Error(t, diagtest.Err(res), "expected key %q to be rejected", key)
+			assert.Contains(t, firstError(res), "resolves to the synthetic root itself")
+		})
+	}
+}
+
+// A key that looks absolute only once cleaned or in NFC is refused as its normalized spelling is.
+func TestWithSyntheticRoot_AbsoluteKeyIsError(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"/abs/main.yammm", "C:/main.yammm", "./C:/main.yammm", "a/../C:/main.yammm", "\u212a:/main.yammm"} {
+		sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), sources, key,
+				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+		})
+		require.Error(t, diagtest.Err(res), "expected the key %q to be rejected", key)
+		assert.Contains(t, firstError(res), "must be relative to the synthetic root", key)
+	}
+}
+
+// A key names a file, and each of these names a directory above the root.
+func TestWithSyntheticRoot_KeyNamingADirectoryAboveTheRootIsError(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"..", "../..", "a/../..", "../x/.."} {
+		sources := map[string][]byte{key: []byte("schema \"s\"\n\ntype T {\n\tid String primary\n}\n")}
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), sources, key,
+				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+		})
+		assert.Contains(t, firstError(res), "names a directory above the synthetic root", key)
+	}
+}
+
+// The pre-registered key and the import-resolved candidate are spelled differently and must land on one
+// identity.
+func TestWithSyntheticRoot_DotSlashKeyMatchesBareKey(t *testing.T) {
+	t.Parallel()
+
+	src := syntheticRootSources()
+	dotted := map[string][]byte{
+		"./a/b/x.yammm": src["a/b/x.yammm"],
+		"./main.yammm":  src["main.yammm"],
+	}
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), dotted, "./main.yammm",
+			schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://root"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), firstError(res))
+	assert.Equal(t, "embedded://root/main.yammm", s.SourceID().String(), "entry identity")
+	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SchemaPath().String(), "imported identity")
+}
+
+// schema/gogen writes a key outside the root for an entry that sits outside the module root. The identity
+// keeps the "..", because the joined string is never cleaned.
+func TestWithSyntheticRoot_KeyEscapingRootResolves(t *testing.T) {
+	t.Parallel()
+
+	src := syntheticRootSources()
+	sources := map[string][]byte{
+		"a/b/x.yammm":   src["a/b/x.yammm"],
+		"../main.yammm": src["main.yammm"],
+	}
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), sources, "../main.yammm",
+			schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://root"), schema.WithWarnings(warn))
+	})
+	require.NoError(t, diagtest.Err(res), firstError(res))
+	assert.Equal(t, "embedded://root/../main.yammm", s.SourceID().String(), "entry identity")
+	if assert.Len(t, slices.Collect(s.Imports()), 1, "the module-style import did not resolve from an escaping entry key") {
+		assert.False(t, slices.Collect(s.Imports())[0].Schema().IsZero(), "the module-style import did not resolve from an escaping entry key")
+	}
+}
+
+// A consumer that adds a slash or capitalizes the scheme must not re-key its snapshots.
+func TestWithSyntheticRoot_NormalizedRootMintsOneIdentity(t *testing.T) {
+	t.Parallel()
+
+	for root, want := range map[string]string{
+		"embedded://root":          "embedded://root/main.yammm",
+		"embedded://root/":         "embedded://root/main.yammm",
+		"embedded://root///":       "embedded://root/main.yammm",
+		"embedded://root/.":        "embedded://root/main.yammm",
+		"EMBEDDED://root":          "embedded://root/main.yammm",
+		"embedded://root/sub":      "embedded://root/sub/main.yammm",
+		"embedded://root/sub///":   "embedded://root/sub/main.yammm",
+		"embedded://root//sub":     "embedded://root/sub/main.yammm",
+		"embedded://root/./sub":    "embedded://root/sub/main.yammm",
+		"embedded://root/sub/x/..": "embedded://root/sub/main.yammm",
+		"Embedded://root/sub":      "embedded://root/sub/main.yammm",
+		"embedded://cafe\u0301":    "embedded://caf\u00e9/main.yammm",
+		"embedded://caf\u00e9":     "embedded://caf\u00e9/main.yammm",
+	} {
+		t.Run("root="+root, func(t *testing.T) {
+			t.Parallel()
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+					schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
+			})
+			require.NoError(t, diagtest.Err(res), firstError(res))
+			assert.Equal(t, want, s.SourceID().String())
+		})
+	}
+}
+
+// Without an authority, "embedded://" and "embedded:" would both join main.yammm as "embedded:/main.yammm". A
+// root with no scheme, such as ".", reads as a directory.
+func TestWithSyntheticRoot_RootNamesAnAuthority(t *testing.T) {
+	t.Parallel()
+
+	for _, root := range []string{
+		"embedded://", "embedded:///", "embedded:///app", "embedded:", "embedded:app",
+		".", "app", "C:app", "://app", "1x://app", "em bedded://app", "C://app",
+		`embedded://app\sub`, `embedded://a\pp`, "embedded://app/..", "embedded://app/../x", "embedded://app/sub/../../x",
+	} {
+		t.Run("root="+root, func(t *testing.T) {
+			t.Parallel()
+			_, msg := loadUnderRoot(t, root)
+			assert.True(t, strings.HasPrefix(msg, refusedRoot(root)), "root %q: %q, want it refused by its form", root, msg)
+		})
+	}
+	for _, root := range []string{"embedded://app", "x-y.z+1://app", "x0://app", "test://unit/fixtures"} {
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+				schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
+		})
+		assert.NoError(t, diagtest.Err(res), "%q %s", root, firstError(res))
+	}
+}
+
+// Windows would read a\b.yammm as a/b.yammm and every other host as one file name.
+func TestWithSyntheticRoot_BackslashKeyIsRefusedOnEveryHost(t *testing.T) {
+	t.Parallel()
+
+	src := syntheticRootSources()
+	for _, tc := range []struct{ name, entry, dep string }{
+		{"the entry", `sub\main.yammm`, "a/b/x.yammm"},
+		{"an imported source's key", "main.yammm", `a\b/x.yammm`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sources := map[string][]byte{tc.entry: src["main.yammm"], tc.dep: src["a/b/x.yammm"]}
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sources, tc.entry,
+					schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.Error(t, diagtest.Err(res), "expected a key holding a backslash to be rejected")
+			msg := firstError(res)
+			assert.Contains(t, msg, "holds a backslash")
+			assert.Contains(t, msg, "under synthetic root embedded://app")
+		})
+	}
+}
+
+// An absolute-looking root would collide with file-backed identities.
+func TestWithSyntheticRoot_InvalidRoot(t *testing.T) {
+	t.Parallel()
+
+	for _, root := range []string{"", "/", "/embedded", "C:/embedded"} {
+		t.Run("root="+root, func(t *testing.T) {
+			t.Parallel()
+			_, msg := loadUnderRoot(t, root)
+			assert.True(t, strings.HasPrefix(msg, refusedRoot(root)), "root %q: %q, want it refused by its form", root, msg)
+		})
+	}
+}
+
+func TestWithSyntheticRoot_IsHermeticByItself(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "a", "b"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a", "b", "x.yammm"), syntheticRootSources()["a/b/x.yammm"], 0o600))
+	t.Chdir(dir)
+	for name, opts := range map[string][]schema.Option{
+		"the root alone":            {schema.WithSyntheticRoot("embedded://app")},
+		"the root and sources-only": {schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm", append([]schema.Option{schema.WithWarnings(warn)}, opts...)...)
+			})
+			require.False(t, s.IsZero(), "the load failed: %s", firstError(res))
+			require.NoError(t, diagtest.Err(res), firstError(res))
+			entryOnly := map[string][]byte{"main.yammm": syntheticRootSources()["main.yammm"]}
+			_, res = diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), entryOnly, "main.yammm", append([]schema.Option{schema.WithWarnings(warn)}, opts...)...)
+			})
+			const want = `cannot read import "a/b/x": not among the pre-registered sources; synthetic root embedded://app; `
+			assert.True(t, res.HasCode(diag.E_IMPORT_RESOLVE), "an import the sources do not hold drew %q; want E_IMPORT_RESOLVE %q", firstError(res), want)
+			assert.Equal(t, want, firstError(res))
+		})
+	}
+}
+
+// "The option was not given" and "the option was given a bad value" must stay apart.
+func TestWithSyntheticRoot_EmptyRootIsNotSilentlyIgnored(t *testing.T) {
+	t.Parallel()
+
+	_, err := schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+		schema.WithSourcesOnly(true), schema.WithSyntheticRoot(""))
+	require.Error(t, err, "expected an empty synthetic root to be rejected")
+}
+
+// A load registers the imported source under exactly the key the function returns, and where the function
+// refuses, the load refuses too.
+func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
+	t.Parallel()
+
+	const root = "embedded://app"
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, tc := range []struct {
+		name, importer, imp, want string
+	}{
+		{"module-style", "main.yammm", "dep", "dep.yammm"},
+		{"module-style with the extension", "main.yammm", "lib/dep.yammm", "lib/dep.yammm"},
+		{"module-style from a nested importer", "a/b/main.yammm", "lib/dep", "lib/dep.yammm"},
+		{"a sibling", "a/b/main.yammm", "./dep", "a/b/dep.yammm"},
+		{"a parent", "a/b/main.yammm", "../dep", "a/dep.yammm"},
+		{"above the root", "a/main.yammm", "../../dep", ""},
+		{"from an importer above the root", "../x/main.yammm", "./dep", ""},
+		{"cleaned", "main.yammm", "lib/./x/../dep", "lib/dep.yammm"},
+		{"a decomposed name", "main.yammm", "café/dep", "café/dep.yammm"},
+		{"a backslash", "main.yammm", `lib\dep`, ""},
+		{"a path whose last segment is a dot dot", "a/main.yammm", "./x.yammm/..", ""},
+		{"an importer key that names a directory", "sub/main.yammm/", "./dep", ""},
+		{"an importer key with a dot segment", "sub/./main.yammm", "../dep", "dep.yammm"},
+		{"an importer key holding a backslash", `sub\main.yammm`, "./dep", ""},
+		{"an absolute importer key", "/abs/main.yammm", "./dep", ""},
+		{"an importer key that cleans to a drive", "./C:/main.yammm", "./dep", ""},
+		{"an import NFC turns into a drive", "main.yammm", "\u212a:/x", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := source.SyntheticImportKey(tc.importer, tc.imp)
+			if tc.want == "" {
+				require.Error(t, err, "SyntheticImportKey = %q, want an error", got)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got, "SyntheticImportKey")
+			}
+
+			main := []byte("schema \"app\"\n\nimport \"" + strings.ReplaceAll(tc.imp, `\`, `\\`) + "\" as core\n\n" +
+				"type County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			sources := map[string][]byte{tc.importer: main}
+			if tc.want != "" {
+				sources[tc.want] = dep
+			} else {
+				sources[tc.imp+".yammm"] = dep
+			}
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sources, tc.importer,
+					schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root), schema.WithWarnings(warn))
+			})
+			if tc.want == "" {
+				require.Error(t, diagtest.Err(res), "the loader accepted an import SyntheticImportKey refuses")
+				return
+			}
+			require.NoError(t, diagtest.Err(res), firstError(res))
+			assert.Equal(t, root+"/"+tc.want, slices.Collect(s.Imports())[0].ResolvedSourceID().String(), tc.imp)
+		})
+	}
+}
+
+// The key is judged once cleaned and in NFC, whatever the sources hold at it.
+func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, tc := range []struct{ name, entry, imp, depKey string }{
+		{"from the root", "main.yammm", "../dep", "../dep.yammm"},
+		{"through a subdirectory", "a/main.yammm", "../../dep", "../dep.yammm"},
+		{"module-style, climbing by text", "main.yammm", "a/../../dep", "../dep.yammm"},
+		{"from an importer above the root", "../x/main.yammm", "./dep", "../x/dep.yammm"},
+		{"absolute", "main.yammm", "/dep", "dep.yammm"},
+		{"absolute, holding a format character", "main.yammm", "/de\u200bp", "dep.yammm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + tc.imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{tc.depKey: dep, tc.entry: main}, tc.entry,
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.True(t, s.IsZero(), "an import above the synthetic root loaded")
+			wantCounts(t, res, map[diag.Code]int{diag.E_PATH_ESCAPE: 1})
+			for issue := range res.Issues() {
+				assert.Equal(t, 3, issue.Span().Start.Line, "the escape is at the declaration")
+				assert.Contains(t, issue.Message(), "escapes the synthetic root")
+			}
+		})
+	}
+}
+
+// A colon is refused in an import path on every host, so the path is E_IMPORT_RESOLVE on its text before any
+// root judges where it leads.
+func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, imp := range []string{"C:/dep", "./C:/dep", "\u212a:/dep"} {
+		t.Run(imp, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"dep.yammm": dep, "main.yammm": main}, "main.yammm",
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.True(t, s.IsZero(), "an import spelling a drive loaded")
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			for issue := range res.Issues() {
+				assert.Equal(t, 3, issue.Span().Start.Line, "the character rule is at the declaration")
+				assert.Contains(t, issue.Message(), "which Windows refuses in a file name")
+			}
+		})
+	}
+}
+
+// "..x" is a name, not a climb.
+func TestWithSyntheticRoot_ANameThatBeginsWithTwoDotsStaysUnderTheRoot(t *testing.T) {
+	t.Parallel()
+	dep := []byte("schema \"core\"\n\ntype Region {\n\tcode String primary\n}\n")
+	for _, imp := range []string{"..x/dep", "./..x/dep"} {
+		t.Run(imp, func(t *testing.T) {
+			t.Parallel()
+			main := []byte("schema \"app\"\n\nimport \"" + imp + "\" as core\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) core.Region\n}\n")
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"..x/dep.yammm": dep, "main.yammm": main}, "main.yammm",
+					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+			})
+			require.False(t, s.IsZero(), "import %q drew %v; want it loaded", imp, issueCodes(res))
+			require.Zero(t, res.Len(), "%q %v", imp, issueCodes(res))
+		})
+	}
+}
+
+// syntheticRootRows holds each root with the form the rule gives it. An empty form is a refusal, and why
+// names the reason.
+var syntheticRootRows = []struct {
+	root, form, why string
+}{
+	{"embedded://rdata", "embedded://rdata", "scheme, reg-name"},
+	{"embedded://your-app", "embedded://your-app", `"-" is unreserved`},
+	{"embedded://app", "embedded://app", "scheme, reg-name"},
+	{"embedded://root", "embedded://root", "scheme, reg-name"},
+	{"embedded://gen", "embedded://gen", "scheme, reg-name"},
+	{"test://refs", "test://refs", "scheme, reg-name"},
+	{"test://lib", "test://lib", "scheme, reg-name"},
+	{"test://unit/fixtures", "test://unit/fixtures", "path-abempty"},
+	{"x-y.z+1://app", "x-y.z+1://app", `scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`},
+	{"embedded://root/sub", "embedded://root/sub", "path-abempty"},
+
+	{"EMBEDDED://App", "embedded://App", "a scheme is case-insensitive; the authority keeps its case"},
+	{"embedded://app/", "embedded://app", "an empty path"},
+	{"embedded://app///", "embedded://app", "empty segments"},
+	{"embedded://app//sub", "embedded://app/sub", "an empty segment"},
+	{"embedded://app/./sub/x/..", "embedded://app/sub", "dot segments are removed"},
+	{"embedded://cafe\u0301/re\u0301sume\u0301", "embedded://caf\u00e9/r\u00e9sum\u00e9", "ucschar, in NFC"},
+	{"embedded://\u65e5\u672c/\u8a9e", "embedded://\u65e5\u672c/\u8a9e", "ucschar"},
+
+	// RFC 3986's reg-name and segment characters: each mark, the letters and digits at both ends of their
+	// ranges, and the shortest scheme.
+	{"embedded://A-Za-z0-9._~", "embedded://A-Za-z0-9._~", "unreserved"},
+	{"embedded://a!$&'()*+,;=b", "embedded://a!$&'()*+,;=b", "sub-delims"},
+	{"embedded://app/a!$&'()*+,;=b", "embedded://app/a!$&'()*+,;=b", "sub-delims in a segment"},
+	{"embedded://app/a:b@c", "embedded://app/a:b@c", `pchar admits ":" and "@"`},
+	{"embedded://app/C:/x", "embedded://app/C:/x", `pchar admits ":"; the identity is no host path`},
+	{"embedded://app/...", "embedded://app/...", "a segment of dots that is no dot segment"},
+	{"embedded://...", "embedded://...", "a reg-name of dots that is no dot segment"},
+	{"ab://x", "ab://x", "the shortest scheme a root takes"},
+
+	{"", "", "no scheme"},
+	{"embedded:", "", `no "//"`},
+	{"embedded:app", "", `no "//"`},
+	{"embedded://", "", "a root names an authority: narrowed from reg-name, which may be empty"},
+	{"embedded:///", "", "an empty authority"},
+	{"embedded:///app", "", "an empty authority"},
+	{".", "", "no scheme"},
+	{"app", "", "no scheme"},
+	{"://app", "", "an empty scheme"},
+	{"1x://app", "", "a scheme starts with a letter"},
+	{"em bedded://app", "", "a space in the scheme"},
+	{"em_bedded://app", "", `"_" is no scheme character`},
+	{"em~b://app", "", `"~" is no scheme character`},
+	{"\u212ax://app", "", "a scheme is ASCII"},
+	{"C://app", "", "narrowed: a one-letter scheme reads as a drive on a host that has them"},
+	{"c://app", "", "narrowed: a one-letter scheme"},
+	{"string://a", "", "narrowed: string:// is the identity LoadString mints"},
+	{"STRING://a", "", "narrowed: string://, in any case"},
+	{"embedded://.", "", "narrowed: an authority that is a dot segment"},
+	{"embedded://..", "", "narrowed: an authority that is a dot segment"},
+	{"embedded://./sub", "", "narrowed: an authority that is a dot segment"},
+	{"embedded://app:8080", "", `narrowed: no port; ":" is no reg-name character`},
+	{"embedded://a:b", "", `":" is no reg-name character, and "b" is no port`},
+	{"embedded://user@app", "", `narrowed: no userinfo; "@" is no reg-name character`},
+	{"embedded://[::1]", "", "narrowed: no IP literal"},
+
+	// Some of these characters are narrowed from what RFC 3986 or 3987 admits.
+	{"embedded://app?q", "", "a query"},
+	{"embedded://app#f", "", "a fragment"},
+	{"embedded://a?b#c", "", "a query and a fragment"},
+	{"embedded://app/p?a/../b", "", "a query"},
+	{"embedded://app/p#a/../b", "", "a fragment"},
+	{"embedded://app?x/../../y", "", "a query"},
+	{"embedded://a b", "", "a space"},
+	{"embedded://app/a b", "", "a space"},
+	{"embedded://app ", "", "a space"},
+	{" embedded://app", "", "a space"},
+	{"embedded://app\x00", "", "a control character"},
+	{"embedded://app/sub\x00", "", "a control character"},
+	{"embedded://a\tb", "", "a control character"},
+	{"embedded://app\n", "", "a control character"},
+	{"embedded://app\x7f", "", "a control character"},
+	{"embedded://a\u0085b", "", "a C1 control character"},
+	{"embedded://a\u00a0b", "", "narrowed from ucschar: a space"},
+	{"embedded://a\u2028b", "", "narrowed from ucschar: a line separator is a space"},
+	{"embedded://a\u3000b", "", "narrowed from ucschar: a space"},
+	{`embedded://app\sub`, "", "a backslash"},
+	{`embedded://a\pp`, "", "a backslash"},
+	{`embedded://app/sub\x`, "", "a backslash"},
+	{`embedded://a"b`, "", `'"'`},
+	{"embedded://a<b>", "", `"<" and ">"`},
+	{"embedded://a^b", "", `"^"`},
+	{"embedded://a`b", "", "a grave accent"},
+	{"embedded://a\u1fefb", "", "U+1FEF, which NFC makes a grave accent"},
+	{"embedded://a{b}", "", `"{" and "}"`},
+	{"embedded://a|b", "", `"|"`},
+	{"embedded://app/a[b]", "", `"[" and "]"`},
+	{"embedded://a%41b", "", "narrowed: no percent escape, which would give one root two spellings"},
+	{"embedded://app/a%2Fb", "", "narrowed: no percent escape"},
+	{"embedded://app/%", "", `"%" alone is no escape`},
+	{"embedded://a\xffb", "", "not valid UTF-8"},
+	{"embedded://app/\xc3", "", "not valid UTF-8"},
+
+	{"embedded://app/..", "", "a path above the authority"},
+	{"embedded://app/../x", "", "a path above the authority"},
+	{"embedded://app/sub/../../x", "", "a path above the authority"},
+}
+
+func loadUnderRoot(t *testing.T, root string) (schema.Schema, string) {
+	t.Helper()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), syntheticRootSources(), "main.yammm",
+		schema.WithSourcesOnly(true), schema.WithSyntheticRoot(root))
+	if err != nil {
+		return schema.Schema{}, err.Error()
+	}
+	return s, ""
+}
+
+func refusedRoot(root string) string {
+	return "schema.LoadSourcesWithEntry: WithSyntheticRoot(" + diag.QuoteValue(root) +
+		"): want a root of the form scheme://authority, such as embedded://app: "
+}
+
+// The load refuses the root before it reads the sources it is given.
+func TestWithSyntheticRoot_ARefusedRootDrawsNoIssue(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		root    string
+		sources map[string][]byte
+	}{
+		{"app", nil},
+		{"app", syntheticRootSources()},
+		{strings.Repeat("app", 2000), syntheticRootSources()},
+	} {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), row.sources, "main.yammm", schema.WithSyntheticRoot(row.root))
+		want := refusedRoot(row.root) + "the root names no scheme"
+		assert.True(t, s.IsZero(), "err = %v; want %q", err, want)
+		require.EqualError(t, err, want)
+		_, ok := errors.AsType[*diag.ResultError](err)
+		assert.False(t, ok, "err = %#v; want an error with no diagnostics", err)
+	}
+}
+
+// A root with a form loads under that form, and the form loads as itself.
+func TestWithSyntheticRoot_IsJudgedWhole(t *testing.T) {
+	t.Parallel()
+	for _, row := range syntheticRootRows {
+		t.Run("root="+row.root, func(t *testing.T) {
+			t.Parallel()
+			s, msg := loadUnderRoot(t, row.root)
+			if row.form == "" {
+				require.True(t, s.IsZero(), "the root loaded; want a refusal (%s)", row.why)
+				want := refusedRoot(row.root)
+				assert.True(t, strings.HasPrefix(msg, want), "refused with %q; want %q first", msg, want)
+				return
+			}
+			require.False(t, s.IsZero(), "refused: %s; want the form %q (%s)", msg, row.form, row.why)
+			assert.Equal(t, row.form, s.ModuleRoot(), row.why)
+			assert.Equal(t, row.form+"/main.yammm", s.SourceID().String(), "the entry identity")
+			again, msg := loadUnderRoot(t, row.form)
+			if assert.False(t, again.IsZero(), "the form %q does not load as itself: %s", row.form, msg) {
+				assert.Equal(t, row.form, again.ModuleRoot(), "the form loads as itself")
+			}
+		})
+	}
+}
+
+// rootCharacterAdmitted states RFC 3986's character sets: unreserved and sub-delims in the authority, pchar
+// in a path segment. Past ASCII it admits a letter, mark, number, punctuation or symbol.
+func rootCharacterAdmitted(r rune, inPath bool) bool {
+	const unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+	const subDelims = "!$&'()*+,;="
+	switch {
+	case r >= utf8.RuneSelf:
+		return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
+	case strings.ContainsRune(unreserved+subDelims, r):
+		return true
+	}
+	return inPath && (r == ':' || r == '@')
+}
+
+// The characters are every ASCII one but "/", and a sample past ASCII.
+func TestWithSyntheticRoot_AdmitsRFC3986sCharactersAlone(t *testing.T) {
+	t.Parallel()
+	runes := []rune{0x80, 0x85, 0x9f, 0xa0, 0xa1, 0xad, 0xe9, 0x2003, 0x2028, 0x2029, 0x200d, 0x200e, 0x202e, 0x2066, 0x3000, 0x65e5, 0xe000, 0xfeff, 0xfffd, 0xfffe, 0x1f600, 0xe0001, 0x10ffff}
+	for r := range rune(utf8.RuneSelf) {
+		runes = append(runes, r)
+	}
+	for _, r := range runes {
+		if r == '/' {
+			continue
+		}
+		for _, inPath := range []bool{false, true} {
+			root := "embedded://a" + string(r) + "b"
+			if inPath {
+				root = "embedded://app/a" + string(r) + "b"
+			}
+			s, msg := loadUnderRoot(t, root)
+			assert.Equal(t, rootCharacterAdmitted(r, inPath), !s.IsZero(), "root %q (U+%04X, in the path: %t) loaded: %s", root, r, inPath, msg)
+		}
+	}
+}
+
+func TestWithSyntheticRoot_OneIdentityMeansOneForm(t *testing.T) {
+	t.Parallel()
+	formOf := map[string]string{}
+	for _, row := range syntheticRootRows {
+		s, _ := loadUnderRoot(t, row.root)
+		if s.IsZero() {
+			continue
+		}
+		id := s.SourceID().String()
+		if form, seen := formOf[id]; seen {
+			assert.Equal(t, form, s.ModuleRoot(), "two forms mint %q", id)
+		}
+		formOf[id] = s.ModuleRoot()
+		assert.True(t, strings.HasSuffix(id, "/main.yammm"), "root %q: the identity %q is not its form %q joined to the key", row.root, id, s.ModuleRoot())
+		assert.Equal(t, s.ModuleRoot(), strings.TrimSuffix(id, "/main.yammm"), "root %q: the identity is its form joined to the key", row.root)
+	}
+	require.GreaterOrEqual(t, len(formOf), 15, "roots loaded")
+}
+
+// A refusal never advises a form that the rule refuses.
+func TestWithSyntheticRoot_RefusalNamesItsReason(t *testing.T) {
+	t.Parallel()
+	for root, want := range map[string]string{
+		"app":                 "of the form scheme://authority, such as embedded://app: the root names no scheme",
+		"embedded://":         "names no authority",
+		"C://app":             "one letter, which reads as a drive",
+		"string://a":          "names a LoadString source",
+		"embedded://.":        `the dot segment "."`,
+		"embedded://..":       `the dot segment ".."`,
+		"embedded://app:8080": `authority holds ':'; a root names no user and no port`,
+		"embedded://user@app": `authority holds '@'`,
+		"embedded://app?q":    `the root holds '?'`,
+		"embedded://a?b#c":    `the root holds '?'`,
+		"embedded://a b/c#d":  `the root holds ' '`,
+		"embedded://app/p#f":  `the root holds '#'`,
+		"embedded://a b":      `the root holds ' '`,
+		"embedded://app\x00":  `the root holds '\x00'`,
+		`embedded://app\sub`:  `the root holds '\\'`,
+		"embedded://app/%41":  `the root holds '%'`,
+		"embedded://a\u1fefb": "the root holds '`'",
+		"embedded://a\xffb":   "not valid UTF-8",
+		"embedded://app/../x": "climbs above its authority",
+	} {
+		_, msg := loadUnderRoot(t, root)
+		assert.Contains(t, msg, want, root)
+		assert.NotContains(t, msg, "use a scheme prefix", "root %q is advised to use a scheme prefix", root)
+	}
+}
+
+// The authority's ":" and "@" get messages of their own.
+func TestWithSyntheticRoot_TheCharacterRefusalStatesTheRule(t *testing.T) {
+	t.Parallel()
+	const rule = "after its scheme a root holds letters, digits, / and the marks - . _ ~ ! $ & ' ( ) * + , ; =, with : and @ in its path alone, and printable characters past ASCII, so no space, control or format character, backslash, percent escape, query or fragment"
+	_, msg := loadUnderRoot(t, "embedded://a b")
+	assert.Contains(t, msg, "the root holds ' '; "+rule)
+}
+
+func TestLoad_ASchemaNameThatIsNoIdentifierIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s, err := schema.LoadString(t.Context(), "schema \"my schema\"\n\ntype T {\n    id String primary\n}\n", "s.yammm")
+	assert.True(t, s.IsZero(), "a schema whose name is no identifier must not load")
+	require.ErrorIs(t, err, diag.E_INVALID_NAME)
+	require.NotErrorIs(t, err, diag.E_INTERNAL, "an authoring error must not be reported as the loader's")
+	require.NotErrorIs(t, err, diag.E_DUPLICATE_TYPE, "an authoring error must not be reported as the loader's")
+}
+
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600))
+	}
+	return dir
+}
+
+// The error has no position for the entry, and stands at the declaration for an import.
+func TestLoad_RefusesAnOversizedSource(t *testing.T) {
+	t.Parallel()
+
+	sized := func(n int) []byte {
+		b := make([]byte, n)
+		copy(b, "schema \"big\"\n")
+		for i := len("schema \"big\"\n"); i < n; i++ {
+			b[i] = ' '
+		}
+		return b
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exact.yammm"), sized(16<<20), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "big.yammm"), sized(16<<20+1), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\n\nimport \"./big.yammm\" as b\n\ntype T {\n    id String primary\n}\n"), 0o600))
+
+	_, err := schema.Load(t.Context(), filepath.Join(dir, "exact.yammm"), schema.WithModuleRoot(dir))
+	require.NoError(t, err, "a source of exactly 16 MiB must load")
+	for name, want := range map[string]int{"big.yammm": 0, "main.yammm": 3} {
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), filepath.Join(dir, name), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+		})
+		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_SOURCE_TOO_LARGE: 1})
+		for issue := range res.Issues() {
+			assert.Equal(t, diag.Error, issue.Severity(), name)
+			assert.Equal(t, want, issue.Span().Start.Line, name)
+		}
+	}
+}
+
+// An empty source key names no file, and a file-backed identity for it would be the working directory's.
+func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
+	t.Parallel()
+
+	sources := map[string][]byte{
+		"":        []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n"),
+		"b.yammm": []byte("schema \"bravo\"\n\ntype B {\n    id String primary\n}\n"),
+	}
+	rows := []struct {
+		name string
+		root func(t *testing.T) string
+	}{
+		{"no module root", func(*testing.T) string { return "" }},
+		// Joined under a root, the empty key would name the root directory.
+		{"a module root", func(t *testing.T) string {
+			t.Helper()
+			return t.TempDir()
+		}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			root := row.root(t)
+			for i := range 20 {
+				_, err := schema.LoadSourcesWithEntry(t.Context(), sources, "", schema.WithSourcesOnly(true), schema.WithModuleRoot(root))
+				require.Error(t, err, "run %d loaded; want the empty key refused", i)
+				// The loader renders the cause into a diagnostic, so the sentinel reaches the caller as text
+				// and not through the error chain.
+				require.ErrorIs(t, err, diag.E_LOAD_IO_FAILURE, "%d", i)
+				require.Contains(t, err.Error(), location.ErrEmptyPath.Error(), "%d", i)
+			}
+		})
+	}
+}
+
+// Registering both would let one key's content stand for the other.
+func TestLoadSourcesWithEntry_TwoKeysNamingOneSourceAreRefused(t *testing.T) {
+	t.Parallel()
+
+	src := []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n")
+	rows := []struct {
+		name string
+		keys func(t *testing.T, root string) (string, string)
+	}{
+		{
+			name: "a key with a dot segment",
+			keys: func(*testing.T, string) (string, string) { return "./a.yammm", "a.yammm" },
+		},
+		{
+			name: "an absolute key and a relative key",
+			keys: func(_ *testing.T, root string) (string, string) { return filepath.Join(root, "a.yammm"), "a.yammm" },
+		},
+		{
+			name: "a key typed in another case",
+			keys: func(t *testing.T, root string) (string, string) {
+				t.Helper()
+				if !yammmtest.CaseFoldingFilesystem(t, root) {
+					t.Skip("the filesystem is case-sensitive, so two spellings name two files")
+				}
+				require.NoError(t, os.WriteFile(filepath.Join(root, "A.yammm"), src, 0o600))
+				return "A.yammm", "a.yammm"
+			},
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			first, second := row.keys(t, root)
+			sources := map[string][]byte{first: src, second: src}
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.LoadSourcesWithEntry(t.Context(), sources, second, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+			})
+			assert.True(t, s.IsZero(), "want the two keys refused")
+			require.True(t, res.HasFatal(), "want a Fatal E_LOAD_IO_FAILURE; got %v", res)
+			require.True(t, res.HasCode(diag.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE; got %v", res)
+			msg := diagtest.Err(res).Error()
+			for _, key := range []string{first, second} {
+				assert.Contains(t, msg, strconv.Quote(key), "the refusal names each key")
+			}
+		})
+	}
+}
+
+// A load records each host path that names a source once, and a load under a synthetic root records none.
+func TestLoadSourcesWithEntry_RecordsEachHostPathThatNamesASourceOnce(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	files := map[string]string{
+		"dep.yammm":  "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n",
+		"mid.yammm":  "schema \"mid\"\n\nimport \"./dep\" as d\n",
+		"main.yammm": "schema \"main\"\n\nimport \"./dep\" as d\nimport \"./mid\" as m\n",
+	}
+	for name, text := range files {
+		writeHostPathFile(t, filepath.Join(root, name), text)
+	}
+	var read map[location.SourceID]loadopt.Read
+	_, err = schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"main.yammm": []byte(files["main.yammm"])}, "main.yammm",
+		schema.WithModuleRoot(root), loadopt.CaptureRead[schema.Option](&read))
+	require.NoError(t, err)
+	depID, err := location.SourceIDFromPath(filepath.Join(root, "dep.yammm"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(root, "dep.yammm")}, read[depID].Paths)
+
+	sources := map[string][]byte{}
+	for name, text := range files {
+		sources[name] = []byte(text)
+	}
+	read = nil
+	_, err = schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm",
+		schema.WithSyntheticRoot("embedded://app"), loadopt.CaptureRead[schema.Option](&read))
+	require.NoError(t, err)
+	require.NotEmpty(t, read)
+	for id, r := range read {
+		assert.Empty(t, r.Paths, "a synthetic source %s has no host path", id)
+	}
+}
+
+// An explicit root is named as given, not as defaulted.
+func TestLoadSourcesWithEntry_NamesAnExplicitRootAsGiven(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"main.yammm": []byte("schema \"main\"\n\nimport \"./missing\" as m\n")}, "main.yammm",
+			schema.WithModuleRoot(root), schema.WithWarnings(warn))
+	})
+	assert.Equal(t, []string{
+		"E_IMPORT_RESOLVE@3:1 cannot read import \"./missing\": import file \"missing.yammm\" not found; module root " + rootIdentity(t, root) + ", given explicitly",
+	}, issueLines(res))
+}
+
+// A source name that is not valid UTF-8 cannot be written as an identity.
+func TestLoadString_RefusesASourceNameThatIsNotValidUTF8(t *testing.T) {
+	t.Parallel()
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadString(t.Context(), "schema \"s\"\n\ntype T {\n    id String primary\n}\n", "caf\xff", schema.WithWarnings(warn))
+	})
+	assert.True(t, s.IsZero(), "want the source name refused")
+	require.True(t, res.HasFatal(), "want a Fatal E_LOAD_IO_FAILURE naming %v; got %v", location.ErrInvalidUTF8Path, res)
+	require.True(t, res.HasCode(diag.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE naming %v; got %v", location.ErrInvalidUTF8Path, res)
+	require.Contains(t, diagtest.Err(res).Error(), location.ErrInvalidUTF8Path.Error(), "%v", res)
+	assert.Equal(t, []string{`E_LOAD_IO_FAILURE@0:0 source name "caf\xff": location: path is not valid UTF-8`}, issueLines(res), "the refusal names the source once")
+}
+
+func TestLoadSourcesWithEntry_EntryKeyChoosesTheSchema(t *testing.T) {
+	t.Parallel()
+
+	sources := map[string][]byte{
+		"a.yammm": []byte("schema \"alpha\"\n\ntype A {\n    id String primary\n}\n"),
+		"b.yammm": []byte("schema \"bravo\"\n\ntype B {\n    id String primary\n}\n"),
+	}
+	for _, row := range []struct{ entry, want string }{
+		{"a.yammm", "alpha"},
+		{"b.yammm", "bravo"},
+	} {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), sources, row.entry, schema.WithSourcesOnly(true), schema.WithModuleRoot(t.TempDir()))
+		require.NoError(t, err, row.entry)
+		require.False(t, s.IsZero(), "entry %s; want %q", row.entry, row.want)
+		assert.Equal(t, row.want, s.Name(), "the schema entry %s chose", row.entry)
+	}
+}
+
+// The order the map yields its keys in must not matter.
+func TestLoadSourcesWithEntry_EmptyEntrySelectsTheSmallestKey(t *testing.T) {
+	t.Parallel()
+
+	sources := map[string][]byte{}
+	for _, name := range []string{"hotel", "delta", "golf", "alpha", "foxtrot", "charlie", "echo", "bravo"} {
+		sources[name+".yammm"] = []byte("schema \"" + name + "\"\n\ntype T {\n    id String primary\n}\n")
+	}
+	for i := range 20 {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), sources, "", schema.WithSourcesOnly(true), schema.WithModuleRoot(t.TempDir()))
+		require.NoError(t, err, "%d", i)
+		require.False(t, s.IsZero(), "run %d; want the schema under alpha.yammm", i)
+		require.Equal(t, "alpha", s.Name(), "run %d", i)
+	}
+}
+
+func TestLoad_SourceBoundIsInclusive(t *testing.T) {
+	t.Parallel()
+	// The 16 MiB source is read on one goroutine, and the detector multiplies each byte.
+	raceskip.Skip(t)
+
+	head := "schema \"edge\"\n\ntype T {\n    id String primary\n}\n"
+	exact := make([]byte, 16<<20)
+	copy(exact, head)
+	for i := len(head); i < len(exact); i++ {
+		exact[i] = ' '
+	}
+	dir := writeFiles(t, map[string]string{"edge.yammm": string(exact)})
+	_, err := schema.Load(t.Context(), filepath.Join(dir, "edge.yammm"), schema.WithModuleRoot(dir))
+	assert.NoError(t, err, "a source of exactly the bound must load")
+}
+
+func TestLoadSourcesWithEntry_ARefusedKeyNamesItsPathOnce(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "f"), []byte("x"), 0o600))
+	for key, c := range map[string]struct{ spelling, base string }{
+		"f/a.yammm":   {filepath.Join(root, "f", "a.yammm"), "a.yammm"},
+		"b\xff.yammm": {strconv.Quote(filepath.Join(root, "b\xff.yammm")), `b\xff.yammm`},
+	} {
+		_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+			key:       []byte("schema \"a\"\n"),
+			"m.yammm": []byte("schema \"m\"\n"),
+		}, "m.yammm", schema.WithModuleRoot(root))
+		re, ok := errors.AsType[*diag.ResultError](err)
+		require.True(t, ok, "key %q: %v, want a *diag.ResultError", key, err)
+		for issue := range re.Result.Issues() {
+			assert.Equal(t, 1, strings.Count(issue.Message(), c.base), "key %q: %q names the key once", key, issue.Message())
+			assert.Contains(t, issue.Message(), c.spelling, key)
+		}
+	}
+}
+
+func TestLoad_ARefusedModuleRootIsNamedOnce(t *testing.T) {
+	t.Parallel()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	entry := filepath.Join(dir, "main.yammm")
+	require.NoError(t, os.WriteFile(entry, []byte("schema \"m\"\n"), 0o600))
+	file := filepath.Join(dir, "afile")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	for name, root := range map[string]string{
+		"not valid UTF-8":      filepath.Join(dir, "r\xff"),
+		"a regular file":       file,
+		"under a regular file": filepath.Join(file, "sub"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
+			require.Error(t, err, "the load took the root")
+			msg := err.Error()
+			assert.Equal(t, 1, strings.Count(msg, strconv.Quote(root)), "message %q names the root once", msg)
+			base := strconv.Quote(filepath.Base(root))
+			assert.Equal(t, 1, strings.Count(msg, base[1:len(base)-1]), "message %q spells the root a second way", msg)
+		})
+	}
+}
+
+const absoluteStart = "it starts as a file-backed source's path does: with a slash, two backslashes, or a drive letter, a colon and a separator"
+
+// A scheme would only make the key another relative key.
+func TestLoadSources_AnAbsoluteKeyIsRefusedWithoutSchemeAdvice(t *testing.T) {
+	t.Parallel()
+	source := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	for _, key := range []string{"/abs.yammm", "C:/abs.yammm"} {
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: source}, key,
+				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+		})
+		require.Error(t, diagtest.Err(res), "key %q loaded", key)
+		msg := firstError(res)
+		assert.Contains(t, msg, absoluteStart, key)
+		assert.NotContains(t, msg, "scheme prefix", key)
+	}
+}
+
+// A key names a file, so one that names a directory is refused whatever the disk holds at its element.
+func TestLoadSources_AKeyThatNamesADirectoryIsRefused(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	source := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "x.yammm"), source, 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "d.yammm"), 0o750))
+	sep := string(filepath.Separator)
+	load := func(key string, opts ...schema.Option) error {
+		_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: source}, key,
+			append(opts, schema.WithSourcesOnly(true))...)
+		return err
+	}
+	onDisk := schema.WithModuleRoot(root)
+	synthetic := schema.WithSyntheticRoot("embedded://app")
+	require.NoError(t, load("x.yammm", onDisk), "the plain key under the module root")
+	require.NoError(t, load("x.yammm", synthetic), "the plain key under the synthetic root")
+	type row struct {
+		key  string
+		opts []schema.Option
+	}
+	rows := []row{
+		{"x.yammm" + sep, []schema.Option{onDisk}},
+		{"x.yammm" + sep + ".", []schema.Option{onDisk}},
+		{"d.yammm" + sep, []schema.Option{onDisk}},
+		{"absent.yammm" + sep, []schema.Option{onDisk}},
+		{filepath.Join(root, "x.yammm") + sep, []schema.Option{onDisk}},
+		{filepath.Join(root, "x.yammm") + sep, nil},
+		{sep, nil},
+		{sep, []schema.Option{onDisk}},
+		{sep + sep, nil},
+		{"x.yammm/", []schema.Option{synthetic}},
+		{"x.yammm/.", []schema.Option{synthetic}},
+		{".", []schema.Option{onDisk}},
+		{"..", []schema.Option{onDisk}},
+		{"sub" + sep + "..", []schema.Option{onDisk}},
+		{"sub" + sep + ".." + sep + "..", []schema.Option{onDisk}},
+		{"sub/x/..", []schema.Option{synthetic}},
+	}
+	if volume := filepath.VolumeName(root); volume != "" {
+		rows = append(rows, row{volume, nil})
+	}
+	for _, row := range rows {
+		err := load(row.key, row.opts...)
+		require.Error(t, err, "key %q loaded", row.key)
+		assert.Contains(t, err.Error(), "names a directory, not a file", row.key)
+	}
+}
+
+const doesNotPrint = "holds a character that does not print"
+
+func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing.T) {
+	t.Parallel()
+	src := []byte("schema \"s\"\n\ntype A {\n\tid String primary\n}\n")
+	for _, bad := range []string{"\u202e", "\u2066", "\u200e", "\x00", "\n"} {
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"a" + bad + ".yammm": src}, "a"+bad+".yammm",
+				schema.WithSourcesOnly(true), schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
+		})
+		require.Error(t, diagtest.Err(res), "key %q", bad)
+		assert.Contains(t, firstError(res), doesNotPrint, "key %q", bad)
+		_, msg := loadUnderRoot(t, "embedded://a"+bad+"b")
+		assert.Contains(t, msg, "WithSyntheticRoot(", "root %q", bad)
+		_, res = diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadString(t.Context(), string(src), "s"+bad+".yammm", schema.WithWarnings(warn))
+		})
+		require.Error(t, diagtest.Err(res), "LoadString name %q", bad)
+		assert.Contains(t, firstError(res), doesNotPrint, "LoadString name %q", bad)
+		// A control character is refused on the import path's text, before the key it would make is judged.
+		_, err := source.SyntheticImportKey("main.yammm", "./a"+bad+"b")
+		if first, _ := utf8.DecodeRuneInString(bad); unicode.IsControl(first) {
+			require.ErrorContains(t, err, "control character", "SyntheticImportKey %q", bad)
+		} else {
+			require.ErrorIs(t, err, location.ErrUnprintableSourceID, "SyntheticImportKey %q", bad)
+		}
+	}
 }
