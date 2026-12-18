@@ -427,3 +427,55 @@ func TestMarshal_WritesAProvenancePathAsRead(t *testing.T) {
 		assert.Contains(t, string(again), `"path":`+quoted)
 	}
 }
+
+func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	east := time.FixedZone("", 2*60*60)
+	for want, at := range map[string]time.Time{
+		"2026-01-01T12:00:00.123456789+02:00": time.Date(2026, 1, 1, 12, 0, 0, 123456789, east),
+		"2026-01-01T12:00:00.12+02:00":        time.Date(2026, 1, 1, 12, 0, 0, 120000000, east),
+		"2026-01-01T10:00:00Z":                time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
+	} {
+		data := makeSnapshotBytes(ctx, t, snapshot.WithCreatedAt(at))
+		assert.Contains(t, string(data), `"created_at":"`+want+`"`, "Marshal(%s)", at)
+		header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
+		require.NoError(t, err)
+		assert.True(t, header.CreatedAt.Equal(at), "created_at reads back as %s, want %s", header.CreatedAt, at)
+		assert.Equal(t, want, header.CreatedAt.Format(time.RFC3339Nano))
+	}
+}
+
+func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := testSchema(t)
+	snap := buildSnapshot(t, s)
+	for fault, at := range map[string]time.Time{
+		"year outside of range":                                  time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+		"year outside of range [0,9999]":                         time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC),
+		"timezone hour outside of range":                         time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 24*60*60)),
+		"its offset of 30 seconds is no whole number of minutes": time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", 30)),
+		"its offset of -3645 seconds is no whole":                time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", -3645)),
+		"its offset of 1172 seconds is no whole":                 time.Date(1900, 1, 1, 12, 0, 0, 0, time.FixedZone("LMT", 1172)),
+	} {
+		data, err := snapshot.Marshal(ctx, snap, snapshot.WithCreatedAt(at))
+		assert.Nil(t, data, "%s", at)
+		require.Error(t, err, "%s", at)
+		assert.True(t, strings.HasPrefix(err.Error(), "snapshot.Marshal: WithCreatedAt("+diag.QuoteValue(at.String())+"): want a time with an RFC 3339 form: "), "%s: %v", at, err)
+		assert.Contains(t, err.Error(), fault, "%s", at)
+		_, ok := errors.AsType[*diag.ResultError](err)
+		assert.False(t, ok, "%s: %#v carries diagnostics", at, err)
+	}
+	// The last time given is the one judged and written.
+	bad := snapshot.WithCreatedAt(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+	worse := snapshot.WithCreatedAt(time.Date(-5, 1, 1, 0, 0, 0, 0, time.UTC))
+	_, err := snapshot.Marshal(ctx, snap, bad, snapshot.WithCreatedAt(time.Time{}))
+	require.NoError(t, err, "a zero time after a refused one")
+	_, err = snapshot.Marshal(ctx, snap, bad, worse)
+	require.ErrorContains(t, err, `WithCreatedAt("-0005`, "two refused times name the last")
+	good := snapshot.WithCreatedAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	data, err := snapshot.Marshal(ctx, snap, good, snapshot.WithCreatedAt(time.Time{}))
+	require.NoError(t, err, "a zero time after a good one")
+	assert.NotContains(t, string(data), `"created_at"`, "a zero time after a good one writes none")
+}

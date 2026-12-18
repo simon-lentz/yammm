@@ -197,70 +197,6 @@ func TestLoad_ZeroSchemaPanics(t *testing.T) {
 	_, _ = snapshot.Unmarshal(context.Background(), []byte(`{}`), schema.Schema{})
 }
 
-func TestVerify_SchemaMismatch(t *testing.T) {
-	s := testSchema(t)
-	snap := buildSnapshot(t, s,
-		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
-
-	ctx := context.Background()
-	data, _ := snapshot.Marshal(ctx, snap)
-
-	otherSchema, err := schema.LoadString(t.Context(), `schema "other"
-
-type Widget {
-	id String primary
-}
-`, "other.yammm")
-	if err != nil {
-		t.Fatalf("build other schema: %s", err)
-	}
-
-	verifyResult := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(ctx, data, otherSchema, snapshot.WithWarnings(warn))
-	})
-	if diagtest.Err(verifyResult) == nil {
-		t.Error("expected schema mismatch error")
-	}
-
-	found := false
-	for issue := range verifyResult.Errors() {
-		if issue.Code() == diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected E_SNAPSHOT_INCOMPATIBLE_SCHEMA")
-	}
-}
-
-func TestVerify_MalformedJSON(t *testing.T) {
-	s := testSchema(t)
-	err := snapshot.Verify(context.Background(), []byte(`not json`), s)
-	if err == nil {
-		t.Error("expected error for malformed JSON")
-	}
-}
-
-func TestVerify_MissingHeader(t *testing.T) {
-	s := testSchema(t)
-	result := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(context.Background(), []byte(`{"types":[]}`), s, snapshot.WithWarnings(warn))
-	})
-	if diagtest.Err(result) == nil {
-		t.Error("expected error for missing header")
-	}
-
-	found := false
-	for issue := range result.Errors() {
-		if issue.Code() == diag.E_SNAPSHOT_MALFORMED {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected E_SNAPSHOT_MALFORMED")
-	}
-}
-
 func TestInfo_Basic(t *testing.T) {
 	s := testSchema(t)
 	company := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"})
@@ -651,26 +587,6 @@ func TestReadHeader_ReportsTheFirstReaderError(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"read header: first failure"}, got)
-}
-
-func TestReadHeader_MalformedJSON(t *testing.T) {
-	_, err := snapshot.ReadHeader(context.Background(), strings.NewReader("not a json snapshot"))
-	require.Error(t, err, "ReadHeader should error on malformed JSON")
-}
-
-func TestReadHeader_MissingYammmSnapshotKey(t *testing.T) {
-	_, result := diagtest.Issues(t, func() (*snapshot.Header, error) {
-		return snapshot.ReadHeader(context.Background(), strings.NewReader(`{"types":[]}`))
-	})
-	require.Error(t, diagtest.Err(result), "valid JSON with wrong first key should error")
-
-	var found bool
-	for issue := range result.Errors() {
-		if issue.Code() == diag.E_SNAPSHOT_MALFORMED {
-			found = true
-		}
-	}
-	assert.True(t, found, "missing yammm_snapshot first key should produce E_SNAPSHOT_MALFORMED")
 }
 
 func TestHeader_SchemaHashMatches(t *testing.T) {

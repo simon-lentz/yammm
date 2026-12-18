@@ -1,6 +1,7 @@
 package snapshot_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -79,3 +80,11 @@ func rehashDocument(t *testing.T, data []byte) []byte {
 func wrapKey(parts ...any) immutable.Key { return immutable.WrapKey(parts) }
 
 func wrapProps(m map[string]any) immutable.Properties { return immutable.WrapProperties(m) }
+
+func stampedDoc(ctx context.Context, t *testing.T, member string) []byte {
+	t.Helper()
+	data := makeSnapshotBytes(ctx, t)
+	stamped := bytes.Replace(data, []byte(`"features":[]`), []byte(`"features":[],"created_at":`+member), 1)
+	require.NotEqual(t, data, stamped, "fixture shape changed; features not found")
+	return rehashDocument(t, stamped)
+}

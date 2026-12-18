@@ -492,3 +492,17 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSealsAnUnverifiedBody(t *testing.
 	require.NoError(t, err)
 	assert.NoError(t, snapshot.Verify(ctx, out, s), "the new hash seals the edited body")
 }
+
+// A parse and a Format would rewrite the escape and the trailing zero.
+func TestUpdateMetadata_KeepsTheCreatedAtBytes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const written = `"2026-01-01T12:00:00.120\u002b02:00"`
+	out, err := snapshot.UpdateMetadata(ctx, stampedDoc(ctx, t, written), yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"created_at":`+written)
+	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(out))
+	require.NoError(t, err)
+	want := time.Date(2026, 1, 1, 10, 0, 0, 120000000, time.UTC)
+	assert.True(t, header.CreatedAt.Equal(want), "created_at reads as %s, want %s", header.CreatedAt, want)
+}
