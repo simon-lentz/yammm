@@ -357,28 +357,6 @@ type Widget {
 	}
 }
 
-func TestVerify_UnsupportedVersion(t *testing.T) {
-	doc := `{"yammm_snapshot":{"version":99,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":"sha256:abc","schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":[],"instances":{},"diagnostics":{"duplicates":[],"unresolved":[]}}`
-
-	s := testSchema(t)
-	result := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(context.Background(), []byte(doc), s, snapshot.WithWarnings(warn))
-	})
-	if diagtest.Err(result) == nil {
-		t.Error("expected version error")
-	}
-
-	found := false
-	for issue := range result.Errors() {
-		if issue.Code() == diag.E_SNAPSHOT_UNSUPPORTED_VERSION {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected E_SNAPSHOT_UNSUPPORTED_VERSION")
-	}
-}
-
 func TestVerify_IntegrityMismatch(t *testing.T) {
 	s := testSchema(t)
 	snap := buildSnapshot(t, s,
@@ -1184,48 +1162,6 @@ func TestMarshalLoad_MixedResolvedAndUnresolvedEdgeProperties(t *testing.T) {
 		"resolved edge properties must survive round-trip")
 	require.Equal(t, edgeProps, unresolvedProps,
 		"unresolved edge properties must survive round-trip and match the resolved shape")
-}
-
-func TestLoad_V1Rejected(t *testing.T) {
-	s := testSchema(t)
-	// The schema hash matches, and the integrity hash is a placeholder the read skips.
-	schemaHash := schema.StructuralHash(s)
-	doc := fmt.Sprintf(`{"yammm_snapshot":{"version":1,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":["Person"],"instances":{"Person":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]},"diagnostics":{"duplicates":[],"unresolved":[{"source_type":"Person","source_key":["p1"],"relation":"EMPLOYER","target_type":"Company","target_key":["c99"],"required":true,"reason":"target_missing"}]}}`, schemaHash)
-
-	ctx := context.Background()
-	loaded, result := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-		return snapshot.Unmarshal(ctx, []byte(doc), s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-	})
-	require.True(t, loaded.IsZero(), "a refused document yields no snapshot")
-	require.True(t, hasCode(result, diag.E_SNAPSHOT_UNSUPPORTED_VERSION),
-		"v1 must be refused with the supported version named: %v", result)
-	require.Contains(t, diagtest.Err(result).Error(), "supported: 4")
-}
-
-func TestLoad_UnsupportedVersion(t *testing.T) {
-	s := testSchema(t)
-	schemaHash := schema.StructuralHash(s)
-	for _, v := range []int{0, 1, 2, 99} {
-		t.Run(fmt.Sprintf("v%d", v), func(t *testing.T) {
-			doc := fmt.Sprintf(`{"yammm_snapshot":{"version":%d,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":[],"instances":{},"diagnostics":{"duplicates":[],"unresolved":[]}}`, v, schemaHash)
-
-			_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-				return snapshot.Unmarshal(context.Background(), []byte(doc), s,
-					snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-			})
-			require.Error(t, diagtest.Err(result), "version %d must be rejected", v)
-
-			found := false
-			for issue := range result.Errors() {
-				if issue.Code() == diag.E_SNAPSHOT_UNSUPPORTED_VERSION {
-					found = true
-					require.Contains(t, issue.Message(), "supported: 4",
-						"reject message names the supported version")
-				}
-			}
-			require.True(t, found, "expected E_SNAPSHOT_UNSUPPORTED_VERSION")
-		})
-	}
 }
 
 // fidelitySchema loads a schema with one property of the given declaration.

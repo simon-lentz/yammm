@@ -188,7 +188,7 @@ func (sd *streamDecoder) decodeHeader() error {
 		sd.headerOffset = valueStart(sd.data, keyEnd)
 	}
 
-	if iss, ok := acceptVersion(sd.header.Version, minReadableVersion, currentVersion); !ok {
+	if iss, ok := acceptVersion(sd.header.Version); !ok {
 		sd.collector.Collect(iss)
 		return nil
 	}

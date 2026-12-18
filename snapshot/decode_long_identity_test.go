@@ -31,8 +31,8 @@ func lidCut(s string) string {
 // row 1, under one long schema name.
 func lidInfoDoc(instances, duplicates, unresolved string) []byte {
 	return fmt.Appendf(nil,
-		`{"yammm_snapshot":{"version":%d,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":"sha256:00","schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":%q,"name":%q},{"schema":%q,"name":%q}],"instances":[%s],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
-		snapshot.TestMinReadableVersion, schema.StructuralHashVersion,
+		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":"sha256:00","schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":%q,"name":%q},{"schema":%q,"name":%q}],"instances":[%s],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
+		schema.StructuralHashVersion,
 		lidSchemaName, lidOwnerName, lidSchemaName, lidPartName, instances, duplicates, unresolved)
 }
 
@@ -145,8 +145,8 @@ func TestLoad_ANameTheDocumentWritesIsCut(t *testing.T) {
 	}
 	doc := func(duplicates, unresolved string) []byte {
 		return fmt.Appendf(nil,
-			`{"yammm_snapshot":{"version":%d,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{"EMPLOYER":[{"target_type":0,"target_key":["c1"],"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
-			snapshot.TestMinReadableVersion, schema.StructuralHash(s), schema.StructuralHashVersion, duplicates, unresolved)
+			`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{"EMPLOYER":[{"target_type":0,"target_key":["c1"],"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
+			schema.StructuralHash(s), schema.StructuralHashVersion, duplicates, unresolved)
 	}
 	tests := []struct {
 		name                   string
@@ -179,8 +179,8 @@ func TestLoad_ADeclaredAssociationNameIsWhole(t *testing.T) {
 	}
 	doc := func(targetKey string) []byte {
 		return fmt.Appendf(nil,
-			`{"yammm_snapshot":{"version":%d,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{%q:[{"target_type":0,"target_key":%s,"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
-			snapshot.TestMinReadableVersion, schema.StructuralHash(s), schema.StructuralHashVersion, declared, targetKey)
+			`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{%q:[{"target_type":0,"target_key":%s,"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
+			schema.StructuralHash(s), schema.StructuralHashVersion, declared, targetKey)
 	}
 	for _, tt := range []struct {
 		name, targetKey, want string

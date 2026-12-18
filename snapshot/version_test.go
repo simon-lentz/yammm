@@ -1,73 +1,70 @@
-package snapshot
+package snapshot_test
 
 import (
+	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
-func detailValue(iss diag.Issue, key string) (string, bool) {
-	for _, d := range iss.Details() {
-		if d.Key == key {
-			return d.Value, true
-		}
-	}
-	return "", false
-}
+func TestReaders_RefuseEveryVersionButTheOneWritten(t *testing.T) {
+	t.Parallel()
+	doc, s := textDocument(t)
+	h, err := snapshot.ReadHeader(t.Context(), strings.NewReader(doc))
+	require.NoError(t, err)
+	require.Equal(t, 4, h.Version, "the version Marshal writes")
 
-func TestVersionConstants_Pinned(t *testing.T) {
-	require.Equal(t, 4, currentVersion, "currentVersion is 4 since the types table was keyed by schema name")
-	require.Equal(t, currentVersion, minReadableVersion,
-		"minReadableVersion is DERIVED from currentVersion: this package reads only the version it writes, and two independent literals let a bump widen the accept range by accident")
-}
-
-func TestAcceptVersion_OnlyV4Accepted(t *testing.T) {
-	iss, ok := acceptVersion(4, minReadableVersion, currentVersion)
-	require.True(t, ok, "the reader must accept a v4 document")
-	require.Equal(t, diag.Issue{}, iss)
-
-	for _, v := range []int{0, 1, 2, 3, 99} {
-		t.Run(strconv.Itoa(v), func(t *testing.T) {
-			iss, ok := acceptVersion(v, minReadableVersion, currentVersion)
-			require.False(t, ok, "version %d must be rejected", v)
-			require.Equal(t, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code())
-			require.Contains(t, iss.Message(), "supported: 4",
-				"reject message names the supported version")
-			got, found := detailValue(iss, diag.DetailKeyVersion)
-			require.True(t, found, "version detail should be present")
-			require.Equal(t, strconv.Itoa(v), got)
+	for _, v := range []int{0, 1, 2, 3, 5, 99} {
+		t.Run("v"+strconv.Itoa(v), func(t *testing.T) {
+			t.Parallel()
+			bad := []byte(editOnce(t, doc, `"version":4`, `"version":`+strconv.Itoa(v)))
+			results := map[string]diag.Result{}
+			for _, r := range wholeDocumentReaders {
+				results[r.name] = r.read(t, bad, s)
+			}
+			for _, r := range headerReaders {
+				h, res := r.read(t, bad)
+				assert.Nil(t, h, "%s: the header of a refused document", r.name)
+				results[r.name] = res
+			}
+			for name, res := range results {
+				assertOnlyUnsupportedVersion(t, res, v, name)
+			}
 		})
 	}
 }
 
-// The bounds [2, 2] stand in for an older reader.
-func TestAcceptVersion_OlderReaderRejectsNewerFile(t *testing.T) {
-	iss, ok := acceptVersion(3, 2, 2)
-	require.False(t, ok, "an older reader must reject a v3 document")
-	require.Equal(t, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code())
-	require.Equal(t, diag.Error, iss.Severity())
-
-	require.Contains(t, iss.Message(), "3", "message should name observed version")
-	require.Contains(t, iss.Message(), "supported: 2",
-		"singular-bound message should read 'supported: 2'")
-
-	got, found := detailValue(iss, diag.DetailKeyVersion)
-	require.True(t, found, "version detail should be present")
-	require.Equal(t, "3", got)
+// A version 1 document's body has another shape, and the version alone refuses it.
+func TestUnmarshal_RefusesAnOldShapeForItsVersionAlone(t *testing.T) {
+	t.Parallel()
+	s := testSchema(t)
+	doc := fmt.Sprintf(`{"yammm_snapshot":{"version":1,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":["Person"],"instances":{"Person":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]},"diagnostics":{"duplicates":[],"unresolved":[{"source_type":"Person","source_key":["p1"],"relation":"EMPLOYER","target_type":"Company","target_key":["c99"],"required":true,"reason":"target_missing"}]}}`, schema.StructuralHash(s))
+	loaded, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+		return snapshot.Unmarshal(t.Context(), []byte(doc), s, snapshot.WithWarnings(warn))
+	})
+	assert.True(t, loaded.IsZero(), "a refused document yields no snapshot")
+	assertOnlyUnsupportedVersion(t, res, 1, "Unmarshal")
 }
 
-func TestAcceptVersion_RangeMessageFormats(t *testing.T) {
-	iss, ok := acceptVersion(99, 2, 3)
-	require.False(t, ok)
-	require.Contains(t, iss.Message(), "[2, 3]",
-		"multi-bound message should name the range")
-
-	iss, ok = acceptVersion(5, 2, 2)
-	require.False(t, ok)
-	require.Contains(t, iss.Message(), "supported: 2")
-	require.NotContains(t, iss.Message(), "[2, 2]",
-		"singular-bound message should not use brackets")
+func assertOnlyUnsupportedVersion(t *testing.T, res diag.Result, v int, reader string) {
+	t.Helper()
+	issues := slices.Collect(res.Issues())
+	require.Len(t, issues, 1, "%s: %s", reader, res)
+	iss := issues[0]
+	assert.Equal(t, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code(), reader)
+	assert.Equal(t, diag.Error, iss.Severity(), reader)
+	assert.Equal(t, fmt.Sprintf("unsupported snapshot format version %d (supported: 4)", v), iss.Message(), reader)
+	got, ok := detailOf(res, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, diag.DetailKeyVersion)
+	assert.True(t, ok, "%s: no version detail", reader)
+	assert.Equal(t, strconv.Itoa(v), got, reader)
 }

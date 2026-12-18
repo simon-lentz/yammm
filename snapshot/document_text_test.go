@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -364,7 +363,7 @@ func TestReaders_JudgeTextBeforeVersionOverTheWholeDocument(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	doc, s := textDocument(t)
-	doc = editOnce(t, doc, `"version":`+strconv.Itoa(snapshot.TestMinReadableVersion), `"version":`+strconv.Itoa(snapshot.TestMinReadableVersion-1))
+	doc = editOnce(t, doc, `"version":4`, `"version":3`)
 	onlyVersion := []byte(doc)
 	badText := []byte(editOnce(t, doc, `"run":"META"`, "\"run\":\"\xff\""))
 	for _, r := range wholeDocumentReaders {
