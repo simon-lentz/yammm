@@ -291,7 +291,7 @@ var headerReaders = []struct {
 		if err := os.WriteFile(filepath.Join(dir, "doc.ys"), doc, 0o600); err != nil {
 			t.Fatalf("write the document: %v", err)
 		}
-		entries, err := collectScanDir(t.Context(), dir)
+		entries, err := collectScanDir(t, t.Context(), dir)
 		if err != nil {
 			t.Fatalf("ScanDir: %v", err)
 		}
