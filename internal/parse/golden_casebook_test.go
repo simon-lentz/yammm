@@ -4,12 +4,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/yammmtest"
+)
+
+// Where the casebook's sources and goldens are, relative to the repo root.
+const (
+	casebookSources = "internal/parse/testdata/casebook/"
+	casebookGoldens = "internal/parse/testdata/golden/casebook/"
 )
 
 // caseManifest lists malformed cases, each planting known defects. Their goldens freeze the diagnostics and
@@ -60,6 +70,27 @@ func TestGoldenCasebook(t *testing.T) {
 	}
 }
 
+// Manifest, sources and goldens must name the same cases: a golden outlives a case that leaves the other two.
+func TestGoldenCasebook_ManifestSourcesAndGoldensAgree(t *testing.T) {
+	cases, _ := loadCasebook(t)
+	manifest := make([]string, 0, len(cases))
+	for _, c := range cases {
+		manifest = append(manifest, c.File)
+	}
+	var sources, goldens []string
+	for _, f := range trackedFiles(t) {
+		if name, ok := strings.CutPrefix(f, casebookSources); ok && path.Ext(name) == ".yammm" {
+			sources = append(sources, name)
+		}
+		if name, ok := strings.CutPrefix(f, casebookGoldens); ok {
+			goldens = append(goldens, strings.TrimSuffix(name, ".golden"))
+		}
+	}
+	require.NotEmpty(t, manifest)
+	assert.Equal(t, manifest, sources, "tracked casebook sources")
+	assert.Equal(t, manifest, goldens, "tracked casebook goldens")
+}
+
 // The golden names each planted defect a case's diagnostics reach and each declaration that comes out of the
 // parse, so a lost declaration is a one-line diff.
 func TestGoldenCasebookSurvival(t *testing.T) {
@@ -101,10 +132,9 @@ func TestGoldenCasebookSurvival(t *testing.T) {
 				status += " (oracle-only: must stay unmatched)"
 			}
 			fmt.Fprintf(&b, "  %-4s %-8s %-28s %s\n", d.ID, d.Kind, d.ExpectCode, status)
-			if matched[d.ID] && d.OracleOnly {
-				t.Errorf("%s: defect %s is flagged oracle-only but is matched; "+
-					"the flag must not cover a defect this parser reports", cs.File, d.ID)
-			}
+			assert.False(t, matched[d.ID] && d.OracleOnly,
+				"%s: defect %s is flagged oracle-only but is matched; the flag must not cover a defect this parser reports",
+				cs.File, d.ID)
 		}
 
 		b.WriteString("decls:\n")
@@ -167,41 +197,17 @@ func loadCasebook(tb testing.TB) ([]caseSpec, string) {
 	tb.Helper()
 	dir := filepath.Join("testdata", "casebook")
 	b, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
-	if err != nil {
-		tb.Fatalf("read casebook manifest: %v", err)
-	}
+	require.NoError(tb, err)
 	var m caseManifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		tb.Fatalf("parse casebook manifest: %v", err)
-	}
+	require.NoError(tb, json.Unmarshal(b, &m), "parse casebook manifest")
 	sort.Slice(m.Cases, func(i, j int) bool { return m.Cases[i].File < m.Cases[j].File })
-
-	// Manifest and corpus must describe each other exactly.
-	present := map[string]bool{}
-	for _, c := range m.Cases {
-		present[c.File] = true
-	}
-	found, err := filepath.Glob(filepath.Join(dir, "*.yammm"))
-	if err != nil {
-		tb.Fatalf("glob casebook: %v", err)
-	}
-	if len(found) != len(m.Cases) {
-		tb.Errorf("casebook has %d sources and %d manifest entries", len(found), len(m.Cases))
-	}
-	for _, f := range found {
-		if name := filepath.Base(f); !present[name] {
-			tb.Errorf("casebook source %s has no manifest entry", name)
-		}
-	}
 	return m.Cases, dir
 }
 
 func readCase(tb testing.TB, dir, file string) string {
 	tb.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, file))
-	if err != nil {
-		tb.Fatalf("read casebook source %s: %v", file, err)
-	}
+	require.NoError(tb, err)
 	return string(b)
 }
 

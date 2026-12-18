@@ -2,25 +2,24 @@ package parse
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// skipDirs are trees the fixture walk never descends into.
-var skipDirs = map[string]bool{
-	".git":         true,
-	".claude":      true,
-	"node_modules": true,
-	".vscode-test": true,
-	"bin":          true,
-	"casebook":     true, // its sources are malformed by design
-}
+// validGoldens is where [TestGoldenValidCorpus] writes a fixture's golden, relative to the repo root.
+const validGoldens = "internal/parse/testdata/golden/valid/"
 
 type corpusEntry struct {
 	Path  string   // repo-relative, slash-separated
@@ -30,10 +29,8 @@ type corpusEntry struct {
 }
 
 func TestGoldenValidCorpus(t *testing.T) {
-	entries := walkCorpus(t)
-	if len(entries) < 100 {
-		t.Fatalf("corpus walk found %d fixtures; the tracked corpus is far larger, so the root is wrong", len(entries))
-	}
+	entries := walkCorpus(t, trackedFiles(t))
+	require.GreaterOrEqual(t, len(entries), 100, "the tracked corpus is far larger, so the root is wrong")
 	for _, e := range entries {
 		if !e.Clean {
 			continue
@@ -45,9 +42,29 @@ func TestGoldenValidCorpus(t *testing.T) {
 	}
 }
 
+// A golden outlives a fixture that moves, leaves the tree or stops parsing, and no other test reads it.
+func TestGoldenValidCorpus_EveryGoldenHasACleanFixture(t *testing.T) {
+	files := trackedFiles(t)
+	clean := map[string]bool{}
+	for _, e := range walkCorpus(t, files) {
+		clean[e.Path] = e.Clean
+	}
+	var goldens int
+	for _, f := range files {
+		rel, ok := strings.CutPrefix(f, validGoldens)
+		if !ok {
+			continue
+		}
+		goldens++
+		fixture, ok := strings.CutSuffix(rel, ".golden")
+		assert.True(t, ok && clean[fixture], "%s has no clean tracked fixture", f)
+	}
+	require.NotZero(t, goldens, "no golden under %s, so the listing is wrong", validGoldens)
+}
+
 // Without this golden a fixture could stop parsing and silently leave the valid corpus.
 func TestGoldenValidCorpusPartition(t *testing.T) {
-	entries := walkCorpus(t)
+	entries := walkCorpus(t, trackedFiles(t))
 	var b strings.Builder
 	clean, excluded := 0, 0
 	for _, e := range entries {
@@ -75,34 +92,27 @@ func TestGoldenValidCorpusPartition(t *testing.T) {
 	t.Logf("corpus: %d fixtures, %d clean, %d excluded", len(entries), clean, excluded)
 }
 
-// walkCorpus reads every tracked .yammm fixture under the repo root and partitions it by whether the parse
-// reports a failure.
-func walkCorpus(tb testing.TB) []corpusEntry {
+// trackedFiles lists the repo's files as [gittree.Files] does: git's index in a work tree, so an untracked
+// fixture stays out of the corpus.
+func trackedFiles(tb testing.TB) []string {
+	tb.Helper()
+	files, err := gittree.Files(repoRoot(tb))
+	require.NoError(tb, err)
+	return files
+}
+
+// walkCorpus reads each .yammm fixture of files outside a casebook directory, whose sources are malformed by
+// design, and partitions it by whether the parse reports a failure.
+func walkCorpus(tb testing.TB, files []string) []corpusEntry {
 	tb.Helper()
 	root := repoRoot(tb)
 	var out []corpusEntry
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, rel := range files {
+		if !strings.HasSuffix(rel, ".yammm") || slices.Contains(strings.Split(path.Dir(rel), "/"), "casebook") {
+			continue
 		}
-		if d.IsDir() {
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".yammm") {
-			return nil
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		require.NoError(tb, err)
 		e := corpusEntry{Path: rel, Src: string(b), Clean: true}
 		_, issues := project(rel, e.Src)
 		for _, iss := range issues {
@@ -114,12 +124,7 @@ func walkCorpus(tb testing.TB) []corpusEntry {
 		sort.Strings(e.Codes)
 		e.Codes = dedupeSorted(e.Codes)
 		out = append(out, e)
-		return nil
-	})
-	if err != nil {
-		tb.Fatalf("walk corpus: %v", err)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
 
@@ -137,29 +142,19 @@ func dedupeSorted(s []string) []string {
 func repoRoot(tb testing.TB) string {
 	tb.Helper()
 	_, self, _, ok := runtime.Caller(0)
-	if !ok {
-		tb.Fatal("runtime.Caller: no caller information")
-	}
+	require.True(tb, ok, "runtime.Caller: no caller information")
 	for dir := filepath.Dir(self); ; {
 		if isModuleRoot(dir) {
-			// WalkDir does not descend a root that is a link, and a checkout can lie below one, as /var does
-			// on macOS.
-			resolved, err := filepath.EvalSymlinks(dir)
-			if err != nil {
-				tb.Fatal(err)
-			}
-			return resolved
+			return dir
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir {
-			tb.Fatalf("no yammm module root above %s", self)
-		}
+		require.NotEqual(tb, dir, parent, "no yammm module root above %s", self)
 		dir = parent
 	}
 }
 
-// isModuleRoot reports whether dir holds yammm's own go.mod. Nested modules exist in this tree, so only the
-// module path distinguishes them.
+// isModuleRoot reports whether dir holds yammm's own go.mod. Only the module path tells it from another
+// module's go.mod above an exported copy.
 func isModuleRoot(dir string) bool {
 	content, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {

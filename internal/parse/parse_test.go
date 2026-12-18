@@ -925,7 +925,7 @@ var malformedStreamSources = []string{
 
 // The formatter's correctness rests on the tokens of LexAndParse being exactly those of Lex.
 func TestLexAndParse_StreamEqualsLex(t *testing.T) {
-	entries := walkCorpus(t)
+	entries := walkCorpus(t, trackedFiles(t))
 	if len(entries) < 100 {
 		t.Fatalf("corpus walk found %d fixtures, floor is 100", len(entries))
 	}
