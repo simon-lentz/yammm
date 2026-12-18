@@ -3,17 +3,9 @@ package snapshot_test
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
-	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
-	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
 // The indent is written between JSON tokens, so a non-whitespace one produces a document that is not JSON.
@@ -45,69 +37,6 @@ func TestWriter_RefusesNonWhitespaceIndent(t *testing.T) {
 		}
 		if !json.Valid(got) {
 			t.Errorf("indent %q produced invalid JSON", ok)
-		}
-	}
-}
-
-// A key in the caller's form beside a canonicalized property would give one entity two addresses.
-func TestWriter_CanonicalizesTheKeyLikeItsProperty(t *testing.T) {
-	t.Parallel()
-	s, err := schema.LoadString(t.Context(), `schema "wk"
-
-type Doc {
-	uid UUID primary
-	other UUID
-}
-`, "wk.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
-	const upper = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
-	const lower = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
-
-	snap := snapshottest.BuildSnapshot(t, s, schematest.Valid(t, s, "Doc", map[string]any{"uid": upper, "other": upper}))
-	data, readErr := snapshot.Marshal(t.Context(), snap)
-	if readErr != nil {
-		t.Fatalf("marshal: %s", readErr)
-	}
-	doc := string(data)
-
-	if strings.Contains(doc, upper) {
-		t.Errorf("the document carries the un-canonicalized spelling %s:\n%s", upper, doc)
-	}
-	if !strings.Contains(doc, `"key":["`+lower+`"]`) {
-		t.Errorf("the key is not canonicalized:\n%s", doc)
-	}
-	if !strings.Contains(doc, `"uid":"`+lower+`"`) {
-		t.Errorf("the backing property is not canonicalized:\n%s", doc)
-	}
-}
-
-// A path is held as text, so one the path methods would never write reads clean, the empty one included.
-func TestWriter_PreservesAProvenancePathAsWritten(t *testing.T) {
-	t.Parallel()
-	s, data := attWireFixture(t)
-
-	for _, written := range []string{"", "not a path [", `$["Item"]`, "$[ 0 ]"} {
-		quoted := strconv.Quote(written)
-		edited := strings.Replace(string(data), `"provenance":null`,
-			`"provenance":{"source_name":"s","path":`+quoted+`}`, 1)
-		if edited == string(data) {
-			t.Skipf("fixture carries no null provenance: %s", data)
-		}
-
-		snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), []byte(edited), s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-		})
-		if res.Len() != 0 {
-			t.Errorf("path %s: the read reported %s; a path as written is no finding", quoted, res)
-		}
-		again, err := snapshot.Marshal(t.Context(), snap)
-		if err != nil {
-			t.Fatalf("marshal: %s", err)
-		}
-		if !strings.Contains(string(again), `"path":`+quoted) {
-			t.Errorf("the path %s was not written back:\n%s", quoted, again)
 		}
 	}
 }
