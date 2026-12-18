@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -87,4 +88,12 @@ func stampedDoc(ctx context.Context, t *testing.T, member string) []byte {
 	stamped := bytes.Replace(data, []byte(`"features":[]`), []byte(`"features":[],"created_at":`+member), 1)
 	require.NotEqual(t, data, stamped, "fixture shape changed; features not found")
 	return rehashDocument(t, stamped)
+}
+
+func errorCodes(res diag.Result) map[diag.Code]int {
+	out := res.CodeCounts(diag.Error)
+	for code, n := range res.CodeCounts(diag.Fatal) {
+		out[code] += n
+	}
+	return out
 }

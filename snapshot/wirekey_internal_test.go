@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -24,11 +26,7 @@ func TestWireComponentAgrees_DecidesAStringIntOrBoolPairWithoutAllocating(t *tes
 		{"one bool", true, true, nil, true},
 		{"two bools", true, false, nil, false},
 	} {
-		if got := wireComponentAgrees(c.x, c.y, c.c); got != c.wantAgree {
-			t.Errorf("%s: wireComponentAgrees = %v, want %v", c.name, got, c.wantAgree)
-		}
-		if n := testing.AllocsPerRun(100, func() { wireComponentAgrees(c.x, c.y, c.c) }); n != 0 {
-			t.Errorf("%s: %v allocations, want 0", c.name, n)
-		}
+		assert.Equal(t, c.wantAgree, wireComponentAgrees(c.x, c.y, c.c), c.name)
+		assert.Zero(t, testing.AllocsPerRun(100, func() { wireComponentAgrees(c.x, c.y, c.c) }), "%s: allocations", c.name)
 	}
 }
