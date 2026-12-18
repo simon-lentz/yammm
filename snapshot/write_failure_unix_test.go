@@ -20,11 +20,19 @@ const failedWriteDirEnv = "YAMMM_SNAPSHOT_FAILED_WRITE_DIR"
 func TestWriteFile_AFailedWriteLeavesNoStagingFile(t *testing.T) {
 	if dir, ok := os.LookupEnv(failedWriteDirEnv); ok {
 		signal.Ignore(syscall.SIGXFSZ)
-		lim := syscall.Rlimit{Cur: 4, Max: 4}
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
+		var old syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
 			t.Fatal(err)
 		}
-		if err := snapshot.WriteFile(filepath.Join(dir, "s.ys"), []byte("0123456789")); err == nil {
+		// The hard limit stays, so the child can restore the soft one and write its coverage data at exit.
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 4, Max: old.Max}); err != nil {
+			t.Fatal(err)
+		}
+		err := snapshot.WriteFile(filepath.Join(dir, "s.ys"), []byte("0123456789"))
+		if rerr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); rerr != nil {
+			t.Fatal(rerr)
+		}
+		if err == nil {
 			t.Fatal("a write past the file size limit reported success")
 		}
 		return
