@@ -1,11 +1,16 @@
 package snapshot_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -88,4 +93,20 @@ func TestStat_StoresAtMostOneHundredIssues(t *testing.T) {
 	if res.Len() != 100 || res.DroppedCount() != 50 {
 		t.Errorf("Stat stored %d issues and dropped %d, want 100 and 50: %s", res.Len(), res.DroppedCount(), res)
 	}
+}
+
+func TestStat_ReturnsAnInfoBesideABodyFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	data := makeSnapshotBytes(ctx, t)
+
+	info, err := snapshot.Stat(ctx, bytes.Replace(data, []byte(`"Alice"`), []byte(`"Alicf"`), 1))
+	require.ErrorIs(t, err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
+	require.NotNil(t, info, "Stat of an edited body")
+	assert.Equal(t, snapshot.IntegrityMismatch, info.IntegrityStatus)
+	assert.Equal(t, 2, info.TotalInstances)
+
+	info, err = snapshot.Stat(ctx, bytes.Replace(data, []byte(`"version":`), []byte(`"versiom":`), 1))
+	require.Error(t, err, "Stat of a refused header")
+	assert.Nil(t, info, "Stat of a refused header")
 }

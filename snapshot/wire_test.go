@@ -515,3 +515,50 @@ func TestReaders_KeepMapKeysThatDifferOnlyInCase(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, maps.Equal(meta, info.Metadata), "metadata reads back %q", info.Metadata)
 }
+
+// encoding/json writes an invalid byte as U+FFFD, so two such keys would read back as one.
+func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadReaderSchema(t)
+	g := graph.New(s)
+	doc := readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})
+	for name, c := range map[string]struct {
+		meta map[string]string
+		want string
+	}{
+		"a key":                  {map[string]string{"run\xff": "a"}, `metadata key "run\xff" is not valid UTF-8`},
+		"a value":                {map[string]string{"run": "a\xff"}, `metadata value of "run" is not valid UTF-8`},
+		"two keys of one decode": {map[string]string{"\xff": "a", "\xfe": "b"}, `metadata key "\xfe" is not valid UTF-8`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			data, err := snapshot.Marshal(ctx, g.Snapshot(), snapshot.WithMetadata(c.meta))
+			assert.Nil(t, data)
+			require.EqualError(t, err, "snapshot.Marshal: WithMetadata: "+c.want)
+			out, res := diagtest.Issues(t, func() ([]byte, error) {
+				return snapshot.UpdateMetadata(ctx, []byte(doc), yammmtest.ReplaceMetadata(c.meta))
+			})
+			assert.Nil(t, out)
+			assertOneMalformed(t, res, c.want, "UpdateMetadata")
+		})
+	}
+}
+
+func TestMetadata_ValidTextReadsBackAsWritten(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadReaderSchema(t)
+	meta := map[string]string{"run": "a�b", "étape": "日本", "": "empty key"}
+	data, err := snapshot.Marshal(ctx, graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
+	require.NoError(t, err)
+	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), yammmtest.ReplaceMetadata(meta))
+	require.NoError(t, err)
+	for surface, doc := range map[string][]byte{"Marshal": data, "UpdateMetadata": updated} {
+		_, err := snapshot.Unmarshal(ctx, doc, s)
+		require.NoError(t, err, surface)
+		info, err := snapshot.ReadHeader(ctx, bytes.NewReader(doc))
+		require.NoError(t, err, surface)
+		assert.Equal(t, meta, info.Metadata, surface)
+	}
+}

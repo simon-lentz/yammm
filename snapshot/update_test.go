@@ -478,3 +478,17 @@ type Person {
 	require.NoError(tb, err)
 	return data
 }
+
+// With the check off, UpdateMetadata seals a body it did not verify under a new hash.
+func TestUpdateMetadata_WithIntegrityCheckFalseSealsAnUnverifiedBody(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := testSchema(t)
+	edited := bytes.Replace(makeSnapshotBytes(ctx, t), []byte(`"Alice"`), []byte(`"Alicf"`), 1)
+	_, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	require.ErrorIs(t, err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "UpdateMetadata checking the hash")
+
+	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
+	require.NoError(t, err)
+	assert.NoError(t, snapshot.Verify(ctx, out, s), "the new hash seals the edited body")
+}

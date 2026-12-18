@@ -1,17 +1,29 @@
 package snapshot_test
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
+
+// assertPlainRefusal holds err to the text want and to carrying no diagnostics.
+func assertPlainRefusal(t *testing.T, err error, want, where string) {
+	t.Helper()
+	if assert.EqualError(t, err, want, where) {
+		_, ok := errors.AsType[*diag.ResultError](err)
+		assert.False(t, ok, "%s: %#v carries diagnostics", where, err)
+	}
+}
 
 func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	t.Parallel()
@@ -21,18 +33,19 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 	warnings := snapshot.WithWarnings(func(diag.Issue) {})
 
+	// A call that returns a value beside its error reports that instead, so the row's check fails.
 	type call func(opts ...snapshot.Option) error
 	marshal := func(opts ...snapshot.Option) error {
 		out, err := snapshot.Marshal(ctx, snap, opts...)
 		if out != nil && err != nil {
-			t.Error("Marshal returned bytes beside an error")
+			return errors.New("Marshal returned bytes beside an error")
 		}
 		return err
 	}
 	unmarshal := func(opts ...snapshot.Option) error {
 		got, err := snapshot.Unmarshal(ctx, data, s, opts...)
 		if !got.IsZero() && err != nil {
-			t.Error("Unmarshal returned a snapshot beside an error")
+			return errors.New("Unmarshal returned a snapshot beside an error")
 		}
 		return err
 	}
@@ -40,7 +53,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	update := func(opts ...snapshot.Option) error {
 		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), opts...)
 		if out != nil && err != nil {
-			t.Error("UpdateMetadata returned bytes beside an error")
+			return errors.New("UpdateMetadata returned bytes beside an error")
 		}
 		return err
 	}
@@ -76,13 +89,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	for _, row := range refused {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			err := row.call(row.opts...)
-			if err == nil || err.Error() != row.want {
-				t.Fatalf("err = %v; want %q", err, row.want)
-			}
-			if _, ok := errors.AsType[*diag.ResultError](err); ok {
-				t.Errorf("err = %#v; want an error with no diagnostics", err)
-			}
+			assertPlainRefusal(t, row.call(row.opts...), row.want, row.name)
 		})
 	}
 
@@ -99,9 +106,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	for _, row := range taken {
 		t.Run("takes/"+row.name, func(t *testing.T) {
 			t.Parallel()
-			if err := row.call(row.opts...); err != nil {
-				t.Fatalf("err = %v; want nil", err)
-			}
+			require.NoError(t, row.call(row.opts...))
 		})
 	}
 }
@@ -129,49 +134,106 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 		}(), "snapshot.UpdateMetadata does not take the WithIssueLimit option"},
 	}
 	for _, c := range calls {
-		if c.err == nil || c.err.Error() != c.want {
-			t.Errorf("%s under a cancelled context: %v; want %q", c.name, c.err, c.want)
-		}
+		assert.EqualError(t, c.err, c.want, "%s under a cancelled context", c.name)
 	}
 }
 
-func TestUpdateMetadata_WithIntegrityCheckFalseSkipsTheHashCheck(t *testing.T) {
+// The refusal comes before the context or the document is read.
+func TestReads_RefuseAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 	s := testSchema(t)
-	edited := bytes.Replace(makeSnapshotBytes(ctx, t), []byte(`"Alice"`), []byte(`"Alicf"`), 1)
-	if err := snapshot.Verify(ctx, edited, s); !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
-		t.Fatalf("Verify of the edited document: %v, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
-	}
-	if _, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"})); !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
-		t.Fatalf("UpdateMetadata checking the hash: %v, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
-	}
+	doc := makeSnapshotBytes(t.Context(), t)
 
-	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
-	if err != nil {
-		t.Fatalf("UpdateMetadata skipping the hash check: %v", err)
-	}
-	if err := snapshot.Verify(ctx, out, s); err != nil {
-		t.Errorf("Verify of the update: %v, want the new hash to seal the edited body", err)
+	for _, row := range []struct {
+		name string
+		opts []snapshot.Option
+		want string
+	}{
+		{"a negative limit", []snapshot.Option{snapshot.WithIssueLimit(-1)}, ": WithIssueLimit(-1): want 0 or more"},
+		{"a severity past Hint", []snapshot.Option{snapshot.WithRevalidation(9)}, ": WithRevalidation(9): want a severity of diag.Fatal to diag.Hint"},
+		{"the severity after Hint", []snapshot.Option{snapshot.WithRevalidation(diag.Hint + 1)}, ": WithRevalidation(6): want a severity of diag.Fatal to diag.Hint"},
+		{"the zero severity", []snapshot.Option{snapshot.WithRevalidation(diag.Severity(0))}, ": WithRevalidation(0): want a severity of diag.Fatal to diag.Hint"},
+		{"the first bad value", []snapshot.Option{snapshot.WithRevalidation(9), snapshot.WithIssueLimit(-1)}, ": WithRevalidation(9): want a severity of diag.Fatal to diag.Hint"},
+		{"the last limit", []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithIssueLimit(-2)}, ": WithIssueLimit(-2): want 0 or more"},
+		{"an untaken option", []snapshot.Option{snapshot.WithIssueLimit(-1), snapshot.WithIndent("")}, " does not take the WithIndent option"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			_, unmarshalErr := snapshot.Unmarshal(ctx, doc, s, row.opts...)
+			assertPlainRefusal(t, unmarshalErr, "snapshot.Unmarshal"+row.want, "Unmarshal")
+			assertPlainRefusal(t, snapshot.Verify(ctx, doc, s, row.opts...), "snapshot.Verify"+row.want, "Verify")
+		})
 	}
 }
 
-func TestStat_ReturnsAnInfoBesideABodyFailure(t *testing.T) {
+// The refusal comes before the context is read, and an option Marshal does not take is refused before any
+// value.
+func TestMarshal_RefusesAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	data := makeSnapshotBytes(ctx, t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	snap := buildSnapshot(t, testSchema(t))
+	badIndent, badMetadata := snapshot.WithIndent("x"), snapshot.WithMetadata(map[string]string{"k": "\xff"})
+	for _, row := range []struct {
+		name string
+		opts []snapshot.Option
+		want string
+	}{
+		{"an indent", []snapshot.Option{badIndent}, `: WithIndent("x"): want JSON white space: spaces, tabs, line feeds and carriage returns`},
+		{"the first bad value", []snapshot.Option{badMetadata, badIndent}, `: WithMetadata: metadata value of "k" is not valid UTF-8`},
+		{"an untaken option", []snapshot.Option{badIndent, snapshot.WithIntegrityCheck(false)}, " does not take the WithIntegrityCheck option"},
+		{"a later good value", []snapshot.Option{badIndent, snapshot.WithIndent(" ")}, ""},
+	} {
+		out, err := snapshot.Marshal(ctx, snap, row.opts...)
+		assert.Nil(t, out, row.name)
+		if row.want == "" {
+			require.ErrorIs(t, err, context.Canceled, row.name)
+			continue
+		}
+		assertPlainRefusal(t, err, "snapshot.Marshal"+row.want, row.name)
+	}
+}
 
-	edited := bytes.Replace(data, []byte(`"Alice"`), []byte(`"Alicf"`), 1)
-	info, err := snapshot.Stat(ctx, edited)
-	if !errors.Is(err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH) {
-		t.Fatalf("Stat of an edited body: %v, want %s", err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
+// The indent is written between JSON tokens, so a non-whitespace one produces a document that is not JSON. A
+// vertical tab, a form feed and a no-break space are whitespace to Go and not to JSON.
+func TestMarshal_TakesAnIndentOfJSONWhiteSpaceAlone(t *testing.T) {
+	t.Parallel()
+	s := testSchema(t)
+	snap := buildSnapshot(t, s, mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"name": "A"}, "EMPLOYER", [][]any{{"c9"}}))
+	for _, bad := range []string{"xx", "\v", "\f", "\u00a0", " x", "\tx\t"} {
+		out, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(bad))
+		assert.Nil(t, out, "%q", bad)
+		assertPlainRefusal(t, err, fmt.Sprintf("snapshot.Marshal: WithIndent(%q): want JSON white space: spaces, tabs, line feeds and carriage returns", bad), fmt.Sprintf("%q", bad))
 	}
-	if info == nil || info.IntegrityStatus != snapshot.IntegrityMismatch || info.TotalInstances != 2 {
-		t.Errorf("Stat of an edited body: Info %+v, want one that records the mismatch and counts both instances", info)
+	for _, ok := range []string{"", "  ", "\t", "\n", "\r\n"} {
+		got, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(ok))
+		require.NoError(t, err, "%q", ok)
+		assert.True(t, json.Valid(got), "indent %q produced invalid JSON", ok)
 	}
+}
 
-	info, err = snapshot.Stat(ctx, bytes.Replace(data, []byte(`"version":`), []byte(`"versiom":`), 1))
-	if err == nil || info != nil {
-		t.Errorf("Stat of a refused header: (%+v, %v), want (nil, an error)", info, err)
+func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
+	t.Parallel()
+	s := revalLoadSchema(t)
+	doc := revalCleanDocument(t, s)
+	for sev := diag.Fatal; sev <= diag.Hint; sev++ {
+		require.NoError(t, snapshot.Verify(t.Context(), doc, s, snapshot.WithRevalidation(sev)), "WithRevalidation(%v)", sev)
 	}
+	assert.NoError(t, snapshot.Verify(t.Context(), doc, s, snapshot.WithIssueLimit(-1), snapshot.WithIssueLimit(0)), "a later limit of 0")
+}
+
+func TestWithMetadata_CopiesItsMapAtConstruction(t *testing.T) {
+	t.Parallel()
+	s := testSchema(t)
+	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
+	m := map[string]string{"k": "before"}
+	opt := snapshot.WithMetadata(m)
+	m["k"], m["late"] = "after", "x"
+	data, err := snapshot.Marshal(t.Context(), snap, opt)
+	require.NoError(t, err)
+	info, err := snapshot.Stat(t.Context(), data)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"k": "before"}, info.Metadata)
 }
