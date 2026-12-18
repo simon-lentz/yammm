@@ -1,0 +1,179 @@
+{
+	"yammm_snapshot": {
+		"version": 4,
+		"schema_name": "every",
+		"schema_hash": "sha256:2dc5e03437a130c08ca57d7a29438775ffb2fe9babd0c778bde482f41f5669a1",
+		"schema_hash_algorithm": 4,
+		"integrity_hash": "sha256:e113d39d29371083b43c6c15baf24f94af1e1296ea687a399f37ca072c2ec0a5",
+		"features": [],
+		"created_at": "2026-12-18T12:00:00Z",
+		"metadata": {
+			"run": "r1"
+		},
+		"attestation": {
+			"values": true,
+			"associations": true
+		}
+	},
+	"types": [
+		{
+			"schema": "every",
+			"name": "Part"
+		},
+		{
+			"schema": "every",
+			"name": "Sensor"
+		},
+		{
+			"schema": "every",
+			"name": "Station"
+		}
+	],
+	"instances": [
+		{
+			"type": 1,
+			"items": [
+				{
+					"key": [
+						"s1"
+					],
+					"properties": {
+						"id": "s1",
+						"label": "first"
+					},
+					"edges": {
+						"FEED": [
+							{
+								"target_type": 2,
+								"target_key": [
+									"st1",
+									"2026-12-18"
+								],
+								"properties": {
+									"gain": 0.5
+								}
+							}
+						]
+					},
+					"composed": {
+						"PARTS": [
+							{
+								"key": [
+									"p1"
+								],
+								"type": 0,
+								"properties": {
+									"name": "p1",
+									"weight": 2.5
+								},
+								"provenance": {
+									"source_name": "sensors.json",
+									"path": "$[0].parts[0]"
+								}
+							}
+						]
+					},
+					"provenance": {
+						"source_name": "sensors.json",
+						"path": "$[0]"
+					}
+				},
+				{
+					"key": [
+						"s2"
+					],
+					"properties": {
+						"id": "s2",
+						"label": "second"
+					},
+					"composed": {
+						"PARTS": [
+							{
+								"key": [
+									"p1"
+								],
+								"type": 0,
+								"properties": {
+									"name": "p1",
+									"weight": 2.5
+								},
+								"provenance": {
+									"source_name": "sensors.json",
+									"path": "$[1].parts[0]"
+								}
+							}
+						]
+					},
+					"provenance": {
+						"source_name": "sensors.json",
+						"path": "$[1]"
+					}
+				}
+			]
+		},
+		{
+			"type": 2,
+			"items": [
+				{
+					"key": [
+						"st1",
+						"2026-12-18"
+					],
+					"properties": {
+						"id": "st1",
+						"n": "2026-12-18"
+					},
+					"provenance": null
+				}
+			]
+		}
+	],
+	"diagnostics": {
+		"duplicates": [
+			{
+				"type": 1,
+				"key": [
+					"s1"
+				],
+				"instance": {
+					"key": [
+						"s1"
+					],
+					"properties": {
+						"id": "s1",
+						"label": "again"
+					},
+					"provenance": {
+						"source_name": "sensors.json",
+						"path": "$[2]"
+					}
+				},
+				"conflict": {
+					"type": 1,
+					"key": [
+						"s1"
+					]
+				}
+			}
+		],
+		"unresolved": [
+			{
+				"source_type": 1,
+				"source_key": [
+					"s2"
+				],
+				"relation": "FEED",
+				"target_type": 2,
+				"target_key": [
+					"ghost",
+					"2026-12-18"
+				],
+				"required": false,
+				"reason": "target_missing",
+				"properties": {
+					"gain": 0.5
+				}
+			}
+		]
+	}
+}

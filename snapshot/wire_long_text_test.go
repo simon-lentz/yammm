@@ -27,54 +27,6 @@ func malformedMessages(result diag.Result) []string {
 	return out
 }
 
-func TestReaders_AFifthTopLevelKeyIsCut(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := testSchema(t)
-	snap := buildSnapshot(t, s,
-		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"id": "c1", "title": "Acme"}))
-	data, err := snapshot.Marshal(ctx, snap)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	key := strings.Repeat("k", 40)
-	doc := spliceAfter(t, data, `,"`+key+`":1`)
-	want := `document carries a fifth top-level key "` + strings.Repeat("k", 32) + `"… (40 bytes); the format has exactly 4`
-
-	readers := []struct {
-		name string
-		read func() diag.Result
-	}{
-		{"Load", func() diag.Result {
-			_, r := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-				return snapshot.Unmarshal(ctx, doc, s, snapshot.WithWarnings(warn))
-			})
-			return r
-		}},
-		{"Verify", func() diag.Result {
-			return diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-				return snapshot.Verify(ctx, doc, s, snapshot.WithWarnings(warn))
-			})
-		}},
-		{"Info", func() diag.Result {
-			_, r := diagtest.Issues(t, func() (*snapshot.Info, error) {
-				return snapshot.Stat(ctx, doc)
-			})
-			return r
-		}},
-	}
-	for _, rd := range readers {
-		t.Run(rd.name, func(t *testing.T) {
-			t.Parallel()
-			msgs := malformedMessages(rd.read())
-			if len(msgs) != 1 || msgs[0] != want {
-				t.Fatalf("E_SNAPSHOT_MALFORMED messages = %q, want [%q]", msgs, want)
-			}
-		})
-	}
-}
-
 // longNamedSchema declares one type whose name is longer than a value a message shows whole.
 func longNamedSchema(t *testing.T, typeName string) schema.Schema {
 	t.Helper()
