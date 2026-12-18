@@ -196,17 +196,11 @@ func formatWireKey(key []any) string {
 	return k.String()
 }
 
-// canonicalWireKey renders key property values as the address they name, each in the text its kind stores. A
-// component the constraint cannot render stays as written.
+// canonicalWireKey renders key, one value per key property of the row's type, as the address it names, each value
+// in the text its kind stores. A component the constraint cannot render stays as written.
 func (sd *streamDecoder) canonicalWireKey(row int, key []any) string {
-	if key == nil {
-		return "[]"
-	}
 	components := readWireKey(key)
 	for _, pos := range sd.rowKeyPositions(row) {
-		if pos.index >= len(components) {
-			break
-		}
 		if canonical, err := value.Canonical(components[pos.index], pos.constraint); err == nil {
 			components[pos.index] = canonical
 		}
