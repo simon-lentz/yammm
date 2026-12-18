@@ -3,8 +3,8 @@ schema "s"
 type At = Timestamp
 
 type T {
-	id String primary
-	at Timestamp required
+	id   String primary
+	at   Timestamp required
 	when At
-	all List<Timestamp>
+	all  List<Timestamp>
 }

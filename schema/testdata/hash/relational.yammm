@@ -1,7 +1,7 @@
 schema "relational"
 
 type Person {
-	id String primary
+	id   String primary
 	name String required
 
 	--> WORKS_AT (one) Company {
@@ -11,7 +11,7 @@ type Person {
 }
 
 type Company {
-	id String primary
+	id   String primary
 	name String required
 }
 

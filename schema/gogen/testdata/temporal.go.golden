@@ -93,7 +93,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"temporal.yammm": "schema \"temporal\"\n\ntype Day   = Date\ntype Stamp = Timestamp\n\npart type Reading {\n\tat Timestamp required\n\ton Date\n}\n\npart type Casing {\n\tserial String primary\n}\n\ntype Sensor {\n\tid             String primary\n\tinstalled      Date required\n\tdecommissioned Date\n\tcreated_at     Timestamp required\n\tseen_at        Timestamp\n\tday            Day\n\tstamp          Stamp\n\tdays           List<Date>\n\tstamps         List<Timestamp>\n\tlabels         List<String>\n\t*-> HAS_READING (many) Reading\n\t*-> IN_CASING (one) Casing\n\t--> FEEDS (one) Sensor {\n\t\tsince Timestamp\n\t}\n\t--> NEIGHBOURS (many) Sensor\n}\n",
+	"temporal.yammm": "schema \"temporal\"\n\ntype Day   = Date\ntype Stamp = Timestamp\n\npart type Reading {\n\tat Timestamp required\n\ton Date\n}\n\npart type Casing {\n\tserial String primary\n}\n\ntype Sensor {\n\tid             String primary\n\tinstalled      Date required\n\tdecommissioned Date\n\tcreated_at     Timestamp required\n\tseen_at        Timestamp\n\tday            Day\n\tstamp          Stamp\n\tdays           List<Date>\n\tstamps         List<Timestamp>\n\tlabels         List<String>\n\t*-> HAS_READING (many) Reading\n\t*-> IN_CASING   (one) Casing\n\t--> FEEDS       (one) Sensor {\n\t\tsince Timestamp\n\t}\n\t--> NEIGHBOURS (many) Sensor\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

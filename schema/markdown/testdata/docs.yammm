@@ -7,7 +7,7 @@ belongs to one [State]. */
 schema "geo"
 
 /* FipsCode is a five-character FIPS identifier. */
-type FipsCode = String [5, 5]
+type FipsCode = String[5, 5]
 
 /* State is a US state. */
 type State {

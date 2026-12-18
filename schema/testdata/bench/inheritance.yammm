@@ -8,42 +8,42 @@ abstract type Tracked {
 }
 
 abstract type Named {
-	name String[1, 160] required
+	name      String[1, 160] required
 	name_norm String required
 }
 
 abstract type Auditable extends Tracked, Named {
 	revision Integer required
-	author String
+	author   String
 }
 
 type Document extends Auditable {
-	doc_id String primary
-	body String
+	doc_id    String primary
+	body      String
 	published Boolean required
 }
 
 type Article extends Document {
-	headline String required
+	headline   String required
 	word_count Integer[0, _]
 }
 
 type Review extends Auditable {
 	review_id String primary
-	rating Integer[1, 5] required
-	verdict Enum["accept", "revise", "reject"] required
+	rating    Integer[1, 5] required
+	verdict   Enum["accept", "revise", "reject"] required
 
 	--> COVERS (one) Article
 }
 
 part type Footnote {
-	id String primary
+	id   String primary
 	text String required
 }
 
 type Chapter extends Tracked {
 	chapter_id String primary
-	ordinal Integer required
+	ordinal    Integer required
 
 	*-> FOOTNOTES (many) Footnote
 }

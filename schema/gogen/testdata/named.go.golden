@@ -33,7 +33,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"named.yammm": "schema \"geo\"\n\ntype FipsCode = String [5, 5]\ntype Tier = Enum [\"gold\", \"silver\"]\n\ntype County {\n\tfips FipsCode primary\n\ttier Tier required\n\tstatus Enum [\"active\", \"merged\", \"dissolved\"] required\n\tcodes List <FipsCode>\n}\n",
+	"named.yammm": "schema \"geo\"\n\ntype FipsCode = String[5, 5]\ntype Tier     = Enum[\"gold\", \"silver\"]\n\ntype County {\n\tfips   FipsCode primary\n\ttier   Tier required\n\tstatus Enum[\"active\", \"merged\", \"dissolved\"] required\n\tcodes  List<FipsCode>\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

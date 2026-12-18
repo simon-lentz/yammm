@@ -2,8 +2,8 @@ schema "people"
 
 /* Person is a registered individual. */
 type Person {
-	id UUID primary
-	age Integer [0, 150]
+	id    UUID primary
+	age   Integer[0, 150]
 	email String
 
 	! "adults only" age >= 18

@@ -24,8 +24,8 @@ type Sensor {
 	stamps         List<Timestamp>
 	labels         List<String>
 	*-> HAS_READING (many) Reading
-	*-> IN_CASING (one) Casing
-	--> FEEDS (one) Sensor {
+	*-> IN_CASING   (one) Casing
+	--> FEEDS       (one) Sensor {
 		since Timestamp
 	}
 	--> NEIGHBOURS (many) Sensor

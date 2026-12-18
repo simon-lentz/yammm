@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 39,
-              "e": 45
+              "s": 41,
+              "e": 47
             }
           },
           "primary": true,
           "span": {
             "s": 36,
-            "e": 53
+            "e": 55
           }
         },
         {
@@ -32,14 +32,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 60,
-              "e": 66
+              "s": 62,
+              "e": 68
             }
           },
           "required": true,
           "span": {
-            "s": 55,
-            "e": 75
+            "s": 57,
+            "e": 77
           }
         }
       ],
@@ -48,14 +48,14 @@
           "kind": "assoc",
           "name": "WORKS_AT",
           "name_span": {
-            "s": 82,
-            "e": 90
+            "s": 84,
+            "e": 92
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 97,
-              "e": 104
+              "s": 99,
+              "e": 106
             }
           },
           "props": [
@@ -64,54 +64,54 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 115,
-                  "e": 119
+                  "s": 117,
+                  "e": 121
                 }
               },
               "required": true,
               "span": {
-                "s": 109,
-                "e": 128
+                "s": 111,
+                "e": 130
               }
             }
           ],
           "span": {
-            "s": 78,
-            "e": 131
+            "s": 80,
+            "e": 133
           }
         },
         {
           "kind": "comp",
           "name": "HAS_ADDRESS",
           "name_span": {
-            "s": 137,
-            "e": 148
+            "s": 139,
+            "e": 150
           },
           "target": {
             "name": "Address",
             "span": {
-              "s": 156,
-              "e": 163
+              "s": 158,
+              "e": 165
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 133,
-            "e": 163
+            "s": 135,
+            "e": 165
           }
         }
       ],
       "span": {
         "s": 21,
-        "e": 165
+        "e": 167
       }
     },
     {
       "name": "Company",
       "name_span": {
-        "s": 172,
-        "e": 179
+        "s": 174,
+        "e": 181
       },
       "props": [
         {
@@ -119,14 +119,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 186,
-              "e": 192
+              "s": 190,
+              "e": 196
             }
           },
           "primary": true,
           "span": {
-            "s": 183,
-            "e": 200
+            "s": 185,
+            "e": 204
           }
         },
         {
@@ -134,27 +134,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 207,
-              "e": 213
+              "s": 211,
+              "e": 217
             }
           },
           "required": true,
           "span": {
-            "s": 202,
-            "e": 222
+            "s": 206,
+            "e": 226
           }
         }
       ],
       "span": {
-        "s": 167,
-        "e": 224
+        "s": 169,
+        "e": 228
       }
     },
     {
       "name": "Address",
       "name_span": {
-        "s": 236,
-        "e": 243
+        "s": 240,
+        "e": 247
       },
       "part": true,
       "props": [
@@ -163,20 +163,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 254,
-              "e": 260
+              "s": 258,
+              "e": 264
             }
           },
           "required": true,
           "span": {
-            "s": 247,
-            "e": 269
+            "s": 251,
+            "e": 273
           }
         }
       ],
       "span": {
-        "s": 226,
-        "e": 271
+        "s": 230,
+        "e": 275
       }
     }
   ]

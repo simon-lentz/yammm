@@ -60,7 +60,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"scalars.yammm": "schema \"geo\"\n\n/* County is a US county node. */\ntype County {\n\tfips String primary\n\tname String required\n\t/* population is the resident count at the last census. */\n\tpopulation Integer required\n\tarea_sq_km Float\n\tfounded Date required\n\tupdated_at Timestamp\n}\n",
+	"scalars.yammm": "schema \"geo\"\n\n/* County is a US county node. */\ntype County {\n\tfips String primary\n\tname String required\n\t/* population is the resident count at the last census. */\n\tpopulation Integer required\n\tarea_sq_km Float\n\tfounded    Date required\n\tupdated_at Timestamp\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

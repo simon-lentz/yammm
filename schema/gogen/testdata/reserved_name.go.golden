@@ -14,7 +14,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"reserved_name.yammm": "schema \"geo\"\n\ntype SerializedEntry {\n\tid String primary\n\tlabel String required\n}\n",
+	"reserved_name.yammm": "schema \"geo\"\n\ntype SerializedEntry {\n\tid    String primary\n\tlabel String required\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

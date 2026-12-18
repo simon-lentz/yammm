@@ -18,14 +18,14 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 44,
-              "e": 48
+              "s": 46,
+              "e": 50
             }
           },
           "primary": true,
           "span": {
             "s": 41,
-            "e": 56
+            "e": 58
           }
         },
         {
@@ -33,34 +33,34 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 63,
-              "e": 69
+              "s": 65,
+              "e": 71
             }
           },
           "required": true,
           "span": {
-            "s": 58,
-            "e": 78
+            "s": 60,
+            "e": 80
           }
         }
       ],
       "span": {
         "s": 14,
-        "e": 80
+        "e": 82
       }
     },
     {
       "name": "County",
       "name_span": {
-        "s": 87,
-        "e": 93
+        "s": 89,
+        "e": 95
       },
       "extends": [
         {
           "name": "GeoEntity",
           "span": {
-            "s": 102,
-            "e": 111
+            "s": 104,
+            "e": 113
           }
         }
       ],
@@ -70,20 +70,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 120,
-              "e": 126
+              "s": 122,
+              "e": 128
             }
           },
           "required": true,
           "span": {
-            "s": 115,
-            "e": 135
+            "s": 117,
+            "e": 137
           }
         }
       ],
       "span": {
-        "s": 82,
-        "e": 137
+        "s": 84,
+        "e": 139
       }
     }
   ]

@@ -3,10 +3,10 @@
    file in this directory, so the largest-fixture benchmark selects it. */
 schema "bench_wide"
 
-type Slug = String[1, 64]
+type Slug        = String[1, 64]
 type CountryCode = String[2, 2]
-type Currency = Enum["eur", "gbp", "jpy", "usd"]
-type Fraction = Float[0.0, 1.0]
+type Currency    = Enum["eur", "gbp", "jpy", "usd"]
+type Fraction    = Float[0.0, 1.0]
 
 abstract type Timestamped {
 	created_at Timestamp required @writeOnce
@@ -15,16 +15,16 @@ abstract type Timestamped {
 
 abstract type Identified extends Timestamped {
 	external_id UUID @index
-	slug Slug required @index
+	slug        Slug required @index
 }
 
 type Organisation extends Identified {
-	org_id String primary
-	name String[1, 200] required
-	country CountryCode required @index
-	currency Currency required
-	active Boolean required
-	headcount Integer[0, _]
+	org_id     String primary
+	name       String[1, 200] required
+	country    CountryCode required @index
+	currency   Currency required
+	active     Boolean required
+	headcount  Integer[0, _]
 	retired_at Timestamp
 
 	--> OPERATES (many) Facility
@@ -38,15 +38,15 @@ type Organisation extends Identified {
 
 type Facility extends Identified {
 	facility_id String primary
-	label String[1, 200] required
-	country CountryCode required
-	capacity Integer[1, 100000] required
+	label       String[1, 200] required
+	country     CountryCode required
+	capacity    Integer[1, 100000] required
 	utilisation Fraction required
-	open Boolean required
+	open        Boolean required
 
 	--> SERVES (many) Route {
 		priority Integer required
-		since Timestamp
+		since    Timestamp
 	}
 	*-> ZONES (many) Zone
 
@@ -58,21 +58,21 @@ type Facility extends Identified {
 
 part type Zone {
 	zone_id String primary
-	name String[1, 120] required
-	floor Integer required
-	area Float[0.0, _]
+	name    String[1, 120] required
+	floor   Integer required
+	area    Float[0.0, _]
 
 	! "the floor is not below ground level" floor >= 0
 }
 
 type Route extends Timestamped {
-	route_id String primary
-	origin Slug required @index
-	destination Slug required @index
-	distance_km Float[0.0, _] required
+	route_id     String primary
+	origin       Slug required @index
+	destination  Slug required @index
+	distance_km  Float[0.0, _] required
 	transit_days Integer[0, 400] required
-	mode Enum["air", "rail", "road", "sea"] required
-	tags List<Slug>
+	mode         Enum["air", "rail", "road", "sea"] required
+	tags         List<Slug>
 
 	--> ALTERNATE (one) Route
 
@@ -85,20 +85,20 @@ type Route extends Timestamped {
 }
 
 type Shipment extends Identified {
-	shipment_id String primary
-	reference Pattern["^[A-Z]{2}[0-9]{8}$"] required @index
-	status Enum["booked", "collected", "in_transit", "delivered", "cancelled"] required
+	shipment_id    String primary
+	reference      Pattern["^[A-Z]{2}[0-9]{8}$"] required @index
+	status         Enum["booked", "collected", "in_transit", "delivered", "cancelled"] required
 	declared_value Float[0.0, _] required
-	currency Currency required
-	weight_kg Float[0.0, 40000.0] required
-	volume_m3 Float[0.0, _]
-	collected_at Timestamp
-	delivered_at Timestamp
-	signature Vector[128] @vector(cosine)
+	currency       Currency required
+	weight_kg      Float[0.0, 40000.0] required
+	volume_m3      Float[0.0, _]
+	collected_at   Timestamp
+	delivered_at   Timestamp
+	signature      Vector[128] @vector(cosine)
 
-	--> TRAVELS (one) Route
+	--> TRAVELS    (one) Route
 	--> HANDLED_BY (one) Organisation
-	*-> PARCELS (many) Parcel
+	*-> PARCELS    (many) Parcel
 
 	@@index(status, collected_at)
 
@@ -110,20 +110,20 @@ type Shipment extends Identified {
 
 part type Parcel {
 	parcel_id String primary
-	ordinal Integer[1, _] required
+	ordinal   Integer[1, _] required
 	weight_kg Float[0.0, 1000.0] required
-	fragile Boolean required
-	barcode Pattern["^[0-9]{12,14}$"] required
+	fragile   Boolean required
+	barcode   Pattern["^[0-9]{12,14}$"] required
 
 	! "a parcel weighs something" weight_kg > 0.0
 }
 
 type Event extends Timestamped {
-	event_id String primary
-	kind Enum["scan", "exception", "handover", "customs"] required
+	event_id    String primary
+	kind        Enum["scan", "exception", "handover", "customs"] required
 	recorded_at Timestamp required @index
-	location Slug @index
-	note String[0, 500]
+	location    Slug @index
+	note        String[0, 500]
 
 	--> CONCERNS (one) Shipment
 
@@ -133,15 +133,15 @@ type Event extends Timestamped {
 }
 
 type Tariff extends Timestamped {
-	tariff_id String primary
-	currency Currency required
-	base_rate Float[0.0, _] required
-	per_kg Float[0.0, _] required
-	per_km Float[0.0, _] required
-	minimum Float[0.0, _] required
-	surcharge Fraction required
+	tariff_id      String primary
+	currency       Currency required
+	base_rate      Float[0.0, _] required
+	per_kg         Float[0.0, _] required
+	per_km         Float[0.0, _] required
+	minimum        Float[0.0, _] required
+	surcharge      Fraction required
 	effective_from Date required
-	effective_to Date
+	effective_to   Date
 
 	--> APPLIES_TO (many) Route
 
@@ -152,10 +152,10 @@ type Tariff extends Timestamped {
 
 type Contact extends Identified {
 	contact_id String primary
-	full_name String[1, 200] required
-	email Pattern["^[^@]+@[^@]+$"] required @index
-	phone String[0, 40]
-	preferred Boolean required
+	full_name  String[1, 200] required
+	email      Pattern["^[^@]+@[^@]+$"] required @index
+	phone      String[0, 40]
+	preferred  Boolean required
 
 	--> WORKS_FOR (one) Organisation
 

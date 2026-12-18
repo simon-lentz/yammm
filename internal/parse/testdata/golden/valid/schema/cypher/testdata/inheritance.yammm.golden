@@ -18,14 +18,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 69,
-              "e": 75
+              "s": 66,
+              "e": 72
             }
           },
           "required": true,
           "span": {
-            "s": 51,
-            "e": 84
+            "s": 48,
+            "e": 81
           }
         },
         {
@@ -33,34 +33,34 @@
           "constraint": {
             "kind": "Timestamp",
             "span": {
-              "s": 107,
-              "e": 116
+              "s": 101,
+              "e": 110
             }
           },
           "required": true,
           "span": {
-            "s": 89,
-            "e": 125
+            "s": 83,
+            "e": 119
           }
         }
       ],
       "span": {
         "s": 23,
-        "e": 127
+        "e": 121
       }
     },
     {
       "name": "Entity",
       "name_span": {
-        "s": 134,
-        "e": 140
+        "s": 128,
+        "e": 134
       },
       "extends": [
         {
           "name": "Tracked",
           "span": {
-            "s": 149,
-            "e": 156
+            "s": 143,
+            "e": 150
           }
         }
       ],
@@ -70,14 +70,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 168,
-              "e": 174
+              "s": 159,
+              "e": 165
             }
           },
           "primary": true,
           "span": {
-            "s": 163,
-            "e": 182
+            "s": 154,
+            "e": 173
           }
         },
         {
@@ -85,20 +85,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 192,
-              "e": 198
+              "s": 180,
+              "e": 186
             }
           },
           "required": true,
           "span": {
-            "s": 187,
-            "e": 207
+            "s": 175,
+            "e": 195
           }
         }
       ],
       "span": {
-        "s": 129,
-        "e": 209
+        "s": 123,
+        "e": 197
       }
     }
   ]

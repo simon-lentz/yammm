@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 41,
-              "e": 47
+              "s": 44,
+              "e": 50
             }
           },
           "primary": true,
           "span": {
             "s": 38,
-            "e": 55
+            "e": 58
           }
         },
         {
@@ -32,20 +32,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 63,
-              "e": 69
+              "s": 66,
+              "e": 72
             }
           },
           "required": true,
           "span": {
-            "s": 57,
-            "e": 78
+            "s": 60,
+            "e": 81
           }
         }
       ],
       "span": {
         "s": 14,
-        "e": 80
+        "e": 83
       }
     }
   ]

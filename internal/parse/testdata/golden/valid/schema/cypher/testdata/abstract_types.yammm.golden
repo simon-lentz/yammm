@@ -18,34 +18,34 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 52,
-              "e": 58
+              "s": 49,
+              "e": 55
             }
           },
           "primary": true,
           "span": {
-            "s": 49,
-            "e": 66
+            "s": 46,
+            "e": 63
           }
         }
       ],
       "span": {
         "s": 24,
-        "e": 68
+        "e": 65
       }
     },
     {
       "name": "Widget",
       "name_span": {
-        "s": 75,
-        "e": 81
+        "s": 72,
+        "e": 78
       },
       "extends": [
         {
           "name": "Base",
           "span": {
-            "s": 90,
-            "e": 94
+            "s": 87,
+            "e": 91
           }
         }
       ],
@@ -55,14 +55,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 106,
-              "e": 112
+              "s": 100,
+              "e": 106
             }
           },
           "primary": true,
           "span": {
-            "s": 101,
-            "e": 120
+            "s": 95,
+            "e": 114
           }
         },
         {
@@ -70,14 +70,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 130,
-              "e": 136
+              "s": 121,
+              "e": 127
             }
           },
           "primary": true,
           "span": {
-            "s": 125,
-            "e": 144
+            "s": 116,
+            "e": 135
           }
         },
         {
@@ -85,20 +85,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 154,
-              "e": 160
+              "s": 142,
+              "e": 148
             }
           },
           "required": true,
           "span": {
-            "s": 149,
-            "e": 169
+            "s": 137,
+            "e": 157
           }
         }
       ],
       "span": {
-        "s": 70,
-        "e": 171
+        "s": 67,
+        "e": 159
       }
     }
   ]

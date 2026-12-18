@@ -12,7 +12,7 @@ abstract type Named {
 
 	/* Who answers for it. */
 	--> OWNED_BY (_) Person
-	*-> NOTES (many) Note
+	*-> NOTES    (many) Note
 
 	! "named" name != ""
 }
@@ -28,17 +28,17 @@ part type Note {
 
 type Order extends Named, parts.Tracked {
 	number Code primary
-	day Date primary
-	total Float
-	price parts.Money
+	day    Date primary
+	total  Float
+	price  parts.Money
 	prices List<parts.Money>
 
 	--> PLACED_BY (one) Person {
 		since Date required
-		role String
+		role  String
 	}
 	--> HAS_2_PARTS (one:many) parts.Part
-	*-> LINE2 (_:one) Note
+	*-> LINE2       (_:one) Note
 
 	/* An order costs something. */
 	! "positive" total > 0.0

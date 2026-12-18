@@ -9,7 +9,7 @@ part type Landmark {
 }
 
 abstract type GeoEntity {
-	id UUID primary
+	id   UUID primary
 	name String required
 	rank Integer
 	--> IN_REGION (one) Region

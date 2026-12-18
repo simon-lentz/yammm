@@ -17,27 +17,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 40,
-              "e": 46
+              "s": 37,
+              "e": 43
             }
           },
           "primary": true,
           "span": {
-            "s": 37,
-            "e": 54
+            "s": 34,
+            "e": 51
           }
         }
       ],
       "span": {
         "s": 19,
-        "e": 56
+        "e": 53
       }
     },
     {
       "name": "Company",
       "name_span": {
-        "s": 63,
-        "e": 70
+        "s": 60,
+        "e": 67
       },
       "props": [
         {
@@ -45,14 +45,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 80,
-              "e": 86
+              "s": 74,
+              "e": 80
             }
           },
           "primary": true,
           "span": {
-            "s": 77,
-            "e": 94
+            "s": 71,
+            "e": 88
           }
         }
       ],
@@ -61,14 +61,14 @@
           "kind": "assoc",
           "name": "EMPLOYS",
           "name_span": {
-            "s": 103,
-            "e": 110
+            "s": 94,
+            "e": 101
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 120,
-              "e": 126
+              "s": 111,
+              "e": 117
             }
           },
           "optional": true,
@@ -79,14 +79,14 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 143,
-                  "e": 147
+                  "s": 128,
+                  "e": 132
                 }
               },
               "required": true,
               "span": {
-                "s": 137,
-                "e": 156
+                "s": 122,
+                "e": 141
               }
             },
             {
@@ -94,32 +94,32 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 171,
-                  "e": 177
+                  "s": 150,
+                  "e": 156
                 }
               },
               "span": {
-                "s": 165,
-                "e": 177
+                "s": 144,
+                "e": 156
               }
             }
           ],
           "span": {
-            "s": 99,
-            "e": 183
+            "s": 90,
+            "e": 159
           }
         }
       ],
       "span": {
-        "s": 58,
-        "e": 185
+        "s": 55,
+        "e": 161
       }
     },
     {
       "name": "Agency",
       "name_span": {
-        "s": 192,
-        "e": 198
+        "s": 168,
+        "e": 174
       },
       "props": [
         {
@@ -127,14 +127,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 208,
-              "e": 214
+              "s": 181,
+              "e": 187
             }
           },
           "primary": true,
           "span": {
-            "s": 205,
-            "e": 222
+            "s": 178,
+            "e": 195
           }
         }
       ],
@@ -143,14 +143,14 @@
           "kind": "assoc",
           "name": "EMPLOYS",
           "name_span": {
-            "s": 231,
-            "e": 238
+            "s": 201,
+            "e": 208
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 248,
-              "e": 254
+              "s": 218,
+              "e": 224
             }
           },
           "optional": true,
@@ -161,14 +161,14 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 271,
-                  "e": 275
+                  "s": 235,
+                  "e": 239
                 }
               },
               "required": true,
               "span": {
-                "s": 265,
-                "e": 284
+                "s": 229,
+                "e": 248
               }
             },
             {
@@ -180,33 +180,33 @@
                   "\"staff\""
                 ],
                 "span": {
-                  "s": 299,
-                  "e": 320
+                  "s": 257,
+                  "e": 278
                 }
               },
               "required": true,
               "span": {
-                "s": 293,
-                "e": 329
+                "s": 251,
+                "e": 287
               }
             }
           ],
           "span": {
-            "s": 227,
-            "e": 335
+            "s": 197,
+            "e": 290
           }
         }
       ],
       "span": {
-        "s": 187,
-        "e": 337
+        "s": 163,
+        "e": 292
       }
     },
     {
       "name": "Org",
       "name_span": {
-        "s": 344,
-        "e": 347
+        "s": 299,
+        "e": 302
       },
       "props": [
         {
@@ -214,14 +214,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 357,
-              "e": 363
+              "s": 309,
+              "e": 315
             }
           },
           "primary": true,
           "span": {
-            "s": 354,
-            "e": 371
+            "s": 306,
+            "e": 323
           }
         }
       ],
@@ -230,14 +230,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 380,
-            "e": 385
+            "s": 329,
+            "e": 334
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 394,
-              "e": 401
+              "s": 343,
+              "e": 350
             }
           },
           "optional": true,
@@ -247,26 +247,26 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 419,
-                  "e": 426
+                  "s": 362,
+                  "e": 369
                 }
               },
               "required": true,
               "span": {
-                "s": 412,
-                "e": 435
+                "s": 355,
+                "e": 378
               }
             }
           ],
           "span": {
-            "s": 376,
-            "e": 441
+            "s": 325,
+            "e": 381
           }
         }
       ],
       "span": {
-        "s": 339,
-        "e": 443
+        "s": 294,
+        "e": 383
       }
     }
   ]

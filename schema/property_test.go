@@ -63,10 +63,10 @@ func TestProperty_AnswersWhatItsSourceStates(t *testing.T) {
 		text          string
 	}{
 		{typeProperty(t, order, "number"), "number", "", "Code", true, true, "number Code primary"},
-		{typeProperty(t, order, "total"), "total", "", "Float", false, false, "total Float"},
+		{typeProperty(t, order, "total"), "total", "", "Float", false, false, "total  Float"},
 		{typeProperty(t, order, "name"), "name", "The name people read.", "String", true, false, "name String required"},
 		{mustEdgeProperty(t, s, "Order", "PLACED_BY", "since"), "since", "", "Date", true, false, "since Date required"},
-		{mustEdgeProperty(t, s, "Order", "PLACED_BY", "role"), "role", "", "String", false, false, "role String"},
+		{mustEdgeProperty(t, s, "Order", "PLACED_BY", "role"), "role", "", "String", false, false, "role  String"},
 	} {
 		assert.False(t, tt.p.IsZero())
 		assert.Equal(t, tt.name, tt.p.Name())

@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 34,
-              "e": 38
+              "s": 41,
+              "e": 45
             }
           },
           "primary": true,
           "span": {
             "s": 31,
-            "e": 46
+            "e": 53
           }
         },
         {
@@ -32,20 +32,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 58,
-              "e": 64
+              "s": 65,
+              "e": 71
             }
           },
           "required": true,
           "span": {
-            "s": 48,
-            "e": 73
+            "s": 55,
+            "e": 80
           }
         }
       ],
       "span": {
         "s": 15,
-        "e": 75
+        "e": 82
       }
     }
   ]

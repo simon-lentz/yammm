@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 199,
-              "e": 205
+              "s": 200,
+              "e": 206
             }
           },
           "primary": true,
           "span": {
             "s": 190,
-            "e": 213
+            "e": 214
           }
         },
         {
@@ -38,14 +38,14 @@
               "\"closed\""
             ],
             "span": {
-              "s": 222,
-              "e": 266
+              "s": 226,
+              "e": 270
             }
           },
           "required": true,
           "span": {
-            "s": 215,
-            "e": 275
+            "s": 216,
+            "e": 279
           }
         },
         {
@@ -57,14 +57,14 @@
               "_"
             ],
             "span": {
-              "s": 286,
-              "e": 299
+              "s": 291,
+              "e": 304
             }
           },
           "required": true,
           "span": {
-            "s": 277,
-            "e": 308
+            "s": 281,
+            "e": 313
           }
         },
         {
@@ -76,14 +76,14 @@
               "_"
             ],
             "span": {
-              "s": 319,
-              "e": 332
+              "s": 325,
+              "e": 338
             }
           },
           "required": true,
           "span": {
-            "s": 310,
-            "e": 341
+            "s": 315,
+            "e": 347
           }
         },
         {
@@ -95,14 +95,14 @@
               "_"
             ],
             "span": {
-              "s": 349,
-              "e": 362
+              "s": 359,
+              "e": 372
             }
           },
           "required": true,
           "span": {
-            "s": 343,
-            "e": 371
+            "s": 349,
+            "e": 381
           }
         },
         {
@@ -114,14 +114,14 @@
               "_"
             ],
             "span": {
-              "s": 382,
-              "e": 395
+              "s": 393,
+              "e": 406
             }
           },
           "required": true,
           "span": {
-            "s": 373,
-            "e": 404
+            "s": 383,
+            "e": 415
           }
         },
         {
@@ -129,13 +129,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 416,
-              "e": 422
+              "s": 427,
+              "e": 433
             }
           },
           "span": {
-            "s": 406,
-            "e": 422
+            "s": 417,
+            "e": 433
           }
         },
         {
@@ -143,13 +143,13 @@
           "constraint": {
             "kind": "Timestamp",
             "span": {
-              "s": 434,
-              "e": 443
+              "s": 445,
+              "e": 454
             }
           },
           "span": {
-            "s": 424,
-            "e": 443
+            "s": 435,
+            "e": 454
           }
         },
         {
@@ -157,13 +157,13 @@
           "constraint": {
             "kind": "Timestamp",
             "span": {
-              "s": 455,
-              "e": 464
+              "s": 466,
+              "e": 475
             }
           },
           "span": {
-            "s": 445,
-            "e": 464
+            "s": 456,
+            "e": 475
           }
         }
       ],
@@ -172,109 +172,109 @@
           "msg": "\"total is subtotal less discount\"",
           "expr": "(== (p \"total\") (- (p \"subtotal\") (p \"discount\")))",
           "span": {
-            "s": 467,
-            "e": 531
+            "s": 478,
+            "e": 542
           }
         },
         {
           "msg": "\"discount never exceeds subtotal\"",
           "expr": "(\u003c= (p \"discount\") (p \"subtotal\"))",
           "span": {
-            "s": 533,
-            "e": 589
+            "s": 544,
+            "e": 600
           }
         },
         {
           "msg": "\"quantity is positive\"",
           "expr": "(\u003e (p \"quantity\") 0)",
           "span": {
-            "s": 591,
-            "e": 628
+            "s": 602,
+            "e": 639
           }
         },
         {
           "msg": "\"reference is set once placed\"",
           "expr": "(|| (== (p \"status\") \"draft\") (!= (p \"reference\") nil))",
           "span": {
-            "s": 630,
-            "e": 700
+            "s": 641,
+            "e": 711
           }
         },
         {
           "msg": "\"reference is not blank\"",
           "expr": "(\u003e (Len (p \"reference\") (args ) (params ) \u003cnil\u003e) 0)",
           "span": {
-            "s": 702,
-            "e": 749
+            "s": 713,
+            "e": 760
           }
         },
         {
           "msg": "\"closed orders were placed\"",
           "expr": "(|| (!= (p \"status\") \"closed\") (!= (p \"placed_at\") nil))",
           "span": {
-            "s": 751,
-            "e": 819
+            "s": 762,
+            "e": 830
           }
         },
         {
           "msg": "\"reference looks like a code\"",
           "expr": "(=~ (p \"reference\") /^[A-Z]{3}-[0-9]+$/)",
           "span": {
-            "s": 821,
-            "e": 885
+            "s": 832,
+            "e": 896
           }
         },
         {
           "msg": "\"reference is not a draft marker\"",
           "expr": "(!~ (p \"reference\") /^DRAFT/)",
           "span": {
-            "s": 887,
-            "e": 944
+            "s": 898,
+            "e": 955
           }
         },
         {
           "msg": "\"shipped or closed carries a stamp\"",
           "expr": "(|| (\u0026\u0026 (!= (p \"status\") \"shipped\") (!= (p \"status\") \"closed\")) (!= (p \"placed_at\") nil))",
           "span": {
-            "s": 946,
-            "e": 1047
+            "s": 957,
+            "e": 1062
           }
         },
         {
           "msg": "\"totals stay in range\"",
           "expr": "(\u0026\u0026 (\u003e= (p \"total\") 0) (\u003c= (p \"total\") 1e+06))",
           "span": {
-            "s": 1049,
-            "e": 1108
+            "s": 1064,
+            "e": 1123
           }
         },
         {
           "msg": "\"status is known\"",
           "expr": "(|| (|| (|| (== (p \"status\") \"draft\") (== (p \"status\") \"placed\")) (== (p \"status\") \"shipped\")) (== (p \"status\") \"closed\"))",
           "span": {
-            "s": 1110,
-            "e": 1214
+            "s": 1125,
+            "e": 1237
           }
         },
         {
           "msg": "\"subtotal is not negative\"",
           "expr": "(\u003e= (p \"subtotal\") 0)",
           "span": {
-            "s": 1216,
-            "e": 1260
+            "s": 1239,
+            "e": 1283
           }
         }
       ],
       "span": {
         "s": 176,
-        "e": 1262
+        "e": 1285
       }
     },
     {
       "name": "Basket",
       "name_span": {
-        "s": 1269,
-        "e": 1275
+        "s": 1292,
+        "e": 1298
       },
       "props": [
         {
@@ -282,14 +282,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 1289,
-              "e": 1295
+              "s": 1312,
+              "e": 1318
             }
           },
           "primary": true,
           "span": {
-            "s": 1279,
-            "e": 1303
+            "s": 1302,
+            "e": 1326
           }
         },
         {
@@ -299,19 +299,19 @@
             "elem": {
               "kind": "String",
               "span": {
-                "s": 1316,
-                "e": 1322
+                "s": 1343,
+                "e": 1349
               }
             },
             "span": {
-              "s": 1311,
-              "e": 1323
+              "s": 1338,
+              "e": 1350
             }
           },
           "required": true,
           "span": {
-            "s": 1305,
-            "e": 1332
+            "s": 1328,
+            "e": 1359
           }
         },
         {
@@ -319,14 +319,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 1340,
-              "e": 1346
+              "s": 1371,
+              "e": 1377
             }
           },
           "required": true,
           "span": {
-            "s": 1334,
-            "e": 1355
+            "s": 1361,
+            "e": 1386
           }
         }
       ],
@@ -335,81 +335,81 @@
           "msg": "\"a basket holds something\"",
           "expr": "(\u003e (Len (p \"lines\") (args ) (params ) \u003cnil\u003e) 0)",
           "span": {
-            "s": 1358,
-            "e": 1403
+            "s": 1389,
+            "e": 1434
           }
         },
         {
           "msg": "\"owner is named\"",
           "expr": "(\u003e= (Len (p \"owner\") (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 1405,
-            "e": 1441
+            "s": 1436,
+            "e": 1472
           }
         }
       ],
       "span": {
-        "s": 1264,
-        "e": 1443
+        "s": 1287,
+        "e": 1474
       }
     }
   ],
   "expressions": [
     {
-      "s": 503,
-      "e": 531
+      "s": 514,
+      "e": 542
     },
     {
-      "s": 569,
-      "e": 589
+      "s": 580,
+      "e": 600
     },
     {
-      "s": 616,
-      "e": 628
+      "s": 627,
+      "e": 639
     },
     {
-      "s": 663,
-      "e": 700
+      "s": 674,
+      "e": 711
     },
     {
-      "s": 729,
-      "e": 749
+      "s": 740,
+      "e": 760
     },
     {
-      "s": 781,
-      "e": 819
+      "s": 792,
+      "e": 830
     },
     {
-      "s": 853,
-      "e": 885
+      "s": 864,
+      "e": 896
     },
     {
-      "s": 923,
-      "e": 944
+      "s": 934,
+      "e": 955
     },
     {
-      "s": 984,
-      "e": 1047
+      "s": 997,
+      "e": 1062
     },
     {
-      "s": 1074,
-      "e": 1108
+      "s": 1089,
+      "e": 1123
     },
     {
-      "s": 1130,
-      "e": 1214
+      "s": 1147,
+      "e": 1237
     },
     {
-      "s": 1245,
-      "e": 1260
+      "s": 1268,
+      "e": 1283
     },
     {
-      "s": 1387,
-      "e": 1403
+      "s": 1418,
+      "e": 1434
     },
     {
-      "s": 1424,
-      "e": 1441
+      "s": 1455,
+      "e": 1472
     }
   ]
 }

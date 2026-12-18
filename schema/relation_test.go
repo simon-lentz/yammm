@@ -38,11 +38,11 @@ func TestRelation_AnswersWhatItsSourceStates(t *testing.T) {
 		properties     []string
 		text           string
 	}{
-		{"PLACED_BY", "placed_by", schema.RelationAssociation, "Person", "Order", false, false, "", []string{"since", "role"}, "--> PLACED_BY (one) Person {\n\t\tsince Date required\n\t\trole String\n\t}"},
+		{"PLACED_BY", "placed_by", schema.RelationAssociation, "Person", "Order", false, false, "", []string{"since", "role"}, "--> PLACED_BY (one) Person {\n\t\tsince Date required\n\t\trole  String\n\t}"},
 		{"HAS_2_PARTS", "has_2_parts", schema.RelationAssociation, "Part", "Order", false, true, "", nil, "--> HAS_2_PARTS (one:many) parts.Part"},
 		{"OWNED_BY", "owned_by", schema.RelationAssociation, "Person", "Named", true, false, "Who answers for it.", nil, "--> OWNED_BY (_) Person"},
-		{"LINE2", "line2", schema.RelationComposition, "Note", "Order", true, false, "", nil, "*-> LINE2 (_:one) Note"},
-		{"NOTES", "notes", schema.RelationComposition, "Note", "Named", true, true, "", nil, "*-> NOTES (many) Note"},
+		{"LINE2", "line2", schema.RelationComposition, "Note", "Order", true, false, "", nil, "*-> LINE2       (_:one) Note"},
+		{"NOTES", "notes", schema.RelationComposition, "Note", "Named", true, true, "", nil, "*-> NOTES    (many) Note"},
 	} {
 		r, ok := order.Relation(tt.name)
 		require.True(t, ok, tt.name)

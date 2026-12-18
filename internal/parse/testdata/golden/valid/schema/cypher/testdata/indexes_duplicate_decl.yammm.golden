@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 50,
-              "e": 56
+              "s": 47,
+              "e": 53
             }
           },
           "primary": true,
           "span": {
-            "s": 45,
-            "e": 64
+            "s": 42,
+            "e": 61
           }
         },
         {
@@ -32,29 +32,29 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 74,
-              "e": 80
+              "s": 68,
+              "e": 74
             }
           },
           "anns": [
             {
               "name": "index",
               "span": {
-                "s": 81,
-                "e": 87
+                "s": 75,
+                "e": 81
               }
             },
             {
               "name": "fulltext",
               "span": {
-                "s": 88,
-                "e": 97
+                "s": 82,
+                "e": 91
               }
             }
           ],
           "span": {
-            "s": 69,
-            "e": 97
+            "s": 63,
+            "e": 91
           }
         }
       ],
@@ -66,15 +66,15 @@
               "kind": "ident",
               "text": "name",
               "span": {
-                "s": 111,
-                "e": 115
+                "s": 102,
+                "e": 106
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 103,
-            "e": 116
+            "s": 94,
+            "e": 107
           }
         },
         {
@@ -84,21 +84,21 @@
               "kind": "ident",
               "text": "name",
               "span": {
-                "s": 132,
-                "e": 136
+                "s": 120,
+                "e": 124
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 121,
-            "e": 137
+            "s": 109,
+            "e": 125
           }
         }
       ],
       "span": {
         "s": 24,
-        "e": 139
+        "e": 127
       }
     }
   ]

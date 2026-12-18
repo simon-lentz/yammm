@@ -113,6 +113,32 @@ func TestCollision_APropertyCollidesWithTheFieldOfARelation(t *testing.T) {
 			[]string{
 				`E_CASE_COLLISION@11:5 property "firstname" in type "T" collides with "firstName" (case-insensitive); collides with this declaration@10:5`,
 				`E_PROPERTY_RELATION_COLLISION@12:5 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; property declared here@10:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:5 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstname"; property declared here@11:5`,
+			},
+		},
+		"an inherited exact spelling beside an own case variant": {
+			"abstract type R {\n    --> FIRSTNAME (one) W\n}\nabstract type P {\n    firstname String\n}\ntype T extends P, R {\n    id String primary\n    firstName String\n}\n",
+			[]string{
+				`E_PROPERTY_RELATION_COLLISION@14:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstname"; relation declared here@9:5; property declared here@12:5`,
+				`E_CASE_COLLISION@16:5 property "firstName" in type "T" collides with "firstname" (case-insensitive); collides with this declaration@12:5`,
+				`E_PROPERTY_RELATION_COLLISION@16:5 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; relation declared here@9:5`,
+			},
+		},
+		"an own case variant beside a supertype's exact spelling and relation": {
+			"abstract type S {\n    firstname String\n    --> FIRSTNAME (one) W\n}\ntype T extends S {\n    id String primary\n    firstName String\n}\n",
+			[]string{
+				`E_PROPERTY_RELATION_COLLISION@10:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstname"; property declared here@9:5`,
+				`E_CASE_COLLISION@14:5 property "firstName" in type "T" collides with "firstname" (case-insensitive); collides with this declaration@9:5`,
+				`E_PROPERTY_RELATION_COLLISION@14:5 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; relation declared here@10:5`,
+			},
+		},
+		"an own case variant beside a pair a supertype combined": {
+			"abstract type R {\n    --> FIRSTNAME (one) W\n}\nabstract type P {\n    firstname String\n}\nabstract type S extends P, R {\n}\n" +
+				"type T extends S {\n    id String primary\n    firstName String\n}\n",
+			[]string{
+				`E_PROPERTY_RELATION_COLLISION@14:1 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstname"; relation declared here@9:5; property declared here@12:5`,
+				`E_CASE_COLLISION@18:5 property "firstName" in type "T" collides with "firstname" (case-insensitive); collides with this declaration@12:5`,
+				`E_PROPERTY_RELATION_COLLISION@18:5 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; relation declared here@9:5`,
 			},
 		},
 		"a pair a supertype combined": {
@@ -183,36 +209,131 @@ func TestCollision_AnAssociationAndACompositionOfOneNameCollide(t *testing.T) {
 func TestCollision_AnIssueReportedAboveIsNotRepeatedInAnyExtendsOrder(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		body func(clause string) string
-		want []string
+		clauses [2]string
+		body    func(clause string) string
+		want    [2][]string
 	}{
 		{
+			[2]string{"S2, S1", "S1, S2"},
 			func(clause string) string {
 				return "type Z {\n    id String primary\n}\npart type P {\n    k String\n}\n" +
 					"abstract type A {\n    --> R (one) Z\n}\nabstract type C {\n    *-> R (one) P\n}\n" +
 					"abstract type S1 extends A, C {\n}\nabstract type S2 {\n    --> R (one) Z\n}\n" +
 					"type T extends " + clause + " {\n    id String primary\n}\n"
 			},
-			[]string{
+			[2][]string{{
 				`E_RELATION_COLLISION@14:1 type "S1" carries an association and a composition both named "R"; association declared here@9:5; composition declared here@12:5`,
-			},
+			}, {
+				`E_RELATION_COLLISION@14:1 type "S1" carries an association and a composition both named "R"; association declared here@9:5; composition declared here@12:5`,
+			}},
 		},
 		{
+			[2]string{"A2, P1", "P1, A2"},
 			func(clause string) string {
 				return "type Z {\n    id String primary\n}\n" +
 					"abstract type A1 {\n    --> R (one) Z\n}\npart type P1 extends A1 {\n    k String\n}\n" +
 					"abstract type A2 {\n    --> R (one) Z\n}\npart type P2 extends " + clause + " {\n}\n"
 			},
-			[]string{
+			[2][]string{{
 				`E_INVALID_ASSOCIATION_TARGET@8:1 part type "P1" inherits association "R" from A1; a part type cannot carry an association; association declared here@6:5`,
+			}, {
+				`E_INVALID_ASSOCIATION_TARGET@8:1 part type "P1" inherits association "R" from A1; a part type cannot carry an association; association declared here@6:5`,
+			}},
+		},
+		{
+			[2]string{"S, P", "P, S"},
+			func(clause string) string {
+				return "type W {\n    id String primary\n}\nabstract type S {\n    firstName String\n    --> FIRSTNAME (one) W\n}\n" +
+					"abstract type P {\n    firstname String\n}\ntype T extends " + clause + " {\n    id String primary\n}\n"
 			},
+			[2][]string{{
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstName"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstName" and "firstname" that collide (case-insensitive); declared here@6:5; and here@10:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstname"; relation declared here@7:5; property declared here@10:5`,
+			}, {
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstName"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstname" and "firstName" that collide (case-insensitive); declared here@10:5; and here@6:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstname"; relation declared here@7:5; property declared here@10:5`,
+			}},
+		},
+		{
+			[2]string{"S, P", "P, S"},
+			func(clause string) string {
+				return "type W {\n    id String primary\n}\nabstract type S {\n    firstname String\n    --> FIRSTNAME (one) W\n}\n" +
+					"abstract type P {\n    firstName String\n}\ntype T extends " + clause + " {\n    id String primary\n}\n"
+			},
+			[2][]string{{
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstname"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstname" and "firstName" that collide (case-insensitive); declared here@6:5; and here@10:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; relation declared here@7:5; property declared here@10:5`,
+			}, {
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstname"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstName" and "firstname" that collide (case-insensitive); declared here@10:5; and here@6:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstName"; relation declared here@7:5; property declared here@10:5`,
+			}},
+		},
+		{
+			[2]string{"S, P", "P, S"},
+			func(clause string) string {
+				return "type W {\n    id String primary\n}\nabstract type S {\n    firstName String\n    --> FIRSTNAME (one) W\n}\n" +
+					"abstract type P {\n    firstNAME String\n}\ntype T extends " + clause + " {\n    id String primary\n}\n"
+			},
+			[2][]string{{
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstName"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstName" and "firstNAME" that collide (case-insensitive); declared here@6:5; and here@10:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstNAME"; relation declared here@7:5; property declared here@10:5`,
+			}, {
+				`E_PROPERTY_RELATION_COLLISION@7:5 relation "FIRSTNAME" (field: "firstname") in type "S" collides with property "firstName"; property declared here@6:5`,
+				`E_CASE_COLLISION@12:1 type "T" inherits properties "firstNAME" and "firstName" that collide (case-insensitive); declared here@10:5; and here@6:5`,
+				`E_PROPERTY_RELATION_COLLISION@12:1 relation "FIRSTNAME" (field: "firstname") in type "T" collides with property "firstNAME"; relation declared here@7:5; property declared here@10:5`,
+			}},
+		},
+		{
+			[2]string{"S, C", "C, S"},
+			func(clause string) string {
+				return "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n" +
+					"abstract type S {\n    foo String\n    --> FOO (one) W\n}\nabstract type C {\n    *-> FOO (one) K\n}\n" +
+					"type T extends " + clause + " {\n    id String primary\n}\n"
+			},
+			[2][]string{{
+				`E_PROPERTY_RELATION_COLLISION@10:5 relation "FOO" (field: "foo") in type "S" collides with property "foo"; property declared here@9:5`,
+				`E_PROPERTY_RELATION_COLLISION@15:1 relation "FOO" (field: "foo") in type "T" collides with property "foo"; relation declared here@13:5; property declared here@9:5`,
+				`E_RELATION_COLLISION@15:1 type "T" carries an association and a composition both named "FOO"; association declared here@10:5; composition declared here@13:5`,
+			}, {
+				`E_PROPERTY_RELATION_COLLISION@10:5 relation "FOO" (field: "foo") in type "S" collides with property "foo"; property declared here@9:5`,
+				`E_PROPERTY_RELATION_COLLISION@15:1 relation "FOO" (field: "foo") in type "T" collides with property "foo"; relation declared here@13:5; property declared here@9:5`,
+				`E_RELATION_COLLISION@15:1 type "T" carries an association and a composition both named "FOO"; association declared here@10:5; composition declared here@13:5`,
+			}},
+		},
+		{
+			[2]string{"S, Q", "Q, S"},
+			func(clause string) string {
+				return "type W {\n    id String primary\n}\npart type K {\n    k String\n}\n" +
+					"abstract type S {\n    foo String\n    --> FOO (one) W\n}\nabstract type Q {\n    --> Foo (one) W\n}\n" +
+					"type T extends " + clause + " {\n    id String primary\n}\n"
+			},
+			[2][]string{{
+				`E_PROPERTY_RELATION_COLLISION@10:5 relation "FOO" (field: "foo") in type "S" collides with property "foo"; property declared here@9:5`,
+				`E_INVALID_NAME@13:9 relation name "Foo" is not UPPER_SNAKE: an uppercase letter, then uppercase letters, digits or underscores`,
+				`E_RELATION_COLLISION@15:1 type "T" inherits conflicting definitions of relation "FOO" from S and Q; surviving definition declared here@10:5; conflicting definition declared here@13:5`,
+			}, {
+				`E_PROPERTY_RELATION_COLLISION@10:5 relation "FOO" (field: "foo") in type "S" collides with property "foo"; property declared here@9:5`,
+				`E_INVALID_NAME@13:9 relation name "Foo" is not UPPER_SNAKE: an uppercase letter, then uppercase letters, digits or underscores`,
+				`E_RELATION_COLLISION@15:1 type "T" inherits conflicting definitions of relation "Foo" from Q and S; surviving definition declared here@13:5; conflicting definition declared here@10:5`,
+			}},
 		},
 	}
-	clauses := [][2]string{{"S2, S1", "S1, S2"}, {"A2, P1", "P1, A2"}}
-	for i, tt := range tests {
-		for _, clause := range clauses[i] {
-			assert.Equal(t, tt.want, issueLines(issuesOf(t, tt.body(clause))), "extends %s", clause)
+	for _, tt := range tests {
+		var places [2][]string
+		for j, clause := range tt.clauses {
+			got := issueLines(issuesOf(t, tt.body(clause)))
+			assert.Equal(t, tt.want[j], got, "extends %s", clause)
+			for _, line := range got {
+				place, _, _ := strings.Cut(line, " ")
+				places[j] = append(places[j], place)
+			}
 		}
+		assert.Equal(t, places[0], places[1], "the issues of extends %s and of extends %s", tt.clauses[0], tt.clauses[1])
 	}
 }
 
