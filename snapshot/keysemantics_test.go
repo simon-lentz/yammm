@@ -9,11 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/snapparts"
-	"github.com/simon-lentz/yammm/internal/snappartstest"
-	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
@@ -108,59 +104,5 @@ func TestInfo_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 	if info != nil && info.TotalInstances >= clean.TotalInstances {
 		t.Errorf("Info counted %d instances for a document missing a group, want fewer than %d",
 			info.TotalInstances, clean.TotalInstances)
-	}
-}
-
-// bigKeySchema keys on a String, so a numeric key component comes only from a document.
-const bigKeySchema = `schema "bigkey"
-
-type Ref {
-	id String primary
-	--> POINTS (_) Ref { w Float }
-}
-`
-
-// A parse without UseNumber would rewrite a component past 2^53 to a neighbouring value.
-func TestMarshal_KeepsAnIntegerTargetKeyBeyondExactFloat(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, loadErr := schema.LoadString(t.Context(), bigKeySchema, "bigkey.yammm")
-	if loadErr != nil {
-		t.Fatalf("load bigkey schema: %s", loadErr)
-	}
-	typ, ok := s.Type("Ref")
-	if !ok {
-		t.Fatal("Ref missing")
-	}
-	id := typ.ID()
-
-	const beyondExact = int64(1)<<53 + 1
-	built := snappartstest.Loaded(t, s, snapparts.Parts{
-		Types: []schema.TypeID{id},
-		Instances: []snapparts.Instance{
-			{
-				TypeID:     id,
-				PrimaryKey: immutable.WrapKey([]any{"r1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "r1"}),
-			},
-		},
-		Unresolved: []snapparts.Unresolved{{
-			SourceType: id,
-			SourceKey:  immutable.WrapKey([]any{"r1"}),
-			Relation:   "POINTS",
-			TargetKey:  immutable.WrapKey([]any{beyondExact}),
-			Reason:     "target_missing",
-		}},
-	})
-	if int64(float64(beyondExact)) == beyondExact {
-		t.Fatal("fixture is vacuous: the value survives a float64 round trip")
-	}
-
-	data, readErr := snapshot.Marshal(ctx, built)
-	if err := readErr; err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if !bytes.Contains(data, []byte("9007199254740993")) {
-		t.Errorf("the target key did not survive the writer:\n%s", data)
 	}
 }

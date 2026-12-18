@@ -491,15 +491,18 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if !scalarKey() {
 		return rel
 	}
-	if row, ok := sd.rowAt(targetRow); ok {
-		if pos, text, ok := sd.respelledAt(row, targetKey); ok {
+	i := 0
+	for pk := range target.PrimaryKeys() {
+		if reason, ok := keyFormFault(i, targetKey[i], pk.Name(), pk.Constraint()); ok {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
-				fmt.Sprintf("%s carries target key %s, which %s", at, diag.CutValue(literalWireKey(targetKey)), respelledReason(pos, text))).
+				fmt.Sprintf("%s carries target key %s, which %s", at, diag.CutValue(literalWireKey(targetKey)), reason)).
 				WithDetail(diag.DetailKeyType, source).
 				WithDetail(diag.DetailKeyRelation, relation).
 				WithDetail(diag.DetailKeyTargetPK, literalWireKey(targetKey)).
 				Build())
+			return rel
 		}
+		i++
 	}
 	return rel
 }

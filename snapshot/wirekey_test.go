@@ -292,13 +292,20 @@ type U {
 	id String primary
 }
 
+type R {
+	id UUID primary
+	n String primary
+}
+
 type T {
 	id String primary
 	--> TO_U (_:one) U
+	--> TO_R (_:one) R
 }
 `
 
-// Every primary-key kind stores text, so the key's property agreeing with the number does not excuse it.
+// Every primary-key kind stores text, so a root's key property agreeing with the number does not excuse it. A
+// target key is judged one component at a time, in key order.
 func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
@@ -307,16 +314,73 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 		map[string]any{"$type": "U", "id": "u1"},
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u1"}},
 	)
+	recorded := readerDoc(t, s,
+		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
+	)
+	const uuid = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+	composite := readerDoc(t, s,
+		map[string]any{"$type": "R", "id": uuid, "n": "n1"},
+		map[string]any{"$type": "T", "id": "t1", "to_r": map[string]any{"_target_id": uuid, "_target_n": "n1"}},
+	)
+	typ := diag.Detail{Key: diag.DetailKeyType, Value: "kk#T"}
+	relation := diag.Detail{Key: diag.DetailKeyRelation, Value: "TO_U"}
 	for _, c := range []struct {
-		name, doc, from, to, phrase string
+		name, doc, from, to, message string
+		details                      []diag.Detail
 	}{
-		{"a root's key and its property, a number", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[5],"properties":{"id":5}`, "component 0 as a JSON number"},
-		{"a root's key and its property, a boolean", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[true],"properties":{"id":true}`, "component 0 as a JSON boolean"},
+		{
+			"a root's key and its property, a number", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[5],"properties":{"id":5}`,
+			`instance of kk#T stores key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[5]"}},
+		},
+		{
+			"a root's key and its property, a boolean", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[true],"properties":{"id":true}`,
+			`instance of kk#T stores key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[true]"}},
+		},
+		{
+			"an edge's target key, a number", edged, `"target_key":["u1"]`, `"target_key":[5]`,
+			`edge 0 of kk#T[["t1"]] under "TO_U" carries target key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[5]"}},
+		},
+		{
+			"a record's target key, a number past exact float", recorded, `"target_key":["u9"]`, `"target_key":[9007199254740993]`,
+			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [9007199254740993], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[9007199254740993]"}},
+		},
+		{
+			"a record's target key, a boolean", recorded, `"target_key":["u9"]`, `"target_key":[true]`,
+			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
+			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[true]"}},
+		},
+		{
+			"a record's target key, a null", recorded, `"target_key":["u9"]`, `"target_key":[null]`,
+			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [null], which holds component 0 as a JSON null; its key property "id" stores text`,
+			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[null]"}},
+		},
+		{
+			"a composite target key, a number after a respelled UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + strings.ToUpper(uuid) + `",5]`,
+			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (42 bytes), which spells component 0 in a form its UUID key property "id" does not store; it stores "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38"… (36 bytes)`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + strings.ToUpper(uuid) + `",5]`}},
+		},
+		{
+			"a composite target key, a number after a UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + uuid + `",5]`,
+			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd… (42 bytes), which holds component 1 as a JSON number; its key property "n" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + uuid + `",5]`}},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			doc := editOnce(t, c.doc, c.from, c.to)
-			requireReaderRule(t, c.name, readBoth(t, s, doc), diag.E_SNAPSHOT_MALFORMED, c.phrase)
+			for surface, res := range readBoth(t, s, doc) {
+				var got []string
+				for issue := range res.Errors() {
+					got = append(got, issue.Message())
+					assert.Equal(t, c.details, issue.Details(), surface)
+				}
+				assert.Equal(t, []string{c.message}, got, surface)
+				assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
+			}
 		})
 	}
 }

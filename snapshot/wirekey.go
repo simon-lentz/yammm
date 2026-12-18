@@ -108,15 +108,29 @@ func (sd *streamDecoder) respelledAt(row int, key []any) (wireKeyPosition, strin
 // untextReason states why key component i is refused when it is not a JSON string. Every primary-key kind
 // stores text.
 func untextReason(i int, component any, name string) (string, bool) {
-	// A null, a list and a map are refused before this, so any other form is a number.
+	// A list and a map are refused before this, so any other form is a number.
 	form := "number"
 	switch component.(type) {
 	case string:
 		return "", false
 	case bool:
 		form = "boolean"
+	case nil:
+		form = "null"
 	}
 	return fmt.Sprintf("holds component %d as a JSON %s; its key property %q stores text", i, form, name), true
+}
+
+// keyFormFault states why key component i is not the text, spelled as c renders it, that its key property name
+// stores. c is the property's constraint, or nil.
+func keyFormFault(i int, component any, name string, c schema.Constraint) (string, bool) {
+	if text, ok := untextReason(i, component, name); ok {
+		return text, true
+	}
+	if text, ok := respelled(component, c); ok {
+		return respelledReason(wireKeyPosition{index: i, constraint: c, name: name}, text), true
+	}
+	return "", false
 }
 
 func readsBack(written string) bool {

@@ -16,11 +16,11 @@ import (
 const danglingKeySchema = `schema "dk"
 
 type U {
-	id String primary
+	id String[2, 2] primary
 }
 
 type V {
-	id String primary
+	id String[2, 2] primary
 	day Date primary
 }
 
@@ -120,7 +120,8 @@ func readIssues(res diag.Result) []string {
 	return got
 }
 
-// The edge's key is judged at its address, so revalidation judges no component of it. A target_missing
+// A key component that is not the text its kind stores is malformed wherever the key points. Otherwise the
+// edge's key is judged at its address, so revalidation judges no component of it, and a target_missing
 // record's key is judged unless a refused unit stands at its target.
 func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 	t.Parallel()
@@ -137,6 +138,17 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 	dangling := func(phrase string) []string {
 		return []string{diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + ": edge target " + phrase}
 	}
+	malformed := func(messages ...string) []string {
+		var got []string
+		for _, m := range messages {
+			got = append(got, diag.E_SNAPSHOT_MALFORMED.String()+": "+m)
+		}
+		return got
+	}
+	const (
+		numberAtU = `edge 0 of dk#T[["t1"]] under "TO_U" carries target key [5], which holds component 0 as a JSON number; its key property "id" stores text`
+		rootAt5   = `instance of dk#U stores key ["u1"], which component 0 disagrees with property "id", which holds [5]`
+	)
 	for _, c := range []struct {
 		name  string
 		edits [][2]string
@@ -153,17 +165,55 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 		{
 			name:  "a number at a String key",
 			edits: [][2]string{{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)}},
-			plain: dangling(`dk#U[[5]]`),
+			plain: malformed(numberAtU),
 		},
 		{
 			name:  "a null at a String key",
 			edits: [][2]string{{edgeU, strings.Replace(edgeU, `"u1"`, `null`, 1)}},
-			plain: dangling(`dk#U[[null]]`),
+			plain: malformed(`edge 0 of dk#T[["t1"]] under "TO_U" carries target key [null], which holds component 0 as a JSON null; its key property "id" stores text`),
 		},
 		{
 			name:  "a bool at a String key",
 			edits: [][2]string{{edgeU, strings.Replace(edgeU, `"u1"`, `true`, 1)}},
-			plain: dangling(`dk#U[[true]]`),
+			plain: malformed(`edge 0 of dk#T[["t1"]] under "TO_U" carries target key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`),
+		},
+		{
+			name:  "a number at a record's String key",
+			edits: [][2]string{{lostU9, `"target_key":[5]`}},
+			plain: malformed(`unresolved record 0 of dk#T[["t1"]] under "TO_U" carries target key [5], which holds component 0 as a JSON number; its key property "id" stores text`),
+		},
+		{
+			name: "a number at a String key beside an invariant break",
+			edits: [][2]string{
+				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{`"score":1`, `"score":50`},
+			},
+			plain: malformed(numberAtU),
+		},
+		{
+			name: "a number at a String key at the address a refused root states",
+			edits: [][2]string{
+				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{`"properties":{"id":"u1"}`, `"properties":{"id":5}`},
+			},
+			plain: malformed(numberAtU, rootAt5),
+		},
+		{
+			name:  "a number at a record's String key beside an invariant break",
+			edits: [][2]string{{lostU9, `"target_key":[5]`}, {`"score":1`, `"score":50`}},
+			plain: malformed(`unresolved record 0 of dk#T[["t1"]] under "TO_U" carries target key [5], which holds component 0 as a JSON number; its key property "id" stores text`),
+		},
+		{
+			name:  "a UUID key in upper case on an edge that names no types-table row",
+			edits: [][2]string{{`"target_type":1,` + edgeS, `"target_type":null,"target_key":["` + strings.ToUpper(sourceUUID) + `"]`}},
+			plain: malformed(
+				`edge 0 of dk#T[["t1"]] under "TO_S" carries target key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (40 bytes), which spells component 0 in a form its UUID key property "id" does not store`,
+				`edge 0 under dk#T.TO_S carries no types-table row`),
+		},
+		{
+			name:  "a number at the Date component of a composite key",
+			edits: [][2]string{{edgeV, `"target_key":["v1",5]`}},
+			plain: malformed(`edge 0 of dk#T[["t1"]] under "TO_V" carries target key ["v1",5], which holds component 1 as a JSON number; its key property "day" stores text`),
 		},
 		{
 			name:  "a String key outside its length bounds",
@@ -182,16 +232,16 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 		},
 		{
 			name:  "a composite key with every component its property refuses",
-			edits: [][2]string{{edgeV, `"target_key":[1,"2024-02-30"]`}},
-			plain: dangling(`dk#V[[1,"2024-02-30"]]`),
+			edits: [][2]string{{edgeV, `"target_key":["v10","2024-02-30"]`}},
+			plain: dangling(`dk#V[["v10","2024-02-30"]]`),
 		},
 		{
 			name: "a refused key beside a property its constraint refuses",
 			edits: [][2]string{
-				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{edgeU, strings.Replace(edgeU, `"u1"`, `"u10"`, 1)},
 				{`"age":30`, `"age":200`},
 			},
-			plain: dangling(`dk#U[[5]]`),
+			plain: dangling(`dk#U[["u10"]]`),
 			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: property "age"`},
 		},
 		{
@@ -206,28 +256,28 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 		{
 			name: "a refused key beside a composed child its constraint refuses",
 			edits: [][2]string{
-				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{edgeU, strings.Replace(edgeU, `"u1"`, `"u10"`, 1)},
 				{`"n":1`, `"n":9`},
 			},
-			plain: dangling(`dk#U[[5]]`),
+			plain: dangling(`dk#U[["u10"]]`),
 			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
 		},
 		{
 			name: "a refused key beside an invariant break",
 			edits: [][2]string{
-				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{edgeU, strings.Replace(edgeU, `"u1"`, `"u10"`, 1)},
 				{`"score":1`, `"score":50`},
 			},
-			plain: dangling(`dk#U[[5]]`),
+			plain: dangling(`dk#U[["u10"]]`),
 			reval: []string{diag.E_INVARIANT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
 		},
 		{
 			name: "a refused key beside an edge property out of its bounds on the same edge",
 			edits: [][2]string{
-				{edgeU, strings.Replace(edgeU, `"u1"`, `5`, 1)},
+				{edgeU, strings.Replace(edgeU, `"u1"`, `"u10"`, 1)},
 				{`"properties":{"w":1}`, `"properties":{"w":9}`},
 			},
-			plain: dangling(`dk#U[[5]]`),
+			plain: dangling(`dk#U[["u10"]]`),
 			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: edge property "w"`},
 		},
 		{
@@ -255,57 +305,57 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 			edits: [][2]string{
 				{`"key":["` + sourceUUID + `"]`, `"key":["` + strings.ToUpper(sourceUUID) + `"]`},
 				{`"id":"` + sourceUUID + `"`, `"id":"` + strings.ToUpper(sourceUUID) + `"`},
-				{`"target_key":["u2"]`, `"target_key":[5]`},
+				{`"target_key":["u2"]`, `"target_key":["u10"]`},
 			},
-			plain: append(dangling(`dk#U[[5]] in dk#S[["A0EEBC99`),
+			plain: append(dangling(`dk#U[["u10"]] in dk#S[["A0EEBC99`),
 				diag.E_SNAPSHOT_MALFORMED.String()+`: instance of dk#S stores key ["A0EEBC99`),
 		},
 		{
 			name: "a refused key at the address a refused root states",
 			edits: [][2]string{
-				{edgeU, `"target_key":[5]`},
-				{`"properties":{"id":"u1"}`, `"properties":{"id":5}`},
+				{edgeU, `"target_key":["u10"]`},
+				{`"properties":{"id":"u1"}`, `"properties":{"id":"u10"}`},
 			},
 			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
 		},
 		{
 			name: "a refused key at the address a refused root is stored at",
 			edits: [][2]string{
-				{edgeU, `"target_key":[5]`},
-				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":[5],"properties":{}`},
+				{edgeU, `"target_key":["u10"]`},
+				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":["u10"],"properties":{}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key [5], which cannot agree with key property "id": it is absent or null`},
+			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
 		},
 		{
 			name: "a record with a refused key at the address a refused root states",
 			edits: [][2]string{
-				{lostU9, `"target_key":[5]`},
-				{`"properties":{"id":"u1"}`, `"properties":{"id":5}`},
+				{lostU9, `"target_key":["u10"]`},
+				{`"properties":{"id":"u1"}`, `"properties":{"id":"u10"}`},
 			},
 			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
 		},
 		{
 			name: "an edge and a record with a refused key at the address a refused root is stored at",
 			edits: [][2]string{
-				{edgeU, `"target_key":[5]`},
-				{lostU9, `"target_key":[5]`},
-				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":[5],"properties":{}`},
+				{edgeU, `"target_key":["u10"]`},
+				{lostU9, `"target_key":["u10"]`},
+				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":["u10"],"properties":{}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key [5], which cannot agree with key property "id": it is absent or null`},
+			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
 		},
 		{
 			name: "a refused key on a dangling edge beside a record holding the same key",
 			edits: [][2]string{
-				{edgeU, strings.Replace(edgeU, `"u1"`, `null`, 1)},
-				{lostU9, `"target_key":[null]`},
+				{edgeU, strings.Replace(edgeU, `"u1"`, `"u10"`, 1)},
+				{lostU9, `"target_key":["u10"]`},
 			},
-			plain: dangling(`dk#U[[null]]`),
-			reval: []string{diag.E_TYPE_MISMATCH.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": expected string, got null`},
+			plain: dangling(`dk#U[["u10"]]`),
+			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
 		},
 		{
 			name:  "a record whose key its property refuses",
-			edits: [][2]string{{lostU9, `"target_key":[5]`}},
-			reval: []string{diag.E_TYPE_MISMATCH.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": expected string, got json.Number`},
+			edits: [][2]string{{lostU9, `"target_key":["u10"]`}},
+			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
 		},
 		{
 			name:  "a key of another arity",

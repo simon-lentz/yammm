@@ -1976,7 +1976,7 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
   - A string holds invalid UTF-8, or a surrogate escape that is half of no pair.
   - `created_at` is not an RFC 3339 time, or states a leap second or the zero time. Every reader judges this.
   - A property name is not declared.
-  - A stored key contradicts its key properties, or a root's stored key holds a component that is not a JSON string.
+  - A stored key contradicts its key properties, or a root's stored key or a target key holds a component that is not a JSON string.
   - `graph.ParseKey` cannot read back a component of a key or a target key, or a target key has the wrong arity.
   - A `Timestamp`, `Date` or `UUID` component is not the text its kind stores, in a stored key, a target key, a record's source key, or a duplicate's key or conflict key.
   - A reason is undocumented, a record contradicts itself, or a record is one that `Graph.Add` would not derive.

@@ -544,15 +544,14 @@ func TestRead_AKeyPropertyStatesItsNumberInAnySpelling(t *testing.T) {
 	doc := string(data)
 	const (
 		n10     = `{"key":["n10"],"properties":{"id":"n10"},"provenance":null}`
-		link    = `"LINK":[{"target_type":1,"target_key":["n20"],"properties":{}}]`
 		dups    = `"duplicates":[`
 		records = `"unresolved":[`
 	)
 	stated := func(spelled string) [2]string {
 		return [2]string{n10, `{"key":["n10"],"properties":{"id":` + spelled + `},"provenance":null}`}
 	}
-	edgeTo := func(key string) [2]string {
-		return [2]string{link, `"LINK":[{"target_type":1,"target_key":[` + key + `],"properties":{}}]`}
+	stored := func(spelled string) [2]string {
+		return [2]string{n10, `{"key":[` + spelled + `],"properties":{"id":"n10"},"provenance":null}`}
 	}
 	dupOf := func(key string) [2]string {
 		return [2]string{dups, dups + `{"type":1,"key":[` + key + `],"instance":{"key":[` + key + `],"properties":{"id":` + key + `},"provenance":null},"conflict":{"type":1,"key":[` + key + `]}}`}
@@ -565,11 +564,12 @@ func TestRead_AKeyPropertyStatesItsNumberInAnySpelling(t *testing.T) {
 		edits [][2]string
 		want  int
 	}{
-		{"1.0 and an edge to 1", [][2]string{stated(`1.0`), edgeTo(`1`)}, 1},
-		{"1e0 and an edge to 1", [][2]string{stated(`1e0`), edgeTo(`1`)}, 1},
-		{"1 and an edge to 1", [][2]string{stated(`1`), edgeTo(`1`)}, 1},
-		{"a number past int64 and an edge to its nearest float, which is no key", [][2]string{stated(`18446744073709551615`), edgeTo(`18446744073709552000`)}, 2},
 		{"1.0 and a record of 1", [][2]string{stated(`1.0`), recordOf(`1`)}, 1},
+		{"1e0 and a record of 1", [][2]string{stated(`1e0`), recordOf(`1`)}, 1},
+		{"1 and a record of 1", [][2]string{stated(`1`), recordOf(`1`)}, 1},
+		{"a number past int64 and a record of its nearest float, which is no key", [][2]string{stated(`18446744073709551615`), recordOf(`18446744073709552000`)}, 2},
+		{"a key stored as 1.0 and a record of 1", [][2]string{stored(`1.0`), recordOf(`1`)}, 1},
+		{"a key stored as 1e0 and a record of 1", [][2]string{stored(`1e0`), recordOf(`1`)}, 1},
 		{"1.0 and a duplicate whose conflict is 1", [][2]string{stated(`1.0`), dupOf(`1`)}, 2},
 		{"-0.0 and a duplicate whose conflict is -0.0", [][2]string{stated(`-0.0`), dupOf(`-0.0`)}, 3},
 		{"-0e0 and a duplicate whose conflict is -0e0", [][2]string{stated(`-0e0`), dupOf(`-0e0`)}, 3},

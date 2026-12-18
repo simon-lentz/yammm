@@ -444,7 +444,6 @@ type T {
 		{name: "untouched"},
 		{name: "an edge property below int64", from: `"n":7`, to: `"n":-9223372036854775809`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: -9223372036854775809"},
 		{name: "an edge property above int64", from: `"n":7`, to: `"n":9223372036854775808`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: 9223372036854775808"},
-		{name: "a number at a record's target key", from: `"target_key":["u9"]`, to: `"target_key":[5]`, code: diag.E_TYPE_MISMATCH, message: `FK field "_target_id": expected string, got json.Number`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

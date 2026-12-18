@@ -554,12 +554,8 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 					i, pk.Name(), diag.CutValue(literalWireKey([]any{prop})))
 				break
 			}
-			if text, ok := untextReason(i, inst.Key[i], pk.Name()); ok {
+			if text, ok := keyFormFault(i, inst.Key[i], pk.Name(), c); ok {
 				reason = text
-				break
-			}
-			if text, ok := respelled(inst.Key[i], c); ok {
-				reason = respelledReason(wireKeyPosition{index: i, constraint: c, name: pk.Name()}, text)
 				break
 			}
 			i++
