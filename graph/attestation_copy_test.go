@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -21,7 +21,7 @@ type Thing {
 	}
 
 	g := graph.New(s)
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Thing", map[string]any{"id": "t1"})); err != nil {
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Thing", map[string]any{"id": "t1"})); err != nil {
 		t.Errorf("Add: %v", err)
 	}
 	snap := g.Snapshot()

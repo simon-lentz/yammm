@@ -1,0 +1,69 @@
+{
+  "name": "\"b\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "imports": [
+    {
+      "path": "\"base.yammm\"",
+      "alias": "base",
+      "span": {
+        "s": 12,
+        "e": 39
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Beta",
+      "name_span": {
+        "s": 46,
+        "e": 50
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "GROUNDED",
+          "name_span": {
+            "s": 77,
+            "e": 85
+          },
+          "target": {
+            "qualifier": "base",
+            "name": "Ground",
+            "span": {
+              "s": 92,
+              "e": 103
+            }
+          },
+          "span": {
+            "s": 73,
+            "e": 103
+          }
+        }
+      ],
+      "span": {
+        "s": 41,
+        "e": 105
+      }
+    }
+  ]
+}

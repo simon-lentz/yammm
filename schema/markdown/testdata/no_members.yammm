@@ -10,6 +10,6 @@ part type Part {
 
 type Landmark extends Entity {
 	code String
-	--> NEAR (many) Landmark
+	--> NEAR  (many) Landmark
 	*-> PARTS (many) Part
 }

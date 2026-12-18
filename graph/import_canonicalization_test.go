@@ -7,7 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -31,7 +31,7 @@ type Run {
 // instantKeyInstance validates one Run over s.
 func instantKeyInstance(t *testing.T, s schema.Schema, at string) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, "Run", map[string]any{"at": at})
+	return schematest.Valid(t, s, "Run", map[string]any{"at": at})
 }
 
 func TestNewFromSnapshot_KeepsTheAddressAddStored(t *testing.T) {
@@ -72,8 +72,8 @@ type Doc {
 `
 	s := loadSchemaAt(t, src, "edge_properties.yammm")
 
-	note := instancetest.Valid(t, s, "Note", map[string]any{"id": "n1"})
-	doc := instancetest.Valid(t, s, "Doc", map[string]any{
+	note := schematest.Valid(t, s, "Note", map[string]any{"id": "n1"})
+	doc := schematest.Valid(t, s, "Doc", map[string]any{
 		"id":    "d1",
 		"cites": map[string]any{"_target_id": "n1", "seen_at": rawInstant},
 	})

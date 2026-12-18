@@ -9,7 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
@@ -38,7 +38,7 @@ func TestDiffSnapshots_SeesDuplicatePropertyDifference(t *testing.T) {
 			mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"id": "p1", "name": "Alice"})); err != nil {
 			t.Errorf("Add: %v", err)
 		}
-		if err := g.Add(context.Background(), instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": dupName})); err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if err := g.Add(context.Background(), schematest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": dupName})); err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 			t.Errorf("Add: %v", err)
 		}
 		return g.Snapshot()

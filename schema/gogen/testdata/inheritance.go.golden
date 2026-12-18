@@ -20,7 +20,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"inheritance.yammm": "schema \"geo\"\n\nabstract type GeoEntity {\n\tid UUID primary\n\tname String required\n}\n\ntype County extends GeoEntity {\n\tfips String required\n}\n",
+	"inheritance.yammm": "schema \"geo\"\n\nabstract type GeoEntity {\n\tid   UUID primary\n\tname String required\n}\n\ntype County extends GeoEntity {\n\tfips String required\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

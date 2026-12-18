@@ -1,0 +1,75 @@
+{
+  "name": "\"nihongo\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "datatypes": [
+    {
+      "name": "Doc",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "10"
+        ],
+        "span": {
+          "s": 52,
+          "e": 65
+        }
+      },
+      "span": {
+        "s": 41,
+        "e": 65
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Record",
+      "name_span": {
+        "s": 71,
+        "e": 77
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 88,
+              "e": 94
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 81,
+            "e": 102
+          }
+        },
+        {
+          "name": "status",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"日\"",
+              "\"🎉\""
+            ],
+            "span": {
+              "s": 111,
+              "e": 130
+            }
+          },
+          "span": {
+            "s": 104,
+            "e": 130
+          }
+        }
+      ],
+      "span": {
+        "s": 66,
+        "e": 132
+      }
+    }
+  ]
+}

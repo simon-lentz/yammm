@@ -38,7 +38,7 @@ func (v *Validator) validateEdges(
 			return edges
 		}
 
-		// An absent association is graph.Check's to judge.
+		// An absent association is graph.Graph.Check's to judge.
 		raw := props[rel.FieldName()]
 		if value.Absent(raw) {
 			continue
@@ -72,7 +72,7 @@ func (v *Validator) validateEdgeData(
 			return ValidEdgeData{}
 		}
 
-		// An empty array is valid here, and graph.Check judges it under a required association.
+		// An empty array is valid here, and graph.Graph.Check judges it under a required association.
 		targets := make([]ValidEdgeTarget, 0, len(arr))
 		// Two listings of one target can carry different edge properties, so a repeat is refused rather than
 		// one kept.

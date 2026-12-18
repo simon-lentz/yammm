@@ -62,9 +62,6 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 		}
 		first := group[0]
 		for _, p := range group[1:] {
-			if p.Name() == first.Name() {
-				continue // the same declaration reached through two ancestors
-			}
 			switch {
 			case own[p.Origin()]:
 				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
@@ -106,18 +103,12 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 	for r := range t.Compositions() {
 		ownRels[r] = true
 	}
-	props := make(map[string]Property)
+	props := make(map[string][]Property)
 	for p := range t.AllProperties() {
 		lower := strings.ToLower(p.Name())
-		if _, seen := props[lower]; !seen {
-			props[lower] = p
-		}
+		props[lower] = append(props[lower], p)
 	}
-	check := func(r Relation) {
-		prop, found := props[r.FieldName()]
-		if !found {
-			return
-		}
+	check := func(r Relation, prop Property) {
 		msg := "relation %q (field: %q) in type %q collides with property %q"
 		switch {
 		case ownRels[r]:
@@ -129,9 +120,12 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 				[]diag.RelatedInfo{{Span: r.Span(), Message: "relation declared here"}},
 				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case c.aSuperCarries(t, func(s Type) bool {
-			_, a := s.Relation(r.Name())
+			rels := s.AllAssociations()
+			if r.Kind() == RelationComposition {
+				rels = s.AllCompositions()
+			}
 			_, b := s.Property(prop.Name())
-			return a && b
+			return carriesField(rels, r.FieldName()) && b
 		}):
 			// Reported at the ancestor that holds both.
 		default:
@@ -144,10 +138,14 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 		}
 	}
 	for r := range t.AllAssociations() {
-		check(r)
+		for _, prop := range props[r.FieldName()] {
+			check(r, prop)
+		}
 	}
 	for r := range t.AllCompositions() {
-		check(r)
+		for _, prop := range props[r.FieldName()] {
+			check(r, prop)
+		}
 	}
 }
 
@@ -219,7 +217,7 @@ func (c *completer) detectRequiredCompositionCycles() {
 			}
 			// A refused target holds no child, so it closes no cycle.
 			target := c.resolveTypeID(r.TargetID())
-			if !target.IsZero() && c.typeIndex[target.Name()] == target && typekind.Targets(typekind.Composition, target.kind()) {
+			if !target.IsZero() && typekind.Targets(typekind.Composition, target.kind()) {
 				links[t] = append(links[t], r)
 			}
 		}

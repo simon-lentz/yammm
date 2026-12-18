@@ -1,0 +1,5 @@
+schema "bravo"
+
+type B {
+	id String primary
+}

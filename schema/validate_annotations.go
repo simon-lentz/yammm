@@ -290,16 +290,17 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	if constraintKindUnknown(prop.Constraint()) {
 		return
 	}
-	if !isVectorConstraint(prop.Constraint()) {
+	vector, ok := ResolveAlias(prop.Constraint()).(VectorConstraint)
+	if !ok {
 		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
 			"@vector requires a Vector property; property %q is %s",
 			prop.Name(), ResolveAlias(prop.Constraint()).Kind())
 		return
 	}
-	if v, ok := ResolveAlias(prop.Constraint()).(VectorConstraint); ok && v.Dimension() > parse.MaxIndexedVectorDimensions {
+	if vector.Dimension() > parse.MaxIndexedVectorDimensions {
 		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
 			"@vector indexes a Vector of at most %d dimensions; property %q has %d",
-			parse.MaxIndexedVectorDimensions, prop.Name(), v.Dimension())
+			parse.MaxIndexedVectorDimensions, prop.Name(), vector.Dimension())
 		return
 	}
 	a.setArgKind(0, ArgKeyword)

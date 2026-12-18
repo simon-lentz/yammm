@@ -15,7 +15,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -64,7 +65,7 @@ func judgeBatch(t *testing.T, sources []string, scopes []eval.Scope) []judged {
 		out[i].refusal += is.Message() + "\n"
 	}
 
-	file, issues := parse.Parse([]byte(src.String()), sourcetest.ID("s.yammm"))
+	file, issues := parse.Parse([]byte(src.String()), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("the expressions do not parse: %v", issues)
 	}

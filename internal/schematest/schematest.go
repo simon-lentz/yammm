@@ -1,5 +1,5 @@
-// Package schematest builds schema values from their DSL form, for tests outside the schema package, which
-// alone constructs a constraint. Only test code imports it.
+// Package schematest builds schema and instance values for the tests of several packages, each through a real
+// load and a real validator. Only test code imports it.
 package schematest
 
 import (
@@ -28,4 +28,18 @@ func Constraint(tb testing.TB, c string, decls ...string) schema.Constraint {
 	t, _ := s.Type("T")
 	p, _ := t.Property("v")
 	return p.Constraint()
+}
+
+// TypeID returns the identity of a type named typeName in a schema loaded under sourceName.
+func TypeID(tb testing.TB, sourceName, typeName string) schema.TypeID {
+	tb.Helper()
+	s, err := schema.LoadString(tb.Context(), "schema \"identity\"\n\ntype "+typeName+" {\n\tid String primary\n}\n", sourceName)
+	if err != nil {
+		tb.Fatalf("schematest.TypeID: load %s: %s", typeName, err)
+	}
+	typ, ok := s.Type(typeName)
+	if !ok {
+		tb.Fatalf("schematest.TypeID: the schema declares no type %s", typeName)
+	}
+	return typ.ID()
 }

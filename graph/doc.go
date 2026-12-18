@@ -8,7 +8,7 @@
 //	v := instance.NewValidator(s)
 //	g := graph.New(s)
 //	for i, rec := range records {
-//	    valid, err := v.ValidateOne(ctx, "TypeName", buildRawInstance(rec))
+//	    valid, err := v.ValidateOne(ctx, "TypeName", rec)
 //	    if err != nil {
 //	        return fmt.Errorf("record %d: validate: %w", i, err)
 //	    }

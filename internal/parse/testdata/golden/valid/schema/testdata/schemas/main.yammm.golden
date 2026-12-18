@@ -1,0 +1,37 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 20,
+        "e": 21
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 28,
+              "e": 34
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 25,
+            "e": 42
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 44
+      }
+    }
+  ]
+}

@@ -18,19 +18,23 @@
 // type. The callback receives each such issue on the calling goroutine, before the call returns, in the order
 // found. With no callback the issues are discarded.
 //
-//	s, err := schema.Load(ctx, path, schema.WithWarnings(func(i diag.Issue) {
+//	s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diag.Issue) {
 //	    log.Print(i)
 //	}))
 //	if re, ok := errors.AsType[*diag.ResultError](err); ok {
-//	    for issue := range re.Result.Issues() { ... }
+//	    for issue := range re.Result.Issues() {
+//	        log.Print(issue)
+//	    }
 //	}
-//	if errors.Is(err, diag.E_IMPORT_CYCLE) { ... }
+//	if errors.Is(err, diag.E_IMPORT_CYCLE) {
+//	    return err
+//	}
 //
 // An operation that draws issues collects them and returns the collector's error:
 //
 //	c := diag.NewCollector(diag.NoLimit)
 //	c.Collect(issue)
-//	return nil, c.Err()
+//	return c.Err()
 //
 // # Severity
 //

@@ -1353,7 +1353,8 @@ func stdioPipes(t *testing.T) (input, output *os.File) {
 	os.Stdin, os.Stdout = inR, outW
 	t.Cleanup(func() {
 		os.Stdin, os.Stdout = stdin, stdout
-		for _, f := range []*os.File{inR, inW, outR, outW} {
+		// On Windows a close can wait for the server's running read or write, so the test's end closes first.
+		for _, f := range []*os.File{inW, inR, outR, outW} {
 			_ = f.Close()
 		}
 	})

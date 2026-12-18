@@ -1,6 +1,6 @@
 schema "common"
 
-type RegionCode = String [5, 5]
+type RegionCode = String[5, 5]
 
 part type Marker {
 	id UUID primary

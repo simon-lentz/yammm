@@ -5,7 +5,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/location"
@@ -24,7 +24,7 @@ func firstIssue(result diag.Result) (diag.Issue, bool) {
 }
 
 func TestParse_RecordsProvenancePerInstance(t *testing.T) {
-	id := sourcetest.ID("test://data/people.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/people.json"))
 	doc := "{\n  \"Person\": [\n    {\"name\": \"ada\"},\n    {\"name\": \"grace\"}\n  ],\n  \"Company\": [\n    {\"name\": \"acme\"}\n  ]\n}\n"
 
 	parsed, result := parseForProvenance(t, id, doc)
@@ -70,7 +70,7 @@ func TestParse_RecordsProvenancePerInstance(t *testing.T) {
 
 // The decoder reports the offset of the comma, not of the element.
 func TestParse_ProvenanceStartsPastTheSeparator(t *testing.T) {
-	id := sourcetest.ID("test://data/sep.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/sep.json"))
 	doc := `{"Person": [{"a": 1}, {"b": 2}]}`
 
 	parsed, _ := parseForProvenance(t, id, doc)
@@ -84,7 +84,7 @@ func TestParse_ProvenanceStartsPastTheSeparator(t *testing.T) {
 // jsonc writes one space per comment byte, so a multibyte rune in a comment would shift every later column on
 // its line. The element shares the comment's line, since on a later one the two measures agree.
 func TestParse_ProvenanceCountsColumnsOverTheOriginalBytes(t *testing.T) {
-	id := sourcetest.ID("test://data/comment.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/comment.json"))
 	doc := `{"Person": [/* naïve */ {"a": 1}]}`
 
 	parsed, result := parseForProvenance(t, id, doc)
@@ -99,7 +99,7 @@ func TestParse_ProvenanceCountsColumnsOverTheOriginalBytes(t *testing.T) {
 }
 
 func TestParse_ProvenanceSkipsTheByteOrderMark(t *testing.T) {
-	id := sourcetest.ID("test://data/bom.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/bom.json"))
 	doc := string(rune(0xFEFF)) + `{"Person": [{"a": 1}]}`
 
 	parsed, result := parseForProvenance(t, id, doc)
@@ -114,7 +114,7 @@ func TestParse_ProvenanceSkipsTheByteOrderMark(t *testing.T) {
 }
 
 func TestParse_DiagnosticsCarryASpan(t *testing.T) {
-	id := sourcetest.ID("test://data/bad.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/bad.json"))
 	cases := []struct {
 		name string
 		doc  string
@@ -147,7 +147,7 @@ func TestParse_DiagnosticsCarryASpan(t *testing.T) {
 }
 
 func TestParse_DiagnosticCodesAreStable(t *testing.T) {
-	id := sourcetest.ID("test://data/codes.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/codes.json"))
 	cases := []struct {
 		name string
 		doc  string
@@ -175,7 +175,7 @@ func TestParse_DiagnosticCodesAreStable(t *testing.T) {
 }
 
 func TestParse_PathIndexesTheDocumentNotTheResult(t *testing.T) {
-	id := sourcetest.ID("test://data/gap.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/gap.json"))
 	// The decoder refuses a number without a syntax error, so the parse reads on.
 	doc := `{"Person": [{"a": 1}, 42, {"b": 2}]}`
 
@@ -197,7 +197,7 @@ func TestParse_PathIndexesTheDocumentNotTheResult(t *testing.T) {
 
 // Each document puts the right answer and a plausible wrong one in different places.
 func TestParse_DiagnosticSpansPinTheColumn(t *testing.T) {
-	id := sourcetest.ID("test://data/columns.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/columns.json"))
 	cases := []struct {
 		name   string
 		doc    string

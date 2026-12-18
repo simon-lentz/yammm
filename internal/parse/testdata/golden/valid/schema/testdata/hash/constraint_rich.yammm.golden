@@ -1,0 +1,235 @@
+{
+  "name": "\"constraint_rich\"",
+  "span": {
+    "s": 0,
+    "e": 24
+  },
+  "types": [
+    {
+      "name": "Everything",
+      "name_span": {
+        "s": 31,
+        "e": 41
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 45,
+            "e": 71
+          }
+        },
+        {
+          "name": "str_bounded",
+          "constraint": {
+            "kind": "String",
+            "args": [
+              "1",
+              "255"
+            ],
+            "span": {
+              "s": 85,
+              "e": 99
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 73,
+            "e": 108
+          }
+        },
+        {
+          "name": "int_bounded",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "1000"
+            ],
+            "span": {
+              "s": 122,
+              "e": 138
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 110,
+            "e": 147
+          }
+        },
+        {
+          "name": "flt_bounded",
+          "constraint": {
+            "kind": "Float",
+            "args": [
+              "0.0",
+              "100.0"
+            ],
+            "span": {
+              "s": 161,
+              "e": 178
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 149,
+            "e": 187
+          }
+        },
+        {
+          "name": "flag",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 201,
+              "e": 208
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 189,
+            "e": 217
+          }
+        },
+        {
+          "name": "ts",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 231,
+              "e": 240
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 219,
+            "e": 249
+          }
+        },
+        {
+          "name": "dt",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 263,
+              "e": 267
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 251,
+            "e": 276
+          }
+        },
+        {
+          "name": "uid",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 290,
+              "e": 294
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 278,
+            "e": 303
+          }
+        },
+        {
+          "name": "status",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"ACTIVE\"",
+              "\"INACTIVE\""
+            ],
+            "span": {
+              "s": 317,
+              "e": 343
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 305,
+            "e": 352
+          }
+        },
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "Pattern",
+            "args": [
+              "\"^[A-Z]{3}$\""
+            ],
+            "span": {
+              "s": 366,
+              "e": 387
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 354,
+            "e": 396
+          }
+        },
+        {
+          "name": "embedding",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "128"
+            ],
+            "span": {
+              "s": 410,
+              "e": 421
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 398,
+            "e": 430
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "args": [
+              "1",
+              "10"
+            ],
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 449,
+                "e": 455
+              }
+            },
+            "span": {
+              "s": 444,
+              "e": 463
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 432,
+            "e": 472
+          }
+        }
+      ],
+      "span": {
+        "s": 26,
+        "e": 474
+      }
+    }
+  ]
+}

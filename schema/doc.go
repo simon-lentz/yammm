@@ -52,7 +52,7 @@
 // # Constraint System
 //
 // A load builds every [Constraint] from its DSL form. The zero value of a bounded kind, such as
-// FloatConstraint{}, is that kind with no bounds. Use [ResolveAlias] to unwrap alias chains.
+// FloatConstraint{}, is that kind with no bounds. Use [ResolveAlias] to unwrap an alias.
 //
 // # Structural Hash
 //

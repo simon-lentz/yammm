@@ -1,0 +1,47 @@
+{
+  "name": "\"app\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 14,
+        "e": 39
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Widget",
+      "name_span": {
+        "s": 46,
+        "e": 52
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 59,
+              "e": 65
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 56,
+            "e": 73
+          }
+        }
+      ],
+      "span": {
+        "s": 41,
+        "e": 75
+      }
+    }
+  ]
+}

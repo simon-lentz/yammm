@@ -4,54 +4,37 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/schema"
 )
 
-const addrEntrySource = `schema "entry"
+var addrEntrySource = testdataSchema("addressable_entry")
 
-import "base.yammm" as base
+var addrBaseSource = testdataSchema("addressable_base")
 
-type Beacon {
-	id String primary
-}
-`
-
-const addrBaseSource = `schema "base"
-
-import "deep.yammm" as deep
-
-type Basin {
-	id String primary
-}
-
-type Beacon {
-	id String primary
-}
-`
-
-const addrDeepSource = `schema "deep"
-
-type Probe {
-	id String primary
-}
-
-type Beacon {
-	id String primary
-}
-`
+var addrDeepSource = testdataSchema("addressable_deep")
 
 func loadAddrSchema(t *testing.T) schema.Schema {
 	t.Helper()
+	return loadAddrSchemaWith(t, "")
+}
+
+// loadAddrSchemaWith appends decl to each schema of the fixture. A second load's identities name the same
+// schema paths as the first's.
+func loadAddrSchemaWith(t *testing.T, decl string) schema.Schema {
+	t.Helper()
 	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
-		"entry.yammm": []byte(addrEntrySource),
-		"base.yammm":  []byte(addrBaseSource),
-		"deep.yammm":  []byte(addrDeepSource),
+		"entry.yammm": []byte(addrEntrySource + decl),
+		"base.yammm":  []byte(addrBaseSource + decl),
+		"deep.yammm":  []byte(addrDeepSource + decl),
 	}, "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
-	if err != nil {
-		t.Fatalf("load addressability fixture: %s", err)
-	}
+	require.NoError(t, err)
 	return s
 }
+
+const noSuchType = "\ntype NoSuchType {\n\tid String primary\n}\n"
 
 func closureTypes(s schema.Schema) []schema.Type {
 	var out []schema.Type
@@ -72,30 +55,23 @@ func TestAddressableTag_IsResolveTypeNameInverse(t *testing.T) {
 		tag, ok := schema.AddressableTag(s, id)
 		if !ok {
 			refused++
-			if tag != "" {
-				t.Errorf("%s: refused but carries tag %q", id, tag)
-			}
+			assert.Empty(t, tag, "%s", id)
 			for _, spelling := range []string{id.Name(), "base." + id.Name(), "deep." + id.Name()} {
-				if got, found := s.ResolveTypeName(spelling); found && got.ID() == id {
-					t.Errorf("%s: refused, but %q resolves to it", id, spelling)
-				}
+				got, found := s.ResolveTypeName(spelling)
+				assert.False(t, found && got.ID() == id, "%s: refused, but %q resolves to it", id, spelling)
 			}
 			continue
 		}
 		accepted++
 		got, found := s.ResolveTypeName(tag)
-		if !found {
-			t.Errorf("%s: tag %q does not resolve", id, tag)
+		if !assert.True(t, found, "%s: tag %q does not resolve", id, tag) {
 			continue
 		}
-		if got.ID() != id {
-			t.Errorf("%s: tag %q resolves to %s", id, tag, got.ID())
-		}
+		assert.Equal(t, id, got.ID(), tag)
 	}
 
-	if accepted == 0 || refused == 0 {
-		t.Fatalf("fixture is vacuous: %d accepted, %d refused; the sweep must exercise both sides", accepted, refused)
-	}
+	require.NotZero(t, accepted, "the sweep must exercise both sides")
+	require.NotZero(t, refused, "the sweep must exercise both sides")
 }
 
 func TestAddressableTag_RefusesATransitivelyImportedType(t *testing.T) {
@@ -103,24 +79,17 @@ func TestAddressableTag_RefusesATransitivelyImportedType(t *testing.T) {
 	s := loadAddrSchema(t)
 
 	base, ok := s.ImportByAlias("base")
-	if !ok || base.Schema().IsZero() {
-		t.Fatal("import alias base did not resolve")
-	}
+	require.True(t, ok, "import alias base did not resolve")
+	require.False(t, base.Schema().IsZero(), "import alias base did not resolve")
 	deep, ok := base.Schema().ImportByAlias("deep")
-	if !ok || deep.Schema().IsZero() {
-		t.Fatal("import alias deep did not resolve")
-	}
+	require.True(t, ok, "import alias deep did not resolve")
+	require.False(t, deep.Schema().IsZero(), "import alias deep did not resolve")
 	probe, ok := deep.Schema().Type("Probe")
-	if !ok {
-		t.Fatal("deep.Probe not found")
-	}
+	require.True(t, ok, "deep.Probe not found")
 
-	if tag, ok := schema.AddressableTag(s, probe.ID()); ok {
-		t.Errorf("a transitively imported type is addressable as %q", tag)
-	}
-	if got := schema.TagForm(s, probe.ID()); got != "deep#Probe" {
-		t.Errorf("TagForm(deep.Probe) = %q, want %q", got, "deep#Probe")
-	}
+	tag, ok := schema.AddressableTag(s, probe.ID())
+	assert.False(t, ok, "a transitively imported type is addressable as %q", tag)
+	assert.Equal(t, "deep#Probe", schema.TagForm(s, probe.ID()))
 }
 
 // A TypeID from another load of an imported path can hold a name that schema never declared.
@@ -129,17 +98,15 @@ func TestAddressableTag_RefusesANameTheAliasedSchemaDoesNotDeclare(t *testing.T)
 	s := loadAddrSchema(t)
 
 	base, ok := s.ImportByAlias("base")
-	if !ok || base.Schema().IsZero() {
-		t.Fatal("import alias base did not resolve")
-	}
-	forged := schema.NewTypeID(base.Schema().SourceID(), "NoSuchType")
-	if _, ok := base.Schema().Type("NoSuchType"); ok {
-		t.Fatal("fixture is vacuous: base declares NoSuchType")
-	}
+	require.True(t, ok, "import alias base did not resolve")
+	require.False(t, base.Schema().IsZero(), "import alias base did not resolve")
+	_, ok = base.Schema().Type("NoSuchType")
+	require.False(t, ok, "fixture is vacuous: base declares NoSuchType")
+	other := resolveImportSchema(t, loadAddrSchemaWith(t, noSuchType), "base")
+	require.Equal(t, base.Schema().SourceID(), other.SourceID())
 
-	if tag, ok := schema.AddressableTag(s, forged); ok {
-		t.Errorf("a name the aliased schema does not declare is addressable as %q", tag)
-	}
+	tag, ok := schema.AddressableTag(s, schemaType(t, other, "NoSuchType").ID())
+	assert.False(t, ok, "a name the aliased schema does not declare is addressable as %q", tag)
 }
 
 func TestAddressableTag_SeparatesOneNameThreeSchemasDeclare(t *testing.T) {
@@ -147,31 +114,21 @@ func TestAddressableTag_SeparatesOneNameThreeSchemasDeclare(t *testing.T) {
 	s := loadAddrSchema(t)
 
 	local, ok := s.Type("Beacon")
-	if !ok {
-		t.Fatal("local Beacon not found")
-	}
+	require.True(t, ok, "local Beacon not found")
 	base, _ := s.ImportByAlias("base")
 	imported, ok := base.Schema().Type("Beacon")
-	if !ok {
-		t.Fatal("base.Beacon not found")
-	}
+	require.True(t, ok, "base.Beacon not found")
 	deepImp, _ := base.Schema().ImportByAlias("deep")
 	transitive, ok := deepImp.Schema().Type("Beacon")
-	if !ok {
-		t.Fatal("deep.Beacon not found")
-	}
+	require.True(t, ok, "deep.Beacon not found")
 
 	localTag, localOK := schema.AddressableTag(s, local.ID())
 	importedTag, importedOK := schema.AddressableTag(s, imported.ID())
-	if !localOK || !importedOK {
-		t.Fatalf("an addressable Beacon was refused: local %t, imported %t", localOK, importedOK)
-	}
-	if localTag == importedTag {
-		t.Errorf("two addressable types share tag %q", localTag)
-	}
-	if _, ok := schema.AddressableTag(s, transitive.ID()); ok {
-		t.Error("the transitively imported Beacon is addressable")
-	}
+	require.True(t, localOK, "the local Beacon was refused")
+	require.True(t, importedOK, "base.Beacon was refused")
+	assert.NotEqual(t, importedTag, localTag)
+	_, ok = schema.AddressableTag(s, transitive.ID())
+	assert.False(t, ok, "the transitively imported Beacon is addressable")
 }
 
 func TestTagForm_DenotesOneTypeWithinALoad(t *testing.T) {
@@ -186,37 +143,40 @@ func TestTagForm_DenotesOneTypeWithinALoad(t *testing.T) {
 	for member := range s.Closure() {
 		for typ := range member.Types() {
 			name := schema.TagForm(s, typ.ID())
-			if other, ok := seen[name]; ok {
-				t.Errorf("%s and %s both render as %q", other, typ.ID(), name)
-			}
+			other, ok := seen[name]
+			assert.False(t, ok, "%s and %s both render as %q", other, typ.ID(), name)
 			seen[name] = typ.ID()
-			if !want[name] {
-				t.Errorf("%s renders as %q, not one of the expected forms", typ.ID(), name)
-			}
-			if resolved, ok := s.ResolveTypeName(name); ok && resolved.ID() != typ.ID() {
-				t.Errorf("%q resolves to %s, want %s", name, resolved.ID(), typ.ID())
+			assert.True(t, want[name], "%s renders as %q, not one of the expected forms", typ.ID(), name)
+			if resolved, ok := s.ResolveTypeName(name); ok {
+				assert.Equal(t, typ.ID(), resolved.ID(), name)
 			}
 		}
 	}
-	if len(seen) != len(want) {
-		t.Errorf("rendered %d types, want %d: %v", len(seen), len(want), seen)
-	}
+	assert.Len(t, seen, len(want))
 }
 
 // An identity from another load can hold a name its schema does not declare.
 func TestTagForm_RendersAnIdentityByItsSchemaPath(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
-	base, _ := s.ImportByAlias("base")
-	deep, _ := base.Schema().ImportByAlias("deep")
+	other := loadAddrSchemaWith(t, noSuchType)
+	otherBase := resolveImportSchema(t, other, "base")
 
 	for want, id := range map[string]schema.TypeID{
-		"NoSuchType":      schema.NewTypeID(s.SourceID(), "NoSuchType"),
-		"base.NoSuchType": schema.NewTypeID(base.Schema().SourceID(), "NoSuchType"),
-		"deep#NoSuchType": schema.NewTypeID(deep.Schema().SourceID(), "NoSuchType"),
+		"NoSuchType":      schemaType(t, other, "NoSuchType").ID(),
+		"base.NoSuchType": schemaType(t, otherBase, "NoSuchType").ID(),
+		"deep#NoSuchType": schemaType(t, resolveImportSchema(t, otherBase, "deep"), "NoSuchType").ID(),
 	} {
-		if got := schema.TagForm(s, id); got != want {
-			t.Errorf("TagForm(%s) = %q, want %q", id, got, want)
-		}
+		assert.Equal(t, want, schema.TagForm(s, id), "%s", id)
 	}
+}
+
+func TestAddressableTag_AZeroSchemaAddressesNothing(t *testing.T) {
+	s, err := schema.LoadString(t.Context(), mSchema, "m.yammm")
+	require.NoError(t, err)
+	typ, ok := s.Type("T")
+	require.True(t, ok, "no type T")
+	tag, ok := schema.AddressableTag(schema.Schema{}, typ.ID())
+	assert.Empty(t, tag)
+	assert.False(t, ok)
 }

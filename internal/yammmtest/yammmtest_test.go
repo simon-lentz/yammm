@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // probeTB records a helper's failure without stopping the test.
@@ -42,12 +44,8 @@ func TestGolden_UpdateCreatesAndCompareMatches(t *testing.T) {
 	Golden(t, "sample", []byte("hello\nworld\n"))
 
 	got, err := os.ReadFile(filepath.Join("testdata", "sample.golden"))
-	if err != nil {
-		t.Fatalf("golden not written: %v", err)
-	}
-	if string(got) != "hello\nworld\n" {
-		t.Fatalf("golden content = %q", got)
-	}
+	require.NoError(t, err)
+	require.Equal(t, "hello\nworld\n", string(got))
 
 	withUpdate(t, false)
 	Golden(t, "sample", []byte("hello\nworld\n")) // must pass against the committed bytes
@@ -62,12 +60,9 @@ func TestGolden_MismatchReportsDiff(t *testing.T) {
 
 	probe := &probeTB{TB: t}
 	Golden(probe, "sample", []byte("other\n"))
-	if !probe.errored || probe.fataled {
-		t.Fatalf("mismatch should t.Errorf (errored=%v fataled=%v)", probe.errored, probe.fataled)
-	}
-	if !strings.Contains(probe.msg, "-want +got") {
-		t.Errorf("failure message should carry the diff orientation, got %q", probe.msg)
-	}
+	require.True(t, probe.errored, "mismatch should t.Errorf (errored=%v fataled=%v)", probe.errored, probe.fataled)
+	require.False(t, probe.fataled, "mismatch should t.Errorf (errored=%v fataled=%v)", probe.errored, probe.fataled)
+	assert.Contains(t, probe.msg, "-want +got")
 }
 
 func TestGolden_MissingFileIsFatalWithHint(t *testing.T) {
@@ -78,12 +73,8 @@ func TestGolden_MissingFileIsFatalWithHint(t *testing.T) {
 
 	probe := &probeTB{TB: t}
 	Golden(probe, "absent", []byte("x"))
-	if !probe.fataled {
-		t.Fatal("missing golden should t.Fatalf")
-	}
-	if !strings.Contains(probe.msg, "-update") {
-		t.Errorf("failure message should hint at -update, got %q", probe.msg)
-	}
+	require.True(t, probe.fataled, "missing golden should t.Fatalf")
+	assert.Contains(t, probe.msg, "-update")
 }
 
 func TestGoldenJSON_RoundTrip(t *testing.T) {
@@ -99,13 +90,9 @@ func TestGoldenJSON_RoundTrip(t *testing.T) {
 	GoldenJSON(t, "shape", v)
 
 	got, err := os.ReadFile(filepath.Join("testdata", "shape.golden"))
-	if err != nil {
-		t.Fatalf("golden not written: %v", err)
-	}
+	require.NoError(t, err)
 	want := "{\n  \"name\": \"a\",\n  \"count\": 2\n}\n"
-	if string(got) != want {
-		t.Fatalf("canonical JSON form = %q, want %q", got, want)
-	}
+	require.Equal(t, want, string(got))
 
 	withUpdate(t, false)
 	GoldenJSON(t, "shape", v)
@@ -116,21 +103,13 @@ func TestDiff_PassAndFail(t *testing.T) {
 
 	probe := &probeTB{TB: t}
 	Diff(probe, []int{1, 2}, []int{1, 3})
-	if !probe.errored {
-		t.Fatal("unequal values should t.Errorf")
-	}
-	if !strings.Contains(probe.msg, "-want +got") {
-		t.Errorf("failure message should carry the diff orientation, got %q", probe.msg)
-	}
+	require.True(t, probe.errored, "unequal values should t.Errorf")
+	assert.Contains(t, probe.msg, "-want +got")
 }
 
 func TestUpdate_ReflectsFlag(t *testing.T) {
 	withUpdate(t, true)
-	if !Update() {
-		t.Error("Update() should be true under -update")
-	}
+	assert.True(t, Update(), "Update() should be true under -update")
 	withUpdate(t, false)
-	if Update() {
-		t.Error("Update() should be false without -update")
-	}
+	assert.False(t, Update(), "Update() should be false without -update")
 }

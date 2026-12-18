@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // abandonedGroups records what each site does, as a baseline to score a replacement against. It is no survey
@@ -96,7 +96,7 @@ var abandonedGroups = []struct {
 func TestAbandonment_GroupsReportAgainstTheEnclosingConstruct(t *testing.T) {
 	for _, tc := range abandonedGroups {
 		t.Run(tc.name, func(t *testing.T) {
-			f, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			f, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != tc.count {
 				t.Fatalf("got %d diagnostics, want %d: %v", len(issues), tc.count, issues)
 			}
@@ -129,7 +129,7 @@ func TestAbandonment_GroupsReportAgainstTheEnclosingConstruct(t *testing.T) {
 func TestAbandonment_RecoveryStaysInsideTheDeclaration(t *testing.T) {
 	t.Run("an unterminated bound list keeps later declarations", func(t *testing.T) {
 		src := "schema \"s\"\ntype Code = String [5, 5\ntype Alpha {\n\tid String primary\n}\ntype Beta {\n\tid String primary\n}\n"
-		f, _ := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		f, _ := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		var names []string
 		for _, ty := range f.Types {
 			names = append(names, ty.Name)
@@ -141,7 +141,7 @@ func TestAbandonment_RecoveryStaysInsideTheDeclaration(t *testing.T) {
 
 	t.Run("a slash after the target keeps the next association", func(t *testing.T) {
 		src := "schema \"s\"\ntype T {\n\t--> R B /\n\t--> Q C\n}\n"
-		f, _ := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		f, _ := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(f.Types) != 1 {
 			t.Fatalf("got %d types, want 1", len(f.Types))
 		}
@@ -159,7 +159,7 @@ func TestAbandonment_RecoveryStaysInsideTheDeclaration(t *testing.T) {
 
 	t.Run("a rejected multiplicity records no relation", func(t *testing.T) {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t--> R (many:one) B\n}\n"
-		f, _ := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		f, _ := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(f.Types) != 1 {
 			t.Fatalf("got %d types, want 1", len(f.Types))
 		}

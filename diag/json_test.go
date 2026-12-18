@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -85,7 +83,7 @@ func TestFormatIssueJSON_AllSeverities(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithSpan(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithSpan(location.Span{
 			Source: source,
@@ -105,7 +103,7 @@ func TestFormatIssueJSON_WithSpan(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 
 	tests := []struct {
 		name string
@@ -185,7 +183,7 @@ func TestFormatIssueJSON_WithHint(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithRelated(t *testing.T) {
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	issue := NewIssue(Error, E_DUPLICATE_TYPE, "collision").
 		WithRelated(
 			RelatedInfo{
@@ -367,7 +365,7 @@ func TestFormatResultJSON_WithLimit(t *testing.T) {
 }
 
 func TestFormatIssueJSON_CompleteIssue(t *testing.T) {
-	source := sourcetest.ID("test://complete.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://complete.yammm"))
 	issue := NewIssue(Error, E_DUPLICATE_TYPE, "complete test").
 		WithSpan(location.Span{
 			Source: source,
@@ -423,7 +421,7 @@ func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
 }
 
 func TestJSON_RoundTrip(t *testing.T) {
-	source := sourcetest.ID("test://roundtrip.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://roundtrip.yammm"))
 	original := NewIssue(Error, E_SYNTAX, "test message").
 		WithSpan(location.Span{
 			Source: source,

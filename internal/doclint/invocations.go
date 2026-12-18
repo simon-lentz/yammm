@@ -396,15 +396,8 @@ func invocations(doc []byte, program string) ([]invocation, error) {
 			}
 			return ast.WalkSkipChildren, nil
 		case *ast.CodeSpan:
-			var span strings.Builder
-			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-				if t, ok := c.(*ast.Text); ok {
-					span.Write(t.Segment.Value(d.Source))
-				}
-			}
-			text := strings.ReplaceAll(span.String(), "\n", " ")
-			if first, ok := n.FirstChild().(*ast.Text); ok && invokes(text, program, false) {
-				out = append(out, invocation{line: d.Line(first.Segment.Start) + 1, text: text})
+			if s, ok := readCodeSpan(d, n); ok && invokes(s.text, program, false) {
+				out = append(out, invocation(s))
 			}
 			return ast.WalkSkipChildren, nil
 		}

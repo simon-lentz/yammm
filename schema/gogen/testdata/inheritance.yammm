@@ -1,7 +1,7 @@
 schema "geo"
 
 abstract type GeoEntity {
-	id UUID primary
+	id   UUID primary
 	name String required
 }
 

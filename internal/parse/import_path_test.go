@@ -3,7 +3,8 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // The import stays in the tree with PathRefused set, so the loader can tell a declared alias from an unknown
@@ -17,7 +18,7 @@ func TestParse_AnImportWithNoPathValueKeepsItsAlias(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, _ := Parse([]byte("schema \"s\"\nimport "+path+" as a\nimport \"./b\" as b\ntype T {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+			f, _ := Parse([]byte("schema \"s\"\nimport "+path+" as a\nimport \"./b\" as b\ntype T {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(f.Imports) != 2 {
 				t.Fatalf("the tree holds %d imports, want 2", len(f.Imports))
 			}

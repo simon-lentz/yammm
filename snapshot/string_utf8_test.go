@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
@@ -37,11 +37,11 @@ func utf8WireSnapshot(t *testing.T, text string) (schema.Schema, graph.Snapshot)
 	if err != nil {
 		t.Fatalf("load schema: %s", err)
 	}
-	holder := instancetest.Valid(t, s, "Holder", map[string]any{
+	holder := schematest.Valid(t, s, "Holder", map[string]any{
 		"id": "h1", "text": text, "tags": []any{"ok", text},
 		"link": []any{map[string]any{"_target_key": "t1", "label": text}},
 	})
-	target := instancetest.Valid(t, s, "Target", map[string]any{"key": "t1"})
+	target := schematest.Valid(t, s, "Target", map[string]any{"key": "t1"})
 	return s, snapshottest.BuildSnapshot(t, s, target, holder)
 }
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -21,7 +21,7 @@ func TestRenderer_WritesNoControlCharacter(t *testing.T) {
 	t.Parallel()
 
 	span := location.Span{
-		Source: sourcetest.ID("test://s.yammm"),
+		Source: yammmtest.Must(location.NewSourceID("test://s.yammm")),
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
 		End:    location.Position{Line: 1, Column: 2, Offset: 1},
 	}

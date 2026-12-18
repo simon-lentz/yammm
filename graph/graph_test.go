@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -61,9 +62,9 @@ func TestGraph_Add_NilReceiver(t *testing.T) {
 	ctx := t.Context()
 	s := testSchema(t)
 
-	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 
-	yammmtest.AssertPanics(t, func() { _ = g.Add(ctx, inst) })
+	assert.Panics(t, func() { _ = g.Add(ctx, inst) })
 }
 
 func TestGraph_Add_NilInstance(t *testing.T) {
@@ -99,7 +100,7 @@ type TypeB {
 	g := graph.New(schemaA)
 	ctx := t.Context()
 
-	inst := instancetest.Valid(t, schemaB, "TypeB", map[string]any{"id": "x1"})
+	inst := schematest.Valid(t, schemaB, "TypeB", map[string]any{"id": "x1"})
 
 	defer func() {
 		if r := recover(); r == nil {
@@ -116,7 +117,7 @@ func TestGraph_Add_ImportedSchemaAllowed(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	inst := instancetest.Valid(t, importedSchema, "Entity", map[string]any{"id": "e1", "name": "Test Entity"})
+	inst := schematest.Valid(t, importedSchema, "Entity", map[string]any{"id": "e1", "name": "Test Entity"})
 
 	err := g.Add(ctx, inst)
 	if err != nil {
@@ -130,7 +131,7 @@ func TestGraph_Add_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 
 	result := diagtest.Failures(t, g.Add(ctx, inst))
 	if diagtest.Err(result) == nil {
@@ -165,7 +166,7 @@ func TestGraph_Add_Success(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 
 	addErr := g.Add(ctx, inst)
 	if err := addErr; err != nil {
@@ -195,12 +196,12 @@ func TestGraph_Add_DuplicatePK(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	inst1 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst1 := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 	if err := g.Add(ctx, inst1); err != nil {
 		t.Fatalf("First Add() failed: %s", err)
 	}
 
-	inst2 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
+	inst2 := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
 	result := diagtest.Failures(t, g.Add(ctx, inst2))
 	if diagtest.Err(result) == nil {
 		t.Error("Add() with duplicate PK should fail")
@@ -222,7 +223,7 @@ func TestGraph_Snapshot_DeterministicOrder(t *testing.T) {
 
 	names := []string{"charlie", "alice", "bob"}
 	for _, name := range names {
-		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": name, "name": name})
+		inst := schematest.Valid(t, s, "Person", map[string]any{"id": name, "name": name})
 		if err := g.Add(ctx, inst); err != nil {
 			t.Fatalf("Add(%s) failed: %s", name, err)
 		}
@@ -248,7 +249,7 @@ func TestGraph_InstanceByKey(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
 
 	if err := g.Add(ctx, inst); err != nil {
 		t.Fatalf("Add() failed: %s", err)
@@ -277,7 +278,7 @@ func TestGraph_InstanceByKey(t *testing.T) {
 
 func TestGraph_Check_NilReceiver(t *testing.T) {
 	var g *graph.Graph
-	yammmtest.AssertPanics(t, func() { _ = g.Check(t.Context()) })
+	assert.Panics(t, func() { _ = g.Check(t.Context()) })
 }
 
 func TestSnapshot_NilReceiver(t *testing.T) {
@@ -428,8 +429,8 @@ func TestGraph_Duplicates_Ordering(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	alice := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
-	acme := instancetest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme"})
+	alice := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	acme := schematest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme"})
 
 	if err := g.Add(ctx, alice); err != nil {
 		t.Fatal(err)
@@ -438,8 +439,8 @@ func TestGraph_Duplicates_Ordering(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	acmeDup := instancetest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme Dup"})
-	aliceDup := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice Dup"})
+	acmeDup := schematest.Valid(t, s, "Company", map[string]any{"id": "acme", "name": "Acme Dup"})
+	aliceDup := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice Dup"})
 
 	if err := g.Add(ctx, acmeDup); err != nil && !errors.Is(err, diag.E_DUPLICATE_PK) {
 		t.Errorf("Add: %v", err)
@@ -524,7 +525,7 @@ func TestGraph_LargeGraph_Performance(t *testing.T) {
 
 	for i := range 1000 {
 		pk := fmt.Sprintf("person-%04d", (i*7+13)%1000)
-		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
+		inst := schematest.Valid(t, s, "Person", map[string]any{"id": pk, "name": pk})
 
 		if err := g.Add(ctx, inst); err != nil {
 			t.Fatalf("Add %s failed: %s", pk, err)
@@ -569,7 +570,7 @@ func TestGraph_SpecialChars_InKeys(t *testing.T) {
 	}
 
 	for _, key := range specialKeys {
-		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": key, "name": key})
+		inst := schematest.Valid(t, s, "Person", map[string]any{"id": key, "name": key})
 
 		addErr := g.Add(ctx, inst)
 		if err := addErr; err != nil {
@@ -609,7 +610,7 @@ func TestGraph_Unicode_InKeys(t *testing.T) {
 	}
 
 	for _, key := range unicodeKeys {
-		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": key, "name": key})
+		inst := schematest.Valid(t, s, "Person", map[string]any{"id": key, "name": key})
 
 		addErr := g.Add(ctx, inst)
 		if err := addErr; err != nil {
@@ -631,7 +632,7 @@ func TestGraph_CompositeKey_TwoComponents(t *testing.T) {
 	regions := []string{"us-east", "us-west", "eu-west"}
 	for _, region := range regions {
 		for i := range 3 {
-			inst := instancetest.Valid(t, s, "Record", map[string]any{"region": region, "id": fmt.Sprintf("id-%d", i), "value": fmt.Sprintf("%s-%d", region, i)})
+			inst := schematest.Valid(t, s, "Record", map[string]any{"region": region, "id": fmt.Sprintf("id-%d", i), "value": fmt.Sprintf("%s-%d", region, i)})
 
 			addErr := g.Add(ctx, inst)
 			if err := addErr; err != nil {
@@ -671,7 +672,7 @@ type Person {
 }
 `, "test.yammm")
 	g := graph.New(s)
-	inst := instancetest.Valid(t, s, "Person", map[string]any{"id": "minimal"})
+	inst := schematest.Valid(t, s, "Person", map[string]any{"id": "minimal"})
 
 	addErr := g.Add(ctx, inst)
 	if err := addErr; err != nil {
@@ -700,7 +701,7 @@ func TestGraph_ComposedRelations_Sorted(t *testing.T) {
 		[]any{"n1"}, map[string]any{"text": "Note 1"})
 	tag := partData(t, s, "Tag",
 		[]any{"t1"}, map[string]any{})
-	doc := instancetest.Valid(t, s, "Document", composedData(t, s, "Document",
+	doc := schematest.Valid(t, s, "Document", composedData(t, s, "Document",
 		composedData(t, s, "Document", keyedProps(t, s, "Document", []any{"doc1"}, map[string]any{"title": "Doc 1"}), "TAGS", tag),
 		"NOTES", note))
 	if err := g.Add(ctx, doc); err != nil {
@@ -730,7 +731,7 @@ func TestGraph_ComposedRelations_Sorted(t *testing.T) {
 func TestGraph_ComposedRelations_AllocatesItsSliceAlone(t *testing.T) {
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
-	doc := instancetest.Valid(t, s, "Document", composedData(t, s, "Document",
+	doc := schematest.Valid(t, s, "Document", composedData(t, s, "Document",
 		composedData(t, s, "Document", keyedProps(t, s, "Document", []any{"doc1"}, map[string]any{"title": "Doc 1"}),
 			"TAGS", partData(t, s, "Tag", []any{"t1"}, map[string]any{})),
 		"NOTES", partData(t, s, "Note", []any{"n1"}, map[string]any{"text": "Note 1"})))
@@ -747,7 +748,7 @@ func TestGraph_ComposedRelations_AllocatesItsSliceAlone(t *testing.T) {
 func TestGraph_ComposedRelations_NilWithoutChildren(t *testing.T) {
 	s := testSchemaWithMultipleCompositions(t)
 	g := graph.New(s)
-	doc := instancetest.Valid(t, s, "Document", keyedProps(t, s, "Document", []any{"doc1"}, map[string]any{"title": "Doc 1"}))
+	doc := schematest.Valid(t, s, "Document", keyedProps(t, s, "Document", []any{"doc1"}, map[string]any{"title": "Doc 1"}))
 	if err := g.Add(t.Context(), doc); err != nil {
 		t.Fatalf("Add document failed: %s", err)
 	}
@@ -774,7 +775,7 @@ func TestGraph_MultipleCompositions(t *testing.T) {
 		tags = append(tags, partData(t, s, "Tag",
 			[]any{fmt.Sprintf("t%d", i)}, map[string]any{}))
 	}
-	doc := instancetest.Valid(t, s, "Document", composedData(t, s, "Document",
+	doc := schematest.Valid(t, s, "Document", composedData(t, s, "Document",
 		composedData(t, s, "Document", keyedProps(t, s, "Document", []any{"doc1"}, map[string]any{"title": "Doc 1"}), "NOTES", notes...),
 		"TAGS", tags...))
 	if err := g.Add(ctx, doc); err != nil {
@@ -793,13 +794,13 @@ func TestGraph_InstanceTagForm(t *testing.T) {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	user := instancetest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
+	user := schematest.Valid(t, mainSchema, "User", map[string]any{"id": "u1", "username": "alice"})
 
 	if err := g.Add(ctx, user); err != nil {
 		t.Fatalf("Add user failed: %s", err)
 	}
 
-	entity := instancetest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
+	entity := schematest.Valid(t, mainSchema, "c.Entity", map[string]any{"id": "e1", "name": "Entity 1"})
 
 	if err := g.Add(ctx, entity); err != nil {
 		t.Fatalf("Add entity failed: %s", err)
@@ -870,13 +871,13 @@ type Container {
 	g := graph.New(mainSchema)
 	ctx := t.Context()
 
-	instB := instancetest.Valid(t, mainSchema, "b.Product", map[string]any{"id": "p1", "sourceB": "from B"})
+	instB := schematest.Valid(t, mainSchema, "b.Product", map[string]any{"id": "p1", "sourceB": "from B"})
 
 	if err := g.Add(ctx, instB); err != nil {
 		t.Fatalf("Add b.Product failed: %s", err)
 	}
 
-	instC := instancetest.Valid(t, mainSchema, "c.Product", map[string]any{"id": "p1", "sourceC": "from C"})
+	instC := schematest.Valid(t, mainSchema, "c.Product", map[string]any{"id": "p1", "sourceC": "from C"})
 
 	addErr := g.Add(ctx, instC)
 	if err := addErr; err != nil {
@@ -897,8 +898,8 @@ func TestGraph_FailureSemantics(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	inst1 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
-	inst2 := instancetest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
+	inst1 := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice"})
+	inst2 := schematest.Valid(t, s, "Person", map[string]any{"id": "alice", "name": "Alice 2"})
 
 	err := g.Add(ctx, inst1)
 	if err != nil {
@@ -951,7 +952,7 @@ func TestResult_Instances(t *testing.T) {
 	ctx := t.Context()
 
 	for i := range 3 {
-		inst := instancetest.Valid(t, s, "Person", map[string]any{"id": fmt.Sprintf("person-%d", i), "name": fmt.Sprintf("Name %d", i)})
+		inst := schematest.Valid(t, s, "Person", map[string]any{"id": fmt.Sprintf("person-%d", i), "name": fmt.Sprintf("Name %d", i)})
 		if err := g.Add(ctx, inst); err != nil {
 			t.Fatalf("Add failed: %s", err)
 		}
@@ -998,7 +999,7 @@ func TestGraph_Add_NestedInlineCompositions(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	parent := instancetest.Valid(t, s, "Parent", map[string]any{
+	parent := schematest.Valid(t, s, "Parent", map[string]any{
 		"id":   "p1",
 		"name": "Parent 1",
 		"children": []any{map[string]any{
@@ -1047,7 +1048,7 @@ type Parent {
 }
 `, "composition.yammm")
 	g := graph.New(s)
-	parent := instancetest.Valid(t, s, "Parent", map[string]any{"id": "p1", "name": "Parent 1", "children": []any{}})
+	parent := schematest.Valid(t, s, "Parent", map[string]any{"id": "p1", "name": "Parent 1", "children": []any{}})
 
 	addErr := g.Add(ctx, parent)
 	if err := addErr; err != nil {
@@ -1064,7 +1065,7 @@ func TestAdd_NestedCompositionReachesTheGrandchild(t *testing.T) {
 	g := graph.New(s)
 	ctx := t.Context()
 
-	parent := instancetest.Valid(t, s, "Parent", map[string]any{
+	parent := schematest.Valid(t, s, "Parent", map[string]any{
 		"id":   "p1",
 		"name": "Parent 1",
 		"children": []any{map[string]any{

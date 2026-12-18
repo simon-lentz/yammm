@@ -1605,7 +1605,7 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 				Build())
 			continue
 		}
-		// graph.Add records a duplicate against the root at its own type and key.
+		// graph.Graph.Add records a duplicate against the root at its own type and key.
 		if rowOK && (conflictRow != row || conflictKey != carried && conflictKey != stated) {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("duplicate record %d states conflict %s[%s]; a duplicate's conflict is the root at its own type and key, %s[%s]",
@@ -1707,7 +1707,7 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 						ui, u.Relation, sd.refText(rec.slot.row), diag.CutValue(rec.slot.key))).Build())
 			}
 		case "target_missing":
-			// A root whose key was refused is one graph.Add holds not, so a record that names it is no second
+			// A root whose key was refused is one graph.Graph.Add holds not, so a record that names it is no second
 			// break.
 			targetRow, _ := sd.rowAt(u.TargetType)
 			key := formatWireKey(u.TargetKey)

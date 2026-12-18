@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -173,7 +172,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := checkSource(tc.decl)
-			_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			assertIssues(t, src, len(checkPrelude), issues, tc.want)
 		})
 	}
@@ -191,7 +190,7 @@ func TestChecks_VectorDimensionBoundariesAreAccepted(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.dims, func(t *testing.T) {
 			src := checkSource("v Vector[" + tc.dims + "]")
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("Vector[%s] reported %v, want nothing", tc.dims, issues)
 			}
@@ -251,7 +250,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			assertIssues(t, tc.src, tc.base, issues, tc.want)
 		})
 	}
@@ -333,7 +332,7 @@ func TestChecks_SingleQuotedLiteralsLoadAtEveryUnquoteSite(t *testing.T) {
 		"\tcode Pattern['^x\"?$']\n" +
 		"\t! 'it\\'s \"set\"' id != \"\"\n" +
 		"}\n"
-	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("single-quoted spellings drew %d diagnostics, want none: %v", len(issues), issues)
 	}
@@ -358,7 +357,7 @@ func TestChecks_SchemaNameUnquoteFailureMarksTheFileFailed(t *testing.T) {
 func TestChecks_CarriedValuesNeedNoReparse(t *testing.T) {
 	src := checkSource("n Integer[-3, 7]") +
 		"type U {\n\tid String primary\n\tf Float[-1.5, _]\n\ts String[2, _]\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -385,7 +384,7 @@ func TestChecks_CarriedValuesNeedNoReparse(t *testing.T) {
 // The sign belongs to the bound.
 func TestChecks_MinusBoundSpanCoversTheSign(t *testing.T) {
 	src := checkSource("n Integer[-9, -2]")
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -440,7 +439,7 @@ func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + tc.prop + "\n}\n"
-			_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 			}
@@ -459,7 +458,7 @@ func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 
 func TestChecks_FloatBoundsCarryTheWrittenSpelling(t *testing.T) {
 	src := checkSource("f Float[-1.5, 2.5]")
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
@@ -481,7 +480,7 @@ func TestChecks_FloatBoundsCarryTheWrittenSpelling(t *testing.T) {
 func TestChecks_PatternTakesOnePattern(t *testing.T) {
 	for _, prop := range []string{`p Pattern["a", "b"]`, `p Pattern["a", "b", "c"]`, `p Pattern["a",]`, `p Pattern[]`} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + prop + "\n}\n"
-		_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
 			t.Errorf("%s: got %v, want one E_SYNTAX", prop, issues)
 		}
@@ -499,7 +498,7 @@ func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 		{`\x4g`, false, []diag.Code{diag.E_SYNTAX}},
 	} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\tp Pattern[\"" + tc.text + "\"]\n}\n"
-		file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		var codes []diag.Code
 		for _, iss := range issues {
 			codes = append(codes, iss.Code())
@@ -528,13 +527,13 @@ func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 func TestChecks_UnquoteFailureTextIsStableAtBothSites(t *testing.T) {
 	t.Parallel()
 
-	_, issues := Parse([]byte("schema \"\\x\"\ntype T {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte("schema \"\\x\"\ntype T {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if !hasMessage(issues, "invalid schema name: unquote string: invalid syntax") {
 		t.Errorf("schema-name site text moved; got %s", messages(issues))
 	}
 
 	src := "schema \"s\"\n\ntype T {\n\tid String primary\n\t! \"m\" id == \"\\x\"\n}\n"
-	_, issues = Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues = Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if !hasMessage(issues, "invalid string literal: invalid syntax") {
 		t.Errorf("expression site text moved; got %s", messages(issues))
 	}

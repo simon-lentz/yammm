@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/location"
@@ -81,12 +81,12 @@ type Holder {
 
 func company(t *testing.T, s schema.Schema, id string) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, "Company", map[string]any{"id": id})
+	return schematest.Valid(t, s, "Company", map[string]any{"id": id})
 }
 
 func person(t *testing.T, s schema.Schema, id, name, target string) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, "Person", map[string]any{
+	return schematest.Valid(t, s, "Person", map[string]any{
 		"id": id, "name": name, "employer": map[string]any{"_target_id": target},
 	})
 }
@@ -130,8 +130,8 @@ func TestDiffSnapshots_DetectsEdgeDifference(t *testing.T) {
 
 func TestDiffSnapshots_DetectsDifference(t *testing.T) {
 	s := testSchema(t)
-	a := buildSnapshot(t, s, instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Alice"}))
-	b := buildSnapshot(t, s, instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Bob"}))
+	a := buildSnapshot(t, s, schematest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Alice"}))
+	b := buildSnapshot(t, s, schematest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Bob"}))
 
 	probe := &testing.T{}
 	snapshottest.DiffSnapshots(probe, a, b)
@@ -172,7 +172,7 @@ func TestDiffSnapshots_ComparesNumbersExactly(t *testing.T) {
 func TestDiffSnapshots_DistinguishesProvenancePresence(t *testing.T) {
 	s := testSchema(t)
 	person := func(prov instance.Provenance) graph.Snapshot {
-		return buildSnapshot(t, s, instancetest.ValidRaw(t, s, "Person", instance.RawInstance{
+		return buildSnapshot(t, s, schematest.ValidRaw(t, s, "Person", instance.RawInstance{
 			Properties: map[string]any{"id": "p1", "name": "Alice"},
 			Provenance: prov,
 		}))
@@ -264,7 +264,7 @@ func TestDiffSnapshots_SeesAReasonDifference(t *testing.T) {
 func TestDiffSnapshots_ComparesProvenancePaths(t *testing.T) {
 	s := testSchema(t)
 	person := func(p path.Path) graph.Snapshot {
-		return buildSnapshot(t, s, instancetest.ValidRaw(t, s, "Person", instance.RawInstance{
+		return buildSnapshot(t, s, schematest.ValidRaw(t, s, "Person", instance.RawInstance{
 			Properties: map[string]any{"id": "p1", "name": "Alice"},
 			Provenance: instance.NewProvenance("feed", p, location.Span{}),
 		}))
@@ -349,7 +349,7 @@ type H {
 	}
 	refused := &recordingTB{TB: t}
 	var child instance.ValidInstance
-	for c := range instancetest.Valid(t, holder, "H", map[string]any{"id": "h", "ps": []any{map[string]any{"id": "p"}}}).Composed("PS") {
+	for c := range schematest.Valid(t, holder, "H", map[string]any{"id": "h", "ps": []any{map[string]any{"id": "p"}}}).Composed("PS") {
 		child = c
 	}
 	snapshottest.BuildSnapshot(refused, holder, child)
@@ -358,7 +358,7 @@ type H {
 	}
 
 	dup := &recordingTB{TB: t}
-	first := instancetest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Alice"})
+	first := schematest.Valid(t, s, "Person", map[string]any{"id": "p1", "name": "Alice"})
 	snap := snapshottest.BuildSnapshot(dup, s, first, first)
 	if len(dup.fatals) != 0 || len(slices.Collect(snap.Duplicates())) != 1 {
 		t.Errorf("a duplicate fixture: fatals = %q, %d duplicates; want none and one", dup.fatals, len(slices.Collect(snap.Duplicates())))

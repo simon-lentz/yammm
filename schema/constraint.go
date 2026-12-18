@@ -3,7 +3,6 @@ package schema
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -512,19 +511,19 @@ type ListConstraint struct {
 }
 
 func newListConstraint(element Constraint) ListConstraint {
-	return ListConstraint{element: held(element)}
+	return ListConstraint{element: element}
 }
 
 func listMinLen(element Constraint, lo int64) ListConstraint {
-	return ListConstraint{element: held(element), minLen: lo, hasMin: true}
+	return ListConstraint{element: element, minLen: lo, hasMin: true}
 }
 
 func listMaxLen(element Constraint, hi int64) ListConstraint {
-	return ListConstraint{element: held(element), maxLen: hi, hasMax: true}
+	return ListConstraint{element: element, maxLen: hi, hasMax: true}
 }
 
 func listLenBetween(element Constraint, lo, hi int64) ListConstraint {
-	return ListConstraint{element: held(element), minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
+	return ListConstraint{element: element, minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
 }
 
 func (ListConstraint) Kind() ConstraintKind { return KindList }
@@ -588,9 +587,6 @@ func (c ListConstraint) equal(other Constraint) bool {
 	if c.hasMin != o.hasMin || c.hasMax != o.hasMax || c.minLen != o.minLen || c.maxLen != o.maxLen || c.refusal != o.refusal {
 		return false
 	}
-	if c.element == nil || o.element == nil {
-		return c.element == nil && o.element == nil
-	}
 	return c.element.equal(o.element)
 }
 
@@ -599,11 +595,7 @@ func (c ListConstraint) narrowsTo(child Constraint) bool {
 	if !ok {
 		return false
 	}
-	// A List with no element judges nothing, so it narrows to nothing.
-	if c.element == nil || o.element == nil || !c.element.narrowsTo(o.element) {
-		return false
-	}
-	return c.lengthNarrows(o)
+	return c.element.narrowsTo(o.element) && c.lengthNarrows(o)
 }
 
 func (c ListConstraint) lengthNarrows(child ListConstraint) bool {
@@ -613,9 +605,7 @@ func (c ListConstraint) lengthNarrows(child ListConstraint) bool {
 	return !c.hasMax || (child.hasMax && child.maxLen <= c.maxLen)
 }
 
-func (c ListConstraint) isResolved() bool {
-	return c.element != nil && c.element.isResolved()
-}
+func (c ListConstraint) isResolved() bool { return c.element.isResolved() }
 
 // verdict is a judgment between two definitions that an unknown part can leave open.
 type verdict uint8
@@ -631,7 +621,7 @@ const (
 // List depth. A part not known rules nothing out.
 func shapeRulesOut(parent, child Constraint) bool {
 	parent, child = ResolveAlias(parent), ResolveAlias(child)
-	if !known(parent) || !known(child) {
+	if constraintKindUnknown(parent) || constraintKindUnknown(child) {
 		return false
 	}
 	if parent.Kind() != child.Kind() {
@@ -649,7 +639,7 @@ func shapeRulesOut(parent, child Constraint) bool {
 // decides nothing.
 func shapesDisjoint(a, b Constraint) bool {
 	a, b = ResolveAlias(a), ResolveAlias(b)
-	if !known(a) || !known(b) {
+	if constraintKindUnknown(a) || constraintKindUnknown(b) {
 		return false
 	}
 	if a.Kind() != b.Kind() {
@@ -827,12 +817,6 @@ func (c VectorConstraint) apart(o VectorConstraint) bool {
 	return !c.refused && !o.refused && c.dimension != o.dimension
 }
 
-// known reports whether c, a constraint [ResolveAlias] returned, has a kind.
-func known(c Constraint) bool {
-	_, open := c.(AliasConstraint)
-	return c != nil && !open
-}
-
 // AliasConstraint is a reference to a named DataType. [ResolveAlias] returns the constraint it stands for.
 type AliasConstraint struct {
 	dataTypeName string
@@ -840,15 +824,7 @@ type AliasConstraint struct {
 }
 
 func newAliasConstraint(dataTypeName string, resolved Constraint) AliasConstraint {
-	return AliasConstraint{dataTypeName: dataTypeName, resolved: held(resolved)}
-}
-
-// held returns c, or nil for a nil pointer, whose methods would panic.
-func held(c Constraint) Constraint {
-	if v := reflect.ValueOf(c); v.Kind() == reflect.Pointer && v.IsNil() {
-		return nil
-	}
-	return c
+	return AliasConstraint{dataTypeName: dataTypeName, resolved: resolved}
 }
 
 func (AliasConstraint) Kind() ConstraintKind { return KindAlias }
@@ -862,72 +838,37 @@ func (c AliasConstraint) String() string {
 	return c.dataTypeName
 }
 
-// equal compares the terminal constraints the chains resolve to. Two chains that resolve to none are equal
-// only when they name one datatype, which keeps equal reflexive for inheritance merging.
+// equal compares the constraints the aliases resolve to. Two that did not resolve are equal only when they
+// name one datatype, which keeps equal reflexive for inheritance merging.
 func (c AliasConstraint) equal(other Constraint) bool {
-	if _, undecidable := ResolveAlias(c).(AliasConstraint); undecidable {
+	if c.resolved == nil {
 		o, ok := other.(AliasConstraint)
-		if !ok {
-			return false
-		}
-		if _, alsoUndecidable := ResolveAlias(o).(AliasConstraint); !alsoUndecidable {
-			return false
-		}
-		return c.dataTypeName == o.dataTypeName
+		return ok && o.resolved == nil && c.dataTypeName == o.dataTypeName
 	}
-	return ResolveAlias(c).equal(other)
+	return c.resolved.equal(other)
 }
 
 func (c AliasConstraint) narrowsTo(child Constraint) bool {
-	if c.resolved == nil {
-		return false
-	}
-	term := ResolveAlias(c.resolved)
-	if _, ok := term.(AliasConstraint); ok {
-		return false // cycle or unresolved alias chain
-	}
-	return term.narrowsTo(child)
+	return c.resolved != nil && c.resolved.narrowsTo(child)
 }
 
 func (c AliasConstraint) isResolved() bool {
-	if c.resolved == nil {
-		return false
-	}
-	term := ResolveAlias(c.resolved)
-	if _, ok := term.(AliasConstraint); ok {
-		return false // cycle or unresolved alias chain
-	}
-	return term.isResolved()
+	return c.resolved != nil && c.resolved.isResolved()
 }
 
-// ResolveAlias returns the terminal constraint of an alias chain, and any other constraint unchanged. For a
-// chain that is cyclic or ends unresolved it returns an [AliasConstraint].
+// ResolveAlias returns the constraint an alias stands for, and any other constraint unchanged. The result is
+// never an alias that resolved, since a datatype declares a built-in type or a List. An alias that did not
+// resolve is returned as it is.
 func ResolveAlias(c Constraint) Constraint {
-	ac, ok := c.(AliasConstraint)
-	if !ok || ac.resolved == nil {
-		return c
+	if alias, ok := c.(AliasConstraint); ok && alias.resolved != nil {
+		return alias.resolved
 	}
-
-	seen := map[string]struct{}{ac.dataTypeName: {}}
-	c = ac.resolved
-
-	for {
-		next, ok := c.(AliasConstraint)
-		if !ok || next.resolved == nil {
-			return c
-		}
-		if _, dup := seen[next.dataTypeName]; dup {
-			return c
-		}
-		seen[next.dataTypeName] = struct{}{}
-		c = next.resolved
-	}
+	return c
 }
 
 // CheckConstraint returns why c cannot judge a value, or nil when it can. It refuses nil, the zero value of a
 // kind that needs an argument, and a Go type this package does not construct, such as a pointer to a
-// constraint, at any List depth. It also refuses a DataType reference that resolves to another reference
-// alone or to no constraint.
+// constraint, at any List depth.
 func CheckConstraint(c Constraint) error {
 	if c == nil {
 		return errors.New("schema: no constraint")
@@ -948,14 +889,7 @@ func CheckConstraint(c Constraint) error {
 	if !isAlias {
 		return nil
 	}
-	if inner, isAlias := held.resolved.(AliasConstraint); isAlias {
-		return fmt.Errorf("schema: datatype %q resolves to datatype %q alone; a datatype declares a built-in type or a List", held.DataTypeName(), inner.DataTypeName())
-	}
-	terminal := ResolveAlias(c)
-	if open, isOpen := terminal.(AliasConstraint); isOpen {
-		return fmt.Errorf("schema: datatype %q resolves to no constraint", open.DataTypeName())
-	}
-	return CheckConstraint(terminal)
+	return CheckConstraint(held.resolved)
 }
 
 // constraintFault describes the first fault of c, or of a List element at any depth.

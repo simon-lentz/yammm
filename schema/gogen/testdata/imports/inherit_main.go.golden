@@ -26,7 +26,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"inherit_common.yammm": "schema \"common\"\n\ntype RegionCode = String [5, 5]\n\npart type Marker {\n\tid UUID primary\n}\n\nabstract type Located {\n\tregion RegionCode required\n\t*-> HAS_MARKER (many) Marker\n}\n",
+	"inherit_common.yammm": "schema \"common\"\n\ntype RegionCode = String[5, 5]\n\npart type Marker {\n\tid UUID primary\n}\n\nabstract type Located {\n\tregion RegionCode required\n\t*-> HAS_MARKER (many) Marker\n}\n",
 	"inherit_main.yammm":   "schema \"geo\"\n\nimport \"inherit_common.yammm\" as common\n\ntype City extends common.Located {\n\tname String primary\n}\n",
 }
 

@@ -1,0 +1,5 @@
+schema "d"
+
+type Broken {
+	name String
+}

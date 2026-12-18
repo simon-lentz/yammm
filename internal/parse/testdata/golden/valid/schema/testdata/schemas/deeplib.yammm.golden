@@ -1,0 +1,38 @@
+{
+  "name": "\"deeplib\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "types": [
+    {
+      "name": "Deep",
+      "name_span": {
+        "s": 28,
+        "e": 32
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 39,
+              "e": 45
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 36,
+            "e": 53
+          }
+        }
+      ],
+      "span": {
+        "s": 18,
+        "e": 55
+      }
+    }
+  ]
+}

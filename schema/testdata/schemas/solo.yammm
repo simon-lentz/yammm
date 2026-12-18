@@ -1,0 +1,5 @@
+schema "solo"
+
+type T {
+	id String primary
+}

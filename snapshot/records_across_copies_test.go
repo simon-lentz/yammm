@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/recordtest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -177,11 +178,11 @@ func TestCopies_ADuplicateWalksTheSameBuiltAndLoaded(t *testing.T) {
 	walks := func(snap graph.Snapshot) [][]string {
 		var out [][]string
 		for d := range snap.Duplicates() {
-			out = append(out, recordtest.Walk(d.Instance(), loadedRecordsOptions()))
+			out = append(out, walkRecord(d.Instance(), loadedRecordsOptions()))
 		}
 		return out
 	}
-	yammmtest.Diff(t, recordtest.Walk(built, loadedRecordsOptions()), recordtest.Walk(loaded, loadedRecordsOptions()))
+	yammmtest.Diff(t, walkRecord(built, loadedRecordsOptions()), walkRecord(loaded, loadedRecordsOptions()))
 	yammmtest.Diff(t, walks(built), walks(loaded))
 }
 
@@ -275,9 +276,7 @@ func TestZeroRoots_EachPanicNamesTheCallAndWhatIsZero(t *testing.T) {
 		"snapshot.Unmarshal: zero Schema":      func() { _, _ = snapshot.Unmarshal(ctx, data, schema.Schema{}) },
 		"snapshot.Verify: zero Schema":         func() { _ = snapshot.Verify(ctx, data, schema.Schema{}) },
 	} {
-		if got := yammmtest.AssertPanics(t, call); got != want {
-			t.Errorf("panic = %v, want %q", got, want)
-		}
+		assert.PanicsWithValue(t, want, call)
 	}
 }
 

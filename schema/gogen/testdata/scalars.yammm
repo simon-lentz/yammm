@@ -7,6 +7,6 @@ type County {
 	/* population is the resident count at the last census. */
 	population Integer required
 	area_sq_km Float
-	founded Date required
+	founded    Date required
 	updated_at Timestamp
 }

@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/instance"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
@@ -48,9 +50,7 @@ type Person {
 func documentShapes(t *testing.T) (schema.Schema, snapparts.Parts) {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), documentShapesSchema, "shapes.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
+	require.NoError(t, err)
 	company, person, card, empty := typeID(t, s, "Company"), typeID(t, s, "Person"), typeID(t, s, "Card"), typeID(t, s, "Empty")
 	key := func(k string) immutable.Key { return immutable.WrapKey([]any{k}) }
 	props := immutable.WrapProperties
@@ -109,9 +109,7 @@ func TestDocument_WritesEveryShapeWhereTheFormatHoldsIt(t *testing.T) {
 		`}}`
 	// The document carries the hash of its own bytes with integrity_hash empty.
 	want = strings.Replace(want, `"integrity_hash":""`, fmt.Sprintf(`"integrity_hash":"sha256:%x"`, sha256.Sum256([]byte(want))), 1)
-	if got := string(snappartstest.Document(t, s, parts)); got != want {
-		t.Errorf("Document wrote\n%s\nwant\n%s", got, want)
-	}
+	assert.Equal(t, want, string(snappartstest.Document(t, s, parts)))
 }
 
 func TestLoaded_ReadsEveryShapeBack(t *testing.T) {
@@ -119,29 +117,21 @@ func TestLoaded_ReadsEveryShapeBack(t *testing.T) {
 	s, parts := documentShapes(t)
 	snap := snappartstest.Loaded(t, s, parts)
 
-	if att := snap.Attestation(); !att.Values || att.Associations {
-		t.Errorf("attestation = %+v, want values alone", att)
-	}
-	if got := slices.Collect(snap.InstancesOf(typeID(t, s, "Empty"))); len(got) != 0 {
-		t.Errorf("the denoted type holds %d instances, want 0", len(got))
-	}
-	if !slices.Contains(snap.Types(), typeID(t, s, "Empty")) {
-		t.Errorf("types = %v, want the denoted type among them", snap.Types())
-	}
+	att := snap.Attestation()
+	assert.True(t, att.Values, "attestation = %+v, want values alone", att)
+	assert.False(t, att.Associations, "attestation = %+v, want values alone", att)
+	assert.Empty(t, slices.Collect(snap.InstancesOf(typeID(t, s, "Empty"))))
+	assert.Contains(t, snap.Types(), typeID(t, s, "Empty"))
 
 	people := slices.Collect(snap.InstancesOf(typeID(t, s, "Person")))
-	if len(people) != 2 {
-		t.Fatalf("read %d people, want 2", len(people))
-	}
+	require.Len(t, people, 2)
 	p1 := people[0]
-	if got := p1.Properties().Clone()["score"]; got != float64(2) {
-		t.Errorf("score = %#v, want the float64 2", got)
-	}
-	if p1.Provenance().SourceName() != "feed" || p1.Provenance().Path().String() != "$.rows" {
-		t.Errorf("provenance = %v, want feed at $.rows", p1.Provenance())
-	}
-	if cards := slices.Collect(p1.Composed("CARDS")); len(cards) != 1 || cards[0].TypeID() != typeID(t, s, "Card") {
-		t.Errorf("composed = %v, want one Card", cards)
+	assert.Equal(t, float64(2), p1.Properties().Clone()["score"])
+	assert.Equal(t, "feed", p1.Provenance().SourceName())
+	assert.Equal(t, "$.rows", p1.Provenance().Path().String())
+	cards := slices.Collect(p1.Composed("CARDS"))
+	if assert.Len(t, cards, 1) {
+		assert.Equal(t, typeID(t, s, "Card"), cards[0].TypeID())
 	}
 
 	var since []string
@@ -150,15 +140,16 @@ func TestLoaded_ReadsEveryShapeBack(t *testing.T) {
 		since = append(since, e.Source().PrimaryKey().String()+"="+v)
 	}
 	slices.Sort(since)
-	if want := []string{`["p1"]=2020`, `["p2"]=`}; !slices.Equal(since, want) {
-		t.Errorf("edges = %q, want %q", since, want)
-	}
+	assert.Equal(t, []string{`["p1"]=2020`, `["p2"]=`}, since)
 
-	if got := slices.Collect(snap.Duplicates()); len(got) != 1 || got[0].Instance().Properties().Clone()["score"] != 3.5 {
-		t.Errorf("duplicates = %v, want one holding the score 3.5", got)
+	got := slices.Collect(snap.Duplicates())
+	if assert.Len(t, got, 1) {
+		assert.Equal(t, 3.5, got[0].Instance().Properties().Clone()["score"])
 	}
-	if got := slices.Collect(snap.Unresolved()); len(got) != 1 || got[0].Relation() != "MENTOR" || got[0].Reason() != graph.ReasonTargetMissing {
-		t.Errorf("unresolved = %v, want one MENTOR target_missing", got)
+	unresolved := slices.Collect(snap.Unresolved())
+	if assert.Len(t, unresolved, 1) {
+		assert.Equal(t, "MENTOR", unresolved[0].Relation())
+		assert.Equal(t, graph.ReasonTargetMissing, unresolved[0].Reason())
 	}
 }
 
@@ -178,9 +169,7 @@ type Stranger {
 	id String primary
 }
 `, "other.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
+	require.NoError(t, err)
 	for _, c := range []struct {
 		name  string
 		parts snapparts.Parts
@@ -200,18 +189,14 @@ type Stranger {
 	} {
 		tb := &recordingTB{TB: t}
 		snappartstest.Document(tb, s, c.parts)
-		if !slices.ContainsFunc(tb.fatals, func(msg string) bool { return strings.Contains(msg, c.want) }) {
-			t.Errorf("%s: fatals = %q, want one naming %q", c.name, tb.fatals, c.want)
-		}
+		assert.True(t, slices.ContainsFunc(tb.fatals, func(msg string) bool { return strings.Contains(msg, c.want) }), "%s: fatals = %q, want one naming %q", c.name, tb.fatals, c.want)
 	}
 }
 
 func typeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
 	t.Helper()
 	typ, ok := s.Type(name)
-	if !ok {
-		t.Fatalf("%s type missing", name)
-	}
+	require.True(t, ok, "%s type missing", name)
 	return typ.ID()
 }
 
@@ -243,9 +228,7 @@ type Zeta {
 	id String primary
 }
 `, "rows.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
+	require.NoError(t, err)
 	alpha, beta, zeta := typeID(t, s, "Alpha"), typeID(t, s, "Beta"), typeID(t, s, "Zeta")
 	key := func(k string) immutable.Key { return immutable.WrapKey([]any{k}) }
 	const table = `"types":[{"schema":"rows","name":"Alpha"},{"schema":"rows","name":"Beta"},{"schema":"rows","name":"Zeta"}]`
@@ -258,9 +241,7 @@ type Zeta {
 		Edges: []snapparts.Edge{{Relation: "TO", SourceType: beta, SourceKey: key("b"), TargetKey: key("z")}},
 	}))
 	for _, want := range []string{table, `"target_type":2,"target_key":["z"]`} {
-		if !strings.Contains(edge, want) {
-			t.Errorf("the edge's document holds no %s:\n%s", want, edge)
-		}
+		assert.Contains(t, edge, want)
 	}
 
 	record := string(snappartstest.Document(t, s, snapparts.Parts{
@@ -268,9 +249,7 @@ type Zeta {
 		Unresolved: []snapparts.Unresolved{{SourceType: beta, SourceKey: key("b"), Relation: "TO", TargetKey: key("z"), Reason: "target_missing"}},
 	}))
 	for _, want := range []string{table, `"source_type":1,"source_key":["b"]`} {
-		if !strings.Contains(record, want) {
-			t.Errorf("the record's document holds no %s:\n%s", want, record)
-		}
+		assert.Contains(t, record, want)
 	}
 }
 
@@ -279,29 +258,21 @@ func TestDocument_WritesAProvenancePathAsHeld(t *testing.T) {
 	s, parts := documentShapes(t)
 	parts.Instances[0].Provenance = instance.NewProvenance("feed", "not a path", location.Span{})
 	doc := string(snappartstest.Document(t, s, parts))
-	if !strings.Contains(doc, `"source_name":"feed","path":"not a path"`) {
-		t.Errorf("no path as held in:\n%s", doc)
-	}
+	assert.Contains(t, doc, `"source_name":"feed","path":"not a path"`)
 }
 
 func TestDocument_SignsTheHeaderBesideAPropertyOfTheSameName(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), "schema \"named\"\n\ntype H {\n\tid String primary\n\tintegrity_hash String\n}\n", "named.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
+	require.NoError(t, err)
 	h := typeID(t, s, "H")
 	parts := snapparts.Parts{Instances: []snapparts.Instance{{
 		TypeID: h, PrimaryKey: immutable.WrapKey([]any{"h1"}),
 		Properties: immutable.WrapProperties(map[string]any{"id": "h1", "integrity_hash": ""}),
 	}}}
 	data := snappartstest.Document(t, s, parts)
-	if !strings.Contains(string(data), `"properties":{"id":"h1","integrity_hash":""}`) {
-		t.Fatalf("Document moved the property:\n%s", data)
-	}
-	if err := snapshot.Verify(t.Context(), data, s); err != nil {
-		t.Errorf("Verify: %s", err)
-	}
+	require.Contains(t, string(data), `"properties":{"id":"h1","integrity_hash":""}`)
+	assert.NoError(t, snapshot.Verify(t.Context(), data, s))
 }
 
 func TestLoaded_FailsTheTestOnARefusedDocument(t *testing.T) {
@@ -316,7 +287,7 @@ func TestLoaded_FailsTheTestOnARefusedDocument(t *testing.T) {
 	}
 	tb := &recordingTB{TB: t}
 	snappartstest.Loaded(tb, s, parts)
-	if len(tb.fatals) != 1 || !strings.Contains(tb.fatals[0], "E_SNAPSHOT_DANGLING_REFERENCE") {
-		t.Errorf("fatals = %q, want one naming E_SNAPSHOT_DANGLING_REFERENCE", tb.fatals)
+	if assert.Len(t, tb.fatals, 1) {
+		assert.Contains(t, tb.fatals[0], "E_SNAPSHOT_DANGLING_REFERENCE")
 	}
 }

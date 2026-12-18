@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 func TestParse_SkipsOneLeadingByteOrderMark(t *testing.T) {
 	t.Parallel()
-	src := sourcetest.ID("data.json")
+	src := yammmtest.Must(location.NewSourceID("data.json"))
 	parsed, result := Parse(context.Background(), src, []byte("\uFEFF{\"Test\": [{\"id\": \"a\"}]}"))
 	if diagtest.Err(result) != nil {
 		t.Fatalf("issues: %s", result.String())

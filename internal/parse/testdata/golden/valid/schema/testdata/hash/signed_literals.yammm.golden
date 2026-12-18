@@ -1,0 +1,81 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 44,
+              "e": 51
+            }
+          },
+          "span": {
+            "s": 41,
+            "e": 51
+          }
+        },
+        {
+          "name": "f",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 56,
+              "e": 61
+            }
+          },
+          "span": {
+            "s": 53,
+            "e": 61
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"m\"",
+          "expr": "(\u0026\u0026 (\u003e (p \"n\") -5) (\u003e (p \"f\") -0.5))",
+          "span": {
+            "s": 64,
+            "e": 88
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 90
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 70,
+      "e": 88
+    }
+  ]
+}

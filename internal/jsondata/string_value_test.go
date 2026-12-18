@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // The refused element is still produced: a member whose name holds the string is removed, and one whose value
@@ -38,7 +39,7 @@ func TestParse_AStringThatIsNotItsTextIsRefused(t *testing.T) {
 			t.Parallel()
 			// The element starts at column 2 of line 2.
 			doc := "{\"T\": [{\"id\": \"before\"},\n " + c.elem + ", {\"id\": \"after\"}]}"
-			parsed, result := Parse(context.Background(), sourcetest.ID("data.json"), []byte(doc))
+			parsed, result := Parse(context.Background(), yammmtest.Must(location.NewSourceID("data.json")), []byte(doc))
 			if got := len(allIssues(result)); got != len(c.columns) {
 				t.Fatalf("got %d issues, want %d:%s", got, len(c.columns), describe(result))
 			}
@@ -78,7 +79,7 @@ func TestParse_ARefusedElementHoldsEachFaultedValueAtItsMember(t *testing.T) {
 	t.Parallel()
 	doc := "{\"T\": [{\"id\": \"a\", \"m\": {\"_target_id\": \"x\xff\", \"w\": 1}, \"ok\": [1, {\"k\": \"v\"}], " +
 		"\"lines\": [{\"sku\": \"s\"}, {\"sku\": \"t\", \"tags\": [\"u\", \"v\xfe\"]}], \"n\xff\": 2}]}"
-	parsed, result := Parse(t.Context(), sourcetest.ID("data.json"), []byte(doc))
+	parsed, result := Parse(t.Context(), yammmtest.Must(location.NewSourceID("data.json")), []byte(doc))
 	if got := len(allIssues(result)); got != 3 || len(parsed["T"].Elements) != 1 || !parsed["T"].Elements[0].Refused {
 		t.Fatalf("got %d issues and %v, want 3 and one refused element:%s", got, parsed["T"], describe(result))
 	}
@@ -109,7 +110,7 @@ func TestParse_ATextFaultEditsTheOccurrenceTheDecoderKeeps(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			parsed, result := Parse(t.Context(), sourcetest.ID("data.json"), []byte("{\"T\": ["+c.elem+"]}"))
+			parsed, result := Parse(t.Context(), yammmtest.Must(location.NewSourceID("data.json")), []byte("{\"T\": ["+c.elem+"]}"))
 			repeats := 0
 			for issue := range result.Issues() {
 				if strings.HasPrefix(issue.Message(), "repeated member") {
@@ -137,7 +138,7 @@ func TestParse_ATextFaultsDetailNamesWhatTheDecoderWouldRead(t *testing.T) {
 		// A string with both faults is named by its byte.
 		"{\"T\": [{\"id\": \"\xff\\ud800\"}]}": "byte 0xff is not valid UTF-8",
 	} {
-		_, result := Parse(context.Background(), sourcetest.ID("data.json"), []byte(doc))
+		_, result := Parse(context.Background(), yammmtest.Must(location.NewSourceID("data.json")), []byte(doc))
 		got := detailAt(result, "string")
 		if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "encoding/json would read it as U+FFFD") {
 			t.Errorf("detail %q, want it to start %q and name U+FFFD", got, want)
@@ -156,7 +157,7 @@ func TestParse_ATypeNameThatIsNotItsTextIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			doc := "{" + key + ": [{\"id\": \"a\"}],\n \"U\": [{\"id\": \"b\"}]}"
-			parsed, result := Parse(context.Background(), sourcetest.ID("data.json"), []byte(doc))
+			parsed, result := Parse(context.Background(), yammmtest.Must(location.NewSourceID("data.json")), []byte(doc))
 			issues := allIssues(result)
 			if len(issues) != 1 || !issueAt(result, "string", 1, 2) {
 				t.Fatalf("want one E_DATA_PARSE at 1:2:%s", describe(result))
@@ -170,7 +171,7 @@ func TestParse_ATypeNameThatIsNotItsTextIsRefused(t *testing.T) {
 
 func TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops(t *testing.T) {
 	t.Parallel()
-	_, result := Parse(t.Context(), sourcetest.ID("data.json"), []byte("{\"T\xff\": [}"))
+	_, result := Parse(t.Context(), yammmtest.Must(location.NewSourceID("data.json")), []byte("{\"T\xff\": [}"))
 	if got := len(allIssues(result)); got != 2 || !issueAt(result, "string is not valid UTF-8", 1, 2) ||
 		detailAt(result, "error skipping value") == "" {
 		t.Errorf("want the text fault and the skip's failure alone:%s", describe(result))
@@ -181,7 +182,7 @@ func TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops(t *testing.T) {
 func TestParse_AValidSurrogatePairIsRead(t *testing.T) {
 	t.Parallel()
 	doc := "{\"T\": [{\"id\": \"\\ud83d\\ude00\", \"r\": \"\uFFFD\", \"e\": \"\\uFFFD\"}]}"
-	parsed, result := Parse(context.Background(), sourcetest.ID("data.json"), []byte(doc))
+	parsed, result := Parse(context.Background(), yammmtest.Must(location.NewSourceID("data.json")), []byte(doc))
 	if (diagtest.Err(result) != nil) || len(parsed["T"].Elements) != 1 {
 		t.Fatalf("parsed %d instances:%s", len(parsed["T"].Elements), describe(result))
 	}
@@ -202,7 +203,7 @@ func TestParse_ARefusedElementCostsWhatItsCleanTwinCosts(t *testing.T) {
 	allocated := func(doc []byte) uint64 {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		Parse(t.Context(), sourcetest.ID("data.json"), doc)
+		Parse(t.Context(), yammmtest.Must(location.NewSourceID("data.json")), doc)
 		runtime.ReadMemStats(&after)
 		return after.TotalAlloc - before.TotalAlloc
 	}

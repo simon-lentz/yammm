@@ -8,7 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/clicode"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 )
@@ -237,7 +238,7 @@ func TestIsDatatypeKeyword(t *testing.T) {
 }
 
 func TestParse_RefusedTagIssueStatesTheReason(t *testing.T) {
-	_, result := Parse(t.Context(), sourcetest.ID("test://tag.json"), []byte(`{"person": []}`))
+	_, result := Parse(t.Context(), yammmtest.Must(location.NewSourceID("test://tag.json")), []byte(`{"person": []}`))
 	var issue diag.Issue
 	for found := range result.Errors() {
 		issue = found

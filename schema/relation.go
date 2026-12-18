@@ -163,16 +163,10 @@ func (r Relation) HasProperties() bool {
 	return len(r.properties) > 0
 }
 
-// equal reports whether two relations are one definition, whatever their spans and docs. A relation whose
-// target never resolved is equal to nothing, itself included.
+// equal reports whether two relations of one kind are one definition, whatever their spans and docs. A
+// relation whose target never resolved is equal to nothing, itself included.
 func (r Relation) equal(other Relation) bool {
-	if r.IsZero() || other.IsZero() {
-		return r == other
-	}
 	if r.name != other.name {
-		return false
-	}
-	if r.kind != other.kind {
 		return false
 	}
 	if r.targetID.IsZero() || other.targetID.IsZero() || r.targetID != other.targetID {

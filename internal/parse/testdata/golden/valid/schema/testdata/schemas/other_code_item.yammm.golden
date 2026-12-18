@@ -1,0 +1,57 @@
+{
+  "name": "\"other\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "datatypes": [
+    {
+      "name": "Code",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "2",
+          "2"
+        ],
+        "span": {
+          "s": 28,
+          "e": 40
+        }
+      },
+      "span": {
+        "s": 16,
+        "e": 40
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 46,
+        "e": 50
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        }
+      ],
+      "span": {
+        "s": 41,
+        "e": 73
+      }
+    }
+  ]
+}

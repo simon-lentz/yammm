@@ -6,11 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/alecthomas/participle/v2/lexer"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -28,7 +27,7 @@ type C {
 	id String primary
 }
 `
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 2 {
 		t.Errorf("got %d issues, want 2", len(issues))
 		for _, iss := range issues {
@@ -50,7 +49,7 @@ type C {
 
 func TestRecovery_GoodMembersSurviveABadOne(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tbroken @\n\tname String\n\tage Integer\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Errorf("got %d issues, want 1", len(issues))
 	}
@@ -93,7 +92,7 @@ func TestRecovery_MalformedNumberOwnsTheDiagnosis(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 			}
@@ -130,7 +129,7 @@ func TestRecovery_SpansAreNeverInverted(t *testing.T) {
 	}
 	for _, src := range sources {
 		t.Run(src, func(t *testing.T) {
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			assertSpansWithinSource(t, src, issues)
 			assertNodeSpansWithinSource(t, src, file)
 		})
@@ -212,7 +211,7 @@ func TestRecovery_MembersAfterAFailedOneSurvive(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.what, func(t *testing.T) {
-			file, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Errorf("got %d diagnostics, want 1: %v", len(issues), issues)
 			}
@@ -249,7 +248,7 @@ func TestRecovery_AModifierDoesNotRestartRecovery(t *testing.T) {
 		"schema \"s\"\ntype T {\n\tid String primary\n\tx 123 primary\n}\n",
 		"schema \"s\"\ntype T {\n\tid String primary\n\tx 123 required\n}\n",
 	} {
-		_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(issues) != 1 {
 			t.Errorf("%q: got %d diagnostics, want 1: %v", src, len(issues), issues)
 		}
@@ -260,7 +259,7 @@ func TestRecovery_AModifierDoesNotRestartRecovery(t *testing.T) {
 // diagnostic, nor draw the header's Fatal severity.
 func TestRecovery_HeaderFailureOwnsItsOwnDiagnostic(t *testing.T) {
 	src := "schema\n\ty Integer[0x10, 5]\n"
-	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) == 0 {
 		t.Fatal("no diagnostic")
 	}
@@ -275,7 +274,7 @@ func TestRecovery_HeaderFailureOwnsItsOwnDiagnostic(t *testing.T) {
 // Without the floor, recovery restarts before the failed construct and reports it twice.
 func TestRecovery_DeclarationResyncHasAByteFloor(t *testing.T) {
 	src := "/* d */ @\nA "
-	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Errorf("got %d diagnostics, want 1: %v", len(issues), issues)
 	}
@@ -285,7 +284,7 @@ func TestRecovery_DeclarationResyncHasAByteFloor(t *testing.T) {
 // fails once.
 func TestRecovery_DeclarationLevelRegexIsNotADocComment(t *testing.T) {
 	src := "schema \"s\"\ntype A = \n/*/ \ntype B {\n\tid String primary\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Errorf("got %d diagnostics, want 1: %v", len(issues), issues)
 	}
@@ -308,7 +307,7 @@ func TestRecovery_TokenSpanAtCollapsesInsideAToken(t *testing.T) {
 	b := &builder{
 		ps:         mustParsers(),
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 		toks:       lexTokens(t, src),
 	}
@@ -327,7 +326,7 @@ func TestRecovery_SpanOfClampsAnInvertedPair(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	b := &builder{
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 	}
 	const start, end = 30, 4
@@ -348,7 +347,7 @@ func TestRecovery_ErrorWithoutAPositionIsStillReported(t *testing.T) {
 	b := &builder{
 		ps:         mustParsers(),
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 		toks:       lexTokens(t, src),
 	}
@@ -387,7 +386,7 @@ func TestRecovery_PositionAtClampsAnOutOfRangeOffset(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n}\n"
 	b := &builder{
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 	}
 	for _, offset := range []int{-1, len(src), len(src) + 100} {
@@ -403,7 +402,7 @@ func TestRecovery_PositionAtClampsAnOutOfRangeOffset(t *testing.T) {
 
 func TestRecovery_UnclosedBodyReportsAtEOF(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
 		t.Fatalf("got %v, want one E_SYNTAX", issues)
 	}
@@ -419,7 +418,7 @@ func TestRecovery_UnclosedBodyReportsAtEOF(t *testing.T) {
 // the value.
 func TestRecovery_LookaheadIsNotWiderThanTwo(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary @a(x,\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Errorf("got %d diagnostics, want 1 — the lookahead window widened", len(issues))
 	}
@@ -434,7 +433,7 @@ func TestRecovery_LookaheadIsNotWiderThanTwo(t *testing.T) {
 // A resync that did not stop on "import" would swallow the import that follows.
 func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 	src := "schema \"s\"\nimport 123\nimport \"b.yammm\" as bee\ntype T {\n\tid String primary\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 	}
@@ -449,7 +448,7 @@ func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 	}
 
 	// With nothing after it, recovery has no following import to stop at.
-	_, atEOF := Parse([]byte("schema \"s\"\nimport 123\n"), sourcetest.ID("s.yammm"))
+	_, atEOF := Parse([]byte("schema \"s\"\nimport 123\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(atEOF) != 1 || atEOF[0].Code() != diag.E_SYNTAX {
 		t.Errorf("malformed import at end of file gave %v, want one E_SYNTAX", atEOF)
 	}
@@ -484,7 +483,7 @@ func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\t" + tc.member + "\n}\n"
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != tc.wantIssues || len(issues) == 0 {
 				t.Fatalf("got %d diagnostics, want %d: %v", len(issues), tc.wantIssues, issues)
 			}
@@ -515,7 +514,7 @@ func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 
 func TestRecovery_HeaderFailureIsFatalAndFlagged(t *testing.T) {
 	src := "schema\ntype T {\n\tid String primary\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 	}
@@ -654,7 +653,7 @@ func TestRecovery_ContextualKeywordPropertiesSurvive(t *testing.T) {
 	for _, name := range []string{"type", "schema", "import", "extends", "primary", "required", "one", "many", "abstract", "datatype", "includes"} {
 		t.Run(name, func(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\tid String primary\n\tbroken @\n\t" + name + " String\n}\n"
-			file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Fatalf("got %d diagnostics, want 1: %v", len(issues), issues)
 			}
@@ -684,7 +683,7 @@ func TestRecovery_OneDefectDrawsOneDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + tc.member + "\n}\n"
-			_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Errorf("got %d diagnostics, want 1 — recovery restarted inside the failed member: %v",
 					len(issues), issues)
@@ -696,7 +695,7 @@ func TestRecovery_OneDefectDrawsOneDiagnostic(t *testing.T) {
 // "/*/" lexes as REGEXP, so recovery must classify a doc comment by token type and not by its text's prefix.
 func TestRecovery_RegexIsNotADocComment(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tx @\n\t/*/\n\ty String\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 {
 		t.Fatalf("got %d diagnostics, want 1: %v", len(issues), issues)
 	}
@@ -716,7 +715,7 @@ func TestRecovery_RegexIsNotADocComment(t *testing.T) {
 // it.
 func TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn(t *testing.T) {
 	t.Run("abstract survives", func(t *testing.T) {
-		file, _ := Parse([]byte("abstract type A {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+		file, _ := Parse([]byte("abstract type A {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(file.Types) != 1 {
 			t.Fatalf("got %d types, want 1", len(file.Types))
 		}
@@ -725,13 +724,13 @@ func TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn(t *testing.T) {
 		}
 	})
 	t.Run("a lone type survives", func(t *testing.T) {
-		file, _ := Parse([]byte("type A {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+		file, _ := Parse([]byte("type A {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(file.Types) != 1 || len(file.Types[0].Properties) != 1 {
 			t.Errorf("types = %d, want one carrying its property", len(file.Types))
 		}
 	})
 	t.Run("an import survives", func(t *testing.T) {
-		file, _ := Parse([]byte("import \"a.yammm\" as al\ntype A {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+		file, _ := Parse([]byte("import \"a.yammm\" as al\ntype A {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 		if len(file.Imports) != 1 || len(file.Types) != 1 {
 			t.Errorf("imports = %d types = %d, want 1 and 1", len(file.Imports), len(file.Types))
 		}
@@ -742,7 +741,7 @@ func TestRecovery_HeaderFailureKeepsTheDeclarationItStopsOn(t *testing.T) {
 // real diagnostic.
 func TestRecovery_MalformedNumberDoesNotSwallowAnEarlierDefect(t *testing.T) {
 	src := "type A {\n\ty Integer[0x10, 5]\n}\n"
-	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 2 {
 		t.Fatalf("got %d diagnostics, want 2 — the header failure and the literal: %v", len(issues), issues)
 	}
@@ -759,7 +758,7 @@ func TestRecovery_PositionAtSnapsIntoAValidRune(t *testing.T) {
 	src := "€x"
 	b := &builder{
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 	}
 	want := []struct{ offset, column, at int }{
@@ -780,7 +779,7 @@ func TestRecovery_PositionAtLeavesAnInvalidByteWhereItIs(t *testing.T) {
 	src := "ab\n\x82\xe2\x82cd"
 	b := &builder{
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 	}
 	for offset := range len(src) + 1 {
@@ -800,7 +799,7 @@ func TestRecovery_PositionAtHoldsAtOffsetZero(t *testing.T) {
 	src := "\x82x"
 	b := &builder{
 		src:        src,
-		sourceID:   sourcetest.ID("s.yammm"),
+		sourceID:   yammmtest.Must(location.NewSourceID("s.yammm")),
 		lineStarts: lineStarts(src),
 	}
 	got := b.positionAt(0)
@@ -835,7 +834,7 @@ func TestRecovery_ASyntaxErrorOnAnInvalidByteUnderlinesIt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, issues := Parse([]byte(tt.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(tt.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) == 0 {
 				t.Fatal("no issue; want one naming the invalid byte")
 			}

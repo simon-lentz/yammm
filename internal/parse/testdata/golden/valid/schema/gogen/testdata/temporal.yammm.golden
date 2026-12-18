@@ -317,27 +317,27 @@
           "target": {
             "name": "Casing",
             "span": {
-              "s": 501,
-              "e": 507
+              "s": 503,
+              "e": 509
             }
           },
           "span": {
             "s": 481,
-            "e": 507
+            "e": 509
           }
         },
         {
           "kind": "assoc",
           "name": "FEEDS",
           "name_span": {
-            "s": 513,
-            "e": 518
+            "s": 515,
+            "e": 520
           },
           "target": {
             "name": "Sensor",
             "span": {
-              "s": 525,
-              "e": 531
+              "s": 533,
+              "e": 539
             }
           },
           "props": [
@@ -346,46 +346,46 @@
               "constraint": {
                 "kind": "Timestamp",
                 "span": {
-                  "s": 542,
-                  "e": 551
+                  "s": 550,
+                  "e": 559
                 }
               },
               "span": {
-                "s": 536,
-                "e": 551
+                "s": 544,
+                "e": 559
               }
             }
           ],
           "span": {
-            "s": 509,
-            "e": 554
+            "s": 511,
+            "e": 562
           }
         },
         {
           "kind": "assoc",
           "name": "NEIGHBOURS",
           "name_span": {
-            "s": 560,
-            "e": 570
+            "s": 568,
+            "e": 578
           },
           "target": {
             "name": "Sensor",
             "span": {
-              "s": 578,
-              "e": 584
+              "s": 586,
+              "e": 592
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 556,
-            "e": 584
+            "s": 564,
+            "e": 592
           }
         }
       ],
       "span": {
         "s": 161,
-        "e": 586
+        "e": 594
       }
     }
   ]

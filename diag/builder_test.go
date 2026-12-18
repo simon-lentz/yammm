@@ -3,7 +3,7 @@ package diag
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -27,7 +27,7 @@ func TestNewIssue(t *testing.T) {
 }
 
 func TestIssueBuilder_WithSpan(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 
 	issue := NewIssue(Error, E_SYNTAX, "test").
@@ -66,7 +66,7 @@ func TestIssueBuilder_WithHint(t *testing.T) {
 }
 
 func TestIssueBuilder_WithRelated(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	related1 := RelatedInfo{
 		Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 		Message: "previous definition here",
@@ -94,7 +94,7 @@ func TestIssueBuilder_WithRelated(t *testing.T) {
 }
 
 func TestIssueBuilder_WithRelated_Variadic(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	related := []RelatedInfo{
 		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "first"},
 		{Span: location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}, Message: "second"},
@@ -160,7 +160,7 @@ func TestIssueBuilder_WithDetails_Variadic(t *testing.T) {
 }
 
 func TestIssueBuilder_FluentChaining(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 	related := RelatedInfo{
 		Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
@@ -192,7 +192,7 @@ func TestIssueBuilder_FluentChaining(t *testing.T) {
 }
 
 func TestIssueBuilder_BuildImmutability(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	builder := NewIssue(Error, E_DUPLICATE_TYPE, "test").
 		WithRelated(RelatedInfo{
@@ -229,7 +229,7 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 }
 
 func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	builder := NewIssue(Error, E_DUPLICATE_TYPE, "test").
 		WithRelated(RelatedInfo{
@@ -294,7 +294,7 @@ func TestNewIssue_PanicsOnInvalidInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			yammmtest.AssertPanics(t, tt.fn)
+			assert.Panics(t, tt.fn)
 		})
 	}
 }

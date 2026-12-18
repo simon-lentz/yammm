@@ -1,0 +1,69 @@
+{
+  "name": "\"entry\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "imports": [
+    {
+      "path": "\"lib/dep\"",
+      "alias": "dep",
+      "span": {
+        "s": 16,
+        "e": 39
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Thing",
+      "name_span": {
+        "s": 46,
+        "e": 51
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 58,
+              "e": 64
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 55,
+            "e": 72
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "USES",
+          "name_span": {
+            "s": 78,
+            "e": 82
+          },
+          "target": {
+            "qualifier": "dep",
+            "name": "Part",
+            "span": {
+              "s": 89,
+              "e": 97
+            }
+          },
+          "span": {
+            "s": 74,
+            "e": 97
+          }
+        }
+      ],
+      "span": {
+        "s": 41,
+        "e": 99
+      }
+    }
+  ]
+}

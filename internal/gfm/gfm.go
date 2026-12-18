@@ -139,6 +139,30 @@ func (d *Document) FencedBlocks() []FencedBlock {
 	return out
 }
 
+// Text returns the text a reader sees in n, a block or an inline: its code spans and links are their text, and
+// its raw HTML is left out.
+func (d *Document) Text(n ast.Node) string {
+	var b strings.Builder
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		switch t := c.(type) {
+		case *ast.Text:
+			if n.Kind() == ast.KindCodeSpan {
+				b.Write(t.Segment.Value(d.Source))
+			} else {
+				b.WriteString(decode(t.Segment.Value(d.Source)))
+			}
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				b.WriteByte(' ')
+			}
+		case *ast.AutoLink:
+			b.Write(t.Label(d.Source))
+		default:
+			b.WriteString(d.Text(c))
+		}
+	}
+	return b.String()
+}
+
 // decode returns s with its backslash escapes and character references decoded, through the writer goldmark
 // renders text with.
 func decode(s []byte) string {

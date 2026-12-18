@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // Every issue in File.Unparsed is an E_SYNTAX of the issue list, in the list's order.
@@ -45,7 +45,7 @@ func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			f, issues := Parse([]byte(row.src), sourcetest.ID("s.yammm"))
+			f, issues := Parse([]byte(row.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			var got []string
 			at := 0
 			for _, u := range f.Unparsed {
@@ -76,7 +76,7 @@ func TestParse_ACommaBeforeAnyConstraintValueIsUnparsed(t *testing.T) {
 		t.Run("datatype "+c, func(t *testing.T) {
 			t.Parallel()
 			src := "schema \"s\"\ntype E = " + c + "[,]\n"
-			f, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+			f, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			at := strings.Index(src, ",")
 			if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX || issues[0].Span().Start.Offset != at {
 				t.Errorf("issues = %s, want one E_SYNTAX at the comma", messages(issues))
@@ -108,7 +108,7 @@ func TestParse_ExpressionsHoldsEveryInvariantExpression(t *testing.T) {
 		"\t! \"\\xff\" id  ==  \"b\"\n" +
 		"\t! \"c\xff\" id  =~  /d/\n" +
 		"\t! \"\\xZZ\" id  !=  \"e\"\n}\n"
-	f, _ := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	f, _ := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	var got []string
 	for _, span := range f.Expressions {
 		got = append(got, src[span.Start.Offset:span.End.Offset])

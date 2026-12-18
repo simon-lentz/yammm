@@ -74,16 +74,3 @@ func RunConcurrent(n, iters int, body func()) {
 	}
 	wg.Wait()
 }
-
-// AssertPanics runs fn, reports a test error unless it panicked, and returns the recovered value.
-func AssertPanics(tb testing.TB, fn func()) (recovered any) {
-	tb.Helper()
-	defer func() {
-		recovered = recover()
-		if recovered == nil {
-			tb.Errorf("expected panic, got none")
-		}
-	}()
-	fn()
-	return nil
-}

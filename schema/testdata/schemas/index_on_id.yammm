@@ -1,0 +1,6 @@
+schema "main"
+
+type T {
+	id String primary
+	x  String @index(id)
+}

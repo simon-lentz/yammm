@@ -1,7 +1,7 @@
 schema "full"
 
-type FipsCode = String [5, 5]
-type Tier = Enum ["gold", "silver"]
+type FipsCode = String[5, 5]
+type Tier     = Enum["gold", "silver"]
 
 abstract type Auditable {
 	created_at Timestamp required
@@ -18,12 +18,12 @@ type State {
 }
 
 type County extends Auditable {
-	fips FipsCode primary
-	tier Tier required
-	status Enum ["active", "merged"] required
+	fips       FipsCode primary
+	tier       Tier required
+	status     Enum["active", "merged"] required
 	population Integer required
-	centroid Vector [2]
-	aliases List <FipsCode>
+	centroid   Vector[2]
+	aliases    List<FipsCode>
 	--> IN_STATE (one) State {
 		since Integer required
 	}

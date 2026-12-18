@@ -3,20 +3,20 @@
 schema "bench_relations"
 
 type Warehouse {
-	id String primary
+	id   String primary
 	name String required
 
 	--> SUPPLIES (many) Depot
-	*-> BAYS (many) Bay
+	*-> BAYS     (many) Bay
 }
 
 type Depot {
-	id String primary
-	name String required
+	id     String primary
+	name   String required
 	region String[2, 2] required
 
 	--> NEAREST (one) Warehouse
-	--> PEERS (_:many) Depot
+	--> PEERS   (_:many) Depot
 	--> CARRIES (many) Item {
 		quantity Integer required
 		reserved Integer
@@ -26,18 +26,18 @@ type Depot {
 }
 
 part type Bay {
-	id String primary
+	id       String primary
 	position Integer required
 }
 
 part type Dock {
-	id String primary
+	id    String primary
 	width Float
 }
 
 type Item {
-	sku String primary
-	title String[1, 200] required
+	sku    String primary
+	title  String[1, 200] required
 	weight Float[0.0, _]
 
 	--> REPLACES (one:one) Item

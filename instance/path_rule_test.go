@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
@@ -94,7 +94,7 @@ func TestComposedChildProvenance_FollowsTheParent(t *testing.T) {
 	}
 
 	span := location.Span{
-		Source: sourcetest.ID("test://data.json"),
+		Source: yammmtest.Must(location.NewSourceID("test://data.json")),
 		Start:  location.Position{Line: 3, Column: 5, Offset: 20},
 		End:    location.Position{Line: 3, Column: 9, Offset: 24},
 	}
@@ -155,7 +155,7 @@ func TestFatal_CarriesProvenance(t *testing.T) {
 }
 
 func TestProvenance_ReachesEveryDiagnostic(t *testing.T) {
-	src := sourcetest.ID("data.json")
+	src := yammmtest.Must(location.NewSourceID("data.json"))
 	span := location.Span{Source: src, Start: location.Position{Line: 7, Column: 3, Offset: 40}, End: location.Position{Line: 7, Column: 9, Offset: 46}}
 	prov := instance.NewProvenance("data.json", path.Root.Key("Doc").Index(2), span)
 	v := instance.NewValidator(loadSrc(t, docSrc))

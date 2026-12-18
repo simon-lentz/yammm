@@ -4,13 +4,12 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
 func TestIssue_Accessors(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 	related := []RelatedInfo{
 		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "previous definition here"},
@@ -55,7 +54,7 @@ func TestIssue_Accessors(t *testing.T) {
 }
 
 func TestIssue_HasSpan(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	tests := []struct {
 		name  string
@@ -100,7 +99,7 @@ func TestIssue_HasSpan(t *testing.T) {
 }
 
 func TestIssue_IsZero(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	tests := []struct {
 		name  string
@@ -249,7 +248,7 @@ func TestIssue_IsValid(t *testing.T) {
 }
 
 func TestIssue_Related_DefensiveCopy(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	original := []RelatedInfo{
 		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "original"},
 	}
@@ -373,7 +372,7 @@ func TestIssue_LogValue_MinimalIssue(t *testing.T) {
 }
 
 func TestIssue_LogValue_FullIssue(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	issue := NewIssue(Error, E_DUPLICATE_TYPE, "full issue").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 7, Column: 3}, End: location.Position{Line: 7, Column: 3}}).
 		WithPath("data.json", "$.Widget[0].name").
@@ -452,7 +451,7 @@ func TestIssue_LogValue_OmitsEmptyFields(t *testing.T) {
 }
 
 func TestIssue_LogValue_SchemaOnly_OmitsPath(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	issue := NewIssue(Error, E_DUPLICATE_TYPE, "schema-only").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()

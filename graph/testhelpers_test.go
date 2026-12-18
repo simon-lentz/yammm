@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -352,7 +352,7 @@ func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 // mustValidInstance validates props, holding the key pk states, as one typeName instance over s.
 func mustValidInstance(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
+	return schematest.Valid(t, s, typeName, keyedProps(t, s, typeName, pk, props))
 }
 
 // keyedProps returns props with each primary-key property the key states, where props does not state it.
@@ -436,7 +436,7 @@ func mustValidInstanceWithEdge(
 	targetKeys [][]any,
 ) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName,
+	return schematest.Valid(t, s, typeName,
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, nil, targetKeys...))
 }
 
@@ -453,7 +453,7 @@ func mustValidInstanceWithEdgeProps(
 	edgeProps map[string]any,
 ) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName,
+	return schematest.Valid(t, s, typeName,
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, edgeProps, targetKey))
 }
 
@@ -467,7 +467,7 @@ func mustValidInstanceWithEmptyEdge(
 	relationName string,
 ) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName,
+	return schematest.Valid(t, s, typeName,
 		withTargets(t, s, typeName, keyedProps(t, s, typeName, pk, props), relationName, nil))
 }
 
@@ -487,7 +487,7 @@ func partData(t *testing.T, s schema.Schema, typeName string, pk []any, props ma
 // composition relation.
 func parentWith(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any, relation string, children ...map[string]any) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, typeName, composedData(t, s, typeName, keyedProps(t, s, typeName, pk, props), relation, children...))
+	return schematest.Valid(t, s, typeName, composedData(t, s, typeName, keyedProps(t, s, typeName, pk, props), relation, children...))
 }
 
 // composedData returns data holding children under typeName's composition relation.
@@ -687,5 +687,5 @@ func typeIDOf(t *testing.T, s schema.Schema, name string) schema.TypeID {
 
 func rootInstance(t *testing.T, s schema.Schema, name, key string) instance.ValidInstance {
 	t.Helper()
-	return instancetest.Valid(t, s, name, map[string]any{"id": key})
+	return schematest.Valid(t, s, name, map[string]any{"id": key})
 }

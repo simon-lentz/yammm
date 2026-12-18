@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // Each case marks the refused run with "@" and "#", which the test replaces with the run's bytes.
@@ -33,7 +33,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 				t.Parallel()
 				at := strings.Index(place, "@#")
 				src := strings.Replace(place, "@#", run.bytes, 1)
-				_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+				_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 				var found []diag.Issue
 				for _, iss := range issues {
 					if iss.Code() == diag.E_SYNTAX && iss.Message() == run.why {
@@ -59,7 +59,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 func TestParse_SourceRulesReportEachRun(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\n// a \xff b \x00 c \xfe d\ntype T {\n\tid String primary\n\tk Enum[\"\\0\", \"\\uFEFF\"]\n}\n"
-	_, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	var got []string
 	for _, iss := range issues {
 		got = append(got, iss.Code().String()+" "+iss.Message())
@@ -93,7 +93,7 @@ func TestParse_AStringValueIsValidUTF8(t *testing.T) {
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, issues := Parse([]byte(tc.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			for _, iss := range issues {
 				if iss.Code() == tc.code && iss.Message() == tc.message {
 					return
@@ -103,7 +103,7 @@ func TestParse_AStringValueIsValidUTF8(t *testing.T) {
 		})
 	}
 
-	f, issues := Parse([]byte(checkSource(`e Enum["caf\xc3\xa9", "b"]`)), sourcetest.ID("s.yammm"))
+	f, issues := Parse([]byte(checkSource(`e Enum["caf\xc3\xa9", "b"]`)), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if got := f.Types[0].Properties[1].Constraint.EnumLits[0].Text; len(issues) != 0 || got != "café" {
 		t.Errorf("escapes forming UTF-8: value %q, issues %v; want café and none", got, issues)
 	}
@@ -122,7 +122,7 @@ func TestParse_APatternNamingASurrogateIsKept(t *testing.T) {
 	} {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			f, issues := Parse([]byte(checkSource(`p Pattern["`+pattern+`"]`)), sourcetest.ID("s.yammm"))
+			f, issues := Parse([]byte(checkSource(`p Pattern["`+pattern+`"]`)), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Errorf("issues: %s", messages(issues))
 			}
@@ -136,10 +136,10 @@ func TestParse_APatternNamingASurrogateIsKept(t *testing.T) {
 // A run of invalid bytes stops before a U+FFFD written as itself.
 func TestParse_SourceRulesAcceptTheReplacementCharacter(t *testing.T) {
 	t.Parallel()
-	if _, issues := Parse([]byte("schema \"s\"\n// \uFFFD\ntype T {\n\tid String primary\n\te Enum[\"s\uFFFD\", \"b\"]\n}\n"), sourcetest.ID("s.yammm")); len(issues) != 0 {
+	if _, issues := Parse([]byte("schema \"s\"\n// \uFFFD\ntype T {\n\tid String primary\n\te Enum[\"s\uFFFD\", \"b\"]\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm"))); len(issues) != 0 {
 		t.Errorf("issues: %s", messages(issues))
 	}
-	_, issues := Parse([]byte("schema \"s\"\n// \xff\uFFFD\ntype T {\n\tid String primary\n}\n"), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte("schema \"s\"\n// \xff\uFFFD\ntype T {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 || issues[0].Span().End.Offset-issues[0].Span().Start.Offset != 1 {
 		t.Errorf("want one fault one byte wide before U+FFFD, got %v", issues)
 	}
@@ -156,7 +156,7 @@ func TestNextTextFault_JudgesTheFirstByte(t *testing.T) {
 
 func TestParse_ARegexLiteralHoldingARefusedByteDrawsOneDiagnostic(t *testing.T) {
 	t.Parallel()
-	_, issues := Parse([]byte("schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id =~ /a\xffb/\n}\n"), sourcetest.ID("s.yammm"))
+	_, issues := Parse([]byte("schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id =~ /a\xffb/\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX || issues[0].Message() != "invalid UTF-8 encoding" {
 		t.Errorf("want one E_SYNTAX at the byte, got %s", messages(issues))
 	}

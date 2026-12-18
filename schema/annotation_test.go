@@ -6,26 +6,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/schema"
 )
-
-// loadNoErr loads a schema that must complete without errors, and returns the result so a test can read its
-// warnings.
-func loadNoErr(t *testing.T, source string) (schema.Schema, diag.Result) {
-	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), source, "main.yammm", schema.WithWarnings(warn))
-	})
-	if diagtest.Err(res) != nil {
-		t.Fatalf("schema should load without errors, got: %v", res)
-	}
-	if s.IsZero() {
-		t.Fatal("schema returned nil despite no errors")
-	}
-	return s, res
-}
 
 // loadAnnotationImport loads main from a temp module root, where it imports base as "./base".
 func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diag.Result) {
@@ -36,31 +23,11 @@ func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diag.
 		filepath.Join(dir, "base.yammm"): base,
 		mainPath:                         main,
 	} {
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600), path)
 	}
 	return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), mainPath, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 	})
-}
-
-func schemaType(t *testing.T, s schema.Schema, name string) schema.Type {
-	t.Helper()
-	ty, ok := s.Type(name)
-	if !ok {
-		t.Fatalf("schema has no type %q", name)
-	}
-	return ty
-}
-
-func typeProperty(t *testing.T, ty schema.Type, prop string) schema.Property {
-	t.Helper()
-	p, ok := ty.Property(prop)
-	if !ok {
-		t.Fatalf("type %q has no property %q", ty.Name(), prop)
-	}
-	return p
 }
 
 func propAnnNames(p schema.Property) []string {
@@ -95,19 +62,11 @@ type Document {
 	state String @index
 }`)
 	p := typeProperty(t, schemaType(t, s, "Document"), "state")
-	if got, want := propAnnNames(p), []string{"index"}; !slices.Equal(got, want) {
-		t.Fatalf("state annotations: got %v, want %v", got, want)
-	}
+	require.Equal(t, []string{"index"}, propAnnNames(p))
 	a, ok := p.Annotation("index")
-	if !ok {
-		t.Fatal(`p.Annotation("index") not found`)
-	}
-	if len(a.Args()) != 0 {
-		t.Errorf("@index args: got %d, want 0", len(a.Args()))
-	}
-	if a.Span().IsZero() {
-		t.Error("@index span is zero")
-	}
+	require.True(t, ok, `p.Annotation("index") not found`)
+	assert.Empty(t, a.Args())
+	assert.False(t, a.Span().IsZero(), "@index span is zero")
 }
 
 func TestAnnotation_Model_MultiplePropertyAnnotationsInOrder(t *testing.T) {
@@ -118,9 +77,7 @@ type Document {
 	state String @index @writeOnce
 }`)
 	p := typeProperty(t, schemaType(t, s, "Document"), "state")
-	if got, want := propAnnNames(p), []string{"index", "writeOnce"}; !slices.Equal(got, want) {
-		t.Errorf("state annotations: got %v, want %v", got, want)
-	}
+	assert.Equal(t, []string{"index", "writeOnce"}, propAnnNames(p))
 }
 
 func TestAnnotation_Model_TypeLevelCompositeCollected(t *testing.T) {
@@ -134,15 +91,9 @@ type Document {
 }`)
 	ty := schemaType(t, s, "Document")
 	anns := slices.Collect(ty.AllAnnotations())
-	if len(anns) != 1 {
-		t.Fatalf("want 1 type annotation, got %d", len(anns))
-	}
-	if anns[0].Name() != "index" {
-		t.Errorf("name: got %q, want index", anns[0].Name())
-	}
-	if got, want := argTexts(anns[0]), []string{"state", "published_on"}; !slices.Equal(got, want) {
-		t.Errorf("args: got %v, want %v", got, want)
-	}
+	require.Len(t, anns, 1)
+	assert.Equal(t, "index", anns[0].Name())
+	assert.Equal(t, []string{"state", "published_on"}, argTexts(anns[0]))
 }
 
 func TestAnnotation_Model_VectorArgAndDocComment(t *testing.T) {
@@ -157,15 +108,9 @@ type Document {
 }`)
 	ty := schemaType(t, s, "Document")
 	v, ok := typeProperty(t, ty, "embedding").Annotation("vector")
-	if !ok {
-		t.Fatal(`embedding.Annotation("vector") not found`)
-	}
-	if got, want := argTexts(v), []string{"cosine"}; !slices.Equal(got, want) {
-		t.Errorf("@vector args: got %v, want %v", got, want)
-	}
-	if slices.Collect(ty.AllAnnotations())[0].Documentation() == "" {
-		t.Error("@@index doc comment not collected")
-	}
+	require.True(t, ok, `embedding.Annotation("vector") not found`)
+	assert.Equal(t, []string{"cosine"}, argTexts(v))
+	assert.NotEmpty(t, slices.Collect(ty.AllAnnotations())[0].Documentation(), "@@index doc comment not collected")
 }
 
 func TestAnnotation_Hash_ExcludedFromStructuralHash(t *testing.T) {
@@ -180,18 +125,8 @@ type Document {
 	embedding Vector[768]
 	first_seen Timestamp
 }`)
-	annotated := loadOK(t, `schema "main"
-type Document {
-	content_hash String primary
-	state String @index
-	published_on Date @index
-	embedding Vector[768] @vector(cosine)
-	first_seen Timestamp @writeOnce
-	@@index(state, published_on)
-}`)
-	if got, want := schema.StructuralHash(annotated), schema.StructuralHash(bare); got != want {
-		t.Errorf("annotations must not affect StructuralHash:\n annotated=%s\n bare=%s", got, want)
-	}
+	annotated := loadOK(t, documentSchema)
+	assert.Equal(t, schema.StructuralHash(bare), schema.StructuralHash(annotated), "annotations do not affect StructuralHash")
 }
 
 func TestAnnotationArgKind_String(t *testing.T) {
@@ -202,16 +137,45 @@ func TestAnnotationArgKind_String(t *testing.T) {
 		schema.ArgKeyword:     "keyword",
 	}
 	for k, want := range cases {
-		if got := k.String(); got != want {
-			t.Errorf("AnnotationArgKind(%d).String() = %q, want %q", k, got, want)
-		}
+		assert.Equal(t, want, k.String(), "%d", k)
 	}
-	if got := schema.AnnotationArgKind(99).String(); got != "AnnotationArgKind(99)" {
-		t.Errorf("out-of-range String() = %q, want %q", got, "AnnotationArgKind(99)")
-	}
+	assert.Equal(t, "AnnotationArgKind(99)", schema.AnnotationArgKind(99).String())
 	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind reads the same across the
 	// release.
-	if schema.ArgPropertyRef != 1 || schema.ArgKeyword != 2 {
-		t.Errorf("ArgPropertyRef = %d, ArgKeyword = %d, want 1 and 2", schema.ArgPropertyRef, schema.ArgKeyword)
+	assert.Equal(t, schema.ArgPropertyRef, schema.AnnotationArgKind(1))
+	assert.Equal(t, schema.ArgKeyword, schema.AnnotationArgKind(2))
+}
+
+func TestAnnotation_ArgsIsAFreshSlice(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), "schema \"m\"\ntype A {\n@@index(name)\nid String primary\nname String\n}\n", "m.yammm")
+	require.NoError(t, err)
+	a, ok := s.Type("A")
+	require.True(t, ok, "no type A")
+	for ann := range a.Annotations() {
+		held := ann.Args()
+		require.NotEmpty(t, held, ann.Name())
+		held[0] = schema.AnnotationArg{}
+		assert.NotEqual(t, held[0], ann.Args()[0], "@%s: Args handed out its stored slice", ann.Name())
+	}
+}
+
+func TestAnnotation_ValidAnnotationsExposed(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), `schema "main"
+
+type Trade {
+	id String primary
+	state String required @index
+	@@index(id, state)
+}
+`, "main.yammm")
+	require.NoError(t, err)
+	ty := schemaType(t, s, "Trade")
+	_, ok := typeProperty(t, ty, "state").Annotation("index")
+	assert.True(t, ok, "state should carry @index")
+	got := typeAnnNames(ty)
+	if assert.Len(t, got, 1) {
+		assert.Equal(t, "index", got[0])
 	}
 }

@@ -1,0 +1,5 @@
+schema "helper"
+
+type Base {
+	id UUID primary
+}

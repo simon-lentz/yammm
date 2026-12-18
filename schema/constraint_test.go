@@ -1,1230 +1,1027 @@
 package schema_test
 
 import (
+	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-func TestConstraint_String(t *testing.T) {
-	tests := []struct {
-		name       string
-		constraint schema.Constraint
-		expected   string
-	}{
-		{"String", schema.TestNewStringConstraint(), "String"},
-		{"String bounded", schema.TestStringLenBetween(1, 100), "String[1, 100]"},
-		{"String min only", schema.TestStringMinLen(1), "String[1, _]"},
-		{"String max only", schema.TestStringMaxLen(100), "String[_, 100]"},
-		{"Integer", schema.TestNewIntegerConstraint(), "Integer"},
-		{"Integer bounded", schema.TestIntegerBetween(0, 100), "Integer[0, 100]"},
-		{"Float", schema.TestNewFloatConstraint(), "Float"},
-		{"Boolean", schema.TestNewBooleanConstraint(), "Boolean"},
-		{"Timestamp", schema.TestNewTimestampConstraint(), "Timestamp"},
-		{"Date", schema.TestNewDateConstraint(), "Date"},
-		{"UUID", schema.TestNewUUIDConstraint(), "UUID"},
-		{"Enum", schema.TestParsedEnumConstraint([]string{"a", "b"}), `Enum["a", "b"]`},
-		{"Vector", schema.TestNewVectorConstraint(128), "Vector[128]"},
+const (
+	minInt64 = "-9223372036854775808"
+	maxInt64 = "9223372036854775807"
+	tooBig   = "9223372036854775808"
+	maxFloat = "1.7976931348623157e308"
+
+	// constraintNames declares the datatypes the constraint tables name.
+	constraintNames = `
+type Name = String[1, 100]
+type Title = String[1, 100]
+type Age = Integer[0, 150]
+type AdultAge = Integer[18, 150]
+type Status = Enum["active", "inactive", "pending"]
+type State = Enum["pending", "active", "inactive"]
+type Zip = Pattern["^[0-9]{5}$"]
+type Tags = List<String>
+type Edge = String[0, _]
+type Flag = Boolean
+type At = Timestamp
+type On = Date
+type Key = UUID
+`
+	targetB = "type B {\n\tid String primary\n}\n"
+)
+
+const openTypeTAtP = "type T {\n\tid String primary\n\tp "
+
+// constraintOf returns the constraint of a property declared as declared, which may name a datatype of
+// constraintNames.
+func constraintOf(t *testing.T, declared string) schema.Constraint {
+	t.Helper()
+	s := loadOK(t, "schema \"s\"\n"+constraintNames+openTypeTAtP+declared+"\n}\n")
+	ty, _ := s.Type("T")
+	p, ok := ty.Property("p")
+	require.True(t, ok)
+	return p.Constraint()
+}
+
+// redeclares declares a type that declares again the member its supertype declares.
+func redeclares(parent, child string) string {
+	return targetB + "abstract type P {\n\t" + parent + "\n}\n" +
+		"type C extends P {\n\tid String primary\n\t" + child + "\n}\n"
+}
+
+// inherits declares a type that extends one supertype for each member, in order.
+func inherits(members ...string) string {
+	var b strings.Builder
+	b.WriteString(targetB)
+	names := make([]string, len(members))
+	for i, m := range members {
+		names[i] = fmt.Sprintf("M%d", i+1)
+		fmt.Fprintf(&b, "abstract type %s {\n\t%s\n}\n", names[i], m)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, tt.constraint.String())
-		})
-	}
+	return b.String() + extends(strings.Join(names, ", "))
 }
 
-func TestConstraint_Kind(t *testing.T) {
-	assert.Equal(t, schema.KindString, schema.TestNewStringConstraint().Kind())
-	assert.Equal(t, schema.KindInteger, schema.TestNewIntegerConstraint().Kind())
-	assert.Equal(t, schema.KindFloat, schema.TestNewFloatConstraint().Kind())
-	assert.Equal(t, schema.KindBoolean, schema.TestNewBooleanConstraint().Kind())
-	assert.Equal(t, schema.KindTimestamp, schema.TestNewTimestampConstraint().Kind())
-	assert.Equal(t, schema.KindDate, schema.TestNewDateConstraint().Kind())
-	assert.Equal(t, schema.KindUUID, schema.TestNewUUIDConstraint().Kind())
-	assert.Equal(t, schema.KindEnum, schema.TestParsedEnumConstraint([]string{"a"}).Kind())
-	assert.Equal(t, schema.KindVector, schema.TestNewVectorConstraint(128).Kind())
+func extends(supers string) string {
+	return "type C extends " + supers + " {\n\tid String primary\n}\n"
 }
 
-func TestConstraint_Equal(t *testing.T) {
-	tests := []struct {
-		name string
-		a, b schema.Constraint
-		want bool
-	}{
-		{"string same bounds", schema.TestStringLenBetween(1, 100), schema.TestStringLenBetween(1, 100), true},
-		{"string different bounds", schema.TestStringLenBetween(1, 100), schema.TestStringLenBetween(1, 200), false},
-		{"different kinds", schema.TestNewStringConstraint(), schema.TestNewIntegerConstraint(), false},
-		{"enum set equality ignores order", schema.TestParsedEnumConstraint([]string{"a", "b", "c"}), schema.TestParsedEnumConstraint([]string{"c", "b", "a"}), true},
-		{"enum different values", schema.TestParsedEnumConstraint([]string{"a", "b"}), schema.TestParsedEnumConstraint([]string{"a", "c"}), false},
-		{"integer same", schema.TestIntegerBetween(10, 100), schema.TestIntegerBetween(10, 100), true},
-		{"integer different min", schema.TestIntegerBetween(10, 100), schema.TestIntegerBetween(20, 100), false},
-		{"integer different max", schema.TestIntegerBetween(10, 100), schema.TestIntegerBetween(10, 200), false},
-		{"float same", schema.TestFloatBetween(1.5, 10.5), schema.TestFloatBetween(1.5, 10.5), true},
-		{"float different min", schema.TestFloatBetween(1.5, 10.5), schema.TestFloatBetween(2.0, 10.5), false},
-		{"boolean same", schema.TestNewBooleanConstraint(), schema.TestNewBooleanConstraint(), true},
-		{"boolean vs string", schema.TestNewBooleanConstraint(), schema.TestNewStringConstraint(), false},
-		{"timestamp same", schema.TestNewTimestampConstraint(), schema.TestNewTimestampConstraint(), true},
-		{"timestamp and the zero value", schema.TestNewTimestampConstraint(), schema.TimestampConstraint{}, true},
-		{"date same", schema.TestNewDateConstraint(), schema.TestNewDateConstraint(), true},
-		{"date vs timestamp", schema.TestNewDateConstraint(), schema.TestNewTimestampConstraint(), false},
-		{"uuid same", schema.TestNewUUIDConstraint(), schema.TestNewUUIDConstraint(), true},
-		{"uuid vs string", schema.TestNewUUIDConstraint(), schema.TestNewStringConstraint(), false},
-		{"pattern same", schema.TestParsedPatternConstraint(regexp.MustCompile("^test")), schema.TestParsedPatternConstraint(regexp.MustCompile("^test")), true},
-		{"pattern different", schema.TestParsedPatternConstraint(regexp.MustCompile("^test")), schema.TestParsedPatternConstraint(regexp.MustCompile("^other")), false},
-		{"pattern empty and none", schema.TestParsedPatternConstraint(regexp.MustCompile("")), schema.TestParsedPatternConstraint(nil), false},
-		{"pattern none and the zero value", schema.TestParsedPatternConstraint(nil), schema.PatternConstraint{}, true},
-		{"vector same dimension", schema.TestNewVectorConstraint(128), schema.TestNewVectorConstraint(128), true},
-		{"vector different dimension", schema.TestNewVectorConstraint(128), schema.TestNewVectorConstraint(256), false},
-	}
+// link declares a relation to B with the given edge properties.
+func link(properties string) string { return "--> LINK (one) B { " + properties + " }" }
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, schema.TestConstraintEqual(tt.a, tt.b))
-		})
-	}
-}
+func linkW(constraint string) string { return link("w " + constraint) }
 
-func TestEnumConstraint_DefensiveCopy(t *testing.T) {
-	c := schema.TestParsedEnumConstraint([]string{"a", "b", "c"})
-
-	values := c.Values()
-
-	values[1] = "modified"
-
-	values2 := c.Values()
-	assert.Equal(t, "b", values2[1], "Values() should return defensive copy")
-}
-
-func TestAliasConstraint_ResolvesForEquality(t *testing.T) {
-	underlying := schema.TestStringLenBetween(1, 100)
-	alias := schema.TestNewAliasConstraint("Name", underlying)
-
-	assert.True(t, schema.TestConstraintEqual(alias, underlying))
-
-	assert.True(t, schema.TestConstraintEqual(underlying, alias))
-
-	alias2 := schema.TestNewAliasConstraint("DifferentName", underlying)
-	assert.True(t, schema.TestConstraintEqual(alias, alias2))
-}
-
-func TestAliasConstraint_UnresolvedEquality(t *testing.T) {
-	t.Run("unresolved aliases with same datatype name are equal", func(t *testing.T) {
-		alias1 := schema.TestNewAliasConstraint("Name", nil)
-		alias2 := schema.TestNewAliasConstraint("Name", nil)
-		assert.True(t, schema.TestConstraintEqual(alias1, alias2), "unresolved aliases with same datatype name should be equal")
-	})
-
-	t.Run("unresolved aliases with different datatype names are not equal", func(t *testing.T) {
-		alias1 := schema.TestNewAliasConstraint("Name", nil)
-		alias2 := schema.TestNewAliasConstraint("Email", nil)
-		assert.False(t, schema.TestConstraintEqual(alias1, alias2), "unresolved aliases with different datatype names should not be equal")
-	})
-
-	t.Run("unresolved alias is not equal to resolved alias", func(t *testing.T) {
-		unresolved := schema.TestNewAliasConstraint("Name", nil)
-		resolved := schema.TestNewAliasConstraint("Name", schema.TestNewStringConstraint())
-		assert.False(t, schema.TestConstraintEqual(unresolved, resolved), "unresolved alias should not equal resolved alias")
-	})
-
-	t.Run("unresolved alias is not equal to non-alias constraint", func(t *testing.T) {
-		unresolved := schema.TestNewAliasConstraint("Name", nil)
-		assert.False(t, schema.TestConstraintEqual(unresolved, schema.TestNewStringConstraint()), "unresolved alias should not equal non-alias")
-	})
-}
-
-func TestAliasConstraint_Kind(t *testing.T) {
-	t.Run("alias always returns KindAlias", func(t *testing.T) {
-		underlying := schema.TestNewStringConstraint()
-		alias := schema.TestNewAliasConstraint("Name", underlying)
-		assert.Equal(t, schema.KindAlias, alias.Kind())
-
-		assert.Equal(t, schema.KindString, alias.Resolved().Kind())
-	})
-
-	t.Run("unresolved alias returns KindAlias", func(t *testing.T) {
-		alias := schema.TestNewAliasConstraint("Name", nil)
-		assert.Equal(t, schema.KindAlias, alias.Kind())
-	})
-}
-
-func TestStringConstraint_MinLen(t *testing.T) {
-	c := schema.TestStringLenBetween(5, 100)
-	minLen, hasMin := c.MinLen()
-	assert.True(t, hasMin)
-	assert.Equal(t, int64(5), minLen)
-}
-
-func TestStringConstraint_MaxLen(t *testing.T) {
-	c := schema.TestStringLenBetween(5, 100)
-	maxLen, hasMax := c.MaxLen()
-	assert.True(t, hasMax)
-	assert.Equal(t, int64(100), maxLen)
-}
-
-func TestStringConstraint_MinLen_Unbounded(t *testing.T) {
-	c := schema.TestNewStringConstraint()
-	_, hasMin := c.MinLen()
-	assert.False(t, hasMin)
-}
-
-func TestStringConstraint_MaxLen_Unbounded(t *testing.T) {
-	c := schema.TestNewStringConstraint()
-	_, hasMax := c.MaxLen()
-	assert.False(t, hasMax)
-}
-
-func TestIntegerConstraint_Min(t *testing.T) {
-	c := schema.TestIntegerBetween(10, 100)
-	minVal, hasMin := c.Min()
-	assert.True(t, hasMin)
-	assert.Equal(t, int64(10), minVal)
-}
-
-func TestIntegerConstraint_Max(t *testing.T) {
-	c := schema.TestIntegerBetween(10, 100)
-	maxVal, hasMax := c.Max()
-	assert.True(t, hasMax)
-	assert.Equal(t, int64(100), maxVal)
-}
-
-func TestIntegerConstraint_Min_Unbounded(t *testing.T) {
-	c := schema.TestNewIntegerConstraint()
-	_, hasMin := c.Min()
-	assert.False(t, hasMin)
-}
-
-func TestIntegerConstraint_Max_Unbounded(t *testing.T) {
-	c := schema.TestNewIntegerConstraint()
-	_, hasMax := c.Max()
-	assert.False(t, hasMax)
-}
-
-func TestFloatConstraint_Min(t *testing.T) {
-	c := schema.TestFloatBetween(1.5, 10.5)
-	minVal, hasMin := c.Min()
-	assert.True(t, hasMin)
-	assert.Equal(t, 1.5, minVal)
-}
-
-func TestFloatConstraint_Max(t *testing.T) {
-	c := schema.TestFloatBetween(1.5, 10.5)
-	maxVal, hasMax := c.Max()
-	assert.True(t, hasMax)
-	assert.Equal(t, 10.5, maxVal)
-}
-
-func TestFloatConstraint_Min_Unbounded(t *testing.T) {
-	c := schema.TestNewFloatConstraint()
-	_, hasMin := c.Min()
-	assert.False(t, hasMin)
-}
-
-func TestFloatConstraint_Max_Unbounded(t *testing.T) {
-	c := schema.TestNewFloatConstraint()
-	_, hasMax := c.Max()
-	assert.False(t, hasMax)
-}
-
-func TestPatternConstraint_Kind(t *testing.T) {
-	p := regexp.MustCompile("^test")
-	c := schema.TestParsedPatternConstraint(p)
-	assert.Equal(t, schema.KindPattern, c.Kind())
-}
-
-func TestPatternConstraint_Pattern(t *testing.T) {
-	p := regexp.MustCompile("^test")
-	c := schema.TestParsedPatternConstraint(p)
-	assert.Equal(t, "^test", c.Pattern())
-}
-
-func TestPatternConstraint_Pattern_Empty(t *testing.T) {
-	c := schema.TestParsedPatternConstraint(nil)
-	assert.Empty(t, c.Pattern())
-}
-
-func TestPatternRegexp_ReadsTheCompiledPattern(t *testing.T) {
-	c := schema.TestParsedPatternConstraint(regexp.MustCompile("^a"))
-	compiled := expr.PatternRegexp(c)
-	assert.NotNil(t, compiled)
-	assert.True(t, compiled.MatchString("abc"))
-	assert.Nil(t, expr.PatternRegexp(schema.TestParsedPatternConstraint(nil)))
-}
-
-func TestPatternConstraint_String(t *testing.T) {
-	p := regexp.MustCompile("^hello")
-	c := schema.TestParsedPatternConstraint(p)
-	assert.Equal(t, `Pattern["^hello"]`, c.String())
-}
-
-func TestPatternConstraint_String_None(t *testing.T) {
-	assert.Equal(t, `Pattern[]`, schema.TestParsedPatternConstraint(nil).String())
-}
-
-func TestPatternConstraint_TheEmptyPatternIsHeld(t *testing.T) {
-	c := schema.TestParsedPatternConstraint(regexp.MustCompile(""))
-	assert.Equal(t, `Pattern[""]`, c.String())
-	assert.NoError(t, schema.CheckConstraint(c))
-}
-
-func TestVectorConstraint_Dimension(t *testing.T) {
-	c := schema.TestNewVectorConstraint(256)
-	assert.Equal(t, 256, c.Dimension())
-}
-
-func TestAliasConstraint_DataTypeName(t *testing.T) {
-	c := schema.TestNewAliasConstraint("Email", schema.TestNewStringConstraint())
-	assert.Equal(t, "Email", c.DataTypeName())
-}
-
-func TestAliasConstraint_String(t *testing.T) {
-	c := schema.TestNewAliasConstraint("Email", schema.TestNewStringConstraint())
-	assert.Equal(t, "Email", c.String())
-}
-
-func TestAliasConstraint_String_Unresolved(t *testing.T) {
-	c := schema.TestNewAliasConstraint("Email", nil)
-	assert.Equal(t, "Email", c.String())
-}
-
-func TestFloatConstraint_StringStability(t *testing.T) {
-	tests := []struct {
-		name       string
-		constraint schema.Constraint
-		expected   string
-	}{
-		{"no bounds", schema.TestNewFloatConstraint(), "Float"},
-		{"min only", schema.TestFloatMin(0), "Float[0, _]"},
-		{"max only", schema.TestFloatMax(100.5), "Float[_, 100.5]"},
-		{"both bounds", schema.TestFloatBetween(-10.25, 10.25), "Float[-10.25, 10.25]"},
-		{"large values", schema.TestFloatBetween(1e10, 1e15), "Float[10000000000, 1000000000000000]"},
-		{"small decimals", schema.TestFloatBetween(0.123456789, 0.987654321), "Float[0.123456789, 0.987654321]"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, tt.constraint.String())
-		})
-	}
-}
-
-func TestConstraint_IsResolved_NonAliasConstraints(t *testing.T) {
-	tests := []struct {
-		name       string
-		constraint schema.Constraint
-	}{
-		{"String", schema.TestNewStringConstraint()},
-		{"String bounded", schema.TestStringLenBetween(1, 100)},
-		{"Integer", schema.TestNewIntegerConstraint()},
-		{"Integer bounded", schema.TestIntegerBetween(0, 100)},
-		{"Float", schema.TestNewFloatConstraint()},
-		{"Float bounded", schema.TestFloatBetween(1.0, 10.0)},
-		{"Boolean", schema.TestNewBooleanConstraint()},
-		{"Timestamp", schema.TestNewTimestampConstraint()},
-		{"Date", schema.TestNewDateConstraint()},
-		{"UUID", schema.TestNewUUIDConstraint()},
-		{"Enum", schema.TestParsedEnumConstraint([]string{"a", "b"})},
-		{"Pattern", schema.TestParsedPatternConstraint(regexp.MustCompile("^test"))},
-		{"Vector", schema.TestNewVectorConstraint(128)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.True(t, schema.TestConstraintIsResolved(tt.constraint), "%s constraint should always be resolved", tt.name)
-		})
-	}
-}
-
-func TestAliasConstraint_IsResolved_ResolvedAlias(t *testing.T) {
-	underlying := schema.TestNewStringConstraint()
-	alias := schema.TestNewAliasConstraint("Name", underlying)
-
-	assert.True(t, schema.TestConstraintIsResolved(alias), "alias with resolved underlying constraint should return true")
-}
-
-func TestAliasConstraint_IsResolved_UnresolvedAlias(t *testing.T) {
-	alias := schema.TestNewAliasConstraint("Name", nil)
-
-	assert.False(t, schema.TestConstraintIsResolved(alias), "alias with nil underlying constraint should return false")
-}
-
-func TestAliasConstraint_IsResolved_NestedAlias(t *testing.T) {
-	innerAlias := schema.TestNewAliasConstraint("Inner", schema.TestNewIntegerConstraint())
-	outerAlias := schema.TestNewAliasConstraint("Outer", innerAlias)
-
-	assert.True(t, schema.TestConstraintIsResolved(outerAlias), "nested alias should be resolved if underlying is resolved")
-}
-
-func TestAliasConstraint_IsResolved_NestedUnresolved(t *testing.T) {
-	unresolvedInner := schema.TestNewAliasConstraint("Inner", nil)
-	outerAlias := schema.TestNewAliasConstraint("Outer", unresolvedInner)
-
-	assert.False(t, schema.TestConstraintIsResolved(outerAlias), "nested alias should be unresolved if terminal is unresolved")
-}
-
-func TestAliasConstraint_IsResolved_DeepChain(t *testing.T) {
-	terminal := schema.TestNewIntegerConstraint()
-	aliasC := schema.TestNewAliasConstraint("C", terminal)
-	aliasB := schema.TestNewAliasConstraint("B", aliasC)
-	aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-	assert.True(t, schema.TestConstraintIsResolved(aliasA), "deep alias chain should be resolved if terminal is resolved")
-	assert.True(t, schema.TestConstraintIsResolved(aliasB))
-	assert.True(t, schema.TestConstraintIsResolved(aliasC))
-}
-
-func TestConstraintKind_String_Unknown(t *testing.T) {
-	unknown := schema.ConstraintKind(99)
-
-	result := unknown.String()
-
-	assert.Equal(t, "ConstraintKind(99)", result)
-	assert.Equal(t, "ConstraintKind(0)", schema.ConstraintKind(0).String(), "the zero kind names no kind")
-}
-
-func TestAliasConstraint_Equal_WithEnumConstraint(t *testing.T) {
-	// EnumConstraint contains a slice, so an Equal that hashed the resolved constraint would panic.
-	enum1 := schema.TestParsedEnumConstraint([]string{"a", "b", "c"})
-	enum2 := schema.TestParsedEnumConstraint([]string{"a", "b", "c"})
-
-	alias1 := schema.TestNewAliasConstraint("Status", enum1)
-	alias2 := schema.TestNewAliasConstraint("OtherStatus", enum2)
-
-	assert.True(t, schema.TestConstraintEqual(alias1, alias2))
-	assert.True(t, schema.TestConstraintEqual(alias2, alias1))
-	assert.True(t, schema.TestConstraintEqual(alias1, enum1))
-	assert.True(t, schema.TestConstraintEqual(enum1, alias1))
-}
-
-func TestAliasConstraint_Equal_WithPatternConstraint(t *testing.T) {
-	// PatternConstraint contains a slice, so an Equal that hashed the resolved constraint would panic.
-	p := regexp.MustCompile("^test")
-	pattern1 := schema.TestParsedPatternConstraint(p)
-	pattern2 := schema.TestParsedPatternConstraint(p)
-
-	alias1 := schema.TestNewAliasConstraint("Code", pattern1)
-	alias2 := schema.TestNewAliasConstraint("OtherCode", pattern2)
-
-	assert.True(t, schema.TestConstraintEqual(alias1, alias2))
-	assert.True(t, schema.TestConstraintEqual(alias2, alias1))
-	assert.True(t, schema.TestConstraintEqual(alias1, pattern1))
-	assert.True(t, schema.TestConstraintEqual(pattern1, alias1))
-}
-
-func TestAliasConstraint_Equal_DeepChainWithEnum(t *testing.T) {
-	enum := schema.TestParsedEnumConstraint([]string{"x", "y", "z"})
-	aliasC := schema.TestNewAliasConstraint("C", enum)
-	aliasB := schema.TestNewAliasConstraint("B", aliasC)
-	aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-	assert.True(t, schema.TestConstraintEqual(aliasA, enum))
-	assert.True(t, schema.TestConstraintEqual(aliasB, enum))
-	assert.True(t, schema.TestConstraintEqual(aliasC, enum))
-	assert.True(t, schema.TestConstraintEqual(aliasA, aliasB))
-	assert.True(t, schema.TestConstraintEqual(aliasA, aliasC))
-}
-
-func TestAliasConstraint_Equal_DeepChainWithPattern(t *testing.T) {
-	p := regexp.MustCompile("^[a-z]+$")
-	pattern := schema.TestParsedPatternConstraint(p)
-	aliasC := schema.TestNewAliasConstraint("C", pattern)
-	aliasB := schema.TestNewAliasConstraint("B", aliasC)
-	aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-	assert.True(t, schema.TestConstraintEqual(aliasA, pattern))
-	assert.True(t, schema.TestConstraintEqual(aliasB, pattern))
-	assert.True(t, schema.TestConstraintEqual(aliasC, pattern))
-	assert.True(t, schema.TestConstraintEqual(aliasA, aliasB))
-	assert.True(t, schema.TestConstraintEqual(aliasA, aliasC))
-}
-
-func TestAliasConstraint_Equal_UnresolvedChain(t *testing.T) {
-	unresolvedInner := schema.TestNewAliasConstraint("Inner", nil)
-	outerAlias := schema.TestNewAliasConstraint("Outer", unresolvedInner)
-
-	terminal := schema.TestNewStringConstraint()
-
-	assert.False(t, schema.TestConstraintEqual(outerAlias, terminal))
-	assert.False(t, schema.TestConstraintEqual(outerAlias, unresolvedInner))
-}
-
-func TestAliasConstraint_Equal_DeepUnresolvedChain(t *testing.T) {
-	unresolvedC := schema.TestNewAliasConstraint("C", nil)
-	aliasB := schema.TestNewAliasConstraint("B", unresolvedC)
-	aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-	terminal := schema.TestNewIntegerConstraint()
-
-	assert.False(t, schema.TestConstraintEqual(aliasA, terminal))
-	assert.False(t, schema.TestConstraintEqual(aliasB, terminal))
-	assert.False(t, schema.TestConstraintEqual(aliasA, aliasB))
-}
-
-func TestAliasConstraint_IsResolved_DeepUnresolvedChain(t *testing.T) {
-	unresolvedC := schema.TestNewAliasConstraint("C", nil)
-	aliasB := schema.TestNewAliasConstraint("B", unresolvedC)
-	aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-	assert.False(t, schema.TestConstraintIsResolved(aliasA))
-	assert.False(t, schema.TestConstraintIsResolved(aliasB))
-	assert.False(t, schema.TestConstraintIsResolved(unresolvedC))
-}
-
-func TestStringConstraint_NarrowsTo(t *testing.T) {
+func TestConstraintKind_String(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "identical unbounded",
-			parent: schema.TestNewStringConstraint(),
-			child:  schema.TestNewStringConstraint(),
-			want:   true,
-		},
-		{
-			name:   "identical bounded",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringLenBetween(1, 100),
-			want:   true,
-		},
-		{
-			name:   "raise min",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringLenBetween(5, 100),
-			want:   true,
-		},
-		{
-			name:   "lower max",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringLenBetween(1, 50),
-			want:   true,
-		},
-		{
-			name:   "raise min and lower max",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringLenBetween(5, 50),
-			want:   true,
-		},
-		{
-			name:   "lower min rejected",
-			parent: schema.TestStringLenBetween(5, 100),
-			child:  schema.TestStringLenBetween(1, 100),
-			want:   false,
-		},
-		{
-			name:   "raise max rejected",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringLenBetween(1, 200),
-			want:   false,
-		},
-		{
-			name:   "add upper bound to unbounded parent",
-			parent: schema.TestStringMinLen(1),
-			child:  schema.TestStringLenBetween(1, 100),
-			want:   true,
-		},
-		{
-			name:   "remove upper bound rejected",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestStringMinLen(1),
-			want:   false,
-		},
-		{
-			name:   "unbounded parent to bounded child",
-			parent: schema.TestNewStringConstraint(),
-			child:  schema.TestStringLenBetween(5, 50),
-			want:   true,
-		},
-		{
-			name:   "bounded parent to unbounded child rejected",
-			parent: schema.TestStringLenBetween(1, 100),
-			child:  schema.TestNewStringConstraint(),
-			want:   false,
-		},
-		{
-			name:   "wrong kind rejected",
-			parent: schema.TestNewStringConstraint(),
-			child:  schema.TestNewIntegerConstraint(),
-			want:   false,
-		},
+	for i, want := range []string{
+		"ConstraintKind(0)", "String", "Integer", "Float", "Boolean", "Timestamp", "Date", "UUID", "Enum",
+		"Pattern", "Vector", "List", "Alias", "ConstraintKind(13)",
+	} {
+		assert.Equal(t, want, schema.ConstraintKind(i).String())
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+// Enum and pattern values hold the characters Go's %q writes as escapes no yammm literal accepts: a bell, a
+// vertical tab, a tag character, a NUL.
+func TestConstraint_PrintsSourceTheLoaderReadsBack(t *testing.T) {
+	t.Parallel()
+	const asDeclared = ""
+	for _, tt := range []struct {
+		declared string
+		kind     schema.ConstraintKind
+		printed  string
+	}{
+		{"String", schema.KindString, asDeclared},
+		{"String[1, 100]", schema.KindString, asDeclared},
+		{"String[1, _]", schema.KindString, asDeclared},
+		{"String[_, 100]", schema.KindString, asDeclared},
+		{"String[3, 3]", schema.KindString, asDeclared},
+		{"Integer", schema.KindInteger, asDeclared},
+		{"Integer[-5, 100]", schema.KindInteger, asDeclared},
+		{"Integer[0, _]", schema.KindInteger, asDeclared},
+		{"Integer[_, 0]", schema.KindInteger, asDeclared},
+		{"Integer[5, 5]", schema.KindInteger, asDeclared},
+		{"Float", schema.KindFloat, asDeclared},
+		{"Float[0.0, _]", schema.KindFloat, "Float[0, _]"},
+		{"Float[_, 100.5]", schema.KindFloat, asDeclared},
+		{"Float[1.5, 1.5]", schema.KindFloat, asDeclared},
+		{"Float[-10.25, 10.25]", schema.KindFloat, asDeclared},
+		{"Float[1.0e10, 1.0e15]", schema.KindFloat, "Float[10000000000, 1000000000000000]"},
+		{"Float[0.123456789, 0.987654321]", schema.KindFloat, asDeclared},
+		{"Boolean", schema.KindBoolean, asDeclared},
+		{"Timestamp", schema.KindTimestamp, asDeclared},
+		{"Date", schema.KindDate, asDeclared},
+		{"UUID", schema.KindUUID, asDeclared},
+		{`Enum["a", "b"]`, schema.KindEnum, asDeclared},
+		{`Enum["a\x07b", "c\x0bd", "e\xf3\xa0\x80\x81f", "q\"\\", "n\0l", "x\ny"]`, schema.KindEnum, `Enum["a\u0007b", "c\u000Bd", "e\xF3\xA0\x80\x81f", "q\"\\", "n\0l", "x\ny"]`},
+		{`Pattern["^hello"]`, schema.KindPattern, asDeclared},
+		{`Pattern[""]`, schema.KindPattern, asDeclared},
+		{`Pattern[" a "]`, schema.KindPattern, asDeclared},
+		{`Pattern["^\x07[a-z]\\d\x0b\xf3\xa0\x80\x81$"]`, schema.KindPattern, `Pattern["^\u0007[a-z]\\d\u000B\xF3\xA0\x80\x81$"]`},
+		{"Vector[1]", schema.KindVector, asDeclared},
+		{"Vector[65536]", schema.KindVector, asDeclared},
+		{"List<String>", schema.KindList, asDeclared},
+		{"List<String[_, 6]>[1, 5]", schema.KindList, asDeclared},
+		{"List<String>[2, 2]", schema.KindList, asDeclared},
+		{"List<List<String>[1, _]>[_, 5]", schema.KindList, asDeclared},
+		{"List<List<List<Integer[0, 9]>[1, 2]>>[1, 5]", schema.KindList, asDeclared},
+		{"List<Name>[1, 3]", schema.KindList, asDeclared},
+		{"Name", schema.KindAlias, asDeclared},
+	} {
+		t.Run(tt.declared, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
+			want := tt.printed
+			if want == asDeclared {
+				want = tt.declared
+			}
+			c := constraintOf(t, tt.declared)
+			assert.Equal(t, tt.kind, c.Kind())
+			assert.Equal(t, want, c.String())
+			assert.Equal(t, c, constraintOf(t, c.String()))
+			assert.NoError(t, schema.CheckConstraint(c))
 		})
 	}
 }
 
-func TestIntegerConstraint_NarrowsTo(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "identical unbounded",
-			parent: schema.TestNewIntegerConstraint(),
-			child:  schema.TestNewIntegerConstraint(),
-			want:   true,
-		},
-		{
-			name:   "identical bounded",
-			parent: schema.TestIntegerBetween(0, 100),
-			child:  schema.TestIntegerBetween(0, 100),
-			want:   true,
-		},
-		{
-			name:   "raise min",
-			parent: schema.TestIntegerBetween(0, 100),
-			child:  schema.TestIntegerBetween(10, 100),
-			want:   true,
-		},
-		{
-			name:   "lower max",
-			parent: schema.TestIntegerBetween(0, 100),
-			child:  schema.TestIntegerBetween(0, 50),
-			want:   true,
-		},
-		{
-			name:   "lower min rejected",
-			parent: schema.TestIntegerBetween(10, 100),
-			child:  schema.TestIntegerBetween(0, 100),
-			want:   false,
-		},
-		{
-			name:   "raise max rejected",
-			parent: schema.TestIntegerBetween(0, 100),
-			child:  schema.TestIntegerBetween(0, 200),
-			want:   false,
-		},
-		{
-			name:   "unbounded to bounded",
-			parent: schema.TestNewIntegerConstraint(),
-			child:  schema.TestIntegerBetween(0, 100),
-			want:   true,
-		},
-		{
-			name:   "add upper bound",
-			parent: schema.TestIntegerMin(0),
-			child:  schema.TestIntegerBetween(0, 100),
-			want:   true,
-		},
-		{
-			name:   "remove lower bound rejected",
-			parent: schema.TestIntegerBetween(0, 100),
-			child:  schema.TestIntegerMax(100),
-			want:   false,
-		},
-		{
-			name:   "wrong kind rejected",
-			parent: schema.TestNewIntegerConstraint(),
-			child:  schema.TestNewFloatConstraint(),
-			want:   false,
-		},
+// Doubling the depth adds a few of the builder's growth allocations, where a string per level would add one
+// allocation per level.
+func TestListConstraint_StringIsLinearInDepth(t *testing.T) {
+	raceskip.Skip(t)
+	allocs := func(depth int) float64 {
+		c := constraintOf(t, strings.Repeat("List<", depth)+"String"+strings.Repeat(">[1, 9]", depth))
+		return testing.AllocsPerRun(20, func() { _ = c.String() })
 	}
+	assert.LessOrEqual(t, allocs(800), allocs(400)+4)
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+func TestConstraint_AnswersTheBoundsItsSourceStates(t *testing.T) {
+	t.Parallel()
+	type bounds struct {
+		lo    any
+		hasLo bool
+		hi    any
+		hasHi bool
+	}
+	const none = int64(0)
+	for declared, want := range map[string]bounds{
+		"String":                       {none, false, none, false},
+		"String[5, 100]":               {int64(5), true, int64(100), true},
+		"String[0, 10]":                {none, false, int64(10), true},
+		"Integer":                      {none, false, none, false},
+		"Integer[10, 100]":             {int64(10), true, int64(100), true},
+		"Integer[" + minInt64 + ", 5]": {none, false, int64(5), true},
+		"Float":                        {0.0, false, 0.0, false},
+		"Float[1.5, 10.5]":             {1.5, true, 10.5, true},
+		"Float[-" + maxFloat + ", " + maxFloat + "]": {0.0, false, 0.0, false},
+		"List<String>":                      {none, false, none, false},
+		"List<Age>[1, 3]":                   {int64(1), true, int64(3), true},
+		"List<Age>[2, _]":                   {int64(2), true, none, false},
+		"List<Age>[_, 4]":                   {none, false, int64(4), true},
+		"List<String>[0, " + maxInt64 + "]": {none, false, none, false},
+	} {
+		t.Run(declared, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
+			var got bounds
+			switch c := constraintOf(t, declared).(type) {
+			case schema.StringConstraint:
+				got.lo, got.hasLo = c.MinLen()
+				got.hi, got.hasHi = c.MaxLen()
+			case schema.IntegerConstraint:
+				got.lo, got.hasLo = c.Min()
+				got.hi, got.hasHi = c.Max()
+			case schema.FloatConstraint:
+				got.lo, got.hasLo = c.Min()
+				got.hi, got.hasHi = c.Max()
+			case schema.ListConstraint:
+				got.lo, got.hasLo = c.MinLen()
+				got.hi, got.hasHi = c.MaxLen()
+			}
+			assert.Equal(t, want, got)
 		})
 	}
 }
 
-func TestFloatConstraint_NarrowsTo(t *testing.T) {
+func TestConstraint_AnswersItsOtherArguments(t *testing.T) {
 	t.Parallel()
+	assert.Equal(t, 256, constraintOf(t, "Vector[256]").(schema.VectorConstraint).Dimension())
 
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "identical unbounded",
-			parent: schema.TestNewFloatConstraint(),
-			child:  schema.TestNewFloatConstraint(),
-			want:   true,
-		},
-		{
-			name:   "raise min",
-			parent: schema.TestFloatBetween(0.0, 100.0),
-			child:  schema.TestFloatBetween(10.0, 100.0),
-			want:   true,
-		},
-		{
-			name:   "lower max",
-			parent: schema.TestFloatBetween(0.0, 100.0),
-			child:  schema.TestFloatBetween(0.0, 50.0),
-			want:   true,
-		},
-		{
-			name:   "lower min rejected",
-			parent: schema.TestFloatBetween(10.0, 100.0),
-			child:  schema.TestFloatBetween(0.0, 100.0),
-			want:   false,
-		},
-		{
-			name:   "raise max rejected",
-			parent: schema.TestFloatBetween(0.0, 100.0),
-			child:  schema.TestFloatBetween(0.0, 200.0),
-			want:   false,
-		},
-		{
-			name:   "unbounded to bounded",
-			parent: schema.TestNewFloatConstraint(),
-			child:  schema.TestFloatBetween(0.0, 100.0),
-			want:   true,
-		},
-		{
-			name:   "wrong kind rejected",
-			parent: schema.TestNewFloatConstraint(),
-			child:  schema.TestNewIntegerConstraint(),
-			want:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
-		})
-	}
+	length := constraintOf(t, "String[1, 100]")
+	name := constraintOf(t, "Name").(schema.AliasConstraint)
+	assert.Equal(t, "Name", name.DataTypeName())
+	assert.Equal(t, length, name.Resolved())
+	assert.Equal(t, length, schema.ResolveAlias(name))
+	assert.Equal(t, length, schema.ResolveAlias(length))
+	assert.Equal(t, length, constraintOf(t, "List<String[1, 100]>").(schema.ListConstraint).Element())
+	assert.Equal(t, name, constraintOf(t, "List<Name>").(schema.ListConstraint).Element())
 }
 
-func TestEnumConstraint_NarrowsTo(t *testing.T) {
+// Two options that differ only in case, or only in Unicode normalization, are two options.
+func TestEnumConstraint_HoldsItsOptionsByTheirBytes(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "identical",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			child:  schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			want:   true,
-		},
-		{
-			name:   "subset",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			child:  schema.TestParsedEnumConstraint([]string{"a", "c"}),
-			want:   true,
-		},
-		{
-			name:   "single value",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			child:  schema.TestParsedEnumConstraint([]string{"b"}),
-			want:   true,
-		},
-		{
-			name:   "superset rejected",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b"}),
-			child:  schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			want:   false,
-		},
-		{
-			name:   "different values rejected",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b"}),
-			child:  schema.TestParsedEnumConstraint([]string{"x", "y"}),
-			want:   false,
-		},
-		{
-			name:   "empty child",
-			parent: schema.TestParsedEnumConstraint([]string{"a", "b", "c"}),
-			child:  schema.TestParsedEnumConstraint([]string{}),
-			want:   true,
-		},
-		{
-			name:   "wrong kind rejected",
-			parent: schema.TestParsedEnumConstraint([]string{"a"}),
-			child:  schema.TestNewStringConstraint(),
-			want:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
-		})
-	}
+	options := []string{"a", "A", "\xc3\xa9", "e\xcc\x81"}
+	enum := constraintOf(t, `Enum["`+strings.Join(options, `", "`)+`"]`).(schema.EnumConstraint)
+	assert.Equal(t, options, enum.Values())
+	enum.Values()[0] = "changed"
+	assert.Equal(t, options, enum.Values())
 }
 
-func TestNonNarrowableConstraints_NarrowsTo(t *testing.T) {
+// A property declared again in a subtype loads only when its constraint narrows the inherited one. The child
+// is required and the parent is not, so the two are never equal and the narrowing alone decides.
+func TestConstraint_Narrows(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "boolean same",
-			parent: schema.TestNewBooleanConstraint(),
-			child:  schema.TestNewBooleanConstraint(),
-			want:   true,
-		},
-		{
-			name:   "boolean wrong kind",
-			parent: schema.TestNewBooleanConstraint(),
-			child:  schema.TestNewStringConstraint(),
-			want:   false,
-		},
-		{
-			name:   "date same",
-			parent: schema.TestNewDateConstraint(),
-			child:  schema.TestNewDateConstraint(),
-			want:   true,
-		},
-		{
-			name:   "date wrong kind",
-			parent: schema.TestNewDateConstraint(),
-			child:  schema.TestNewTimestampConstraint(),
-			want:   false,
-		},
-		{
-			name:   "uuid same",
-			parent: schema.TestNewUUIDConstraint(),
-			child:  schema.TestNewUUIDConstraint(),
-			want:   true,
-		},
-		{
-			name:   "uuid wrong kind",
-			parent: schema.TestNewUUIDConstraint(),
-			child:  schema.TestNewStringConstraint(),
-			want:   false,
-		},
-		{
-			name:   "timestamp same",
-			parent: schema.TestNewTimestampConstraint(),
-			child:  schema.TestNewTimestampConstraint(),
-			want:   true,
-		},
-		{
-			name:   "timestamp to date",
-			parent: schema.TestNewTimestampConstraint(),
-			child:  schema.TestNewDateConstraint(),
-			want:   false,
-		},
-		{
-			name:   "pattern same",
-			parent: schema.TestParsedPatternConstraint(regexp.MustCompile("^test")),
-			child:  schema.TestParsedPatternConstraint(regexp.MustCompile("^test")),
-			want:   true,
-		},
-		{
-			name:   "pattern different",
-			parent: schema.TestParsedPatternConstraint(regexp.MustCompile("^a")),
-			child:  schema.TestParsedPatternConstraint(regexp.MustCompile("^b")),
-			want:   false,
-		},
-		{
-			name:   "vector same",
-			parent: schema.TestNewVectorConstraint(128),
-			child:  schema.TestNewVectorConstraint(128),
-			want:   true,
-		},
-		{
-			name:   "vector different dims",
-			parent: schema.TestNewVectorConstraint(128),
-			child:  schema.TestNewVectorConstraint(256),
-			want:   false,
-		},
+	type row struct {
+		parent, child string
+		narrows       bool
 	}
+	rows := []row{
+		{"String", "String", true},
+		{"String", "String[5, 50]", true},
+		{"String[1, 100]", "String[1, 100]", true},
+		{"String[1, 100]", "String[5, 100]", true},
+		{"String[1, 100]", "String[1, 50]", true},
+		{"String[1, 100]", "String[5, 50]", true},
+		{"String[1, _]", "String[1, 100]", true},
+		{"String[5, 100]", "String[1, 100]", false},
+		{"String[1, 100]", "String[1, 200]", false},
+		{"String[1, 100]", "String[1, _]", false},
+		{"String[1, 100]", "String", false},
+		{"String", "Integer", false},
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
-		})
-	}
-}
+		{"Integer", "Integer", true},
+		{"Integer", "Integer[0, 100]", true},
+		{"Integer[0, 100]", "Integer[0, 100]", true},
+		{"Integer[0, 100]", "Integer[10, 100]", true},
+		{"Integer[0, 100]", "Integer[0, 50]", true},
+		{"Integer[0, _]", "Integer[0, 100]", true},
+		{"Integer[10, 100]", "Integer[0, 100]", false},
+		{"Integer[0, 100]", "Integer[0, 200]", false},
+		{"Integer[0, 100]", "Integer[_, 100]", false},
+		{"Integer", "Float", false},
 
-func TestParameterlessConstraints_EqualAndNarrowThroughADatatype(t *testing.T) {
-	t.Parallel()
-	kinds := []schema.Constraint{
-		schema.TestNewBooleanConstraint(),
-		schema.TestNewTimestampConstraint(),
-		schema.TestNewDateConstraint(),
-		schema.TestNewUUIDConstraint(),
+		{"Float", "Float", true},
+		{"Float", "Float[0.0, 100.0]", true},
+		{"Float[0.0, 100.0]", "Float[10.0, 100.0]", true},
+		{"Float[0.0, 100.0]", "Float[0.0, 50.0]", true},
+		{"Float[10.0, 100.0]", "Float[0.0, 100.0]", false},
+		{"Float[0.0, 100.0]", "Float[0.0, 200.0]", false},
+		{"Float", "Integer", false},
+
+		{`Enum["a", "b", "c"]`, `Enum["c", "b", "a"]`, true},
+		{`Enum["a", "b", "c"]`, `Enum["a", "c"]`, true},
+		{`Enum["a", "b"]`, `Enum["a", "b", "c"]`, false},
+		{`Enum["a", "b"]`, `Enum["x", "y"]`, false},
+		{`Enum["a", "b"]`, "String", false},
+
+		{`Pattern["^a"]`, `Pattern["^a"]`, true},
+		{`Pattern["^a"]`, `Pattern["^b"]`, false},
+		{"Vector[128]", "Vector[128]", true},
+		{"Vector[128]", "Vector[256]", false},
+
+		{"List<String>", "List<String>", true},
+		{"List<String>", "List<String>[1, 10]", true},
+		{"List<String>[0, 100]", "List<String>[1, 50]", true},
+		{"List<String>[1, 10]", "List<String>[1, 5]", true},
+		{"List<String>[1, 10]", "List<String>[2, 10]", true},
+		{"List<String>[5, 10]", "List<String>[1, 10]", false},
+		{"List<String>[1, 5]", "List<String>[1, 10]", false},
+		{"List<String>[_, 10]", "List<String>", false},
+		{"List<String>", "List<String[1, 50]>", true},
+		{"List<String[1, 50]>", "List<String>", false},
+		{"List<String>", "List<Integer>", false},
+		{"List<String>", "String", false},
+		{"List<String>", "Tags", true},
+
+		{"Age", "Integer[18, 150]", true},
+		{"AdultAge", "Integer[0, 150]", false},
+		{"Integer[0, 150]", "AdultAge", true},
+		{"Age", "AdultAge", true},
+		{"AdultAge", "Age", false},
+		{"Status", `Enum["active", "inactive"]`, true},
+		{"Zip", `Pattern["^[0-9]{5}$"]`, true},
 	}
+	// A kind with no argument narrows to itself alone, named or not.
+	kinds := [][2]string{{"Boolean", "Flag"}, {"Timestamp", "At"}, {"Date", "On"}, {"UUID", "Key"}}
 	for _, a := range kinds {
 		for _, b := range kinds {
-			want := a.Kind() == b.Kind()
-			for _, other := range []schema.Constraint{b, schema.TestNewAliasConstraint("Named", b)} {
-				if got := schema.TestConstraintEqual(a, other); got != want {
-					t.Errorf("%s.Equal(%s) = %t, want %t", a, other, got, want)
-				}
-				if got := schema.TestConstraintNarrowsTo(a, other); got != want {
-					t.Errorf("%s.NarrowsTo(%s) = %t, want %t", a, other, got, want)
-				}
+			rows = append(rows, row{a[0], b[0], a == b}, row{a[0], b[1], a == b})
+		}
+	}
+	for _, tt := range rows {
+		t.Run(tt.parent+" to "+tt.child, func(t *testing.T) {
+			t.Parallel()
+			want := map[diag.Code]int{}
+			if !tt.narrows {
+				want[diag.E_PROPERTY_CONFLICT] = 1
+			}
+			wantCounts(t, issuesOf(t, constraintNames+redeclares("x "+tt.parent, "x "+tt.child+" required")), want)
+		})
+	}
+}
+
+// An edge property does not narrow, so a relation declared again in a subtype collides unless the two are
+// equal. An edge property of type List or Vector is refused as well.
+func TestConstraint_Equal(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		a, b  string
+		equal bool
+	}{
+		{"String[1, 100]", "String[1, 100]", true},
+		{"String[1, 100]", "String[1, 200]", false},
+		{"String", "Integer", false},
+		{"Integer[10, 100]", "Integer[10, 100]", true},
+		{"Integer[10, 100]", "Integer[20, 100]", false},
+		{"Integer[10, 100]", "Integer[10, 200]", false},
+		{"Float[1.5, 10.5]", "Float[1.5, 10.5]", true},
+		{"Float[1.5, 10.5]", "Float[2.0, 10.5]", false},
+		{"Boolean", "Boolean", true},
+		{"Boolean", "String", false},
+		{"Timestamp", "Timestamp", true},
+		{"Date", "Date", true},
+		{"Date", "Timestamp", false},
+		{"UUID", "UUID", true},
+		{"UUID", "String", false},
+		{`Enum["a", "b", "c"]`, `Enum["c", "b", "a"]`, true},
+		{`Enum["a", "b"]`, `Enum["a", "c"]`, false},
+		{`Enum["a", "b", "c"]`, `Enum["a", "b"]`, false},
+		{`Pattern["^a"]`, `Pattern["^a"]`, true},
+		{`Pattern["^a"]`, `Pattern["^b"]`, false},
+		{"Name", "String[1, 100]", true},
+		{"Name", "Title", true},
+		{"Name", "String", false},
+		{"Status", "State", true},
+		{"State", `Enum["active", "inactive", "pending"]`, true},
+		{"Zip", `Pattern["^[0-9]{5}$"]`, true},
+		{"Vector[3]", "Vector[3]", true},
+		{"Vector[3]", "Vector[4]", false},
+		{"List<String>", "List<String>", true},
+		{"List<String>[1, 5]", "List<String>[1, 5]", true},
+		{"List<String>[1, 5]", "List<String>[1, 10]", false},
+		{"List<String>[1, 5]", "List<String>[2, 5]", false},
+		{"List<String>", "List<Integer>", false},
+		{"List<String>", "Tags", true},
+	} {
+		t.Run(tt.a+" and "+tt.b, func(t *testing.T) {
+			t.Parallel()
+			want := map[diag.Code]int{}
+			if !tt.equal {
+				want[diag.E_RELATION_COLLISION] = 1
+			}
+			if strings.HasPrefix(tt.a, "List") || strings.HasPrefix(tt.a, "Vector") {
+				want[diag.E_INVALID_EDGE_PROPERTY_TYPE] = 2
+			}
+			wantCounts(t, issuesOf(t, constraintNames+redeclares(linkW(tt.a), linkW(tt.b))), want)
+			wantCounts(t, issuesOf(t, constraintNames+redeclares(linkW(tt.b), linkW(tt.a))), want)
+		})
+	}
+}
+
+// A bound equal to its domain's edge admits every value the unbounded constraint admits, so the two are one
+// constraint.
+func TestLoad_ABoundAtItsDomainsEdgeIsNoBound(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ edge, plain, printed string }{
+		{"String[0, _]", "String", "String"},
+		{"String[_, " + maxInt64 + "]", "String", "String"},
+		{"String[0, 10]", "String[_, 10]", "String[_, 10]"},
+		{"Integer[" + minInt64 + ", _]", "Integer", "Integer"},
+		{"Integer[_, " + maxInt64 + "]", "Integer", "Integer"},
+		{"Integer[" + minInt64 + ", " + maxInt64 + "]", "Integer", "Integer"},
+		{"Float[-" + maxFloat + ", _]", "Float", "Float"},
+		{"Float[_, " + maxFloat + "]", "Float", "Float"},
+		{"List<String>[0, _]", "List<String>", "List<String>"},
+		{"List<String>[_, " + maxInt64 + "]", "List<String>", "List<String>"},
+		{"List<List<String>[0, 3]>", "List<List<String>[_, 3]>", "List<List<String>[_, 3]>"},
+		{"Edge", "String", "Edge"},
+		{"Float[-0.0, 5.0]", "Float[0.0, 5.0]", "Float[0, 5]"},
+	} {
+		t.Run(tt.edge, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.printed, constraintOf(t, tt.edge).String())
+			wantCounts(t, issuesOf(t, constraintNames+redeclares("x "+tt.edge, "x "+tt.plain)), nil)
+			wantCounts(t, issuesOf(t, constraintNames+redeclares("x "+tt.plain, "x "+tt.edge)), nil)
+			hash := func(c string) string {
+				return schema.StructuralHash(loadOK(t, "schema \"s\"\ntype Edge = String[0, _]\ntype C {\n\tid String primary\n\tx "+c+"\n}\n"))
+			}
+			assert.Equal(t, hash(tt.plain), hash(tt.edge))
+		})
+	}
+}
+
+// The argument next to each refused one loads in [TestConstraint_PrintsSourceTheLoaderReadsBack].
+func TestLoad_RefusesAnArgumentOutOfRange(t *testing.T) {
+	t.Parallel()
+	for declared, want := range map[string]string{
+		"Vector[0]":     "vector dimensions must be at least 1 (got 0)",
+		"Vector[65537]": "vector dimensions exceed maximum of 65536 (got 65537)",
+		`Enum["a"]`:     "enum must have at least two values (got 1)",
+		"Integer[5, 1]": "integer bounds inverted: min 5 > max 1",
+	} {
+		for _, body := range []string{
+			openTypeTAtP + declared + "\n}\n",
+			"type D = " + declared + "\ntype T {\n\tid String primary\n\tp D\n}\n",
+			"type D = " + declared + "\ntype T {\n\tid String primary\n\tp List<D>\n}\n",
+		} {
+			res := issuesOf(t, body)
+			wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1})
+			for issue := range res.Issues() {
+				assert.Equal(t, want, issue.Message(), body)
 			}
 		}
 	}
 }
 
-func TestAliasConstraint_NarrowsTo(t *testing.T) {
+func TestLoad_RefusesADatatypeThatNamesNoConstraint(t *testing.T) {
 	t.Parallel()
-
-	t.Run("alias wrapping Integer narrows to narrower Integer", func(t *testing.T) {
-		t.Parallel()
-		parent := schema.TestNewAliasConstraint("Age",
-			schema.TestIntegerBetween(0, 150))
-		child := schema.TestIntegerBetween(18, 150)
-
-		assert.True(t, schema.TestConstraintNarrowsTo(parent, child))
-	})
-
-	t.Run("alias wrapping Integer does not narrow to wider Integer", func(t *testing.T) {
-		t.Parallel()
-		parent := schema.TestNewAliasConstraint("AdultAge",
-			schema.TestIntegerBetween(18, 150))
-		child := schema.TestIntegerBetween(0, 150)
-
-		assert.False(t, schema.TestConstraintNarrowsTo(parent, child))
-	})
-
-	t.Run("child is alias wrapping narrower Integer", func(t *testing.T) {
-		t.Parallel()
-		parent := schema.TestIntegerBetween(0, 150)
-		child := schema.TestNewAliasConstraint("AdultAge",
-			schema.TestIntegerBetween(18, 150))
-
-		assert.True(t, schema.TestConstraintNarrowsTo(parent, child))
-	})
-
-	t.Run("both aliases wrapping compatible constraints", func(t *testing.T) {
-		t.Parallel()
-		parent := schema.TestNewAliasConstraint("Age",
-			schema.TestIntegerBetween(0, 150))
-		child := schema.TestNewAliasConstraint("AdultAge",
-			schema.TestIntegerBetween(18, 150))
-
-		assert.True(t, schema.TestConstraintNarrowsTo(parent, child))
-	})
-
-	t.Run("unresolved alias returns false", func(t *testing.T) {
-		t.Parallel()
-		unresolved := schema.TestNewAliasConstraint("Unknown", nil)
-		child := schema.TestNewIntegerConstraint()
-
-		assert.False(t, schema.TestConstraintNarrowsTo(unresolved, child))
-	})
-
-	t.Run("deep alias chain narrows correctly", func(t *testing.T) {
-		t.Parallel()
-		terminal := schema.TestIntegerBetween(0, 150)
-		aliasB := schema.TestNewAliasConstraint("B", terminal)
-		aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-		child := schema.TestIntegerBetween(18, 120)
-		assert.True(t, schema.TestConstraintNarrowsTo(aliasA, child))
-	})
-
-	t.Run("deep alias chain rejects widening", func(t *testing.T) {
-		t.Parallel()
-		terminal := schema.TestIntegerBetween(18, 65)
-		aliasB := schema.TestNewAliasConstraint("B", terminal)
-		aliasA := schema.TestNewAliasConstraint("A", aliasB)
-
-		child := schema.TestIntegerBetween(0, 150)
-		assert.False(t, schema.TestConstraintNarrowsTo(aliasA, child))
-	})
-
-	t.Run("alias wrapping enum narrows to subset", func(t *testing.T) {
-		t.Parallel()
-		parent := schema.TestNewAliasConstraint("Status",
-			schema.TestParsedEnumConstraint([]string{"active", "inactive", "pending"}))
-		child := schema.TestParsedEnumConstraint([]string{"active", "inactive"})
-
-		assert.True(t, schema.TestConstraintNarrowsTo(parent, child))
-	})
+	wantCounts(t, issuesOf(t, "type Wides = List<Nope>\n"+targetB), map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1})
+	require.Error(t, diagtest.Err(issuesOf(t, "type A = Integer\ntype D = A\n"+targetB)), "a datatype declared as another alone")
 }
 
-func TestListConstraint_Kind(t *testing.T) {
+// The E_SYNTAX is the one diagnostic, since no later check reads what the parser drops with the bracket.
+func TestLoad_TimestampTakesNoFormat(t *testing.T) {
 	t.Parallel()
-	c := schema.TestNewListConstraint(schema.TestNewStringConstraint())
-	assert.Equal(t, schema.KindList, c.Kind())
-}
-
-func TestListConstraint_String(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		c    schema.ListConstraint
-		want string
-	}{
-		{
-			name: "bare",
-			c:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			want: "List<String>",
-		},
-		{
-			name: "element constrained",
-			c:    schema.TestNewListConstraint(schema.TestStringMaxLen(6)),
-			want: "List<String[_, 6]>",
-		},
-		{
-			name: "list bounded",
-			c:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			want: "List<String>[1, 5]",
-		},
-		{
-			name: "both constrained",
-			c:    schema.TestListLenBetween(schema.TestStringMaxLen(6), 1, 5),
-			want: "List<String[_, 6]>[1, 5]",
-		},
-		{
-			name: "nested",
-			c:    schema.TestNewListConstraint(schema.TestNewListConstraint(schema.TestNewIntegerConstraint())),
-			want: "List<List<Integer>>",
-		},
-		{
-			name: "one-sided min",
-			c:    schema.TestListMinLen(schema.TestNewStringConstraint(), 1),
-			want: "List<String>[1, _]",
-		},
-		{
-			name: "one-sided max",
-			c:    schema.TestListMaxLen(schema.TestNewStringConstraint(), 10),
-			want: "List<String>[_, 10]",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, tt.c.String())
-		})
-	}
-}
-
-func TestListConstraint_Equal(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		a, b schema.Constraint
-		want bool
-	}{
-		{
-			name: "same bare",
-			a:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			b:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			want: true,
-		},
-		{
-			name: "same bounded",
-			a:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			b:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			want: true,
-		},
-		{
-			name: "different element",
-			a:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			b:    schema.TestNewListConstraint(schema.TestNewIntegerConstraint()),
-			want: false,
-		},
-		{
-			name: "different bounds",
-			a:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			b:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
-			want: false,
-		},
-		{
-			name: "bare vs bounded",
-			a:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			b:    schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			want: false,
-		},
-		{
-			name: "non-list",
-			a:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			b:    schema.TestNewStringConstraint(),
-			want: false,
-		},
-		{
-			name: "alias wrapping list",
-			a:    schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			b:    schema.TestNewAliasConstraint("Tags", schema.TestNewListConstraint(schema.TestNewStringConstraint())),
-			want: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintEqual(tt.a, tt.b))
-		})
-	}
-}
-
-func TestListConstraint_NarrowsTo(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		parent schema.Constraint
-		child  schema.Constraint
-		want   bool
-	}{
-		{
-			name:   "bare to bare same element",
-			parent: schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			child:  schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			want:   true,
-		},
-		{
-			name:   "bare to bounded",
-			parent: schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
-			want:   true,
-		},
-		{
-			name:   "bounded to tighter bounds",
-			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 0, 100),
-			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 50),
-			want:   true,
-		},
-		{
-			name:   "bounded to one that keeps the min and lowers the max",
-			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
-			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5),
-			want:   true,
-		},
-		{
-			name:   "bounded to one that raises the min and keeps the max",
-			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
-			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 2, 10),
-			want:   true,
-		},
-		{
-			name:   "bounded to wider bounds fails",
-			parent: schema.TestListLenBetween(schema.TestNewStringConstraint(), 5, 10),
-			child:  schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10),
-			want:   false,
-		},
-		{
-			name:   "element narrows",
-			parent: schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			child:  schema.TestNewListConstraint(schema.TestStringLenBetween(1, 50)),
-			want:   true,
-		},
-		{
-			name:   "element widens fails",
-			parent: schema.TestNewListConstraint(schema.TestStringLenBetween(1, 50)),
-			child:  schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			want:   false,
-		},
-		{
-			name:   "different element kind fails",
-			parent: schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			child:  schema.TestNewListConstraint(schema.TestNewIntegerConstraint()),
-			want:   false,
-		},
-		{
-			name:   "non-list child fails",
-			parent: schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			child:  schema.TestNewStringConstraint(),
-			want:   false,
-		},
-		{
-			name:   "child lacks max when parent has max fails",
-			parent: schema.TestListMaxLen(schema.TestNewStringConstraint(), 10),
-			child:  schema.TestNewListConstraint(schema.TestNewStringConstraint()),
-			want:   false,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, schema.TestConstraintNarrowsTo(tt.parent, tt.child))
-		})
-	}
-}
-
-func TestListConstraint_IsResolved(t *testing.T) {
-	t.Parallel()
-
-	t.Run("resolved element", func(t *testing.T) {
-		t.Parallel()
-		c := schema.TestNewListConstraint(schema.TestNewStringConstraint())
-		assert.True(t, schema.TestConstraintIsResolved(c))
-	})
-
-	t.Run("unresolved alias element", func(t *testing.T) {
-		t.Parallel()
-		c := schema.TestNewListConstraint(schema.TestNewAliasConstraint("Unknown", nil))
-		assert.False(t, schema.TestConstraintIsResolved(c))
-	})
-
-	t.Run("resolved alias element", func(t *testing.T) {
-		t.Parallel()
-		c := schema.TestNewListConstraint(schema.TestNewAliasConstraint("MyStr", schema.TestNewStringConstraint()))
-		assert.True(t, schema.TestConstraintIsResolved(c))
-	})
-}
-
-func TestListConstraint_Accessors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("element", func(t *testing.T) {
-		t.Parallel()
-		elem := schema.TestNewStringConstraint()
-		c := schema.TestNewListConstraint(elem)
-		assert.Equal(t, elem, c.Element())
-	})
-
-	t.Run("bounds present", func(t *testing.T) {
-		t.Parallel()
-		c := schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 5)
-		minVal, hasMin := c.MinLen()
-		maxVal, hasMax := c.MaxLen()
-		assert.True(t, hasMin)
-		assert.Equal(t, int64(1), minVal)
-		assert.True(t, hasMax)
-		assert.Equal(t, int64(5), maxVal)
-	})
-
-	t.Run("bounds absent", func(t *testing.T) {
-		t.Parallel()
-		c := schema.TestNewListConstraint(schema.TestNewStringConstraint())
-		_, hasMin := c.MinLen()
-		_, hasMax := c.MaxLen()
-		assert.False(t, hasMin)
-		assert.False(t, hasMax)
-	})
-}
-
-// Inheritance merging treats a property that is not equal to itself as conflicting with itself, and would
-// report one declaration as both sides of its own conflict.
-func TestAliasConstraint_Equal_ReflexiveWhenUndecidable(t *testing.T) {
-	unresolved := schema.TestNewAliasConstraint("ext.Amount", nil)
-	nested := schema.TestNewAliasConstraint("Money", unresolved)
-	deep := schema.TestNewAliasConstraint("Wrapper", nested)
-	cyclic := schema.TestNewAliasConstraint("Loop", schema.TestNewAliasConstraint("Loop", nil))
-
-	for _, c := range []schema.Constraint{unresolved, nested, deep, cyclic} {
-		if !schema.TestConstraintEqual(c, c) {
-			t.Errorf("%T(%s) must equal itself", c, c.String())
+	for _, body := range []string{
+		"type T {\n\tid String primary\n\tt Timestamp[\"2006-01-02\"]\n}\n",
+		"type T {\n\tid String primary\n\tt Timestamp[\"2006-01-02T15:04:05Z07:00\"]\n}\n",
+		"type D = Timestamp[\"2006-01-02\"]\n" + targetB,
+		"type T {\n\tid String primary\n\tl List<Timestamp[\"2006-01-02\"]>\n}\n",
+		targetB + openTypeT + linkW("Timestamp[\"2006-01-02\"]") + "\n}\n",
+	} {
+		res := issuesOf(t, body)
+		wantCounts(t, res, map[diag.Code]int{diag.E_SYNTAX: 1})
+		for issue := range res.Issues() {
+			assert.True(t, strings.HasPrefix(issue.Message(), `unexpected token "["`), "%s\n%s", issue.Message(), body)
 		}
 	}
+}
 
-	// Nothing here can show that two unresolvable aliases mean the same thing.
-	if schema.TestConstraintEqual(nested, schema.TestNewAliasConstraint("Cash", unresolved)) {
-		t.Error("aliases naming different datatypes must not compare equal merely because both are unresolvable")
+// The zero values are the constraints a caller can build.
+func TestCheckConstraint_RefusesWhatNoSchemaHolds(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		c    schema.Constraint
+		want string
+	}{
+		{nil, "schema: no constraint"},
+		{schema.EnumConstraint{}, "schema: enum must have at least two values (got 0)"},
+		{schema.PatternConstraint{}, "schema: pattern constraint needs a pattern"},
+		{schema.VectorConstraint{}, "schema: vector dimensions must be between 1 and 65536 (got 0)"},
+		{schema.ListConstraint{}, "schema: list has no element constraint"},
+		{schema.AliasConstraint{}, `schema: datatype reference "" is not one a .yammm source can write; a reference is a datatype name, or an import alias, a dot and a datatype name`},
+		{&schema.StringConstraint{}, "schema: a constraint of Go type *schema.StringConstraint is none this package constructs"},
+	} {
+		require.EqualError(t, schema.CheckConstraint(tt.c), tt.want)
+	}
+	for _, c := range []schema.Constraint{
+		schema.StringConstraint{},
+		schema.IntegerConstraint{},
+		schema.FloatConstraint{},
+		schema.BooleanConstraint{},
+		schema.TimestampConstraint{},
+		schema.DateConstraint{},
+		schema.UUIDConstraint{},
+	} {
+		require.NoError(t, schema.CheckConstraint(c))
+		assert.Equal(t, constraintOf(t, c.String()), c)
+	}
+	assert.Equal(t, "Pattern[]", schema.PatternConstraint{}.String())
+	assert.Empty(t, schema.PatternConstraint{}.Pattern())
+	assert.Nil(t, expr.PatternRegexp(schema.PatternConstraint{}))
+	assert.Equal(t, "List<>", schema.ListConstraint{}.String())
+}
+
+func TestCheckConstraint_AcceptingAllocatesNothing(t *testing.T) {
+	raceskip.Skip(t)
+	options := make([]string, 40)
+	for i := range options {
+		options[i] = fmt.Sprintf("%q", fmt.Sprintf("option-%02d", i))
+	}
+	wide := "Enum[" + strings.Join(options, ", ") + "]"
+	for _, declared := range []string{
+		wide, "List<" + wide + ">", "Status", "List<Status>", "String[1, 64]", "Float[0.5, 2.5]", "Timestamp",
+		"List<List<Integer[1, 5]>>",
+	} {
+		c := constraintOf(t, declared)
+		assert.Zero(t, testing.AllocsPerRun(100, func() { _ = schema.CheckConstraint(c) }), declared)
+	}
+}
+
+const patternLoadSource = `schema "patterns"
+
+type Zip = Pattern["^[0-9]{5}$"]
+type Zips = List<Zip>[1, 3]
+
+type Site {
+	id String primary
+	code Pattern["^[A-Z]{2}-[0-9]+$"]
+	search Pattern["b"]
+	first Pattern["a|ab"]
+	fold Pattern["(?i)hello"]
+	class Pattern["^[\\p{Greek}\\d]+$"]
+	escaped Pattern["^\\x{1F600}\\Q.*\\E$"]
+	lazy Pattern["a+?"]
+	zip Zip
+	zips Zips
+	nested List<List<Pattern["^x"]>>
+	--> NEAR (many) Site {
+		note Pattern["^n"]
+	}
+}
+`
+
+var patternLoadValues = []string{"", "a", "ab", "aab", "b", "NY-12", "ny-12", "HeLLo", "αβγ9", "😀.*", "12345", "123456", "xab", "n"}
+
+func patternOf(t *testing.T, c schema.Constraint) schema.PatternConstraint {
+	t.Helper()
+	for {
+		switch held := schema.ResolveAlias(c).(type) {
+		case schema.PatternConstraint:
+			return held
+		case schema.ListConstraint:
+			c = held.Element()
+		default:
+			require.FailNow(t, "no Pattern", "%s", c)
+		}
+	}
+}
+
+func TestLoad_HoldsThePatternItsSourceStates(t *testing.T) {
+	s, err := schema.LoadString(t.Context(), patternLoadSource, "patterns.yammm")
+	require.NoError(t, err)
+	site, _ := s.Type("Site")
+	near, _ := site.Relation("NEAR")
+	note, _ := near.Property("note")
+
+	var b strings.Builder
+	record := func(name string, c schema.Constraint) {
+		p := patternOf(t, c)
+		compiled := regexp.MustCompile(p.Pattern())
+		fmt.Fprintf(&b, "%s: %s as %s\n", name, c, p)
+		fmt.Fprintf(&b, "\tCheckConstraint: %v\n", schema.CheckConstraint(c))
+		re := expr.PatternRegexp(p)
+		assert.Equal(t, p.Pattern(), re.String(), name)
+		var answers []string
+		for _, v := range patternLoadValues {
+			assert.Equal(t, compiled.FindString(v), re.FindString(v), "%s: %q", name, v)
+			answers = append(answers, fmt.Sprintf("%t:%q", re.MatchString(v), re.FindString(v)))
+		}
+		fmt.Fprintf(&b, "\t%q: %s\n", re, strings.Join(answers, " "))
+	}
+	for p := range site.AllProperties() {
+		if p.Name() != "id" {
+			record(p.Name(), p.Constraint())
+		}
+	}
+	record("NEAR.note", note.Constraint())
+	for dt := range s.DataTypes() {
+		record("type "+dt.Name(), dt.Constraint())
+	}
+	fmt.Fprintf(&b, "structural hash: %s\n", schema.StructuralHash(s))
+	yammmtest.Golden(t, "pattern_load", []byte(b.String()))
+}
+
+// The verdict against a definition of the same kind is withheld when the argument its author wrote could make
+// the two agree. Every other verdict is judged by the kind and the arguments it kept.
+func TestLoad_ARefusedArgumentWithholdsOnlyTheVerdictItDecides(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body string
+		want map[diag.Code]int
+	}{
+		"a Float max past the range": {
+			redeclares("x Float[0.0, 5.0]", "x Float[1.0, 1.0e999]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a Float maximum at the domain's edge beside a refused minimum": {
+			redeclares("x Float[0.0, 1.0]", "x Float[-1.0e999, 1.7976931348623157e308]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a Float min past the range": {
+			redeclares("x Float[0.0, 5.0]", "x Float[1.0e999, 3.0]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a List element's maximum left unbounded beside a refused minimum": {
+			redeclares("x List<Integer[0, 5]>", "x List<Integer["+tooBig+", _]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List length max past the range": {
+			redeclares("x List<String>[1, 5]", "x List<String>[2, "+tooBig+"]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a List length maximum left unbounded beside a refused minimum": {
+			redeclares("x List<Integer>[1, 3]", "x List<Integer>["+tooBig+", _]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List of Vectors with a length refused, against a List of another dimension": {
+			redeclares("x List<Vector[4]>", "x List<Vector[3]>["+tooBig+", 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List of a Vector whose dimension is out of range, against a List of another element": {
+			inherits("x List<Integer>[10, _]", "x List<Vector[0]>[1, 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List of a Vector whose dimension is out of range, against another kind": {
+			redeclares("x Integer", "x List<Vector[0]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List of unknown element whose lengths the subtype's refused minimum could meet": {
+			redeclares("x List<Nope>[2, 5]", "x List<String>["+tooBig+", 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_UNKNOWN_TYPE: 1},
+		},
+		"a List whose element lost a bound, apart from the other parent's element by the bound it kept": {
+			inherits("x List<Integer["+tooBig+", 5]>", "x List<Integer[10, 20]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List whose element lost a bound, on the subtype": {
+			redeclares("x List<Integer>", "x List<Integer["+tooBig+", 3]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a List whose element lost a bound, sharing values with the other parent's element by the bound it kept": {
+			inherits("x List<Integer["+tooBig+", 15]>", "x List<Integer[10, 20]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a List whose kept length max lies beyond the supertype's": {
+			redeclares("x List<Integer>[1, 3]", "x List<Integer>["+tooBig+", 10]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a String length max past the range": {
+			redeclares("x String[1, 5]", "x String[2, "+tooBig+"]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a String length min past the range": {
+			redeclares("x String[1, 5]", "x String["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a String whose kept length lies beyond the supertype's": {
+			redeclares("x String[1, 5]", "x String["+tooBig+", 8]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a Vector dimension out of range, against a Vector": {
+			redeclares("x Vector[3]", "x Vector[0]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a Vector dimension out of range, against another kind": {
+			redeclares("x Integer", "x Vector[0]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a Vector dimension past the maximum, in the first of two parents": {
+			inherits("x Vector[65537]", "x Vector[3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a Vector dimension that does not parse, against a Vector": {
+			redeclares("x Vector[3]", "x Vector["+tooBig+"]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a kept max beyond the supertype's, on the subtype": {
+			redeclares("x Integer[0, 5]", "x Integer["+tooBig+", 10]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a kept min below the supertype's, on the subtype": {
+			redeclares("x Float[1.0, 5.0]", "x Float[0.5, 1.0e999]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a maximum at the domain's edge beside a refused minimum, against a bounded supertype": {
+			redeclares("x Integer[0, 5]", "x Integer["+tooBig+", 9223372036854775807]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a maximum left unbounded beside a refused minimum, against a bounded supertype": {
+			redeclares("x Integer[0, 5]", "x Integer["+tooBig+", _]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a minimum left unbounded beside a refused maximum, against a bounded supertype": {
+			redeclares("x Integer[0, 5]", "x Integer[_, "+tooBig+"]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a pattern that does not compile, in the first of two parents": {
+			inherits(`x Pattern["("]`, `x Pattern["a"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a pattern that does not compile, in the second of two parents": {
+			inherits(`x Pattern["a"]`, `x Pattern["("]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a pattern that does not compile, on the subtype": {
+			redeclares(`x Pattern["a"]`, `x Pattern["("]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a refused List element against an element of another kind": {
+			redeclares("x List<String>", "x List<Integer["+tooBig+", 3]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused bound against another kind": {
+			redeclares("x String", "x Integer["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused bound against another kind, in two parents": {
+			inherits("x Integer["+tooBig+", 3]", "x String"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused bound in one parent's key, the other parent's property no key": {
+			inherits("x String[1, "+tooBig+"] primary", "x String[1, 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused bound that widens a required property to an optional one": {
+			redeclares("x Integer[0, 5] required", "x Integer["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused minimum beside a kept maximum inside the supertype's": {
+			redeclares("x Integer[0, 5]", "x Integer["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a supertype's kept max below the subtype's": {
+			redeclares("x Integer["+tooBig+", 3]", "x Integer[1, 10]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"an Integer bound past the range, on the subtype": {
+			redeclares("x Integer[0, 5]", "x Integer["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"an Integer bound past the range, on the supertype": {
+			redeclares("x Integer[0, "+tooBig+"]", "x Integer[0, 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"an Integer max past the range": {
+			redeclares("x Integer[0, 5]", "x Integer[1, "+tooBig+"]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"an edge Enum wider by more values than the other lost, the wider one inherited": {
+			redeclares(linkW(`Enum["a", "b", "c", "d"]`), linkW(`Enum["a", "b", ""]`)),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge Enum with a value lost, apart by two kept values": {
+			redeclares(linkW(`Enum["a", "b"]`), linkW(`Enum["c", "d", ""]`)),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge Enum with a value lost, inside a wider one by more values than it lost": {
+			redeclares(linkW(`Enum["a", "b", ""]`), linkW(`Enum["a", "b", "c", "d"]`)),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge property that lost a bound": {
+			redeclares(linkW("Integer[0, 5]"), linkW("Integer[0, "+tooBig+"]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"an edge property that lost a bound, against another kind": {
+			redeclares(linkW("String"), linkW("Integer[0, "+tooBig+"]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge property whose kept bound differs": {
+			redeclares(linkW("Integer[0, 5]"), linkW("Integer["+tooBig+", 3]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge property whose kept minimum differs": {
+			redeclares(linkW("Integer[0, 5]"), linkW("Integer[2, "+tooBig+"]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge property whose maximum is left unbounded beside a refused minimum": {
+			redeclares(linkW("Integer[0, 3]"), linkW("Integer["+tooBig+", _]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an edge property whose minimum is left unbounded beside a refused maximum": {
+			redeclares(linkW("Integer[0, 5]"), linkW("Integer[_, "+tooBig+"]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"an empty enum value in the supertype, which cannot hold the subtype's two values outside it": {
+			redeclares(`x Enum["a", "b", ""]`, `x Enum["c", "d"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"an empty enum value in the supertype, which could hold the subtype's one value outside it": {
+			redeclares(`x Enum["a", "b", ""]`, `x Enum["a", "c"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"an empty enum value, beside a kept value the supertype does not hold": {
+			redeclares(`x Enum["a", "b"]`, `x Enum["a", "c", ""]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"an enum of one value, which is built and judged": {
+			redeclares(`x Enum["a", "b"]`, `x Enum["c"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"an enum value written twice, beside a kept value the supertype does not hold": {
+			redeclares(`x Enum["a", "b"]`, `x Enum["a", "c", "c"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"an inverted edge range decides nothing beside a refused bound": {
+			redeclares(linkW("Integer[5, 1]"), linkW("Integer["+tooBig+", 2]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 2},
+		},
+		"an inverted kept range decides nothing beside a refused bound": {
+			redeclares("x List<Integer[0, 3]>", "x List<Integer[-5, -10]>["+tooBig+", 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 2},
+		},
+		"an own declaration that lost a bound keeps the annotation it drops": {
+			redeclares("x Integer[0, 3] @index", "x Integer["+tooBig+", 2]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.W_ANNOTATION_SHADOWED: 1},
+		},
+		"inverted Integer bounds, on the supertype": {
+			redeclares("x Integer[5, 1]", "x Integer[2, 3]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"inverted bounds, on the supertype": {
+			redeclares("x Float[5.5, 1.5]", "x Float[0, 5]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"two edge Enums that each lost a value, the later wider by more values than the first lost": {
+			redeclares(linkW(`Enum["a", "b", ""]`), linkW(`Enum["a", "b", "c", "d", ""]`)),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 2, diag.E_RELATION_COLLISION: 1},
+		},
+		"two supertypes' Enums, one with a value lost that could join them": {
+			inherits(`x Enum["a", "b"]`, `x Enum["a", ""]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"two supertypes' Enums, one with a value lost, apart by two kept values": {
+			inherits(`x Enum["a", "b"]`, `x Enum["c", "d", ""]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"two supertypes' Lists of Vectors of two dimensions, one with a length refused": {
+			inherits("x List<Vector[3]>["+tooBig+", 5]", "x List<Vector[4]>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a List whose element lost a bound, as an edge property": {
+			targetB + "type C {\n\tid String primary\n\t" + linkW("List<Integer["+tooBig+", 3]>") + "\n}\n",
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_EDGE_PROPERTY_TYPE: 1},
+		},
+		"a Vector dimension out of range, as a primary key": {
+			"type C {\n\tv Vector[0] primary\n}\n",
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_PRIMARY_KEY_TYPE: 1},
+		},
+		"a pattern that does not compile, as a primary key": {
+			"type C {\n\ts Pattern[\"(\"] primary\n}\n",
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_PRIMARY_KEY_TYPE: 1},
+		},
+		"a datatype that lost a bound, named by the subtype": {
+			"type Big = Integer[0, " + tooBig + "]\n" + redeclares("x Integer[0, 5]", "x Big"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"a datatype that lost a bound, as a List element": {
+			"type Big = Integer[0, " + tooBig + "]\n" + redeclares("x List<Integer[0, 5]>", "x List<Big>"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"two parents that conflict, beside a third that lost a pattern": {
+			inherits(`x Pattern["("]`, `x Pattern["a"]`, `x Pattern["b"]`),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"two parents that conflict, beside a third that lost a bound": {
+			inherits("x Integer[0, 5]", "x Integer[10, 20]", "x Integer["+tooBig+", _]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"a refused pattern beside the empty one, over a conflict already reported": {
+			"abstract type A {\n\tx Pattern[\"a\"]\n}\nabstract type S extends A {\n\tx Pattern[\"(\"]\n}\n" +
+				"abstract type M {\n\tx Pattern[\"\"]\n}\n" + extends("S, M"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_PROPERTY_CONFLICT: 1},
+		},
+		"two parents that agree, beside a third that lost a bound": {
+			inherits("x Integer[0, 5]", "x Integer[1, 3]", "x Integer["+tooBig+", _]"),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1},
+		},
+		"edge patterns from three parents, one that does not compile": {
+			inherits(linkW(`Pattern["("]`), linkW(`Pattern["a"]`), linkW(`Pattern["b"]`)),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"a required edge property and an optional one that lost a bound": {
+			inherits(linkW("Integer[0, 5] required"), linkW("Integer["+tooBig+", 5]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1},
+		},
+		"edge definitions that each lost an argument, two apart where none was lost": {
+			inherits(link("w Integer["+tooBig+", "+tooBig+"]  v Integer[0, 3]"),
+				link("w Integer[0, 3]  v Integer["+tooBig+", 3]"), link("w Integer[0, 5]  v Integer["+tooBig+", 3]")),
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 4, diag.E_RELATION_COLLISION: 1},
+		},
+		"two own relations under one field, the refused one first": {
+			targetB + "type C {\n\tid String primary\n\t--> WORKS_AT B { w Integer[0, " + tooBig + "] }\n\t--> Works_At B\n}\n",
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1},
+		},
+		"two own relations under one field, the refused one second": {
+			targetB + "type C {\n\tid String primary\n\t--> Works_At B\n\t--> WORKS_AT B { w Integer[0, " + tooBig + "] }\n}\n",
+			map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_NAME: 1, diag.E_DUPLICATE_RELATION: 1},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wantCounts(t, issuesOf(t, tt.body), tt.want)
+		})
+	}
+}
+
+// M1 and M2 are of two kinds, and M3 could equal M1 alone.
+var refusedKinds = targetB +
+	"abstract type M1 {\n\t" + linkW("Integer[0, 3]") + "\n}\n" +
+	"abstract type M2 {\n\t" + linkW("String") + "\n}\n" +
+	"abstract type M3 {\n\t" + linkW("Integer["+tooBig+", 3]") + "\n}\n"
+
+// M5 could equal M6 and M7, which are apart, and N2 could equal N1 and N3, which differ in v. M1 and Q could
+// equal none of the others.
+var refusedRivals = targetB +
+	"abstract type M1 {\n\t" + linkW("Integer[0, 3]") + "\n}\n" +
+	"abstract type M5 {\n\t" + linkW("String["+tooBig+", "+tooBig+"]") + "\n}\n" +
+	"abstract type M6 {\n\t" + linkW("String[1, 2]") + "\n}\n" +
+	"abstract type M7 {\n\t" + linkW("String[3, 4]") + "\n}\n" +
+	"abstract type N1 {\n\t" + link("w String["+tooBig+", 2]  v Integer[0, 3]  z Integer[0, 1]") + "\n}\n" +
+	"abstract type N2 {\n\t" + link("w String["+tooBig+", 2]  v Integer["+tooBig+", "+tooBig+"]  z Integer[0, 1]") + "\n}\n" +
+	"abstract type N3 {\n\t" + link("w String[1, 2]  v Integer[0, 5]  z Integer["+tooBig+", 1]") + "\n}\n" +
+	"abstract type Q {\n\t" + link("w Integer["+tooBig+", 1]  v Integer[0, 3]  z Integer[0, 1]") + "\n}\n"
+
+func TestLoad_RefusedEdgeDefinitionsCollideAlikeInAnyOrder(t *testing.T) {
+	t.Parallel()
+	for body, orders := range map[string][]string{
+		refusedKinds: {"M1, M2, M3", "M2, M1, M3", "M2, M3, M1", "M3, M2, M1"},
+		refusedRivals: {
+			"M1, M5, M6, M7", "M1, M6, M7, M5", "M1, M7, M5, M6",
+			"M1, N1, N2, N3", "M1, N2, N1, N3", "M1, N3, N2, N1",
+			"Q, N1, N2, N3", "N2, Q, N1, N3", "N3, N1, Q, N2",
+		},
+	} {
+		want := map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 8, diag.E_RELATION_COLLISION: 2}
+		if body == refusedKinds {
+			want = map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_RELATION_COLLISION: 1}
+		}
+		for _, order := range orders {
+			t.Run(order, func(t *testing.T) {
+				t.Parallel()
+				wantCounts(t, issuesOf(t, body+extends(order)), want)
+			})
+		}
+	}
+}
+
+// relatedByDeclaration returns, for each relation collision of body, its related messages keyed by the source
+// line each names.
+func relatedByDeclaration(t *testing.T, body string) []map[string]string {
+	t.Helper()
+	var out []map[string]string
+	for issue := range issuesOf(t, body).Issues() {
+		if issue.Code() != diag.E_RELATION_COLLISION {
+			continue
+		}
+		related := map[string]string{}
+		for _, r := range issue.Related() {
+			related[strings.TrimSpace(lineOf("schema \"s\"\n"+body, r.Span.Start.Line))] = r.Message
+		}
+		assert.Len(t, related, len(issue.Related()), "a definition is named once")
+		out = append(out, related)
+	}
+	return out
+}
+
+// The reference is the first definition that refused nothing, which is the kept one only when it came first.
+func TestLoad_ACollisionBesideARefusedEdgeNamesItsReference(t *testing.T) {
+	t.Parallel()
+	for order, reference := range map[string]string{
+		"M2, M3, M1": "surviving definition declared here",
+		"M3, M2, M1": "definition declared here",
+	} {
+		assert.Equal(t, []map[string]string{{
+			linkW("String"):                     reference,
+			linkW("Integer[0, 3]"):              "conflicting definition declared here",
+			linkW("Integer[" + tooBig + ", 3]"): "conflicting definition declared here",
+		}}, relatedByDeclaration(t, refusedKinds+extends(order)), order)
+	}
+}
+
+// Each collision names the rival, in any order of the extends clause.
+func TestLoad_ARefusedRivalJoinsEachGroupItCouldEqual(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"M1, M5, M6, M7", "M1, M6, M7, M5", "M1, M7, M5, M6"} {
+		var got [][]string
+		for _, related := range relatedByDeclaration(t, refusedRivals+extends(order)) {
+			got = append(got, slices.Sorted(maps.Keys(related)))
+		}
+		rival := linkW("String[" + tooBig + ", " + tooBig + "]")
+		assert.ElementsMatch(t, [][]string{
+			{linkW("Integer[0, 3]"), linkW("String[1, 2]"), rival},
+			{linkW("Integer[0, 3]"), linkW("String[3, 4]"), rival},
+		}, got, order)
+	}
+}
+
+// Every definition lost an edge argument, and each could equal the first declared. The pair is the first
+// declared that could not be equal.
+func TestLoad_ACollisionAmongRefusedDefinitionsNamesTheFirstDeclaredPair(t *testing.T) {
+	t.Parallel()
+	mixins := targetB +
+		"abstract type F1 {\n\t" + link("w String["+tooBig+", "+tooBig+"]  v Integer["+tooBig+", 3]  z Integer[0, 1]") + "\n}\n" +
+		"abstract type F2 {\n\t" + link("w String[1, 2]  v Integer[0, 3]  z Integer["+tooBig+", 1]") + "\n}\n" +
+		"abstract type F3 {\n\t" + link("w String[3, 4]  v Integer[0, 3]  z Integer["+tooBig+", 1]") + "\n}\n"
+	for _, order := range []string{"F1, F2, F3", "F3, F2, F1", "F2, F3, F1"} {
+		res := issuesOf(t, mixins+extends(order))
+		wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 5, diag.E_RELATION_COLLISION: 1})
+		for issue := range res.Issues() {
+			if issue.Code() == diag.E_RELATION_COLLISION {
+				assert.Contains(t, issue.Message(), "from F2 and F3", order)
+			}
+		}
 	}
 }

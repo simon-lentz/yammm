@@ -1,17 +1,37 @@
 [
   {
-    "description": "minimal schema with single type and string PK",
+    "description": "one type with a String key",
     "schema_name": "minimal",
     "expected_hash": "sha256:9e51f5b890dc51c29b8f6a14423bbe5d860a6aafc668b5aa2f4537134ca80a99"
   },
   {
-    "description": "relational schema with association, edge properties, and composition",
+    "description": "an association with an edge property, and a composition",
     "schema_name": "relational",
-    "expected_hash": "sha256:dfbc77b7c21af4e397f55fb294d8d9e90a444eae21f5656efa3e565e9cab2fe2"
+    "expected_hash": "sha256:c9f7a95fcc1ec4a86edb1678698a507550e4ff65c0e48bf5d700a71c7985b134"
   },
   {
-    "description": "constraint-rich schema exercising every constraint kind",
+    "description": "every constraint kind",
     "schema_name": "constraint_rich",
     "expected_hash": "sha256:69d48c69c7cea54582fedd40dd7df51ef8fa9c067099d441b34e35929ccb48c0"
+  },
+  {
+    "description": "a Timestamp as a property, a data type and a list element",
+    "schema_name": "timestamps",
+    "expected_hash": "sha256:0f60e7065c0ec92a21519eb993fea36c46378f53912bc079e3dc8e49dcfcf02a"
+  },
+  {
+    "description": "a type that holds its own invariant and an inherited one",
+    "schema_name": "inherited_invariants",
+    "expected_hash": "sha256:b8d311ed99f90e73f7c1ac815bd42674f3cfd68391f050354d1d7757b49587af"
+  },
+  {
+    "description": "an invariant with signed literals",
+    "schema_name": "signed_literals",
+    "expected_hash": "sha256:fa5b9b66e335935ed54f2726b05e95a1b0e2c443a146be08a9490ac1f7024c3a"
+  },
+  {
+    "description": "an invariant with each kind of literal, and one with a lambda",
+    "schema_name": "invariant_literals",
+    "expected_hash": "sha256:e567e33066482de5981e162a9281fb83dd673e505de4b9d106c00677555aa2cc"
   }
 ]

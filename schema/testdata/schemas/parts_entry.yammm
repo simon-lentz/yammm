@@ -1,0 +1,7 @@
+schema "app"
+
+import "./parts" as parts
+
+type Widget {
+	id String primary
+}

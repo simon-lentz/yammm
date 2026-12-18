@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -72,7 +72,7 @@ func TestInstanceByKey_RefusedAddressMisses(t *testing.T) {
 	if err := g.Add(t.Context(), runInstance(t, s, rawInstant, "")); err != nil {
 		t.Fatalf("add: %s", err)
 	}
-	tag := instancetest.Valid(t, s, "Tag", map[string]any{"name": "t1"})
+	tag := schematest.Valid(t, s, "Tag", map[string]any{"name": "t1"})
 	if err := g.Add(t.Context(), tag); err != nil {
 		t.Fatalf("add tag: %s", err)
 	}

@@ -1,0 +1,69 @@
+{
+  "name": "\"reldep\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "imports": [
+    {
+      "path": "\"./rel_leaf\"",
+      "alias": "leaf",
+      "span": {
+        "s": 17,
+        "e": 44
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Zone",
+      "name_span": {
+        "s": 51,
+        "e": 55
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 64,
+              "e": 70
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 59,
+            "e": 78
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "IN_REGION",
+          "name_span": {
+            "s": 84,
+            "e": 93
+          },
+          "target": {
+            "qualifier": "leaf",
+            "name": "Region",
+            "span": {
+              "s": 100,
+              "e": 111
+            }
+          },
+          "span": {
+            "s": 80,
+            "e": 111
+          }
+        }
+      ],
+      "span": {
+        "s": 46,
+        "e": 113
+      }
+    }
+  ]
+}

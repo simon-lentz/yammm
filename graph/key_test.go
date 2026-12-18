@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -133,12 +133,12 @@ func TestGraph_TimestampKeyIdentityIsCanonical(t *testing.T) {
 			}
 
 			g := graph.New(s)
-			first := instancetest.Valid(t, s, "Event", map[string]any{"observed_at": tt.spelling})
+			first := schematest.Valid(t, s, "Event", map[string]any{"observed_at": tt.spelling})
 			if err := g.Add(t.Context(), first); err != nil {
 				t.Fatalf("adding the string-keyed instance: %s", err)
 			}
 
-			second := instancetest.Valid(t, s, "Event", map[string]any{"observed_at": parsed})
+			second := schematest.Valid(t, s, "Event", map[string]any{"observed_at": parsed})
 			addErr := g.Add(t.Context(), second)
 
 			if gotDuplicate := addErr != nil; gotDuplicate != tt.wantDuplicate {

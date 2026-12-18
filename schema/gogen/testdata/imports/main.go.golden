@@ -26,7 +26,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"common.yammm": "schema \"common\"\n\ntype RegionCode = String [5, 5]\n\ntype Region {\n\tcode RegionCode primary\n\tname String required\n}\n",
+	"common.yammm": "schema \"common\"\n\ntype RegionCode = String[5, 5]\n\ntype Region {\n\tcode RegionCode primary\n\tname String required\n}\n",
 	"main.yammm":   "schema \"geo\"\n\nimport \"common.yammm\" as common\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) common.Region\n}\n",
 }
 

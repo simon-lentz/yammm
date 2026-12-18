@@ -1,0 +1,8 @@
+schema "entry"
+
+import "lib/dep" as dep
+
+type Thing {
+	id String primary
+	--> USES (one) dep.Part
+}

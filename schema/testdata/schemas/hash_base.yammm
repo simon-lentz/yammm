@@ -1,0 +1,49 @@
+schema "s"
+
+type Word = String[1, 8]
+
+type Unused = Integer
+
+abstract type Base {
+	inherited Integer
+}
+
+abstract type Mark {
+	inherited Integer
+}
+
+type Dep {
+	id String primary
+}
+
+type Other {
+	id String primary
+}
+
+part type P {
+	id String primary
+}
+
+part type Q {
+	id String primary
+}
+
+type T extends Base, Mark {
+	a String primary
+	b String primary
+	x String required
+	y Integer
+	w Word
+	e Enum["A", "B"]
+
+	--> R (one) Dep {
+		since Date required
+		word  Word
+	}
+	--> M (many) Dep
+	*-> C (one) P
+	*-> D (many) P
+
+	! "positive" y > 0
+	! "small" y < 9
+}

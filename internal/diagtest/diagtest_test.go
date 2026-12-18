@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/diagtest"
 )
 
@@ -12,12 +14,10 @@ func TestFailures_ReportsAnErrorWithNoDiagnostics(t *testing.T) {
 	t.Parallel()
 	tb := &recordingTB{TB: t}
 	res := diagtest.Failures(tb, errors.New("refused option"))
-	if len(tb.errors) != 1 || tb.errors[0] != "diagtest: the call failed with no diagnostics: refused option" {
-		t.Errorf("Errorf calls = %q; want one naming the error", tb.errors)
+	if assert.Len(t, tb.errors, 1) {
+		assert.Equal(t, "diagtest: the call failed with no diagnostics: refused option", tb.errors[0])
 	}
-	if res.Len() != 0 {
-		t.Errorf("result holds %d issues; want none", res.Len())
-	}
+	assert.Zero(t, res.Len())
 }
 
 // recordingTB records Errorf instead of failing the test.

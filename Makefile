@@ -37,7 +37,7 @@ test-integration:
 	for image in $(NEO4J_TEST_IMAGES); do \
 		echo "==> $$image"; \
 		YAMMM_NEO4J_TEST_IMAGE=$$image go test -count=1 -tags neo4j_integration \
-			-timeout 20m ./neo4j/integration/ || failed="$$failed $$image"; \
+			-timeout 20m ./test/integration/ || failed="$$failed $$image"; \
 	done; \
 	if [ -n "$$failed" ]; then echo "integration tests failed on:$$failed"; exit 1; fi
 

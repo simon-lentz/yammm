@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/schematest"
 
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -87,7 +87,7 @@ func TestAdd_IndexKeyIsTheCanonicalKey(t *testing.T) {
 	stamped, _ := s.Type("Stamped")
 	const raw, canonical = "2020-01-02T03:04:05+00:00", `["2020-01-02T03:04:05Z"]`
 	g := New(s)
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Stamped", map[string]any{"observed_at": raw})); err != nil {
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Stamped", map[string]any{"observed_at": raw})); err != nil {
 		t.Fatalf("add: %s", err)
 	}
 	idx := g.Snapshot().instanceIndex[stamped.ID()]
@@ -101,7 +101,7 @@ func TestAdd_IndexKeyIsTheCanonicalKey(t *testing.T) {
 
 // A loaded instance carries a source name and a zero span.
 func TestCompareDuplicates_LoadedRecordsOrderBySourceName(t *testing.T) {
-	id := instancetest.TypeID(t, "dup.yammm", "T")
+	id := schematest.TypeID(t, "dup.yammm", "T")
 	key := immutable.WrapKey([]any{"k"})
 	conflict := newInstance("T", id, key, immutable.WrapProperties(nil), instance.Provenance{}, false)
 	// graph cannot import snapshot, so the decoder's shape is built here.

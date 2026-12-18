@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/immutable"
@@ -700,7 +701,7 @@ func TestInvariantContract_RefuseRows(t *testing.T) {
 			}
 
 			// The evaluator must error, fail, or hold without reading the instance.
-			file, issues := parse.Parse([]byte(src), sourcetest.ID("s.yammm"))
+			file, issues := parse.Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 0 {
 				t.Fatalf("the row does not parse: %v", issues)
 			}

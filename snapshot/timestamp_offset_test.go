@@ -7,7 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -24,7 +24,7 @@ func TestLoad_ATimestampAtAnOffsetHourOfTwentyFourIsReported(t *testing.T) {
 		property = "2021-01-02T03:04:05+23:59"
 	)
 	g := graph.New(s)
-	if err := g.Add(t.Context(), instancetest.Valid(t, s, "Sensor", map[string]any{"observed_at": key, "seen": property})); err != nil {
+	if err := g.Add(t.Context(), schematest.Valid(t, s, "Sensor", map[string]any{"observed_at": key, "seen": property})); err != nil {
 		t.Fatalf("add: %s", err)
 	}
 	data, readErr := snapshot.Marshal(t.Context(), g.Snapshot())

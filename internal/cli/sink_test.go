@@ -15,7 +15,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
@@ -375,7 +375,7 @@ func (f fixedSource) Content(location.Span) ([]byte, bool) { return f.content, t
 func TestDiagnosticSink_SourceReachesTheRenderer(t *testing.T) {
 	t.Parallel()
 
-	source := sourcetest.ID("thing.yammm")
+	source := yammmtest.Must(location.NewSourceID("thing.yammm"))
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "unexpected token").
 		WithSpan(location.Span{

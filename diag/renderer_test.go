@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -57,7 +55,7 @@ func TestNewRenderer_Defaults(t *testing.T) {
 func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
 	r := NewRenderer(WithSourceProvider(nil), WithExcerpts(true))
 
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
@@ -70,7 +68,7 @@ func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
 
 func TestRenderer_WithExcerpts(t *testing.T) {
 	provider := newMockSourceProvider()
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	provider.Add(source, "line one\nline two\nline three\n")
 
 	r := NewRenderer(
@@ -98,7 +96,7 @@ func TestRenderer_WithExcerpts(t *testing.T) {
 
 func TestRenderer_WithExcerpts_Disabled(t *testing.T) {
 	provider := newMockSourceProvider()
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	provider.Add(source, "source content\n")
 
 	r := NewRenderer(
@@ -182,7 +180,7 @@ func TestRenderer_FormatIssue_Location(t *testing.T) {
 		{
 			name: "with span",
 			issue: NewIssue(Error, E_SYNTAX, "msg").
-				WithSpan(location.Span{Source: sourcetest.ID("test://a.yammm"), Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
+				WithSpan(location.Span{Source: yammmtest.Must(location.NewSourceID("test://a.yammm")), Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 				Build(),
 			contains: "test://a.yammm:10:5",
 		},
@@ -220,7 +218,7 @@ func TestRenderer_FormatIssue_Hint(t *testing.T) {
 }
 
 func TestRenderer_FormatIssue_Related(t *testing.T) {
-	source := sourcetest.ID("test://related.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://related.yammm"))
 	issue := NewIssue(Error, E_DUPLICATE_TYPE, "type collision").
 		WithRelated(RelatedInfo{
 			Message: "first definition here",
@@ -306,7 +304,7 @@ func TestRenderer_extractLine(t *testing.T) {
 
 func TestRenderer_Excerpt_PointSpan(t *testing.T) {
 	provider := newMockSourceProvider()
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	provider.Add(source, "  token here\n")
 
 	r := NewRenderer(
@@ -328,7 +326,7 @@ func TestRenderer_Excerpt_PointSpan(t *testing.T) {
 
 func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
 	provider := newMockSourceProvider()
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	provider.Add(source, "  token here\n")
 
 	r := NewRenderer(
@@ -354,7 +352,7 @@ func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
 
 func TestRenderer_Excerpt_UnknownPosition(t *testing.T) {
 	provider := newMockSourceProvider()
-	source := sourcetest.ID("test://file.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
 	provider.Add(source, "content\n")
 
 	r := NewRenderer(
@@ -383,7 +381,7 @@ func TestRenderer_Excerpt_SourceNotAvailable(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	source := sourcetest.ID("test://missing.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://missing.yammm"))
 	issue := NewIssue(Error, E_SYNTAX, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
@@ -454,7 +452,7 @@ func TestRenderer_WriteLocation_SourceNameOnly(t *testing.T) {
 // else nothing.
 func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 	r := NewRenderer()
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	tests := []struct {
 		name     string

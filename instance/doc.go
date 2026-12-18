@@ -1,15 +1,15 @@
 // Package instance validates instance data against a [schema.Schema]. A [Validator] takes a [RawInstance] and
 // gives a [ValidInstance], which a graph takes:
 //
-//	validator := instance.NewValidator(compiledSchema)
-//	valids, err := validator.Validate(ctx, "Person", raws)
+//	validator := instance.NewValidator(s)
+//	valids, err := validator.Validate(ctx, "Person", records)
 //
 // [SchemaBuilder] builds a RawInstance one call at a time and reports each fault with the file:line of its
 // call:
 //
 //	b, err := instance.BuilderFor(s, "Person")
 //	if err != nil {
-//		return instance.RawInstance{}, err
+//		return err
 //	}
 //	raw, err := b.
 //		Property("id", "p1").

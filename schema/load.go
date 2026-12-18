@@ -276,8 +276,8 @@ func (sp *spellings) check(candidate, importPath string) error {
 	return nil
 }
 
-// caselessKey is s under Unicode's canonical caseless match (D145), as a filesystem that folds fully finds a
-// file. The orbit step is for Cherokee, whose two cases x/text's fold swaps.
+// caselessKey returns one key for two names that Unicode's canonical caseless match (D145) matches, as a
+// filesystem that folds fully finds a file. The orbit step is for Cherokee, whose two cases x/text's fold swaps.
 func caselessKey(fold cases.Caser, s string) string {
 	folded := fold.String(norm.NFD.String(s))
 	var b strings.Builder
@@ -285,24 +285,15 @@ func caselessKey(fold cases.Caser, s string) string {
 	for _, r := range folded {
 		b.WriteRune(leastOfOrbit(r))
 	}
-	return norm.NFD.String(b.String())
+	return b.String()
 }
 
-// leastOfOrbit returns the least simple-fold equivalent of r that shares its canonical combining class. A
-// member of another class, such as U+0345 in iota's orbit, would move under the final decomposition.
 func leastOfOrbit(r rune) rune {
-	class := combiningClass(r)
 	least := r
 	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-		if f < least && combiningClass(f) == class {
-			least = f
-		}
+		least = min(least, f)
 	}
 	return least
-}
-
-func combiningClass(r rune) uint8 {
-	return norm.NFD.PropertiesString(string(r)).CCC()
 }
 
 // namedElements counts the elements importPath spells by name, so not a leading "..".
@@ -340,7 +331,7 @@ func (sp *spellings) dirNames(dir string) ([]string, error) {
 }
 
 // readFile returns a [pathEscapeError] for a path that leaves the root, a plain error for one that names
-// nothing, a [sourceTooLargeError], and an [importReadError] for every other failure.
+// nothing, and an [importReadError] for every other failure.
 func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	f, err := rl.openFile(relativePath)
 	if err != nil {
@@ -352,13 +343,10 @@ func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	defer f.Close()
 
 	content, err := readSource(f, fmt.Sprintf("import %q", relativePath))
-	if err == nil {
-		return content, nil
+	if err != nil {
+		return nil, &importReadError{err: err}
 	}
-	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
-		return nil, tooLarge
-	}
-	return nil, &importReadError{err: err}
+	return content, nil
 }
 
 // handleOpenError converts the error of a path [rootLoader.judge] took as local, so an escape or a walk past
@@ -506,10 +494,7 @@ type pathEscapeError struct {
 }
 
 func (e *pathEscapeError) Error() string {
-	if e.link == 0 {
-		return fmt.Sprintf("import path %q escapes module root", e.path)
-	}
-	return fmt.Sprintf("import path %q: %s", e.path, e.link.reason())
+	return fmt.Sprintf("import path %q leaves the root", e.path)
 }
 
 // Load loads the schema file at path, whose extension is not checked. A relative import resolves from its
@@ -973,17 +958,6 @@ func (l *loader) rejectDisallowedImports(m *model) bool {
 // loadImports collects each import's failure at its declaration, and returns an error for a cancellation
 // alone.
 func (l *loader) loadImports(ctx context.Context, sourceID location.SourceID, m *model) error {
-	if !l.hasImportRoot() && len(m.Imports) > 0 {
-		// Without a root, only a file-based source resolves an import, a relative one.
-		if !sourceID.IsFilePath() {
-			root, origin := l.loaderRoot()
-			l.collector.Collect(importResolveIssue(root, origin,
-				"cannot resolve imports without a module root", nil))
-			l.markUnboundImportsFailed(m.Imports)
-			return nil
-		}
-	}
-
 	for _, imp := range m.Imports {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("load cancelled: %w", err)
@@ -1162,9 +1136,6 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 		if key, ok := l.syntheticKey(sourceID); ok {
 			return source.ImportKeyText(key, importPath), nil
 		}
-		if !sourceID.IsFilePath() {
-			return "", errors.New("relative imports require a file-based source or a synthetic root")
-		}
 		// NFC and the separator rewrite can leave the identity's bytes naming no file.
 		importer, ok := l.hostPaths[sourceID]
 		if !ok {
@@ -1192,7 +1163,7 @@ func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath 
 
 // syntheticKey returns the key a synthetic-root load registered id under, its identity past the root.
 func (l *loader) syntheticKey(id location.SourceID) (string, bool) {
-	if l.syntheticRoot == "" || id.IsFilePath() {
+	if l.syntheticRoot == "" {
 		return "", false
 	}
 	return strings.CutPrefix(id.String(), l.syntheticRoot+"/")

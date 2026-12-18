@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -19,7 +19,7 @@ import (
 func issueAt(sev diag.Severity, code diag.Code, line int, msg string) diag.Issue {
 	pos := location.Position{Line: line, Column: 1}
 	return diag.NewIssue(sev, code, msg).
-		WithSpan(location.Span{Source: sourcetest.ID("test://route.yammm"), Start: pos, End: pos}).
+		WithSpan(location.Span{Source: yammmtest.Must(location.NewSourceID("test://route.yammm")), Start: pos, End: pos}).
 		Build()
 }
 

@@ -54,20 +54,16 @@ func rootIdentity(root, origin string) string {
 	return root
 }
 
-// resolutionIssue is the one shape every import-resolution diagnostic takes. imp may be nil.
+// resolutionIssue is the one shape every import-resolution diagnostic takes.
 func resolutionIssue(code diag.Code, root, origin, message string, imp *importDecl) diag.Issue {
 	return resolutionIssueWith(code, root, origin, message, imp, moduleRootClause)
 }
 
 func resolutionIssueWith(code diag.Code, root, origin, message string, imp *importDecl, clause func(root, origin string) string) diag.Issue {
 	root = rootIdentity(root, origin)
-	b := diag.NewIssue(diag.Error, code, message+"; "+clause(root, origin)).
+	return declarationDetails(diag.NewIssue(diag.Error, code, message+"; "+clause(root, origin)).
 		WithDetail(diag.DetailKeyModuleRoot, root).
-		WithDetail(diag.DetailKeyModuleRootOrigin, origin)
-	if imp != nil {
-		b = declarationDetails(b, imp)
-	}
-	return b.Build()
+		WithDetail(diag.DetailKeyModuleRootOrigin, origin), imp).Build()
 }
 
 func declarationDetails(b *diag.IssueBuilder, imp *importDecl) *diag.IssueBuilder {

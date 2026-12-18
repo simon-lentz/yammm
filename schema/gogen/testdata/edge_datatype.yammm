@@ -1,6 +1,6 @@
 schema "geo"
 
-type StateCode = String [2, 2]
+type StateCode = String[2, 2]
 
 type State {
 	code StateCode primary
@@ -9,9 +9,9 @@ type State {
 
 type County {
 	fips String primary
-	zips List <StateCode>
+	zips List<StateCode>
 	--> IN_STATE (one) State {
-		since Integer required
+		since    Integer required
 		code_tag StateCode
 	}
 }

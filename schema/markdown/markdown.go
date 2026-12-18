@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/simon-lentz/yammm/internal/anchor"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -72,12 +73,12 @@ func (g *generator) reanchor() bool {
 	if len(g.headings) == len(g.outline) {
 		return false
 	}
-	var alloc anchorAllocator
+	var alloc anchor.Allocator
 	moved := false
 	for _, h := range g.headings {
-		anchor := alloc.allocate(h.text)
-		if h.outline >= 0 && g.outline[h.outline].anchor != anchor {
-			g.outline[h.outline].anchor = anchor
+		a := alloc.Allocate(h.text)
+		if h.outline >= 0 && g.outline[h.outline].anchor != a {
+			g.outline[h.outline].anchor = a
 			moved = true
 		}
 	}
@@ -246,9 +247,9 @@ func (g *generator) displayName(sch schema.Schema, t schema.Type) (string, strin
 // buildOutline lists the document's headings in the order emitDocument writes them and allocates each anchor.
 // A section with nothing to say has no entry.
 func (g *generator) buildOutline() {
-	var alloc anchorAllocator
+	var alloc anchor.Allocator
 	add := func(e outlineEntry) {
-		e.anchor = alloc.allocate(e.text)
+		e.anchor = alloc.Allocate(e.text)
 		g.outline = append(g.outline, e)
 	}
 	entryName := g.entry.Name()
@@ -292,29 +293,6 @@ func (g *generator) addSchemaTypes(add func(outlineEntry), sch schema.Schema, en
 		}
 		add(outlineEntry{kind: kindDataTypes, level: level, text: "Data Types", md: "Data Types", schema: sch})
 	}
-}
-
-// anchorAllocator hands out anchors as GitHub does: the slug of the heading text, and on a repeat the slug
-// suffixed -1, -2, and so on. It skips a suffixed form an earlier heading holds.
-type anchorAllocator struct {
-	occurrences map[string]int
-}
-
-func (a *anchorAllocator) allocate(text string) string {
-	if a.occurrences == nil {
-		a.occurrences = map[string]int{}
-	}
-	base := slug(text)
-	result := base
-	for {
-		if _, taken := a.occurrences[result]; !taken {
-			break
-		}
-		a.occurrences[base]++
-		result = base + "-" + strconv.Itoa(a.occurrences[base])
-	}
-	a.occurrences[result] = 0
-	return result
 }
 
 // uniqueMermaidID returns base, or base suffixed _2, _3, and so on when an earlier class took it, and records

@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -22,7 +22,7 @@ func BenchmarkAdd_WithComposedChildren(b *testing.B) {
 
 	insts := make([]instance.ValidInstance, b.N)
 	for i := range insts {
-		insts[i] = instancetest.Valid(b, s, "Parent", map[string]any{"id": strconv.Itoa(i), "name": "parent", "children": kids})
+		insts[i] = schematest.Valid(b, s, "Parent", map[string]any{"id": strconv.Itoa(i), "name": "parent", "children": kids})
 	}
 
 	g := graph.New(s)
@@ -41,7 +41,7 @@ func BenchmarkAdd_PlainInstance(b *testing.B) {
 
 	insts := make([]instance.ValidInstance, b.N)
 	for i := range insts {
-		insts[i] = instancetest.Valid(b, s, "Parent", map[string]any{"id": strconv.Itoa(i), "name": "parent"})
+		insts[i] = schematest.Valid(b, s, "Parent", map[string]any{"id": strconv.Itoa(i), "name": "parent"})
 	}
 
 	g := graph.New(s)

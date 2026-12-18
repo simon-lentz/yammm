@@ -17,12 +17,12 @@
         ],
         "span": {
           "s": 243,
-          "e": 256
+          "e": 255
         }
       },
       "span": {
         "s": 227,
-        "e": 256
+        "e": 255
       }
     }
   ],
@@ -30,8 +30,8 @@
     {
       "name": "State",
       "name_span": {
-        "s": 290,
-        "e": 295
+        "s": 289,
+        "e": 294
       },
       "doc": "State is a US state.",
       "props": [
@@ -40,27 +40,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 304,
-              "e": 310
+              "s": 303,
+              "e": 309
             }
           },
           "primary": true,
           "span": {
-            "s": 299,
-            "e": 318
+            "s": 298,
+            "e": 317
           }
         }
       ],
       "span": {
-        "s": 285,
-        "e": 320
+        "s": 284,
+        "e": 319
       }
     },
     {
       "name": "District",
       "name_span": {
-        "s": 332,
-        "e": 340
+        "s": 331,
+        "e": 339
       },
       "part": true,
       "props": [
@@ -69,27 +69,27 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 347,
-              "e": 351
+              "s": 346,
+              "e": 350
             }
           },
           "primary": true,
           "span": {
-            "s": 344,
-            "e": 359
+            "s": 343,
+            "e": 358
           }
         }
       ],
       "span": {
-        "s": 322,
-        "e": 361
+        "s": 321,
+        "e": 360
       }
     },
     {
       "name": "County",
       "name_span": {
-        "s": 525,
-        "e": 531
+        "s": 524,
+        "e": 530
       },
       "doc": "County is a US county node.\n\nA county is keyed by its code:\n\n\tfips: \"06037\"\n\nIts districts:\n  - are parts of the county\n  - hold no state of their own",
       "props": [
@@ -101,14 +101,14 @@
               "FipsCode"
             ],
             "span": {
-              "s": 540,
-              "e": 548
+              "s": 539,
+              "e": 547
             }
           },
           "primary": true,
           "span": {
-            "s": 535,
-            "e": 556
+            "s": 534,
+            "e": 555
           }
         },
         {
@@ -117,14 +117,14 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 680,
-              "e": 687
+              "s": 679,
+              "e": 686
             }
           },
           "required": true,
           "span": {
-            "s": 669,
-            "e": 696
+            "s": 668,
+            "e": 695
           }
         }
       ],
@@ -133,48 +133,48 @@
           "kind": "assoc",
           "name": "IN_STATE",
           "name_span": {
-            "s": 748,
-            "e": 756
+            "s": 747,
+            "e": 755
           },
           "doc": "IN_STATE records the county's [State].",
           "target": {
             "name": "State",
             "span": {
-              "s": 763,
-              "e": 768
+              "s": 762,
+              "e": 767
             }
           },
           "span": {
-            "s": 744,
-            "e": 768
+            "s": 743,
+            "e": 767
           }
         },
         {
           "kind": "comp",
           "name": "HAS_DISTRICT",
           "name_span": {
-            "s": 853,
-            "e": 865
+            "s": 852,
+            "e": 864
           },
           "doc": "HAS_DISTRICT holds electoral districts.\n\n# Districts\n\nSee [District].",
           "target": {
             "name": "District",
             "span": {
-              "s": 873,
-              "e": 881
+              "s": 872,
+              "e": 880
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 849,
-            "e": 881
+            "s": 848,
+            "e": 880
           }
         }
       ],
       "span": {
-        "s": 520,
-        "e": 883
+        "s": 519,
+        "e": 882
       }
     }
   ]

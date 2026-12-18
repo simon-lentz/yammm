@@ -7,8 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -260,8 +259,8 @@ func TestCollector_DroppedErrorStillCounts(t *testing.T) {
 }
 
 func TestCollector_Result_Sorted(t *testing.T) {
-	source := sourcetest.ID("test://b.yammm")
-	sourceA := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://b.yammm"))
+	sourceA := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	c := NewCollector(0)
 
@@ -472,7 +471,7 @@ func TestCollector_NoLimit(t *testing.T) {
 }
 
 func TestCompareIssues_SpanBackedBeforePathOnly(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	spanBacked := NewIssue(Error, E_SYNTAX, "span-backed").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -511,7 +510,7 @@ func TestCompareIssues_PathOnlyOrdering(t *testing.T) {
 }
 
 func TestCompareIssues_SeverityTieBreaker(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	errorIssue := NewIssue(Error, E_SYNTAX, "same message").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -526,7 +525,7 @@ func TestCompareIssues_SeverityTieBreaker(t *testing.T) {
 }
 
 func TestCompareIssues_MessageTieBreaker(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	issueA := NewIssue(Error, E_SYNTAX, "aaa").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -541,7 +540,7 @@ func TestCompareIssues_MessageTieBreaker(t *testing.T) {
 }
 
 func TestCompareIssues_HintTieBreaker(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	issueA := NewIssue(Error, E_SYNTAX, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -558,7 +557,7 @@ func TestCompareIssues_HintTieBreaker(t *testing.T) {
 }
 
 func TestCompareIssues_DetailsTieBreaker(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	issueA := NewIssue(Error, E_SYNTAX, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -587,8 +586,8 @@ func TestCompareIssues_DetailsTieBreaker(t *testing.T) {
 }
 
 func TestCompareIssues_RelatedTieBreaker(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
-	relSource := sourcetest.ID("test://related.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
+	relSource := yammmtest.Must(location.NewSourceID("test://related.yammm"))
 
 	issueA := NewIssue(Error, E_SYNTAX, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -611,7 +610,7 @@ func TestCompareIssues_RelatedTieBreaker(t *testing.T) {
 }
 
 func TestCompareIssues_TotalOrder_IdenticalIssuesEqual(t *testing.T) {
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	issue := NewIssue(Error, E_SYNTAX, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -625,7 +624,7 @@ func TestCompareIssues_TotalOrder_IdenticalIssuesEqual(t *testing.T) {
 }
 
 func TestCompareIssues_HybridIssues_DifferentPaths(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	issue1 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
@@ -650,7 +649,7 @@ func TestCompareIssues_HybridIssues_DifferentPaths(t *testing.T) {
 }
 
 func TestCompareIssues_HybridIssues_DifferentSourceNames(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	issue1 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
@@ -668,7 +667,7 @@ func TestCompareIssues_HybridIssues_DifferentSourceNames(t *testing.T) {
 }
 
 func TestCompareIssues_SchemaOnlyBeforeHybrid(t *testing.T) {
-	source := sourcetest.ID("test://schema.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
 	schemaOnly := NewIssue(Error, E_SYNTAX, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
@@ -691,7 +690,7 @@ func TestCollector_DeterministicOrdering_Concurrent(t *testing.T) {
 		issuesPerG    = 20
 	)
 
-	source := sourcetest.ID("test://a.yammm")
+	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
 	var referenceOrder []string
 
@@ -737,8 +736,8 @@ func TestCollector_DeterministicOrdering_Concurrent(t *testing.T) {
 }
 
 func TestCollector_DeterministicOrdering_MixedIssueTypes(t *testing.T) {
-	sourceA := sourcetest.ID("test://a.yammm")
-	sourceB := sourcetest.ID("test://b.yammm")
+	sourceA := yammmtest.Must(location.NewSourceID("test://a.yammm"))
+	sourceB := yammmtest.Must(location.NewSourceID("test://b.yammm"))
 
 	c := NewCollector(0)
 

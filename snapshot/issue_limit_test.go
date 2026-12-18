@@ -8,7 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -19,7 +19,7 @@ func revalDocumentWithFailures(t *testing.T, s schema.Schema, n int) []byte {
 	insts := make([]instance.ValidInstance, 0, n)
 	for i := range n {
 		id := fmt.Sprintf("t%d", i)
-		insts = append(insts, instancetest.Valid(t, s, "Thing", map[string]any{
+		insts = append(insts, schematest.Valid(t, s, "Thing", map[string]any{
 			"id": id, "count": int64(5),
 			"items": []any{map[string]any{"sku": "sku-" + id}},
 		}))
@@ -244,7 +244,7 @@ func revalItemsDocument(t *testing.T, s schema.Schema) []byte {
 		items = append(items, map[string]any{"sku": fmt.Sprintf("sku-%d", i)})
 	}
 	return revalDocumentOf(t, s, []instance.ValidInstance{
-		instancetest.Valid(t, s, "Thing", map[string]any{"id": "t1", "count": int64(5), "items": items}),
+		schematest.Valid(t, s, "Thing", map[string]any{"id": "t1", "count": int64(5), "items": items}),
 	}, revalEdit{`"sku":"sku-`, `"sku":"bad-`})
 }
 

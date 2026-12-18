@@ -1,0 +1,480 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "datatypes": [
+    {
+      "name": "Word",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "8"
+        ],
+        "span": {
+          "s": 24,
+          "e": 36
+        }
+      },
+      "span": {
+        "s": 12,
+        "e": 36
+      }
+    },
+    {
+      "name": "Unused",
+      "constraint": {
+        "kind": "Integer",
+        "span": {
+          "s": 52,
+          "e": 59
+        }
+      },
+      "span": {
+        "s": 38,
+        "e": 59
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Base",
+      "name_span": {
+        "s": 75,
+        "e": 79
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "inherited",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 93,
+              "e": 100
+            }
+          },
+          "span": {
+            "s": 83,
+            "e": 100
+          }
+        }
+      ],
+      "span": {
+        "s": 61,
+        "e": 102
+      }
+    },
+    {
+      "name": "Mark",
+      "name_span": {
+        "s": 118,
+        "e": 122
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "inherited",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 136,
+              "e": 143
+            }
+          },
+          "span": {
+            "s": 126,
+            "e": 143
+          }
+        }
+      ],
+      "span": {
+        "s": 104,
+        "e": 145
+      }
+    },
+    {
+      "name": "Dep",
+      "name_span": {
+        "s": 152,
+        "e": 155
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 162,
+              "e": 168
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 159,
+            "e": 176
+          }
+        }
+      ],
+      "span": {
+        "s": 147,
+        "e": 178
+      }
+    },
+    {
+      "name": "Other",
+      "name_span": {
+        "s": 185,
+        "e": 190
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 197,
+              "e": 203
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 194,
+            "e": 211
+          }
+        }
+      ],
+      "span": {
+        "s": 180,
+        "e": 213
+      }
+    },
+    {
+      "name": "P",
+      "name_span": {
+        "s": 225,
+        "e": 226
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 233,
+              "e": 239
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 230,
+            "e": 247
+          }
+        }
+      ],
+      "span": {
+        "s": 215,
+        "e": 249
+      }
+    },
+    {
+      "name": "Q",
+      "name_span": {
+        "s": 261,
+        "e": 262
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 269,
+              "e": 275
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 266,
+            "e": 283
+          }
+        }
+      ],
+      "span": {
+        "s": 251,
+        "e": 285
+      }
+    },
+    {
+      "name": "T",
+      "name_span": {
+        "s": 292,
+        "e": 293
+      },
+      "extends": [
+        {
+          "name": "Base",
+          "span": {
+            "s": 302,
+            "e": 306
+          }
+        },
+        {
+          "name": "Mark",
+          "span": {
+            "s": 308,
+            "e": 312
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "a",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 318,
+              "e": 324
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 316,
+            "e": 332
+          }
+        },
+        {
+          "name": "b",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 336,
+              "e": 342
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 334,
+            "e": 350
+          }
+        },
+        {
+          "name": "x",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 354,
+              "e": 360
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 352,
+            "e": 369
+          }
+        },
+        {
+          "name": "y",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 373,
+              "e": 380
+            }
+          },
+          "span": {
+            "s": 371,
+            "e": 380
+          }
+        },
+        {
+          "name": "w",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Word"
+            ],
+            "span": {
+              "s": 384,
+              "e": 388
+            }
+          },
+          "span": {
+            "s": 382,
+            "e": 388
+          }
+        },
+        {
+          "name": "e",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"A\"",
+              "\"B\""
+            ],
+            "span": {
+              "s": 392,
+              "e": 406
+            }
+          },
+          "span": {
+            "s": 390,
+            "e": 406
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "R",
+          "name_span": {
+            "s": 413,
+            "e": 414
+          },
+          "target": {
+            "name": "Dep",
+            "span": {
+              "s": 421,
+              "e": 424
+            }
+          },
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 435,
+                  "e": 439
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 429,
+                "e": 448
+              }
+            },
+            {
+              "name": "word",
+              "constraint": {
+                "kind": "Alias",
+                "args": [
+                  "Word"
+                ],
+                "span": {
+                  "s": 457,
+                  "e": 461
+                }
+              },
+              "span": {
+                "s": 451,
+                "e": 461
+              }
+            }
+          ],
+          "span": {
+            "s": 409,
+            "e": 464
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "M",
+          "name_span": {
+            "s": 470,
+            "e": 471
+          },
+          "target": {
+            "name": "Dep",
+            "span": {
+              "s": 479,
+              "e": 482
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 466,
+            "e": 482
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "C",
+          "name_span": {
+            "s": 488,
+            "e": 489
+          },
+          "target": {
+            "name": "P",
+            "span": {
+              "s": 496,
+              "e": 497
+            }
+          },
+          "span": {
+            "s": 484,
+            "e": 497
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "D",
+          "name_span": {
+            "s": 503,
+            "e": 504
+          },
+          "target": {
+            "name": "P",
+            "span": {
+              "s": 512,
+              "e": 513
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 499,
+            "e": 513
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"positive\"",
+          "expr": "(\u003e (p \"y\") 0)",
+          "span": {
+            "s": 516,
+            "e": 534
+          }
+        },
+        {
+          "msg": "\"small\"",
+          "expr": "(\u003c (p \"y\") 9)",
+          "span": {
+            "s": 536,
+            "e": 551
+          }
+        }
+      ],
+      "span": {
+        "s": 287,
+        "e": 553
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 529,
+      "e": 534
+    },
+    {
+      "s": 546,
+      "e": 551
+    }
+  ]
+}

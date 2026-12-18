@@ -1,0 +1,5 @@
+schema "dep"
+
+type Zone {
+	code String primary
+}

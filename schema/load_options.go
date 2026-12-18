@@ -181,8 +181,6 @@ func (c *loadConfig) startCapture() {
 	if c.sourcesOut == nil {
 		return
 	}
-	if c.sourceRegistry == nil {
-		c.sourceRegistry = source.NewRegistry()
-	}
+	c.sourceRegistry = source.NewRegistry()
 	*c.sourcesOut = newSources(c.sourceRegistry)
 }

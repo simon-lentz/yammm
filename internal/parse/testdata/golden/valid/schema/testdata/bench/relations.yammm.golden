@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 154,
-              "e": 160
+              "s": 156,
+              "e": 162
             }
           },
           "primary": true,
           "span": {
             "s": 151,
-            "e": 168
+            "e": 170
           }
         },
         {
@@ -32,14 +32,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 175,
-              "e": 181
+              "s": 177,
+              "e": 183
             }
           },
           "required": true,
           "span": {
-            "s": 170,
-            "e": 190
+            "s": 172,
+            "e": 192
           }
         }
       ],
@@ -48,55 +48,55 @@
           "kind": "assoc",
           "name": "SUPPLIES",
           "name_span": {
-            "s": 197,
-            "e": 205
+            "s": 199,
+            "e": 207
           },
           "target": {
             "name": "Depot",
             "span": {
-              "s": 213,
-              "e": 218
+              "s": 215,
+              "e": 220
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 193,
-            "e": 218
+            "s": 195,
+            "e": 220
           }
         },
         {
           "kind": "comp",
           "name": "BAYS",
           "name_span": {
-            "s": 224,
-            "e": 228
+            "s": 226,
+            "e": 230
           },
           "target": {
             "name": "Bay",
             "span": {
-              "s": 236,
-              "e": 239
+              "s": 242,
+              "e": 245
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 220,
-            "e": 239
+            "s": 222,
+            "e": 245
           }
         }
       ],
       "span": {
         "s": 133,
-        "e": 241
+        "e": 247
       }
     },
     {
       "name": "Depot",
       "name_span": {
-        "s": 248,
-        "e": 253
+        "s": 254,
+        "e": 259
       },
       "props": [
         {
@@ -104,14 +104,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 260,
-              "e": 266
+              "s": 270,
+              "e": 276
             }
           },
           "primary": true,
           "span": {
-            "s": 257,
-            "e": 274
+            "s": 263,
+            "e": 284
           }
         },
         {
@@ -119,14 +119,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 281,
-              "e": 287
+              "s": 293,
+              "e": 299
             }
           },
           "required": true,
           "span": {
-            "s": 276,
-            "e": 296
+            "s": 286,
+            "e": 308
           }
         },
         {
@@ -138,14 +138,14 @@
               "2"
             ],
             "span": {
-              "s": 305,
-              "e": 317
+              "s": 317,
+              "e": 329
             }
           },
           "required": true,
           "span": {
-            "s": 298,
-            "e": 326
+            "s": 310,
+            "e": 338
           }
         }
       ],
@@ -154,54 +154,54 @@
           "kind": "assoc",
           "name": "NEAREST",
           "name_span": {
-            "s": 333,
-            "e": 340
+            "s": 345,
+            "e": 352
           },
           "target": {
             "name": "Warehouse",
             "span": {
-              "s": 347,
-              "e": 356
+              "s": 359,
+              "e": 368
             }
           },
           "span": {
-            "s": 329,
-            "e": 356
+            "s": 341,
+            "e": 368
           }
         },
         {
           "kind": "assoc",
           "name": "PEERS",
           "name_span": {
-            "s": 362,
-            "e": 367
+            "s": 374,
+            "e": 379
           },
           "target": {
             "name": "Depot",
             "span": {
-              "s": 377,
-              "e": 382
+              "s": 391,
+              "e": 396
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 358,
-            "e": 382
+            "s": 370,
+            "e": 396
           }
         },
         {
           "kind": "assoc",
           "name": "CARRIES",
           "name_span": {
-            "s": 388,
-            "e": 395
+            "s": 402,
+            "e": 409
           },
           "target": {
             "name": "Item",
             "span": {
-              "s": 403,
-              "e": 407
+              "s": 417,
+              "e": 421
             }
           },
           "optional": true,
@@ -212,14 +212,14 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 421,
-                  "e": 428
+                  "s": 435,
+                  "e": 442
                 }
               },
               "required": true,
               "span": {
-                "s": 412,
-                "e": 437
+                "s": 426,
+                "e": 451
               }
             },
             {
@@ -227,13 +227,13 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 449,
-                  "e": 456
+                  "s": 463,
+                  "e": 470
                 }
               },
               "span": {
-                "s": 440,
-                "e": 456
+                "s": 454,
+                "e": 470
               }
             },
             {
@@ -241,52 +241,52 @@
               "constraint": {
                 "kind": "Timestamp",
                 "span": {
-                  "s": 468,
-                  "e": 477
+                  "s": 482,
+                  "e": 491
                 }
               },
               "span": {
-                "s": 459,
-                "e": 477
+                "s": 473,
+                "e": 491
               }
             }
           ],
           "span": {
-            "s": 384,
-            "e": 480
+            "s": 398,
+            "e": 494
           }
         },
         {
           "kind": "comp",
           "name": "DOCKS",
           "name_span": {
-            "s": 486,
-            "e": 491
+            "s": 500,
+            "e": 505
           },
           "target": {
             "name": "Dock",
             "span": {
-              "s": 496,
-              "e": 500
+              "s": 510,
+              "e": 514
             }
           },
           "optional": true,
           "span": {
-            "s": 482,
-            "e": 500
+            "s": 496,
+            "e": 514
           }
         }
       ],
       "span": {
-        "s": 243,
-        "e": 502
+        "s": 249,
+        "e": 516
       }
     },
     {
       "name": "Bay",
       "name_span": {
-        "s": 514,
-        "e": 517
+        "s": 528,
+        "e": 531
       },
       "part": true,
       "props": [
@@ -295,14 +295,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 524,
-              "e": 530
+              "s": 544,
+              "e": 550
             }
           },
           "primary": true,
           "span": {
-            "s": 521,
-            "e": 538
+            "s": 535,
+            "e": 558
           }
         },
         {
@@ -310,27 +310,27 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 549,
-              "e": 556
+              "s": 569,
+              "e": 576
             }
           },
           "required": true,
           "span": {
-            "s": 540,
-            "e": 565
+            "s": 560,
+            "e": 585
           }
         }
       ],
       "span": {
-        "s": 504,
-        "e": 567
+        "s": 518,
+        "e": 587
       }
     },
     {
       "name": "Dock",
       "name_span": {
-        "s": 579,
-        "e": 583
+        "s": 599,
+        "e": 603
       },
       "part": true,
       "props": [
@@ -339,14 +339,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 590,
-              "e": 596
+              "s": 613,
+              "e": 619
             }
           },
           "primary": true,
           "span": {
-            "s": 587,
-            "e": 604
+            "s": 607,
+            "e": 627
           }
         },
         {
@@ -354,26 +354,26 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 612,
-              "e": 617
+              "s": 635,
+              "e": 640
             }
           },
           "span": {
-            "s": 606,
-            "e": 617
+            "s": 629,
+            "e": 640
           }
         }
       ],
       "span": {
-        "s": 569,
-        "e": 619
+        "s": 589,
+        "e": 642
       }
     },
     {
       "name": "Item",
       "name_span": {
-        "s": 626,
-        "e": 630
+        "s": 649,
+        "e": 653
       },
       "props": [
         {
@@ -381,14 +381,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 638,
-              "e": 644
+              "s": 664,
+              "e": 670
             }
           },
           "primary": true,
           "span": {
-            "s": 634,
-            "e": 652
+            "s": 657,
+            "e": 678
           }
         },
         {
@@ -400,14 +400,14 @@
               "200"
             ],
             "span": {
-              "s": 660,
-              "e": 674
+              "s": 687,
+              "e": 701
             }
           },
           "required": true,
           "span": {
-            "s": 654,
-            "e": 683
+            "s": 680,
+            "e": 710
           }
         },
         {
@@ -419,13 +419,13 @@
               "_"
             ],
             "span": {
-              "s": 692,
-              "e": 705
+              "s": 719,
+              "e": 732
             }
           },
           "span": {
-            "s": 685,
-            "e": 705
+            "s": 712,
+            "e": 732
           }
         }
       ],
@@ -434,45 +434,45 @@
           "kind": "assoc",
           "name": "REPLACES",
           "name_span": {
-            "s": 712,
-            "e": 720
+            "s": 739,
+            "e": 747
           },
           "target": {
             "name": "Item",
             "span": {
-              "s": 731,
-              "e": 735
+              "s": 758,
+              "e": 762
             }
           },
           "span": {
-            "s": 708,
-            "e": 735
+            "s": 735,
+            "e": 762
           }
         },
         {
           "kind": "assoc",
           "name": "VARIANTS",
           "name_span": {
-            "s": 741,
-            "e": 749
+            "s": 768,
+            "e": 776
           },
           "target": {
             "name": "Item",
             "span": {
-              "s": 761,
-              "e": 765
+              "s": 788,
+              "e": 792
             }
           },
           "many": true,
           "span": {
-            "s": 737,
-            "e": 765
+            "s": 764,
+            "e": 792
           }
         }
       ],
       "span": {
-        "s": 621,
-        "e": 767
+        "s": 644,
+        "e": 794
       }
     }
   ]

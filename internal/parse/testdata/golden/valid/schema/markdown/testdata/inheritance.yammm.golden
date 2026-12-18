@@ -75,14 +75,14 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 127,
-              "e": 131
+              "s": 129,
+              "e": 133
             }
           },
           "primary": true,
           "span": {
             "s": 124,
-            "e": 139
+            "e": 141
           }
         },
         {
@@ -90,14 +90,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 146,
-              "e": 152
+              "s": 148,
+              "e": 154
             }
           },
           "required": true,
           "span": {
-            "s": 141,
-            "e": 161
+            "s": 143,
+            "e": 163
           }
         },
         {
@@ -105,13 +105,13 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 168,
-              "e": 175
+              "s": 170,
+              "e": 177
             }
           },
           "span": {
-            "s": 163,
-            "e": 175
+            "s": 165,
+            "e": 177
           }
         }
       ],
@@ -120,40 +120,40 @@
           "kind": "assoc",
           "name": "IN_REGION",
           "name_span": {
-            "s": 181,
-            "e": 190
+            "s": 183,
+            "e": 192
           },
           "target": {
             "name": "Region",
             "span": {
-              "s": 197,
-              "e": 203
+              "s": 199,
+              "e": 205
             }
           },
           "span": {
-            "s": 177,
-            "e": 203
+            "s": 179,
+            "e": 205
           }
         },
         {
           "kind": "comp",
           "name": "LANDMARKS",
           "name_span": {
-            "s": 209,
-            "e": 218
+            "s": 211,
+            "e": 220
           },
           "target": {
             "name": "Landmark",
             "span": {
-              "s": 226,
-              "e": 234
+              "s": 228,
+              "e": 236
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 205,
-            "e": 234
+            "s": 207,
+            "e": 236
           }
         }
       ],
@@ -162,28 +162,28 @@
           "msg": "\"ranked\"",
           "expr": "(\u003e= (p \"rank\") 0)",
           "span": {
-            "s": 236,
-            "e": 256
+            "s": 238,
+            "e": 258
           }
         }
       ],
       "span": {
         "s": 97,
-        "e": 258
+        "e": 260
       }
     },
     {
       "name": "County",
       "name_span": {
-        "s": 265,
-        "e": 271
+        "s": 267,
+        "e": 273
       },
       "extends": [
         {
           "name": "GeoEntity",
           "span": {
-            "s": 280,
-            "e": 289
+            "s": 282,
+            "e": 291
           }
         }
       ],
@@ -193,14 +193,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 298,
-              "e": 304
+              "s": 300,
+              "e": 306
             }
           },
           "required": true,
           "span": {
-            "s": 293,
-            "e": 313
+            "s": 295,
+            "e": 315
           }
         }
       ],
@@ -209,39 +209,39 @@
           "kind": "assoc",
           "name": "SEAT",
           "name_span": {
-            "s": 319,
-            "e": 323
+            "s": 321,
+            "e": 325
           },
           "target": {
             "name": "City",
             "span": {
-              "s": 330,
-              "e": 334
+              "s": 332,
+              "e": 336
             }
           },
           "span": {
-            "s": 315,
-            "e": 334
+            "s": 317,
+            "e": 336
           }
         }
       ],
       "span": {
-        "s": 260,
-        "e": 336
+        "s": 262,
+        "e": 338
       }
     },
     {
       "name": "City",
       "name_span": {
-        "s": 343,
-        "e": 347
+        "s": 345,
+        "e": 349
       },
       "extends": [
         {
           "name": "GeoEntity",
           "span": {
-            "s": 356,
-            "e": 365
+            "s": 358,
+            "e": 367
           }
         }
       ],
@@ -251,26 +251,26 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 380,
-              "e": 387
+              "s": 382,
+              "e": 389
             }
           },
           "span": {
-            "s": 369,
-            "e": 387
+            "s": 371,
+            "e": 389
           }
         }
       ],
       "span": {
-        "s": 338,
-        "e": 389
+        "s": 340,
+        "e": 391
       }
     }
   ],
   "expressions": [
     {
-      "s": 247,
-      "e": 256
+      "s": 249,
+      "e": 258
     }
   ]
 }

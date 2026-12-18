@@ -1,0 +1,95 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "Car",
+      "name_span": {
+        "s": 17,
+        "e": 20
+      },
+      "props": [
+        {
+          "name": "vin",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 28,
+              "e": 34
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 24,
+            "e": 42
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "WHEEL",
+          "name_span": {
+            "s": 48,
+            "e": 53
+          },
+          "target": {
+            "name": "Wheel",
+            "span": {
+              "s": 60,
+              "e": 65
+            }
+          },
+          "span": {
+            "s": 44,
+            "e": 65
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 67
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 79,
+        "e": 84
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "pos",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 92,
+              "e": 98
+            }
+          },
+          "anns": [
+            {
+              "name": "writeOnce",
+              "span": {
+                "s": 99,
+                "e": 109
+              }
+            }
+          ],
+          "span": {
+            "s": 88,
+            "e": 109
+          }
+        }
+      ],
+      "span": {
+        "s": 69,
+        "e": 111
+      }
+    }
+  ]
+}

@@ -9,8 +9,9 @@ type TB interface {
 	Errorf(format string, args ...any)
 }
 
-// AssertNoDanglingLinks reports every doc link under root that names nothing, and returns how many links it
-// resolved. A walk that reaches no source resolves none, so the caller holds a floor.
+// AssertNoDanglingLinks reports every doc link under root that names nothing, and every bracketed unexported
+// name that go doc shows with its brackets. It returns how many links it resolved. A walk that reaches no
+// source resolves none, so the caller holds a floor.
 func AssertNoDanglingLinks(t TB, root string) (checked int) {
 	t.Helper()
 	m, err := Load(root)
@@ -21,6 +22,9 @@ func AssertNoDanglingLinks(t TB, root string) (checked int) {
 	dangling, checked := m.Dangling()
 	for _, l := range dangling {
 		t.Errorf("%s: doc link [%s] resolves to nothing%s", l.Pos, l.Text, m.suffix(l))
+	}
+	for _, l := range m.literalNames() {
+		t.Errorf("%s: go doc shows [%s] with its brackets, since the name is unexported", l.pos, l.name)
 	}
 	return checked
 }

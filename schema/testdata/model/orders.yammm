@@ -1,0 +1,45 @@
+/* Orders and the people who place them. */
+schema "orders"
+
+import "./parts" as parts
+
+/* A short code. */
+type Code = String[1, 8]
+
+abstract type Named {
+	/* The name people read. */
+	name String required
+
+	/* Who answers for it. */
+	--> OWNED_BY (_) Person
+	*-> NOTES    (many) Note
+
+	! "named" name != ""
+}
+
+/* A person who orders. */
+type Person extends Named {
+	id String primary
+}
+
+part type Note {
+	text String primary
+}
+
+type Order extends Named, parts.Tracked {
+	number Code primary
+	day    Date primary
+	total  Float
+	price  parts.Money
+	prices List<parts.Money>
+
+	--> PLACED_BY (one) Person {
+		since Date required
+		role  String
+	}
+	--> HAS_2_PARTS (one:many) parts.Part
+	*-> LINE2       (_:one) Note
+
+	/* An order costs something. */
+	! "positive" total > 0.0
+}

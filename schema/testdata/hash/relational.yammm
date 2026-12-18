@@ -1,0 +1,20 @@
+schema "relational"
+
+type Person {
+	id   String primary
+	name String required
+
+	--> WORKS_AT (one) Company {
+		since Date required
+	}
+	*-> HAS_ADDRESS (many) Address
+}
+
+type Company {
+	id   String primary
+	name String required
+}
+
+part type Address {
+	street String required
+}

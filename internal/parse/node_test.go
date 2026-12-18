@@ -7,7 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 func TestMultiplicity(t *testing.T) {
@@ -98,7 +99,7 @@ func TestImport_DeclaredAlias(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f, _ := parse.Parse([]byte("schema \"s\"\n"+tt.decl+"\n"), sourcetest.ID("s.yammm"))
+			f, _ := parse.Parse([]byte("schema \"s\"\n"+tt.decl+"\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
 			require.Len(t, f.Imports, 1)
 			alias, declared := f.Imports[0].DeclaredAlias()
 			assert.Equal(t, tt.alias, alias)

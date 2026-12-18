@@ -1,0 +1,183 @@
+{
+  "name": "\"relational\"",
+  "span": {
+    "s": 0,
+    "e": 19
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 26,
+        "e": 32
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 41,
+              "e": 47
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 36,
+            "e": 55
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 62,
+              "e": 68
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 57,
+            "e": 77
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "WORKS_AT",
+          "name_span": {
+            "s": 84,
+            "e": 92
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 99,
+              "e": 106
+            }
+          },
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 117,
+                  "e": 121
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 111,
+                "e": 130
+              }
+            }
+          ],
+          "span": {
+            "s": 80,
+            "e": 133
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "HAS_ADDRESS",
+          "name_span": {
+            "s": 139,
+            "e": 150
+          },
+          "target": {
+            "name": "Address",
+            "span": {
+              "s": 158,
+              "e": 165
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 135,
+            "e": 165
+          }
+        }
+      ],
+      "span": {
+        "s": 21,
+        "e": 167
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 174,
+        "e": 181
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 190,
+              "e": 196
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 185,
+            "e": 204
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 211,
+              "e": 217
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 206,
+            "e": 226
+          }
+        }
+      ],
+      "span": {
+        "s": 169,
+        "e": 228
+      }
+    },
+    {
+      "name": "Address",
+      "name_span": {
+        "s": 240,
+        "e": 247
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "street",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 258,
+              "e": 264
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 251,
+            "e": 273
+          }
+        }
+      ],
+      "span": {
+        "s": 230,
+        "e": 275
+      }
+    }
+  ]
+}

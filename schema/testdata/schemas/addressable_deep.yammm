@@ -1,0 +1,9 @@
+schema "deep"
+
+type Probe {
+	id String primary
+}
+
+type Beacon {
+	id String primary
+}

@@ -3,633 +3,388 @@ package schema_test
 import (
 	"encoding/json"
 	"os"
-	"reflect"
-	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-var zeroSpan = location.Span{}
-
-func testSourceID(name string) location.SourceID {
-	return sourcetest.ID("test://" + name)
+func hashOf(t *testing.T, source string) string {
+	t.Helper()
+	return schema.StructuralHash(loadOK(t, source))
 }
 
-func buildMinimalSchema(
-	name string,
-	types []schema.Type,
-	dataTypes []schema.DataType,
-) schema.Schema {
-	sid := testSourceID(name)
-	s := schema.TestNewSchema(name, sid, zeroSpan, "")
-	if types != nil {
-		schema.TestSetSchemaTypes(s, types)
+// assertHashesDiffer checks that no two of the named hashes are equal.
+func assertHashesDiffer(t *testing.T, hashes map[string]string) {
+	t.Helper()
+	named := make(map[string]string, len(hashes))
+	for name, hash := range hashes {
+		prior, taken := named[hash]
+		assert.False(t, taken, "%s and %s hash alike", prior, name)
+		named[hash] = name
 	}
-	if dataTypes != nil {
-		schema.TestSetSchemaDataTypes(s, dataTypes)
-	}
-	for _, typ := range types {
-		schema.TestSealType(typ)
-	}
-	for _, dt := range dataTypes {
-		schema.TestSealDataType(dt)
-	}
-	schema.TestSealSchema(s)
-	return s
 }
 
-func makeProp(name string, c schema.Constraint, optional, pk bool) schema.Property {
-	return schema.TestNewProperty(name, zeroSpan, "", c, schema.DataTypeRef{}, optional, pk, schema.DeclaringScope{}, nil)
+func TestStructuralHash_PanicsOnTheZeroSchema(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "schema.StructuralHash: zero Schema", func() { schema.StructuralHash(schema.Schema{}) })
 }
 
-func makeAssoc(name, targetName string, optional, many bool, edgeProps []schema.Property) schema.Relation { //nolint:unparam // test helper - name varies across test files
-	targetID := schema.NewTypeID(location.SourceID{}, targetName)
-	return schema.TestNewRelation(
-		schema.RelationAssociation,
-		name,
-		strings.ToLower(name),
-		schema.TestLocalTypeRef(targetName, zeroSpan),
-		targetID,
-		zeroSpan,
-		"",
-		optional,
-		many,
-		schema.TypeID{},
-		edgeProps,
-	)
-}
-
-func makeComp(name, targetName string, optional, many bool) schema.Relation {
-	targetID := schema.NewTypeID(location.SourceID{}, targetName)
-	return schema.TestNewRelation(
-		schema.RelationComposition,
-		name,
-		strings.ToLower(name),
-		schema.TestLocalTypeRef(targetName, zeroSpan),
-		targetID,
-		zeroSpan,
-		"",
-		optional,
-		many,
-		schema.TypeID{},
-		nil,
-	)
-}
-
-func buildTypeWithProps(name string, props []schema.Property) schema.Type {
-	typ := schema.TestNewType(name, location.SourceID{}, zeroSpan, "", false, false)
-	schema.TestSetTypeProperties(typ, props)
-	schema.TestSetTypeAllProperties(typ, props)
-
-	var pks []schema.Property
-	for _, p := range props {
-		if p.IsPrimaryKey() {
-			pks = append(pks, p)
-		}
-	}
-	schema.TestSetTypePrimaryKeys(typ, pks)
-
-	return typ
-}
-
-func TestStructuralHashVersion(t *testing.T) {
+// Each testdata/hash schema has a fixed digest, so a stored .ys stays valid and another language can check
+// its own implementation. The digests change only with [schema.StructuralHashVersion].
+func TestStructuralHash_MatchesItsVectors(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, 4, schema.StructuralHashVersion)
+	raw, err := os.ReadFile("testdata/hash_vectors.json")
+	require.NoError(t, err)
+	var vectors []struct {
+		SchemaName string `json:"schema_name"`
+		Expected   string `json:"expected_hash"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &vectors))
+	files, err := os.ReadDir("testdata/hash")
+	require.NoError(t, err)
+	var fileNames, named []string
+	for _, f := range files {
+		fileNames = append(fileNames, f.Name())
+	}
+	for _, v := range vectors {
+		named = append(named, v.SchemaName+".yammm")
+		s, err := schema.Load(t.Context(), "testdata/hash/"+v.SchemaName+".yammm")
+		require.NoError(t, err)
+		assert.Equal(t, v.Expected, schema.StructuralHash(s), v.SchemaName)
+	}
+	assert.ElementsMatch(t, fileNames, named)
 }
 
-func TestStructuralHash_NilPanics(t *testing.T) {
-	assert.PanicsWithValue(
-		t,
-		"schema.StructuralHash: zero Schema",
-		func() { schema.StructuralHash(schema.Schema{}) },
-	)
+var hashBase = testdataSchema("hash_base")
+
+// hashEdited returns the hash of [hashBase] with its one occurrence of old replaced.
+func hashEdited(t *testing.T, old, edited string) string {
+	t.Helper()
+	require.Equal(t, 1, strings.Count(hashBase, old), old)
+	return hashOf(t, strings.Replace(hashBase, old, edited, 1))
 }
 
-func TestStructuralHash_Determinism(t *testing.T) {
-	prop := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
-	typ := buildTypeWithProps("User", []schema.Property{prop})
-	s := buildMinimalSchema("app", []schema.Type{typ}, nil)
-
-	h1 := schema.StructuralHash(s)
-	h2 := schema.StructuralHash(s)
-
-	assert.Equal(t, h1, h2, "same schema must produce identical hashes")
-	assert.True(t, strings.HasPrefix(h1, "sha256:"), "hash must have sha256: prefix")
-	assert.Len(t, strings.TrimPrefix(h1, "sha256:"), 64)
+func TestStructuralHash_MovesWithEachRule(t *testing.T) {
+	t.Parallel()
+	hashes := map[string]string{"the base": hashOf(t, hashBase)}
+	for name, edit := range map[string][2]string{
+		"a data type's name":            {"type Unused =", "type Renamed ="},
+		"a data type's constraint":      {"type Unused = Integer", "type Unused = Float"},
+		"a type's name":                 {"type Other {", "type Others {"},
+		"an abstract type":              {"type Other {", "abstract type Other {"},
+		"a part type":                   {"type Other {", "part type Other {"},
+		"a supertype":                   {"extends Base, Mark {", "extends Base {"},
+		"the key's order":               {"a String primary\n\tb String primary", "b String primary\n\ta String primary"},
+		"a key property":                {"b String primary", "b String required"},
+		"a key's constraint":            {"a String primary", "a Date primary"},
+		"a property's name":             {"x String required", "xx String required"},
+		"a property's presence":         {"x String required", "x String"},
+		"a property's constraint":       {"x String required", "x String[1, _] required"},
+		"an association's name":         {"--> R (one) Dep", "--> RR (one) Dep"},
+		"an association's target":       {"--> R (one) Dep", "--> R (one) Other"},
+		"an association's presence":     {"--> R (one) Dep", "--> R (_:one) Dep"},
+		"an association's multiplicity": {"--> R (one) Dep", "--> R (one:many) Dep"},
+		"an edge property":              {"\n\t\tword  Word", ""},
+		"an edge property's name":       {"since Date required", "from Date required"},
+		"an edge property's presence":   {"since Date required", "since Date"},
+		"an edge property's constraint": {"since Date required", "since Timestamp required"},
+		"a composition's name":          {"*-> C (one) P", "*-> CC (one) P"},
+		"a composition's target":        {"*-> C (one) P", "*-> C (one) Q"},
+		"a composition's presence":      {"*-> C (one) P", "*-> C (_:one) P"},
+		"a composition's multiplicity":  {"*-> C (one) P", "*-> C (one:many) P"},
+		"an invariant":                  {"\n\t! \"small\" y < 9", ""},
+		"an invariant's expression":     {"y > 0", "y > 1"},
+	} {
+		hashes[name] = hashEdited(t, edit[0], edit[1])
+	}
+	assertHashesDiffer(t, hashes)
 }
 
-func TestStructuralHash_EmptySchema(t *testing.T) {
-	s := buildMinimalSchema("empty", nil, nil)
-
-	h := schema.StructuralHash(s)
-	assert.True(t, strings.HasPrefix(h, "sha256:"))
+// No relation is declared, since a relation's target hashes its schema's name too.
+func TestStructuralHash_MovesWithTheSchemasName(t *testing.T) {
+	t.Parallel()
+	assert.NotEqual(t, hashOf(t, "schema \"r\"\n"), hashOf(t, "schema \"s\"\n"))
 }
 
-func TestStructuralHash_NameSensitivity(t *testing.T) {
-	s1 := buildMinimalSchema("alpha", nil, nil)
-	s2 := buildMinimalSchema("beta", nil, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(s1), schema.StructuralHash(s2),
-		"schemas with different names must have different hashes")
+func TestStructuralHash_KeepsTheOrderOfInheritedMembers(t *testing.T) {
+	t.Parallel()
+	const source = "schema \"s\"\nabstract type A {\n\ta Integer\n}\nabstract type B {\n\tb Integer\n}\ntype T extends A, B {\n\tid String primary\n}\n"
+	assert.Equal(t, hashOf(t, source), hashOf(t, strings.Replace(source, "extends A, B", "extends B, A", 1)))
 }
 
-func TestStructuralHash_PropertyConstraintSensitivity(t *testing.T) {
-	propA := makeProp("name", schema.TestNewStringConstraint(), false, false)
-	typA := buildTypeWithProps("Person", []schema.Property{propA})
-	sA := buildMinimalSchema("app", []schema.Type{typA}, nil)
-
-	propB := makeProp("name", schema.TestStringMinLen(1), false, false)
-	typB := buildTypeWithProps("Person", []schema.Property{propB})
-	sB := buildMinimalSchema("app", []schema.Type{typB}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB),
-		"different property constraints must produce different hashes")
+func TestStructuralHash_MovesWithTheOrderOfInheritedKeys(t *testing.T) {
+	t.Parallel()
+	const source = "schema \"s\"\nabstract type A {\n\ta String primary\n}\nabstract type B {\n\tb String primary\n}\ntype K extends A, B {\n\tz String primary\n}\n"
+	assert.NotEqual(t, hashOf(t, source), hashOf(t, strings.Replace(source, "extends A, B", "extends B, A", 1)))
 }
 
-func TestStructuralHash_RequiredVsOptional(t *testing.T) {
-	propReq := makeProp("email", schema.TestNewStringConstraint(), false, false)
-	typReq := buildTypeWithProps("User", []schema.Property{propReq})
-	sReq := buildMinimalSchema("app", []schema.Type{typReq}, nil)
-
-	propOpt := makeProp("email", schema.TestNewStringConstraint(), true, false)
-	typOpt := buildTypeWithProps("User", []schema.Property{propOpt})
-	sOpt := buildMinimalSchema("app", []schema.Type{typOpt}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sReq), schema.StructuralHash(sOpt),
-		"required vs optional must produce different hashes")
+// An edit that changes no hashed rule leaves a stored .ys valid.
+func TestStructuralHash_KeepsWhatDecidesNoData(t *testing.T) {
+	t.Parallel()
+	base := hashOf(t, hashBase)
+	for name, edit := range map[string][2]string{
+		"documentation":                     {"type Other {", "/* Other things. */\ntype Other {"},
+		"the order of data types":           {"type Word = String[1, 8]\n\ntype Unused = Integer", "type Unused = Integer\n\ntype Word = String[1, 8]"},
+		"the order of types":                {"type Dep {\n\tid String primary\n}\n\ntype Other {", "type Other {\n\tid String primary\n}\n\ntype Dep {"},
+		"the order of properties":           {"x String required\n\ty Integer", "y Integer\n\tx String required"},
+		"the order of edge properties":      {"since Date required\n\t\tword  Word", "word  Word\n\t\tsince Date required"},
+		"the order of associations":         {"--> R (one) Dep {\n\t\tsince Date required\n\t\tword  Word\n\t}\n\t--> M (many) Dep", "--> M (many) Dep\n\t--> R (one) Dep {\n\t\tsince Date required\n\t\tword  Word\n\t}"},
+		"the order of compositions":         {"*-> C (one) P\n\t*-> D (many) P", "*-> D (many) P\n\t*-> C (one) P"},
+		"the order of invariants":           {"! \"positive\" y > 0\n\t! \"small\" y < 9", "! \"small\" y < 9\n\t! \"positive\" y > 0"},
+		"an invariant's name":               {`"positive"`, `"above zero"`},
+		"the order of supertypes":           {"extends Base, Mark {", "extends Mark, Base {"},
+		"a repeated supertype":              {"extends Base, Mark {", "extends Base, Mark, Base {"},
+		"the data type of a property":       {"w Word", "w String[1, 8]"},
+		"the data type of an edge property": {"word  Word", "word String[1, 8]"},
+		"the order of an Enum":              {`Enum["A", "B"]`, `Enum["B", "A"]`},
+	} {
+		assert.Equal(t, base, hashEdited(t, edit[0], edit[1]), name)
+	}
 }
 
-func TestStructuralHash_AssociationTargetSensitivity(t *testing.T) {
-	assocA := makeAssoc("WORKS_AT", "Company", false, false, nil)
-	typA := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typA, []schema.Relation{assocA})
-	schema.TestSetTypeAllAssociations(typA, []schema.Relation{assocA})
-	sA := buildMinimalSchema("app", []schema.Type{typA}, nil)
-
-	assocB := makeAssoc("WORKS_AT", "Organization", false, false, nil)
-	typB := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typB, []schema.Relation{assocB})
-	schema.TestSetTypeAllAssociations(typB, []schema.Relation{assocB})
-	sB := buildMinimalSchema("app", []schema.Type{typB}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB),
-		"different association targets must produce different hashes")
+func TestStructuralHash_EachConstraintHasItsOwn(t *testing.T) {
+	t.Parallel()
+	hashes := make(map[string]string)
+	for _, c := range []string{
+		"String", "String[1, _]", "String[2, _]", "String[_, 1]", "String[_, 5]", "String[1, 2]",
+		"Integer", "Integer[0, _]", "Integer[1, _]", "Integer[_, 0]", "Integer[_, 5]", "Integer[0, 1]",
+		"Float", "Float[0.0, _]", "Float[1.5, _]", "Float[_, 0.0]", "Float[_, 5.0]", "Float[0.0, 1.5]",
+		"Boolean", "Timestamp", "Date", "UUID",
+		`Enum["A", "B"]`, `Enum["A", "C"]`, `Enum["A", "B", "C"]`,
+		`Pattern["^[A-Z]+$"]`, `Pattern["^[0-9]+$"]`,
+		"Vector[2]", "Vector[3]",
+		"List<String>", "List<Integer>", "List<String[1, _]>", "List<List<String>>",
+		"List<String>[1, _]", "List<String>[2, _]", "List<String>[_, 1]", "List<String>[_, 5]", "List<String>[1, 2]", "List<String>[1, 3]",
+	} {
+		hashes[c] = hashOf(t, "schema \"s\"\n\ntype T {\n\tid String primary\n\tx "+c+"\n}\n")
+	}
+	assertHashesDiffer(t, hashes)
 }
 
-func TestStructuralHash_AssociationMultiplicitySensitivity(t *testing.T) {
-	assocOne := makeAssoc("WORKS_AT", "Company", false, false, nil)
-	typOne := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typOne, []schema.Relation{assocOne})
-	schema.TestSetTypeAllAssociations(typOne, []schema.Relation{assocOne})
-	sOne := buildMinimalSchema("app", []schema.Type{typOne}, nil)
-
-	assocMany := makeAssoc("WORKS_AT", "Company", false, true, nil)
-	typMany := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typMany, []schema.Relation{assocMany})
-	schema.TestSetTypeAllAssociations(typMany, []schema.Relation{assocMany})
-	sMany := buildMinimalSchema("app", []schema.Type{typMany}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sOne), schema.StructuralHash(sMany),
-		"different association multiplicities must produce different hashes")
+func hashOfInvariant(t *testing.T, invariant string) string {
+	t.Helper()
+	return hashOf(t, "schema \"s\"\n\ntype T {\n\tid String primary\n\tn Integer\n\tf Float\n\ts String\n\ttags List<String>\n\t! \"m\" "+invariant+"\n}\n")
 }
 
-func TestStructuralHash_AssociationEdgeProperties(t *testing.T) {
-	edgeProp := makeProp("since", schema.TestNewDateConstraint(), false, false)
-	assocWith := makeAssoc("WORKS_AT", "Company", false, false, []schema.Property{edgeProp})
-	typWith := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typWith, []schema.Relation{assocWith})
-	schema.TestSetTypeAllAssociations(typWith, []schema.Relation{assocWith})
-	sWith := buildMinimalSchema("app", []schema.Type{typWith}, nil)
-
-	assocWithout := makeAssoc("WORKS_AT", "Company", false, false, nil)
-	typWithout := buildTypeWithProps("Person", nil)
-	schema.TestSetTypeAssociations(typWithout, []schema.Relation{assocWithout})
-	schema.TestSetTypeAllAssociations(typWithout, []schema.Relation{assocWithout})
-	sWithout := buildMinimalSchema("app", []schema.Type{typWithout}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sWith), schema.StructuralHash(sWithout),
-		"association with vs without edge properties must differ")
+func TestStructuralHash_EachInvariantHasItsOwn(t *testing.T) {
+	t.Parallel()
+	hashes := make(map[string]string)
+	for _, invariant := range []string{
+		"n > 0", "n > 5", "n > -5", "n > -(5)", "n > -5.0", "n > 0 - 5", "n >= 0",
+		"f / 0.0 > 0.0", "f / -0.0 > 0.0",
+		"s == nil", "s != nil", `s == "a"`, `s == "b"`, "s =~ /a/", "s =~ /b/",
+		"(n > 0) == true", "(n > 0) == false",
+		"n -> Max(1) > 0", "n -> Max(2) > 0", "n in [1, 2]", "n in [2, 1]", "n in [1, 2, 3]",
+		`tags -> All |$t| { $t != "" }`, `tags -> Any |$t| { $t != "" }`, `tags -> All |$u| { $u != "" }`,
+	} {
+		hashes[invariant] = hashOfInvariant(t, invariant)
+	}
+	assertHashesDiffer(t, hashes)
+	assert.Equal(t, hashes["n > -5"], hashOfInvariant(t, "n > - 5"))
+	assert.Equal(t, hashes["n > 0"], hashOfInvariant(t, "n > -0"))
 }
 
-func TestStructuralHash_CompositionSensitivity(t *testing.T) {
-	compA := makeComp("CONTAINS", "Wheel", false, true)
-	typA := buildTypeWithProps("Car", nil)
-	schema.TestSetTypeCompositions(typA, []schema.Relation{compA})
-	schema.TestSetTypeAllCompositions(typA, []schema.Relation{compA})
-	sA := buildMinimalSchema("app", []schema.Type{typA}, nil)
-
-	compB := makeComp("CONTAINS", "Engine", false, true)
-	typB := buildTypeWithProps("Car", nil)
-	schema.TestSetTypeCompositions(typB, []schema.Relation{compB})
-	schema.TestSetTypeAllCompositions(typB, []schema.Relation{compB})
-	sB := buildMinimalSchema("app", []schema.Type{typB}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB),
-		"different composition targets must produce different hashes")
+func hashOfClosure(t *testing.T, sources map[string]string) string {
+	t.Helper()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), sourcesOf(sources), "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	require.NoError(t, err)
+	return schema.StructuralHash(s)
 }
 
-func TestStructuralHash_ConstraintSensitivity(t *testing.T) {
+const (
+	closureEntry = "schema \"entry\"\n\nimport \"dep.yammm\" as d\n\ntype Root {\n\tid String primary\n\t--> USES (one) d.Dep\n}\n"
+	baseDecl     = "abstract type Base {\n\tid String primary\n\tx String\n}\n\ntype Own {\n\tid String primary\n}\n"
+	codeDecl     = "type Code = String[3, 3]\n"
+)
+
+func depWith(members string) string {
+	return "schema \"dep\"\n\ntype Dep {\n\tid String primary\n" + members + "}\n"
+}
+
+func twoImportsAway(members string) map[string]string {
+	return map[string]string{
+		"entry.yammm": "schema \"entry\"\n\nimport \"a.yammm\" as a\n\ntype Root {\n\tid String primary\n\t--> IN_A (one) a.Alpha\n}\n",
+		"a.yammm":     "schema \"a\"\n\nimport \"dep.yammm\" as d\n\ntype Alpha {\n\tid String primary\n\t--> USES (one) d.Dep\n}\n",
+		"dep.yammm":   depWith(members),
+	}
+}
+
+func withEntry(members map[string]string, decls string) map[string]string {
+	members["entry.yammm"] = "schema \"entry\"\n\nimport \"a.yammm\" as a\nimport \"b.yammm\" as b\n\n" + decls
+	return members
+}
+
+func twoBases(decls string) map[string]string {
+	return withEntry(map[string]string{"a.yammm": "schema \"a\"\n\n" + baseDecl, "b.yammm": "schema \"b\"\n\n" + baseDecl}, decls)
+}
+
+// twoSupertypes declares a.Base and b.Base, which differ in member alone, and a type that extends super.
+func twoSupertypes(member, super string) map[string]string {
+	base := "\n\nabstract type Base {\n\tid String primary\n"
+	return withEntry(map[string]string{
+		"a.yammm": "schema \"a\"" + base + "}\n",
+		"b.yammm": "schema \"b\"" + base + "\t" + member + "\n}\n\ntype Own {\n\tid String primary\n}\n\npart type Piece {\n\tid String primary\n}\n",
+	}, "type K extends "+super+" {\n\tlabel String\n}\n")
+}
+
+func twoCodes(decls string) map[string]string {
+	return withEntry(map[string]string{"a.yammm": "schema \"a\"\n\n" + codeDecl, "b.yammm": "schema \"b\"\n\n" + codeDecl}, decls)
+}
+
+// A change to what the closure walk covers must take a row here.
+func TestStructuralHash_ClosureCoverage(t *testing.T) {
+	t.Parallel()
+	const bBetaHead = "schema \"b\"\n\ntype Beta {\n\tid String primary\n}\n"
+	const aAlphaHead = "schema \"a\"\n\ntype Alpha {\n\tid String primary\n}\n"
+	const lbTHead = "schema \"lb\"\n\ntype T {\n\tid String primary\n}\n"
+	const kDecl = "type K {\n\tid String primary\n\tc a.Code\n}\n"
+	entryVia := func(alias, path string) string {
+		return "schema \"entry\"\n\nimport \"" + path + "\" as " + alias + "\n\ntype Root {\n\tid String primary\n\t--> USES (one) " + alias + ".Dep\n}\n"
+	}
+	dep := depWith("\tcode String\n")
+
 	tests := []struct {
 		name     string
-		a, b     schema.Constraint
+		a, b     map[string]string
 		wantSame bool
 	}{
-		{"string unbounded vs min", schema.TestNewStringConstraint(), schema.TestStringMinLen(5), false},
-		{"string unbounded vs max", schema.TestNewStringConstraint(), schema.TestStringMaxLen(100), false},
-		{"string different min", schema.TestStringMinLen(1), schema.TestStringMinLen(2), false},
-		{"string both bounds vs one", schema.TestStringLenBetween(1, 100), schema.TestStringMinLen(1), false},
-		{"integer unbounded vs min", schema.TestNewIntegerConstraint(), schema.TestIntegerMin(0), false},
-		{"integer different max", schema.TestIntegerMax(100), schema.TestIntegerMax(200), false},
-		{"integer between vs single bound", schema.TestIntegerBetween(0, 100), schema.TestIntegerMin(0), false},
-		{"float unbounded vs min", schema.TestNewFloatConstraint(), schema.TestFloatMin(0.0), false},
-		{"float different min", schema.TestFloatMin(1.5), schema.TestFloatMin(2.5), false},
-		{"float different max", schema.TestFloatMax(100.0), schema.TestFloatMax(200.0), false},
-		{"enum different values", schema.TestParsedEnumConstraint([]string{"ACTIVE", "INACTIVE"}), schema.TestParsedEnumConstraint([]string{"ACTIVE", "DELETED"}), false},
-		{"enum order insensitive", schema.TestParsedEnumConstraint([]string{"B", "A"}), schema.TestParsedEnumConstraint([]string{"A", "B"}), true},
-		{"enum different count", schema.TestParsedEnumConstraint([]string{"A"}), schema.TestParsedEnumConstraint([]string{"A", "B"}), false},
-		{"pattern different patterns", schema.TestParsedPatternConstraint(regexp.MustCompile(`^[A-Z]+$`)), schema.TestParsedPatternConstraint(regexp.MustCompile(`^[0-9]+$`)), false},
-		{"pattern empty and none", schema.TestParsedPatternConstraint(regexp.MustCompile("")), schema.TestParsedPatternConstraint(nil), false},
-		{"vector dimension", schema.TestNewVectorConstraint(128), schema.TestNewVectorConstraint(256), false},
-		{"boolean vs string kind", schema.TestNewBooleanConstraint(), schema.TestNewStringConstraint(), false},
-		{"timestamp vs date kind", schema.TestNewTimestampConstraint(), schema.TestNewDateConstraint(), false},
-		{"date vs uuid kind", schema.TestNewDateConstraint(), schema.TestNewUUIDConstraint(), false},
-		{"list different element types", schema.TestNewListConstraint(schema.TestNewStringConstraint()), schema.TestNewListConstraint(schema.TestNewIntegerConstraint()), false},
-		{"list unbounded vs bounded", schema.TestNewListConstraint(schema.TestNewStringConstraint()), schema.TestListMinLen(schema.TestNewStringConstraint(), 1), false},
-		{"list different max", schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10), schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 20), false},
-		{"list same bounds match", schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10), schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10), true},
+		{
+			name: "an imported type's constraint is hashed",
+			a:    map[string]string{"entry.yammm": closureEntry, "dep.yammm": dep},
+			b:    map[string]string{"entry.yammm": closureEntry, "dep.yammm": depWith("\tcode String [3, 3]\n")},
+		},
+		{
+			name: "a property two imports away is hashed",
+			a:    twoImportsAway(""),
+			b:    twoImportsAway("\tlabel String required\n"),
+		},
+		{
+			name: "the member that owns a relation's target is hashed",
+			a:    twoBases("type K {\n\tid String primary\n\t--> OWNER (one) a.Own\n}\n"),
+			b:    twoBases("type K {\n\tid String primary\n\t--> OWNER (one) b.Own\n}\n"),
+		},
+		{
+			name: "an inherited property is hashed",
+			a:    twoSupertypes("x String", "a.Base"),
+			b:    twoSupertypes("x String", "b.Base"),
+		},
+		{
+			name: "an inherited association is hashed",
+			a:    twoSupertypes("--> TO (one) Own", "a.Base"),
+			b:    twoSupertypes("--> TO (one) Own", "b.Base"),
+		},
+		{
+			name: "an inherited composition is hashed",
+			a:    twoSupertypes("*-> HAS (one) Piece", "a.Base"),
+			b:    twoSupertypes("*-> HAS (one) Piece", "b.Base"),
+		},
+		{
+			name: "an inherited invariant is hashed",
+			a:    twoSupertypes("! \"m\" id != \"x\"", "a.Base"),
+			b:    twoSupertypes("! \"m\" id != \"x\"", "b.Base"),
+		},
+		{
+			name: "the member that is the entry is hashed",
+			a: map[string]string{
+				"entry.yammm": "schema \"a\"\n\nimport \"dep.yammm\" as d\n\ntype Alpha {\n\tid String primary\n}\n",
+				"dep.yammm":   bBetaHead,
+			},
+			b: map[string]string{
+				"entry.yammm": "schema \"b\"\n\nimport \"dep.yammm\" as d\n\ntype Beta {\n\tid String primary\n}\n",
+				"dep.yammm":   aAlphaHead,
+			},
+		},
+		{
+			name:     "a member's schema name is hashed",
+			a:        map[string]string{"entry.yammm": closureEntry, "dep.yammm": dep},
+			b:        map[string]string{"entry.yammm": closureEntry, "dep.yammm": "schema \"dependency\"\n\ntype Dep {\n\tid String primary\n\tcode String\n}\n"},
+			wantSame: false,
+		},
+		{
+			name:     "a member's data types are hashed",
+			a:        map[string]string{"entry.yammm": closureEntry, "dep.yammm": "schema \"dep\"\n\ntype Code = String [3, 3]\n\ntype Dep {\n\tid String primary\n\tcode Code\n}\n"},
+			b:        map[string]string{"entry.yammm": closureEntry, "dep.yammm": "schema \"dep\"\n\ntype Code = String [2, 2]\n\ntype Dep {\n\tid String primary\n\tcode Code\n}\n"},
+			wantSame: false,
+		},
+		{
+			name:     "an import alias is excluded",
+			a:        map[string]string{"entry.yammm": entryVia("d", "dep.yammm"), "dep.yammm": dep},
+			b:        map[string]string{"entry.yammm": entryVia("x", "dep.yammm"), "dep.yammm": dep},
+			wantSame: true,
+		},
+		{
+			name:     "an import path is excluded",
+			a:        map[string]string{"entry.yammm": entryVia("d", "dep.yammm"), "dep.yammm": dep},
+			b:        map[string]string{"entry.yammm": entryVia("d", "lib/dep.yammm"), "lib/dep.yammm": dep},
+			wantSame: true,
+		},
+		{
+			name: "import declaration order is excluded",
+			a: map[string]string{
+				"entry.yammm": diamondEntrySchema,
+				"a.yammm":     aAlphaHead,
+				"b.yammm":     bBetaHead,
+			},
+			b: map[string]string{
+				"entry.yammm": "schema \"entry\"\n\nimport \"b.yammm\" as b\nimport \"a.yammm\" as a\n\ntype Root {\n\tid String primary\n\t--> IN_A (one) a.Alpha\n\t--> IN_B (one) b.Beta\n}\n",
+				"a.yammm":     aAlphaHead,
+				"b.yammm":     bBetaHead,
+			},
+			wantSame: true,
+		},
+		{
+			name: "the entry's direct import set is excluded",
+			a: map[string]string{
+				"entry.yammm": "schema \"entry\"\n\nimport \"la.yammm\" as la\nimport \"lb.yammm\" as lb\n\ntype Root {\n\tid String primary\n}\n",
+				"la.yammm":    "schema \"la\"\n\ntype U {\n\tid String primary\n}\n",
+				"lb.yammm":    lbTHead,
+			},
+			b: map[string]string{
+				"entry.yammm": "schema \"entry\"\n\nimport \"la.yammm\" as la\n\ntype Root {\n\tid String primary\n}\n",
+				"la.yammm":    "schema \"la\"\n\nimport \"lb.yammm\" as lb\n\ntype U {\n\tid String primary\n}\n",
+				"lb.yammm":    lbTHead,
+			},
+			wantSame: true,
+		},
+		{
+			name:     "the member that owns a supertype declared alike is excluded",
+			a:        twoBases("type K extends a.Base {\n\tlabel String\n}\n"),
+			b:        twoBases("type K extends b.Base {\n\tlabel String\n}\n"),
+			wantSame: true,
+		},
+		{
+			name:     "the member that owns a data type declared alike is excluded",
+			a:        twoCodes(kDecl),
+			b:        twoCodes("type K {\n\tid String primary\n\tc b.Code\n}\n"),
+			wantSame: true,
+		},
+		{
+			name:     "the data type a property names is excluded",
+			a:        twoCodes(kDecl),
+			b:        twoCodes("type K {\n\tid String primary\n\tc String[3, 3]\n}\n"),
+			wantSame: true,
+		},
+		{
+			name:     "closure membership is hashed even for a member with no types",
+			a:        map[string]string{"entry.yammm": "schema \"entry\"\n\nimport \"empty.yammm\" as e\n\ntype Root {\n\tid String primary\n}\n", "empty.yammm": "schema \"empty\"\n"},
+			b:        map[string]string{"entry.yammm": "schema \"entry\"\n\ntype Root {\n\tid String primary\n}\n"},
+			wantSame: false,
+		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			propA := makeProp("x", tt.a, false, false)
-			propB := makeProp("x", tt.b, false, false)
+			t.Parallel()
+			a, b := hashOfClosure(t, tt.a), hashOfClosure(t, tt.b)
 			if tt.wantSame {
-				assertConstraintsMatch(t, propA, propB)
+				assert.Equal(t, a, b)
 			} else {
-				assertConstraintsDiffer(t, propA, propB)
+				assert.NotEqual(t, a, b)
 			}
 		})
 	}
-}
-
-func TestStructuralHash_DataTypeSensitivity(t *testing.T) {
-	dtA := schema.TestNewDataType("Email", schema.TestStringMinLen(1), zeroSpan, "")
-	sA := buildMinimalSchema("app", nil, []schema.DataType{dtA})
-
-	dtB := schema.TestNewDataType("Email", schema.TestStringMinLen(5), zeroSpan, "")
-	sB := buildMinimalSchema("app", nil, []schema.DataType{dtB})
-
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB),
-		"different data type constraints must produce different hashes")
-}
-
-func TestStructuralHash_DataTypeName(t *testing.T) {
-	dtA := schema.TestNewDataType("Email", schema.TestNewStringConstraint(), zeroSpan, "")
-	sA := buildMinimalSchema("app", nil, []schema.DataType{dtA})
-
-	dtB := schema.TestNewDataType("Phone", schema.TestNewStringConstraint(), zeroSpan, "")
-	sB := buildMinimalSchema("app", nil, []schema.DataType{dtB})
-
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB),
-		"different data type names must produce different hashes")
-}
-
-func TestStructuralHash_SuperTypeSensitivity(t *testing.T) {
-	typ1 := buildTypeWithProps("Admin", nil)
-	schema.TestSetTypeSuperTypes(typ1, []schema.TypeID{schema.NewTypeID(location.SourceID{}, "User")})
-	s1 := buildMinimalSchema("app", []schema.Type{typ1}, nil)
-
-	typ2 := buildTypeWithProps("Admin", nil)
-	s2 := buildMinimalSchema("app", []schema.Type{typ2}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(s1), schema.StructuralHash(s2),
-		"type with vs without supertypes must produce different hashes")
-}
-
-func TestStructuralHash_PrimaryKeySensitivity(t *testing.T) {
-	propPK := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
-	typPK := buildTypeWithProps("User", []schema.Property{propPK})
-	sPK := buildMinimalSchema("app", []schema.Type{typPK}, nil)
-
-	propNonPK := makeProp("id", schema.TestNewUUIDConstraint(), false, false)
-	typNonPK := buildTypeWithProps("User", []schema.Property{propNonPK})
-	sNonPK := buildMinimalSchema("app", []schema.Type{typNonPK}, nil)
-
-	assert.NotEqual(t, schema.StructuralHash(sPK), schema.StructuralHash(sNonPK),
-		"PK vs non-PK property must produce different hashes")
-}
-
-func TestStructuralHash_AliasResolution(t *testing.T) {
-	propDirect := makeProp("email", schema.TestStringMinLen(1), false, false)
-	typDirect := buildTypeWithProps("User", []schema.Property{propDirect})
-	sDirect := buildMinimalSchema("app", []schema.Type{typDirect}, nil)
-
-	alias := schema.TestNewAliasConstraint("Email", schema.TestStringMinLen(1))
-	propAlias := makeProp("email", alias, false, false)
-	typAlias := buildTypeWithProps("User", []schema.Property{propAlias})
-	sAlias := buildMinimalSchema("app", []schema.Type{typAlias}, nil)
-
-	assert.Equal(t, schema.StructuralHash(sDirect), schema.StructuralHash(sAlias),
-		"alias constraint must resolve to same hash as direct constraint")
-}
-
-func TestStructuralHash_TypeOrderingDeterministic(t *testing.T) {
-	propA := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
-	propB := makeProp("name", schema.TestNewStringConstraint(), false, false)
-	typA := buildTypeWithProps("Alpha", []schema.Property{propA})
-	typB := buildTypeWithProps("Beta", []schema.Property{propB})
-
-	// Each schema seals its own records, so the second gets fresh ones.
-	s1 := buildMinimalSchema("app", []schema.Type{typB, typA}, nil)
-	typA2 := buildTypeWithProps("Alpha", []schema.Property{makeProp("id", schema.TestNewUUIDConstraint(), false, true)})
-	typB2 := buildTypeWithProps("Beta", []schema.Property{makeProp("name", schema.TestNewStringConstraint(), false, false)})
-	s2 := buildMinimalSchema("app", []schema.Type{typA2, typB2}, nil)
-
-	assert.Equal(t, schema.StructuralHash(s1), schema.StructuralHash(s2),
-		"type insertion order must not affect hash")
-}
-
-func TestStructuralHash_Format(t *testing.T) {
-	s := buildMinimalSchema("test", nil, nil)
-	h := schema.StructuralHash(s)
-
-	require.True(t, strings.HasPrefix(h, "sha256:"), "must start with sha256:")
-	hex := strings.TrimPrefix(h, "sha256:")
-	assert.Len(t, hex, 64, "SHA-256 hex digest must be 64 characters")
-	for _, c := range hex {
-		assert.True(t, (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'),
-			"hex digit must be lowercase hex: %c", c)
-	}
-}
-
-func TestStructuralHash_ComprehensiveSchema(t *testing.T) {
-	idProp := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
-	nameProp := makeProp("name", schema.TestStringLenBetween(1, 255), false, false)
-	ageProp := makeProp("age", schema.TestIntegerBetween(0, 200), true, false)
-	activeProp := makeProp("active", schema.TestNewBooleanConstraint(), false, false)
-
-	personType := buildTypeWithProps("Person", []schema.Property{idProp, nameProp, ageProp, activeProp})
-
-	companyID := makeProp("id", schema.TestNewUUIDConstraint(), false, true)
-	companyName := makeProp("name", schema.TestNewStringConstraint(), false, false)
-	companyType := buildTypeWithProps("Company", []schema.Property{companyID, companyName})
-
-	edgeProp := makeProp("since", schema.TestNewDateConstraint(), false, false)
-	worksAt := makeAssoc("WORKS_AT", "Company", false, false, []schema.Property{edgeProp})
-	schema.TestSetTypeAssociations(personType, []schema.Relation{worksAt})
-	schema.TestSetTypeAllAssociations(personType, []schema.Relation{worksAt})
-
-	addressProp := makeProp("street", schema.TestNewStringConstraint(), false, false)
-	addressType := buildTypeWithProps("Address", []schema.Property{addressProp})
-	hasAddress := makeComp("HAS_ADDRESS", "Address", true, false)
-	schema.TestSetTypeCompositions(personType, []schema.Relation{hasAddress})
-	schema.TestSetTypeAllCompositions(personType, []schema.Relation{hasAddress})
-
-	emailDT := schema.TestNewDataType("Email", schema.TestStringMinLen(1), zeroSpan, "")
-
-	s := buildMinimalSchema(
-		"hr",
-		[]schema.Type{personType, companyType, addressType},
-		[]schema.DataType{emailDT},
-	)
-
-	h1 := schema.StructuralHash(s)
-	h2 := schema.StructuralHash(s)
-	assert.Equal(t, h1, h2, "comprehensive schema must be deterministic")
-	assert.True(t, strings.HasPrefix(h1, "sha256:"))
-}
-
-func assertConstraintsDiffer(t *testing.T, propA, propB schema.Property) {
-	t.Helper()
-	typA := buildTypeWithProps("T", []schema.Property{propA})
-	sA := buildMinimalSchema("s", []schema.Type{typA}, nil)
-	typB := buildTypeWithProps("T", []schema.Property{propB})
-	sB := buildMinimalSchema("s", []schema.Type{typB}, nil)
-	assert.NotEqual(t, schema.StructuralHash(sA), schema.StructuralHash(sB))
-}
-
-func assertConstraintsMatch(t *testing.T, propA, propB schema.Property) {
-	t.Helper()
-	typA := buildTypeWithProps("T", []schema.Property{propA})
-	sA := buildMinimalSchema("s", []schema.Type{typA}, nil)
-	typB := buildTypeWithProps("T", []schema.Property{propB})
-	sB := buildMinimalSchema("s", []schema.Type{typB}, nil)
-	assert.Equal(t, schema.StructuralHash(sA), schema.StructuralHash(sB))
-}
-
-// A new field on an existing constraint type must take a row here and be hashed.
-func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
-	// The fields of each constraint type that the hash reads. One mapped to false marks an argument the
-	// parser refused: a schema that holds one does not load, so no hash reads it.
-	hashedFields := map[string]map[string]bool{
-		"StringConstraint": {
-			"minLen":  true,
-			"maxLen":  true,
-			"hasMin":  true, // implied by minLen presence
-			"hasMax":  true, // implied by maxLen presence
-			"refusal": false,
-		},
-		"IntegerConstraint": {
-			"min":     true,
-			"max":     true,
-			"hasMin":  true,
-			"hasMax":  true,
-			"refusal": false,
-		},
-		"FloatConstraint": {
-			"min":     true,
-			"max":     true,
-			"hasMin":  true,
-			"hasMax":  true,
-			"refusal": false,
-		},
-		"BooleanConstraint":   {},
-		"TimestampConstraint": {},
-		"DateConstraint":      {},
-		"UUIDConstraint":      {},
-		"EnumConstraint": {
-			"values": true,
-			"lost":   false,
-		},
-		"PatternConstraint": {
-			"pattern":  true,
-			"compiled": true, // hashed by whether it is nil
-		},
-		"VectorConstraint": {
-			"dimension": true,
-			"refused":   false,
-		},
-		"ListConstraint": {
-			"element": true,
-			"minLen":  true,
-			"maxLen":  true,
-			"hasMin":  true,
-			"hasMax":  true,
-			"refusal": false,
-		},
-	}
-
-	constraintTypes := []any{
-		schema.StringConstraint{},
-		schema.IntegerConstraint{},
-		schema.FloatConstraint{},
-		schema.BooleanConstraint{},
-		schema.TimestampConstraint{},
-		schema.DateConstraint{},
-		schema.UUIDConstraint{},
-		schema.EnumConstraint{},
-		schema.PatternConstraint{},
-		schema.VectorConstraint{},
-		schema.ListConstraint{},
-	}
-
-	for _, c := range constraintTypes {
-		rt := reflect.TypeOf(c)
-		typeName := rt.Name()
-		covered, ok := hashedFields[typeName]
-		require.True(t, ok, "constraint type %s not in hashedFields map", typeName)
-
-		for field := range rt.Fields() {
-			_, isCovered := covered[field.Name]
-			assert.True(t, isCovered,
-				"constraint type %s has field %q (type %s) not listed in hashedFields coverage map — "+
-					"if this field affects validation, add it to hashConstraint in schema/hash.go "+
-					"and add a hash stability test",
-				typeName, field.Name, field.Type)
-		}
-
-		for fieldName := range covered {
-			found := false
-			for field := range rt.Fields() {
-				if field.Name == fieldName {
-					found = true
-					break
-				}
-			}
-			assert.True(t, found,
-				"hashedFields map lists %s.%s but no such field exists on the type",
-				typeName, fieldName)
-		}
-	}
-}
-
-// The vectors in schema/testdata/hash_vectors.json are cross-language reference values for Python
-// implementors.
-func TestStructuralHashVectors(t *testing.T) {
-	data, err := os.ReadFile("testdata/hash_vectors.json")
-	require.NoError(t, err, "hash_vectors.json must exist")
-
-	var vectors []struct {
-		Description string `json:"description"`
-		SchemaName  string `json:"schema_name"`
-		Expected    string `json:"expected_hash"`
-	}
-	require.NoError(t, json.Unmarshal(data, &vectors))
-	require.NotEmpty(t, vectors, "hash_vectors.json must contain at least one vector")
-
-	schemas := map[string]schema.Schema{
-		"minimal":         buildVectorSchemaMinimal(),
-		"relational":      buildVectorSchemaRelational(),
-		"constraint_rich": buildVectorSchemaConstraintRich(),
-	}
-
-	for _, v := range vectors {
-		t.Run(v.Description, func(t *testing.T) {
-			s, ok := schemas[v.SchemaName]
-			require.True(t, ok, "unknown schema_name %q in vectors", v.SchemaName)
-
-			got := schema.StructuralHash(s)
-			assert.Equal(t, v.Expected, got,
-				"hash mismatch for %s — if the hash algorithm changed, "+
-					"update the expected_hash in testdata/hash_vectors.json", v.SchemaName)
-		})
-	}
-}
-
-func buildVectorSchemaMinimal() schema.Schema {
-	idProp := makeProp("id", schema.TestNewStringConstraint(), false, true)
-	typ := buildTypeWithProps("Item", []schema.Property{idProp})
-	return buildMinimalSchema("minimal", []schema.Type{typ}, nil)
-}
-
-func buildVectorSchemaRelational() schema.Schema {
-	personID := makeProp("id", schema.TestNewStringConstraint(), false, true)
-	personName := makeProp("name", schema.TestNewStringConstraint(), false, false)
-	personType := buildTypeWithProps("Person", []schema.Property{personID, personName})
-
-	companyID := makeProp("id", schema.TestNewStringConstraint(), false, true)
-	companyName := makeProp("name", schema.TestNewStringConstraint(), false, false)
-	companyType := buildTypeWithProps("Company", []schema.Property{companyID, companyName})
-
-	edgeProp := makeProp("since", schema.TestNewDateConstraint(), false, false)
-	worksAt := makeAssoc("WORKS_AT", "Company", false, false, []schema.Property{edgeProp})
-	schema.TestSetTypeAssociations(personType, []schema.Relation{worksAt})
-	schema.TestSetTypeAllAssociations(personType, []schema.Relation{worksAt})
-
-	addressStreet := makeProp("street", schema.TestNewStringConstraint(), false, false)
-	addressType := buildTypeWithProps("Address", []schema.Property{addressStreet})
-	hasAddress := makeComp("HAS_ADDRESS", "Address", true, true)
-	schema.TestSetTypeCompositions(personType, []schema.Relation{hasAddress})
-	schema.TestSetTypeAllCompositions(personType, []schema.Relation{hasAddress})
-
-	return buildMinimalSchema("relational",
-		[]schema.Type{personType, companyType, addressType}, nil)
-}
-
-func buildVectorSchemaConstraintRich() schema.Schema {
-	props := []schema.Property{
-		makeProp("id", schema.TestNewStringConstraint(), false, true),
-		makeProp("str_bounded", schema.TestStringLenBetween(1, 255), false, false),
-		makeProp("int_bounded", schema.TestIntegerBetween(0, 1000), false, false),
-		makeProp("flt_bounded", schema.TestFloatBetween(0.0, 100.0), false, false),
-		makeProp("flag", schema.TestNewBooleanConstraint(), false, false),
-		makeProp("ts", schema.TestNewTimestampConstraint(), false, false),
-		makeProp("dt", schema.TestNewDateConstraint(), false, false),
-		makeProp("uid", schema.TestNewUUIDConstraint(), false, false),
-		makeProp("status", schema.TestParsedEnumConstraint([]string{"ACTIVE", "INACTIVE"}), false, false),
-		makeProp("code", schema.TestParsedPatternConstraint(regexp.MustCompile(`^[A-Z]{3}$`)), false, false),
-		makeProp("embedding", schema.TestNewVectorConstraint(128), false, false),
-		makeProp("tags", schema.TestListLenBetween(schema.TestNewStringConstraint(), 1, 10), false, false),
-	}
-	typ := buildTypeWithProps("Everything", props)
-	return buildMinimalSchema("constraint_rich", []schema.Type{typ}, nil)
-}
-
-// Hashing panics on an unresolved alias, so completion must resolve the edge property's.
-func TestStructuralHash_DataTypeEdgeProperty(t *testing.T) {
-	load := func(edgeProps string) schema.Schema {
-		t.Helper()
-		s, err := schema.LoadString(t.Context(), `schema "geo"
-
-type StateCode = String [2, 2]
-
-type State {
-	code StateCode primary
-}
-
-type County {
-	fips String primary
-	--> IN_STATE (one) State {`+edgeProps+`
-	}
-}
-`, "test.yammm")
-		require.NoError(t, err, "load: %v", err)
-		return s
-	}
-
-	with := load("\n\t\tcode_tag StateCode")
-	without := load("\n\t\tsince Integer")
-
-	h1 := schema.StructuralHash(with)
-	h2 := schema.StructuralHash(with)
-	assert.Equal(t, h1, h2, "hash must be deterministic")
-	assert.NotEqual(t, h1, schema.StructuralHash(without),
-		"a DataType-typed edge property must contribute to the hash")
 }

@@ -9,7 +9,8 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
@@ -61,7 +62,7 @@ func describe(result diag.Result) string {
 
 // Decoding into a map keeps the last array and drops the first one's whole batch.
 func TestParse_ARepeatedTypeKeyIsReportedAndRead(t *testing.T) {
-	id := sourcetest.ID("test://data/repeated_key.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/repeated_key.json"))
 	cases := []struct {
 		name   string
 		doc    string
@@ -124,7 +125,7 @@ func TestParse_ARepeatedTypeKeyIsReportedAndRead(t *testing.T) {
 
 // The root object's instances are still parsed.
 func TestParse_TrailingContentIsRefused(t *testing.T) {
-	id := sourcetest.ID("test://data/trailing.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/trailing.json"))
 	const root = `{"A": [{"id": "1"}]}`
 	// The root is 20 bytes, so a tail's first byte is column 21 of line 1.
 	refused := []struct {
@@ -201,7 +202,7 @@ func TestParse_TrailingContentIsRefused(t *testing.T) {
 
 // The instance is still produced, holding the value the decoder kept.
 func TestParse_ARepeatedMemberIsReported(t *testing.T) {
-	id := sourcetest.ID("test://data/repeated_member.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/repeated_member.json"))
 	cases := []struct {
 		name   string
 		elem   string
@@ -368,7 +369,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 
 // A caller that ranges over the result must see every type the document names.
 func TestParse_AnEmptyArrayKeepsItsKey(t *testing.T) {
-	id := sourcetest.ID("test://data/empty.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/empty.json"))
 	cases := []struct {
 		name  string
 		doc   string
@@ -409,7 +410,7 @@ type Person {
 	if diagtest.Err(loadResult) != nil {
 		t.Fatalf("load:%s", describe(loadResult))
 	}
-	parsed, result := parseForProvenance(t, sourcetest.ID("test://data/unknown.json"), `{"Person": [], "Nobody": []}`)
+	parsed, result := parseForProvenance(t, yammmtest.Must(location.NewSourceID("test://data/unknown.json")), `{"Person": [], "Nobody": []}`)
 	if diagtest.Err(result) != nil {
 		t.Fatalf("parse refused:%s", describe(result))
 	}
@@ -433,7 +434,7 @@ type Person {
 }
 
 func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
-	id := sourcetest.ID("test://data/unreadable.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/unreadable.json"))
 	cases := []struct {
 		name     string
 		doc      string
@@ -480,7 +481,7 @@ func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
 }
 
 func TestParse_AValueThatIsNotAnArrayIsSkippedWhole(t *testing.T) {
-	id := sourcetest.ID("test://data/skip.json")
+	id := yammmtest.Must(location.NewSourceID("test://data/skip.json"))
 	for _, doc := range []string{
 		`{"A": {"x": [1, [2, {"y": []}]]}, "B": [{"id": "1"}]}`,
 		`{"A": {"x": {"y": {}}}, "B": [{"id": "1"}]}`,

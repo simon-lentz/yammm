@@ -1,0 +1,75 @@
+{
+  "name": "\"base\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"deep.yammm\"",
+      "alias": "deep",
+      "span": {
+        "s": 15,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Basin",
+      "name_span": {
+        "s": 49,
+        "e": 54
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 61,
+              "e": 67
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 58,
+            "e": 75
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 77
+      }
+    },
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 84,
+        "e": 90
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 97,
+              "e": 103
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 94,
+            "e": 111
+          }
+        }
+      ],
+      "span": {
+        "s": 79,
+        "e": 113
+      }
+    }
+  ]
+}

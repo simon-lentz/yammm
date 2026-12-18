@@ -1,588 +1,159 @@
 package schema_test
 
 import (
+	"iter"
 	"slices"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-func TestType_Seal_PreventsMutation(t *testing.T) {
-	tests := []struct {
-		name   string
-		mutate func(s schema.Type)
+func TestType_AnswersWhatItsSourceStates(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	for name, want := range map[string]struct {
+		doc            string
+		abstract, part bool
 	}{
-		{"SetProperties", func(s schema.Type) { schema.TestSetTypeProperties(s, []schema.Property{}) }},
-		{"SetAssociations", func(s schema.Type) { schema.TestSetTypeAssociations(s, []schema.Relation{}) }},
-		{"SetCompositions", func(s schema.Type) { schema.TestSetTypeCompositions(s, []schema.Relation{}) }},
-		{"SetInvariants", func(s schema.Type) { schema.TestSetTypeInvariants(s, []schema.Invariant{}) }},
-		{"SetAnnotations", func(s schema.Type) { schema.TestSetTypeAnnotations(s, []schema.Annotation{}) }},
-		{"SetAllAnnotations", func(s schema.Type) { schema.TestSetTypeAllAnnotations(s, []schema.Annotation{}) }},
-		{"SetInherits", func(s schema.Type) { schema.TestSetTypeInherits(s, []schema.TypeRef{}) }},
-		{"SetAllProperties", func(s schema.Type) { schema.TestSetTypeAllProperties(s, []schema.Property{}) }},
-		{"SetPrimaryKeys", func(s schema.Type) { schema.TestSetTypePrimaryKeys(s, []schema.Property{}) }},
-		{"SetAllAssociations", func(s schema.Type) { schema.TestSetTypeAllAssociations(s, []schema.Relation{}) }},
-		{"SetAllCompositions", func(s schema.Type) { schema.TestSetTypeAllCompositions(s, []schema.Relation{}) }},
-		{"SetSuperTypes", func(s schema.Type) { schema.TestSetTypeSuperTypes(s, []schema.TypeID{}) }},
-		{"SetSubTypes", func(s schema.Type) { schema.TestSetTypeSubTypes(s, []schema.TypeID{}) }},
-		{"SetSuppressedAnnotations", func(s schema.Type) { schema.TestSetTypeSuppressedAnnotations(s, nil) }},
+		"Named":  {"", true, false},
+		"Person": {"A person who orders.", false, false},
+		"Note":   {"", false, true},
+		"Order":  {"", false, false},
+	} {
+		ty := schemaType(t, s, name)
+		assert.False(t, ty.IsZero())
+		assert.Equal(t, name, ty.Name())
+		assert.Equal(t, want.doc, ty.Documentation(), name)
+		assert.Equal(t, want.abstract, ty.IsAbstract(), name)
+		assert.Equal(t, want.part, ty.IsPart(), name)
+		assert.Equal(t, "orders", ty.SchemaName())
+		assert.Equal(t, s.SourceID(), ty.SourceID())
+		assert.Equal(t, s.SourceID(), ty.ID().SchemaPath())
+		assert.Equal(t, name, ty.ID().Name())
+		assert.Equal(t, name, modelText(t, s, ty.NameSpan()))
 	}
+	assert.Equal(t, "part type Note {\n\ttext String primary\n}", modelText(t, s, schemaType(t, s, "Note").Span()))
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-			schema.TestSealType(s)
-			yammmtest.AssertPanics(t, func() { tt.mutate(s) })
-		})
+func TestType_HoldsItsOwnMembersThenTheInheritedOnes(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	order := schemaType(t, s, "Order")
+	assert.Equal(t, []string{"number", "day", "total", "price", "prices"}, memberNames(order.Properties()))
+	assert.Equal(t, []string{"number", "day", "total", "price", "prices", "name", "tracked_at"}, memberNames(order.AllProperties()))
+	assert.Equal(t, []string{"number", "day"}, memberNames(order.PrimaryKeys()))
+	assert.Equal(t, []string{"PLACED_BY", "HAS_2_PARTS"}, memberNames(order.Associations()))
+	assert.Equal(t, []string{"PLACED_BY", "HAS_2_PARTS", "OWNED_BY"}, memberNames(order.AllAssociations()))
+	assert.Equal(t, []string{"LINE2"}, memberNames(order.Compositions()))
+	assert.Equal(t, []string{"LINE2", "NOTES"}, memberNames(order.AllCompositions()))
+	assert.Equal(t, []string{"positive"}, memberNames(order.Invariants()))
+	assert.Equal(t, []string{"positive", "named"}, memberNames(order.AllInvariants()))
+	assert.Equal(t, []string{"Named", "Tracked"}, memberNames(order.Inherits()))
+	assert.Equal(t, []string{"Named", "Tracked"}, memberNames(order.SuperTypes()))
+	assert.Empty(t, memberNames(order.SubTypes()))
+
+	named := schemaType(t, s, "Named")
+	assert.Equal(t, []string{"Person", "Order"}, memberNames(named.SubTypes()))
+	assert.True(t, order.HasPrimaryKey())
+	assert.False(t, named.HasPrimaryKey())
+	assert.Empty(t, memberNames(named.PrimaryKeys()))
+}
+
+func TestType_FindsAMemberByItsExactName(t *testing.T) {
+	t.Parallel()
+	order := schemaType(t, loadModel(t), "Order")
+	for _, properties := range []iter.Seq[schema.Property]{order.Properties(), order.AllProperties(), order.PrimaryKeys()} {
+		for p := range properties {
+			got, ok := order.Property(p.Name())
+			assert.True(t, ok && got == p, p.Name())
+		}
 	}
-}
-
-func TestType_SettersWorkBeforeSeal(t *testing.T) {
-	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-
-	schema.TestSetTypeProperties(typ, []schema.Property{})
-	schema.TestSetTypeAssociations(typ, []schema.Relation{})
-	schema.TestSetTypeCompositions(typ, []schema.Relation{})
-	schema.TestSetTypeInvariants(typ, []schema.Invariant{})
-	schema.TestSetTypeInherits(typ, []schema.TypeRef{})
-	schema.TestSetTypeAllProperties(typ, []schema.Property{})
-	schema.TestSetTypePrimaryKeys(typ, []schema.Property{})
-	schema.TestSetTypeAllAssociations(typ, []schema.Relation{})
-	schema.TestSetTypeAllCompositions(typ, []schema.Relation{})
-	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{})
-	schema.TestSetTypeSubTypes(typ, []schema.TypeID{})
-}
-
-func TestNewType(t *testing.T) {
-	sourceID := sourcetest.ID("test://type")
-	span := location.Span{
-		Source: sourceID,
-		Start:  location.Position{Line: 5, Column: 1, Offset: 50},
-		End:    location.Position{Line: 20, Column: 1, Offset: 200},
+	for _, relations := range []iter.Seq[schema.Relation]{
+		order.Associations(), order.AllAssociations(), order.Compositions(), order.AllCompositions(),
+	} {
+		for r := range relations {
+			byName, ok := order.Relation(r.Name())
+			assert.True(t, ok && byName == r, r.Name())
+			byField, ok := order.RelationByField(r.FieldName())
+			assert.True(t, ok && byField == r, r.FieldName())
+		}
 	}
-
-	typ := schema.TestNewType("Person", sourceID, span, "A person type", true, false)
-
-	assert.False(t, typ.IsZero())
-	assert.Equal(t, "Person", typ.Name())
-	assert.Equal(t, sourceID, typ.SourceID())
-	assert.Equal(t, span, typ.Span())
-	assert.Equal(t, "A person type", typ.Documentation())
-	assert.True(t, typ.IsAbstract())
-	assert.False(t, typ.IsPart())
+	p, ok := order.Property("Number")
+	assert.True(t, !ok && p.IsZero())
+	r, ok := order.Relation("placed_by")
+	assert.True(t, !ok && r.IsZero())
+	r, ok = order.RelationByField("PLACED_BY")
+	assert.True(t, !ok && r.IsZero())
 }
 
-func TestType_SourceID(t *testing.T) {
-	sourceID := sourcetest.ID("test://source")
-	typ := schema.TestNewType("Test", sourceID, location.Span{}, "", false, false)
-
-	assert.Equal(t, sourceID, typ.SourceID())
+func TestType_ListsItsOwnKeyThenTheInheritedOnesInLinearizationOrder(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, "schema \"s\"\nabstract type A {\n\ta String primary\n}\nabstract type B {\n\tb String primary\n}\ntype K extends B, A {\n\tz String primary\n\ty String primary\n}\n")
+	assert.Equal(t, []string{"z", "y", "b", "a"}, memberNames(schemaType(t, s, "K").PrimaryKeys()))
 }
 
-func TestType_SchemaName(t *testing.T) {
-	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-	assert.Empty(t, typ.SchemaName())
-
-	schema.TestSetTypeSchemaName(typ, "myschema")
-	assert.Equal(t, "myschema", typ.SchemaName())
+func TestType_TheExtendsClauseHoldsEachSpelling(t *testing.T) {
+	t.Parallel()
+	a := schemaType(t, loadOK(t, "schema \"m\"\ntype B { id String primary }\ntype C { id String primary }\ntype A extends B, C, B { }\n"), "A")
+	clause := slices.Collect(a.ExtendsClause())
+	assert.Equal(t, []string{"B", "C", "B"}, memberNames(slices.Values(clause)))
+	assert.Equal(t, clause[:2], slices.Collect(a.Inherits()), "Inherits holds the first spelling of each name")
 }
 
-func TestType_SetSchemaName_PanicsWhenSealed(t *testing.T) {
-	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-	schema.TestSealType(typ)
-
-	assert.Panics(t, func() {
-		schema.TestSetTypeSchemaName(typ, "test")
-	})
-}
-
-func TestType_Span(t *testing.T) {
-	span := location.Span{
-		Source: sourcetest.ID("test://span"),
-		Start:  location.Position{Line: 10, Column: 1, Offset: 100},
-		End:    location.Position{Line: 15, Column: 1, Offset: 150},
+func TestType_ABareAndAQualifiedNameAreTwoSupertypes(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"/virtual/f.yammm": []byte(fSchema),
+		"/virtual/e.yammm": []byte("schema \"e\"\nimport \"./f\" as a\ntype R { id String primary }\ntype X extends R, a.R, R { }\n"),
+	}, "/virtual/e.yammm", schema.WithModuleRoot("/virtual"))
+	require.NoError(t, err)
+	x := schemaType(t, s, "X")
+	var inherits []string
+	for ref := range x.Inherits() {
+		inherits = append(inherits, ref.String())
 	}
-	typ := schema.TestNewType("Test", location.SourceID{}, span, "", false, false)
-
-	result := typ.Span()
-	assert.Equal(t, 10, result.Start.Line)
-	assert.Equal(t, 150, result.End.Offset)
+	assert.Equal(t, []string{"R", "a.R"}, inherits)
+	assert.Len(t, slices.Collect(x.SuperTypes()), 2)
 }
 
-func TestType_Documentation(t *testing.T) {
-	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "Type documentation", false, false)
+const memberLookupSrc = `schema "m"
 
-	assert.Equal(t, "Type documentation", typ.Documentation())
+type Company {
+    id String primary
 }
 
-func TestType_IsAbstract(t *testing.T) {
-	abstractType := schema.TestNewType("Abstract", location.SourceID{}, location.Span{}, "", true, false)
-	concreteType := schema.TestNewType("Concrete", location.SourceID{}, location.Span{}, "", false, false)
-
-	assert.True(t, abstractType.IsAbstract())
-	assert.False(t, concreteType.IsAbstract())
+part type Line {
+    id String primary
 }
 
-func TestType_IsPart(t *testing.T) {
-	partType := schema.TestNewType("Part", location.SourceID{}, location.Span{}, "", false, true)
-	normalType := schema.TestNewType("Normal", location.SourceID{}, location.Span{}, "", false, false)
-
-	assert.True(t, partType.IsPart())
-	assert.False(t, normalType.IsPart())
+abstract type Base {
+    id String primary
+    --> AUDITED_BY (one) Company
 }
 
-func TestType_ID(t *testing.T) {
-	sourceID := sourcetest.ID("test://schema")
-	typ := schema.TestNewType("Person", sourceID, location.Span{}, "", false, false)
-
-	id := typ.ID()
-	assert.Equal(t, sourceID, id.SchemaPath())
-	assert.Equal(t, "Person", id.Name())
+type Person extends Base {
+    --> WORKS_AT (one) Company {
+        title String
+        startDate String
+    }
+    *-> LINES (many) Line
 }
+`
 
-func TestType_Property_Found(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	prop := schema.TestNewProperty("name", location.Span{}, "", schema.TestNewStringConstraint(), schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	schema.TestSetTypeProperties(typ, []schema.Property{prop})
-
-	result, ok := typ.Property("name")
-
-	assert.True(t, ok)
-	if prop != result {
-		t.Error("prop and result do not name one record")
+// RelationByField reads the field name that instance data carries a relation under, and Relation the DSL
+// name.
+func TestType_RelationByField(t *testing.T) {
+	typ := schemaType(t, loadOK(t, memberLookupSrc), "Person")
+	for _, field := range []string{"works_at", "lines", "audited_by"} {
+		r, ok := typ.RelationByField(field)
+		require.True(t, ok, "RelationByField(%q)", field)
+		assert.Equal(t, field, r.FieldName())
 	}
-}
-
-func TestType_Property_NotFound(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-
-	result, ok := typ.Property("nonexistent")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestType_Properties_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	p1 := schema.TestNewProperty("name", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	p2 := schema.TestNewProperty("age", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	schema.TestSetTypeProperties(typ, []schema.Property{p1, p2})
-
-	count := 0
-	for prop := range typ.Properties() {
-		assert.False(t, prop.IsZero())
-		count++
-	}
-	assert.Equal(t, 2, count)
-}
-
-func TestType_Properties(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	p := schema.TestNewProperty("name", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	schema.TestSetTypeProperties(typ, []schema.Property{p})
-
-	result := slices.Collect(typ.Properties())
-
-	assert.Len(t, result, 1)
-	if p != result[0] {
-		t.Error("p and result[0] do not name one record")
-	}
-}
-
-func TestType_AllProperties_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	p1 := schema.TestNewProperty("name", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	p2 := schema.TestNewProperty("inherited", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	schema.TestSetTypeAllProperties(typ, []schema.Property{p1, p2})
-
-	count := 0
-	for prop := range typ.AllProperties() {
-		assert.False(t, prop.IsZero())
-		count++
-	}
-	assert.Equal(t, 2, count)
-}
-
-func TestType_AllProperties(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	p := schema.TestNewProperty("name", location.Span{}, "", nil, schema.DataTypeRef{}, false, false, schema.DeclaringScope{}, nil)
-	schema.TestSetTypeAllProperties(typ, []schema.Property{p})
-
-	result := slices.Collect(typ.AllProperties())
-
-	assert.Len(t, result, 1)
-	if p != result[0] {
-		t.Error("p and result[0] do not name one record")
-	}
-}
-
-func TestType_PrimaryKeys_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	pk := schema.TestNewProperty("id", location.Span{}, "", nil, schema.DataTypeRef{}, false, true, schema.DeclaringScope{}, nil)
-	schema.TestSetTypePrimaryKeys(typ, []schema.Property{pk})
-
-	count := 0
-	for prop := range typ.PrimaryKeys() {
-		assert.False(t, prop.IsZero())
-		assert.True(t, prop.IsPrimaryKey())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_PrimaryKeys(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	pk := schema.TestNewProperty("id", location.Span{}, "", nil, schema.DataTypeRef{}, false, true, schema.DeclaringScope{}, nil)
-	schema.TestSetTypePrimaryKeys(typ, []schema.Property{pk})
-
-	result := slices.Collect(typ.PrimaryKeys())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_HasPrimaryKey(t *testing.T) {
-	typWithPK := schema.TestNewType("WithPK", location.SourceID{}, location.Span{}, "", false, false)
-	pk := schema.TestNewProperty("id", location.Span{}, "", nil, schema.DataTypeRef{}, false, true, schema.DeclaringScope{}, nil)
-	schema.TestSetTypePrimaryKeys(typWithPK, []schema.Property{pk})
-
-	typWithoutPK := schema.TestNewType("NoPK", location.SourceID{}, location.Span{}, "", false, false)
-
-	assert.True(t, typWithPK.HasPrimaryKey())
-	assert.False(t, typWithoutPK.HasPrimaryKey())
-}
-
-func TestType_Relation_Found(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	rel := schema.TestNewRelation(
-		schema.RelationAssociation,
-		"WORKS_AT",
-		"worksAt",
-		schema.TestNewTypeRef("", "Company", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		false,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
-
-	result, ok := typ.Relation("WORKS_AT")
-
-	assert.True(t, ok)
-	if rel != result {
-		t.Error("rel and result do not name one record")
-	}
-}
-
-func TestType_Relation_NotFound(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-
-	result, ok := typ.Relation("NONEXISTENT")
-
-	assert.False(t, ok)
-	assert.True(t, result.IsZero())
-}
-
-func TestType_Associations_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	rel := schema.TestNewRelation(
-		schema.RelationAssociation,
-		"WORKS_AT",
-		"worksAt",
-		schema.TestNewTypeRef("", "Company", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		false,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
-
-	count := 0
-	for r := range typ.Associations() {
-		assert.False(t, r.IsZero())
-		assert.True(t, r.IsAssociation())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_Associations(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	rel := schema.TestNewRelation(
-		schema.RelationAssociation,
-		"WORKS_AT",
-		"worksAt",
-		schema.TestNewTypeRef("", "Company", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		false,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAssociations(typ, []schema.Relation{rel})
-
-	result := slices.Collect(typ.Associations())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_AllAssociations_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	rel := schema.TestNewRelation(
-		schema.RelationAssociation,
-		"WORKS_AT",
-		"worksAt",
-		schema.TestNewTypeRef("", "Company", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		false,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAllAssociations(typ, []schema.Relation{rel})
-
-	count := 0
-	for r := range typ.AllAssociations() {
-		assert.False(t, r.IsZero())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_AllAssociations(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	rel := schema.TestNewRelation(
-		schema.RelationAssociation,
-		"WORKS_AT",
-		"worksAt",
-		schema.TestNewTypeRef("", "Company", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		false,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAllAssociations(typ, []schema.Relation{rel})
-
-	result := slices.Collect(typ.AllAssociations())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_Compositions_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	comp := schema.TestNewRelation(
-		schema.RelationComposition,
-		"HAS_ADDRESS",
-		"addresses",
-		schema.TestNewTypeRef("", "Address", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		true,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeCompositions(typ, []schema.Relation{comp})
-
-	count := 0
-	for r := range typ.Compositions() {
-		assert.False(t, r.IsZero())
-		assert.True(t, r.IsComposition())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_Compositions(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	comp := schema.TestNewRelation(
-		schema.RelationComposition,
-		"HAS_ADDRESS",
-		"addresses",
-		schema.TestNewTypeRef("", "Address", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		true,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeCompositions(typ, []schema.Relation{comp})
-
-	result := slices.Collect(typ.Compositions())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_AllCompositions_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	comp := schema.TestNewRelation(
-		schema.RelationComposition,
-		"HAS_ADDRESS",
-		"addresses",
-		schema.TestNewTypeRef("", "Address", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		true,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAllCompositions(typ, []schema.Relation{comp})
-
-	count := 0
-	for r := range typ.AllCompositions() {
-		assert.False(t, r.IsZero())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_AllCompositions(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	comp := schema.TestNewRelation(
-		schema.RelationComposition,
-		"HAS_ADDRESS",
-		"addresses",
-		schema.TestNewTypeRef("", "Address", location.Span{}),
-		schema.TypeID{},
-		location.Span{},
-		"",
-		false,
-		true,
-		schema.NewTypeID(location.SourceID{}, "Person"),
-		nil,
-	)
-	schema.TestSetTypeAllCompositions(typ, []schema.Relation{comp})
-
-	result := slices.Collect(typ.AllCompositions())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_Invariants_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	inv := schema.TestNewInvariant("age > 0", "age > 0", nil, location.Span{}, "Age must be positive")
-	schema.TestSetTypeInvariants(typ, []schema.Invariant{inv})
-
-	count := 0
-	for i := range typ.Invariants() {
-		assert.False(t, i.IsZero())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_Invariants(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	inv := schema.TestNewInvariant("age > 0", "age > 0", nil, location.Span{}, "")
-	schema.TestSetTypeInvariants(typ, []schema.Invariant{inv})
-
-	result := slices.Collect(typ.Invariants())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_Inherits_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	parentRef := schema.TestNewTypeRef("", "Person", location.Span{})
-	schema.TestSetTypeInherits(typ, []schema.TypeRef{parentRef})
-
-	count := 0
-	for ref := range typ.Inherits() {
-		assert.Equal(t, "Person", ref.Name())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_Inherits(t *testing.T) {
-	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	parentRef := schema.TestNewTypeRef("", "Person", location.Span{})
-	schema.TestSetTypeInherits(typ, []schema.TypeRef{parentRef})
-
-	result := slices.Collect(typ.Inherits())
-
-	assert.Len(t, result, 1)
-	assert.Equal(t, "Person", result[0].Name())
-}
-
-func TestType_SuperTypes_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
-	resolved := schema.NewTypeID(sourceID, "Person")
-	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{resolved})
-
-	count := 0
-	for ref := range typ.SuperTypes() {
-		assert.Equal(t, "Person", ref.Name())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_SuperTypes(t *testing.T) {
-	typ := schema.TestNewType("Employee", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
-	resolved := schema.NewTypeID(sourceID, "Person")
-	schema.TestSetTypeSuperTypes(typ, []schema.TypeID{resolved})
-
-	result := slices.Collect(typ.SuperTypes())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_SubTypes_Iterator(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
-	resolved := schema.NewTypeID(sourceID, "Employee")
-	schema.TestSetTypeSubTypes(typ, []schema.TypeID{resolved})
-
-	count := 0
-	for ref := range typ.SubTypes() {
-		assert.Equal(t, "Employee", ref.Name())
-		count++
-	}
-	assert.Equal(t, 1, count)
-}
-
-func TestType_SubTypes(t *testing.T) {
-	typ := schema.TestNewType("Person", location.SourceID{}, location.Span{}, "", false, false)
-	sourceID := sourcetest.ID("test://schema")
-	resolved := schema.NewTypeID(sourceID, "Employee")
-	schema.TestSetTypeSubTypes(typ, []schema.TypeID{resolved})
-
-	result := slices.Collect(typ.SubTypes())
-
-	assert.Len(t, result, 1)
-}
-
-func TestType_IsSealed(t *testing.T) {
-	typ := schema.TestNewType("Test", location.SourceID{}, location.Span{}, "", false, false)
-
-	assert.False(t, schema.TestIsSealedType(typ), "new type should not be sealed")
-
-	schema.TestSealType(typ)
-	assert.True(t, schema.TestIsSealedType(typ), "sealed type should report IsSealed() == true")
+	_, ok := typ.RelationByField("WORKS_AT")
+	assert.False(t, ok, "the field-name index is exact; the DSL spelling is Relation's")
+	_, ok = typ.RelationByField("nope")
+	assert.False(t, ok, "an unknown field resolved")
 }

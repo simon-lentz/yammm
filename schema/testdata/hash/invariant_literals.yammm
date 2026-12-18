@@ -1,0 +1,17 @@
+schema "s"
+
+type T {
+	id   String primary
+	n    Integer
+	f    Float
+	s    String
+	tags List<String>
+
+	! "each literal"
+		s == nil ||
+		s =~ /^a/ ||
+		s in ["b", "c"] ||
+		(n -> Max(1) > 1) == true ||
+		f > 1.5
+	! "a lambda's parameters" tags -> All |$t| { $t != "" }
+}

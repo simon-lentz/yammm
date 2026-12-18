@@ -9,8 +9,8 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
@@ -23,7 +23,7 @@ func TestFileLoadedSchema_NestedOneUnderAManyIsRefusedASecondOccupant(t *testing
 	runID := mustTypeID(t, s, "Run")
 
 	run := func(summaries ...any) instance.ValidInstance {
-		return instancetest.Valid(t, s, "Run", map[string]any{
+		return schematest.Valid(t, s, "Run", map[string]any{
 			"at":    rawInstant,
 			"steps": []any{map[string]any{"step_id": "s1", "summary": summaries}},
 		})

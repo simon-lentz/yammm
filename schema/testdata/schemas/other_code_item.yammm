@@ -1,0 +1,6 @@
+schema "other"
+
+type Code = String[2, 2]
+type Item {
+	id String primary
+}

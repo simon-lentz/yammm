@@ -91,3 +91,14 @@ func TestDocument_Line(t *testing.T) {
 		}
 	}
 }
+
+func TestDocument_Text(t *testing.T) {
+	t.Parallel()
+	d := gfm.Parse([]byte("# a `b\\*&amp;` **c** [d](e) \\* &amp; <f@g.h> <i>j</i>\n\nk\nl\n"))
+	if got, want := d.Text(d.Root.FirstChild()), "a b\\*&amp; c d * & f@g.h j"; got != want {
+		t.Errorf("Text(heading) = %q, want %q", got, want)
+	}
+	if got, want := d.Text(d.Root.LastChild()), "k l"; got != want {
+		t.Errorf("Text(paragraph) = %q, want %q", got, want)
+	}
+}

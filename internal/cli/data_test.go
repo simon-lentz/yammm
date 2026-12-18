@@ -10,15 +10,14 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func TestAtSourceRoot_PlacesAnIssueAtTheRootOfItsSource(t *testing.T) {
 	t.Parallel()
-	source := sourcetest.ID("d.json")
-	elsewhere := location.Span{Source: sourcetest.ID("e.json"), Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 4}}
+	source := yammmtest.Must(location.NewSourceID("d.json"))
+	elsewhere := location.Span{Source: yammmtest.Must(location.NewSourceID("e.json")), Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 4}}
 	issue := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
 		WithSpan(elsewhere).
 		WithPath("e.json", "$.Nope[0]").

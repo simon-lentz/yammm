@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 53,
-              "e": 59
+              "s": 50,
+              "e": 56
             }
           },
           "primary": true,
           "span": {
-            "s": 43,
-            "e": 67
+            "s": 40,
+            "e": 64
           }
         },
         {
@@ -32,14 +32,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 82,
-              "e": 88
+              "s": 76,
+              "e": 82
             }
           },
           "primary": true,
           "span": {
-            "s": 72,
-            "e": 96
+            "s": 66,
+            "e": 90
           }
         },
         {
@@ -47,14 +47,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 111,
-              "e": 117
+              "s": 102,
+              "e": 108
             }
           },
           "required": true,
           "span": {
-            "s": 101,
-            "e": 126
+            "s": 92,
+            "e": 117
           }
         },
         {
@@ -62,19 +62,19 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 141,
-              "e": 146
+              "s": 129,
+              "e": 134
             }
           },
           "span": {
-            "s": 131,
-            "e": 146
+            "s": 119,
+            "e": 134
           }
         }
       ],
       "span": {
         "s": 25,
-        "e": 148
+        "e": 136
       }
     }
   ]

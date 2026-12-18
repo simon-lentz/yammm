@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -32,7 +32,7 @@ type P {
 	}
 	g := New(s)
 	for _, fan := range []string{"a", "b"} {
-		root := instancetest.ValidRaw(t, s, "P", instance.RawInstance{
+		root := schematest.ValidRaw(t, s, "P", instance.RawInstance{
 			Properties: map[string]any{"id": "p", "fans": []any{map[string]any{"_target_id": fan}}},
 			Provenance: instance.NewProvenance("d.json", path.Root.Key("P").Index(0), location.Span{}),
 		})

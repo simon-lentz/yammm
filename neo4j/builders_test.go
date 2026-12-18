@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
 )
 
 const returnCountSuffix = "\nRETURN count(*) AS matched_rows"
@@ -170,11 +170,8 @@ func TestBuildBatchRelationshipMergeQuery_AnEmptyKeyListPanics(t *testing.T) {
 	t.Parallel()
 	const want = "neo4j.BuildBatchRelationshipMergeQuery: empty key list"
 	for _, keys := range [][2][]string{{nil, {"id"}}, {{"id"}, {}}} {
-		got := yammmtest.AssertPanics(t, func() {
+		assert.PanicsWithValue(t, want, func() {
 			_ = BuildBatchRelationshipMergeQuery("s__A", keys[0], "R", "s__B", keys[1], false)
-		})
-		if got != want {
-			t.Errorf("keys %q: panicked with %v, want %q", keys, got, want)
-		}
+		}, "keys %q", keys)
 	}
 }

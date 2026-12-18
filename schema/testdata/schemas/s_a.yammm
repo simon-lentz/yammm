@@ -1,0 +1,5 @@
+schema "s"
+
+type A {
+	id String primary
+}

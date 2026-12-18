@@ -60,7 +60,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"full.yammm": "schema \"full\"\n\ntype FipsCode = String [5, 5]\ntype Tier = Enum [\"gold\", \"silver\"]\n\nabstract type Auditable {\n\tcreated_at Timestamp required\n\tupdated_at Timestamp\n}\n\npart type Detail {\n\tnote String\n}\n\ntype State {\n\tcode String primary\n\tname String required\n}\n\ntype County extends Auditable {\n\tfips FipsCode primary\n\ttier Tier required\n\tstatus Enum [\"active\", \"merged\"] required\n\tpopulation Integer required\n\tcentroid Vector [2]\n\taliases List <FipsCode>\n\t--> IN_STATE (one) State {\n\t\tsince Integer required\n\t}\n\t*-> HAS_DETAIL (many) Detail\n}\n",
+	"full.yammm": "schema \"full\"\n\ntype FipsCode = String[5, 5]\ntype Tier     = Enum[\"gold\", \"silver\"]\n\nabstract type Auditable {\n\tcreated_at Timestamp required\n\tupdated_at Timestamp\n}\n\npart type Detail {\n\tnote String\n}\n\ntype State {\n\tcode String primary\n\tname String required\n}\n\ntype County extends Auditable {\n\tfips       FipsCode primary\n\ttier       Tier required\n\tstatus     Enum[\"active\", \"merged\"] required\n\tpopulation Integer required\n\tcentroid   Vector[2]\n\taliases    List<FipsCode>\n\t--> IN_STATE (one) State {\n\t\tsince Integer required\n\t}\n\t*-> HAS_DETAIL (many) Detail\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

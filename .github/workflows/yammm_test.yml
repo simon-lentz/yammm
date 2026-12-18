@@ -267,7 +267,7 @@ jobs:
           # The oldest generation the Neo4j packages support.
           - image: neo4j:5.26-enterprise
             label: 5.26 Enterprise
-          # neo4j/integration's defaultImage.
+          # test/integration's defaultImage.
           - image: neo4j:2026.10.2-enterprise
             label: 2026.10 Enterprise
           # The edition gating: the emitter drops to UNIQUE alone, and the Enterprise-only tests skip.
@@ -284,4 +284,4 @@ jobs:
         env:
           YAMMM_NEO4J_TEST_IMAGE: ${{ matrix.image }}
         # The image comes from the environment at run time, so a cached pass could be another matrix entry's.
-        run: go test -count=1 -tags neo4j_integration -timeout 20m -v ./neo4j/integration/
+        run: go test -count=1 -tags neo4j_integration -timeout 20m -v ./test/integration/

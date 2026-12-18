@@ -12,8 +12,8 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -49,12 +49,12 @@ part type Scrap {
 func rowAt(i int) instance.Provenance {
 	at := location.Position{Line: i + 1, Column: 1, Offset: i}
 	return instance.NewProvenance("people.json", path.Root.Key("Person").Index(i),
-		location.Span{Source: sourcetest.ID("people.json"), Start: at, End: at})
+		location.Span{Source: yammmtest.Must(location.NewSourceID("people.json")), Start: at, End: at})
 }
 
 func placedRoot(t *testing.T, s schema.Schema, i int, props map[string]any) instance.ValidInstance {
 	t.Helper()
-	return instancetest.ValidRaw(t, s, "Person", instance.RawInstance{Properties: props, Provenance: rowAt(i)})
+	return schematest.ValidRaw(t, s, "Person", instance.RawInstance{Properties: props, Provenance: rowAt(i)})
 }
 
 func to(id string) map[string]any { return map[string]any{"_target_id": id} }
@@ -74,7 +74,7 @@ func TestGraph_PlacesEachIssueAtTheInstancesProvenance(t *testing.T) {
 		return instance.ValidInstance{}
 	}
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Team", map[string]any{"id": "a"}), first)
+	mustAdd(t, g, schematest.Valid(t, s, "Team", map[string]any{"id": "a"}), first)
 
 	duplicate := g.Add(t.Context(), placedRoot(t, s, 1, map[string]any{"id": "p"}))
 	_, conflict := g.AddOrMerge(t.Context(), placedRoot(t, s, 2, map[string]any{"id": "p", "lead": to("b")}))
@@ -176,8 +176,8 @@ func TestAddOrMerge_RelatesNoHolderThatStatesNoPlace(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, placedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Person", map[string]any{"id": "p", "lead": to("a")}))
-	_, err := g.AddOrMerge(t.Context(), instancetest.Valid(t, s, "Person", map[string]any{"id": "p", "lead": to("b")}))
+	mustAdd(t, g, schematest.Valid(t, s, "Person", map[string]any{"id": "p", "lead": to("a")}))
+	_, err := g.AddOrMerge(t.Context(), schematest.Valid(t, s, "Person", map[string]any{"id": "p", "lead": to("b")}))
 	if !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
 		t.Fatalf("%v, want an E_GRAPH_CARDINALITY", err)
 	}

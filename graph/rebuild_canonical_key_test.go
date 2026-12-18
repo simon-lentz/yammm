@@ -9,7 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -62,9 +62,9 @@ func TestCanonicalization_AddAndRebuildAgree(t *testing.T) {
 
 	siteID := mustTypeID(t, s, "Site")
 
-	site := instancetest.Valid(t, s, "Site", map[string]any{"established_at": spelled})
+	site := schematest.Valid(t, s, "Site", map[string]any{"established_at": spelled})
 	// The edge names its target by the raw spelling, and the validator stores the canonical text.
-	sensor := instancetest.Valid(t, s, "Sensor", map[string]any{
+	sensor := schematest.Valid(t, s, "Sensor", map[string]any{
 		"id":         "s1",
 		"created_at": parsed,
 		"site":       map[string]any{"_target_established_at": spelled, "label": "north"},

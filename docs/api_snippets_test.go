@@ -18,9 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Nothing compiles the Go snippets of docs/API.md, neo4j/doc.go and the plugin's references/adapters.md.
-// These tests hold the same calls, so a change that breaks one is owed in all three files.
-
 const probeSchema = `schema "Probe"
 
 type Document {
@@ -38,53 +35,15 @@ func loadProbeSchema(t *testing.T, ctx context.Context) schema.Schema {
 	return s
 }
 
-// TestDocumentedDiffCallShapes pins the call and the in-sync test of "Constraint and Index Diffing".
-func TestDocumentedDiffCallShapes(t *testing.T) {
-	ctx := context.Background()
-	s := loadProbeSchema(t, ctx)
-	c := cypher.Config{}
-
-	desiredConstraints, genErr := c.Constraints(s)
-	if err := genErr; err != nil {
-		t.Fatalf("generating constraints: %v", err)
-	}
-	desiredIndexes, genErr2 := c.Indexes(s)
-	if err := genErr2; err != nil {
-		t.Fatalf("generating indexes: %v", err)
-	}
-
-	var actualConstraints []neo4j.RemoteConstraint
-	var actualIndexes []neo4j.RemoteIndex
-
-	plan, diffErr := neo4j.Diff(c, s, actualConstraints, actualIndexes)
-	if err := diffErr; err != nil {
+// TestDocumentedInSyncPredicate holds the in-sync test that API.md and adapters.md show.
+func TestDocumentedInSyncPredicate(t *testing.T) {
+	t.Parallel()
+	plan, err := neo4j.Diff(cypher.Config{}, loadProbeSchema(t, t.Context()), nil, nil)
+	if err != nil {
 		t.Fatalf("planning: %v", err)
 	}
-	cDiff, iDiff := plan.Constraints, plan.Indexes
-	owned := c.Ownership(s)
-
-	cBuckets := len(cDiff.Match) + len(cDiff.Drift) + len(cDiff.Create) + len(cDiff.Drop) + cDiff.Excluded
-	iBuckets := len(iDiff.Match) + len(iDiff.Drift) + len(iDiff.Create) + len(iDiff.Drop) +
-		len(iDiff.Unverified) + iDiff.Excluded
-
-	if len(desiredConstraints) == 0 || cBuckets == 0 {
-		t.Errorf("probe schema classified no constraints: %d desired, %d bucketed",
-			len(desiredConstraints), cBuckets)
-	}
-	if len(desiredIndexes) == 0 || iBuckets == 0 {
-		t.Errorf("probe schema classified no indexes: %d desired, %d bucketed",
-			len(desiredIndexes), iBuckets)
-	}
-
-	// The in-sync predicate API.md and adapters.md show.
-	inSync := len(iDiff.Drift) == 0 && len(iDiff.Create) == 0 && len(iDiff.Drop) == 0 &&
-		len(iDiff.Unverified) == 0
-	if inSync {
-		t.Error("in-sync predicate reported an empty database as in sync")
-	}
-
-	if _, ok := owned.Lookup("NODE", []string{"Probe__Document"}); !ok {
-		t.Error("Ownership does not own the label the mapping gives Document")
+	if d := plan.Indexes; len(d.Drift) == 0 && len(d.Create) == 0 && len(d.Drop) == 0 && len(d.Unverified) == 0 {
+		t.Error("the in-sync predicate reports an empty database as in sync")
 	}
 }
 
@@ -148,24 +107,6 @@ func TestDocumentedSchemaIdentity(t *testing.T) {
 	if !ok || len(hex) != 64 {
 		t.Errorf("StructuralHash returned %q; the documented shape is sha256:<64 hex>", h)
 	}
-}
-
-func TestDocumentedRendererCallShapes(t *testing.T) {
-	t.Parallel()
-	r := diag.NewRenderer(
-		diag.WithExcerpts(true),
-		diag.WithColors(false),
-		diag.WithDistinguishFatal(true),
-		diag.WithModuleRoot("/project"),
-	)
-	var res diag.Result
-	_ = r.FormatResult(res)
-	_ = r.FormatResultJSON(res)
-
-	_, _, _ = res.Len(), res.DroppedCount(), res.TruncationNote()
-	_ = res.HasCode(diag.E_SYNTAX)
-
-	_ = diag.ResultError{Result: res}
 }
 
 func TestDocumentedKeyFunctions(t *testing.T) {

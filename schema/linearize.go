@@ -257,10 +257,6 @@ func (c *completer) completeTypes() {
 }
 
 func (c *completer) resolveTypeRef(ref TypeRef) Type {
-	if ref.Name() == "" {
-		return Type{}
-	}
-
 	if ref.Qualifier() == "" {
 		return c.typeIndex[ref.Name()]
 	}
@@ -411,7 +407,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 
 	for _, s := range direct {
 		for q := range s.AllProperties() {
-			if d, ok := picked[q.Name()]; ok && narrows(q, d) && narrows(d, q) {
+			if d, ok := picked[q.Name()]; ok && narrows(q, d) {
 				result[at[q.Name()]] = q
 				delete(picked, q.Name())
 			}
@@ -508,9 +504,10 @@ func couldNarrow(a, b Property) bool {
 		sameShape(a.Constraint(), b.Constraint()) && !argumentsRuleOut(b.Constraint(), a.Constraint())
 }
 
-// couldEqual reports whether two relations of one field could be equal if every unknown part were known.
+// couldEqual reports whether two relations of one field and kind could be equal if every unknown part were
+// known.
 func couldEqual(a, b Relation) bool {
-	if a.Name() != b.Name() || a.Kind() != b.Kind() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
+	if a.Name() != b.Name() || a.IsOptional() != b.IsOptional() || a.IsMany() != b.IsMany() {
 		return false
 	}
 	if !a.TargetID().IsZero() && !b.TargetID().IsZero() && a.TargetID() != b.TargetID() {
@@ -548,7 +545,7 @@ func couldMatch(p, q Property) bool {
 // one shape.
 func sameShape(a, b Constraint) bool {
 	a, b = ResolveAlias(a), ResolveAlias(b)
-	if a == nil || b == nil || a.Kind() != b.Kind() {
+	if a.Kind() != b.Kind() {
 		return false
 	}
 	la, aList := a.(ListConstraint)
@@ -839,9 +836,6 @@ func (c *completer) flushShadowedAnnotations() {
 	for _, s := range c.pendingShadowed {
 		if c.diagnosedAnnotations[s.ann] {
 			continue // The annotation is not usable; advising its re-statement would mislead.
-		}
-		if c.conflictedProperties[s.own] {
-			continue // The merge refused the re-declaration; nothing to advise.
 		}
 		key := shadowGroupKey{own: s.own, from: s.from}
 		g, ok := index[key]
@@ -1181,11 +1175,8 @@ func (c *completer) mergeAnnotations(t Type, supers []TypeID) []Annotation {
 	return result
 }
 
-// typeUnknown reports whether p's type did not parse or did not resolve, a cause already reported.
-func typeUnknown(p Property) bool {
-	constraint := p.Constraint()
-	return constraint == nil || !constraint.isResolved()
-}
+// typeUnknown reports whether p's type did not resolve, a cause already reported.
+func typeUnknown(p Property) bool { return !p.Constraint().isResolved() }
 
 // relationUnknown reports whether r's target or an edge property's type is unknown.
 func relationUnknown(r Relation) bool {
@@ -1298,21 +1289,40 @@ func (c *completer) relationClashes(defs []Relation) []*relationClash {
 
 // reportClash reports one collision on t. survives says whether the merge kept cl.survivor.
 func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
-	related := make([]diag.RelatedInfo, 0, len(cl.rivals)+1)
-	label := "definition declared here"
+	members := append([]Relation{cl.survivor}, cl.rivals...)
+	labels := make([]string, len(members))
+	labels[0] = "definition declared here"
 	if survives {
-		label = "surviving definition declared here"
+		labels[0] = "surviving definition declared here"
 	}
-	related = append(related, diag.RelatedInfo{Span: cl.survivor.Span(), Message: label})
-	for _, rival := range cl.rivals {
-		related = append(related, diag.RelatedInfo{
-			Span:    rival.Span(),
-			Message: "conflicting definition declared here",
-		})
+	for i := range cl.rivals {
+		labels[i+1] = "conflicting definition declared here"
 	}
-	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, related,
-		"type %q inherits conflicting definitions of relation %q from %s and %s",
-		c.typeRef(t), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
+	// The message names the survivor and the first rival. convertRelations keeps one own relation per field, so
+	// at most one of the two is t's own.
+	own := slices.IndexFunc(members[:2], func(r Relation) bool { return r.OwnerID() == t.ID() })
+	if own < 0 {
+		c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, relatedOf(members, labels),
+			"type %q inherits conflicting definitions of relation %q from %s and %s",
+			c.typeRef(t), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
+		return
+	}
+	if own == 1 {
+		members[0], members[1] = members[1], members[0]
+		labels[0], labels[1] = labels[1], labels[0]
+	}
+	labels[0] = "the type's own definition"
+	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, relatedOf(members, labels),
+		"type %q declares relation %q, which conflicts with its definition from %s",
+		c.typeRef(t), members[0].Name(), c.typeIDRef(members[1].OwnerID()))
+}
+
+func relatedOf(members []Relation, labels []string) []diag.RelatedInfo {
+	related := make([]diag.RelatedInfo, len(members))
+	for i, r := range members {
+		related[i] = diag.RelatedInfo{Span: r.Span(), Message: labels[i]}
+	}
+	return related
 }
 
 // undecidedClashes judges definitions with unknown parts pair by pair: two that could be equal draw nothing.

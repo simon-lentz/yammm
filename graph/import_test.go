@@ -10,7 +10,6 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
@@ -64,9 +63,7 @@ func buildSnapshot(t *testing.T, s schema.Schema, instances ...instance.ValidIns
 
 func TestNewFromSnapshot_AZeroSnapshotPanics(t *testing.T) {
 	t.Parallel()
-	if got := yammmtest.AssertPanics(t, func() { graph.NewFromSnapshot(graph.Snapshot{}) }); got != "graph.NewFromSnapshot: zero Snapshot" {
-		t.Errorf("panic = %v, want the zero Snapshot message", got)
-	}
+	assert.PanicsWithValue(t, "graph.NewFromSnapshot: zero Snapshot", func() { graph.NewFromSnapshot(graph.Snapshot{}) })
 }
 
 func TestNewFromSnapshot_EmptySnapshot(t *testing.T) {

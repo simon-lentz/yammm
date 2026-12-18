@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
@@ -101,7 +101,7 @@ func TestRoundTrip_CrossSchemaInstance(t *testing.T) {
 
 	anchor := mustValidInstance(t, s, "Anchor", []any{"a1"},
 		map[string]any{"id": "a1", "depth": float64(3)})
-	imported := instancetest.Valid(t, s, "base.Basin", map[string]any{"id": "b1", "area": float64(7)})
+	imported := schematest.Valid(t, s, "base.Basin", map[string]any{"id": "b1", "area": float64(7)})
 	snap := snapshottest.BuildSnapshot(t, s, anchor, imported)
 
 	data, readErr := snapshot.Marshal(ctx, snap)

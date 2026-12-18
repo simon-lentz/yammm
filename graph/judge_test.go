@@ -14,7 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -91,7 +91,7 @@ func account(t *testing.T, s schema.Schema, fields map[string]any) instance.Vali
 		},
 	}
 	maps.Copy(props, fields)
-	return instancetest.Valid(t, s, "Account", props)
+	return schematest.Valid(t, s, "Account", props)
 }
 
 // listing returns a1 as a source lists it under another parent, with no composed children, which a merge
@@ -100,7 +100,7 @@ func listing(t *testing.T, s schema.Schema, fields map[string]any) instance.Vali
 	t.Helper()
 	props := map[string]any{"id": "a1"}
 	maps.Copy(props, fields)
-	return instancetest.Valid(t, s, "Account", props)
+	return schematest.Valid(t, s, "Account", props)
 }
 
 // vendors returns a VENDORS listing naming each id, with edge properties.
@@ -117,9 +117,9 @@ func grownGraph(t *testing.T, s schema.Schema, first map[string]any, more ...map
 	t.Helper()
 	g := graph.New(s)
 	for _, id := range []string{vendor1, vendor2, vendor3} {
-		mustAdd(t, g, instancetest.Valid(t, s, "Vendor", map[string]any{"id": id}))
+		mustAdd(t, g, schematest.Valid(t, s, "Vendor", map[string]any{"id": id}))
 	}
-	mustAdd(t, g, instancetest.Valid(t, s, "Site", map[string]any{"code": "s", "day": "2026-01-01"}))
+	mustAdd(t, g, schematest.Valid(t, s, "Site", map[string]any{"code": "s", "day": "2026-01-01"}))
 	mustAdd(t, g, account(t, s, first))
 	for _, fields := range more {
 		merged, err := g.AddOrMerge(t.Context(), listing(t, s, fields))
@@ -335,13 +335,13 @@ func TestCheck_IssueCarriesTheHeldRootsSpan(t *testing.T) {
 	}
 	g := graph.New(s)
 	for _, id := range []string{vendor1, vendor2} {
-		mustAdd(t, g, instancetest.Valid(t, s, "Vendor", map[string]any{"id": id}))
+		mustAdd(t, g, schematest.Valid(t, s, "Vendor", map[string]any{"id": id}))
 	}
-	mustAdd(t, g, instancetest.ValidRaw(t, s, "Account", instance.RawInstance{
+	mustAdd(t, g, schematest.ValidRaw(t, s, "Account", instance.RawInstance{
 		Properties: map[string]any{"id": "a1", "owner": map[string]any{"_target_id": vendor1}},
 		Provenance: instance.NewProvenance("accounts.json", path.Root.Index(0), span),
 	}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "coowner": map[string]any{"_target_id": vendor2}}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "coowner": map[string]any{"_target_id": vendor2}}))
 	err := g.Check(t.Context())
 	for issue := range diagtest.Failures(t, err).Issues() {
 		if issue.Code() == diag.E_INVARIANT_FAIL && issue.Span() == span &&
@@ -425,11 +425,11 @@ func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	}
 	g := graph.New(s)
 	mustAdd(t, g,
-		instancetest.Valid(t, deep, "Peer", map[string]any{"id": "p1"}),
-		instancetest.Valid(t, deep, "Peer", map[string]any{"id": "p2"}),
-		instancetest.Valid(t, deep, "Beacon", map[string]any{"id": "b1", "peers": []any{map[string]any{"_target_id": "p1"}}}),
+		schematest.Valid(t, deep, "Peer", map[string]any{"id": "p1"}),
+		schematest.Valid(t, deep, "Peer", map[string]any{"id": "p2"}),
+		schematest.Valid(t, deep, "Beacon", map[string]any{"id": "b1", "peers": []any{map[string]any{"_target_id": "p1"}}}),
 	)
-	mustMerge(t, g, instancetest.Valid(t, deep, "Beacon", map[string]any{"id": "b1", "peers": []any{map[string]any{"_target_id": "p2"}}}))
+	mustMerge(t, g, schematest.Valid(t, deep, "Beacon", map[string]any{"id": "b1", "peers": []any{map[string]any{"_target_id": "p2"}}}))
 	err = g.Check(t.Context())
 	if got := invariantFailures(t, err); !slices.Equal(got, []string{"one_peer"}) {
 		t.Fatalf("Check's invariant failures = %v, want [one_peer]; err: %v", got, err)
@@ -518,8 +518,8 @@ func TestCheck_JudgesTheRecordsARootHolds(t *testing.T) {
 	t.Run("a listing written empty", func(t *testing.T) {
 		t.Parallel()
 		g := graph.New(s)
-		mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": []any{}, "sites": stringKeyed("s1")}))
-		mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": []any{}, "sites": stringKeyed("s2")}))
+		mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": []any{}, "sites": stringKeyed("s1")}))
+		mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": []any{}, "sites": stringKeyed("s2")}))
 		if checked, read := judgedTwice(t, g, s); len(checked) != 0 || len(read) != 0 {
 			t.Errorf("Check's failures = %v, the reader's = %v, want none", checked, read)
 		}
@@ -527,14 +527,14 @@ func TestCheck_JudgesTheRecordsARootHolds(t *testing.T) {
 	t.Run("targets in key order", func(t *testing.T) {
 		t.Parallel()
 		g := graph.New(s)
-		mustAdd(t, g, instancetest.Valid(t, s, "Vendor", map[string]any{"id": "v2"}))
-		mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2"), "sites": stringKeyed("s1")}))
-		mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
+		mustAdd(t, g, schematest.Valid(t, s, "Vendor", map[string]any{"id": "v2"}))
+		mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2"), "sites": stringKeyed("s1")}))
+		mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
 		want := []string{"v2_first"}
 		if checked, read := judgedTwice(t, g, s); !slices.Equal(checked, want) || !slices.Equal(read, want) {
 			t.Errorf("with v1 missing: Check's failures = %v, the reader's = %v, want %v", checked, read, want)
 		}
-		mustAdd(t, g, instancetest.Valid(t, s, "Vendor", map[string]any{"id": "v1"}))
+		mustAdd(t, g, schematest.Valid(t, s, "Vendor", map[string]any{"id": "v1"}))
 		if checked, read := judgedTwice(t, g, s); !slices.Equal(checked, want) || !slices.Equal(read, want) {
 			t.Errorf("with v1 held: Check's failures = %v, the reader's = %v, want %v", checked, read, want)
 		}
@@ -575,8 +575,8 @@ func TestCheck_JudgesAnInheritedInvariant(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, inheritedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
+	mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
 	if got := invariantFailures(t, g.Check(t.Context())); !slices.Equal(got, []string{"one_vendor"}) {
 		t.Fatalf("Check's invariant failures = %v, want [one_vendor]", got)
 	}
@@ -610,11 +610,11 @@ func TestCheck_ReadsAGrownRootsComposedChildren(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, composedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{
+	mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{
 		"id": "a1", "vendors": stringKeyed("v1"),
 		"lines": []any{map[string]any{"seq": "l1", "subs": []any{map[string]any{"k": "s1"}}}},
 	}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
 	if checked, read := judgedTwice(t, g, s); len(checked) != 0 || len(read) != 0 {
 		t.Fatalf("Check's failures = %v, the reader's = %v, want none", checked, read)
 	}
@@ -706,9 +706,9 @@ func TestCheck_ACancelledJudgementEndsCheck(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, requiredSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Ticket", map[string]any{"id": "t1", "for": map[string]any{"_target_id": "gone"}}))
-	mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
+	mustAdd(t, g, schematest.Valid(t, s, "Ticket", map[string]any{"id": "t1", "for": map[string]any{"_target_id": "gone"}}))
+	mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
 	if err := g.Check(t.Context()); !errors.Is(err, diag.E_UNRESOLVED_REQUIRED) || !errors.Is(err, diag.E_INVARIANT_FAIL) {
 		t.Fatalf("Check = %v, want E_UNRESOLVED_REQUIRED and E_INVARIANT_FAIL", err)
 	}
@@ -760,9 +760,9 @@ func TestCheck_JudgesNoRootOfATypeWithoutAnInvariant(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Plain", map[string]any{"id": "p1", "s": "abc", "vendors": stringKeyed(vendor1)}))
+	mustAdd(t, g, schematest.Valid(t, s, "Plain", map[string]any{"id": "p1", "s": "abc", "vendors": stringKeyed(vendor1)}))
 	seeded := seededFrom(t, g, s, `"abc"`, `"abcdefghij"`)
-	mustMerge(t, seeded, instancetest.Valid(t, s, "Plain", map[string]any{"id": "p1", "vendors": stringKeyed(vendor2)}))
+	mustMerge(t, seeded, schematest.Valid(t, s, "Plain", map[string]any{"id": "p1", "vendors": stringKeyed(vendor2)}))
 	if err := seeded.Check(t.Context()); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
@@ -773,9 +773,9 @@ func TestCheck_JudgesATargetMissingKeyAsHeld(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor1)}))
+	mustAdd(t, g, schematest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor1)}))
 	seeded := seededFrom(t, g, s, vendor1, "not-a-uuid")
-	mustMerge(t, seeded, instancetest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor2)}))
+	mustMerge(t, seeded, schematest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor2)}))
 	checked := seeded.Check(t.Context())
 	data, err := snapshot.Marshal(t.Context(), seeded.Snapshot())
 	if err != nil {
@@ -794,10 +794,10 @@ func TestCheck_TakesAHeldTargetsKeyAsJudged(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, constrainedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Vendor", map[string]any{"id": vendor1}))
-	mustAdd(t, g, instancetest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor1)}))
+	mustAdd(t, g, schematest.Valid(t, s, "Vendor", map[string]any{"id": vendor1}))
+	mustAdd(t, g, schematest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor1)}))
 	seeded := seededFrom(t, g, s, vendor1, "not-a-uuid")
-	mustMerge(t, seeded, instancetest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor2)}))
+	mustMerge(t, seeded, schematest.Valid(t, s, "Bounded", map[string]any{"id": "b1", "vendors": stringKeyed(vendor2)}))
 	if err := seeded.Check(t.Context()); err != nil {
 		t.Errorf("Check: %v", err)
 	}
@@ -837,8 +837,8 @@ func TestCheck_ReadsAnEmptySingleCompositionAsNil(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, oneComposedSchema)
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
+	mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
 	if checked, read := judgedTwice(t, g, s); len(checked) != 0 || len(read) != 0 {
 		t.Fatalf("Check's failures = %v, the reader's = %v, want none", checked, read)
 	}
@@ -855,8 +855,8 @@ func TestCheck_StoresEveryFailureOfAGrownRoot(t *testing.T) {
 	b.WriteString("}\n")
 	s := loadSchema(t, b.String())
 	g := graph.New(s)
-	mustAdd(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
-	mustMerge(t, g, instancetest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
+	mustAdd(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v1")}))
+	mustMerge(t, g, schematest.Valid(t, s, "Account", map[string]any{"id": "a1", "vendors": stringKeyed("v2")}))
 	checked := invariantFailures(t, g.Check(t.Context()))
 	data, err := snapshot.Marshal(t.Context(), g.Snapshot())
 	if err != nil {

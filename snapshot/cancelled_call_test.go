@@ -10,7 +10,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -31,7 +31,7 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 	failing := func(id string) instance.ValidInstance {
 		props := revalThing()
 		props["id"] = id
-		return instancetest.Valid(t, s, "Thing", props)
+		return schematest.Valid(t, s, "Thing", props)
 	}
 	fatal := revalDocumentOf(t, s, []instance.ValidInstance{failing("t1"), failing("t2"), failing("t3")},
 		revalEdit{`"count":5`, `"count":99`})

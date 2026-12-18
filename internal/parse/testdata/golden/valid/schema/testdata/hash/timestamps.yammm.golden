@@ -1,0 +1,106 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "datatypes": [
+    {
+      "name": "At",
+      "constraint": {
+        "kind": "Timestamp",
+        "span": {
+          "s": 22,
+          "e": 31
+        }
+      },
+      "span": {
+        "s": 12,
+        "e": 31
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 38,
+        "e": 39
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 48,
+              "e": 54
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 43,
+            "e": 62
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 69,
+              "e": 78
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 64,
+            "e": 87
+          }
+        },
+        {
+          "name": "when",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "At"
+            ],
+            "span": {
+              "s": 94,
+              "e": 96
+            }
+          },
+          "span": {
+            "s": 89,
+            "e": 96
+          }
+        },
+        {
+          "name": "all",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Timestamp",
+              "span": {
+                "s": 108,
+                "e": 117
+              }
+            },
+            "span": {
+              "s": 103,
+              "e": 118
+            }
+          },
+          "span": {
+            "s": 98,
+            "e": 118
+          }
+        }
+      ],
+      "span": {
+        "s": 33,
+        "e": 120
+      }
+    }
+  ]
+}

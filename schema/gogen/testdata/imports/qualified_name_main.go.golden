@@ -65,7 +65,7 @@ type Graph struct {
 var serializedSources = map[string]string{
 	"qualified_name_a.yammm":    "schema \"a\"\n\ntype Foo {\n\tid String primary\n}\n\ntype Bar {\n\tid String primary\n}\n",
 	"qualified_name_b.yammm":    "schema \"b\"\n\ntype Foo {\n\tcode String primary\n}\n\ntype AFoo {\n\tkey String primary\n}\n\ntype MainBar {\n\tid String primary\n}\n",
-	"qualified_name_main.yammm": "schema \"main\"\n\nimport \"qualified_name_a.yammm\" as a\nimport \"qualified_name_b.yammm\" as b\n\ntype Bar {\n\tid String primary\n}\n\ntype Holder {\n\tid String primary\n\t--> HAS_A_FOO (one) a.Foo\n\t--> HAS_B_FOO (one) b.Foo\n\t--> HAS_A_FOO_TYPE (one) b.AFoo\n\t--> HAS_MAIN_BAR (one) b.MainBar\n}\n",
+	"qualified_name_main.yammm": "schema \"main\"\n\nimport \"qualified_name_a.yammm\" as a\nimport \"qualified_name_b.yammm\" as b\n\ntype Bar {\n\tid String primary\n}\n\ntype Holder {\n\tid String primary\n\t--> HAS_A_FOO      (one) a.Foo\n\t--> HAS_B_FOO      (one) b.Foo\n\t--> HAS_A_FOO_TYPE (one) b.AFoo\n\t--> HAS_MAIN_BAR   (one) b.MainBar\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

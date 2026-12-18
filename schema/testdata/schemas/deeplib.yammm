@@ -1,0 +1,5 @@
+schema "deeplib"
+
+part type Deep {
+	id String primary
+}

@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/tidwall/jsonc"
+
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // prefixVerdict is what a fresh decoder makes of a prefix of a document when it performs Parse's reads over
@@ -184,7 +185,7 @@ func rewriteIsExact(data []byte) bool {
 func assertPlacementAgrees(t *testing.T, doc []byte, from int, judge func([]byte) prefixVerdict) {
 	t.Helper()
 	want, faulty := prefixFault(t, doc, from, judge)
-	_, result := Parse(t.Context(), sourcetest.ID("test://data/scan.json"), doc)
+	_, result := Parse(t.Context(), yammmtest.Must(location.NewSourceID("test://data/scan.json")), doc)
 	var faults []int
 	for issue := range result.Issues() {
 		if isDecoderFault(issue) {

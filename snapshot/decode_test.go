@@ -72,7 +72,7 @@ func placedGraph(t *testing.T) (schema.Schema, *graph.Graph) {
 	return s, g
 }
 
-// One merged root's breach, judged by graph.Check and by a revalidating read of the graph's snapshot.
+// One merged root's breach, judged by graph.Graph.Check and by a revalidating read of the graph's snapshot.
 func TestUnmarshal_RevalidationPlacesABreachWhereCheckDoes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

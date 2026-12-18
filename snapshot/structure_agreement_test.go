@@ -226,7 +226,7 @@ func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag
 	return res
 }
 
-// wantRules lists the code and phrase each moved fact must draw from snapshot.Load.
+// wantRules lists the code and phrase each moved fact must draw from snapshot.Unmarshal.
 func wantRules(r revision) [][2]string {
 	var want [][2]string
 	// An undeclared types-table row stops the decoder before the body, so the body's rules are judged only

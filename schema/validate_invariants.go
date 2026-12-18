@@ -37,18 +37,17 @@ const (
 	scalarBoolean
 )
 
+var scalarNames = [...]string{
+	scalarAny:     "a scalar",
+	scalarString:  "a string",
+	scalarNumber:  "a number",
+	scalarFloat:   "a number",
+	scalarBoolean: "a boolean",
+}
+
 // String names the kind as a diagnostic reads it.
 func (k scalarKind) String() string {
-	switch k {
-	case scalarString:
-		return "a string"
-	case scalarNumber, scalarFloat:
-		return "a number"
-	case scalarBoolean:
-		return "a boolean"
-	case scalarAny:
-	}
-	return "a scalar"
+	return scalarNames[k]
 }
 
 func (k scalarKind) isNumber() bool {
@@ -166,10 +165,7 @@ func (c *completer) typeIDRef(id TypeID) string {
 			return imp.Alias + "." + id.Name()
 		}
 	}
-	if s, ok := c.loaded[path]; ok {
-		return s.Name() + "#" + id.Name()
-	}
-	return id.Name()
+	return c.loaded[path].Name() + "#" + id.Name()
 }
 
 func (c *completer) typeNames(t staticType) string {
@@ -311,36 +307,27 @@ func (c *completer) membersOf(t Type) staticMembers {
 // propertyType is the static type of the value the validator stores for a property. It claims no value is
 // present, save an element of a list, where the validator refuses nil.
 func propertyType(con Constraint) staticType {
-	if con == nil {
-		return unknownType
-	}
-	switch con.Kind() {
-	case KindList:
-		if lc, ok := con.(ListConstraint); ok {
-			list := listOf(propertyType(lc.Element()).present())
-			maxLen, bounded := lc.MaxLen()
-			list.empty = bounded && maxLen == 0
-			return list
-		}
-		return listOf(scalarType.present())
-	case KindVector:
+	switch con := con.(type) {
+	case ListConstraint:
+		list := listOf(propertyType(con.Element()).present())
+		maxLen, bounded := con.MaxLen()
+		list.empty = bounded && maxLen == 0
+		return list
+	case VectorConstraint:
 		return listOf(floatType.present())
-	case KindAlias:
-		if a, ok := con.(AliasConstraint); ok {
-			return propertyType(a.Resolved())
-		}
-		return unknownType
-	case KindString, KindEnum, KindPattern, KindTimestamp, KindDate, KindUUID:
+	case AliasConstraint:
+		return propertyType(con.Resolved())
+	case StringConstraint, EnumConstraint, PatternConstraint, TimestampConstraint, DateConstraint, UUIDConstraint:
 		// Temporal and UUID values are canonical text at evaluation time.
 		return stringType
-	case KindInteger:
+	case IntegerConstraint:
 		return numberType
-	case KindFloat:
+	case FloatConstraint:
 		return floatType
-	case KindBoolean:
+	case BooleanConstraint:
 		return boolType
 	}
-	return unknownType
+	return unknownType // an alias that did not resolve
 }
 
 // invariantErrorf reports one defect once per invariant, since two occurrences of one bad name are one
@@ -469,38 +456,32 @@ func joinKinds(a, b staticType) (staticType, bool) {
 	case a.kind != b.kind || a.kind == kindMemberless:
 		disjoint := a.kind != kindMemberless && b.kind != kindMemberless
 		return staticType{kind: kindMemberless, viaAssociation: via, elem: joinElements(a.elem, b.elem)}, disjoint
-	}
-	switch a.kind {
-	case kindInstance:
+	case a.kind == kindInstance:
 		return staticType{kind: kindInstance, typs: unionTypes(a.typs, b.typs)}, false
-	case kindList:
-		switch {
-		case a.elem == nil:
-			return b, false
-		case b.elem == nil:
-			return a, false
-		}
+	case a.kind == kindList && a.elem == nil:
+		return b, false
+	case a.kind == kindList && b.elem == nil:
+		return a, false
+	case a.kind == kindList:
 		elem, disjoint := join(*a.elem, *b.elem)
 		t := listOf(elem)
 		t.viaAssociation = via
 		return t, disjoint
-	case kindScalar:
-		t := staticType{kind: kindScalar, scalar: a.scalar, viaAssociation: via}
-		switch {
-		case a.scalar == b.scalar:
-			return t, false
-		case a.scalar == scalarAny || b.scalar == scalarAny:
-			t.scalar = scalarAny
-			return t, false
-		case a.scalar.isNumber() && b.scalar.isNumber():
-			t.scalar = scalarNumber
-			return t, false
-		}
-		t.scalar = scalarAny
-		return t, true
-	case kindUnknown, kindNil, kindMemberless:
 	}
-	return unknownType, false
+	// both are scalars
+	t := staticType{kind: kindScalar, scalar: a.scalar, viaAssociation: via}
+	switch {
+	case a.scalar == b.scalar:
+		return t, false
+	case a.scalar == scalarAny || b.scalar == scalarAny:
+		t.scalar = scalarAny
+		return t, false
+	case a.scalar.isNumber() && b.scalar.isNumber():
+		t.scalar = scalarNumber
+		return t, false
+	}
+	t.scalar = scalarAny
+	return t, true
 }
 
 // joinElements joins what two lists hold, each nil where it names no element.
@@ -728,8 +709,8 @@ func (c *completer) checkResult(result staticType, owner Type, inv Invariant) {
 // typeExpr walks e, reports its defects, and returns what it evaluates to.
 func (c *completer) typeExpr(e expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	switch ex := e.(type) {
-	case nil:
-		return unknownType
+	case expr.SExpr:
+		return c.typeSExpr(ex, sc, owner, inv)
 	case *expr.Literal:
 		if c.isPattern(ex) {
 			// A pattern literal with no value has its own issue, the one break.
@@ -744,22 +725,14 @@ func (c *completer) typeExpr(e expr.Expression, sc *staticScope, owner Type, inv
 			return unknownType
 		}
 		switch ex.Val.(type) {
-		case []expr.Expression, []string:
-			return unknownType
 		case string:
 			return stringType.present()
-		case int64, bool:
-			return constantOf(ex.Val)
 		case float64:
 			return floatType.present()
 		case nil:
 			return nilType
 		}
-		return scalarType
-	case expr.Op:
-		return unknownType
-	case expr.SExpr:
-		return c.typeSExpr(ex, sc, owner, inv)
+		return constantOf(ex.Val)
 	}
 	return unknownType
 }
@@ -848,9 +821,7 @@ func (c *completer) walkCallParts(children []expr.Expression, sc *staticScope, o
 			c.typeExpr(ch, sc, owner, inv)
 			continue
 		}
-		if ch != nil {
-			body = ch
-		}
+		body = ch
 	}
 	c.typeStrayBody(params, body, sc, owner, inv)
 }
@@ -921,9 +892,6 @@ func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, ow
 }
 
 func isNumericVar(name string) bool {
-	if name == "" {
-		return false
-	}
 	for _, r := range name {
 		if r < '0' || r > '9' {
 			return false
@@ -1053,30 +1021,23 @@ func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, o
 }
 
 func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
-	recv := unknownType
-	if len(children) > 0 {
-		recv = c.typeExpr(children[0], sc, owner, inv)
-	}
+	recv := c.typeExpr(children[0], sc, owner, inv)
 
 	var (
 		args   []expr.Expression
 		params []string
 		body   expr.Expression
 	)
-	if len(children) > 1 {
-		for _, child := range children[1:] {
-			if a, ok := expr.ArgsLiteral(child); ok {
-				args = a
-				continue
-			}
-			if p, ok := expr.ParamsLiteral(child); ok {
-				params = p
-				continue
-			}
-			if child != nil {
-				body = child
-			}
+	for _, child := range children[1:] {
+		if a, ok := expr.ArgsLiteral(child); ok {
+			args = a
+			continue
 		}
+		if p, ok := expr.ParamsLiteral(child); ok {
+			params = p
+			continue
+		}
+		body = child
 	}
 	argTypes := make([]staticType, len(args))
 	for i, a := range args {
@@ -1090,7 +1051,8 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		argTypes[i] = c.typeExpr(a, sc, owner, inv)
 	}
 
-	// One mistake is one diagnostic: a wrong arity is not also judged on the receiver shape it implies.
+	// One mistake is one diagnostic: a call of the wrong arity is not judged on its receiver or its arguments.
+	arityHolds := false
 	switch {
 	case len(args) < spec.MinArgs:
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
@@ -1099,6 +1061,7 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
 			"%s accepts at most %d argument(s) in invariant %q on type %q", spec.Name, spec.MaxArgs, inv.Name(), c.typeRef(owner))
 	default:
+		arityHolds = true
 		c.checkReceiver(spec, recv, len(args), owner, inv)
 		c.checkArgs(spec, args, argTypes, owner, inv)
 	}
@@ -1194,7 +1157,7 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		}
 		return rankedResult(spec, recv, argTypes[0])
 	case expr.ResultReceiverOrArg:
-		if len(argTypes) == 0 {
+		if !arityHolds {
 			return unknownType
 		}
 		return c.typeGuard(spec, "a fallback", append([]staticType{recv}, argTypes...), owner, inv)
@@ -1278,14 +1241,18 @@ func flattened(elem staticType) (staticType, bool) {
 	return inner, true
 }
 
-// typeGuard types a nil guard as the join of every alternative it can yield. Every pair is compared, so the
-// order the alternatives are written in does not decide the verdict.
+// typeGuard types a nil guard as the join of every alternative it can yield, the receiver first. Every pair is
+// compared, so the order the alternatives are written in does not decide the verdict.
 func (c *completer) typeGuard(spec expr.BuiltinSpec, what string, alts []staticType, owner Type, inv Invariant) staticType {
 	for i, a := range alts {
 		for _, b := range alts[i+1:] {
 			if _, disjoint := join(a, b); disjoint {
+				takes := what + " of its receiver's kind"
+				if i > 0 {
+					takes = "fallbacks of one kind"
+				}
 				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
-					"%s takes %s of its receiver's kind in invariant %q on type %q", spec.Name, what, inv.Name(), c.typeRef(owner))
+					"%s takes %s in invariant %q on type %q", spec.Name, takes, inv.Name(), c.typeRef(owner))
 				return unknownType
 			}
 		}
@@ -1366,10 +1333,7 @@ func paramOr(params []string, i int, implicit string) string {
 // checkArgs refuses an argument of a kind the builtin refuses, by the rule [admits] states.
 func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, argTypes []staticType, owner Type, inv Invariant) {
 	for i, at := range argTypes {
-		kind, ok := spec.ArgAt(i)
-		if !ok {
-			return
-		}
+		kind, _ := spec.ArgAt(i)
 		if admits(kind, at) || (kind == expr.ArgPattern && (c.isPattern(args[i]) || c.hasNoValue(args[i]))) {
 			continue
 		}

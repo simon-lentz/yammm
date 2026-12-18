@@ -29,7 +29,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"edge_datatype.yammm": "schema \"geo\"\n\ntype StateCode = String [2, 2]\n\ntype State {\n\tcode StateCode primary\n\tname String required\n}\n\ntype County {\n\tfips String primary\n\tzips List <StateCode>\n\t--> IN_STATE (one) State {\n\t\tsince Integer required\n\t\tcode_tag StateCode\n\t}\n}\n",
+	"edge_datatype.yammm": "schema \"geo\"\n\ntype StateCode = String[2, 2]\n\ntype State {\n\tcode StateCode primary\n\tname String required\n}\n\ntype County {\n\tfips String primary\n\tzips List<StateCode>\n\t--> IN_STATE (one) State {\n\t\tsince    Integer required\n\t\tcode_tag StateCode\n\t}\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

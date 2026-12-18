@@ -9,7 +9,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -43,7 +43,7 @@ func TestRevalidation_ATargetKeyIsJudgedOnceAtItsRoot(t *testing.T) {
 		{"T", map[string]any{"id": "t1", "size": int64(1), "to_n": map[string]any{"_target_id": "n1"}}},
 		{"T", map[string]any{"id": "t2", "size": int64(2), "to_n": map[string]any{"_target_id": "n1"}}},
 	} {
-		if err := g.Add(t.Context(), instancetest.Valid(t, s, in.typ, in.props)); err != nil {
+		if err := g.Add(t.Context(), schematest.Valid(t, s, in.typ, in.props)); err != nil {
 			t.Fatalf("add %s: %s", in.typ, err)
 		}
 	}
@@ -94,7 +94,7 @@ func TestRevalidation_ARecordsRespelledSourceLeavesTheRootJudged(t *testing.T) {
 	}
 	const id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
 	g := graph.New(s)
-	in := instancetest.Valid(t, s, "S", map[string]any{"id": id, "n": int64(1), "to_u": []any{map[string]any{"_target_id": "u9"}}})
+	in := schematest.Valid(t, s, "S", map[string]any{"id": id, "n": int64(1), "to_u": []any{map[string]any{"_target_id": "u9"}}})
 	if err := g.Add(t.Context(), in); err != nil {
 		t.Fatalf("add S: %s", err)
 	}

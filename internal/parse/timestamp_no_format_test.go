@@ -3,9 +3,9 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // Timestamp takes no bracket, as Date takes none.
@@ -30,7 +30,7 @@ func TestParse_TimestampTakesNoFormat(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			_, issues := Parse([]byte(row.src), sourcetest.ID("s.yammm"))
+			_, issues := Parse([]byte(row.src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != 1 {
 				t.Fatalf("got %d diagnostics, want 1: %v", len(issues), issues)
 			}
@@ -52,7 +52,7 @@ func TestParse_TimestampTakesNoFormat(t *testing.T) {
 func TestParse_TimestampIsBare(t *testing.T) {
 	t.Parallel()
 	src := "schema \"s\"\ntype T {\n\tid String primary\n\tt Timestamp required\n}\n"
-	file, issues := Parse([]byte(src), sourcetest.ID("s.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}

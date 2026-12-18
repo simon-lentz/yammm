@@ -196,7 +196,7 @@ func (s *DiagnosticSink) SnapshotWarnings() snapshot.Option {
 	return snapshot.WithWarnings(s.read.Collect)
 }
 
-// AddSnapshot records a snapshot call as [DiagnosticSink.addSchemaLoad] records a load, with the warnings
+// AddSnapshot records a snapshot call as addSchemaLoad records a load, with the warnings that
 // [DiagnosticSink.SnapshotWarnings] kept if it began one.
 func (s *DiagnosticSink) AddSnapshot(err error) error {
 	read := s.read

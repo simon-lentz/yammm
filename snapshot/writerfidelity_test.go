@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 	"github.com/simon-lentz/yammm/snapshot/snapshottest"
@@ -65,7 +65,7 @@ type Doc {
 	const upper = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
 	const lower = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 
-	snap := snapshottest.BuildSnapshot(t, s, instancetest.Valid(t, s, "Doc", map[string]any{"uid": upper, "other": upper}))
+	snap := snapshottest.BuildSnapshot(t, s, schematest.Valid(t, s, "Doc", map[string]any{"uid": upper, "other": upper}))
 	data, readErr := snapshot.Marshal(t.Context(), snap)
 	if readErr != nil {
 		t.Fatalf("marshal: %s", readErr)

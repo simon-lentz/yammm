@@ -5,6 +5,6 @@ import "diamond_right.yammm" as right
 
 type Top {
 	id String primary
-	--> TO_LEFT (one) left.Left
+	--> TO_LEFT  (one) left.Left
 	--> TO_RIGHT (one) right.Right
 }

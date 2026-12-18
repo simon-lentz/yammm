@@ -8,7 +8,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -39,7 +39,7 @@ func loadCarSchema(t *testing.T) schema.Schema {
 func TestAdd_ComposedChildAtARoot_Keyed(t *testing.T) {
 	t.Parallel()
 	s := testSchemaWithComposition(t)
-	parent := instancetest.Valid(t, s, "Parent", map[string]any{
+	parent := schematest.Valid(t, s, "Parent", map[string]any{
 		"id": "p1", "name": "n", "children": []any{map[string]any{"id": "c1", "name": "n"}},
 	})
 	result := diagtest.Failures(t, graph.New(s).Add(t.Context(), firstChild(t, parent)))
@@ -52,7 +52,7 @@ func TestAdd_ComposedChildAtARoot_Keyed(t *testing.T) {
 func TestAdd_ComposedChildAtARoot_Keyless(t *testing.T) {
 	t.Parallel()
 	s := loadCarSchema(t)
-	car := instancetest.Valid(t, s, "Car", map[string]any{"vin": "v1", "spare": []any{map[string]any{"position": "left"}}})
+	car := schematest.Valid(t, s, "Car", map[string]any{"vin": "v1", "spare": []any{map[string]any{"position": "left"}}})
 	result := diagtest.Failures(t, graph.New(s).Add(t.Context(), firstChild(t, car)))
 	if diagtest.Err(result) == nil {
 		t.Fatal("a root of a type with no primary key passed Add")
@@ -107,7 +107,7 @@ type Top {
 	schemaA, schemaB := members["schema_a"], members["schema_b"]
 
 	middleID := mustTypeID(t, schemaB, "Middle")
-	middle := instancetest.Valid(t, schemaA, "b.Middle", map[string]any{"id": "m1", "parts": []any{
+	middle := schematest.Valid(t, schemaA, "b.Middle", map[string]any{"id": "m1", "parts": []any{
 		map[string]any{"id": "2024-01-01T00:00:00Z"},
 		map[string]any{"id": "2024-01-02T00:00:00Z"},
 	}})

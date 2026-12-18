@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -42,7 +42,7 @@ type T {
 				t.Fatalf("schema: %s", res)
 			}
 			g := graph.New(s)
-			if err := g.Add(ctx, instancetest.Valid(t, s, "T", map[string]any{"id": "written"})); err != nil {
+			if err := g.Add(ctx, schematest.Valid(t, s, "T", map[string]any{"id": "written"})); err != nil {
 				t.Fatalf("add: %s", err)
 			}
 			data, res := diagtest.Issues(t, func() ([]byte, error) {

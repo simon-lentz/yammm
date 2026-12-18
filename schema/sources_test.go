@@ -1,109 +1,48 @@
 package schema_test
 
 import (
+	"os"
 	"testing"
-
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-func registerTestSource(t *testing.T, reg *source.Registry, content, name string) location.SourceID {
-	t.Helper()
-	sourceID := sourcetest.ID("test://" + name)
-	err := reg.Register(sourceID, []byte(content))
-	require.NoError(t, err)
-	return sourceID
+func TestSources_HoldsEachSourceTheLoadRead(t *testing.T) {
+	t.Parallel()
+	s := loadModel(t)
+	parts := modelParts(t, s)
+	sources := s.Sources()
+	assert.False(t, sources.IsZero())
+	assert.Equal(t, []location.SourceID{s.SourceID(), parts.ResolvedSourceID()}, sources.SourceIDs())
+	for path, span := range map[string]location.Span{
+		modelPath:                    s.Span(),
+		"testdata/model/parts.yammm": parts.Schema().Span(),
+	} {
+		want, err := os.ReadFile(path)
+		require.NoError(t, err)
+		content, ok := sources.ContentBySource(span.Source)
+		assert.True(t, ok)
+		assert.Equal(t, want, content)
+		content, ok = sources.Content(span)
+		assert.True(t, ok)
+		assert.Equal(t, want, content)
+	}
 }
 
-func TestNewSources_NilRegistry(t *testing.T) {
-	s := schema.TestNewSources(nil)
-
-	assert.True(t, s.IsZero())
-}
-
-func TestNewSources_ValidRegistry(t *testing.T) {
-	reg := source.NewRegistry()
-
-	s := schema.TestNewSources(reg)
-
-	assert.False(t, s.IsZero())
-}
-
-func TestSources_ContentBySource_ZeroHandle(t *testing.T) {
-	var s schema.Sources
-
-	content, ok := s.ContentBySource(location.SourceID{})
-
-	assert.Nil(t, content)
-	assert.False(t, ok)
-}
-
-func TestSources_Content_ZeroHandle(t *testing.T) {
-	var s schema.Sources
-
-	content, ok := s.Content(location.Span{})
-
-	assert.Nil(t, content)
-	assert.False(t, ok)
-}
-
-func TestSources_SourceIDs_ZeroHandle(t *testing.T) {
-	var s schema.Sources
-
-	ids := s.SourceIDs()
-
-	assert.Nil(t, ids)
-}
-
-func TestSources_ContentBySource_Valid(t *testing.T) {
-	reg := source.NewRegistry()
-	sourceID := registerTestSource(t, reg, "hello world", "content")
-	s := schema.TestNewSources(reg)
-
-	content, ok := s.ContentBySource(sourceID)
-
-	assert.True(t, ok)
-	assert.Equal(t, []byte("hello world"), content)
-}
-
-func TestSources_ContentBySource_NotFound(t *testing.T) {
-	reg := source.NewRegistry()
-	s := schema.TestNewSources(reg)
-	unknownID := sourcetest.ID("test://unknown")
-
-	content, ok := s.ContentBySource(unknownID)
-
-	assert.Nil(t, content)
-	assert.False(t, ok)
-}
-
-func TestSources_Content_Valid(t *testing.T) {
-	reg := source.NewRegistry()
-	sourceID := registerTestSource(t, reg, "test content", "span-content")
-	s := schema.TestNewSources(reg)
-	span := location.Span{Source: sourceID}
-
-	content, ok := s.Content(span)
-
-	assert.True(t, ok)
-	assert.Equal(t, []byte("test content"), content)
-}
-
-func TestSources_SourceIDs_Valid(t *testing.T) {
-	reg := source.NewRegistry()
-	id1 := registerTestSource(t, reg, "content1", "source1")
-	id2 := registerTestSource(t, reg, "content2", "source2")
-	s := schema.TestNewSources(reg)
-
-	ids := s.SourceIDs()
-
-	assert.Len(t, ids, 2)
-	assert.Contains(t, ids, id1)
-	assert.Contains(t, ids, id2)
+func TestSources_AMissHoldsNothing(t *testing.T) {
+	t.Parallel()
+	for name, sources := range map[string]schema.Sources{"loaded": loadModel(t).Sources(), "zero": {}} {
+		other := loadOK(t, "schema \"s\"\n")
+		content, ok := sources.ContentBySource(other.SourceID())
+		assert.False(t, ok, name)
+		assert.Nil(t, content, name)
+		content, ok = sources.Content(other.Span())
+		assert.False(t, ok, name)
+		assert.Nil(t, content, name)
+	}
+	assert.Nil(t, schema.Sources{}.SourceIDs())
 }

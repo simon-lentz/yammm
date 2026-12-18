@@ -5,13 +5,13 @@ import (
 	"math"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/simon-lentz/yammm/instance"
 
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/instancetest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -19,7 +19,7 @@ import (
 
 func orderingTypeID(t *testing.T, name string) schema.TypeID {
 	t.Helper()
-	return instancetest.TypeID(t, "ordering.yammm", name)
+	return schematest.TypeID(t, "ordering.yammm", name)
 }
 
 // A rendered "name=value;" key could not tell these sets apart.
@@ -286,7 +286,7 @@ func TestCompareDuplicates_ProvenanceOrdersByWhatADocumentWrites(t *testing.T) {
 		{"span start", instance.NewProvenance("a", root, at(1)), instance.NewProvenance("a", root, at(2))},
 		{"span end", instance.NewProvenance("a", root, location.Span{End: location.Position{Column: 1}}), instance.NewProvenance("a", root, location.Span{End: location.Position{Column: 2}})},
 		{"span start byte", instance.NewProvenance("a", root, location.Span{Start: location.Position{Offset: 1}}), instance.NewProvenance("a", root, location.Span{Start: location.Position{Offset: 2}})},
-		{"span source", instance.NewProvenance("a", root, location.Span{Source: sourcetest.ID("test://a")}), instance.NewProvenance("a", root, location.Span{Source: sourcetest.ID("test://b")})},
+		{"span source", instance.NewProvenance("a", root, location.Span{Source: yammmtest.Must(location.NewSourceID("test://a"))}), instance.NewProvenance("a", root, location.Span{Source: yammmtest.Must(location.NewSourceID("test://b"))})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

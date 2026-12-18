@@ -15,12 +15,12 @@
         ],
         "span": {
           "s": 35,
-          "e": 48
+          "e": 47
         }
       },
       "span": {
         "s": 17,
-        "e": 48
+        "e": 47
       }
     }
   ],
@@ -28,8 +28,8 @@
     {
       "name": "Marker",
       "name_span": {
-        "s": 60,
-        "e": 66
+        "s": 59,
+        "e": 65
       },
       "part": true,
       "props": [
@@ -38,27 +38,27 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 73,
-              "e": 77
+              "s": 72,
+              "e": 76
             }
           },
           "primary": true,
           "span": {
-            "s": 70,
-            "e": 85
+            "s": 69,
+            "e": 84
           }
         }
       ],
       "span": {
-        "s": 50,
-        "e": 87
+        "s": 49,
+        "e": 86
       }
     },
     {
       "name": "Located",
       "name_span": {
-        "s": 103,
-        "e": 110
+        "s": 102,
+        "e": 109
       },
       "abstract": true,
       "props": [
@@ -70,14 +70,14 @@
               "RegionCode"
             ],
             "span": {
-              "s": 121,
-              "e": 131
+              "s": 120,
+              "e": 130
             }
           },
           "required": true,
           "span": {
-            "s": 114,
-            "e": 140
+            "s": 113,
+            "e": 139
           }
         }
       ],
@@ -86,27 +86,27 @@
           "kind": "comp",
           "name": "HAS_MARKER",
           "name_span": {
-            "s": 146,
-            "e": 156
+            "s": 145,
+            "e": 155
           },
           "target": {
             "name": "Marker",
             "span": {
-              "s": 164,
-              "e": 170
+              "s": 163,
+              "e": 169
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 142,
-            "e": 170
+            "s": 141,
+            "e": 169
           }
         }
       ],
       "span": {
-        "s": 89,
-        "e": 172
+        "s": 88,
+        "e": 171
       }
     }
   ]

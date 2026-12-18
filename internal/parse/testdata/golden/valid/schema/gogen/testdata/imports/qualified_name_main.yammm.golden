@@ -86,79 +86,79 @@
             "qualifier": "a",
             "name": "Foo",
             "span": {
-              "s": 177,
-              "e": 182
+              "s": 182,
+              "e": 187
             }
           },
           "span": {
             "s": 157,
-            "e": 182
+            "e": 187
           }
         },
         {
           "kind": "assoc",
           "name": "HAS_B_FOO",
           "name_span": {
-            "s": 188,
-            "e": 197
+            "s": 193,
+            "e": 202
           },
           "target": {
             "qualifier": "b",
             "name": "Foo",
             "span": {
-              "s": 204,
-              "e": 209
+              "s": 214,
+              "e": 219
             }
           },
           "span": {
-            "s": 184,
-            "e": 209
+            "s": 189,
+            "e": 219
           }
         },
         {
           "kind": "assoc",
           "name": "HAS_A_FOO_TYPE",
           "name_span": {
-            "s": 215,
-            "e": 229
+            "s": 225,
+            "e": 239
           },
           "target": {
             "qualifier": "b",
             "name": "AFoo",
             "span": {
-              "s": 236,
-              "e": 242
+              "s": 246,
+              "e": 252
             }
           },
           "span": {
-            "s": 211,
-            "e": 242
+            "s": 221,
+            "e": 252
           }
         },
         {
           "kind": "assoc",
           "name": "HAS_MAIN_BAR",
           "name_span": {
-            "s": 248,
-            "e": 260
+            "s": 258,
+            "e": 270
           },
           "target": {
             "qualifier": "b",
             "name": "MainBar",
             "span": {
-              "s": 267,
-              "e": 276
+              "s": 279,
+              "e": 288
             }
           },
           "span": {
-            "s": 244,
-            "e": 276
+            "s": 254,
+            "e": 288
           }
         }
       ],
       "span": {
         "s": 123,
-        "e": 278
+        "e": 290
       }
     }
   ]

@@ -1,0 +1,128 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 27,
+              "e": 33
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 41
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 48,
+              "e": 55
+            }
+          },
+          "span": {
+            "s": 43,
+            "e": 55
+          }
+        },
+        {
+          "name": "f",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 62,
+              "e": 67
+            }
+          },
+          "span": {
+            "s": 57,
+            "e": 67
+          }
+        },
+        {
+          "name": "s",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 74,
+              "e": 80
+            }
+          },
+          "span": {
+            "s": 69,
+            "e": 80
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 92,
+                "e": 98
+              }
+            },
+            "span": {
+              "s": 87,
+              "e": 99
+            }
+          },
+          "span": {
+            "s": 82,
+            "e": 99
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"each literal\"",
+          "expr": "(|| (|| (|| (|| (== (p \"s\") nil) (=~ (p \"s\") /^a/)) (in (p \"s\") ([] \"b\" \"c\"))) (== (\u003e (Max (p \"n\") (args 1) (params ) \u003cnil\u003e) 1) true)) (\u003e (p \"f\") 1.5))",
+          "span": {
+            "s": 102,
+            "e": 209
+          }
+        },
+        {
+          "msg": "\"a lambda's parameters\"",
+          "expr": "(All (p \"tags\") (args ) (params t) (!= ($ \"t\") \"\"))",
+          "span": {
+            "s": 211,
+            "e": 266
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 268
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 121,
+      "e": 209
+    },
+    {
+      "s": 237,
+      "e": 266
+    }
+  ]
+}

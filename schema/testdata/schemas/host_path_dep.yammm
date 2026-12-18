@@ -1,0 +1,5 @@
+schema "reldep"
+
+type Zone {
+	code String primary
+}

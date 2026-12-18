@@ -25,7 +25,7 @@ type Graph struct {
 // it through SerializedSources below.
 var serializedSources = map[string]string{
 	"a/b/entry.yammm": "schema \"registry\"\n\nimport \"lib/dep\" as dep\n\ntype Contract {\n\tcontract_id String primary\n\t--> SUPPLIED_BY (one) dep.Vendor\n}\n",
-	"lib/dep.yammm":   "schema \"deplib\"\n\ntype Vendor {\n\tvendor_id String primary\n\tname String required\n}\n",
+	"lib/dep.yammm":   "schema \"deplib\"\n\ntype Vendor {\n\tvendor_id String primary\n\tname      String required\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

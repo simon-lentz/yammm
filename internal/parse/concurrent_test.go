@@ -6,8 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest/sourcetest"
-
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -32,7 +30,7 @@ func TestParse_ConcurrentCallsShareTheParsersSafely(t *testing.T) {
 	first := make(map[int]string, len(sources))
 	yammmtest.RunConcurrent(8, 25, func() {
 		for i, src := range sources {
-			file, issues := Parse([]byte(src), sourcetest.ID("c.yammm"))
+			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("c.yammm")))
 			got := render(file, issues)
 			mu.Lock()
 			if want, seen := first[i]; seen && want != got {
@@ -174,8 +172,8 @@ func TestRender_Discriminates(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.what, func(t *testing.T) {
-			fa, ia := Parse([]byte(tc.a), sourcetest.ID("c.yammm"))
-			fb, ib := Parse([]byte(tc.b), sourcetest.ID("c.yammm"))
+			fa, ia := Parse([]byte(tc.a), yammmtest.Must(location.NewSourceID("c.yammm")))
+			fb, ib := Parse([]byte(tc.b), yammmtest.Must(location.NewSourceID("c.yammm")))
 			if render(fa, ia) == render(fb, ib) {
 				t.Errorf("fingerprint is blind to %s: two parses differing only there render alike", tc.what)
 			}
@@ -188,7 +186,7 @@ func TestRender_Discriminates(t *testing.T) {
 func TestRender_CarriesEveryDiagnostic(t *testing.T) {
 	src := "schema \"a\"\ntype A {\n\tn Integer[9, 2]\n\tv Vector[0]\n}\n"
 
-	file, issues := Parse([]byte(src), sourcetest.ID("c.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("c.yammm")))
 
 	if len(issues) < 2 {
 		t.Fatalf("fixture reported %d issues, want at least 2", len(issues))
@@ -219,7 +217,7 @@ func TestRender_CarriesEveryNodeField(t *testing.T) {
 		"\t! \"m\" n > 0\n" +
 		"}\n"
 
-	file, issues := Parse([]byte(src), sourcetest.ID("c.yammm"))
+	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("c.yammm")))
 	if len(issues) != 0 {
 		t.Fatalf("fixture must parse clean: %v", issues)
 	}

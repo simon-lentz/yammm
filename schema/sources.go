@@ -25,9 +25,6 @@ type sourcesState struct {
 }
 
 func newSources(registry sourceRegistry) Sources {
-	if registry == nil {
-		return Sources{}
-	}
 	return Sources{&sourcesState{registry: registry}}
 }
 

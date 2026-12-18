@@ -1,0 +1,5 @@
+schema "parts"
+
+type Part {
+	id String primary
+}

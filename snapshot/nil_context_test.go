@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -29,8 +31,6 @@ func TestNilArgument_EachPanicNamesTheCall(t *testing.T) {
 		"snapshot.ReadHeader: nil context":     func() { _, _ = snapshot.ReadHeader(nilCtx, bytes.NewReader(doc)) },
 		"snapshot.ScanDir: nil context":        func() { _ = snapshot.ScanDir(nilCtx, dir) },
 	} {
-		if got := yammmtest.AssertPanics(t, call); got != want {
-			t.Errorf("panic = %v, want %q", got, want)
-		}
+		assert.PanicsWithValue(t, want, call)
 	}
 }

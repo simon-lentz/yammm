@@ -3,6 +3,8 @@ package schema
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/diag"
 )
 
@@ -18,8 +20,6 @@ func TestModuleRootClause_DiscoveredNamesTheMarkerUnderTheRoot(t *testing.T) {
 		{"//server/share/", "module root //server/share/, discovered from //server/share/yammm.mod"},
 		{"//server/share/proj", "module root //server/share/proj, discovered from //server/share/proj/yammm.mod"},
 	} {
-		if got := moduleRootClause(row.root, diag.ModuleRootDiscovered); got != row.want {
-			t.Errorf("moduleRootClause(%q) = %q; want %q", row.root, got, row.want)
-		}
+		assert.Equal(t, row.want, moduleRootClause(row.root, diag.ModuleRootDiscovered), row.root)
 	}
 }

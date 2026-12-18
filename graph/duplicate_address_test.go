@@ -7,7 +7,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -42,7 +42,7 @@ func TestAdd_RootDuplicateRecordCarriesTheCanonicalAddress(t *testing.T) {
 	s := keyedDuplicateSchema(t)
 
 	sensor := func(spelling string) instance.ValidInstance {
-		return instancetest.Valid(t, s, "Sensor", map[string]any{"observed_at": spelling})
+		return schematest.Valid(t, s, "Sensor", map[string]any{"observed_at": spelling})
 	}
 
 	g := graph.New(s)

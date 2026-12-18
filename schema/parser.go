@@ -165,9 +165,6 @@ func relationKind(k parse.RelationKind) RelationKind {
 }
 
 func typeRef(r *parse.TypeRef) *astTypeRef {
-	if r == nil {
-		return nil
-	}
 	return &astTypeRef{Qualifier: r.Qualifier, Name: r.Name, Span: r.Span}
 }
 
@@ -207,11 +204,8 @@ func annotationToken(k parse.ArgKind) annotationTokenKind {
 }
 
 // constraint returns the decl layer's constraint and the data-type reference an alias carries. One whose
-// argument the parser refused keeps its kind, and nil means no constraint was parsed.
+// argument the parser refused keeps its kind.
 func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef) {
-	if c == nil {
-		return nil, DataTypeRef{}
-	}
 	//exhaustive:enforce
 	switch c.Kind {
 	case parse.ConstraintInteger:
@@ -251,9 +245,6 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 // reference's span covers the qualifier.
 func aliasConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	ref := c.Alias
-	if ref == nil {
-		return nil, DataTypeRef{}
-	}
 	fullName := ref.Name
 	if ref.Qualifier != "" {
 		fullName = ref.Qualifier + "." + ref.Name
@@ -332,13 +323,10 @@ func lengthBounds(c *parse.Constraint) (lo, hi *int64) {
 	return within(c.LenMin, 0), within(c.LenMax, math.MaxInt64)
 }
 
-// listConstraint returns nil when the element type is unusable. The element's data-type reference passes
-// through, so go-to-definition on List<Alias> lands on the alias.
+// listConstraint passes the element's data-type reference through, so go-to-definition on List<Alias> lands
+// on the alias.
 func (p *schemaParser) listConstraint(c *parse.Constraint) (Constraint, DataTypeRef) {
 	elem, ref := p.constraint(c.Elem)
-	if elem == nil {
-		return nil, DataTypeRef{}
-	}
 	lo, hi := lengthBounds(c)
 	out := newListConstraint(elem)
 	switch {

@@ -1,0 +1,97 @@
+{
+  "name": "\"entry\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "imports": [
+    {
+      "path": "\"a.yammm\"",
+      "alias": "a",
+      "span": {
+        "s": 16,
+        "e": 37
+      }
+    },
+    {
+      "path": "\"b.yammm\"",
+      "alias": "b",
+      "span": {
+        "s": 38,
+        "e": 59
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Root",
+      "name_span": {
+        "s": 66,
+        "e": 70
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 77,
+              "e": 83
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 74,
+            "e": 91
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "IN_A",
+          "name_span": {
+            "s": 97,
+            "e": 101
+          },
+          "target": {
+            "qualifier": "a",
+            "name": "Alpha",
+            "span": {
+              "s": 108,
+              "e": 115
+            }
+          },
+          "span": {
+            "s": 93,
+            "e": 115
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "IN_B",
+          "name_span": {
+            "s": 121,
+            "e": 125
+          },
+          "target": {
+            "qualifier": "b",
+            "name": "Beta",
+            "span": {
+              "s": 132,
+              "e": 138
+            }
+          },
+          "span": {
+            "s": 117,
+            "e": 138
+          }
+        }
+      ],
+      "span": {
+        "s": 61,
+        "e": 140
+      }
+    }
+  ]
+}

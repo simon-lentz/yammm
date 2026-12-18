@@ -14,7 +14,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"initialisms.yammm": "schema \"auth\"\n\ntype Session {\n\tid UUID primary\n\tjwt_token String required\n}\n",
+	"initialisms.yammm": "schema \"auth\"\n\ntype Session {\n\tid        UUID primary\n\tjwt_token String required\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

@@ -195,47 +195,27 @@ func (p Property) cloneWithAnnotations(anns []Annotation) Property {
 	return Property{&clone}
 }
 
-// canNarrowFrom reports whether p, a child's declaration, is a valid narrowing of parent, by SPEC's property
-// narrowing rules. Two zero properties narrow each other.
+// canNarrowFrom reports whether p is a valid narrowing of parent, another declaration of its name, by SPEC's
+// property narrowing rules.
 func (p Property) canNarrowFrom(parent Property) bool {
-	if p.IsZero() || parent.IsZero() {
-		return p == parent
-	}
-	if p.name != parent.name {
-		return false
-	}
 	if p.isPrimaryKey != parent.isPrimaryKey {
 		return false
 	}
 	if !parent.optional && p.optional {
 		return false
 	}
-	if p.constraint == nil && parent.constraint == nil {
-		return true
-	}
-	if p.constraint == nil || parent.constraint == nil {
-		return false
-	}
 	return parent.constraint.narrowsTo(p.constraint)
 }
 
-// equal compares name, optionality, primary-key status and constraint. Scope and annotations are excluded, so
-// two ancestors' identical declarations merge and a re-declaration that drops an annotation is no conflict.
+// equal compares two declarations of one name by optionality, primary-key status and constraint. Scope and
+// annotations are excluded, so two ancestors' identical declarations merge and a re-declaration that drops an
+// annotation is no conflict.
 func (p Property) equal(other Property) bool {
-	if p.IsZero() || other.IsZero() {
-		return p == other
-	}
-	if p.name != other.name {
-		return false
-	}
 	if p.optional != other.optional {
 		return false
 	}
 	if p.isPrimaryKey != other.isPrimaryKey {
 		return false
-	}
-	if p.constraint == nil {
-		return other.constraint == nil
 	}
 	return p.constraint.equal(other.constraint)
 }

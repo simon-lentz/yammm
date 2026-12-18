@@ -1,0 +1,81 @@
+schema "s"
+
+type None = List<String>[_, 0]
+
+part type Item {
+	id  String primary
+	sku String
+}
+
+part type Line {
+	id   String primary
+	qty  Integer
+	tags List<String>
+	*-> ITEM (one) Item
+}
+
+type Customer {
+	id   String primary
+	name String
+}
+
+type Region {
+	code String primary
+	zone String primary
+}
+
+abstract type Named {
+	label String
+}
+
+abstract type Stamped {
+	at String
+}
+
+part type Alt extends Named, Stamped {
+	id    String primary
+	extra String
+	score Float
+}
+
+part type Other extends Named, Stamped {
+	id    String primary
+	other String
+	score Integer
+}
+
+part type StringTagged extends Named {
+	id  String primary
+	tag String
+}
+
+part type NumberTagged extends Named {
+	id  String primary
+	tag Integer
+}
+
+type Order {
+	id      String primary
+	name    String
+	f1      Boolean
+	f2      Boolean
+	tags    List<String>
+	matrix  List<List<Integer>>
+	note    String
+	extras  List<String>
+	vec     Vector[4]
+	none    List<String>[_, 0]
+	aliased None
+	nested  List<List<String>[_, 0]>
+	always  List<String>[0, 0] required
+	few     List<String>[0, 1]
+	*-> LINES     (one:many) Line
+	*-> MAIN_LINE (one) Line
+	*-> ALT       (_) Alt
+	*-> OTHER     (_) Other
+	*-> STAG      (_) StringTagged
+	*-> NTAG      (_) NumberTagged
+	--> PLACED_BY (one) Customer
+	--> CUSTOMERS (one:many) Customer
+	--> REGION    (one) Region
+}

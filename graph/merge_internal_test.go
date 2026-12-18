@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -33,7 +33,7 @@ func indexedInstance(t *testing.T, s schema.Schema, typ, id string, edges map[st
 			data[rel.FieldName()] = targets[0]
 		}
 	}
-	return instancetest.Valid(t, s, typ, data)
+	return schematest.Valid(t, s, typ, data)
 }
 
 func assertIndexMatchesARebuild(t *testing.T, g *Graph, step string) {

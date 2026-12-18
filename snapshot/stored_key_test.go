@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/instancetest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
@@ -185,9 +185,9 @@ func (c storedKeyCase) add(t *testing.T, s schema.Schema) bool {
 	props := c.props()
 	var inst instance.ValidInstance
 	if c.typ.composed {
-		inst = instancetest.Valid(t, s, "Holder", map[string]any{"id": "h1", "parts": []any{props}})
+		inst = schematest.Valid(t, s, "Holder", map[string]any{"id": "h1", "parts": []any{props}})
 	} else {
-		inst = instancetest.Valid(t, s, c.typ.name, props)
+		inst = schematest.Valid(t, s, c.typ.name, props)
 	}
 	return graph.New(s).Add(context.Background(), inst) == nil
 }
