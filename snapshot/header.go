@@ -107,10 +107,7 @@ func (sd *streamDecoder) decodeHeader() error {
 			return fmt.Errorf("expected key: %w", err)
 		}
 		key, ok := tok.(string)
-		if !ok {
-			continue
-		}
-		if key == "types" {
+		if ok && key == "types" {
 			if err := dec.Decode(&sd.typeTable); err != nil {
 				return fmt.Errorf("failed to decode types table: %w", err)
 			}
@@ -159,7 +156,7 @@ func createdAtTime(text string) (time.Time, error) {
 	limits := []struct {
 		field string
 		max   int
-	}{{m[4], 23}, {m[5], 59}, {m[6], 60}, {m[7], 23}, {m[8], 59}}
+	}{{m[7], 23}, {m[8], 59}}
 	for _, l := range limits {
 		if n, err := strconv.Atoi(l.field); err == nil && n > l.max {
 			return time.Time{}, errors.New("is not an RFC 3339 time")
