@@ -407,7 +407,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 
 	for _, s := range direct {
 		for q := range s.AllProperties() {
-			if d, ok := picked[q.Name()]; ok && narrows(q, d) && narrows(d, q) {
+			if d, ok := picked[q.Name()]; ok && narrows(q, d) {
 				result[at[q.Name()]] = q
 				delete(picked, q.Name())
 			}
@@ -836,9 +836,6 @@ func (c *completer) flushShadowedAnnotations() {
 	for _, s := range c.pendingShadowed {
 		if c.diagnosedAnnotations[s.ann] {
 			continue // The annotation is not usable; advising its re-statement would mislead.
-		}
-		if c.conflictedProperties[s.own] {
-			continue // The merge refused the re-declaration; nothing to advise.
 		}
 		key := shadowGroupKey{own: s.own, from: s.from}
 		g, ok := index[key]

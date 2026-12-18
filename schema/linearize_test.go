@@ -2669,3 +2669,187 @@ func TestInheritance_ARivalReachedTwiceIsRelatedOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestInherit_ACycleRelatesEachExtendsReferenceInItsDirection(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, "schema \"s\"\ntype A extends B {\n    id String primary\n}\ntype B extends A {\n    k String primary\n}\n")
+	assert.Equal(t, []string{
+		`E_INHERIT_CYCLE@2:1 inheritance cycle detected: A -> B -> A; A extends B@2:16; B extends A@5:16`,
+	}, issueLines(res))
+}
+
+// A supertype that the clause names after one of its descendants is listed once, where the linearization first
+// reaches it.
+func TestInheritance_ASupertypeReachedTwiceIsListedOnce(t *testing.T) {
+	t.Parallel()
+	s := loadOK(t, "schema \"s\"\nabstract type A {\n    a String\n}\nabstract type B extends A {\n    b String\n}\ntype T extends B, A {\n    id String primary\n}\n")
+	assert.Equal(t, []string{"A", "B"}, memberNames(schemaType(t, s, "T").SuperTypes()))
+	assert.Equal(t, []string{"B", "T"}, memberNames(schemaType(t, s, "A").SubTypes()))
+}
+
+func TestInvariant_APairASupertypeReportedIsNotReportedAgain(t *testing.T) {
+	t.Parallel()
+	for _, clause := range []string{"A, B, S3", "S3, A, B"} {
+		res := loadStringErr(t, "schema \"s\"\nabstract type M1 {\n    ! \"r\" 1 > 0\n}\nabstract type M2 {\n    ! \"r\" 2 > 0\n}\n"+
+			"abstract type S3 extends M1, M2 {\n}\nabstract type A {\n    ! \"r\" 1 > 0\n}\nabstract type B {\n    ! \"r\" 2 > 0\n}\n"+
+			"type T extends "+clause+" {\n    id String primary\n}\n")
+		assert.Equal(t, []string{
+			`E_INVARIANT_CONFLICT@8:1 type "S3" inherits definitions of invariant "r" with different expressions, "1 > 0" and "2 > 0"; expressions are compared structurally; kept definition declared here@3:5; conflicting definition declared here@6:5`,
+		}, issueLines(res), "extends %s", clause)
+	}
+}
+
+func TestAnnotation_OneAnnotationReachedTwiceIsOne(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body, want string
+	}{
+		"from two supertypes": {
+			"abstract type A {\n    x String @index\n}\nabstract type B {\n    x String @index\n}\ntype C extends A, B {\n    id String primary\n}\n", "index",
+		},
+		"through both arms of a diamond": {
+			"abstract type A {\n    x String @index\n}\nabstract type B extends A {\n    b String\n}\nabstract type D extends A {\n    d String\n}\n" +
+				"type C extends B, D {\n    id String primary\n}\n", "index",
+		},
+		"with equal arguments": {
+			"abstract type A {\n    x Vector[8] @vector(cosine)\n}\nabstract type B {\n    x Vector[8] @vector(cosine)\n}\ntype C extends A, B {\n    id String primary\n}\n", "vector",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, res := loadNoErr(t, "schema \"s\"\n"+tt.body)
+			assert.Empty(t, codeCounts(res))
+			assert.Equal(t, []string{tt.want}, propAnnNames(typeProperty(t, schemaType(t, s, "C"), "x")))
+		})
+	}
+}
+
+func TestAnnotation_ADisagreementIsReportedOncePerTypeAndAnnotation(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, "schema \"s\"\nabstract type A {\n    emb Vector[8] @vector(cosine)\n}\nabstract type B {\n    emb Vector[8] @vector(euclidean)\n}\n"+
+		"abstract type C {\n    emb Vector[8] @vector(euclidean)\n}\ntype D extends A, B, C {\n    id String primary\n}\n")
+	assert.Equal(t, []string{
+		`E_INVALID_ANNOTATION@11:1 type "D" inherits conflicting @vector annotations for property "emb" from A and B; annotation declared here@6:19; conflicting annotation declared here@3:19`,
+	}, issueLines(res))
+}
+
+// A type that omits a contested annotation drops it for its subtypes too, so a later supertype that keeps it
+// disagrees.
+func TestAnnotation_AnOmissionThatSettlesADisagreementHoldsBelow(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "s"
+abstract type Base { first_seen Timestamp @writeOnce }
+abstract type Mutable extends Base { first_seen Timestamp }
+abstract type Other extends Base { tag String }
+abstract type Doc extends Mutable, Other {
+    first_seen Timestamp
+}
+abstract type Keep { first_seen Timestamp @writeOnce }
+type Leaf extends Doc, Keep { id String primary }
+`)
+	assert.Equal(t, []string{
+		`W_ANNOTATION_SHADOWED@3:38 re-declaration of property "first_seen" drops annotation(s) @writeOnce inherited from Base; re-state them on this declaration to keep them; inherited annotation declared here@2:43`,
+		`E_INVALID_ANNOTATION@9:1 type "Leaf" inherits @writeOnce for property "first_seen" from Keep, but Doc drops it; re-state or omit it on Leaf to decide; annotation declared here@8:43; dropped by this type's re-declaration@5:1`,
+	}, issueLines(res))
+}
+
+// An edge property of unknown type still differs from another by its List length bounds, whichever comes first.
+func TestInheritance_EdgePropertiesOfUnknownTypeCompareTheirBoundsInEveryOrder(t *testing.T) {
+	t.Parallel()
+	for _, pair := range [][2]string{
+		{"w List<Nope>[1, 2]", "w List<Integer>[0, 5]"},
+		{"w List<Integer>[0, 5]", "w List<Nope>[1, 2]"},
+		{"w List<Nope>[0, 5]", "w List<Integer>[1, 2]"},
+		{"w List<Integer>[1, 2]", "w List<Nope>[0, 5]"},
+	} {
+		res := loadStringErr(t, "schema \"s\"\ntype Z {\n    id String primary\n}\nabstract type A {\n    --> R (one) Z {\n        "+pair[0]+
+			"\n    }\n}\nabstract type B {\n    --> R (one) Z {\n        "+pair[1]+"\n    }\n}\ntype T extends A, B {\n    id String primary\n}\n")
+		assert.Equal(t, map[diag.Code]int{diag.E_INVALID_EDGE_PROPERTY_TYPE: 2, diag.E_UNKNOWN_TYPE: 1, diag.E_RELATION_COLLISION: 1}, codeCounts(res), "%s then %s", pair[0], pair[1])
+	}
+}
+
+// An invariant that reads an association's target key must read the composite key the target declares, and
+// draw no issue of its own.
+func TestPrimaryKey_AKeyOfUnknownKindStaysInItsTypesKey(t *testing.T) {
+	t.Parallel()
+	for _, key := range []struct {
+		decl string
+		want map[diag.Code]int
+	}{
+		{"Vector[0]", map[diag.Code]int{diag.E_INVALID_CONSTRAINT: 1, diag.E_INVALID_PRIMARY_KEY_TYPE: 1}},
+		{"Nope", map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1}},
+	} {
+		res := loadStringErr(t, `schema "s"
+type T {
+	id `+key.decl+` primary
+	k String primary
+}
+type U {
+	id String primary
+	--> REL (one) T
+	! "x" REL[0] - 1 > 0
+}
+`)
+		wantCounts(t, res, key.want)
+	}
+}
+
+func TestPrimaryKey_AKeyOfUnknownKindStillMakesAnIndexOnItRedundant(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, "schema \"s\"\nabstract type A {\n    k String primary @index\n}\ntype C extends A {\n    k Nope primary\n}\n")
+	assert.Equal(t, []string{
+		`E_INVALID_ANNOTATION_TARGET@3:5 @index on primary-key property "k" is redundant: "C" keys on it alone, so the uniqueness constraint it emits already backs an index; primary key emitted here@5:1`,
+		`E_UNKNOWN_TYPE@6:7 unknown type "Nope" in datatype reference; a property type must be a built-in or a declared datatype`,
+	}, issueLines(res))
+}
+
+// The narrowest inherited definition holds the place even when no direct supertype's view is that definition,
+// as when the supertype that brings it refused its own redeclaration.
+func TestInheritance_TheNarrowestDefinitionHoldsThePlaceBesideARefusedRedeclaration(t *testing.T) {
+	t.Parallel()
+	res := loadStringErr(t, `schema "s"
+abstract type S1 {
+    fooBar Integer
+}
+abstract type A {
+    fooBar Integer[0, 10]
+}
+abstract type S2 extends A {
+    fooBar Integer[0, 100]
+}
+type T extends S1, S2 {
+    id String primary
+    foobar String
+}
+`)
+	assert.Equal(t, []string{
+		`E_PROPERTY_CONFLICT@8:1 type "S2" declares property "fooBar", which does not narrow its definition from A; the type's own definition@9:5; inherited definition it does not narrow@6:5`,
+		`E_CASE_COLLISION@13:5 property "foobar" in type "T" collides with "fooBar" (case-insensitive); collides with this declaration@6:5`,
+	}, issueLines(res))
+}
+
+// An own definition whose arguments the parser refused can narrow two disjoint definitions, so it draws only
+// the parser's issues.
+func TestInheritance_AnOwnDefinitionTheParserRefusedConflictsWithNothing(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		a, b, own string
+		want      []string
+	}{
+		"inverted bounds": {"Integer[0, 5]", "Integer[10, 20]", "Integer[10, 0]", []string{
+			`E_INVALID_CONSTRAINT@6:7 integer bounds inverted: min 10 > max 0`,
+		}},
+		"empty values": {`Enum["a", "b"]`, `Enum["c", "d"]`, `Enum["", ""]`, []string{
+			`E_INVALID_CONSTRAINT@6:12 enum value cannot be empty`,
+			`E_INVALID_CONSTRAINT@6:16 enum value cannot be empty`,
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := loadStringErr(t, "schema \"s\"\nabstract type A { x "+tt.a+" }\nabstract type B { x "+tt.b+" }\ntype T extends A, B {\n    id String primary\n    x "+tt.own+"\n}\n")
+			assert.Equal(t, tt.want, issueLines(res))
+		})
+	}
+}
