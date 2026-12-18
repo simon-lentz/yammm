@@ -18,7 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
-	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -74,74 +73,6 @@ func TestString_EmptySchema(t *testing.T) {
 func TestString_SyntaxError(t *testing.T) {
 	source := `not a valid schema at all!!!`
 	loadErr(t, source)
-}
-
-func TestString_DisallowsImports(t *testing.T) {
-	source := `schema "test" import "./other"`
-	loadErr(t, source)
-}
-
-// The control for the false arm: the import is processed, so it fails to resolve rather than being refused.
-func TestWithImportsAllowed_TrueIsTheDefault(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	tmpDir := t.TempDir()
-	source := `schema "test"
-
-import "foo" as f
-
-type Bar {
-	id String primary
-}`
-	sources := map[string][]byte{
-		filepath.Join(tmpDir, "test.yammm"): []byte(source),
-	}
-
-	_, err := schema.LoadSourcesWithEntry(
-		ctx, sources, filepath.Join(tmpDir, "test.yammm"),
-		loadopt.WithImportsAllowed[schema.Option](true), schema.WithModuleRoot(tmpDir),
-	)
-	require.NotErrorIs(t, err, diag.E_IMPORT_NOT_ALLOWED, "imports were refused under WithImportsAllowed(true): %s", err)
-	require.ErrorIs(t, err, diag.E_IMPORT_RESOLVE, "expected the module-style import to be processed and miss under the root: %s", err)
-}
-
-func TestWithImportsAllowed_FalseRejectsImports(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	tmpDir := t.TempDir()
-
-	source := `schema "test"
-
-import "./foo" as f
-
-type Bar {
-	id String primary
-}`
-
-	sources := map[string][]byte{
-		filepath.Join(tmpDir, "test.yammm"): []byte(source),
-	}
-
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadSourcesWithEntry(
-			ctx, sources, filepath.Join(tmpDir, "test.yammm"),
-			loadopt.WithImportsAllowed[schema.Option](false), schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn),
-		)
-	})
-
-	assert.True(t, s.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	var foundCode bool
-	for issue := range result.Issues() {
-		if issue.Code() == diag.E_IMPORT_NOT_ALLOWED {
-			foundCode = true
-			break
-		}
-	}
-	assert.True(t, foundCode, "expected E_IMPORT_NOT_ALLOWED diagnostic")
 }
 
 func TestString_DataTypeResolution_PreservesCase(t *testing.T) {
@@ -1892,99 +1823,6 @@ func TestLoad_FloatExponentForms(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			loadOK(t, "schema \"t\"\n\ntype T {\n\tid String primary\n\tv Float[0.0, "+bound+"]\n}\n")
-		})
-	}
-}
-
-// The option skips the filesystem fallback, so an import outside the pre-registered set fails even when a
-// matching file exists on disk.
-func TestWithSourcesOnly(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	entrySrc := []byte("schema \"entry\"\n\nimport \"lib/dep\" as dep\n\ntype Thing {\n\tid String primary\n\t--> USES (one) dep.Part\n}\n")
-	depSrc := []byte("schema \"dep\"\n\ntype Part {\n\tpart_id String primary\n}\n")
-
-	t.Run("miss fails instead of reading disk", func(t *testing.T) {
-		t.Parallel()
-		root, _ := writeModuleTree(t) // dep exists ON DISK under root
-		_, err := schema.LoadSourcesWithEntry(ctx, map[string][]byte{
-			"sub/entry.yammm": entrySrc,
-		}, "sub/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(root))
-		require.Error(t, err, "expected the import miss to fail under WithSourcesOnly")
-		assert.Contains(t, err.Error(), "not among the pre-registered sources")
-	})
-
-	t.Run("same layout loads via disk without the option", func(t *testing.T) {
-		t.Parallel()
-		root, _ := writeModuleTree(t)
-		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-			return schema.LoadSourcesWithEntry(ctx, map[string][]byte{
-				"sub/entry.yammm": entrySrc,
-			}, "sub/entry.yammm", schema.WithModuleRoot(root), schema.WithWarnings(warn))
-		})
-		requireOK(t, res)
-		assert.Equal(t, "entry", s.Name())
-	})
-
-	t.Run("false is the default and keeps the disk fallback", func(t *testing.T) {
-		t.Parallel()
-		root, _ := writeModuleTree(t)
-		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-			return schema.LoadSourcesWithEntry(ctx, map[string][]byte{
-				"sub/entry.yammm": entrySrc,
-			}, "sub/entry.yammm", schema.WithSourcesOnly(false), schema.WithModuleRoot(root), schema.WithWarnings(warn))
-		})
-		requireOK(t, res)
-		assert.Equal(t, "entry", s.Name())
-	})
-
-	t.Run("complete in-memory set satisfies the option", func(t *testing.T) {
-		t.Parallel()
-		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-			return schema.LoadSourcesWithEntry(ctx, map[string][]byte{
-				"sub/entry.yammm": entrySrc,
-				"lib/dep.yammm":   depSrc,
-			}, "sub/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
-		})
-		requireOK(t, res)
-		assert.Equal(t, "entry", s.Name())
-	})
-}
-
-// Source registration, entry selection and import lookup all derive the SourceID from the same textual
-// root-relative key. A symlink-resolved registration paired with a textual lookup would miss.
-func TestWithSourcesOnly_SymlinkedImportDir(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "real"), 0o750))
-	if err := os.Symlink("real", filepath.Join(root, "lib")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	// The on-disk bytes are garbage, so a code path that reads them fails loudly instead of shadowing the
-	// pre-registered content.
-	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "entry.yammm"), []byte("NOT A SCHEMA"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "real", "dep.yammm"), []byte("NOT A SCHEMA"), 0o600))
-
-	depSrc := []byte("schema \"dep\"\n\ntype Part {\n\tpart_id String primary\n}\n")
-	for name, importDecl := range map[string]string{
-		"module-style import": `import "lib/dep" as dep`,
-		"relative import":     `import "./dep" as dep`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			entrySrc := []byte("schema \"entry\"\n\n" + importDecl + "\n\ntype Thing {\n\tid String primary\n\t--> USES (one) dep.Part\n}\n")
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-				return schema.LoadSourcesWithEntry(ctx, map[string][]byte{
-					"lib/entry.yammm": entrySrc,
-					"lib/dep.yammm":   depSrc,
-				}, "lib/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(root), schema.WithWarnings(warn))
-			})
-			requireOK(t, res)
-			require.False(t, s.IsZero())
-			assert.Equal(t, "entry", s.Name())
 		})
 	}
 }

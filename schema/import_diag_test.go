@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
@@ -25,7 +28,7 @@ func resolutionIssue(t *testing.T, res diag.Result, code diag.Code) (diag.Issue,
 		}
 		return issue, details
 	}
-	t.Fatalf("no %s issue in %v", code, res)
+	require.Failf(t, "missing issue", "no %s issue in %v", code, res)
 	return diag.Issue{}, nil
 }
 
@@ -33,23 +36,11 @@ func resolutionIssue(t *testing.T, res diag.Result, code diag.Code) (diag.Issue,
 // serves the text renderer and the plugin hook: neither prints details.
 func assertProvenance(t *testing.T, issue diag.Issue, details map[string]string, wantRoot, wantOrigin, wantMessagePart string) {
 	t.Helper()
-	root, ok := details[diag.DetailKeyModuleRoot]
-	if !ok {
-		t.Errorf("issue %s carries no %s detail", issue.Code(), diag.DetailKeyModuleRoot)
-	}
-	if root != wantRoot {
-		t.Errorf("%s = %q, want %q", diag.DetailKeyModuleRoot, root, wantRoot)
-	}
-	origin, ok := details[diag.DetailKeyModuleRootOrigin]
-	if !ok {
-		t.Errorf("issue %s carries no %s detail", issue.Code(), diag.DetailKeyModuleRootOrigin)
-	}
-	if origin != wantOrigin {
-		t.Errorf("%s = %q, want %q", diag.DetailKeyModuleRootOrigin, origin, wantOrigin)
-	}
-	if !strings.Contains(issue.Message(), wantMessagePart) {
-		t.Errorf("message %q does not state the provenance in words (want %q)", issue.Message(), wantMessagePart)
-	}
+	assert.Contains(t, details, diag.DetailKeyModuleRoot)
+	assert.Equal(t, wantRoot, details[diag.DetailKeyModuleRoot])
+	assert.Contains(t, details, diag.DetailKeyModuleRootOrigin)
+	assert.Equal(t, wantOrigin, details[diag.DetailKeyModuleRootOrigin])
+	assert.Contains(t, issue.Message(), wantMessagePart)
 }
 
 // The entry imports a module-style path that does not exist, so every root arrangement reaches the same
@@ -58,14 +49,10 @@ func writeBrokenImportTree(t *testing.T) (root, entry string) {
 	t.Helper()
 	root = t.TempDir()
 	sub := filepath.Join(root, "sub")
-	if err := os.MkdirAll(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(sub, 0o750))
 	entry = filepath.Join(sub, "entry.yammm")
 	src := "schema \"entry\"\n\nimport \"lib/missing\" as m\n\ntype T {\n\tid String primary\n\t--> USES (one) m.P\n}\n"
-	if err := os.WriteFile(entry, []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(entry, []byte(src), 0o600))
 	return root, entry
 }
 
@@ -82,10 +69,7 @@ func TestImportResolveProvenance_Default(t *testing.T) {
 	assertProvenance(t, issue, details,
 		rootIdentity(t, filepath.Dir(entry)), diag.ModuleRootDefault, "defaulted to the entry schema's directory")
 
-	// The remedy names the marker, not just the root.
-	if !strings.Contains(issue.Message(), moduleroot.Marker) {
-		t.Errorf("the default clause must name %s as the remedy; message: %q", moduleroot.Marker, issue.Message())
-	}
+	assert.Contains(t, issue.Message(), moduleroot.Marker, "the remedy names the marker")
 }
 
 func TestImportResolveProvenance_Discovered(t *testing.T) {
@@ -102,9 +86,7 @@ func TestImportResolveProvenance_Discovered(t *testing.T) {
 	id := rootIdentity(t, root)
 	assertProvenance(t, issue, details, id, diag.ModuleRootDiscovered,
 		"; module root "+id+", discovered from "+id+"/"+moduleroot.Marker)
-	if !strings.HasSuffix(issue.Message(), id+"/"+moduleroot.Marker) {
-		t.Errorf("message %q does not end with the marker it was discovered from", issue.Message())
-	}
+	assert.True(t, strings.HasSuffix(issue.Message(), id+"/"+moduleroot.Marker), "message %q does not end with its marker", issue.Message())
 }
 
 func TestImportResolveProvenance_Explicit(t *testing.T) {
@@ -154,14 +136,10 @@ func TestPathEscapeProvenance(t *testing.T) {
 
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
-	if err := os.MkdirAll(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(sub, 0o750))
 	entry := filepath.Join(sub, "entry.yammm")
 	src := "schema \"entry\"\n\nimport \"../../outside/dep\" as d\n\ntype T {\n\tid String primary\n\t--> USES (one) d.P\n}\n"
-	if err := os.WriteFile(entry, []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(entry, []byte(src), 0o600))
 
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
@@ -169,9 +147,8 @@ func TestPathEscapeProvenance(t *testing.T) {
 	issue, details := resolutionIssue(t, res, diag.E_PATH_ESCAPE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
 
-	if details[diag.DetailKeyAlias] != "d" {
-		t.Errorf("alias detail = %q, want %q", details[diag.DetailKeyAlias], "d")
-	}
+	assert.Equal(t, "d", details[diag.DetailKeyAlias])
+	assert.Equal(t, "../../outside/dep", details[diag.DetailKeyImportPath])
 }
 
 func TestImportCycleProvenance(t *testing.T) {
@@ -181,16 +158,30 @@ func TestImportCycleProvenance(t *testing.T) {
 	root := t.TempDir()
 	a := filepath.Join(root, "a.yammm")
 	b := filepath.Join(root, "b.yammm")
-	if err := os.WriteFile(a, []byte("schema \"a\"\n\nimport \"b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(b, []byte("schema \"b\"\n\nimport \"a\" as a\n\ntype B {\n\tid String primary\n\t--> USES (one) a.A\n}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(a, []byte("schema \"a\"\n\nimport \"b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n"), 0o600))
+	require.NoError(t, os.WriteFile(b, []byte("schema \"b\"\n\nimport \"a\" as a\n\ntype B {\n\tid String primary\n\t--> USES (one) a.A\n}\n"), 0o600))
 
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), a, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
 	issue, details := resolutionIssue(t, res, diag.E_IMPORT_CYCLE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
+}
+
+func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {
+	t.Parallel()
+	sources := map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\nimport \"./dep\" as a\nimport \"./dep\" as b\ntype T {\n    id String primary\n}\n"),
+		"dep.yammm":  []byte("schema \"dep\"\n"),
+	}
+	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm",
+			schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(true), schema.WithWarnings(warn))
+	})
+	_, details := resolutionIssue(t, res, diag.E_DUPLICATE_IMPORT)
+	assert.Equal(t, map[string]string{
+		diag.DetailKeyImportPath: "./dep", diag.DetailKeyFirstLine: "2", diag.DetailKeyDuplicateLine: "3",
+		diag.DetailKeyFirstAlias: "a", diag.DetailKeyDuplicateAlias: "b",
+	}, details)
+	assert.Equal(t, []string{`E_DUPLICATE_IMPORT@3:1 schema "embedded://app/dep.yammm" imported multiple times; first imported here as "a"@2:1`}, issueLines(res))
 }
