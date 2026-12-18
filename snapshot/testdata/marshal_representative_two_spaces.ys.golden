@@ -1,0 +1,116 @@
+{
+  "yammm_snapshot": {
+    "version": 4,
+    "schema_name": "test",
+    "schema_hash": "sha256:fa0cde371d426aaa451d3a5d7891b85a631c56ffafc68424556f40165739b936",
+    "schema_hash_algorithm": 4,
+    "integrity_hash": "sha256:fe4b9577945bc9d3542dbf0b9663a1afb55ab547f4e80e57eabb23d8f89234a5",
+    "features": [],
+    "attestation": {
+      "values": true,
+      "associations": false
+    }
+  },
+  "types": [
+    {
+      "schema": "test",
+      "name": "Company"
+    },
+    {
+      "schema": "test",
+      "name": "Person"
+    }
+  ],
+  "instances": [
+    {
+      "type": 0,
+      "items": [
+        {
+          "key": [
+            "c1"
+          ],
+          "properties": {
+            "id": "c1",
+            "title": "Acme"
+          },
+          "provenance": null
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "items": [
+        {
+          "key": [
+            "p1"
+          ],
+          "properties": {
+            "id": "p1",
+            "name": "Alice"
+          },
+          "provenance": null
+        },
+        {
+          "key": [
+            "p2"
+          ],
+          "properties": {
+            "id": "p2",
+            "name": "Bob"
+          },
+          "edges": {
+            "EMPLOYER": [
+              {
+                "target_type": 0,
+                "target_key": [
+                  "c1"
+                ],
+                "properties": {}
+              }
+            ]
+          },
+          "provenance": null
+        },
+        {
+          "key": [
+            "p3"
+          ],
+          "properties": {
+            "id": "p3",
+            "name": "Cara"
+          },
+          "provenance": null
+        }
+      ]
+    }
+  ],
+  "diagnostics": {
+    "duplicates": [],
+    "unresolved": [
+      {
+        "source_type": 1,
+        "source_key": [
+          "p1"
+        ],
+        "relation": "EMPLOYER",
+        "target_type": 0,
+        "target_key": null,
+        "required": true,
+        "reason": "absent"
+      },
+      {
+        "source_type": 1,
+        "source_key": [
+          "p3"
+        ],
+        "relation": "EMPLOYER",
+        "target_type": 0,
+        "target_key": [
+          "c-missing"
+        ],
+        "required": true,
+        "reason": "target_missing"
+      }
+    ]
+  }
+}

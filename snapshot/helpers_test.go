@@ -2,8 +2,12 @@ package snapshot_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,4 +44,33 @@ func collectScanDir(t *testing.T, ctx context.Context, dir string) (entries []sn
 		}
 	}
 	return entries, stop
+}
+
+//nolint:contextcheck // buildSnapshot uses context.Background() internally.
+func makeSnapshotBytes(ctx context.Context, t *testing.T, opts ...snapshot.Option) []byte {
+	t.Helper()
+	s := testSchema(t)
+	snap := buildSnapshot(
+		t, s,
+		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}),
+		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"title": "Acme"}),
+	)
+	data, err := snapshot.Marshal(ctx, snap, opts...)
+	require.NoError(t, err, "Marshal")
+	return data
+}
+
+// integrityHashValue matches the first integrity_hash member, compact or indented, and holds its value's
+// text.
+var integrityHashValue = regexp.MustCompile(`"integrity_hash":\s*"([^"]*)"`)
+
+// rehashDocument recomputes a hand-edited document's integrity hash so every read path accepts the edited
+// bytes.
+func rehashDocument(t *testing.T, data []byte) []byte {
+	t.Helper()
+	at := integrityHashValue.FindSubmatchIndex(data)
+	require.NotNil(t, at, "rehashDocument: no integrity_hash value found")
+	start, end := at[2], at[3]
+	sum := sha256.Sum256(slices.Concat(data[:start], data[end:]))
+	return slices.Concat(data[:start], []byte(fmt.Sprintf("sha256:%x", sum)), data[end:])
 }

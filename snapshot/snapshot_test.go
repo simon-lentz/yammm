@@ -1371,7 +1371,15 @@ func TestMarshal_GoldenBytes(t *testing.T) {
 			"EMPLOYER", [][]any{{"c-missing"}}),
 	)
 
-	data, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent("\t"))
-	require.NoError(t, err)
-	yammmtest.Golden(t, "marshal_representative.ys", data)
+	for golden, opts := range map[string][]snapshot.Option{
+		"marshal_representative.ys":            {snapshot.WithIndent("\t")},
+		"marshal_representative_two_spaces.ys": {snapshot.WithIndent("  ")},
+		"marshal_representative_compact.ys":    {snapshot.WithMetadata(map[string]string{"run": "r1", "phase": "link"})},
+	} {
+		t.Run(golden, func(t *testing.T) {
+			data, err := snapshot.Marshal(t.Context(), snap, opts...)
+			require.NoError(t, err)
+			yammmtest.Golden(t, golden, data)
+		})
+	}
 }

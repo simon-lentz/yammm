@@ -3,28 +3,29 @@
 package snapshot_test
 
 import (
-	"context"
 	"math"
 	"runtime"
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // Skipped under -short and under the race detector, which slows the two sides by different factors;
 // scripts/test.sh runs it without -race. It does not call t.Parallel, as a [yammmtest.CPUTime] measure
 // requires.
-func TestUpdateMetadataRatioFloor(t *testing.T) {
+func TestUpdateMetadata_CostsAThirdOfARemarshalAtMost(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping the cost floor under -short")
 	}
 	raceskip.Skip(t)
 	in := loadBenchInputs(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cpu := func(run func()) time.Duration {
 		runtime.GC()
@@ -33,18 +34,14 @@ func TestUpdateMetadataRatioFloor(t *testing.T) {
 		return yammmtest.CPUTime(t) - start
 	}
 	update := func() {
-		if _, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta)); err != nil {
-			t.Fatalf("UpdateMetadata: %v", err)
-		}
+		_, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta))
+		require.NoError(t, err)
 	}
 	reMarshal := func() {
 		loaded, err := snapshot.Unmarshal(ctx, in.data, in.schema)
-		if err != nil {
-			t.Fatalf("Unmarshal: %v", err)
-		}
-		if _, err := snapshot.Marshal(ctx, loaded, snapshot.WithMetadata(in.newMeta)); err != nil {
-			t.Fatalf("Marshal: %v", err)
-		}
+		require.NoError(t, err)
+		_, err = snapshot.Marshal(ctx, loaded, snapshot.WithMetadata(in.newMeta))
+		require.NoError(t, err)
 	}
 
 	fast, slow := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
@@ -52,13 +49,8 @@ func TestUpdateMetadataRatioFloor(t *testing.T) {
 		fast = min(fast, cpu(update))
 		slow = min(slow, cpu(reMarshal))
 	}
-	if fast <= 0 {
-		t.Fatalf("UpdateMetadata measured %s of CPU time; the document is too small to time", fast)
-	}
+	require.Positive(t, fast, "the document is too small to time")
 	ratio := float64(slow) / float64(fast)
 	t.Logf("UpdateMetadata %s, Unmarshal + Marshal %s of CPU time: %.2fx", fast, slow, ratio)
-	const floor = 3.0
-	if ratio < floor {
-		t.Errorf("Unmarshal + Marshal costs %.2fx UpdateMetadata's CPU time, below the %.2fx floor", ratio, floor)
-	}
+	assert.GreaterOrEqual(t, ratio, 3.0, "Unmarshal + Marshal over UpdateMetadata's CPU time")
 }
