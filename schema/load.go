@@ -276,8 +276,8 @@ func (sp *spellings) check(candidate, importPath string) error {
 	return nil
 }
 
-// caselessKey is s under Unicode's canonical caseless match (D145), as a filesystem that folds fully finds a
-// file. The orbit step is for Cherokee, whose two cases x/text's fold swaps.
+// caselessKey returns one key for two names that Unicode's canonical caseless match (D145) matches, as a
+// filesystem that folds fully finds a file. The orbit step is for Cherokee, whose two cases x/text's fold swaps.
 func caselessKey(fold cases.Caser, s string) string {
 	folded := fold.String(norm.NFD.String(s))
 	var b strings.Builder
@@ -285,24 +285,15 @@ func caselessKey(fold cases.Caser, s string) string {
 	for _, r := range folded {
 		b.WriteRune(leastOfOrbit(r))
 	}
-	return norm.NFD.String(b.String())
+	return b.String()
 }
 
-// leastOfOrbit returns the least simple-fold equivalent of r that shares its canonical combining class. A
-// member of another class, such as U+0345 in iota's orbit, would move under the final decomposition.
 func leastOfOrbit(r rune) rune {
-	class := combiningClass(r)
 	least := r
 	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-		if f < least && combiningClass(f) == class {
-			least = f
-		}
+		least = min(least, f)
 	}
 	return least
-}
-
-func combiningClass(r rune) uint8 {
-	return norm.NFD.PropertiesString(string(r)).CCC()
 }
 
 // namedElements counts the elements importPath spells by name, so not a leading "..".
@@ -340,7 +331,7 @@ func (sp *spellings) dirNames(dir string) ([]string, error) {
 }
 
 // readFile returns a [pathEscapeError] for a path that leaves the root, a plain error for one that names
-// nothing, a [sourceTooLargeError], and an [importReadError] for every other failure.
+// nothing, and an [importReadError] for every other failure.
 func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	f, err := rl.openFile(relativePath)
 	if err != nil {
@@ -352,13 +343,10 @@ func (rl *rootLoader) readFile(relativePath string) ([]byte, error) {
 	defer f.Close()
 
 	content, err := readSource(f, fmt.Sprintf("import %q", relativePath))
-	if err == nil {
-		return content, nil
+	if err != nil {
+		return nil, &importReadError{err: err}
 	}
-	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
-		return nil, tooLarge
-	}
-	return nil, &importReadError{err: err}
+	return content, nil
 }
 
 // handleOpenError converts the error of a path [rootLoader.judge] took as local, so an escape or a walk past

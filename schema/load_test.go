@@ -2,9 +2,11 @@ package schema_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,8 +20,11 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/hostpath"
+	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -1875,4 +1880,917 @@ func TestLoadSources_DiamondClosureRegistrationLinear(t *testing.T) {
 	require.Less(t, doubled, 64*base,
 		"diamond closure registration must be per-schema, not per-import-path: depth 24 took %s against depth 12's %s",
 		doubled, base)
+}
+
+const (
+	hostPathDep   = "schema \"reldep\"\n\ntype Zone {\n\tcode String primary\n}\n"
+	hostPathEntry = "schema \"relmain\"\n\nimport \"./rel_dep\" as dep\n\ntype Site {\n\tid String primary\n\t--> IN_ZONE (one) dep.Zone\n}\n"
+	// hostPathDepImporting replaces hostPathDep where the import has a relative import of its own.
+	hostPathDepImporting = "schema \"reldep\"\n\nimport \"./rel_leaf\" as leaf\n\ntype Zone {\n\tcode String primary\n\t--> IN_REGION (one) leaf.Region\n}\n"
+	hostPathLeaf         = "schema \"relleaf\"\n\ntype Region {\n\tcode String primary\n}\n"
+)
+
+// An identity spells a decomposed name in NFC and may name no file, so every import resolves from the host
+// path its importer was read from. A backslash is part of a file name on Unix.
+func TestHostPath_Loads(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct {
+		name     string
+		unixOnly bool
+		run      func(t *testing.T, tmp string) (ok bool, detail string)
+	}{
+		{
+			name: "Load, plain directory, explicit root",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "plain")
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, "rel_main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name: "Load, composed directory, explicit root",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "caf\u00e9")
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, "rel_main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name: "Load, decomposed directory, explicit root",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "cafe\u0301")
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, "rel_main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name: "Load, decomposed directory, implicit root",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "cafe\u0301")
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, "rel_main.yammm"), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name: "Load, decomposed directory, an import with a relative import of its own",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "cafe\u0301")
+				entry := writeHostPathModule(t, dir, "rel_main.yammm")
+				writeHostPathFile(t, filepath.Join(dir, "rel_dep.yammm"), hostPathDepImporting)
+				writeHostPathFile(t, filepath.Join(dir, "rel_leaf.yammm"), hostPathLeaf)
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name: "LoadSourcesWithEntry, composed directory",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				return loadSourcesOutcome(t, filepath.Join(tmp, "caf\u00e9"))
+			},
+		},
+		{
+			name: "LoadSourcesWithEntry, decomposed directory",
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				return loadSourcesOutcome(t, filepath.Join(tmp, "cafe\u0301"))
+			},
+		},
+		{
+			name:     "Load, import under a directory named x\\y",
+			unixOnly: true,
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, `x\y`)
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, "rel_main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name:     "Load, entry named m\\main.yammm",
+			unixOnly: true,
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "e")
+				return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), writeHostPathModule(t, dir, `m\main.yammm`), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				}))
+			},
+		},
+		{
+			name:     "a\\b.yammm and a/b.yammm are two sources",
+			unixOnly: true,
+			run: func(t *testing.T, tmp string) (bool, string) {
+				t.Helper()
+				dir := filepath.Join(tmp, "two")
+				writeHostPathFile(t, filepath.Join(dir, `a\b.yammm`), "schema \"one\"\n\ntype One {\n\tid String primary\n}\n")
+				writeHostPathFile(t, filepath.Join(dir, "a", "b.yammm"), "schema \"two\"\n\ntype Two {\n\tid String primary\n}\n")
+				one, resOne := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), filepath.Join(dir, `a\b.yammm`), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				})
+				two, resTwo := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), filepath.Join(dir, "a", "b.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+				})
+				if one.IsZero() || two.IsZero() {
+					return false, fmt.Sprintf("a load failed: %v / %v", issueCodes(resOne), issueCodes(resTwo))
+				}
+				return one.SourceID() != two.SourceID(), fmt.Sprintf("SourceIDs %q and %q", one.SourceID(), two.SourceID())
+			},
+		},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			if row.unixOnly && runtime.GOOS == "windows" {
+				t.Skip("a backslash is a separator on Windows")
+			}
+			ok, detail := row.run(t, t.TempDir())
+			assert.True(t, ok, "the row fails: %s", detail)
+		})
+	}
+}
+
+// The filesystem finds one directory by two spellings, so an import resolves whichever spelling the root and
+// the entry were given in.
+func TestHostPath_LoadsWhenTheRootAndTheEntryAreSpelledDifferently(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct {
+		name string
+		// spell derives the root and the entry path handed to the loader from the created directory and entry
+		// path.
+		spell func(dir, entry, lowerDir, lowerEntry string) (root, path string)
+	}{
+		{
+			name:  "the root is typed in another case",
+			spell: func(_, entry, lowerDir, _ string) (string, string) { return lowerDir, entry },
+		},
+		{
+			name:  "the entry is typed in another case",
+			spell: func(dir, _, _, lowerEntry string) (string, string) { return dir, lowerEntry },
+		},
+	}
+
+	doors := []struct {
+		name string
+		load func(t *testing.T, root, path string) (schema.Schema, diag.Result)
+	}{
+		{
+			name: "Load",
+			load: func(t *testing.T, root, path string) (schema.Schema, diag.Result) {
+				t.Helper()
+				return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), path, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+				})
+			},
+		},
+		{
+			name: "LoadSourcesWithEntry",
+			load: func(t *testing.T, root, path string) (schema.Schema, diag.Result) {
+				t.Helper()
+				return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+					return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{path: []byte(hostPathEntry)}, path, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+				})
+			},
+		},
+	}
+
+	for _, door := range doors {
+		for _, row := range rows {
+			t.Run(door.name+", "+row.name, func(t *testing.T) {
+				t.Parallel()
+				base := t.TempDir()
+				if !yammmtest.CaseFoldingFilesystem(t, base) {
+					t.Skip("the filesystem is case-sensitive, so two spellings name two directories")
+				}
+				dir := filepath.Join(base, "Proj")
+				entry := writeHostPathModule(t, dir, "rel_main.yammm")
+				lowerDir := filepath.Join(base, "proj")
+				lowerEntry := filepath.Join(lowerDir, "rel_main.yammm")
+
+				root, path := row.spell(dir, entry, lowerDir, lowerEntry)
+				s, res := door.load(t, root, path)
+				ok, detail := loadOutcome(s, res)
+				require.True(t, ok, "loading %q under root %q fails: %s", path, root, detail)
+				assert.Equal(t, canonicalPath(t, root), s.ModuleRoot(), "the root as its directory lists it")
+			})
+		}
+	}
+}
+
+// The import is reached through a link inside the module root, so its "../" climbs out of the link's target,
+// not out of the directory holding the link.
+func TestHostPath_ImportThroughALinkedDirectoryResolvesFromItsTarget(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeHostPathFile(t, filepath.Join(root, "a", "b", "rel_dep.yammm"),
+		"schema \"reldep\"\n\nimport \"../rel_leaf\" as leaf\n\ntype Zone {\n\tcode String primary\n\t--> IN_REGION (one) leaf.Region\n}\n")
+	writeHostPathFile(t, filepath.Join(root, "a", "rel_leaf.yammm"), hostPathLeaf)
+	if err := os.Symlink(filepath.Join("a", "b"), filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	entry := filepath.Join(root, "rel_main.yammm")
+	writeHostPathFile(t, entry,
+		"schema \"relmain\"\n\nimport \"./link/rel_dep\" as dep\n\ntype Site {\n\tid String primary\n\t--> IN_ZONE (one) dep.Zone\n}\n")
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+	})
+	loaded, detail := loadOutcome(s, res)
+	require.True(t, loaded, "the load fails: %s", detail)
+	dep, ok := s.ImportByAlias("dep")
+	require.True(t, ok, "the entry's import dep is not bound")
+	require.False(t, dep.Schema().IsZero(), "the entry's import dep is not bound")
+	leaf, ok := dep.Schema().ImportByAlias("leaf")
+	require.True(t, ok, "dep's import leaf is not bound")
+	require.False(t, leaf.Schema().IsZero(), "dep's import leaf is not bound")
+	want, err := location.SourceIDFromPath(canonicalPath(t, filepath.Join(root, "a", "rel_leaf.yammm")))
+	require.NoError(t, err)
+	assert.Equal(t, want, leaf.ResolvedSourceID())
+}
+
+// writeHostPathModule writes an entry that imports "./rel_dep", and the imported file, into dir, and returns
+// the entry path.
+func writeHostPathModule(t *testing.T, dir, entry string) string {
+	t.Helper()
+	writeHostPathFile(t, filepath.Join(dir, "rel_dep.yammm"), hostPathDep)
+	p := filepath.Join(dir, entry)
+	writeHostPathFile(t, p, hostPathEntry)
+	return p
+}
+
+func writeHostPathFile(t *testing.T, p, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+}
+
+// loadSourcesOutcome loads the entry from memory as the editor does: keyed by its resolved host path, with
+// its directory as the root and the import left on disk.
+func loadSourcesOutcome(t *testing.T, dir string) (bool, string) {
+	t.Helper()
+	entry, err := hostpath.Resolve(writeHostPathModule(t, dir, "rel_main.yammm"))
+	require.NoError(t, err)
+	return loadOutcome(diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.LoadSourcesWithEntry(t.Context(),
+			map[string][]byte{entry: []byte(hostPathEntry)}, entry, schema.WithModuleRoot(filepath.Dir(entry)), schema.WithWarnings(warn))
+	}))
+}
+
+func loadOutcome(s schema.Schema, res diag.Result) (bool, string) {
+	return !s.IsZero() && diagtest.Err(res) == nil, fmt.Sprintf("schema loaded: %v, issues: %v", !s.IsZero(), issueCodes(res))
+}
+
+// Every span source beside the detail is an identity, not the bytes the host gives its directory.
+func TestHostPath_ModuleRootDetailIsTheRootsIdentity(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct{ name, dir string }{
+		{"a plain root directory", "plain"},
+		{"a root directory with a decomposed name", "cafe\u0301"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join(t.TempDir(), row.dir)
+			entry := filepath.Join(root, "main.yammm")
+			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"./missing\" as missing\n\ntype T {\n\tid String primary\n}\n")
+
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+			})
+			want := rootIdentity(t, root)
+
+			var detail, message string
+			found := false
+			for issue := range res.Issues() {
+				if issue.Code() != diag.E_IMPORT_RESOLVE {
+					continue
+				}
+				found, message = true, issue.Message()
+				for _, d := range issue.Details() {
+					if d.Key == diag.DetailKeyModuleRoot {
+						detail = d.Value
+					}
+				}
+				break
+			}
+			require.True(t, found, "no E_IMPORT_RESOLVE in %v", issueCodes(res))
+
+			assert.Equal(t, want, detail)
+			assert.Contains(t, message, want)
+		})
+	}
+}
+
+func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct{ name, dir string }{
+		{"a plain marker directory", "plain"},
+		{"a marker directory with a decomposed name", "cafe\u0301"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join(t.TempDir(), row.dir)
+			writeHostPathFile(t, filepath.Join(root, moduleroot.Marker), "module example.com/thing\n")
+			entry := filepath.Join(root, "main.yammm")
+			writeHostPathFile(t, entry, "schema \"main\"\n\ntype T {\n\tid String primary\n}\n")
+
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+			})
+			want := rootIdentity(t, root)
+
+			found := false
+			for issue := range res.Issues() {
+				if issue.Code() != diag.E_LOAD_MODULE_ROOT_MALFORMED {
+					continue
+				}
+				found = true
+				for _, d := range issue.Details() {
+					if d.Key == diag.DetailKeyModuleRoot {
+						assert.Equal(t, want, d.Value, "the module_root detail is the marker directory's identity")
+					}
+				}
+			}
+			require.True(t, found, "no E_LOAD_MODULE_ROOT_MALFORMED in %v", issueCodes(res))
+		})
+	}
+}
+
+func issueCodes(res diag.Result) []string {
+	var codes []string
+	for issue := range res.Issues() {
+		codes = append(codes, issue.Code().String())
+	}
+	return codes
+}
+
+// Through a link to a descriptor, the host's name for the descriptor's file may reach no file or another one.
+// So the entry is read through the path as typed, and named by it.
+func TestHostPath_LoadsThroughALinkToADescriptor(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no descriptor paths")
+	}
+	dir := t.TempDir()
+	held := filepath.Join(dir, "s.yammm")
+	require.NoError(t, os.WriteFile(held, []byte(hostPathLeaf), 0o600))
+	f, err := os.Open(held)
+	require.NoError(t, err)
+	defer f.Close()
+	link := filepath.Join(dir, "l")
+	require.NoError(t, os.Symlink(fmt.Sprintf("/dev/fd/%d", f.Fd()), link))
+	s, err := schema.Load(t.Context(), link)
+	require.NoError(t, err)
+	assert.Equal(t, "relleaf", s.Name())
+	want, err := location.SourceIDFromPath(link)
+	require.NoError(t, err)
+	assert.Equal(t, want, s.SourceID())
+	assert.True(t, strings.HasSuffix(s.SourceID().String(), "/l"), "SourceID = %q, want the typed path's identity %q", s.SourceID(), want)
+}
+
+// Linux names the directory through procfs, so an entry under it and its relative imports lie under the root.
+func TestHostPath_AModuleRootThroughADirectorysDescriptorLoads(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux names a directory's descriptor by the directory's path")
+	}
+	m := t.TempDir()
+	writeHostPathFile(t, filepath.Join(m, "a.yammm"), "schema \"a\"\n\nimport \"./b\" as b\n\ntype T {\n\tid String primary\n\t--> TO (one) b.U\n}\n")
+	writeHostPathFile(t, filepath.Join(m, "b.yammm"), "schema \"b\"\n\ntype U {\n\tid String primary\n}\n")
+	d, err := os.Open(m)
+	require.NoError(t, err)
+	defer d.Close()
+	root := fmt.Sprintf("/dev/fd/%d", d.Fd())
+	_, err = schema.Load(t.Context(), filepath.Join(m, "a.yammm"), schema.WithModuleRoot(root))
+	assert.NoError(t, err, root)
+}
+
+func TestHostPath_ARefusedEntryIsNamedOnceAsTyped(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{filepath.Join(dir, "missing.yammm"), filepath.Join(dir, "x\xffq.yammm")} {
+		_, err := schema.Load(t.Context(), p)
+		require.Error(t, err, p)
+		msg, named := err.Error(), strconv.Quote(p)
+		// An unquoted repeat, as a path error's own text, counts too.
+		bare := strings.Count(msg, p)
+		if strings.Contains(named, p) {
+			bare -= strings.Count(msg, named)
+		}
+		assert.Equal(t, 1, strings.Count(msg, named), "%q %s", p, named)
+		assert.Zero(t, bare, "%q %s", p, named)
+	}
+	t.Chdir(dir)
+	_, err := schema.Load(t.Context(), "nope.yammm")
+	if assert.Error(t, err) {
+		assert.Contains(t, err.Error(), `read "nope.yammm":`)
+		assert.Equal(t, 1, strings.Count(err.Error(), "nope.yammm"))
+	}
+}
+
+// The dot-dot element is evaluated on the text for both the read and the identity, so the file beside the
+// link is read. The kernel would climb out of the link's target.
+func TestHostPath_AnEntryIsReadAtTheFileItsIdentityNames(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs elevation on Windows")
+	}
+	dir := t.TempDir()
+	writeHostPathFile(t, filepath.Join(dir, "x.yammm"), "schema \"text\"\n\ntype T {\n\tid String primary\n}\n")
+	writeHostPathFile(t, filepath.Join(dir, "real", "x.yammm"), "schema \"kernel\"\n\ntype T {\n\tid String primary\n}\n")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "real", "deep"), 0o750))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "real", "deep"), filepath.Join(dir, "link")))
+	// Built by hand: filepath.Join would clean the ".." away.
+	s, err := schema.Load(t.Context(), filepath.Join(dir, "link")+"/../x.yammm")
+	require.NoError(t, err)
+	want, err := location.SourceIDFromPath(filepath.Join(dir, "x.yammm"))
+	require.NoError(t, err)
+	assert.Equal(t, "text", s.Name())
+	assert.Equal(t, want, s.SourceID())
+}
+
+// soloSchema imports nothing, so a load of it never needs its module root. importingSchema imports lib/dep,
+// which a root holding lib/dep.yammm serves.
+const (
+	soloSchema      = "schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"
+	importingSchema = "schema \"main\"\n\nimport \"lib/dep\" as dep\n\ntype T {\n\tid String primary\n}\n"
+	depSchema       = "schema \"dep\"\n\ntype D {\n\tid String primary\n}\n"
+)
+
+func TestLoad_RefusesAnExplicitModuleRootThatIsNotADirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"solo.yammm":    soloSchema,
+		"main.yammm":    importingSchema,
+		"lib/dep.yammm": depSchema,
+		"plain":         "",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	plain := filepath.Join(dir, "plain")
+	// The refusal reads as Unix's ENOTDIR on every host, Windows included.
+	const notDirectory = "not a directory"
+	type refusal struct {
+		name  string
+		root  string
+		cause string // a missing path's cause is the host's own text
+	}
+	refusals := []refusal{
+		{"a missing path", filepath.Join(dir, "missing"), ""},
+		{"a regular file", plain, notDirectory},
+		{"a path under a regular file", filepath.Join(plain, "sub"), notDirectory},
+	}
+	// The message opens with the root as given, and its cause names where the link resolves it.
+	if err := os.Symlink(dir, filepath.Join(dir, "via")); err == nil {
+		refusals = append(refusals, refusal{"a regular file through a linked directory", filepath.Join(dir, "via", "plain"), notDirectory})
+	}
+	for _, entry := range []string{"solo.yammm", "main.yammm"} {
+		for _, c := range refusals {
+			t.Run(entry+", "+c.name, func(t *testing.T) {
+				t.Parallel()
+				checkRefusedRoot(t, filepath.Join(dir, entry), c.root, c.cause)
+			})
+		}
+		// A ".." after a regular file takes its parent on the text, as every path the loader resolves does.
+		for name, root := range map[string]string{"an existing directory": dir, "a regular file's parent, spelled through it": plain + string(filepath.Separator) + ".."} {
+			t.Run(entry+", "+name, func(t *testing.T) {
+				t.Parallel()
+				s, err := schema.Load(context.Background(), filepath.Join(dir, entry), schema.WithModuleRoot(root))
+				assert.False(t, s.IsZero(), "Load under module root %s failed: %s", root, err)
+				assert.NoError(t, err, root)
+			})
+		}
+	}
+}
+
+// checkRefusedRoot never stops the test, so a goroutine may call it.
+func checkRefusedRoot(t *testing.T, entry, root, cause string) {
+	t.Helper()
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(context.Background(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
+	})
+	assert.True(t, s.IsZero(), "Load returned a schema under module root %s", root)
+	var issues []diag.Issue
+	for issue := range res.Issues() {
+		issues = append(issues, issue)
+	}
+	if !assert.Len(t, issues, 1, "%s", res) {
+		return
+	}
+	got := issues[0]
+	assert.Equal(t, diag.Fatal, got.Severity())
+	assert.Equal(t, diag.E_LOAD_IO_FAILURE, got.Code())
+	for _, want := range []string{"invalid module root " + strconv.Quote(root), cause} {
+		assert.Contains(t, got.Message(), want)
+	}
+	// The message quotes the root, so a base in bytes that are not UTF-8 is counted as it reads there,
+	// escaped.
+	assert.Equal(t, 1, strings.Count(got.Message(), strings.Trim(strconv.Quote(filepath.Base(root)), `"`)), got.Message())
+}
+
+// An in-memory load's root names its sources' identities, so it needs no directory there.
+func TestLoadSourcesWithEntry_TakesARootNoDirectoryHolds(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "missing")
+	sources := map[string][]byte{
+		"entry.yammm": []byte("schema \"entry\"\n\nimport \"./dep\" as dep\n\ntype T {\n\tid String primary\n}\n"),
+		"dep.yammm":   []byte(depSchema),
+	}
+	s, err := schema.LoadSourcesWithEntry(context.Background(), sources, "entry.yammm", schema.WithModuleRoot(root))
+	assert.False(t, s.IsZero(), "LoadSourcesWithEntry under root %s failed: %s", root, err)
+	assert.NoError(t, err, root)
+}
+
+// A root that is a regular file, or lies under one, gives no source key an identity.
+func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	require.NoError(t, os.WriteFile(plain, nil, 0o600))
+	solo := []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n")
+	for _, root := range []string{plain, filepath.Join(plain, "sub")} {
+		for _, key := range []string{"entry.yammm", filepath.Join(dir, "entry.yammm")} {
+			_, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{key: solo}, key, schema.WithModuleRoot(root))
+			re, ok := errors.AsType[*diag.ResultError](err)
+			require.True(t, ok, "root %s, key %s: got %v, want one issue", root, key, err)
+			require.Equal(t, 1, re.Result.Len(), "%s %s", root, key)
+			for issue := range re.Result.Issues() {
+				assert.Equal(t, diag.Fatal, issue.Severity(), "%s %s", root, key)
+				assert.Equal(t, diag.E_LOAD_IO_FAILURE, issue.Code(), "%s %s", root, key)
+				assert.Equal(t, fmt.Sprintf("invalid module root %q: not a directory", root), issue.Message(), "%s %s", root, key)
+			}
+		}
+	}
+}
+
+// A missing plain WithModuleRoot root loads, since it may name the keys of sources that are not on disk. It
+// does so after a found root too: the option passed last names the root and its origin.
+func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "solo.yammm")
+	require.NoError(t, os.WriteFile(entry, []byte(soloSchema), 0o600))
+	plain := filepath.Join(dir, "plain")
+	require.NoError(t, os.WriteFile(plain, nil, 0o600))
+	sources := map[string][]byte{entry: []byte(soloSchema)}
+
+	for _, row := range []struct {
+		root  string
+		loads bool
+	}{{plain, false}, {filepath.Join(dir, "missing"), true}, {filepath.Join(plain, "sub"), false}} {
+		root := row.root
+		_, want := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
+		require.Error(t, want, root)
+		_, got := schema.LoadSourcesWithEntry(t.Context(), sources, entry, loadopt.ModuleRoot[schema.Option](root, diag.ModuleRootExplicit))
+		if assert.Error(t, got, root) {
+			assert.Equal(t, want.Error(), got.Error(), root)
+		}
+		if re, ok := errors.AsType[*diag.ResultError](got); assert.True(t, ok, root) {
+			assert.True(t, re.Result.HasFatal(), "under the found explicit root %q the refusal %v is no Fatal", root, got)
+		}
+		_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(root))
+		if row.loads {
+			assert.NoError(t, err, "WithModuleRoot(%q) failed a load that imports nothing", root)
+			found := loadopt.ModuleRoot[schema.Option](dir, diag.ModuleRootExplicit)
+			_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, found, schema.WithModuleRoot(root))
+			assert.NoError(t, err, "WithModuleRoot(%q) after a found explicit root failed a load that imports nothing", root)
+		} else if assert.Error(t, err, root) {
+			assert.Equal(t, want.Error(), err.Error(), "WithModuleRoot(%q) gave another error than Load's", root)
+		}
+	}
+	_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(dir))
+	assert.NoError(t, err)
+}
+
+// The schema's directory does not exist yet, and the schema imports nothing.
+func TestLoadSourcesWithEntry_AFoundRootIsOpenedAtItsFirstImport(t *testing.T) {
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "missing")
+	entry := filepath.Join(missing, "solo.yammm")
+	sources := map[string][]byte{entry: []byte(soloSchema)}
+	for _, origin := range []string{diag.ModuleRootDiscovered, diag.ModuleRootDefault} {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, loadopt.ModuleRoot[schema.Option](missing, origin))
+		if assert.NoError(t, err, "a %s root that does not exist failed a load that imports nothing", origin) {
+			assert.False(t, s.IsZero(), origin)
+		}
+	}
+}
+
+// Load runs the ladder itself, so it refuses a root found by another ladder rather than ignore the origin it
+// carries.
+func TestLoad_RefusesAFoundRoot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "solo.yammm")
+	require.NoError(t, os.WriteFile(entry, []byte(soloSchema), 0o600))
+	_, err := schema.Load(t.Context(), entry, loadopt.ModuleRoot[schema.Option](dir, diag.ModuleRootDiscovered))
+	if assert.Error(t, err) {
+		assert.Contains(t, err.Error(), "schema.Load does not take the ModuleRoot option")
+	}
+}
+
+// A path that names nothing is the schema's to correct, an Error E_IMPORT_RESOLVE. A file the filesystem
+// cannot read is the filesystem's, a Fatal E_LOAD_IO_FAILURE at the declaration.
+func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name     string
+		setup    func(t *testing.T, dir string)
+		code     diag.Code
+		severity diag.Severity
+	}{
+		{"a missing file", func(*testing.T, string) {}, diag.E_IMPORT_RESOLVE, diag.Error},
+		{"a path under a regular file", func(t *testing.T, dir string) {
+			t.Helper()
+			writeHostPathFile(t, filepath.Join(dir, "sub"), "x")
+		}, diag.E_IMPORT_RESOLVE, diag.Error},
+		{"a directory", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub", "dep.yammm"), 0o750))
+		}, diag.E_LOAD_IO_FAILURE, diag.Fatal},
+		{"a file the process may not read", func(t *testing.T, dir string) {
+			t.Helper()
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("the host lets this process read a file of mode 0")
+			}
+			p := filepath.Join(dir, "sub", "dep.yammm")
+			writeHostPathFile(t, p, sandboxedZone)
+			require.NoError(t, os.Chmod(p, 0))
+		}, diag.E_LOAD_IO_FAILURE, diag.Fatal},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			entry := filepath.Join(dir, "main.yammm")
+			writeHostPathFile(t, entry, importerOf("main", [2]string{"./sub/dep", "Zone"}))
+			row.setup(t, dir)
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+			})
+			require.True(t, s.IsZero(), "the import loaded")
+			wantCounts(t, res, map[diag.Code]int{row.code: 1})
+			for issue := range res.Issues() {
+				assert.Equal(t, row.severity, issue.Severity())
+				assert.Equal(t, 3, issue.Span().Start.Line)
+			}
+		})
+	}
+}
+
+// On a case-insensitive filesystem "./Common" finds common.yammm, and a load that took it would key one file
+// under two names.
+func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
+	t.Parallel()
+	probe := t.TempDir()
+	writeHostPathFile(t, filepath.Join(probe, "x.yammm"), "")
+	if _, err := os.Stat(filepath.Join(probe, "X.yammm")); err != nil {
+		t.Skip("the filesystem is case-sensitive, so no other spelling finds a file")
+	}
+	for name, c := range map[string]struct{ path, typed, disk string }{
+		"a file":      {"./Common", "Common.yammm", "common.yammm"},
+		"a directory": {"./Lib/common", "Lib", "lib"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeHostPathFile(t, filepath.Join(dir, "common.yammm"), sandboxedZone)
+			writeHostPathFile(t, filepath.Join(dir, "lib", "common.yammm"), sandboxedZone)
+			entry := filepath.Join(dir, "main.yammm")
+			writeHostPathFile(t, entry, importerOf("main", [2]string{"./common", "Zone"}, [2]string{c.path, "Zone"}))
+			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+			})
+			require.True(t, s.IsZero(), "import %q loaded", c.path)
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			want := `spells "` + c.typed + `", which the disk spells "` + c.disk + `"`
+			for issue := range res.Issues() {
+				assert.Equal(t, 4, issue.Span().Start.Line)
+				assert.Contains(t, issue.Message(), want)
+			}
+		})
+	}
+}
+
+// The rule holds the import's own text, with or without a module root. An importer reached through another
+// spelling of its directory still imports as the disk spells the import.
+func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
+	t.Parallel()
+	probe := t.TempDir()
+	writeHostPathFile(t, filepath.Join(probe, "x.yammm"), "")
+	if _, err := os.Stat(filepath.Join(probe, "X.yammm")); err != nil {
+		t.Skip("the filesystem is case-sensitive, so no other spelling finds a file")
+	}
+	t.Run("the importer's directory spelled otherwise", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeHostPathFile(t, filepath.Join(dir, "sub", "dep.yammm"), sandboxedZone)
+		writeHostPathFile(t, filepath.Join(dir, "sub", "main.yammm"), importerOf("main", [2]string{"./dep", "Zone"}))
+		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), filepath.Join(dir, "SUB", "main.yammm"), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
+		})
+		require.False(t, s.IsZero(), "drew %v; the import spells only dep, as the disk does", issueCodes(res))
+		require.Zero(t, res.Len(), "%v", issueCodes(res))
+	})
+	t.Run("no module root", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeHostPathFile(t, filepath.Join(dir, "common.yammm"), sandboxedZone)
+		entry := filepath.Join(dir, "main.yammm")
+		sources := map[string][]byte{
+			entry:                              []byte(importerOf("main", [2]string{"./Common", "Zone"})),
+			filepath.Join(dir, "common.yammm"): []byte(sandboxedZone),
+		}
+		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithWarnings(warn))
+		})
+		require.True(t, s.IsZero(), `import "./Common" loaded`)
+		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		for issue := range res.Issues() {
+			assert.Contains(t, issue.Message(), `spells "Common.yammm", which the disk spells "common.yammm"`)
+		}
+	})
+	// A name that folds alike is printed escaped. A decoy is a name beside the file that does not match the
+	// typed spelling caselessly, and sorts before the file.
+	for _, row := range []struct{ name, disk, typed, decoy string }{
+		{"full case folding, SS", "\u00df", "SS", ""},
+		{"full case folding, ff", "\ufb00", "ff", ""},
+		{"the Kelvin sign", "\u212a", "k", ""},
+		{"Cherokee, the capital on disk", "\u13a0", "\uab70", ""},
+		{"Cherokee, the small letter on disk", "\uab70", "\u13a0", ""},
+		{"iota beside a mark that comes first", "\u03af", "\u038a", "\u0301\u03b9"},
+		{"a canonical twin, decomposed before folding", "\u03ac", "\u1f71", ""},
+	} {
+		disk, typed, decoy := row.disk, row.typed, row.decoy
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeHostPathFile(t, filepath.Join(dir, disk+".yammm"), sandboxedZone)
+			if decoy != "" {
+				writeHostPathFile(t, filepath.Join(dir, decoy+".yammm"), sandboxedZone)
+			}
+			if _, err := os.Stat(filepath.Join(dir, typed+".yammm")); err != nil {
+				t.Skip("the filesystem does not find the file under this spelling")
+			}
+			entry := filepath.Join(dir, "main.yammm")
+			writeHostPathFile(t, entry, importerOf("main", [2]string{"./" + typed, "Zone"}))
+			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+			})
+			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			for issue := range res.Issues() {
+				want := "spells " + strconv.QuoteToASCII(typed+".yammm") + ", which the disk spells " + strconv.QuoteToASCII(disk+".yammm")
+				assert.Contains(t, issue.Message(), want)
+			}
+		})
+	}
+	t.Run("normalization alone", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		disk := "cafe\u0301.yammm" // decomposed
+		writeHostPathFile(t, filepath.Join(dir, disk), sandboxedZone)
+		if _, err := os.Stat(filepath.Join(dir, "caf\u00e9.yammm")); err != nil {
+			t.Skip("the filesystem tells the normalization forms apart")
+		}
+		entry := filepath.Join(dir, "main.yammm")
+		writeHostPathFile(t, entry, importerOf("main", [2]string{"./caf\u00e9", "Zone"}))
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+		})
+		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		for issue := range res.Issues() {
+			assert.Contains(t, issue.Message(), `spells "caf\u00e9.yammm", which the disk spells "cafe\u0301.yammm"`)
+		}
+	})
+	t.Run("case and normalization at once", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		disk := "Ét.yammm" // upper case, decomposed
+		writeHostPathFile(t, filepath.Join(dir, disk), sandboxedZone)
+		if _, err := os.Stat(filepath.Join(dir, "ét.yammm")); err != nil {
+			t.Skip("the filesystem tells the spellings apart")
+		}
+		entry := filepath.Join(dir, "main.yammm")
+		writeHostPathFile(t, entry, importerOf("main", [2]string{"./ét", "Zone"}))
+		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+		})
+		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		for issue := range res.Issues() {
+			assert.Contains(t, issue.Message(), "which the disk spells "+strconv.QuoteToASCII(disk))
+		}
+	})
+}
+
+func writeMarker(t *testing.T, dir, content string) {
+	t.Helper()
+	path := filepath.Join(dir, moduleroot.Marker)
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600), path)
+}
+
+// The import reaches outside the entry directory, so without discovery this load fails.
+func TestLoad_DiscoversMarker(t *testing.T) {
+	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+
+	root, entry := writeModuleTree(t)
+	writeMarker(t, root, "# project root\n")
+
+	s, err := schema.Load(t.Context(), entry)
+	require.NoError(t, err)
+	assert.Equal(t, canonicalPath(t, root), s.ModuleRoot())
+}
+
+// The entry directory is the module root when no marker stands above it.
+func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
+	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "solo.yammm")
+	require.NoError(t, os.WriteFile(path, []byte("schema \"solo\"\n\ntype T {\n\tid String primary\n}\n"), 0o600))
+
+	s, res := schema.Load(t.Context(), path)
+	require.NoError(t, res)
+	assert.Equal(t, canonicalPath(t, dir), s.ModuleRoot())
+}
+
+// The severity is Error, not Fatal: the marker is user content that its author corrects.
+func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
+	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+
+	root, entry := writeModuleTree(t)
+	writeMarker(t, root, "module example.com/thing\n")
+
+	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
+	})
+	assert.True(t, s.IsZero(), "a malformed marker must not produce a schema")
+	require.Error(t, diagtest.Err(res))
+	assert.False(t, res.HasFatal(), "a malformed marker is Error severity, reported as an invalid schema is, not Fatal")
+
+	var found bool
+	for issue := range res.Issues() {
+		if issue.Code() == diag.E_LOAD_MODULE_ROOT_MALFORMED {
+			found = true
+			details := map[string]string{}
+			for _, d := range issue.Details() {
+				details[d.Key] = d.Value
+			}
+			assert.Equal(t, rootIdentity(t, root), details[diag.DetailKeyModuleRoot])
+			assert.Equal(t, diag.ModuleRootDiscovered, details[diag.DetailKeyModuleRootOrigin])
+		}
+	}
+	assert.True(t, found, "no E_LOAD_MODULE_ROOT_MALFORMED in %v", res)
+}
+
+// An explicit root wins before discovery runs, so a caller can override a marker it did not put there, a
+// broken one included.
+func TestLoad_ExplicitRootDoesNotReadTheMarker(t *testing.T) {
+	t.Parallel()
+	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+
+	root, entry := writeModuleTree(t)
+	writeMarker(t, root, "definitely not a comment\n")
+
+	s, err := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
+	require.NoError(t, err)
+	assert.Equal(t, canonicalPath(t, root), s.ModuleRoot())
+}
+
+// A synthetic root stands in for the module root, and gogen derives its embedded keys from it.
+func TestModuleRoot_ReportsSyntheticRoot(t *testing.T) {
+	t.Parallel()
+
+	sources := map[string][]byte{
+		"assets/main.yammm": []byte("schema \"main\"\n\nimport \"assets/dep\" as dep\n\ntype T {\n\tid String primary\n\t--> USES (one) dep.P\n}\n"),
+		"assets/dep.yammm":  []byte("schema \"dep\"\n\ntype P {\n\tpid String primary\n}\n"),
+	}
+	s, err := schema.LoadSourcesWithEntry(t.Context(), sources, "assets/main.yammm",
+		schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(true))
+	require.NoError(t, err)
+	assert.Equal(t, "embedded://app", s.ModuleRoot())
 }
