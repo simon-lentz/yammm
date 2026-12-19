@@ -407,6 +407,8 @@ func readEdgeProperties(m map[string]any, rel schema.Relation) map[string]any {
 	return result
 }
 
+// relation returns the named relation of the type at row, or the zero Relation. Its callers run only on a read
+// with a schema, which stops before the body when a types row resolves to no type.
 func (sd *streamDecoder) relation(row int, name string) schema.Relation {
 	t, _ := sd.schema.TypeByID(sd.tableIDs[row])
 	rel, _ := t.Relation(name)

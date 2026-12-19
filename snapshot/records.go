@@ -174,7 +174,7 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 	if sd.schema.IsZero() {
 		return
 	}
-	// rel is zero for a record checkRecord refused for naming no association.
+	// rel is an association for each record checkRecord did not refuse.
 	type record struct {
 		slot slotCoord
 		rel  schema.Relation
@@ -186,10 +186,8 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 		if !ok {
 			continue
 		}
-		records[ui] = record{slot: slotCoord{row: row, key: formatWireKey(u.SourceKey), relation: u.Relation}, ok: true}
-		if rel, ok := sd.associationAt(row, u.Relation); ok {
-			records[ui].rel = rel
-		}
+		slot := slotCoord{row: row, key: formatWireKey(u.SourceKey), relation: u.Relation}
+		records[ui] = record{slot: slot, rel: sd.relation(row, u.Relation), ok: true}
 	}
 	// The rules that judge one record run first, so the rules over a slot read no record they refuse.
 	for ui, u := range diags.Unresolved {
@@ -287,13 +285,7 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 	}
 	names := recordNames{sd: sd, records: unrowed}
 	for _, row := range slices.Sorted(maps.Keys(idx.exists)) {
-		if row >= len(sd.tableIDs) {
-			continue
-		}
-		t, ok := sd.schema.TypeByID(sd.tableIDs[row])
-		if !ok {
-			continue
-		}
+		t, _ := sd.schema.TypeByID(sd.tableIDs[row])
 		var required []string
 		for rel := range t.AllAssociations() {
 			if !rel.IsOptional() {
@@ -392,8 +384,7 @@ func holdsAValue(m map[string]any) bool {
 // warnUnresolvedRequired reports an unresolved record under a required association at the revalidation
 // severity. The schema decides whether it is required, never the record's own field.
 func (sd *streamDecoder) warnUnresolvedRequired(sourceRow int, u unresolvedWire) {
-	rel, ok := sd.associationAt(sourceRow, u.Relation)
-	if !ok || rel.IsOptional() {
+	if sd.relation(sourceRow, u.Relation).IsOptional() {
 		return
 	}
 	sd.collector.Collect(diag.NewIssue(sd.loadCfg.revalidateSeverity, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED,
@@ -401,23 +392,6 @@ func (sd *streamDecoder) warnUnresolvedRequired(sourceRow int, u unresolvedWire)
 			u.Relation, sd.refText(sourceRow), diag.CutValue(formatWireKey(u.SourceKey)), u.Reason)).
 		WithDetail(diag.DetailKeyRelation, u.Relation).
 		Build())
-}
-
-// associationAt returns relation as an association of the type at row. Its callers run only on a read with a
-// schema.
-func (sd *streamDecoder) associationAt(row int, relation string) (schema.Relation, bool) {
-	if row < 0 || row >= len(sd.tableIDs) {
-		return schema.Relation{}, false
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
-	if !ok {
-		return schema.Relation{}, false
-	}
-	rel, ok := t.Relation(relation)
-	if !ok || !rel.IsAssociation() {
-		return schema.Relation{}, false
-	}
-	return rel, true
 }
 
 // checkAssociation holds an edge or an unresolved record to what [graph.Graph.Add] stages, and reports the
@@ -440,15 +414,11 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 		}
 		return true
 	}
-	if sd.schema.IsZero() || sourceRow < 0 || sourceRow >= len(sd.tableIDs) {
+	if sd.schema.IsZero() {
 		scalarKey()
 		return schema.Relation{}
 	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[sourceRow])
-	if !ok {
-		scalarKey()
-		return schema.Relation{}
-	}
+	t, _ := sd.schema.TypeByID(sd.tableIDs[sourceRow])
 	source := sd.refAt(sourceRow)
 	at := fmt.Sprintf("%s of %s[%s] under ", what, sd.refText(sourceRow), diag.CutValue(formatWireKey(sourceKey)))
 	rel, ok := t.Relation(relation)
@@ -473,10 +443,10 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 			Build())
 		return rel
 	}
-	target, ok := sd.schema.TypeByID(rel.TargetID())
-	if !ok || !namesTarget {
+	if !namesTarget {
 		return rel
 	}
+	target, _ := sd.schema.TypeByID(rel.TargetID())
 	if declared := keyArity(target); len(targetKey) != declared {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("%s carries a %d-part target key; the target declares %d", at, len(targetKey), declared)).

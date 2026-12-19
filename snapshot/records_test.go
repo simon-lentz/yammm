@@ -716,6 +716,17 @@ func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
 	}
 }
 
+func TestRead_ARecordThatStatesNothingBesideNoTypesIsOneBreak(t *testing.T) {
+	t.Parallel()
+	s := loadReaderSchema(t)
+	doc := editOnce(t, readerDoc(t, s), `"unresolved":[]`, `"unresolved":[{}]`)
+	require.Contains(t, doc, `"types":[]`)
+	err := snapshot.Verify(t.Context(), []byte(doc), s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
+	res := diagtest.Failures(t, err)
+	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
+	assert.Contains(t, res.String(), "states nothing")
+}
+
 // The document's reference checks arrive after the record checks.
 func TestRead_ACapKeepsARecordsIssueOverAnEdges(t *testing.T) {
 	t.Parallel()
