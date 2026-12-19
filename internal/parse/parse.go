@@ -52,16 +52,8 @@ func parseSource(text string, sourceID location.SourceID, withTokens bool) (*Fil
 func parsed(text string, sourceID location.SourceID) *builder {
 	ps := mustParsers()
 
-	base := lexStart(text)
-	lx, err := ps.def.LexString("", text[base:])
-	if err != nil {
-		panic("parse: " + err.Error())
-	}
-	counted := &countingLexer{inner: lx, base: base}
-	plex, err := lexer.Upgrade(counted, ps.elide...)
-	if err != nil {
-		panic("parse: " + err.Error())
-	}
+	counted := ps.lex(text)
+	plex := must(lexer.Upgrade(counted, ps.elide...))
 
 	b := &builder{
 		ps: ps, src: text, sourceID: sourceID,
@@ -104,39 +96,21 @@ type countingLexer struct {
 	n     int
 }
 
+// lex starts a lex of src whose token offsets index src.
+func (ps *parsers) lex(src string) *countingLexer {
+	base := lexStart(src)
+	return &countingLexer{inner: must(ps.def.LexString("", src[base:])), base: base}
+}
+
 func (c *countingLexer) Next() (lexer.Token, error) {
 	t, err := c.inner.Next()
-	if err != nil {
-		return t, err //nolint:wrapcheck // the caller panics on any lexer failure
-	}
 	t.Pos.Offset += c.base
 	c.n++
-	return t, nil
+	return t, err //nolint:wrapcheck // the caller panics on any lexer failure
 }
 
-// bytesPerToken is the measured mean over the repo's fixtures, and sizes lexAll's slice.
+// bytesPerToken is the measured mean over the repo's fixtures, and sizes [Lex]'s slice.
 const bytesPerToken = 3
-
-// lexAll drains the lexer into a slice, EOF token included, with every offset indexing src.
-func lexAll(ps *parsers, src string) ([]lexer.Token, error) {
-	base := lexStart(src)
-	lx, err := ps.def.LexString("", src[base:])
-	if err != nil {
-		return nil, fmt.Errorf("lex source: %w", err)
-	}
-	toks := make([]lexer.Token, 0, len(src)/bytesPerToken+8)
-	for {
-		t, err := lx.Next()
-		if err != nil {
-			return nil, fmt.Errorf("lex source: %w", err)
-		}
-		t.Pos.Offset += base
-		toks = append(toks, t)
-		if t.EOF() {
-			return toks, nil
-		}
-	}
-}
 
 type builder struct {
 	ps       *parsers
@@ -197,17 +171,17 @@ func (b *builder) parseFile(plex *lexer.PeekingLexer) {
 }
 
 func (b *builder) parseHeader(plex *lexer.PeekingLexer) {
-	head, err := tryParse(b.ps.schemaHead, plex)
-	if err != nil {
+	head, refused := tryParse(b.ps.schemaHead, plex)
+	if refused != nil {
 		// The loader stops on a schema with no name, so this failure is fatal where other syntax errors are
 		// not.
 		b.file.SchemaNameFailed = true
 		// Reported before re-syncing: the header's recovery runs to the first declaration, and a malformed
 		// literal in anything it skips would take over this diagnostic.
 		from := plex.Peek().Pos.Offset
-		past, _ := resumeFloor(err, from)
+		past, _ := resumeFloor(refused)
 		b.docBefore(from)
-		b.syntaxErr(diag.Fatal, err, "in the schema header", from, past)
+		b.syntaxErr(diag.Fatal, refused, "in the schema header", from, past)
 		r := b.fileResume(true)
 		r.atLeastOne = false
 		b.skip(plex, past, r)
@@ -246,7 +220,7 @@ func (b *builder) parseImports(plex *lexer.PeekingLexer) {
 				t := &b.toks[i]
 				return t.EOF() || t.Value == "import" || b.declarationAt(i, false)
 			},
-			func(_ *importNode, strict error, next int) bool { return !refusedBeyond(strict, next) })
+			func(_ *importNode, strict participle.Error, next int) bool { return !refusedBeyond(strict, next) })
 		if err != nil {
 			b.failed(plex, err, diag.Error, "in an import declaration", func(past int, _ bool) bool {
 				return b.skip(plex, past, b.fileResume(true))
@@ -288,7 +262,7 @@ func (b *builder) parseDecls(plex *lexer.PeekingLexer) {
 		t := &b.toks[i]
 		return t.EOF() || t.Type == b.ps.tok.rbrace || t.Value == "import" || b.declarationAt(i, false)
 	}
-	never := func(*dtDeclNode, error, int) bool { return false }
+	never := func(*dtDeclNode, participle.Error, int) bool { return false }
 	begun := false
 	for {
 		if plex.Peek().EOF() {
@@ -418,10 +392,10 @@ func (b *builder) parseMembers(plex *lexer.PeekingLexer, nt *TypeDecl) int {
 
 // tryMember parses one member. An invariant needs a token that ends a member after it, and any other member
 // fails only when it began an optional part and dropped it.
-func (b *builder) tryMember(plex *lexer.PeekingLexer) (*memberNode, error) {
+func (b *builder) tryMember(plex *lexer.PeekingLexer) (*memberNode, participle.Error) {
 	return tryWhole(b.ps.member, plex,
 		func() bool { return b.memberEnds(b.tokenAt(plex.Peek().Pos.Offset)) },
-		func(m *memberNode, strict error, next int) bool {
+		func(m *memberNode, strict participle.Error, next int) bool {
 			if m.Inv != nil {
 				return false
 			}
@@ -496,30 +470,12 @@ func (b *builder) edgeProp(p *relPropNode) *Property {
 	}
 }
 
-// multiplicityOf reads the spellings the grammar admits, which never reach the final return. An omitted
-// multiplicity means optional and single.
+// multiplicityOf reads a multiplicity. One not written means optional and single.
 func multiplicityOf(m *multNode) (optional, many bool) {
 	if m == nil {
 		return true, false
 	}
-	if m.Many {
-		return true, true
-	}
-	tail := ""
-	if m.Tail != nil {
-		tail = *m.Tail
-	}
-	switch {
-	case m.Head == "_" && tail == "many":
-		return true, true
-	case m.Head == "_":
-		return true, false
-	case m.Head == "one" && tail == "many":
-		return false, true
-	case m.Head == "one":
-		return false, false
-	}
-	return true, false
+	return m.Many || m.Head == "_", m.Many || m.Tail != nil && *m.Tail == "many"
 }
 
 func (b *builder) addProp(nt *TypeDecl, p *propNode) {
@@ -594,12 +550,7 @@ func (b *builder) arg(a *argNode) Arg {
 func (b *builder) addInvariant(nt *TypeDecl, inv *invNode) {
 	// An invariant left out of the tree still owns its doc comment.
 	doc := b.docBefore(inv.Pos.Offset)
-	// Unreachable: ParseTypeWith fails the whole member parse instead.
-	res, ok := inv.Expr.(exprResult)
-	if !ok {
-		b.reportUnparsed(diag.Error, b.pointAt(inv.Pos), "invariant missing expression")
-		return
-	}
+	res := inv.Expr.result()
 	// A message that will not unquote drops the invariant, so its expression's literals are not reported. One
 	// the source rules refuse does not stop them.
 	b.file.Expressions = append(b.file.Expressions, b.spanFromOffsets(res.Start, res.End))
@@ -638,20 +589,27 @@ func (b *builder) typeRef(r *typeRefNode) *TypeRef {
 }
 
 // tryParse attempts one construct, restoring the lexer on failure to the construct's first token.
-func tryParse[G any](p *participle.Parser[G], plex *lexer.PeekingLexer) (*G, error) {
+func tryParse[G any](p *participle.Parser[G], plex *lexer.PeekingLexer) (*G, participle.Error) {
 	cp := plex.MakeCheckpoint()
 	v, err := p.ParseFromLexer(plex, participle.AllowTrailing(true))
 	if err != nil {
 		plex.LoadCheckpoint(cp)
-		return nil, err //nolint:wrapcheck // the caller inspects participle's error type to place the diagnostic
+		return nil, placed(err)
 	}
 	return v, nil
+}
+
+// placed returns a failed parse's error as participle's own kind. The library and both parse functions it
+// calls here give each error a position.
+func placed(err error) participle.Error {
+	pe, _ := errors.AsType[participle.Error](err)
+	return pe
 }
 
 // tryWhole parses one construct, which stands when ends admits the token after it, or when keep accepts the
 // error of a second parse, which fails because it allows no trailing token. Otherwise it restores the lexer
 // and returns that error with the first parse's value, nil when that parse failed.
-func tryWhole[G any](p *participle.Parser[G], plex *lexer.PeekingLexer, ends func() bool, keep func(v *G, strict error, next int) bool) (*G, error) {
+func tryWhole[G any](p *participle.Parser[G], plex *lexer.PeekingLexer, ends func() bool, keep func(v *G, strict participle.Error, next int) bool) (*G, participle.Error) {
 	cp := plex.MakeCheckpoint()
 	v, err := tryParse(p, plex)
 	if err != nil || ends() {
@@ -660,20 +618,20 @@ func tryWhole[G any](p *participle.Parser[G], plex *lexer.PeekingLexer, ends fun
 	next := plex.Peek().Pos.Offset
 	after := plex.MakeCheckpoint()
 	plex.LoadCheckpoint(cp)
-	_, strict := p.ParseFromLexer(plex)
+	_, refused := p.ParseFromLexer(plex)
+	strict := placed(refused)
 	if keep(v, strict, next) {
 		plex.LoadCheckpoint(after)
 		return v, nil
 	}
 	plex.LoadCheckpoint(cp)
-	return v, strict //nolint:wrapcheck // the caller inspects participle's error type to place the diagnostic
+	return v, strict
 }
 
 // refusedBeyond reports whether strict, the error of a parse with no trailing token allowed, lies past next,
 // the token after the construct as first parsed: an optional part of the construct began and was dropped.
-func refusedBeyond(strict error, next int) bool {
-	pe, ok := errors.AsType[participle.Error](strict)
-	return ok && pe.Position().Offset > next
+func refusedBeyond(strict participle.Error, next int) bool {
+	return strict.Position().Offset > next
 }
 
 // resume says where recovery may stop: at admits b.toks[i] at brace depth depth, and closes stops at the
@@ -949,14 +907,11 @@ func (b *builder) codeBefore(i int) int {
 	return i
 }
 
-// endBefore returns the end offset of the last token before the one at offset that the grammar sees, or
-// offset when there is none.
+// endBefore returns the end offset of the last token before the one at offset that the grammar sees, which
+// there must be.
 func (b *builder) endBefore(offset int) int {
-	p := b.codeBefore(b.tokenAt(offset))
-	if p < 0 {
-		return offset
-	}
-	return b.toks[p].Pos.Offset + len(b.toks[p].Value)
+	t := &b.toks[b.codeBefore(b.tokenAt(offset))]
+	return t.Pos.Offset + len(t.Value)
 }
 
 // skipScan carries what recovery skipped in one type body across consecutive skips, since one argument list
@@ -972,7 +927,7 @@ type skipScan struct {
 // annotation's name is none.
 func (b *builder) scanSkip(s *skipScan, from, to int) bool {
 	tok := b.ps.tok
-	for i := b.tokenAt(from); i < len(b.toks) && b.toks[i].Pos.Offset < to; i++ {
+	for i := b.tokenAt(from); b.toks[i].Pos.Offset < to; i++ {
 		t := &b.toks[i]
 		if tok.trivia(t) {
 			continue
@@ -1017,11 +972,11 @@ func (b *builder) parenFollows(offset int) bool {
 	return b.toks[b.code(b.tokenAt(offset))].Type == b.ps.tok.lpar
 }
 
-// startsLine reports whether the token at offset begins a line. A block comment is read as absent, its line
-// breaks with it.
+// startsLine reports whether the token at offset, which must not be the first the grammar sees, begins a
+// line. A block comment is read as absent, its line breaks with it.
 func (b *builder) startsLine(offset int) bool {
 	// Backward from offset: a scan of the line per annotation makes a line of them quadratic.
-	for i := b.tokenAt(offset) - 1; i >= 0; i-- {
+	for i := b.tokenAt(offset) - 1; ; i-- {
 		t := &b.toks[i]
 		if !b.ps.tok.trivia(t) {
 			return false
@@ -1031,7 +986,6 @@ func (b *builder) startsLine(offset int) bool {
 			return true
 		}
 	}
-	return true
 }
 
 // memberStart reports whether t can begin a type-body member. The property position excludes only
@@ -1046,19 +1000,11 @@ func memberStart(tok tokenTypes, t *lexer.Token) bool {
 
 // deeperErr picks whichever error reached further into the input, which is the declaration shape the author
 // was most likely writing.
-func deeperErr(a, c error) error {
-	var pa, pc participle.Error
-	okA, okC := errors.As(a, &pa), errors.As(c, &pc)
-	switch {
-	case okA && okC && pa.Position().Offset >= pc.Position().Offset:
+func deeperErr(a, c participle.Error) participle.Error {
+	if a.Position().Offset >= c.Position().Offset {
 		return a
-	case okA && okC:
-		return c
-	case okA:
-		return a
-	default:
-		return c
 	}
+	return c
 }
 
 // docBefore returns the documentation of the block comment that stands directly before the token at offset,
@@ -1081,7 +1027,7 @@ func (b *builder) docBefore(offset int) string {
 
 // claimDocs records every block comment in [from, to) as text recovery skipped, which draws no report.
 func (b *builder) claimDocs(from, to int) {
-	for i := b.tokenAt(from); i < len(b.toks) && b.toks[i].Pos.Offset < to; i++ {
+	for i := b.tokenAt(from); b.toks[i].Pos.Offset < to; i++ {
 		if b.toks[i].Type == b.ps.tok.docComment {
 			b.useDoc(i)
 		}
@@ -1107,46 +1053,29 @@ func (b *builder) reportStrayDocs() {
 // failed reports one diagnostic for a construct that did not parse, after resync, since only then is the
 // construct's whole extent known. It reports whether that diagnostic also stands for the missing end of the
 // enclosing body.
-func (b *builder) failed(plex *lexer.PeekingLexer, err error, sev diag.Severity, what string, resync func(past int, ends bool) bool) bool {
+func (b *builder) failed(plex *lexer.PeekingLexer, err participle.Error, sev diag.Severity, what string, resync func(past int, ends bool) bool) bool {
 	from := plex.Peek().Pos.Offset
 	b.docBefore(from)
-	inside := resync(resumeFloor(err, from))
+	inside := resync(resumeFloor(err))
 	to := plex.Peek().Pos.Offset
 	b.claimDocs(from, to)
 	b.syntaxErr(sev, err, what, from, to)
-	at := errorOffset(err, from)
+	at := err.Position().Offset
 	return inside || at >= to || b.toks[b.tokenAt(at)].Type == b.ps.tok.rbrace
-}
-
-// errorOffset returns the byte at which err places the failure, or from when it carries no position.
-func errorOffset(err error, from int) int {
-	if ee, ok := errors.AsType[*exprError](err); ok {
-		return ee.pos.Offset
-	}
-	if ut, ok := errors.AsType[*participle.UnexpectedTokenError](err); ok {
-		return ut.Unexpected.Pos.Offset
-	}
-	if pe, ok := errors.AsType[participle.Error](err); ok {
-		return pe.Position().Offset
-	}
-	return from
 }
 
 // resumeFloor returns the byte the failed parse reached, and whether the failed construct is known to end
 // there. Recovery that restarts before it reports the same defect twice.
-func resumeFloor(err error, from int) (past int, ends bool) {
+func resumeFloor(err participle.Error) (past int, ends bool) {
 	if ee, ok := errors.AsType[*exprError](err); ok && ee.reach > ee.pos.Offset {
 		return ee.reach, ee.ends
 	}
-	if pe, ok := errors.AsType[participle.Error](err); ok {
-		return pe.Position().Offset, false
-	}
-	return from, false
+	return err.Position().Offset, false
 }
 
 // syntaxErr turns a participle failure into one diagnostic. A malformed numeric literal anywhere in [from,
 // to) owns it, and after that a List nested past the bound.
-func (b *builder) syntaxErr(sev diag.Severity, err error, what string, from, to int) {
+func (b *builder) syntaxErr(sev diag.Severity, err participle.Error, what string, from, to int) {
 	if bad := b.firstInvalidNumber(from, to); bad != nil {
 		b.reportUnparsed(sev, b.tokenSpan(bad), InvalidNumberMessage(bad.Value))
 		return
@@ -1155,46 +1084,18 @@ func (b *builder) syntaxErr(sev diag.Severity, err error, what string, from, to 
 		b.reportUnparsed(sev, b.tokenSpan(deep), fmt.Sprintf("List nests deeper than %d levels", MaxNesting))
 		return
 	}
+	msg := err.Message()
 	if ut, ok := errors.AsType[*participle.UnexpectedTokenError](err); ok {
-		start := ut.Unexpected.Pos.Offset
-		span := b.spanFromOffsets(start, start+len(ut.Unexpected.Value))
-		b.reportUnparsed(sev, span, fmt.Sprintf("unexpected token %q %s", ut.Unexpected, what))
-		return
+		msg = fmt.Sprintf("unexpected token %q %s", ut.Unexpected, what)
 	}
-	if pe, ok := errors.AsType[participle.Error](err); ok {
-		at := pe.Position().Offset
-		b.reportUnparsed(sev, b.tokenSpanAt(at), pe.Message())
-		return
-	}
-	// The error carries no position, and byte 0 would blame an unrelated line.
-	b.reportUnparsed(sev, b.tokenSpanAt(from), err.Error())
-}
-
-// tokenSpanAt returns the extent of the token starting at offset, or a zero-width span there when no token
-// does. An editor underlines nothing for a zero-width range.
-func (b *builder) tokenSpanAt(offset int) location.Span {
-	i, ok := slices.BinarySearchFunc(b.toks, offset, func(t lexer.Token, target int) int {
-		return t.Pos.Offset - target
-	})
-	if ok && i < len(b.toks) {
-		return b.tokenSpan(&b.toks[i])
-	}
-	return b.spanFromOffsets(offset, offset)
+	b.reportUnparsed(sev, b.tokenSpan(&b.toks[b.tokenAt(err.Position().Offset)]), msg)
 }
 
 // firstInvalidNumber returns the earliest malformed-numeric token starting in [from, to), or nil.
 func (b *builder) firstInvalidNumber(from, to int) *lexer.Token {
-	want := b.ps.tok.invalidNumber
-	i, _ := slices.BinarySearchFunc(b.toks, from, func(t lexer.Token, target int) int {
-		return t.Pos.Offset - target
-	})
-	for ; i < len(b.toks); i++ {
-		t := &b.toks[i]
-		if t.EOF() || t.Pos.Offset >= to {
-			return nil
-		}
-		if t.Type == want {
-			return t
+	for i := b.tokenAt(from); b.toks[i].Pos.Offset < to; i++ {
+		if b.toks[i].Type == b.ps.tok.invalidNumber {
+			return &b.toks[i]
 		}
 	}
 	return nil
@@ -1229,13 +1130,8 @@ func (b *builder) spanOf(start, end lexer.Position) location.Span {
 	return b.spanFromOffsets(start.Offset, end.Offset)
 }
 
-// spanFromOffsets builds a span from byte offsets. It forces start before end, since recovery can leave an
-// end behind its start.
 func (b *builder) spanFromOffsets(start, end int) location.Span {
 	s, e := b.positionAt(start), b.positionAt(end)
-	if e.Offset < s.Offset {
-		e = s
-	}
 	return location.Span{
 		Source: b.sourceID,
 		Start:  location.Position{Line: s.Line, Column: s.Column, Offset: s.Offset},
@@ -1470,11 +1366,8 @@ func commonPrefixLen(a, b string) int {
 
 // value returns the alias's spelling, whichever branch matched.
 func (a *anyNameNode) value() string {
-	switch {
-	case a.LC != nil:
+	if a.LC != nil {
 		return *a.LC
-	case a.UC != nil:
-		return *a.UC
 	}
-	return ""
+	return *a.UC
 }

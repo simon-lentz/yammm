@@ -1,7 +1,7 @@
 package parse
 
 import (
-	"fmt"
+	"sync"
 
 	"github.com/alecthomas/participle/v2"
 	"github.com/alecthomas/participle/v2/lexer"
@@ -338,8 +338,8 @@ type aliasC struct {
 	Name   ucWordNode `parser:"(?! 'Integer' | 'Float' | 'Boolean' | 'String' | 'Enum' | 'Pattern' | 'Timestamp' | 'Date' | 'UUID' | 'Vector' | 'List') @@"`
 }
 
-// exprCapture is the interface ParseTypeWith is registered for. exprResult implements it.
-type exprCapture interface{ exprCapture() }
+// exprCapture is the interface ParseTypeWith is registered for, which takes no other kind of type.
+type exprCapture interface{ result() exprResult }
 
 type exprResult struct {
 	E          expr.Expression
@@ -351,12 +351,13 @@ type exprResult struct {
 	NoValue []NoValueLiteral
 }
 
-func (exprResult) exprCapture() {}
+func (r exprResult) result() exprResult { return r }
 
 type parsers struct {
-	def        *definition
-	tok        tokenTypes
-	names      map[lexer.TokenType]string
+	def   *definition
+	tok   tokenTypes
+	names map[lexer.TokenType]string
+	// elide holds the kinds the grammar never sees, which participle reads from the PeekingLexer.
 	elide      []lexer.TokenType
 	schemaHead *participle.Parser[schemaHeadNode]
 	imp        *participle.Parser[importNode]
@@ -367,45 +368,19 @@ type parsers struct {
 
 // mustParsers returns the shared parser set, building it on first use. It panics on a defect in this
 // package's rule table or struct tags, which no input causes.
-func mustParsers() *parsers {
-	lexerOnce.Do(buildParsers)
-	if sharedErr != nil {
-		panic("parse: " + sharedErr.Error())
+var mustParsers = sync.OnceValue(buildParsers)
+
+// must returns v, and panics on an error that only a defect in this package's rule table can cause.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic("parse: " + err.Error())
 	}
-	return shared
+	return v
 }
 
-// elidedTokens names the kinds the grammar never sees. participle reads its elide set off the PeekingLexer,
-// so the Elide option and the types handed to that lexer both derive from this list.
-var elidedTokens = []string{"WS", "SL_COMMENT", "DOC_COMMENT"}
-
-func buildParsers() {
-	def, err := newDefinition(rules)
-	if err != nil {
-		sharedErr = err
-		return
-	}
-	syms := def.Symbols()
-	tok, err := resolveTokens(syms)
-	if err != nil {
-		sharedErr = err
-		return
-	}
-	elide := make([]lexer.TokenType, 0, len(elidedTokens))
-	for _, name := range elidedTokens {
-		tt, ok := syms[name]
-		if !ok {
-			sharedErr = fmt.Errorf("elided token %q is not in the rule table", name)
-			return
-		}
-		elide = append(elide, tt)
-	}
-	built := &parsers{
-		def:   def,
-		tok:   tok,
-		names: tokenNames(syms),
-		elide: elide,
-	}
+func buildParsers() *parsers {
+	def := must(newDefinition(rules))
+	tok := resolveTokens(def.symbols)
 	exprOpt := participle.ParseTypeWith(func(lx *lexer.PeekingLexer) (exprCapture, error) {
 		var diags []exprDiag
 		p := newExprParser(lx, &diags, tok)
@@ -426,30 +401,19 @@ func buildParsers() {
 	})
 	opts := []participle.Option{
 		participle.Lexer(def),
-		participle.Elide(elidedTokens...),
 		exprOpt,
 		listOpt,
 		participle.UseLookahead(2),
 	}
-	if built.schemaHead, err = participle.Build[schemaHeadNode](opts...); err != nil {
-		sharedErr = fmt.Errorf("build schema-header parser: %w", err)
-		return
+	return &parsers{
+		def:        def,
+		tok:        tok,
+		names:      tokenNames(def.symbols),
+		elide:      []lexer.TokenType{tok.ws, tok.slComment, tok.docComment},
+		schemaHead: participle.MustBuild[schemaHeadNode](opts...),
+		imp:        participle.MustBuild[importNode](opts...),
+		dtDecl:     participle.MustBuild[dtDeclNode](opts...),
+		typeHead:   participle.MustBuild[typeHeadNode](opts...),
+		member:     participle.MustBuild[memberNode](opts...),
 	}
-	if built.imp, err = participle.Build[importNode](opts...); err != nil {
-		sharedErr = fmt.Errorf("build import parser: %w", err)
-		return
-	}
-	if built.dtDecl, err = participle.Build[dtDeclNode](opts...); err != nil {
-		sharedErr = fmt.Errorf("build datatype parser: %w", err)
-		return
-	}
-	if built.typeHead, err = participle.Build[typeHeadNode](opts...); err != nil {
-		sharedErr = fmt.Errorf("build type-header parser: %w", err)
-		return
-	}
-	if built.member, err = participle.Build[memberNode](opts...); err != nil {
-		sharedErr = fmt.Errorf("build member parser: %w", err)
-		return
-	}
-	shared = built
 }

@@ -6,7 +6,6 @@ import (
 	"io"
 	"regexp"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -159,15 +158,9 @@ func FirstToken(src string) string {
 // [LexAndParse].
 func Lex(src string) []Token {
 	ps := mustParsers()
-	toks, err := lexAll(ps, src)
-	if err != nil {
-		panic("parse: " + err.Error())
-	}
-	out := make([]Token, 0, len(toks))
-	for _, t := range toks {
-		if t.EOF() {
-			break
-		}
+	lx := ps.lex(src)
+	out := make([]Token, 0, len(src)/bytesPerToken+8)
+	for t := must(lx.Next()); !t.EOF(); t = must(lx.Next()) {
 		out = append(out, Token{
 			Kind:  ps.names[t.Type],
 			Value: t.Value,
@@ -381,13 +374,12 @@ func (tok tokenTypes) trivia(t *lexer.Token) bool {
 	return t.Type == tok.ws || t.Type == tok.slComment || t.Type == tok.docComment
 }
 
-func resolveTokens(syms map[string]lexer.TokenType) (tokenTypes, error) {
+func resolveTokens(syms map[string]lexer.TokenType) tokenTypes {
 	var t tokenTypes
-	var missing []string
 	get := func(name string) lexer.TokenType {
 		tt, ok := syms[name]
 		if !ok {
-			missing = append(missing, name)
+			panic("parse: the rule table has no " + name)
 		}
 		return tt
 	}
@@ -405,10 +397,7 @@ func resolveTokens(syms map[string]lexer.TokenType) (tokenTypes, error) {
 	t.ucWord, t.lcWord = get("UC_WORD"), get("LC_WORD")
 	t.invalidNumber = get("INVALID_NUMBER")
 	t.docComment = get("DOC_COMMENT")
-	if len(missing) > 0 {
-		return t, fmt.Errorf("lexer rule table is missing %s", strings.Join(missing, ", "))
-	}
-	return t, nil
+	return t
 }
 
 func tokenNames(syms map[string]lexer.TokenType) map[lexer.TokenType]string {
@@ -418,10 +407,3 @@ func tokenNames(syms map[string]lexer.TokenType) map[lexer.TokenType]string {
 	}
 	return out
 }
-
-// lexerOnce guards the one-time build of shared and sharedErr, which are read-only afterwards.
-var (
-	lexerOnce sync.Once
-	shared    *parsers
-	sharedErr error
-)

@@ -132,6 +132,7 @@ func TestDefinition_RefusesATableParticipleLexesOtherwise(t *testing.T) {
 		"a name twice":      {"Root": {word, word}},
 		"an action":         {"Root": {{Name: "Word", Pattern: `[a-z]+`, Action: lexer.Push("Root")}}},
 		"a lower-case name": {"Root": {{Name: "word", Pattern: `[a-z]+`}}},
+		"a broken pattern":  {"Root": {{Name: "Word", Pattern: `[a-z`}}},
 	} {
 		_, err := newDefinition(table)
 		require.Error(t, err, name)
@@ -140,6 +141,21 @@ func TestDefinition_RefusesATableParticipleLexesOtherwise(t *testing.T) {
 	for _, name := range []string{"_Word", "1Word", "\u05d0Word"} {
 		_, err := newDefinition(lexer.Rules{"Root": {{Name: name, Pattern: `[a-z]+`}}})
 		require.NoError(t, err, name)
+	}
+}
+
+// The table's last rule takes any rune, so only a defect in the table leaves text that no rule matches.
+func TestDefinition_FailsWhereNoRuleTakesText(t *testing.T) {
+	t.Parallel()
+	for _, pattern := range []string{`[a-z]+`, `[a-z]*`} {
+		def, err := newDefinition(lexer.Rules{"Root": {{Name: "Word", Pattern: pattern}}})
+		require.NoError(t, err, pattern)
+		lx, err := def.LexString("", "a1")
+		require.NoError(t, err, pattern)
+		_, err = lx.Next()
+		require.NoError(t, err, pattern)
+		_, err = lx.Next()
+		require.Error(t, err, pattern)
 	}
 }
 

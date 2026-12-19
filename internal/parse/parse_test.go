@@ -252,6 +252,16 @@ func TestParse_WhereParsingResumes(t *testing.T) {
 			},
 			[]string{"type A 3:1-7:2 lost a member", "id", "type"},
 		},
+		"extends with no parent after it makes no declaration of the property before it": {
+			typeA + "\ttype B\n\textends 5\n}\n",
+			[]string{`6:10 [5] unexpected token "5" in a type body`},
+			[]string{"type A 3:1-7:2 lost a member", "id", "type"},
+		},
+		"a word in parentheses that close is no lost member": {
+			typeA + "\t5 (n)\n}\n",
+			[]string{`5:2 [5] unexpected token "5" in a type body`},
+			[]string{"type A 3:1-6:2", "id"},
+		},
 		"import after the imports begins nothing": {
 			typeA + "}\ngarbage here\nimport \"x\"\n" + typeB,
 			[]string{`6:1 [garbage] unexpected token "garbage" in a declaration`},

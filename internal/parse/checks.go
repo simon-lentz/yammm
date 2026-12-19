@@ -42,13 +42,10 @@ func (b *builder) checkRelationName(name string, span location.Span) {
 // arguments.
 func (b *builder) constraint(c *constraintNode) *Constraint {
 	span := b.spanOf(c.Pos, c.EndPos)
-	switch {
-	case c.B != nil:
+	if c.B != nil {
 		return b.builtin(c.B, span)
-	case c.Ali != nil:
-		return b.aliasConstraint(c.Ali, span)
 	}
-	return &Constraint{Span: span}
+	return b.aliasConstraint(c.Ali, span)
 }
 
 func (b *builder) aliasConstraint(a *aliasC, span location.Span) *Constraint {
@@ -85,10 +82,8 @@ func (b *builder) builtin(c *builtinNode, span location.Span) *Constraint {
 		return &Constraint{Kind: ConstraintUUID, Span: span}
 	case c.Vec != nil:
 		return b.vectorConstraint(c.Vec, span)
-	case c.Lst != nil:
-		return b.listConstraint(c.Lst, span)
 	}
-	return &Constraint{Span: span}
+	return b.listConstraint(c.Lst, span)
 }
 
 func (b *builder) intConstraint(c *intC, span location.Span) *Constraint {
@@ -370,13 +365,10 @@ var (
 	errRefusedText   = errors.New(unquotePrefix + "the literal holds text the source rules refuse")
 )
 
-// unquote strips a literal's quotes and resolves the lexer's STRING escapes, where \xHH writes one byte and
-// the bytes written must be UTF-8. A literal holding text the source rules refuse is errRefusedText, with the
+// unquote strips a STRING token's quotes and resolves its escapes, where \xHH writes one byte and the bytes
+// written must be UTF-8. A literal holding text the source rules refuse is errRefusedText, with the
 // bytes as written, unless an escape fault comes first.
 func unquote(s string) (string, error) {
-	if !isQuoted(s) {
-		return s, nil
-	}
 	body := s[1 : len(s)-1]
 	var out strings.Builder
 	out.Grow(len(body))

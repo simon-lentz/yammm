@@ -51,15 +51,10 @@ func (tok tokenTypes) isList(t *lexer.Token) bool {
 // nil.
 func (b *builder) firstDeepList(from, to int) *lexer.Token {
 	tok := b.ps.tok
-	i, _ := slices.BinarySearchFunc(b.toks, from, func(t lexer.Token, target int) int {
-		return t.Pos.Offset - target
-	})
 	level, opened := 0, true
-	for ; i < len(b.toks); i++ {
+	for i := b.tokenAt(from); b.toks[i].Pos.Offset < to; i++ {
 		t := &b.toks[i]
 		switch {
-		case t.EOF() || t.Pos.Offset >= to:
-			return nil
 		case tok.trivia(t):
 		case opened && tok.isList(t):
 			if level++; level > MaxNesting {
