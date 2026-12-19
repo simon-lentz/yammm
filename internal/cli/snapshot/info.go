@@ -93,11 +93,7 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 		w := cmd.OutOrStdout()
 		dto := newHeaderDTO(in.header, in.size)
 		if sink.Format() == cli.FormatJSON {
-			enc, err := json.MarshalIndent(dto, "", "  ")
-			if err != nil {
-				return cli.Runtimef("encode JSON: %v", err)
-			}
-			fmt.Fprintln(w, string(enc))
+			printJSON(w, dto)
 			return nil
 		}
 		printHeader(w, dto)
@@ -116,16 +112,21 @@ func runInfo(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	dto := newInfoDTO(info, in.size)
 
 	if sink.Format() == cli.FormatJSON {
-		enc, err := json.MarshalIndent(dto, "", "  ")
-		if err != nil {
-			return cli.Runtimef("encode JSON: %v", err)
-		}
-		fmt.Fprintln(w, string(enc))
+		printJSON(w, dto)
 		return exit
 	}
 
 	printInfo(w, dto)
 	return exit
+}
+
+// printJSON writes a payload document, which holds only text, numbers and booleans and so always encodes.
+func printJSON(w io.Writer, document any) {
+	enc, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		panic("encode JSON: " + err.Error())
+	}
+	fmt.Fprintln(w, string(enc))
 }
 
 // infoInput is what info reads of a file: the header alone, or the whole document.
@@ -306,9 +307,6 @@ func newHeaderDTO(header *snapshot.Header, fileSize int64) *headerDTO {
 }
 
 func newInfoDTO(info *snapshot.Info, fileSize int64) *infoDTO {
-	if info == nil {
-		return nil
-	}
 	return &infoDTO{
 		Version:             info.Version,
 		SchemaName:          info.SchemaName,
@@ -343,7 +341,7 @@ type dirEntryDTO struct {
 }
 
 func diagnosticWire(result diag.Result) json.RawMessage {
-	return cli.NewRenderer(cli.FormatJSON, false, true, nil, "").FormatResultJSON(result)
+	return diag.NewRenderer().FormatResultJSON(result)
 }
 
 func runInfoDir(cmd *cobra.Command, sink *cli.DiagnosticSink, dirPath string) error {
@@ -360,11 +358,7 @@ func runInfoDir(cmd *cobra.Command, sink *cli.DiagnosticSink, dirPath string) er
 		for _, entry := range entries {
 			dtos = append(dtos, scanEntryToDTO(entry))
 		}
-		enc, err := json.MarshalIndent(dtos, "", "  ")
-		if err != nil {
-			return cli.Runtimef("encode JSON: %v", err)
-		}
-		fmt.Fprintln(w, string(enc))
+		printJSON(w, dtos)
 		return dirEntriesExit(entries)
 	}
 

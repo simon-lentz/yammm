@@ -33,27 +33,22 @@ func LoadSchema(cmd *cobra.Command, sink *DiagnosticSink, path string) (schema.S
 	return s, sink.addSchemaLoad(loadErr)
 }
 
-// diagRootFor returns the host path rendered locations are relativized against: a completed load's ModuleRoot
-// unless it is a synthetic scheme string, else the root the loader would have used ([moduleroot.Resolve]).
+// diagRootFor returns the host path rendered locations are relativized against: a completed load's ModuleRoot,
+// else the root the loader would have used ([moduleroot.Resolve]). It is "" when the load failed before it had
+// a root, and so located no issue.
 func diagRootFor(s schema.Schema, explicitRoot, absSchemaPath string) string {
 	if !s.IsZero() {
-		if root := s.ModuleRoot(); root != "" && filepath.IsAbs(root) {
-			return root
-		}
+		return s.ModuleRoot()
 	}
-	file := filepath.Clean(absSchemaPath)
-	if resolved, err := hostpath.Resolve(absSchemaPath); err == nil {
-		file = resolved
+	file, err := hostpath.Resolve(absSchemaPath)
+	if err != nil {
+		return ""
 	}
 	root, _, err := moduleroot.Resolve(explicitRoot, file)
 	if err != nil {
-		// The load already reported the discovery error.
-		root = filepath.Dir(file)
+		return ""
 	}
-	if resolved, err := hostpath.Resolve(root); err == nil {
-		return resolved
-	}
-	return filepath.Clean(root)
+	return root
 }
 
 // moduleRootOptions returns --module-root as an absolute root and the load options for it, the sink's among

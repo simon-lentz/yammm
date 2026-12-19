@@ -51,6 +51,13 @@ func (s *DiagnosticSink) SetSource(provider diag.SourceProvider, root string) {
 	s.provider, s.root = provider, root
 }
 
+// renderer returns the sink's renderer. Only a terminal gets excerpts, and colors unless --no-color is set;
+// JSON reads neither.
+func (s *DiagnosticSink) renderer() *diag.Renderer {
+	return diag.NewRenderer(diag.WithColors(s.isTTY && !s.noColor), diag.WithExcerpts(s.isTTY),
+		diag.WithSourceProvider(s.provider), diag.WithModuleRoot(s.root))
+}
+
 // Add records results for this invocation. It panics after [DiagnosticSink.Close], because a result added
 // then could reach no stream.
 func (s *DiagnosticSink) Add(results ...diag.Result) {
@@ -106,8 +113,7 @@ func (s *DiagnosticSink) Close(err error) error {
 			s.results = append(s.results, unaccountedExit(err))
 		}
 		// Under FormatJSON nothing is flushed before Close.
-		renderer := NewRenderer(s.format, s.isTTY, s.noColor, s.provider, s.root)
-		if werr := RenderResult(s.w, renderer, s.format, MergeResults(s.results...)); werr != nil {
+		if werr := RenderResult(s.w, s.renderer(), s.format, MergeResults(s.results...)); werr != nil {
 			err = JoinExitErrors(err, Exit(ExitRuntime))
 		}
 		s.flushed = len(s.results)
@@ -144,8 +150,7 @@ func (s *DiagnosticSink) renderFrom(i int) {
 		return
 	}
 	var text bytes.Buffer
-	renderer := NewRenderer(s.format, s.isTTY, s.noColor, s.provider, s.root)
-	_ = RenderResult(&text, renderer, s.format, MergeResults(s.results[i:]...))
+	_ = RenderResult(&text, s.renderer(), s.format, MergeResults(s.results[i:]...))
 	// Once the run has ended, its signals are released, so a second signal ends a write that waits.
 	if s.ctx == nil || s.closed || s.ctx.Err() != nil {
 		_, _ = s.w.Write(text.Bytes())

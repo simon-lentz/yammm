@@ -83,10 +83,9 @@ func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, wr
 
 	formatted, err := format.Source(content)
 	if syntaxErr, ok := errors.AsType[*format.SyntaxError](err); ok {
-		if result, ok := syntaxResult(path, content, syntaxErr.Issue); ok {
-			sink.Add(result)
-			return cli.Exit(cli.ExitForResult(result))
-		}
+		result := syntaxResult(path, content, syntaxErr.Issue)
+		sink.Add(result)
+		return cli.Exit(cli.ExitForResult(result))
 	}
 	if err != nil {
 		return formatFailure(path, err)
@@ -109,11 +108,8 @@ func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, wr
 }
 
 // syntaxResult places the formatter's issue, which names no source, in the file at path, whose bytes are
-// content. It reports false when the issue has no position.
-func syntaxResult(path string, content []byte, iss diag.Issue) (diag.Result, bool) {
-	if !iss.HasSpan() {
-		return diag.Result{}, false
-	}
+// content.
+func syntaxResult(path string, content []byte, iss diag.Issue) diag.Result {
 	source := cli.SourceOf(path)
 	span := iss.Span()
 	span.Source = source
@@ -121,7 +117,7 @@ func syntaxResult(path string, content []byte, iss diag.Issue) (diag.Result, boo
 	span.End.Offset = fileOffset(content, span.End.Offset)
 	c := diag.NewCollector(diag.NoLimit)
 	c.Collect(diag.FromIssue(iss).WithSpan(span).Build())
-	return c.Result(), true
+	return c.Result()
 }
 
 // fileOffset returns the offset in content of the byte at offset in the text the formatter parsed, in which
@@ -137,11 +133,8 @@ func fileOffset(content []byte, offset int) int {
 	return at
 }
 
-// formatFailure maps a formatter error to an exit code. A refusal is the formatter's defect, not the input's,
-// so it exits 3.
+// formatFailure is the failure for a file the formatter refuses after it parsed. That is the formatter's
+// defect and not the input's, so it exits 3.
 func formatFailure(path string, err error) error {
-	if errors.Is(err, format.ErrNotPreserved) {
-		return cli.Runtimef("%s: %v; the file is left unchanged", path, err)
-	}
-	return cli.Validationf("%s: %v", path, err)
+	return cli.Runtimef("%s: %v; the file is left unchanged", path, err)
 }
