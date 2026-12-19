@@ -298,3 +298,14 @@ func TestParse_ListLevelMessageNamesANestPastTheBoundAlone(t *testing.T) {
 		})
 	}
 }
+
+// A body that does not parse takes its relation with it, whatever refused the body.
+func TestParse_ATooDeepListInAnEdgeBodyDropsTheRelation(t *testing.T) {
+	t.Parallel()
+	tooDeep := repeated("List<", "String", ">", parse.MaxNesting+1)
+	for _, body := range []string{"a " + tooDeep, "a String b " + tooDeep, "a List<5>"} {
+		file, issues := parseString(inType("--> R (one) T { " + body + " }\n\tz String"))
+		assert.Len(t, issues, 1, "%.20s", body)
+		assert.Equal(t, []string{"type T 2:1-6:2 lost a member", "id", "z"}, outline(file), "%.20s", body)
+	}
+}

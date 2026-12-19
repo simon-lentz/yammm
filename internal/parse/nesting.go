@@ -1,9 +1,9 @@
 package parse
 
 import (
-	"errors"
 	"slices"
 
+	"github.com/alecthomas/participle/v2"
 	"github.com/alecthomas/participle/v2/lexer"
 )
 
@@ -19,12 +19,9 @@ type listLevelOK struct{}
 
 func (listLevelOK) listLevel() {}
 
-// errListTooDeep fails the construct that holds the List. participle keeps another branch's error over it, so
-// [builder.syntaxErr] names the defect from the tokens.
-var errListTooDeep = errors.New("a List nests too deeply")
-
 // checkListLevel counts the `List <` pairs that end at the lexer's position, which are the Lists the element
-// there is nested in.
+// there is nested in. participle can keep another branch's error over this one, so [builder.syntaxErr] names
+// the defect from the tokens.
 func checkListLevel(lx *lexer.PeekingLexer, tok tokenTypes) (listLevel, error) {
 	level, opened := 0, false
 	for _, t := range slices.Backward(lx.Range(0, lx.RawCursor())) {
@@ -37,7 +34,7 @@ func checkListLevel(lx *lexer.PeekingLexer, tok tokenTypes) (listLevel, error) {
 		case opened && tok.isList(&t):
 			opened = false
 			if level++; level > MaxNesting {
-				return nil, errListTooDeep
+				return nil, participle.Errorf(lx.Peek().Pos, "a List nests too deeply")
 			}
 			continue
 		}
